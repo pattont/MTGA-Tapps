@@ -212,6 +212,7 @@ export const DEMO_LIVE: LivePayload = {
       lands_left: 15,
     },
     archetype_guess: { archetype: 'Dimir Midrange', matched_cards: 4, wins: 7, losses: 5 },
+    deck_match: { name: 'Dimir Midrange', source: 'list' },
   },
   today: {
     games: 8,

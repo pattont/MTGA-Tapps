@@ -22,6 +22,22 @@ export function matchScoreText(now: LiveNow): string | null {
   return `Match ${wins}–${losses}`;
 }
 
+/**
+ * The "Looks like <name>" line under the opponent: a list or rule name from the
+ * deck-names file, else the history guess (with your record against it), else the
+ * file's role or makeup name; null when none. A file name has no record of its own:
+ * the record against its colours is the line above it.
+ */
+export function deckGuessLine(now: LiveNow): { name: string; record: { wins: number; losses: number } | null } | null {
+  const match = now.deck_match ?? null;
+  if (match && (match.source === 'list' || match.source === 'rule')) return { name: match.name, record: null };
+  const guess = now.archetype_guess;
+  if (guess) {
+    return { name: guess.archetype, record: guess.wins + guess.losses > 0 ? { wins: guess.wins, losses: guess.losses } : null };
+  }
+  return match ? { name: match.name, record: null } : null;
+}
+
 export interface LandMeter {
   status: DrawStatus;
   lands: number;

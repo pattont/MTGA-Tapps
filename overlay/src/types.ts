@@ -100,10 +100,14 @@ export interface OverlayOpponent {
   lands: number;
   deck: {
     label: string | null;
-    /** Where the name came from: their commander(s), your Deck AI history, the colour name, or nothing yet. */
-    source: 'commander' | 'history' | 'colors' | 'none';
+    /** Where the name came from, in the order tried: their commander(s), the deck-names
+        file's ladder list or rule, your Deck AI history, the file's role or makeup name,
+        the colour name, or nothing yet. */
+    source: 'commander' | 'list' | 'rule' | 'history' | 'role' | 'makeup' | 'colors' | 'none';
     /** Cards that matched the history guess. */
     matched_cards: number | null;
+    /** Brawl: the file's role or makeup name beside the commander; absent when none (and from older trackers). */
+    type?: string | null;
   };
   /** Your record against the deck line's subject; null before any. */
   record: Score | null;

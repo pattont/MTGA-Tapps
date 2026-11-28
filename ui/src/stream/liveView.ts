@@ -4,15 +4,51 @@
  * lives in widgets/; everything here is tested on its own.
  */
 
-import type { LiveDrawQuality, LiveGameRow, LiveNow, LivePayload, LiveRank, LiveScore, LiveSeenCard } from '../api';
+import type { DeckMatchSource, LiveDrawQuality, LiveGameRow, LiveNow, LivePayload, LiveRank, LiveScore, LiveSeenCard } from '../api';
 import { colorComboLabel } from '../colorCombos';
 import { drawStatusOf, type DrawStatus } from '../drawStatus';
 
-/** What the opponent is on: Brawl commanders, else the archetype guess, else their colors. */
+export type OpponentDeckSource = 'commander' | DeckMatchSource | 'history' | 'colors' | 'none';
+
+export interface OpponentDeckName {
+  name: string | null;
+  source: OpponentDeckSource;
+  /** Where the name came from, in a few words; null for colours and a commander alone. */
+  note: string | null;
+}
+
+/** The note beside a deck-names file name (the overlay's `deckLine` says the same). */
+export const DECK_MATCH_NOTES: Record<DeckMatchSource, string> = {
+  list: 'Matches current meta decks',
+  rule: 'From its signature cards',
+  role: 'By its colours and cards',
+  makeup: 'By its colours and cards',
+};
+
+/**
+ * What the opponent is on, in the order the tracker tries (`live_api._overlay_opponent`,
+ * mirrored by the overlay's `opponentModel.ts`: change both): Brawl commanders (with the
+ * deck's role or makeup name in the note), a list or rule name, the archetype guess, a
+ * role or makeup name, their colours.
+ */
+export function opponentDeckName(now: LiveNow): OpponentDeckName {
+  const match = now.deck_match ?? null;
+  if (now.opponent_commanders.length > 0) {
+    const type = match && (match.source === 'role' || match.source === 'makeup') ? match.name : null;
+    return { name: now.opponent_commanders.join(' + '), source: 'commander', note: type ? `Commander · ${type}` : null };
+  }
+  const fixed = match && (match.source === 'list' || match.source === 'rule') ? match : null;
+  if (fixed) return { name: fixed.name, source: fixed.source, note: DECK_MATCH_NOTES[fixed.source] };
+  const guess = now.archetype_guess;
+  if (guess?.archetype) return { name: guess.archetype, source: 'history', note: `Likely · ${guess.matched_cards} cards match` };
+  if (match) return { name: match.name, source: match.source, note: DECK_MATCH_NOTES[match.source] };
+  const colors = colorComboLabel(now.opponent_colors);
+  return colors ? { name: colors, source: 'colors', note: null } : { name: null, source: 'none', note: null };
+}
+
+/** The name alone (`opponentDeckName`). */
 export function opponentDeck(now: LiveNow): string | null {
-  if (now.opponent_commanders.length > 0) return now.opponent_commanders.join(' + ');
-  if (now.archetype_guess?.archetype) return now.archetype_guess.archetype;
-  return colorComboLabel(now.opponent_colors);
+  return opponentDeckName(now).name;
 }
 
 /** A game widget is up during a game, and between games with idle=show. */

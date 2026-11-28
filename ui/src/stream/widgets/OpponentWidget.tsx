@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LiveNow, LiveSeenCard } from '../../api';
 import { ColorPips } from '../../components/ColorPips';
-import { artCropUrl, groupSeen, opponentDeck, percent, rate, showsGame, typeClass } from '../liveView';
+import { artCropUrl, groupSeen, opponentDeckName, percent, rate, showsGame, typeClass } from '../liveView';
 import { shows, type StreamOptions } from '../options';
 import { useLiveSnapshot } from '../useLive';
 import { AutoScroll } from './AutoScroll';
@@ -53,9 +53,11 @@ export function OpponentView({ now, options, fresh }: { now: LiveNow; options: S
   const cards = now.opponent_seen ?? [];
   const { groups, lands } = groupSeen(cards);
   const guess = now.archetype_guess;
-  const deck = opponentDeck(now);
+  const deck = opponentDeckName(now);
   const name = options.opponent && now.opponent_name ? now.opponent_name : 'Opponent';
-  const record = shows(options, 'record') && guess && guess.wins + guess.losses > 0 ? guess : null;
+  // The record against the history guess, unless a deck-names file name is shown instead.
+  const guessShown = deck.source === 'history' || deck.source === 'commander';
+  const record = shows(options, 'record') && guessShown && guess && guess.wins + guess.losses > 0 ? guess : null;
   const showLands = options.lands === 'all' ? lands : [];
   return (
     <div className="sk-panel op">
@@ -64,12 +66,12 @@ export function OpponentView({ now, options, fresh }: { now: LiveNow; options: S
         <Brand show={options.brand} />
       </div>
       <div className="op-deck">
-        <span className="op-deck-name">{deck ?? 'Not revealed yet'}</span>
+        <span className="op-deck-name">{deck.name ?? 'Not revealed yet'}</span>
         <ColorPips colors={now.opponent_colors} size={16} />
       </div>
-      {guess || record ? (
+      {deck.note || record ? (
         <div className="op-guess">
-          {guess && now.opponent_commanders.length === 0 ? <span>Likely · {guess.matched_cards} cards match</span> : null}
+          {deck.note ? <span>{deck.note}</span> : null}
           {record ? (
             <span>
               You{' '}

@@ -1683,6 +1683,18 @@ export interface LiveNow {
     wins: number;
     losses: number;
   } | null;
+  /** The deck-names file's name for their deck from the cards seen so far (a ladder
+      list, a rule, the deck's role or makeup); absent from older trackers. */
+  deck_match?: LiveDeckMatch | null;
+}
+
+/** Where a deck-names file name came from: `list` and `rule` outrank the history
+    guess, `role` and `makeup` come after it. */
+export type DeckMatchSource = 'list' | 'rule' | 'role' | 'makeup';
+
+export interface LiveDeckMatch {
+  name: string;
+  source: DeckMatchSource;
 }
 
 export interface LiveRank {

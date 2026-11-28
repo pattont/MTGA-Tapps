@@ -405,7 +405,9 @@ describe('opponent cards widget', () => {
     const { container } = renderWidget('?widget=opponent&demo=1&hide=art');
     expect(screen.getByText('Opponent is on')).toBeInTheDocument();
     expect(screen.getByText('Dimir Midrange')).toBeInTheDocument();
-    expect(screen.getByText('Likely · 4 cards match')).toBeInTheDocument();
+    // The demo's name comes from a ladder list, so the note says so (and no history record).
+    expect(screen.getByText('Matches current meta decks')).toBeInTheDocument();
+    expect(screen.queryByText(/cards match/)).toBeNull();
     expect(screen.getByText('Creatures')).toBeInTheDocument();
     expect(screen.getByText('Cut Down').closest('li')).toHaveTextContent('×2');
     expect(container.querySelector('.op-lands')).toHaveTextContent('Island ×2 · Swamp · Watery Grave');
