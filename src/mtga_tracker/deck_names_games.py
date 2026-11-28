@@ -134,18 +134,15 @@ def _has_text(value: Optional[str]) -> bool:
     return isinstance(value, str) and bool(value.strip(" "))
 
 
-def evidence(
-    conn: sqlite3.Connection, opponent_participant_ids: Sequence[Any]
-) -> Tuple[Set[str], str, Dict[str, CardInfo]]:
-    """The opponent's nonland cards seen, their colours and what is known of them.
+#: What a name is made from: the normalized nonland card names seen, their
+#: colour letters in WUBRG order and each card's ``CardInfo``.
+Evidence = Tuple[Set[str], str, Dict[str, CardInfo]]
 
-    Returns the normalized names (each once), the colour letters of those cards
-    in WUBRG order and each card's ``CardInfo``. "Card #N" rows are dropped, and
-    so are lands: a summary row typed Land, a " (Land)" suffix, or a card the
-    ``cards`` table types Land. A card the ``cards`` table does not hold adds no
-    colour and has no ``CardInfo``.
-    """
-    rows: List[Tuple[str, Optional[str], Optional[int]]] = []
+
+def evidence(conn: sqlite3.Connection, opponent_participant_ids: Sequence[Any]) -> Evidence:
+    """The opponent's nonland cards seen, their colours and what is known of them,
+    from their ``game_card_summary`` rows (``_evidence_from_rows``)."""
+    rows: List[Tuple[Any, Optional[str], Optional[int]]] = []
     for placeholders, chunk in _chunks(dict.fromkeys(opponent_participant_ids)):
         rows.extend(
             conn.execute(
@@ -154,6 +151,26 @@ def evidence(
                 chunk,
             )
         )
+    return _evidence_from_rows(conn, rows)
+
+
+def evidence_from_names(conn: sqlite3.Connection, names: Iterable[Any]) -> Evidence:
+    """``evidence`` for card names alone (the live row's console labels, "Shock
+    (Instant)"): the same rules, with no summary type or card id to go on."""
+    return _evidence_from_rows(conn, ((name, None, None) for name in names))
+
+
+def _evidence_from_rows(
+    conn: sqlite3.Connection, rows: Iterable[Tuple[Any, Optional[str], Optional[int]]]
+) -> Evidence:
+    """The evidence rules, over (name, summary type, card id) rows.
+
+    Returns the normalized names (each once), the colour letters of those cards
+    in WUBRG order and each card's ``CardInfo``. "Card #N" rows are dropped, and
+    so are lands: a summary row typed Land, a " (Land)" suffix, or a card the
+    ``cards`` table types Land. A card the ``cards`` table does not hold adds no
+    colour and has no ``CardInfo``.
+    """
     candidates: Dict[str, Optional[int]] = {}
     for display_name, type_category, card_id in rows:
         name = str(display_name or "").strip()
@@ -171,6 +188,23 @@ def evidence(
     colours = _letters(known[key].colours for key in seen if key in known)
     info = {key: known[key].info for key in seen if key in known}
     return seen, colours, info
+
+
+def name_from_evidence(
+    deck_file: DeckFile,
+    pool: str,
+    found: Evidence,
+    commander_colours: str,
+    started_at: Optional[str],
+) -> Optional[Match]:
+    """``deck_names.match`` over the evidence. In Brawl the colours are the
+    commanders' (``commander_colours``), or the seen cards' when that is empty;
+    elsewhere ``commander_colours`` is ignored. ``started_at`` is an aware ISO
+    time (``game_start``)."""
+    seen, colours, info = found
+    if pool == "brawl":
+        colours = commander_colours or colours
+    return deck_names.match(deck_file, pool, seen, colours, started_at, info)
 
 
 def game_start(stored: Optional[str]) -> Optional[str]:
@@ -196,20 +230,25 @@ def game_start(stored: Optional[str]) -> Optional[str]:
         return None
 
 
-def name_match(
+def find_match(
     conn: sqlite3.Connection, match_id: Any, deck_file: Optional[DeckFile]
 ) -> Optional[Match]:
-    """Name the opponent's deck from every game of the match and store it.
+    """The name ``name_match`` would give the match, without writing anything
+    (and without the stored-name rules). None when the match cannot be named
+    (no file, a format with no pool or no data for it, no game or opponent) or
+    nothing is found. Works on a database without the deck-match columns."""
+    found = _find(conn, match_id, deck_file, with_stored=False)
+    return found[0] if found is not None else None
 
-    The pool comes from ``matches.format`` and the period from the start of the
-    match's first game (local time, see ``game_start``). In Brawl the colours are the opponent commanders' colour
-    identity (the cards seen when none is recorded). The result goes to the
-    opponent's row of every game of the match, ``none`` when nothing is found.
-    Does nothing and returns None when ``deck_file`` is None, the format has no
-    pool, the file has no data for that pool (``has_data``) or the database
-    lacks the columns: the rows stay untried for a later file.
-    """
-    if deck_file is None or match_id is None or not columns_ready(conn):
+
+def _find(
+    conn: sqlite3.Connection, match_id: Any, deck_file: Optional[DeckFile], with_stored: bool
+) -> Optional[Tuple[Optional[Match], List[Tuple[Any, ...]]]]:
+    """The match's name (None when nothing is found) and its opponent rows in
+    game order: ``(id,)``, or with ``with_stored`` ``(id, deck_match,
+    deck_match_source, deck_match_period)``. None when the match cannot be
+    named, so it stays untried."""
+    if deck_file is None or match_id is None:
         return None
     row = conn.execute("SELECT format FROM matches WHERE id = ?", (match_id,)).fetchone()
     pool = deck_pool(row[0]) if row else None
@@ -221,8 +260,11 @@ def name_match(
     ).fetchone()
     if first is None:
         return None
+    columns = (
+        "p.id, p.deck_match, p.deck_match_source, p.deck_match_period" if with_stored else "p.id"
+    )
     rows = conn.execute(
-        "SELECT p.id, p.deck_match, p.deck_match_source, p.deck_match_period "
+        f"SELECT {columns} "
         "FROM participants p JOIN games g ON g.id = p.game_id "
         "WHERE g.match_id = ? AND p.role = 'opponent' ORDER BY g.started_at, g.id",
         (match_id,),
@@ -230,10 +272,34 @@ def name_match(
     if not rows:
         return None
     opponents = [str(row[0]) for row in rows]
-    seen, colours, info = evidence(conn, opponents)
-    if pool == "brawl":
-        colours = _commander_colours(conn, opponents) or colours
-    result = deck_names.match(deck_file, pool, seen, colours, game_start(first[0]), info)
+    commander_colours = _commander_colours(conn, opponents) if pool == "brawl" else ""
+    result = name_from_evidence(
+        deck_file, pool, evidence(conn, opponents), commander_colours, game_start(first[0])
+    )
+    return result, rows
+
+
+def name_match(
+    conn: sqlite3.Connection, match_id: Any, deck_file: Optional[DeckFile]
+) -> Optional[Match]:
+    """Name the opponent's deck from every game of the match and store it.
+
+    The pool comes from ``matches.format`` and the period from the start of the
+    match's first game (local time, see ``game_start``). In Brawl the colours are the opponent commanders' colour
+    identity (the cards seen when none is recorded). The result goes to the
+    opponent's row of every game of the match, ``none`` when nothing is found.
+    Does nothing and returns None when ``deck_file`` is None, the format has no
+    pool, the file has no data for that pool (``has_data``) or the database
+    lacks the columns: the rows stay untried for a later file. The name is
+    ``find_match``'s.
+    """
+    if deck_file is None or match_id is None or not columns_ready(conn):
+        return None
+    found = _find(conn, match_id, deck_file, with_stored=True)
+    if found is None:
+        return None
+    result, rows = found
+    opponents = [str(row[0]) for row in rows]
     values = (result.name, result.source, result.period) if result else (None, NOTHING_FOUND, None)
     # Never a weaker name over a stronger one: keep the best stored (the
     # first game's on a tie) and give it to every game of the match.
@@ -510,16 +576,30 @@ def _columns_ready_at(db_path: Path) -> bool:
 
 def _commander_colours(conn: sqlite3.Connection, opponent_ids: Sequence[str]) -> str:
     """The colour identity of the opponents' recorded commanders, or ""."""
-    names: Dict[str, Optional[int]] = {}
+    rows: List[Tuple[Any, Optional[int]]] = []
     for placeholders, chunk in _chunks(opponent_ids):
-        for card_name, card_id in conn.execute(
-            "SELECT card_name, card_id FROM participant_commanders "
-            f"WHERE participant_id IN ({placeholders})",
-            chunk,
-        ):
-            key = deck_names.normalize_card(card_name)
-            if key and names.get(key) is None:
-                names[key] = card_id
+        rows.extend(
+            conn.execute(
+                "SELECT card_name, card_id FROM participant_commanders "
+                f"WHERE participant_id IN ({placeholders})",
+                chunk,
+            )
+        )
+    return _colours_of(conn, rows)
+
+
+def commander_colours_by_name(conn: sqlite3.Connection, names: Iterable[Any]) -> str:
+    """The colour identity of the named commanders (the live row's), or ""."""
+    return _colours_of(conn, ((name, None) for name in names))
+
+
+def _colours_of(conn: sqlite3.Connection, cards: Iterable[Tuple[Any, Optional[int]]]) -> str:
+    """The joined colour identity of (name, card id) cards, or ""."""
+    names: Dict[str, Optional[int]] = {}
+    for card_name, card_id in cards:
+        key = deck_names.normalize_card(card_name)
+        if key and names.get(key) is None:
+            names[key] = card_id
     known = _cards_by_name(conn, names)
     return _letters(card.colours for card in known.values())
 

@@ -256,3 +256,28 @@ def test_a_bad_since_or_a_missing_database_is_refused(tmp_path, capsys):
     missing = tmp_path / "missing.sqlite3"
     assert deck_names_report.main(["--db", str(missing), "--file", str(deck_path)]) == 2
     assert not missing.exists()
+
+
+def test_since_in_another_iso_form_counts_from_that_date(tmp_path, capsys):
+    """A --since Python reads as a date but in another form ("20261121") is
+    compared in the stored form, so it counts the same games as 2026-11-21."""
+    from datetime import date
+
+    db = _history(tmp_path)
+    deck_path = tmp_path / "deck_names.json"
+    deck_path.write_text(json.dumps(SAMPLE_FILE), encoding="utf-8")
+    args = ["--db", str(db), "--file", str(deck_path), "--since"]
+    capsys.readouterr()  # the store's setup lines
+    try:
+        date.fromisoformat("20261121")
+    except ValueError:  # Python before 3.11 reads only YYYY-MM-DD
+        assert deck_names_report.main(args + ["20261121"]) == 2
+        return
+
+    assert deck_names_report.main(args + ["2026-11-21"]) == 0
+    dashed = capsys.readouterr().out
+    assert deck_names_report.main(args + ["20261121"]) == 0
+    compact = capsys.readouterr().out
+    assert compact == dashed
+    assert "Games started on 2026-11-21 or later" in compact
+    assert "standard: 6 games" in compact
