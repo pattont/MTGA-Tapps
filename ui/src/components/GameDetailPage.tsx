@@ -13,13 +13,14 @@ import {
   Target,
   Timer,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
   type DeckChangeCard,
   type GameDetail,
   type GameDrawnCardRow,
   type GameOpeningHandRow,
+  type GameParticipant,
   type GameParticipantStatsRow,
   type OpponentVisibleCardRow,
   type GamePlayedCardRow,
@@ -263,6 +264,43 @@ function calculateLowLandDrought(
     }
   });
   return { draws: longest, lands: landsAtLongest };
+}
+
+/** The small line under Opponent Deck Type saying where its name came from. */
+const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
+  list: 'Matches current meta decks',
+  rule: 'From its signature cards',
+  ai: 'Named by Deck AI',
+  role: 'By its colours and cards',
+  makeup: 'By its colours and cards',
+};
+
+/** Opponent Deck Type: the server's shown name (a matched deck name or the
+ * Deck AI name, else the colour label), where it came from, and the Deck AI
+ * name when it differs. The pips still show every colour actually seen. An
+ * older server sends no ``deck_label``: the AI name, else the colour label. */
+export function OpponentDeckTypeCard({ opponent }: { opponent: GameParticipant }) {
+  const label =
+    opponent.deck_label !== undefined ? opponent.deck_label : (opponent.deck_archetype ?? opponent.color_label);
+  const value = opponent.colors ? (
+    <span className="color-combo" title={opponent.color_label ?? undefined}>
+      <ColorPips colors={opponent.colors} size={20} />
+      {label}
+    </span>
+  ) : (
+    (label ?? 'Unknown')
+  );
+  const sourceLine = opponent.deck_label_source ? DECK_LABEL_SOURCE_LINES[opponent.deck_label_source] : undefined;
+  const aiName = opponent.deck_archetype && opponent.deck_archetype !== label ? opponent.deck_archetype : null;
+  const detail =
+    sourceLine || aiName ? (
+      <>
+        {sourceLine ? <span>{sourceLine}</span> : null}
+        {sourceLine && aiName ? <br /> : null}
+        {aiName ? <span>Deck AI: {aiName}</span> : null}
+      </>
+    ) : undefined;
+  return <MetricCard icon={<Shield />} label="Opponent Deck Type" value={value} detail={detail} />;
 }
 
 function formatWholePercent(value: number | null | undefined): string {
@@ -722,17 +760,6 @@ export function GameDetailPage({
           ? replayRouteHash(detail.game.game_id, { row: row.id, returnHash: timelineReturnHash })
           : null
     : undefined;
-  // AI-identified archetype (dominant colors + strategy) overrides the plain
-  // color label; the pips still show every color actually seen.
-  const opponentDeckLabel = detail.opponent.deck_archetype ?? detail.opponent.color_label;
-  const opponentDeckType = detail.opponent.colors ? (
-    <span className="color-combo" title={detail.opponent.color_label ?? undefined}>
-      <ColorPips colors={detail.opponent.colors} size={20} />
-      {opponentDeckLabel}
-    </span>
-  ) : (
-    detail.opponent.deck_archetype ?? 'Unknown'
-  );
   const matchGames = detail.match_games ?? [];
   const matchWins = matchGames.filter((game) => game.outcome === 'win').length;
   const matchLosses = matchGames.filter((game) => game.outcome === 'loss').length;
@@ -743,7 +770,7 @@ export function GameDetailPage({
   );
   const metricCards = [
     { label: 'Play / Draw', value: playDraw, icon: <Play /> },
-    { label: 'Opponent Deck Type', value: opponentDeckType, icon: <Shield /> },
+    { label: 'Opponent Deck Type', card: <OpponentDeckTypeCard opponent={detail.opponent} /> },
     {
       label: 'Mulligans (You / Opp)',
       value: `${formatNumber(detail.player.mulligans)} / ${formatNumber(detail.opponent.mulligans)}`,
@@ -884,9 +911,13 @@ export function GameDetailPage({
       ) : null}
 
       <section className="metric-grid metric-grid-deck" aria-label="Game metrics">
-        {metricCards.map((metric) => (
-          <MetricCard key={metric.label} icon={metric.icon} label={metric.label} value={metric.value} />
-        ))}
+        {metricCards.map((metric) =>
+          'card' in metric ? (
+            <Fragment key={metric.label}>{metric.card}</Fragment>
+          ) : (
+            <MetricCard key={metric.label} icon={metric.icon} label={metric.label} value={metric.value} />
+          ),
+        )}
       </section>
 
       <Section

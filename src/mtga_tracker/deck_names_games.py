@@ -82,6 +82,58 @@ def columns_ready(conn: sqlite3.Connection) -> bool:
     return all(column in present for column in COLUMNS)
 
 
+#: Matched names shown before the AI name, and those it comes before.
+_FIXED_SOURCES = ("list", "rule")
+_LOOSE_SOURCES = ("role", "makeup")
+AI_SOURCE = "ai"
+
+
+def shown_name(
+    deck_match: Optional[str], deck_match_source: Optional[str], deck_archetype: Optional[str]
+) -> Tuple[Optional[str], Optional[str]]:
+    """The opponent deck name every reader shows, with where it came from.
+
+    A ``list`` or ``rule`` name first, then the AI name (source ``ai``), then a
+    ``role`` or ``makeup`` name; ``(None, None)`` when there is none, and the
+    reader shows the colour name. An empty name is no name, and so is a matched
+    name whose source is ``none``, NULL or unknown. ``shown_name_sql`` is the
+    same rule in SQL.
+    """
+    matched = deck_match if _has_text(deck_match) else None
+    if matched is not None and deck_match_source in _FIXED_SOURCES:
+        return matched, deck_match_source
+    if _has_text(deck_archetype):
+        return deck_archetype, AI_SOURCE
+    if matched is not None and deck_match_source in _LOOSE_SOURCES:
+        return matched, deck_match_source
+    return None, None
+
+
+def shown_name_sql(alias: str, has_columns: bool) -> str:
+    """``shown_name``'s name as one SQL expression over the participants row
+    ``alias``, NULL when there is none; usable in SELECT and GROUP BY. Without
+    the deck-match columns (``columns_ready`` false) it is the AI name."""
+    ai_name = f"{alias}.deck_archetype"
+    has_ai = f"TRIM({ai_name}) != ''"
+    if not has_columns:
+        return f"CASE WHEN {has_ai} THEN {ai_name} END"
+    matched = f"{alias}.deck_match"
+    source = f"{alias}.deck_match_source"
+    has_match = f"TRIM({matched}) != ''"
+    fixed = ", ".join(f"'{name}'" for name in _FIXED_SOURCES)
+    loose = ", ".join(f"'{name}'" for name in _LOOSE_SOURCES)
+    return (
+        f"CASE WHEN {source} IN ({fixed}) AND {has_match} THEN {matched} "
+        f"WHEN {has_ai} THEN {ai_name} "
+        f"WHEN {source} IN ({loose}) AND {has_match} THEN {matched} END"
+    )
+
+
+def _has_text(value: Optional[str]) -> bool:
+    # Spaces only, as SQLite's TRIM does, so both rules agree.
+    return isinstance(value, str) and bool(value.strip(" "))
+
+
 def evidence(
     conn: sqlite3.Connection, opponent_participant_ids: Sequence[Any]
 ) -> Tuple[Set[str], str, Dict[str, CardInfo]]:

@@ -4557,3 +4557,112 @@ def test_challenges_lists_only_direct_challenge_games_with_a_record_per_friend(t
     ]
     # All Games still lists them.
     assert all_games(db_path)["total"] == 2
+
+
+DECK_MATCH_COLUMNS = ("deck_match", "deck_match_source", "deck_match_period")
+
+
+def _opponent_saw_red(db_path):
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "insert into cards (name, primary_type, color_identity, first_seen_at) "
+            "values ('Lightning Strike', 'Instant', 'R', '2026-06-04T00:00:00')"
+        )
+        card_id = conn.execute("select id from cards where name = 'Lightning Strike'").fetchone()[0]
+        conn.execute(
+            "insert into game_card_summary "
+            "(game_id, participant_id, card_id, display_name, type_category, played_count) "
+            "values ('game-1', 'opponent-1', ?, 'Lightning Strike (Instant)', 'Instant', 1)",
+            (card_id,),
+        )
+
+
+def _drop_deck_match_columns(db_path):
+    """The participants table as a build before migration 40 left it."""
+    with sqlite3.connect(db_path) as conn:
+        for column in DECK_MATCH_COLUMNS:
+            conn.execute(f"alter table participants drop column {column}")
+        present = {row[1] for row in conn.execute("pragma table_info(participants)")}
+    assert not set(DECK_MATCH_COLUMNS) & present
+
+
+def test_game_detail_shows_a_list_name_before_the_ai_name(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    _opponent_saw_red(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "update participants set deck_match = 'Mono-Red Aggro', deck_match_source = 'list', "
+            "deck_archetype = 'Red Burn' where id = 'opponent-1'"
+        )
+
+    opponent = game_detail(db_path, "game-1")["opponent"]
+
+    assert opponent["deck_label"] == "Mono-Red Aggro"
+    assert opponent["deck_label_source"] == "list"
+    assert opponent["deck_match"] == "Mono-Red Aggro"
+    assert opponent["deck_match_source"] == "list"
+    assert opponent["deck_archetype"] == "Red Burn"
+    assert opponent["color_label"] == "Mono-Red"
+
+
+def test_game_detail_shows_the_ai_name_before_a_role_name(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    _opponent_saw_red(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "update participants set deck_match = 'Mono-Red Prowess', deck_match_source = 'role', "
+            "deck_archetype = 'Red Burn' where id = 'opponent-1'"
+        )
+
+    opponent = game_detail(db_path, "game-1")["opponent"]
+
+    assert (opponent["deck_label"], opponent["deck_label_source"]) == ("Red Burn", "ai")
+    assert (opponent["deck_match"], opponent["deck_match_source"]) == ("Mono-Red Prowess", "role")
+
+
+def test_game_detail_falls_back_to_the_colour_label(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update participants set deck_match_source = 'none' where id = 'opponent-1'")
+    # Nothing seen: no colours, so no label at all (the page says Unknown).
+    opponent = game_detail(db_path, "game-1")["opponent"]
+    assert (opponent["deck_label"], opponent["deck_label_source"]) == (None, "colors")
+
+    _opponent_saw_red(db_path)
+    opponent = game_detail(db_path, "game-1")["opponent"]
+    assert (opponent["deck_label"], opponent["deck_label_source"]) == ("Mono-Red", "colors")
+    assert (opponent["deck_match"], opponent["deck_match_source"]) == (None, "none")
+
+
+def test_game_detail_on_a_database_without_the_deck_match_columns(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    _opponent_saw_red(db_path)
+    _drop_deck_match_columns(db_path)
+
+    opponent = game_detail(db_path, "game-1")["opponent"]
+    assert (opponent["deck_label"], opponent["deck_label_source"]) == ("Mono-Red", "colors")
+    assert (opponent["deck_match"], opponent["deck_match_source"]) == (None, None)
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update participants set deck_archetype = 'Red Burn' where id = 'opponent-1'")
+    opponent = game_detail(db_path, "game-1")["opponent"]
+    assert (opponent["deck_label"], opponent["deck_label_source"]) == ("Red Burn", "ai")
+    assert (opponent["deck_match"], opponent["deck_match_source"]) == (None, None)
+
+
+def test_fingerprint_moves_when_a_deck_name_is_stored(tmp_path):
+    from mtga_tracker import dashboard as dash
+
+    db_path = _sample_dashboard_db(tmp_path)
+    before = dash._analytics_fingerprint(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "update participants set deck_match = 'Mono-Red Aggro', deck_match_source = 'list' "
+            "where id = 'opponent-1'"
+        )
+    after = dash._analytics_fingerprint(db_path)
+    assert after is not None and after != before
+
+    # A database without the columns still has a fingerprint.
+    _drop_deck_match_columns(db_path)
+    assert dash._analytics_fingerprint(db_path) is not None

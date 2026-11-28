@@ -770,6 +770,14 @@ export interface GameParticipant {
   display_name?: string | null;
   deck_name?: string | null;
   deck_archetype?: string | null;
+  /** Opponent deck name matched from the deck-names file (absent from older servers). */
+  deck_match?: string | null;
+  /** Where ``deck_match`` came from; "none" when tried and nothing was found. */
+  deck_match_source?: 'list' | 'rule' | 'role' | 'makeup' | 'none' | null;
+  /** The opponent deck name to show: the shown name, else the colour label. */
+  deck_label?: string | null;
+  /** Where ``deck_label`` came from ("ai": Deck AI, "colors": the colour label). */
+  deck_label_source?: 'list' | 'rule' | 'ai' | 'role' | 'makeup' | 'colors' | null;
   went_first?: number | null;
   mulligans?: number | null;
   opening_hand_size?: number | null;

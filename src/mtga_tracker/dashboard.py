@@ -44,7 +44,7 @@ from .draw_quality import (
 )
 from .colors import _MANA_PIP_RE, color_combo_label, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
-from . import game_derived
+from . import deck_names_games, game_derived
 from .format_normalizer import (
     format_label,
     is_midweek_format,
@@ -4891,9 +4891,16 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
         if game.get("outcome_reason"):
             game["outcome_reason"] = _normalize_outcome_reason(game["outcome_reason"])
 
+        # The matched deck name, once the tracker has added its columns (the
+        # dashboard never migrates).
+        deck_match_select = (
+            "deck_match, deck_match_source,"
+            if deck_names_games.columns_ready(conn)
+            else "NULL AS deck_match, NULL AS deck_match_source,"
+        )
         participant_rows = _dict_rows(
             conn.execute(
-                """
+                f"""
                 SELECT
                   id,
                   role,
@@ -4901,6 +4908,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   display_name,
                   deck_name,
                   deck_archetype,
+                  {deck_match_select}
                   deck_size,
                   went_first,
                   mulligans,
@@ -5376,6 +5384,17 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     opponent_payload = dict(opponent or {})
     opponent_payload["colors"] = opponent_colors
     opponent_payload["color_label"] = color_combo_label(opponent_colors)
+    shown, shown_source = deck_names_games.shown_name(
+        opponent_payload.get("deck_match"),
+        opponent_payload.get("deck_match_source"),
+        opponent_payload.get("deck_archetype"),
+    )
+    # The name Opponent Deck Type shows, and where it came from ("colors":
+    # the colour label, None when no colour is known).
+    opponent_payload["deck_label"] = shown if shown is not None else opponent_payload["color_label"]
+    opponent_payload["deck_label_source"] = shown_source or "colors"
+    opponent_payload.setdefault("deck_match", None)
+    opponent_payload.setdefault("deck_match_source", None)
     return {
         "game": game,
         "match_games": match_games,
@@ -6992,8 +7011,11 @@ SELECT
   (SELECT COUNT(mana_cost) FROM cards),
   (SELECT MAX(rowid) FROM rank_snapshots),
   (SELECT MAX(rowid) FROM inventory_snapshots),
-  (SELECT MAX(version) FROM schema_migrations)
+  (SELECT MAX(version) FROM schema_migrations){deck_match}
 """
+#: Appended to the fingerprint once the deck-match columns exist, after the
+#: fields above so their places never move.
+_FINGERPRINT_DECK_MATCH_SQL = ",\n  (SELECT COUNT(deck_match_source) FROM participants)"
 
 
 def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional[Tuple[Any, ...]]:
@@ -7006,7 +7028,9 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
         db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
         with sqlite3.connect(db_uri, uri=True) as conn:
             conn.execute("PRAGMA query_only = ON")
-            row = conn.execute(_FINGERPRINT_SQL.format(event_log=newest_event)).fetchone()
+            deck_match = _FINGERPRINT_DECK_MATCH_SQL if deck_names_games.columns_ready(conn) else ""
+            sql = _FINGERPRINT_SQL.format(event_log=newest_event, deck_match=deck_match)
+            row = conn.execute(sql).fetchone()
         # The games a page hides follow Settings → Saved game modes.
         return tuple(row) + (_hidden_mode_keys(),) if row is not None else None
     except (sqlite3.Error, OSError):

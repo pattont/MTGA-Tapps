@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 interface MetricCardProps {
   label: string;
   value: ReactNode;
-  detail?: string;
+  /** Small muted line(s) under the value. */
+  detail?: ReactNode;
   href?: string;
   tone?: 'default' | 'danger' | 'info' | 'warning' | 'win' | 'loss';
   /** Small icon rendered top-right; inherits the card's text color. */

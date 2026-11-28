@@ -1023,3 +1023,69 @@ def test_a_rematch_after_a_stop_starts_nothing_and_keeps_the_stop(
     release.set()
     deck_names_games.stop_work()
     assert at_start == [False, False]
+
+
+# --- which name is shown ------------------------------------------------------
+
+#: (deck_match, deck_match_source, deck_archetype) -> (name, source)
+SHOWN = [
+    # A list or rule name comes before the AI name.
+    (("Izzet Prowess", "list", "Blue-Red Tempo"), ("Izzet Prowess", "list")),
+    (("Mono-Red Fling", "rule", "Red Aggro"), ("Mono-Red Fling", "rule")),
+    # The AI name comes before a role or makeup name.
+    (("Izzet Spells", "role", "Izzet Tempo"), ("Izzet Tempo", "ai")),
+    (("Boros Aggro", "makeup", "Boros Heroic"), ("Boros Heroic", "ai")),
+    # Which fill in when there is no AI name (an empty one counts as none).
+    (("Izzet Spells", "role", None), ("Izzet Spells", "role")),
+    (("Boros Aggro", "makeup", ""), ("Boros Aggro", "makeup")),
+    # Tried and nothing found, never tried: the AI name or nothing.
+    ((None, "none", "Dimir Midrange"), ("Dimir Midrange", "ai")),
+    ((None, None, "Dimir Midrange"), ("Dimir Midrange", "ai")),
+    ((None, "none", None), (None, None)),
+    ((None, None, None), (None, None)),
+    ((None, None, ""), (None, None)),
+    # An empty name is no name, whatever its source says.
+    (("", "list", None), (None, None)),
+    (("", "list", "Dimir Midrange"), ("Dimir Midrange", "ai")),
+    # A source this build does not know is not a name.
+    (("Izzet Prowess", "guess", None), (None, None)),
+]
+
+
+@pytest.mark.parametrize("stored, expected", SHOWN)
+def test_shown_name_prefers_lists_and_rules_then_ai_then_roles(stored, expected):
+    assert deck_names_games.shown_name(*stored) == expected
+
+
+def test_shown_name_sql_gives_the_same_answers_in_sqlite():
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE participants "
+        "(id INTEGER, deck_match TEXT, deck_match_source TEXT, deck_archetype TEXT)"
+    )
+    conn.executemany(
+        "INSERT INTO participants VALUES (?, ?, ?, ?)",
+        [(index, *stored) for index, (stored, _expected) in enumerate(SHOWN)],
+    )
+    expression = deck_names_games.shown_name_sql("p", True)
+    found = dict(
+        conn.execute(f"SELECT p.id, {expression} FROM participants p ORDER BY p.id").fetchall()
+    )
+    assert [found[index] for index in range(len(SHOWN))] == [name for _s, (name, _src) in SHOWN]
+    # It groups too: the Matchups table groups by it.
+    grouped = conn.execute(
+        f"SELECT {expression} AS shown, COUNT(*) FROM participants p GROUP BY shown"
+    ).fetchall()
+    assert dict(grouped)["Dimir Midrange"] == 3
+
+
+def test_shown_name_sql_without_the_columns_is_the_ai_name():
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE participants (id INTEGER, deck_archetype TEXT)")
+    conn.executemany(
+        "INSERT INTO participants VALUES (?, ?)", [(1, "Dimir Midrange"), (2, ""), (3, None)]
+    )
+    expression = deck_names_games.shown_name_sql("p", False)
+    assert "deck_match" not in expression
+    rows = conn.execute(f"SELECT {expression} FROM participants p ORDER BY p.id").fetchall()
+    assert rows == [("Dimir Midrange",), (None,), (None,)]

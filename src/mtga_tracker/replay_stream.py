@@ -393,6 +393,7 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
     ``seats[*].colors`` is left empty for the producer to fill once it knows
     which cards each seat showed.
     """
+    from .deck_names_games import shown_name
     from .format_normalizer import normalize_match_format
 
     game = (rows.get("games") or [{}])[0]
@@ -427,7 +428,15 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
         seats[str(seat)] = {
             "role": role,
             "name": name,
-            "deck_name": row.get("deck_name") if role == "player" else row.get("deck_archetype"),
+            # The opponent's: the shown name (a database without the
+            # deck-match columns gives the AI name, as before).
+            "deck_name": (
+                row.get("deck_name")
+                if role == "player"
+                else shown_name(
+                    row.get("deck_match"), row.get("deck_match_source"), row.get("deck_archetype")
+                )[0]
+            ),
             "starting_life": _int_or_none(row.get("starting_life")) or 20,
             "went_first": None if row.get("went_first") is None else bool(row.get("went_first")),
             "commanders": sorted(commanders.get(str(row.get("id")), [])),

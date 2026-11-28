@@ -238,3 +238,29 @@ def test_encode_stream_is_compact_utf8_json():
     body = encode_stream({"cards": {"n:Æther Vial": {"name": "Æther Vial"}}})
     assert b" " not in body.replace(b"\xc3\x86ther Vial", b"")
     assert json.loads(body.decode("utf-8"))["cards"]["n:Æther Vial"]["name"] == "Æther Vial"
+
+
+def test_stream_header_names_the_opponent_deck_with_the_shown_name():
+    def header(opponent):
+        rows = {
+            "games": [{"id": "g1", "outcome": "win"}],
+            "matches": [{"format": "Ladder", "best_of": 1}],
+            "participants": [
+                {"id": "p-me", "role": "player", "seat_id": 1, "deck_name": "Boros Mouse"},
+                {"id": "p-opp", "role": "opponent", "seat_id": 2, **opponent},
+            ],
+        }
+        return stream_header(rows, "recorded")["seats"]
+
+    seats = header(
+        {"deck_match": "Izzet Prowess", "deck_match_source": "list", "deck_archetype": "Izzet"}
+    )
+    assert seats["1"]["deck_name"] == "Boros Mouse"
+    assert seats["2"]["deck_name"] == "Izzet Prowess"
+    seats = header(
+        {"deck_match": "Izzet Spells", "deck_match_source": "role", "deck_archetype": "Izzet"}
+    )
+    assert seats["2"]["deck_name"] == "Izzet"
+    # A database without the columns: the AI name, as before.
+    assert header({"deck_archetype": "Izzet"})["2"]["deck_name"] == "Izzet"
+    assert header({})["2"]["deck_name"] is None
