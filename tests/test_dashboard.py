@@ -4663,6 +4663,31 @@ def test_fingerprint_moves_when_a_deck_name_is_stored(tmp_path):
     after = dash._analytics_fingerprint(db_path)
     assert after is not None and after != before
 
-    # A database without the columns still has a fingerprint.
+    # Replacing a stored name keeps the count of tried rows: the fingerprint
+    # must still move, for a better source...
+    def replace(name, source):
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                "update participants set deck_match = ?, deck_match_source = ? "
+                "where id = 'opponent-1'",
+                (name, source),
+            )
+        return dash._analytics_fingerprint(db_path)
+
+    named = replace("Izzet Spells", "role")
+    upgraded = replace("Izzet Spells", "list")
+    assert upgraded != named
+    # ...and for another name of the same source and the same length.
+    renamed = replace("Izzet Prowls", "list")
+    assert len("Izzet Prowls") == len("Izzet Spells")
+    assert renamed != upgraded
+    # The same rows give the same fingerprint.
+    assert dash._analytics_fingerprint(db_path) == renamed
+
+    # A database without the columns fingerprints as before: the same fields
+    # in the same places, without the deck-name term.
     _drop_deck_match_columns(db_path)
-    assert dash._analytics_fingerprint(db_path) is not None
+    without = dash._analytics_fingerprint(db_path)
+    assert without is not None
+    assert without[:-1] == renamed[:-2]
+    assert without[-1] == renamed[-1]

@@ -7014,8 +7014,17 @@ SELECT
   (SELECT MAX(version) FROM schema_migrations){deck_match}
 """
 #: Appended to the fingerprint once the deck-match columns exist, after the
-#: fields above so their places never move.
-_FINGERPRINT_DECK_MATCH_SQL = ",\n  (SELECT COUNT(deck_match_source) FROM participants)"
+#: fields above so their places never move. One pass over participants: the
+#: count of tried rows, then every stored source and name in scan order, so a
+#: name replaced by another (a role name upgraded to a list name, a new file's
+#: name of the same length) moves it too. ``_analytics_fingerprint`` keeps
+#: only a digest of that text, not the text.
+_FINGERPRINT_DECK_MATCH_SQL = """,
+  (SELECT COUNT(deck_match_source) || char(29) || COALESCE(GROUP_CONCAT(
+     CASE WHEN deck_match_source IS NOT NULL
+       THEN deck_match_source || char(30) || COALESCE(deck_match, '') END,
+     char(31)), '')
+   FROM participants)"""
 
 
 def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional[Tuple[Any, ...]]:
@@ -7031,8 +7040,14 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
             deck_match = _FINGERPRINT_DECK_MATCH_SQL if deck_names_games.columns_ready(conn) else ""
             sql = _FINGERPRINT_SQL.format(event_log=newest_event, deck_match=deck_match)
             row = conn.execute(sql).fetchone()
+        if row is None:
+            return None
+        values = tuple(row)
+        if deck_match:
+            names = str(values[-1] or "").encode("utf-8", "surrogatepass")
+            values = values[:-1] + (hashlib.blake2b(names, digest_size=16).hexdigest(),)
         # The games a page hides follow Settings → Saved game modes.
-        return tuple(row) + (_hidden_mode_keys(),) if row is not None else None
+        return values + (_hidden_mode_keys(),)
     except (sqlite3.Error, OSError):
         return None
 
