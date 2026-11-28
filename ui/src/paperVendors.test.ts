@@ -30,12 +30,11 @@ const decodeDeck = (value: string) => {
 
 describe('paper store requests', () => {
   it('lists every store once, alphabetically, with its bundled icon', () => {
-    expect(PAPER_VENDORS.map((vendor) => vendor.name)).toEqual(['Card Kingdom', 'CoolStuffInc', 'Mana Pool', 'StarCityGames', 'TCGplayer']);
+    expect(PAPER_VENDORS.map((vendor) => vendor.name)).toEqual(['Card Kingdom', 'Mana Pool', 'StarCityGames', 'TCGplayer']);
     // Stores without their own price list never borrow another store's prices.
     expect(vendorById('starcitygames')!.priceSource).toBeNull();
-    expect(vendorById('coolstuffinc')!.priceSource).toBeNull();
     // ...and can't be chosen until there's a way to price them.
-    expect(PAPER_VENDORS.filter((vendor) => vendor.comingSoon).map((vendor) => vendor.id)).toEqual(['coolstuffinc', 'starcitygames']);
+    expect(PAPER_VENDORS.filter((vendor) => vendor.comingSoon).map((vendor) => vendor.id)).toEqual(['starcitygames']);
     expect(selectableVendor('starcitygames')).toBeUndefined();
     expect(selectableVendor('tcgplayer')?.id).toBe('tcgplayer');
     PAPER_VENDORS.forEach((vendor) => expect(vendor.icon).toMatch(/\/stores\/[a-z]+\.(png|ico)$/u));
