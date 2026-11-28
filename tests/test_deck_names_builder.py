@@ -13,6 +13,7 @@ import urllib.error
 from pathlib import Path
 
 import pytest
+import requests
 
 from mtga_deck_downloader.scrapers.common import ScrapeError
 from mtga_deck_downloader.scrapers.untapped import UntappedScraper
@@ -404,7 +405,15 @@ def test_tune_makeup_finds_cut_offs_or_none_without_card_info():
 
 
 def _build(
-    tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None, held_back=None, not_ready=()
+    tmp_path,
+    ladder,
+    previous=None,
+    roles=GOOD_ROLES,
+    aliases=None,
+    held_back=None,
+    left_out=None,
+    card_info=INFO,
+    log=None,
 ):
     sub = tmp_path / f"run{len(list(tmp_path.iterdir()))}"
     sub.mkdir()
@@ -415,9 +424,10 @@ def _build(
         previous,
         "2026-11-27",
         facts=FACTS,
-        card_info=INFO,
+        card_info=card_info,
+        log=log,
         held_back=held_back,
-        not_ready=not_ready,
+        left_out=left_out,
     )
 
 
@@ -727,10 +737,15 @@ class _FakeDecoder:
         return types.SimpleNamespace(main_deck_title_ids=ids, sideboard_title_ids=[])
 
 
+#: Deck rows with nothing wrong in them, for runs that go on to ``build``.
+CLEAN_ROWS = [{"ds": "1.1.2.3", "ptg": 11, "rs": {"BRONZE": [5, 3]}}]
+
+
 class _FakeScraper(UntappedScraper):
-    def __init__(self):  # no session: nothing here may reach the network
+    def __init__(self, deck_rows=None):  # no session: nothing here may reach the network
         self._deckstring_decoder = _FakeDecoder()
         self.urls = []
+        self.deck_rows = deck_rows
 
     def _get_json(self, url):
         self.urls.append(url)
@@ -742,8 +757,25 @@ class _FakeScraper(UntappedScraper):
                     "start_ts": "2026-10-01T16:00:00+00:00",
                     "end_ts": "2026-11-10T16:00:00+00:00",
                 },
+                {
+                    "id": 60,
+                    "event_name": "Ladder",
+                    "start_ts": "2026-08-01T16:00:00+00:00",
+                    "end_ts": "2026-10-01T16:00:00+00:00",
+                },
+                {
+                    "id": 71,
+                    "event_name": "Traditional_Ladder",
+                    "start_ts": "2026-10-01T17:00:00+00:00",
+                    "end_ts": "2026-11-10T17:00:00+00:00",
+                },
                 {"id": 75, "event_name": "Ladder", "start_ts": START, "end_ts": None},
-                {"id": 76, "event_name": "Traditional_Ladder", "start_ts": START, "end_ts": None},
+                {
+                    "id": 76,
+                    "event_name": "Traditional_Ladder",
+                    "start_ts": "2026-11-10T17:00:00+00:00",
+                    "end_ts": None,
+                },
             ]
         if url.endswith("/tags"):
             return [
@@ -752,6 +784,8 @@ class _FakeScraper(UntappedScraper):
             ]
         if "archetypes_by_event" in url:
             return [{"primary_tag_group_id": 11, "primary_tags": [900, 901], "stats": {}}]
+        if "decks_by_event" in url and self.deck_rows is not None:
+            return self.deck_rows
         if "decks_by_event" in url:
             return [
                 {"ds": "1.1.2.3.9", "ptg": 11, "rs": {"BRONZE": [5, 3], "GOLD": [2, 1]}},
@@ -771,6 +805,8 @@ def test_fetch_ladder_reads_the_open_period_of_each_event():
         "start": START,
         "end": None,
         "event": "Ladder",
+        "source_id": 75,
+        "ready": True,
         "archetypes": {11: "Mono-Red Goblins"},
         "decks": [
             {
@@ -782,7 +818,9 @@ def test_fetch_ladder_reads_the_open_period_of_each_event():
         # Title id 9 has no name; the "broken" row did not decode.
         "counts": {"rows": 2, "undecoded": 1, "cards": 4, "unresolved": 1},
     }
-    assert bo3["id"] == 76 and bo3["event"] == "Traditional_Ladder"
+    # The pool's period is its first event's, whatever the second event's id and times.
+    assert (bo3["id"], bo3["start"], bo3["source_id"]) == (75, START, 76)
+    assert bo3["event"] == "Traditional_Ladder"
     queries = [url for url in scraper.urls if "_by_event_" in url]
     assert len(queries) == 4
     assert all("MetaPeriodId=7" in url for url in queries)
@@ -802,8 +840,8 @@ class _SlowScraper(_FakeScraper):
     """The source answering "not computed yet" (the scraper's ScrapeError for an
     empty body) to the URLs holding a key of ``waits``, that many times (-1: always)."""
 
-    def __init__(self, waits):
-        super().__init__()
+    def __init__(self, waits, deck_rows=None):
+        super().__init__(deck_rows)
         self.waits = dict(waits)
 
     def _get_json(self, url):
@@ -823,8 +861,8 @@ def test_fetch_ladder_asks_again_for_an_event_not_ready_yet():
     assert len(asked) == 3
     assert waits == [builder.NOT_READY_WAIT] * 2
     assert not_ready == []
-    assert [raw["id"] for raw in ladder["standard"]] == [75, 76]
-    assert ladder["standard"][0]["decks"]
+    assert [raw["source_id"] for raw in ladder["standard"]] == [75, 76]
+    assert ladder["standard"][0]["decks"] and ladder["standard"][0]["ready"]
 
 
 def test_fetch_ladder_skips_and_reports_an_event_never_ready():
@@ -832,7 +870,11 @@ def test_fetch_ladder_skips_and_reports_an_event_never_ready():
     waits, not_ready = [], []
     ladder = builder.fetch_ladder(scraper, pause=0, sleep=waits.append, not_ready=not_ready)
     assert not_ready == [("standard", "Traditional_Ladder")]
-    assert [raw["id"] for raw in ladder["standard"]] == [75]
+    assert [(raw["source_id"], raw["ready"]) for raw in ladder["standard"]] == [
+        (75, True),
+        (76, False),
+    ]
+    assert ladder["standard"][1]["decks"] == []
     asked = [url for url in scraper.urls if "MetaPeriodId=76" in url]
     assert len(asked) == 3 and all("archetypes_by_event" in url for url in asked)  # no deck query
     assert waits == [builder.NOT_READY_WAIT] * 2
@@ -847,18 +889,32 @@ def test_fetch_ladder_a_scrape_error_on_the_period_or_tag_list_is_fatal(payload)
     assert waits == [] and len([url for url in scraper.urls if payload in url]) == 1
 
 
+def _unready(event, period_id=5, start=START, end=None):
+    return {
+        "id": period_id,
+        "start": start,
+        "end": end,
+        "event": event,
+        "ready": False,
+        "archetypes": {},
+        "decks": [],
+        "counts": {},
+    }
+
+
 def test_build_holds_back_a_pool_with_no_ready_event(tmp_path):
     previous = _previous_with(
         {"standard": {"periods": [_period(4, "2026-10-20T16:00:00+00:00", names=("A", "B"))]}}
     )
-    waiting = [("standard", "Ladder"), ("standard", "Traditional_Ladder")]
     held = []
     data = _build(
         tmp_path,
-        {"historic": [_role_raw()]},
+        {
+            "standard": [_unready("Ladder"), _unready("Traditional_Ladder")],
+            "historic": [_role_raw()],
+        },
         previous=previous,
         held_back=held,
-        not_ready=waiting,
     )
     assert held == [("standard", "the source has not computed Ladder, Traditional_Ladder yet")]
     assert data["formats"]["standard"]["periods"] == previous["formats"]["standard"]["periods"]
@@ -866,9 +922,185 @@ def test_build_holds_back_a_pool_with_no_ready_event(tmp_path):
 
 
 def test_build_refuses_when_nothing_was_ready_and_there_is_no_previous_file(tmp_path):
-    waiting = [(pool, event) for pool, events in builder.EVENTS.items() for event in events]
+    ladder = {
+        pool: [_unready(event) for event in events] for pool, events in builder.EVENTS.items()
+    }
     with pytest.raises(builder.BuildRefused, match="no format has a new period"):
-        _build(tmp_path, {}, not_ready=waiting)
+        _build(tmp_path, ladder)
+
+
+def test_build_a_pool_built_from_its_second_event_keeps_the_first_events_period(tmp_path):
+    scraper = _SlowScraper(
+        {"decks_by_event_scope_and_rank_v2/free?MetaPeriodId=75": -1}, deck_rows=CLEAN_ROWS
+    )
+    not_ready = []
+    ladder = builder.fetch_ladder(scraper, pause=0, sleep=lambda s: None, not_ready=not_ready)
+    assert not_ready == [("standard", "Ladder")]
+    data = _build(tmp_path, ladder)
+    (period,) = data["formats"]["standard"]["periods"]
+    assert (period["id"], period["start"], period["end"]) == (75, START, None)
+
+
+# --------------------------------------------------------------------------
+# The period that just ended
+
+ENDED_START = "2026-10-01T16:00:00+00:00"
+
+
+def test_first_run_reads_and_builds_the_period_that_just_ended(tmp_path):
+    scraper = _FakeScraper(deck_rows=CLEAN_ROWS)
+    ladder = builder.fetch_ladder(scraper, pause=0, have_periods=builder.period_ids(None))
+    ids = [(raw["id"], raw["source_id"], raw["end"]) for raw in ladder["standard"]]
+    assert ids == [
+        (75, 75, None),
+        (75, 76, None),
+        (70, 70, START),  # the latest end of Ladder, not period 60
+        (70, 71, START),  # Bo3's own times are not used
+    ]
+    assert len([url for url in scraper.urls if "_by_event_" in url]) == 8
+    data = _build(tmp_path, ladder)
+    periods = data["formats"]["standard"]["periods"]
+    assert [(p["id"], p["start"], p["end"]) for p in periods] == [
+        (75, START, None),
+        (70, ENDED_START, START),
+    ]
+    deck_names.parse_file(data)
+
+
+def test_weekly_run_asks_nothing_for_an_ended_period_the_file_has():
+    scraper = _FakeScraper()
+    previous = _previous_with({"standard": {"periods": [_period(70, ENDED_START, START)]}})
+    ladder = builder.fetch_ladder(scraper, pause=0, have_periods=builder.period_ids(previous))
+    queries = [url for url in scraper.urls if "_by_event_" in url]
+    assert len(queries) == 4
+    assert not any(f"MetaPeriodId={i}&" in url for url in queries for i in (60, 70, 71))
+    assert all(raw["end"] is None for raw in ladder["standard"])
+
+
+def _ended(raw, period_id=4, start=ENDED_START, end=START):
+    return dict(raw, id=period_id, start=start, end=end)
+
+
+def test_an_ended_period_that_fails_is_left_out_and_the_build_goes_on(tmp_path):
+    left, held = [], []
+    data = _build(
+        tmp_path,
+        {"standard": [_role_raw(), _ended(_low_raw())]},
+        held_back=held,
+        left_out=left,
+    )
+    assert [p["id"] for p in data["formats"]["standard"]["periods"]] == [5]
+    assert held == [] and [pool for pool, _ in left] == ["standard"]
+    assert left[0][1].startswith("ended period 4: known-answer test")
+
+    left = []
+    data = _build(
+        tmp_path,
+        {
+            "standard": [
+                _role_raw(),
+                _ended(_unready("Ladder")),
+                _ended(_unready("Traditional_Ladder")),
+            ]
+        },
+        left_out=left,
+    )
+    assert [p["id"] for p in data["formats"]["standard"]["periods"]] == [5]
+    assert left == [
+        ("standard", "ended period 4: the source has not computed Ladder, Traditional_Ladder yet")
+    ]
+
+    left = []
+    bad = dict(_ended(_role_raw()), counts={"rows": 100, "undecoded": 50})
+    data = _build(tmp_path, {"standard": [_role_raw(), bad]}, left_out=left)
+    assert [p["id"] for p in data["formats"]["standard"]["periods"]] == [5]
+    assert left == [("standard", "ended period 4: 50 of 100 lists failed to decode")]
+
+
+def test_an_ended_period_counts_toward_the_four_period_limit(tmp_path):
+    previous = _previous_with(
+        {
+            "standard": {
+                "periods": [
+                    _period(3, "2026-09-01T16:00:00+00:00"),  # still open in the old file
+                    _period(2, "2026-08-01T16:00:00+00:00", "2026-09-01T16:00:00+00:00"),
+                    _period(1, "2026-07-01T16:00:00+00:00", "2026-08-01T16:00:00+00:00"),
+                ]
+            }
+        }
+    )
+    data = _build(tmp_path, {"standard": [_role_raw(), _ended(_role_raw())]}, previous=previous)
+    periods = data["formats"]["standard"]["periods"]
+    assert [p["id"] for p in periods] == [5, 4, 3, 2]
+    assert periods[1]["end"] == START
+    assert periods[2]["end"] == ENDED_START  # closed where the ended period starts
+
+    # The open period not ready (held back): the ended one still joins, four at most.
+    previous["formats"]["standard"]["periods"].append(
+        _period(0, "2026-06-01T16:00:00+00:00", "2026-07-01T16:00:00+00:00")
+    )
+    data = _build(
+        tmp_path,
+        {
+            "standard": [_unready("Ladder"), _ended(_role_raw())],
+            "historic": [_role_raw()],
+        },
+        previous=previous,
+    )
+    assert [p["id"] for p in data["formats"]["standard"]["periods"]] == [4, 3, 2, 1]
+
+
+# --------------------------------------------------------------------------
+# Brawl's makeup
+
+
+def _makeup_of(data, pool):
+    return data["formats"][pool].get("makeup")
+
+
+def _brawl_lines(lines):
+    return [line for line in lines if line.startswith("brawl: ") and "makeup" in line]
+
+
+def test_brawl_falls_back_to_standard_then_to_the_starting_values(tmp_path):
+    lines = []
+    data = _build(tmp_path, {"standard": [_role_raw()]}, log=lines.append)
+    assert _makeup_of(data, "brawl") == dict(_makeup_of(data, "standard"), provisional=True)
+    assert _brawl_lines(lines) == ["brawl: provisional makeup cut-offs copied from standard"]
+
+    lines = []
+    data = _build(tmp_path, {"standard": [_role_raw()]}, card_info={}, log=lines.append)
+    assert _makeup_of(data, "standard") is None
+    assert _makeup_of(data, "brawl") == dict(builder.STARTING_MAKEUP, provisional=True)
+    assert _brawl_lines(lines) == ["brawl: provisional makeup cut-offs from the starting values"]
+
+
+def test_brawl_prefers_historic_to_standard(tmp_path):
+    lines = []
+    data = _build(
+        tmp_path, {"standard": [_role_raw()], "historic": [_role_raw()]}, log=lines.append
+    )
+    assert _makeup_of(data, "brawl") == dict(_makeup_of(data, "historic"), provisional=True)
+    assert _brawl_lines(lines) == ["brawl: provisional makeup cut-offs copied from historic"]
+
+
+def test_brawl_tunes_its_own_role_named_lists(tmp_path):
+    brawl = _role_raw(event="Brawl_Ladder")
+    lines = []
+    data = _build(tmp_path, {"standard": [_role_raw()], "brawl": [brawl]}, log=lines.append)
+    assert _makeup_of(data, "brawl")["provisional"] is False
+    assert _brawl_lines(lines) == ["brawl: makeup cut-offs tuned on its own lists"]
+
+
+def test_brawl_role_named_lists_under_the_bar_fall_back(tmp_path):
+    # Names that say the opposite of the cards: tuning cannot reach the bar.
+    brawl = _raw(
+        [_list(1, 300, CONTROL), _list(2, 200, AGGRO), _list(3, 100, CONTROL)],
+        {1: "Mono-Red Aggro", 2: "Azorius Control", 3: "Golgari Midrange"},
+        event="Brawl_Ladder",
+    )
+    data = _build(tmp_path, {"standard": [_role_raw()], "brawl": [brawl]})
+    assert _makeup_of(data, "brawl") == dict(_makeup_of(data, "standard"), provisional=True)
 
 
 def test_cli_a_ladder_read_error_is_one_line_and_exit_1(tmp_path, monkeypatch, capsys):
@@ -882,6 +1114,20 @@ def test_cli_a_ladder_read_error_is_one_line_and_exit_1(tmp_path, monkeypatch, c
     assert cli.main(["--previous", "none", "--out", str(out)]) == 1
     err = capsys.readouterr().err.strip().splitlines()
     assert len(err) == 1 and err[0].startswith("Build refused: reading the ladder failed:")
+    assert not out.exists()
+
+
+def test_cli_a_network_error_on_the_fetch_is_one_line_and_exit_1(tmp_path, monkeypatch, capsys):
+    _offline_build(monkeypatch, tmp_path, {})
+
+    def offline(scraper, **kwargs):
+        raise requests.ConnectionError("connection refused")
+
+    monkeypatch.setattr(cli.builder, "fetch_ladder", offline)
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--previous", "none", "--out", str(out)]) == 1
+    err = capsys.readouterr().err.strip().splitlines()
+    assert err == ["Build refused: reading the ladder failed: connection refused"]
     assert not out.exists()
 
 
