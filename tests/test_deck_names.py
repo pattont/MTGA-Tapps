@@ -190,6 +190,38 @@ def test_parse_bytes_refuses_oversized_and_non_json():
         deck_names.parse_bytes(b"{not json")
 
 
+HUGE_INT = "1" + "0" * 400
+
+
+@pytest.mark.parametrize(
+    "old, where",
+    [
+        ('"ethereal armor": 0.97', "cards['ethereal armor']"),
+        ('"aggro_mana": 2.3', "makeup.aggro_mana"),
+    ],
+)
+def test_parse_bytes_refuses_a_number_too_large_for_a_float(old, where):
+    text = json.dumps(SAMPLE_FILE)
+    assert old in text
+    key = old.split(":")[0]
+    raw = text.replace(old, f"{key}: {HUGE_INT}", 1).encode("utf-8")
+    with pytest.raises(deck_names.DeckFileError, match=r"too large") as caught:
+        deck_names.parse_bytes(raw)
+    assert where in str(caught.value)
+
+
+def test_parse_file_refuses_a_number_too_large_for_a_float():
+    data = copy.deepcopy(SAMPLE_FILE)
+    _deck(data)["cards"]["ethereal armor"] = 10**400
+    with pytest.raises(deck_names.DeckFileError):
+        deck_names.parse_file(data)
+
+
+def test_parse_bytes_refuses_deep_nesting():
+    with pytest.raises(deck_names.DeckFileError):
+        deck_names.parse_bytes(b"[" * 200000 + b"]" * 200000)
+
+
 def test_parse_bytes_refuses_text_that_is_not_utf8():
     with pytest.raises(deck_names.DeckFileError):
         deck_names.parse_bytes(b'{"schema": 1, "built": "\xff"}')

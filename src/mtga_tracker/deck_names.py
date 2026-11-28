@@ -110,7 +110,7 @@ def parse_bytes(raw: bytes) -> DeckFile:
         raise DeckFileError(f"file is {len(raw)} bytes, over {MAX_FILE_BYTES}")
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise DeckFileError(f"not a JSON file: {exc}") from None
     return parse_file(data)
 
@@ -298,9 +298,24 @@ def _when(text: str, where: str = "time") -> datetime:
 
 
 def _number(value: Any, where: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise DeckFileError(f"{where}: expected a number, got {value!r}")
-    return float(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise DeckFileError(f"{where}: expected a number, got {_show(value)}")
+    try:
+        number = float(value)
+    except OverflowError:
+        raise DeckFileError(f"{where}: number too large, got {_show(value)}") from None
+    if not math.isfinite(number):
+        raise DeckFileError(f"{where}: expected a finite number, got {_show(value)}")
+    return number
+
+
+def _show(value: Any) -> str:
+    """A short repr for an error message; a huge int's repr can itself fail."""
+    try:
+        text = repr(value)
+    except ValueError:
+        return f"<{type(value).__name__}>"
+    return text if len(text) <= 60 else text[:57] + "..."
 
 
 def _flag(value: Any, where: str) -> bool:
