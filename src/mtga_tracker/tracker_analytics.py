@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .analytics import AnalyticsStore, SessionSnapshot
-from . import game_derived
+from . import deck_names_file, deck_names_games, game_derived
 from .analytics_persistence import (
     analytics_card_base_name,
     persist_card_summary,
@@ -2373,6 +2373,15 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 )
             except Exception as exc:  # noqa: BLE001 - an optimisation must never cost a game
                 self._report_analytics_persistence_error("derived values", game_id, exc)
+
+            # The opponent's deck name, from every game of the match so far.
+            try:
+                self._run_analytics_write(
+                    conn,
+                    lambda: deck_names_games.name_game(conn, game_id, deck_names_file.current()),
+                )
+            except Exception as exc:  # noqa: BLE001 - a name must never cost a game
+                self._report_analytics_persistence_error("deck name", game_id, exc)
 
             try:
                 self._run_analytics_write(
