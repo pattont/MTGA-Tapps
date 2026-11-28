@@ -76,7 +76,13 @@ def _skip_set(set_code: str) -> bool:
 def _card_kingdom_entries(
     rows: Iterable[Dict[str, Any]], base_url: str
 ) -> Iterator[Tuple[str, Entry]]:
-    """One entry per Card Kingdom SKU: SKU "FINV-064" is a foil, set INV, number 64."""
+    """One entry per Card Kingdom SKU: SKU "FINV-064" is a foil, set INV, number 64.
+
+    ``price_retail`` is the near-mint price, so a SKU counts as in stock only
+    when it has near-mint copies (``condition_values.nm_qty``). ``qty_retail``
+    adds up every condition, which would list a card at the NM price when
+    only played copies are left. Rows without the breakdown fall back to it.
+    """
     for row in rows:
         name = str(row.get("name") or "").strip()
         price = _number(row.get("price_retail"))
@@ -92,13 +98,18 @@ def _card_kingdom_entries(
         label = f"{edition} {variation}".lower()
         if _skip_set(set_code) or any(word in label for word in _CK_SKIP_EDITIONS):
             continue
+        conditions = row.get("condition_values")
+        if isinstance(conditions, dict) and "nm_qty" in conditions:
+            stock = conditions.get("nm_qty")
+        else:
+            stock = row.get("qty_retail")
         yield name, {
             "usd": round(price, 2),
             "set": set_code.upper(),
             "set_name": f"{edition} ({variation})" if variation else edition,
             "collector_number": number.lstrip("0") or number,
             "finish": "foil" if foil else "nonfoil",
-            "in_stock": int(row.get("qty_retail") or 0) > 0,
+            "in_stock": int(stock or 0) > 0,
             "url": (
                 base_url.rstrip("/") + "/" + str(row.get("url") or "").lstrip("/")
                 if row.get("url")

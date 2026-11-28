@@ -75,6 +75,19 @@ function plainLines(lines: CartLine[]): string[] {
   return lines.map((line) => `${line.quantity} ${storeName(line.name)}`);
 }
 
+/**
+ * Card Kingdom's deck builder documents `%20` for spaces and requires CRLF
+ * (`%0D%0A`) between cards, so its query is percent-encoded by hand rather
+ * than by URLSearchParams, which writes spaces as `+`.
+ */
+function percentQuery(base: string, params: Record<string, string>): string {
+  const query = Object.entries(params)
+    .filter(([, value]) => value)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  return query ? `${base}?${query}` : base;
+}
+
 function withQuery(base: string, params: Record<string, string>): string {
   const url = new URL(base);
   for (const [key, value] of Object.entries(params)) {
@@ -107,11 +120,18 @@ export const PAPER_VENDORS: PaperVendor[] = [
     supportsSetCodes: false,
     buildRequest(lines) {
       const tracked: Record<string, string> = AFFILIATE.cardkingdom
-        ? { partner: AFFILIATE.cardkingdom, utm_source: SOURCE, utm_medium: 'affiliate', utm_campaign: SOURCE }
+        ? {
+          partner: AFFILIATE.cardkingdom,
+          // Tells this app's referrals apart from the partner's other sites.
+          partner_args: SOURCE,
+          utm_source: SOURCE,
+          utm_medium: 'affiliate',
+          utm_campaign: SOURCE,
+        }
         : {};
       return {
         kind: 'link',
-        url: withQuery('https://www.cardkingdom.com/builder', { ...tracked, c: plainLines(lines).join('\n') }),
+        url: percentQuery('https://www.cardkingdom.com/builder', { ...tracked, c: plainLines(lines).join('\r\n') }),
       };
     },
   },

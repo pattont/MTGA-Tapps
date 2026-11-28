@@ -1,7 +1,7 @@
 /**
  * Store prices from the dashboard's /api/paper-prices endpoint, which keeps a
  * daily copy of Card Kingdom's and Mana Pool's public price lists
- * (src/mtga_tracker/paper_prices.py). The first lookup of the day answers
+ * (src/mtga_tracker/paper_prices.py). A lookup with no copy yet answers
  * "loading" while the list downloads, so this polls until it's ready.
  */
 

@@ -68,10 +68,22 @@ describe('paper store requests', () => {
 
   it('builds Card Kingdom and Mana Pool links, adding partner codes only when set', () => {
     const plain = link('cardkingdom');
-    expect(plain.searchParams.get('c')).toBe('4 Fable of the Mirror-Breaker\n2 Lightning Bolt');
+    expect(plain.origin + plain.pathname).toBe('https://www.cardkingdom.com/builder');
+    // Card Kingdom requires CRLF between cards and documents %20 for spaces.
+    expect(plain.search).toBe('?c=4%20Fable%20of%20the%20Mirror-Breaker%0D%0A2%20Lightning%20Bolt');
+    expect(plain.searchParams.get('c')).toBe('4 Fable of the Mirror-Breaker\r\n2 Lightning Bolt');
     expect(plain.searchParams.has('partner')).toBe(false);
     AFFILIATE.cardkingdom = 'tapps';
-    expect(link('cardkingdom').searchParams.get('partner')).toBe('tapps');
+    const tracked = link('cardkingdom');
+    expect(Object.fromEntries(tracked.searchParams)).toEqual({
+      partner: 'tapps',
+      partner_args: 'tappstracker',
+      utm_source: 'tappstracker',
+      utm_medium: 'affiliate',
+      utm_campaign: 'tappstracker',
+      c: '4 Fable of the Mirror-Breaker\r\n2 Lightning Bolt',
+    });
+    expect(tracked.search).not.toContain('+');
 
     const pool = link('manapool');
     expect(pool.origin + pool.pathname).toBe('https://manapool.com/add-deck');

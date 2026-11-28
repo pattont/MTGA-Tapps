@@ -64,6 +64,29 @@ CARD_KINGDOM_ROWS = [
         "qty_retail": 0,
         "url": "mtg/m10/bolt-foil",
     },
+    # Only played copies left: priced at near mint, so not in stock.
+    {
+        "name": "Negate",
+        "sku": "M20-069",
+        "edition": "Core Set 2020",
+        "variation": "",
+        "is_foil": "false",
+        "price_retail": "0.25",
+        "qty_retail": 12,
+        "url": "mtg/m20/negate",
+        "condition_values": {"nm_price": "0.25", "nm_qty": 0, "ex_price": "0.20", "ex_qty": 12},
+    },
+    {
+        "name": "Negate",
+        "sku": "RIX-044",
+        "edition": "Rivals of Ixalan",
+        "variation": "",
+        "is_foil": "false",
+        "price_retail": "0.35",
+        "qty_retail": 5,
+        "url": "mtg/rix/negate",
+        "condition_values": {"nm_price": "0.35", "nm_qty": 2, "ex_price": "0.28", "ex_qty": 3},
+    },
     # Not a playable printing.
     {
         "name": "Lightning Bolt",
@@ -156,6 +179,9 @@ def test_card_kingdom_index_prefers_in_stock_then_cheapest_and_skips_memorabilia
     # The only playable Bolt is sold out: still listed, flagged out of stock.
     bolt = index["lightning bolt"]
     assert (bolt["set"], bolt["finish"], bolt["in_stock"]) == ("M10", "foil", False)
+    # The cheaper Negate has only played copies, so the near-mint one is listed.
+    negate = index["negate"]
+    assert (negate["usd"], negate["set"], negate["in_stock"]) == (0.35, "RIX", True)
 
     found = paper_prices.lookup(
         index, ["Fable of the Mirror-Breaker // Reflection of Kiki-Jiki", "Nope"]

@@ -199,7 +199,7 @@ describe('BuyPaperDialog', () => {
     await waitFor(() => expect(open).toHaveBeenCalled());
     const url = new URL(String(open.mock.calls[0][0]));
     expect(url.origin + url.pathname).toBe('https://www.cardkingdom.com/builder');
-    expect(url.searchParams.get('c')).toBe('4 Opt\n20 Island\n3 Negate');
+    expect(url.searchParams.get('c')).toBe('4 Opt\r\n20 Island\r\n3 Negate');
     expect(open.mock.calls[0][1]).toBe('_blank');
     expect(screen.getByRole('status')).toHaveTextContent('Opened Card Kingdom in a new tab.');
     expect(JSON.parse(localStorage.getItem('mtga-tracker-buy-paper-v1')!).vendor).toBe('cardkingdom');

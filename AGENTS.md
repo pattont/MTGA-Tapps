@@ -843,8 +843,9 @@ Primary code paths:
   Never add per-card requests. Settled results cache in localStorage for 24 h.
   Card Kingdom and Mana Pool price from their own public lists:
   `src/mtga_tracker/paper_prices.py` downloads each (50–70 MB) on a background
-  thread at most daily. It stream-parses with ijson, keeps the cheapest in-stock
-  copy per name and face, and caches the result in `<data dir>/paper_prices/`;
+  thread at most daily. It stream-parses with
+  ijson, keeps the cheapest in-stock copy per name and face (Card Kingdom's price
+  is near mint, so only `nm_qty` counts as stock), and caches the result in `<data dir>/paper_prices/`;
   `GET /api/paper-prices` answers ready/loading/error and never blocks. The
   dialog loads both lists when it opens, for the store list. That list is the
   only store picker (no dropdown) and shows each store's total. A store shows only
