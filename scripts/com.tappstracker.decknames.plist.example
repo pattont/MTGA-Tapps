@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Weekly deck-names build and upload on the maintainer's Mac.
+
+  Copy to ~/Library/LaunchAgents/com.tappstracker.decknames.plist, replace
+  /Users/USERNAME/path/to/MTGA-Tapps with the checkout and USERNAME with the account
+  (launchd does not expand ~), then:
+
+      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tappstracker.decknames.plist
+
+  The run uploads only when every check passes; a refused or failed run changes nothing
+  online and leaves its reason in the log beside the env file.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.tappstracker.decknames</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/USERNAME/path/to/MTGA-Tapps/venv/bin/python</string>
+        <string>/Users/USERNAME/path/to/MTGA-Tapps/scripts/build_deck_names.py</string>
+        <string>--publish</string>
+        <string>--out</string>
+        <string>/Users/USERNAME/.config/tapps-tracker/deck_names.json</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/USERNAME/path/to/MTGA-Tapps</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>3</integer>
+        <key>Hour</key>
+        <integer>6</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/USERNAME/.config/tapps-tracker/deck-names.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/USERNAME/.config/tapps-tracker/deck-names.log</string>
+</dict>
+</plist>
