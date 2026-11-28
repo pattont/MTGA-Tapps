@@ -3,7 +3,10 @@ evidence gathered from the database, the name written to every game of a
 match, and the game-end call that must never cost the game."""
 
 import sqlite3
+import time
 from datetime import datetime
+
+import pytest
 
 from mtga_tracker import backup, deck_names, deck_names_file, deck_names_games
 from mtga_tracker.analytics import AnalyticsStore
@@ -232,6 +235,70 @@ def test_the_match_period_comes_from_its_first_game(tmp_path):
 
     assert _opponent_row(conn, "g9") == ("Mono-White Auras", "list", 1)
     assert _opponent_row(conn, "g1") == ("Mono-White Auras", "list", 1)
+    store.close()
+
+
+@pytest.fixture
+def local_zone(monkeypatch):
+    """Pin the process time zone; restored (and re-read) afterwards."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset is not available on this platform")
+
+    def pin(zone):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+
+    yield pin
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_game_start_reads_a_stored_time_without_a_zone_as_local(local_zone):
+    fmt = _deck_file().formats["standard"]
+    # Period 2 starts 2026-11-10 16:00 UTC: 11:00 in New York, 01:00 the next
+    # day in Tokyo.
+    local_zone("America/New_York")
+    start = deck_names_games.game_start("2026-11-10T12:00:00")
+    assert start == "2026-11-10T12:00:00-05:00"
+    assert deck_names.period_for(fmt, start).id == 2
+    # Read as UTC it would have fallen in period 1.
+    assert deck_names.period_for(fmt, "2026-11-10T12:00:00").id == 1
+
+    local_zone("Asia/Tokyo")
+    start = deck_names_games.game_start("2026-11-11T00:30:00")
+    assert start == "2026-11-11T00:30:00+09:00"
+    assert deck_names.period_for(fmt, start).id == 1
+    assert deck_names.period_for(fmt, "2026-11-11T00:30:00").id == 2
+
+
+def test_game_start_keeps_a_zone_and_refuses_garbage(local_zone):
+    local_zone("Asia/Tokyo")
+    assert deck_names_games.game_start("2026-11-10T15:30:00+00:00") == "2026-11-10T15:30:00+00:00"
+    assert deck_names_games.game_start("2026-11-10T15:30:00Z") == "2026-11-10T15:30:00+00:00"
+    assert deck_names_games.game_start(" 2026-11-10T15:30:00.123456-05:00 ") == (
+        "2026-11-10T15:30:00.123456-05:00"
+    )
+    for value in (None, "", "   ", "not a time", "2026-13-45T99:00:00", 12345):
+        assert deck_names_games.game_start(value) is None
+
+
+def test_a_game_stored_as_local_time_gets_its_own_periods_name(tmp_path, local_zone):
+    local_zone("America/New_York")
+    store, conn = _store(tmp_path)
+    _match(conn, "M1", "Ladder")
+    # 11:30 in New York is 16:30 UTC: just after period 2 started.
+    _game(
+        conn,
+        "g1",
+        "M1",
+        "2026-11-10T11:30:00",
+        ["Ethereal Armor", "Audacity", "Sheltered by Ghosts"],
+    )
+
+    assert deck_names_games.name_match(conn, "M1", _deck_file()) == deck_names.Match(
+        "Mono-White Auras", "list", 2
+    )
+    assert _opponent_row(conn, "g1") == ("Mono-White Auras", "list", 2)
     store.close()
 
 

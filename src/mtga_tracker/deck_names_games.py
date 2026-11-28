@@ -17,6 +17,7 @@ match whose later games are still being played.
 
 import re
 import sqlite3
+from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from . import deck_names
@@ -96,13 +97,36 @@ def evidence(
     return seen, colours, info
 
 
+def game_start(stored: Optional[str]) -> Optional[str]:
+    """A stored game start as an aware ISO time, or None.
+
+    The tracker stores the log's wall-clock time with no zone: local time on
+    this machine, so it is given this machine's zone (``deck_names`` would
+    read a bare time as UTC and put a game near a period change in the wrong
+    period). A time that carries a zone keeps it. None, empty or unreadable
+    input gives None; this never raises.
+    """
+    if not isinstance(stored, str) or not stored.strip():
+        return None
+    text = stored.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(text)
+        if moment.tzinfo is None:
+            moment = moment.astimezone()
+        return moment.isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def name_match(
     conn: sqlite3.Connection, match_id: Any, deck_file: Optional[DeckFile]
 ) -> Optional[Match]:
     """Name the opponent's deck from every game of the match and store it.
 
     The pool comes from ``matches.format`` and the period from the start of the
-    match's first game. In Brawl the colours are the opponent commanders' colour
+    match's first game (local time, see ``game_start``). In Brawl the colours are the opponent commanders' colour
     identity (the cards seen when none is recorded). The result goes to the
     opponent's row of every game of the match, ``none`` when nothing is found.
     Does nothing and returns None when ``deck_file`` is None, the format has no
@@ -133,7 +157,7 @@ def name_match(
     seen, colours, info = evidence(conn, opponents)
     if pool == "brawl":
         colours = _commander_colours(conn, opponents) or colours
-    result = deck_names.match(deck_file, pool, seen, colours, first[0], info)
+    result = deck_names.match(deck_file, pool, seen, colours, game_start(first[0]), info)
     values = (result.name, result.source, result.period) if result else (None, NOTHING_FOUND, None)
     for placeholders, chunk in _chunks(opponents):
         conn.execute(
