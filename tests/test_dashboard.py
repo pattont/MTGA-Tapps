@@ -4880,7 +4880,7 @@ def test_matchup_rows_group_by_the_shown_deck_name(tmp_path):
     ]
 
 
-def test_matchup_rows_number_bo3_games_over_the_whole_match(tmp_path):
+def test_matchup_rows_keep_the_game_number_under_a_date_filter(tmp_path):
     """A date filter that leaves out game 1 of a match does not make game 2
     the first."""
     db_path = _matchup_db(tmp_path)
@@ -4888,6 +4888,44 @@ def test_matchup_rows_number_bo3_games_over_the_whole_match(tmp_path):
     rows = dashboard_snapshot(db_path, since="2026-06-05")["matchups"]
 
     assert rows == [_matchup("Boros Mouse", "Mono-Red Aggro", 2, 2, 0, 100.0, later=(2, 0))]
+
+
+def test_matchup_rows_split_bo3_games_by_the_stored_game_number(tmp_path):
+    """A match whose only saved game is game 2 (game 1 was never persisted)
+    counts it as a later game; a Bo3 game without a number counts in neither
+    half but still in the totals."""
+    db_path = _matchup_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.executemany(
+            "insert into matches (id, session_id, format, queue, event_name, best_of) "
+            "values (?, 's', 'Traditional_Ladder', 'Traditional_Ladder', "
+            "'Traditional_Ladder', 3)",
+            [("bo3-late",), ("bo3-unnumbered",)],
+        )
+        for game_id, match_id, number, outcome in (
+            ("late", "bo3-late", 2, "win"),
+            ("unnumbered", "bo3-unnumbered", None, "loss"),
+        ):
+            conn.execute(
+                "insert into games (id, session_id, match_id, game_number, started_at, outcome) "
+                "values (?, 's', ?, ?, '2026-06-06T01:00:00', ?)",
+                (game_id, match_id, number, outcome),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, deck_name) "
+                "values (?, ?, 1, 'player', 'Tapps', 'Orzhov Tokens')",
+                (f"p-{game_id}", game_id),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, "
+                "deck_match, deck_match_source) "
+                "values (?, ?, 2, 'opponent', 'Opponent', 'Azorius Control', 'list')",
+                (f"o-{game_id}", game_id),
+            )
+
+    rows = dashboard_snapshot(db_path, deck="Orzhov Tokens")["matchups"]
+
+    assert rows == [_matchup("Orzhov Tokens", "Azorius Control", 2, 1, 1, 50.0, later=(1, 0))]
 
 
 def test_matchup_rows_without_the_deck_match_columns_use_the_ai_name(tmp_path):

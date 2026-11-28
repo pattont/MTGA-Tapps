@@ -1513,24 +1513,22 @@ def _opponent_threat_rows(
     return rows
 
 
-#: The counts of a matchup row: every game, then the wins and losses of game 1
-#: and of games 2-3 of Bo3 matches.
-_MATCHUP_COUNTS = (
-    "games",
-    "wins",
-    "losses",
-    "g1_wins",
-    "g1_losses",
-    "later_wins",
-    "later_losses",
-)
+#: A matchup row's counts of every game.
+_MATCHUP_TOTALS = ("games", "wins", "losses")
+#: Its wins and losses in game 1 and in games 2-3 of Bo3 matches.
+_MATCHUP_BO3_SPLIT = ("g1_wins", "g1_losses", "later_wins", "later_losses")
 #: A matchup row's keys, in the order the payload lists them.
 _MATCHUP_ROW_KEYS = (
     "deck_name",
     "opponent_deck",
-    *_MATCHUP_COUNTS[:3],
+    "games",
+    "wins",
+    "losses",
     "win_rate",
-    *_MATCHUP_COUNTS[3:],
+    "g1_wins",
+    "g1_losses",
+    "later_wins",
+    "later_losses",
 )
 
 
@@ -1541,24 +1539,16 @@ def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> Li
 
     Only constructed games count: a game whose format has no deck pool
     (limited, Midweek Magic...) or the Brawl pool is left out. ``g1_*`` and
-    ``later_*`` split the games of Bo3 matches into each match's first game
-    and the rest; a game's number comes from every game of its match, also
-    those outside the filter, so a date filter never makes game 2 the first.
+    ``later_*`` split the games of Bo3 matches by Arena's own game number
+    (``games.game_number``), so a filter that leaves out game 1, or a game 1
+    never saved, never makes game 2 the first. A game without a number
+    counts in neither half.
     """
     has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
     deck_sql = "COALESCE(pp.deck_name, '(unknown)')"
     opponent_sql = deck_names_games.shown_name_sql("po", has_columns)
     rows = conn.execute(
         f"""
-        WITH numbered AS (
-          SELECT
-            gn.id AS game_id,
-            ROW_NUMBER() OVER (
-              PARTITION BY gn.match_id ORDER BY gn.started_at, gn.id
-            ) AS game_number
-          FROM games gn
-          WHERE gn.match_id IN (SELECT g.match_id FROM games g WHERE {where})
-        )
         SELECT
           {deck_sql},
           {opponent_sql},
@@ -1567,21 +1557,21 @@ def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> Li
           COUNT(*),
           SUM(g.outcome = 'win'),
           SUM(g.outcome = 'loss'),
-          SUM(g.outcome = 'win' AND n.game_number = 1),
-          SUM(g.outcome = 'loss' AND n.game_number = 1),
-          SUM(g.outcome = 'win' AND n.game_number > 1),
-          SUM(g.outcome = 'loss' AND n.game_number > 1)
+          SUM(g.outcome = 'win' AND g.game_number = 1),
+          SUM(g.outcome = 'loss' AND g.game_number = 1),
+          SUM(g.outcome = 'win' AND g.game_number > 1),
+          SUM(g.outcome = 'loss' AND g.game_number > 1)
         FROM games g
         CROSS JOIN matches m ON m.id = g.match_id
         CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
         CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
-        CROSS JOIN numbered n ON n.game_id = g.id
         WHERE {where}
         GROUP BY {deck_sql}, {opponent_sql}, m.format, COALESCE(m.best_of, 1)
         """,
-        [*params, *params],
+        params,
     ).fetchall()
     merged: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {}
+    totals_width = len(_MATCHUP_TOTALS)
     for deck_name, opponent_deck, raw_format, best_of, *counts in rows:
         pool = deck_pool(raw_format)
         if pool is None or pool == "brawl":
@@ -1591,12 +1581,13 @@ def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> Li
             {
                 "deck_name": deck_name,
                 "opponent_deck": opponent_deck,
-                **{name: 0 for name in _MATCHUP_COUNTS},
+                **{name: 0 for name in _MATCHUP_TOTALS + _MATCHUP_BO3_SPLIT},
             },
         )
-        is_bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
-        for name, count in zip(_MATCHUP_COUNTS, counts):
-            if is_bo3 or not name.startswith(("g1_", "later_")):
+        for name, count in zip(_MATCHUP_TOTALS, counts[:totals_width]):
+            row[name] += int(count or 0)
+        if normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3:
+            for name, count in zip(_MATCHUP_BO3_SPLIT, counts[totals_width:]):
                 row[name] += int(count or 0)
     result = []
     for row in merged.values():
