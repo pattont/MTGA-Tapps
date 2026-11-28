@@ -956,6 +956,9 @@ def _live_match(
         return None
     names = tuple(str(name) for name in _json_list(opponent_cards_json))
     commander_names = tuple(str(name) for name in commanders if name)
+    # The key leaves out the `cards` table: a colour or type learned for a seen
+    # card (the startup and game-end backfills) shows only once the memo expires,
+    # up to LIVE_MATCH_MEMO_SECONDS later.
     key = (deck_file.built, names, pool, commander_names, started_at)
     cached = _live_match_cache.get(cache_scope) if cache_scope is not None else None
     if cached is not None and cached[0] == key and time.monotonic() < cached[2]:
@@ -963,8 +966,9 @@ def _live_match(
     try:
         result = _name_live_cards(conn, deck_file, pool, names, commander_names, started_at)
     except Exception as exc:  # noqa: BLE001 - naming must never break a live page
+        # Memoised as no name below, so a broken file logs once per memo life.
         print(f"Deck names: could not name the live game ({exc})", file=sys.stderr)
-        return None
+        result = None
     if cache_scope is not None:
         if len(_live_match_cache) > 8:
             _live_match_cache.clear()
@@ -1632,7 +1636,8 @@ def _overlay_opponent(
     (`_archetype_guess`), the file's name from the deck's role or makeup
     (`role`, `makeup`), the colour name, or nothing yet. In Brawl the label
     stays the commander and `deck.type` (only when there is one) carries
-    the file's role or makeup name. A file name's record is the colours'."""
+    the file's role or makeup name. A file name carries no record: the only
+    one at hand would be the colours', which is not a record against it."""
     if not status or not state or not (state.get("game_active") or state.get("game_over")):
         return None
     in_game = bool(status.get("in_game"))
@@ -1674,9 +1679,6 @@ def _overlay_opponent(
         by_file = fixed or (named if guess is None else None)
         if by_file is not None:
             deck = {"label": by_file.name, "source": by_file.source, "matched_cards": None}
-            by_color = _color_record(conn, colors, False, cache_scope)
-            if by_color:
-                record = {"wins": by_color["wins"], "losses": by_color["losses"]}
         elif guess:
             deck = {
                 "label": guess["archetype"],

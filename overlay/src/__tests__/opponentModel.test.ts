@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandText, deckLine, railTitle } from '../opponentModel';
+import { bandText, deckLine, opponentRecord, railTitle } from '../opponentModel';
 import type { OverlayOpponent } from '../types';
 import { opponentBlock } from './fixtures';
 
@@ -14,7 +14,19 @@ describe('deck names in the opponent panel', () => {
     expect(deckLine(named({ source: 'rule' }))).toEqual({ name: 'Rakdos Midrange', note: 'From its signature cards' });
     expect(bandText(named({ source: 'list' }))).toEqual({ label: 'Their deck', note: 'Matches current meta decks' });
     expect(bandText(named({ source: 'rule' }))).toEqual({ label: 'Their deck', note: 'From its signature cards' });
-    expect(railTitle(named({ source: 'list' }))).toBe('Rakdos Midrange (matches current meta decks) · You 3–1');
+    // A file name has no record against it (an older tracker sent the colours').
+    expect(railTitle(named({ source: 'list' }))).toBe('Rakdos Midrange (matches current meta decks)');
+  });
+
+  it('shows no record beside a deck-names file name, and keeps the others', () => {
+    for (const source of ['list', 'rule', 'role', 'makeup'] as const) {
+      expect(opponentRecord(named({ source }))).toBeNull();
+    }
+    expect(opponentRecord(named({ source: 'history', matched_cards: 3 }))).toEqual({ wins: 3, losses: 1 });
+    expect(opponentRecord(named({ source: 'colors' }))).toEqual({ wins: 3, losses: 1 });
+    expect(opponentRecord(named({ source: 'commander' }))).toEqual({ wins: 3, losses: 1 });
+    expect(opponentRecord(null)).toBeNull();
+    expect(railTitle(named({ source: 'history', matched_cards: 3 }))).toBe('Rakdos Midrange (likely · 3 cards match your history) · You 3–1');
   });
 
   it('says a role or makeup name comes from the colours and cards', () => {

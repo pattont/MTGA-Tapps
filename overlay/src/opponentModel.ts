@@ -87,11 +87,20 @@ export function bandText(opponent: OverlayOpponent | null | undefined): { label:
   return { label: 'Their deck', note: DECK_MATCH_NOTES[deck.source] ?? 'From their colours' };
 }
 
+/** Your record against the deck line's subject: none beside a deck-names file
+    name (the tracker sends none; an older build of it sent the colours'), as the
+    Stream Kit's opponent widget and the Live Scoreboard show none. */
+export function opponentRecord(opponent: OverlayOpponent | null | undefined): OverlayOpponent['record'] {
+  if (!opponent || opponent.deck.source in DECK_MATCH_NOTES) return null;
+  return opponent.record ?? null;
+}
+
 /** The rail's tooltip: the deck line in words. */
 export function railTitle(opponent: OverlayOpponent | null | undefined): string {
   const { name, note } = deckLine(opponent);
   if (!opponent) return 'Opponent';
-  const record = opponent.record ? ` · You ${opponent.record.wins}–${opponent.record.losses}` : '';
+  const shown = opponentRecord(opponent);
+  const record = shown ? ` · You ${shown.wins}–${shown.losses}` : '';
   return note ? `${name} (${note.toLowerCase()})${record}` : `${name}${record}`;
 }
 

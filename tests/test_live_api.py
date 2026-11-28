@@ -105,7 +105,15 @@ def test_live_payload_snapshot_today_and_events(tmp_path):
     store = _store(tmp_path)
     _log_line(store, "any console line", live=_live())
     # The feed serves game_events — the same rows the /game Timeline shows.
-    _game_event(store, "G1", "Opponent: Casts [Atraxa, Praetors' Voice]", "cast", turn=7, actor="opponent", lives=(18, 11))
+    _game_event(
+        store,
+        "G1",
+        "Opponent: Casts [Atraxa, Praetors' Voice]",
+        "cast",
+        turn=7,
+        actor="opponent",
+        lives=(18, 11),
+    )
     _game_event(store, "G2", "a different game's event", "cast", turn=2)
     store.close()
 
@@ -149,7 +157,15 @@ def test_feed_tail_and_colors_survive_game_end(tmp_path):
     assert len(mid["events"]) == 1
 
     # Game over: endgame events land, then live_status loses its game_id.
-    _game_event(store, "G1", "Opponent: lost 4 life (now 0)", "life_loss", turn=9, actor="opponent", lives=(13, 0))
+    _game_event(
+        store,
+        "G1",
+        "Opponent: lost 4 life (now 0)",
+        "life_loss",
+        turn=9,
+        actor="opponent",
+        lives=(13, 0),
+    )
     _log_line(
         store,
         "match complete",
@@ -247,7 +263,14 @@ def test_patched_event_text_reaches_delta_polls(tmp_path):
     the client merges by id)."""
     store = _store(tmp_path)
     _log_line(store, "any", live=_live())
-    _game_event(store, "G1", "Opponent: cast [Flashback (Instant)] -> [ID: 301]", "cast", turn=9, actor="opponent")
+    _game_event(
+        store,
+        "G1",
+        "Opponent: cast [Flashback (Instant)] -> [ID: 301]",
+        "cast",
+        turn=9,
+        actor="opponent",
+    )
     first = live_api.build_live_payload(tmp_path / "tracker.sqlite3")
     assert "[ID: 301]" in first["events"][0]["text"]
 
@@ -271,7 +294,14 @@ def test_unresolved_target_patches_on_reveal(tmp_path):
 
     store = _store(tmp_path)
     _log_line(store, "any", live=_live())
-    _game_event(store, "G1", "Opponent: cast [Flashback (Instant)] -> [ID: 301]", "cast", turn=9, actor="opponent")
+    _game_event(
+        store,
+        "G1",
+        "Opponent: cast [Flashback (Instant)] -> [ID: 301]",
+        "cast",
+        turn=9,
+        actor="opponent",
+    )
 
     class FakeCardDb:
         def get_card_name(self, grp_id):
@@ -344,10 +374,15 @@ def test_live_color_index_survives_missing_arena_color_column():
     assert colors == "WRG"
     # All known cards colorless -> "C" (a real color identity in MTG);
     # unknown names alone contribute nothing.
-    assert stub._live_colors_for([CardEvent("Mind Stone", "you"), CardEvent("Mystery", "you")]) == "C"
+    assert (
+        stub._live_colors_for([CardEvent("Mind Stone", "you"), CardEvent("Mystery", "you")]) == "C"
+    )
     assert stub._live_colors_for([CardEvent("Mystery", "you")]) == ""
     # A colorless card next to colored ones never repaints the side.
-    assert stub._live_colors_for([CardEvent("Mind Stone", "you"), CardEvent("Llanowar Elves", "you")]) == "G"
+    assert (
+        stub._live_colors_for([CardEvent("Mind Stone", "you"), CardEvent("Llanowar Elves", "you")])
+        == "G"
+    )
 
 
 def test_offline_and_idle_states(tmp_path):
@@ -469,16 +504,12 @@ def test_startup_settings_endpoint_validates_and_saves_independently(monkeypatch
     assert body["startup"]["start_at_login"] is False
     assert body["startup"]["open_dashboard_on_launch"] is False
 
-    status, body = settings_api.handle_post(
-        "/api/settings/startup", {"start_at_login": True}
-    )
+    status, body = settings_api.handle_post("/api/settings/startup", {"start_at_login": True})
     assert status == 200 and registrations == [True]
     assert body["startup"]["start_at_login"] is True
     assert body["startup"]["open_dashboard_on_launch"] is False
 
-    status, body = settings_api.handle_post(
-        "/api/settings/startup", {"start_at_login": "yes"}
-    )
+    status, body = settings_api.handle_post("/api/settings/startup", {"start_at_login": "yes"})
     assert status == 400
     assert "must be a boolean" in body["error"]
 
@@ -499,7 +530,9 @@ def test_settings_paths_use_the_windows_home_placeholder(monkeypatch, tmp_path):
         "startup",
         live=_live(
             in_game=0,
-            log_path=str(home / "AppData" / "LocalLow" / "Wizards Of The Coast" / "MTGA" / "Player.log"),
+            log_path=str(
+                home / "AppData" / "LocalLow" / "Wizards Of The Coast" / "MTGA" / "Player.log"
+            ),
             card_db_path=str(home / "MTGA" / "Raw_CardDatabase_abc.mtga"),
             db_path=str(home / "AppData" / "Local" / "MTGA Tracker" / "mtga_tracker.sqlite3"),
             tracker_version="9.9.9",
@@ -534,9 +567,7 @@ def _seed_history(conn, games):
         "INSERT OR IGNORE INTO tracker_sessions (id, started_at) VALUES ('SH', '2026-08-01T00:00:00')"
     )
     for game_id, deck, opponent, archetype, outcome, day in games:
-        conn.execute(
-            "INSERT INTO matches (id, session_id) VALUES (?, 'SH')", (f"m-{game_id}",)
-        )
+        conn.execute("INSERT INTO matches (id, session_id) VALUES (?, 'SH')", (f"m-{game_id}",))
         conn.execute(
             "INSERT INTO games (id, session_id, match_id, started_at, outcome) VALUES (?, 'SH', ?, ?, ?)",
             (game_id, f"m-{game_id}", f"{day}T10:00:00", outcome),
@@ -711,9 +742,24 @@ def test_archetype_guess_ignores_lands_and_contradicting_colors(tmp_path):
         ],
     )
     for pid, cards in (
-        ("b1-o", [("Mountain", "Land"), ("Glimpse the Core", "Sorcery"), ("Monastery Swiftspear", "Creature")]),
+        (
+            "b1-o",
+            [
+                ("Mountain", "Land"),
+                ("Glimpse the Core", "Sorcery"),
+                ("Monastery Swiftspear", "Creature"),
+            ],
+        ),
         ("b2-o", [("Mountain", "Land"), ("Glimpse the Core", "Sorcery")]),
-        ("b3-o", [("Forest", "Land"), ("Mountain", "Land"), ("Edge Rover", "Creature"), ("Glimpse the Core", "Sorcery")]),
+        (
+            "b3-o",
+            [
+                ("Forest", "Land"),
+                ("Mountain", "Land"),
+                ("Edge Rover", "Creature"),
+                ("Glimpse the Core", "Sorcery"),
+            ],
+        ),
     ):
         for name, kind in cards:
             conn.execute(
@@ -744,10 +790,14 @@ def test_archetype_guess_ignores_lands_and_contradicting_colors(tmp_path):
     _log_line(
         store,
         "y",
-        live=_live(opponent_cards=_json.dumps(["Mountain", "Glimpse the Core"]), opponent_colors="R"),
+        live=_live(
+            opponent_cards=_json.dumps(["Mountain", "Glimpse the Core"]), opponent_colors="R"
+        ),
     )
     store.close()
-    assert live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]["archetype_guess"] is None
+    assert (
+        live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]["archetype_guess"] is None
+    )
 
 
 def test_live_payload_rank_hidden_for_unranked(tmp_path):
@@ -1155,7 +1205,10 @@ def test_records_include_the_finished_game_between_games(tmp_path):
     _log_line(
         store,
         "y",
-        live={**_live(in_game=0, game_id=None, match_id=None), "last_game_json": json.dumps(frozen)},
+        live={
+            **_live(in_game=0, game_id=None, match_id=None),
+            "last_game_json": json.dumps(frozen),
+        },
     )
     store.close()
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
@@ -1432,7 +1485,9 @@ def test_live_feed_links_a_card_first_seen_in_a_new_game_summary(tmp_path):
         )
     after = live_api.build_live_payload(db_path, since=0)
     cards = [s for s in after["events"][0]["text_segments"] if s["kind"] == "card"]
-    assert cards and cards[0]["card_name"] == "Brand New Card" and cards[0]["card_type"] == "Creature"
+    assert (
+        cards and cards[0]["card_name"] == "Brand New Card" and cards[0]["card_type"] == "Creature"
+    )
     live_api.reset_poll_connections()
 
 
@@ -1547,13 +1602,76 @@ def test_live_names_the_deck_from_a_list_before_the_history_guess(tmp_path, deck
     assert now["deck_match"] == {"name": "Mono-White Auras", "source": "list"}
     # The history guess is still sent as it was, for older pages.
     assert now["archetype_guess"]["archetype"] == "White Weenie"
-    # A list name outranks the history guess; its record is the colours'.
+    # A list name outranks the history guess, and carries no record: the only
+    # one at hand is the colours', which is not a record against this deck.
     assert opponent["deck"] == {
         "label": "Mono-White Auras",
         "source": "list",
         "matched_cards": None,
     }
+    assert opponent["record"] is None
+
+
+def test_overlay_attaches_no_record_to_a_role_name_and_keeps_the_colours_one(
+    tmp_path, deck_file, monkeypatch
+):
+    from mtga_tracker import dashboard
+
+    monkeypatch.setattr(
+        dashboard,
+        "_opponent_color_rows",
+        lambda conn, where, params: [
+            {"color_label": "Mono-Red", "wins": 4, "losses": 1},
+            {"color_label": "Mono-White", "wins": 3, "losses": 2},
+        ],
+    )
+    store = _named_store(tmp_path)
+    _log_line(store, "x", live=_named_live(_RED, "R"))
+    store.close()
+    now, opponent = _payloads(tmp_path / "tracker.sqlite3")
+    assert opponent["deck"]["source"] == "role"
+    assert opponent["record"] is None
+
+    # The colour name keeps the colours' record.
+    folder = tmp_path / "colours"
+    folder.mkdir()
+    store = _named_store(folder)
+    _log_line(store, "x", live=_named_live(_AURAS[:2], "W"))
+    store.close()
+    now, opponent = _payloads(folder / "tracker.sqlite3")
+    assert opponent["deck"]["source"] == "colors"
     assert opponent["record"] == {"wins": 3, "losses": 2}
+
+
+def test_a_live_naming_that_raises_falls_back_to_the_colours_and_logs_once(
+    tmp_path, deck_file, monkeypatch, capsys
+):
+    from mtga_tracker import deck_names_games
+
+    calls = []
+
+    def broken(*args, **kwargs):
+        calls.append(1)
+        raise KeyError("a bug in the matcher")
+
+    monkeypatch.setattr(deck_names_games, "name_from_evidence", broken)
+    store = _named_store(tmp_path)
+    _log_line(store, "x", live=_named_live(_AURAS, "W"))
+    store.close()
+    db_path = tmp_path / "tracker.sqlite3"
+    live_api.reset_poll_connections()
+
+    now = live_api.build_live_payload(db_path, include_events=False)["now"]
+    opponent = live_api.build_overlay_payload(db_path)["opponent"]
+    live_api.build_overlay_payload(db_path)
+
+    assert now["deck_match"] is None
+    assert opponent["deck"] == {"label": "Mono-White", "source": "colors", "matched_cards": None}
+    # Memoised under its key: one try and one line, not one per rebuild.
+    assert len(calls) == 1
+    errors = [line for line in capsys.readouterr().err.splitlines() if "Deck names" in line]
+    assert len(errors) == 1
+    live_api.reset_poll_connections()
 
 
 def test_live_history_guess_outranks_a_role_name(tmp_path, deck_file):

@@ -1,7 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { shortFormat, typeClass } from '../model';
-import { bandText, colorLetters, deckLine, groupSeen, nonlandSeen } from '../opponentModel';
+import { bandText, colorLetters, deckLine, groupSeen, nonlandSeen, opponentRecord } from '../opponentModel';
 import type { OpponentCard, OverlayOpponent, OverlayPayload, Settings } from '../types';
 import { Chevron, Gear, Pin } from './Icons';
 import { ManaCost } from './ManaCost';
@@ -77,7 +77,7 @@ export function OpponentPanel(props: Props) {
   const line = deckLine(opponent);
   const band = bandText(opponent);
   const revealed = Boolean(opponent?.deck.label && opponent.deck.source !== 'none');
-  const record = opponent?.record ?? null;
+  const record = opponentRecord(opponent);
   const h2h = payload?.head_to_head ?? null;
   const landCount = opponent?.lands ?? lands.reduce((sum, card) => sum + card.count, 0);
   const [landsOpen, setLandsOpen] = useState(false);

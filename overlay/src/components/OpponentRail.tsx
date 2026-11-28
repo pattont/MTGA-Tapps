@@ -1,4 +1,4 @@
-import { colorLetters, nonlandSeen, railTitle } from '../opponentModel';
+import { colorLetters, nonlandSeen, opponentRecord, railTitle } from '../opponentModel';
 import type { OverlayOpponent } from '../types';
 import { Chevron } from './Icons';
 import W from '../icons/W.svg';
@@ -35,7 +35,7 @@ export function recordCell(record: { wins: number; losses: number } | null): { k
 export function OpponentRail({ opponent, dock, pulse, onOpenPanel, onDragStart }: Props) {
   const colors = colorLetters(opponent?.colors);
   const seen = opponent ? nonlandSeen(opponent.seen) : 0;
-  const record = opponent?.record ?? null;
+  const record = opponentRecord(opponent);
   const shown = recordCell(record);
   return (
     <div class="rail opp-rail" role="group" aria-label="Opponent" title={railTitle(opponent)}>
