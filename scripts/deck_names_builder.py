@@ -855,12 +855,19 @@ def build(
     facts: Optional[Mapping[str, Tuple[str, bool]]] = None,
     card_info: Optional[Mapping[str, CardInfo]] = None,
     log: Optional[Callable[[str], None]] = None,
+    held_back: Optional[List[Tuple[str, str]]] = None,
 ) -> dict:
     """The new file: each pool's open period replaced and the newest four kept, its
     own rules then the vetted borrowed ones, the pooled roles when they pass the role
-    check, and makeup cut-offs when they pass theirs. Raises ``BuildRefused`` when a
-    pool's names fall under half of the previous file's, or a pool with lists names
-    its ladder decks right under 85% of the time. ``previous`` is not changed."""
+    check, and makeup cut-offs when they pass theirs. ``previous`` is not changed.
+
+    A pool whose new lists name its ladder decks right under 85% of the time is held
+    back: it keeps exactly the previous file's periods (none without one) and still
+    gets its rules, roles and makeup. Each held-back pool is appended to ``held_back``
+    as ``(pool, reason)``. Raises ``BuildRefused`` when a pool's names fall under half
+    of the previous file's (the source is broken), or when pools were held back and
+    the file would hold no lists at all.
+    """
     say = log or (lambda message: None)
     facts = facts or {}
     aliases = read_aliases(rules_dir)
@@ -868,6 +875,7 @@ def build(
     format_rules = {fmt: read_rules(formats_dir, fmt) for fmt in RULE_FORMATS}
     previous_formats = (previous or {}).get("formats") or {}
     formats: Dict[str, dict] = {}
+    held: List[Tuple[str, str]] = []
 
     for pool in EVENTS:
         if pool == "brawl":
@@ -914,22 +922,38 @@ def build(
             entry["makeup"] = makeup
         if decks:
             say(f"{pool}: makeup cut-offs {'written' if makeup else 'left out'}")
-        if any(not deck["plain"] for deck in decks):
+        if new is not None and any(not deck["plain"] for deck in decks):
             named, right = known_answer(
                 _file(today, {pool: entry}), pool, facts=facts, card_info=card_info
             )
             say(f"{pool}: {len(decks)} names; known answer named {named:.0%}, {right:.0%} right")
             if right < KNOWN_ANSWER_BAR:
-                raise BuildRefused(
-                    f"{pool}: known-answer test {right:.0%} right "
-                    f"(named {named:.0%}), under {KNOWN_ANSWER_BAR:.0%}"
+                reason = (
+                    f"known-answer test {right:.0%} right (named {named:.0%}), "
+                    f"under {KNOWN_ANSWER_BAR:.0%}"
                 )
+                say(f"{pool}: held back, the previous periods kept: {reason}")
+                held.append((pool, reason))
+                kept = [
+                    dict(period)
+                    for period in (previous_formats.get(pool) or {}).get("periods") or []
+                ]
+                if kept:
+                    entry["periods"] = kept
+                else:
+                    entry.pop("periods", None)
         if entry:
             formats[pool] = entry
 
     brawl = _brawl(ladder.get("brawl") or [], aliases, facts, card_info, roles, formats, today)
     if brawl:
         formats["brawl"] = brawl
+
+    if held and not any(entry.get("periods") for entry in formats.values()):
+        reasons = "; ".join(f"{pool}: {reason}" for pool, reason in held)
+        raise BuildRefused(f"every pool with lists was held back ({reasons})")
+    if held_back is not None:
+        held_back.extend(held)
 
     result = _file(today, formats)
     try:

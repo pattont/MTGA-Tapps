@@ -11,7 +11,9 @@ Run by the maintainer (weekly, from launchd: see
 
 The build starts from the previous file (by default the published one), reads the
 ladder lists and MTGOFormatData, and checks the result before writing anything. A
-refused build prints why, changes nothing and exits 1. ``--publish`` reads the
+refused build prints why, changes nothing and exits 1. A format whose new lists fail
+the known-answer check is held back (it keeps the previous file's lists): the build
+prints one line for it and goes on. ``--publish`` reads the
 bucket's token from ``~/.config/tapps-tracker/deck-names-r2.env`` and uploads
 ``deck_names.json`` and a ``SOURCES.txt`` note; without that file it stops before
 doing anything else and exits 2. Uploading needs boto3 (``pip install -e .[deckdata]``).
@@ -26,7 +28,7 @@ import urllib.error
 import urllib.request
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
@@ -172,13 +174,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         card_db = builder.open_card_database()
         facts = builder.card_facts(names, formats_dir, card_db)
         card_info = builder.card_info_for(names, card_db)
+        held_back: List[Tuple[str, str]] = []
         try:
             data = builder.build(
-                ladder, formats_dir, RULES_DIR, previous, today, facts, card_info, log=print
+                ladder,
+                formats_dir,
+                RULES_DIR,
+                previous,
+                today,
+                facts,
+                card_info,
+                log=print,
+                held_back=held_back,
             )
         except builder.BuildRefused as exc:
             print(f"Build refused: {exc}", file=sys.stderr)
             return 1
+        for pool, reason in held_back:
+            print(f"Held back {pool}: {reason}; its previous periods are kept.")
 
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         _write_atomic(args.out, text)

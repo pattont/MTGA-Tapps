@@ -55,9 +55,10 @@ def _list(archetype, matches, cards):
 AGGRO = ["Goblin A", "Goblin B", "Goblin C", "Goblin D", "Goblin E", "Goblin F"]
 CONTROL = ["Counter A", "Counter B", "Wrath A", "Draw A", "Draw B", "Counter C"]
 MIDRANGE = ["Beast A", "Beast B", "Beast C", "Beast D", "Removal A", "Removal B"]
+TWINS = ["Twin A", "Twin B", "Twin C", "Twin D", "Twin E", "Twin F"]
 
 FACTS = {
-    **{deck_names.normalize_card(card): ("R", False) for card in AGGRO},
+    **{deck_names.normalize_card(card): ("R", False) for card in AGGRO + TWINS},
     **{deck_names.normalize_card(card): ("WU", False) for card in CONTROL},
     **{deck_names.normalize_card(card): ("BG", False) for card in MIDRANGE},
     "rocky land": ("", True),
@@ -400,7 +401,7 @@ def test_tune_makeup_finds_cut_offs_or_none_without_card_info():
 # build
 
 
-def _build(tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None):
+def _build(tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None, held_back=None):
     sub = tmp_path / f"run{len(list(tmp_path.iterdir()))}"
     sub.mkdir()
     return builder.build(
@@ -411,7 +412,16 @@ def _build(tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None):
         "2026-11-27",
         facts=FACTS,
         card_info=INFO,
+        held_back=held_back,
     )
+
+
+def _low_raw(period_id=5):
+    """Role decks plus two names with one list between them: about 75% right."""
+    raw = _role_raw(period_id=period_id)
+    raw["archetypes"].update({4: "Mono-Red Twins", 5: "Mono-Red Copies"})
+    raw["decks"] += [_list(4, 300, TWINS), _list(5, 300, TWINS)]
+    return raw
 
 
 def _period(period_id, start, end=None, names=("Old Deck",)):
@@ -472,13 +482,46 @@ def test_build_replaces_the_open_period(tmp_path):
     assert {d["name"] for d in periods[0]["decks"]} == set(ROLE_ARCHETYPES.values())
 
 
-def test_build_refuses_a_low_known_answer_score(tmp_path):
-    raw = _raw(
-        [_list(1, 100, AGGRO), _list(2, 100, AGGRO)],
-        {1: "Mono-Red Goblins", 2: "Mono-Red Burn"},
+def test_build_holds_back_a_pool_that_scores_low_and_goes_on(tmp_path):
+    previous = {
+        "schema": 1,
+        "built": "2026-11-20",
+        "sources": [],
+        "formats": {
+            "standard": {"periods": [_period(4, "2026-10-20T16:00:00+00:00", names=("A", "B"))]},
+            "historic": {"periods": [_period(3, "2026-10-20T16:00:00+00:00")]},
+        },
+    }
+    before = copy.deepcopy(previous)
+    held = []
+    data = _build(
+        tmp_path,
+        {"standard": [_low_raw()], "historic": [_role_raw()]},
+        previous=previous,
+        held_back=held,
     )
-    with pytest.raises(builder.BuildRefused, match="standard"):
-        _build(tmp_path, {"standard": [raw]})
+    assert [pool for pool, _ in held] == ["standard"]
+    assert "known-answer" in held[0][1] and "under 85%" in held[0][1]
+    standard = data["formats"]["standard"]
+    assert standard["periods"] == before["formats"]["standard"]["periods"]
+    assert standard["roles"] and standard["makeup"]  # still built from the new lists
+    historic = data["formats"]["historic"]["periods"]
+    assert [p["id"] for p in historic] == [5, 3]
+    assert previous == before
+    deck_names.parse_file(data)
+
+
+def test_build_held_back_pool_without_a_previous_file_has_no_lists(tmp_path):
+    held = []
+    data = _build(tmp_path, {"standard": [_low_raw()], "historic": [_role_raw()]}, held_back=held)
+    assert [pool for pool, _ in held] == ["standard"]
+    assert "periods" not in data["formats"]["standard"]
+    assert [p["id"] for p in data["formats"]["historic"]["periods"]] == [5]
+
+
+def test_build_refuses_when_every_pool_is_held_back_without_a_previous_file(tmp_path):
+    with pytest.raises(builder.BuildRefused, match="held back"):
+        _build(tmp_path, {"standard": [_low_raw()], "explorer": [_low_raw()]})
 
 
 def test_build_refuses_when_a_pool_loses_half_its_names(tmp_path):
@@ -752,16 +795,23 @@ def test_cli_writes_the_file_and_the_bundled_copy(tmp_path, monkeypatch):
 
 
 def test_cli_refused_build_changes_nothing_and_exits_1(tmp_path, monkeypatch, capsys):
-    raw = _raw(
-        [_list(1, 100, AGGRO), _list(2, 100, AGGRO)],
-        {1: "Mono-Red Goblins", 2: "Mono-Red Burn"},
-    )
-    _offline_build(monkeypatch, tmp_path, {"standard": [raw]})
+    _offline_build(monkeypatch, tmp_path, {"standard": [_low_raw()]})
     out = tmp_path / "deck_names.json"
     out.write_text("old", encoding="utf-8")
     assert cli.main(["--previous", "none", "--out", str(out)]) == 1
     assert out.read_text(encoding="utf-8") == "old"
     assert "standard" in capsys.readouterr().err
+
+
+def test_cli_prints_a_held_back_pool_and_exits_0(tmp_path, monkeypatch, capsys):
+    _offline_build(monkeypatch, tmp_path, {"standard": [_low_raw()], "historic": [_role_raw()]})
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--previous", "none", "--out", str(out)]) == 0
+    printed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Held")]
+    assert len(printed) == 1 and printed[0].startswith("Held back standard: known-answer test")
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert "periods" not in written["formats"]["standard"]
+    assert written["formats"]["historic"]["periods"]
 
 
 def test_cli_reads_a_previous_file_from_a_path(tmp_path, monkeypatch):
