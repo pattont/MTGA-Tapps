@@ -1,169 +1,486 @@
-# Opponent Deck Research — implementation plan
+# Opponent deck names and the matchup table: design
 
-**Status (2026-09-10): not implemented.** The existing AI archetype label,
-local live guess, and Deck Finder scrapers are inputs, not this corpus/matcher
-feature. No `meta_decks.py`, `deck_matcher.py`, or proposed corpus tables
-exist in this checkout. Thresholds and timings below are design hypotheses
-requiring validation, not measured accuracy or performance.
+**Status (2026-11-27): design, not built.** This replaces the earlier plan in this
+file (a local scrape into corpus tables). The matcher's numbers below were measured
+with a throwaway script against one real history; nothing here exists in the code yet.
 
-Identify *which* deck an opponent was actually playing by matching the cards
-they revealed against a locally cached corpus of real meta decklists — with a
-confidence score, links to the source lists, and an honest fallback when the
-evidence isn't there.
+## Why
 
-## Product behavior (what the user sees)
+Without an AI key, a player sees only the opponent's colours. With one, the names are
+free text: one history of 581 AI-named games holds 195 different names, 106 of them
+used once. A record against a deck needs the deck to carry the same name every time,
+so neither state supports a matchup table.
 
-A **"Likely Deck"** panel at the top of the game page's Opponent Deck section
-(and aggregated on the opponent head-to-head page):
+The aim: every player gets a name for the opponent's deck from one fixed list of
+names, for free, and a table of their record against each deck.
 
-1. **Matched list** (best case): "Mono-Black Demons — untapped.gg variant #3,
-   **21 of 23 seen cards fit** (2 unaccounted), meta share 4.1%", linking to
-   the exact source decklist. Show the top 2–3 candidates when scores are
-   close, with matched / missing / contradicting card breakdowns on expand.
-2. **Archetype only** (medium case): evidence narrows to an archetype but no
-   single variant stands out → "Looks like Mono-Black Demons (archetype
-   match); no specific list matched" with the archetype page link.
-3. **Fallback** (explicitly requested): nothing scores above threshold →
-   show the AI-identified archetype's *top* meta deck, **clearly labeled**:
-   "No close list found — showing the most-played Mono-Black Demons deck
-   instead. This is NOT matched to their cards." Never dress the fallback up
-   as a match.
+## What the player sees
 
-Confidence must be visible and honest everywhere: cards seen, cards that fit,
-cards the candidate doesn't play. 8 cards seen ≠ 25 cards seen.
+- **A deck name** wherever the opponent's deck is shown today (Game Detail's Opponent
+  Deck Type, the Live Scoreboard, the overlay's opponent panel, the Stream Kit
+  opponent widget, replays): "Mono-Green Landfall" where it now reads "Mono-Green".
+- **A Matchups table** on the deck page and the Overview:
 
-## What already exists (reuse, don't rebuild)
+  ```
+  Matchups                                  [Search]
+  Opponent deck          Games   Record   Win rate   Game 1   Games 2-3
+  Mono-Green Landfall      14     9-5       64%        -         -
+  Mono-White Auras         11     4-7       36%       40%       33%
+  Orzhov Sacrifice          3     2-1      (67%)       -         -
+  Not named                41    22-19      54%
+  ```
 
-- **Evidence**: `game_card_summary` records every identified opponent card
-  with played/drawn/discarded/milled/exiled event counts; these are **not**
-  necessarily distinct-copy counts (a bounced card can be replayed). Establish
-  identity-aware copy evidence before using quantities to reject a candidate;
-  0.5.7 added per-copy played turns. Colors come from `cards.color_identity`,
-  mana costs from `cards.mana_cost`.
-- **Corpus fetching**: `mtga_deck_downloader` ships working scrapers:
-  `scrapers/untapped.py` walks untapped.gg's meta pages (Bo1 + Bo3), lists
-  archetypes with meta stats, enumerates **per-archetype variants**
-  (`fetch_archetype_variants`), and decodes deckstrings to full lists via
-  `UntappedDeckstringDecoder`. aetherhub / magic.gg / MTGO scrapers exist for
-  breadth later. mtgdecks.net would be a NEW scraper (plain HTML, feasible)
-  — phase 4, not required for v1.
-- **Archetype label**: `participants.deck_archetype` (AI deck ID) gives the
-  fallback category and can pre-filter candidates.
+  Win rates under five games are shown faint and in brackets. The Game 1 and
+  Games 2-3 columns appear only when the games in view include Bo3 matches. On the
+  Overview each row opens to the player's own decks against that deck.
+- **In Brawl**, a deck type beside the commander: "Mono-Red Aggro". It says what the
+  deck does and in which colours; it is not a list match.
+- **A Settings card, "Deck naming"**, with a switch, on by default. Draft text:
+  "Deck naming rules, updated daily. Tapps downloads the current meta decks and
+  compares the cards your opponent plays with them to name the deck you are facing,
+  so you can see which decks beat the ones you play. Nothing about your games is
+  sent."
 
-## Phase 1 — Meta-deck corpus (local, cached)
+## Goals
 
-New module `src/mtga_tracker/meta_decks.py` + tables in the analytics DB:
+- A name from a fixed list for as many constructed games as the evidence supports,
+  with no key, no account and nothing sent from the player's machine.
+- Names for games already recorded, filled in once in the background.
+- Works offline from the last file downloaded, and from a copy shipped in the app
+  before any download.
+- One name per Bo3 match.
 
+## Not in this work
+
+- Limited formats.
+- Brawl in the Matchups table. Its matchup tables are the commander tables the
+  Overview already has; Brawl gets the deck type only.
+- A panel of candidate lists with links to the exact list, and sideboard-aware
+  matching. Both stay possible later.
+- Learning names from players' games. It would need data to leave their machines.
+- Any change to the AI call: still at most one per finished game, still opt-in.
+- A sideboard guide per matchup (the next piece of work; it reads these names).
+
+## What would make it a failure
+
+- A specific name shown on thin evidence. Under three nonland cards seen, the colour
+  name stays.
+- A name that changes in old games every week. A stored name is kept.
+- Any wait or failure in live tracking, at game end or at launch because the file is
+  missing, old or malformed.
+- Every tracker fetching deck sites. Only the maintainer's builder does; trackers
+  read one file from the project's website.
+
+## What exists today
+
+- `participants.deck_archetype`: the opt-in AI name, written after the game.
+- `live_api._archetype_guess`: a live guess from the player's own AI-named history.
+- The colour name (`colors.color_combo_label`) as the fallback everywhere.
+- `dashboard._matchup_rows`: own deck by AI name, already in the Overview payload
+  (`matchups`), shown nowhere.
+- `game_card_summary`: the opponent's cards seen per game. `game_derived.opp_revealed`:
+  their colour letters.
+- Deck Finder's `scrapers/untapped.py` and `untapped_deckstring.py`: read untapped.gg's
+  ladder archetypes and lists for Standard.
+- `paper_prices.py`: the pattern for a daily background download cached in the data
+  folder, with a Settings switch.
+
+## What was measured (2026-11-27)
+
+One history, 1,324 Standard games, read-only. Evidence is the opponent's nonland cards
+seen in the game.
+
+| Method | Result |
+| --- | --- |
+| Ladder lists, known answer (random cards dealt from a list) | 4 or more cards: 93-97% named, the name right 92-95% of the time. 3 cards: 75% named, 91% right |
+| Ladder lists, 263 games inside the two periods the source still serves | 42% named: ranked 71% of 59, unranked Play 34% of 204. 44 games showed under 3 nonland cards |
+| Ladder lists, then card rules, then a colours-and-role name, same 263 games | 59% named |
+| Card rules alone, all 1,324 games | 24% named |
+| Card rules, then a colours-and-role name | 32-48% named, depending on the bar |
+| The role name, known answer (cards dealt from ladder lists whose own name ends in a role word, 30% bar) | 5 or more cards: 29-38% named, the role right 90-96% of the time. 3 cards: 78% right. Decks outside the ladder lists are not covered by this test |
+| A role from what the cards are (creature share, instant and sorcery share, mana value), known answer on 1,118 ladder lists named Aggro, Midrange or Control | 5 or more cards: 79-81% right. Aggro 84-89%, Control 88-90%, Midrange about half (a cheap creature deck called Midrange reads as Aggro). The cut-offs were set by eye on the same lists, so this is a ceiling for them |
+| Ladder names per format | Standard 129 and Historic 85, all real names. Explorer: 26 of 78 names are colours only, 62% of play. Timeless: 26 of 32, 94% of play |
+| Every format's rules on Timeless and Explorer ladder lists | They supply the missing names (Mardu lists: Energy; Sultai: Reanimator; 5-Color: Omniscience; Mono-Black: Scam) and some wrong ones (Golgari Midrange: Vintage's Blue Control) |
+| Role lists pooled from every format, 5 cards dealt, ladder lists named Aggro, Midrange or Control | Standard 35% named, 98% right. Explorer 59% named, 95% right (30% named with Pioneer's lists alone). Historic 41% named, 88% right |
+| Learning from the player's own AI-named games | 5-11% named. Not pursued |
+
+- Lists age: today's lists named 36% of games from before their period. A game is
+  matched against the lists of its own period.
+- The source serves only the current and the previous period (about six weeks each),
+  so the file has to build up its own history from now on.
+- Most unranked opponents play decks no ladder list holds. Rules and the role name are
+  what reach them.
+
+## Approaches considered
+
+1. **Open rules only.** MTGOFormatData's archetype rules (MIT), our own rules in the
+   same format, and its role lists. Needs nobody's permission. Names a third to a half
+   of games, more generically.
+2. **Rules plus ladder lists, built centrally (chosen).** One weekly process on the
+   maintainer's machine reads untapped.gg's ladder data and the open rules and
+   publishes one file. Trackers download that file. Specific names in ranked queues,
+   and every Arena constructed format from one source.
+3. **Each tracker scrapes for itself** (the earlier plan in this file). Every user's
+   machine would hit the source site. Rejected for that reason.
+
+Chosen by the maintainer on 2026-11-27: approach 2, weekly. untapped.gg has no public
+API and its terms restrict reuse of its data, so the lists are an optional layer: the
+file, the matcher and the table all work with the lists absent, on rules alone.
+
+## Design
+
+### 1. The deck data file
+
+One JSON file, `deck_names.json`, with a schema number, the date built and its
+sources. Per format (`standard`, `alchemy`, `explorer`, `historic`, `timeless`, `brawl`):
+
+- **rules**: each a name, whether the colours go in front of it, and conditions on
+  cards (all of these, one or more of these, two or more of these, none of these).
+- **roles**: Aggro, Control, Midrange, Ramp and the like, each a list of cards typical
+  of it, pooled from every format's lists. Used only to say "Azorius Control" when
+  nothing more specific fits.
+- **makeup**: the cut-offs for telling Aggro, Midrange and Control apart from what the
+  cards are (section 4, step 5). In the file so they can be tuned per format without a
+  release. `brawl` has roles and this, no rules and no lists.
+- **periods**: the source's meta periods (start, end). In each, one entry per deck
+  name: the name, how much it is played, its colours, and for each card the share of
+  that deck's lists holding it (cards under 5% left out). No win rates, no single lists.
+
+Bo1 and Bo3 ladders of a format are merged into one entry per name. Card names are
+stored the way the matcher compares them: lower case, front face only.
+
+The file keeps the newest four periods per format (about six months). Measured size:
+Standard, one period, 129 names, about 100 KB of JSON (28 KB compressed), so the whole
+file stays near 2 MB.
+
+A hand-kept alias list in the repository maps names that mean the same deck onto one
+("Orzhov Aristocrats" to "Orzhov Sacrifice"), applied when the file is built.
+
+### 2. The builder (maintainer's machine, weekly)
+
+`scripts/build_deck_names.py`, run by the maintainer, never by CI and never by a
+tracker:
+
+- reads the ladder archetypes and lists for each format through the existing
+  `UntappedScraper` code, about 26 requests a run, at least a second apart. That
+  class is Standard-only today; the builder passes the other event names to the same
+  two endpoints. Checked 2026-11-27, open periods: `Explorer_Ladder` 77 archetypes and
+  698 lists, `Historic_Ladder` 76 and 640, `Timeless_Ladder` 32 and 393,
+  `Alchemy_Ladder` 26 and 157, each with a `Traditional_` twin. Only Standard was
+  measured against real games; a format that fails the builder's check is left out of
+  the file, and the tracker then shows what it shows today for it;
+- downloads MTGOFormatData's rules and role lists for every format it has (Standard,
+  Pioneer, Modern, Legacy, Vintage, Pauper) and adds the repository's own rules from
+  `deck_rules/`. Cards are the same cards in every format, so each Arena format gets:
+  - **role lists pooled from all of them.** Measured: pooling changes nothing in
+    Standard, doubles the games named in Explorer (30% to 59%) at the same accuracy,
+    and gives Historic role names it would not have;
+  - **rules of its own format first** (Standard for `standard`, Pioneer for
+    `explorer`), **then borrowed rules** the builder has vetted. Borrowed rules are
+    what name Timeless and Explorer decks at all (below), but some are loose: Vintage's
+    "Blue Control" fired on Golgari Midrange lists. The builder runs every borrowed
+    rule over the format's ladder lists and keeps it only if the lists it fires on
+    belong to few ladder names and its colour word, if it has one, fits them;
+- starts from the previously published file, replaces the current period and keeps
+  the older ones;
+- checks its work before writing: the known-answer test must pass for every format
+  with lists (the name right at least 85% of the time at five cards), and the new file
+  may not lose more than half of a format's names against the last one. A failed check
+  leaves the published file as it was and says why;
+- with `--publish`, uploads the file to a Cloudflare R2 bucket served at
+  `https://decks.tappstracker.com/deck_names.json`, beside a short note naming the
+  sources and MTGOFormatData's licence. A bucket, not the website's repository: a
+  2 MB file committed weekly would grow that repository by about 100 MB a year and
+  rebuild the site each time. The upload is one request with a token that can write
+  to that bucket only, kept on the Mac Studio outside the repository.
+
+The script is part of this repository like every other script, so how the file is
+made is open: anyone can read it or run it. It runs on a schedule (launchd) on the
+maintainer's Mac Studio; `docs/RELEASING.md` documents the setup. A release build
+copies the newest file into the package as the bundled copy (the same guide gains the
+step).
+
+### 2a. Setting up the bucket (once)
+
+The address says what it serves, `decks.tappstracker.com`, because the hostname is
+what a firewall prompt or a network monitor shows a player, and what the README's
+list of connections names.
+
+Steps follow Cloudflare's R2 documentation as read on 2026-11-27; dashboard labels
+may have moved since.
+
+1. **Create the bucket.** Cloudflare dashboard, **R2 object storage**, **Create
+   bucket**. Name it `tapps-deck-names`, leave the location automatic and the storage
+   class Standard.
+2. **Give it the address.** Open the bucket, **Settings**, and under **Custom Domains**
+   select **Add**. Enter `decks.tappstracker.com`, **Continue**, check the DNS
+   record it proposes, **Connect Domain**. The domain must be a zone in the same
+   Cloudflare account as the bucket, which `tappstracker.com` is. Leave the bucket's
+   `r2.dev` public address off: Cloudflare offers it for non-production traffic only.
+3. **Make the upload token.** On the R2 page, under **Account Details**, select
+   **Manage** beside **API Tokens**, then **Create Account API token**. Permission:
+   **Object Read & Write**, limited to the `tapps-deck-names` bucket. Create it and
+   copy the **Access Key ID** and **Secret Access Key**; the secret is shown once.
+4. **Store the token on the Mac Studio**, outside any repository, in
+   `~/.config/tapps-tracker/deck-names-r2.env` with mode 600:
+
+   ```
+   R2_ACCOUNT_ID=<the account id shown on the R2 page>
+   R2_ACCESS_KEY_ID=<from step 3>
+   R2_SECRET_ACCESS_KEY=<from step 3>
+   R2_BUCKET=tapps-deck-names
+   ```
+
+   The builder reads this file and uploads through R2's S3-compatible endpoint,
+   `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`. Without the file, `--publish`
+   stops with a message and the built file stays local.
+5. **First upload and check.** Run the builder with `--publish`. It uploads
+   `deck_names.json` with `Content-Type: application/json` and a one-hour
+   `Cache-Control`, and a `SOURCES.txt` note beside it. Then:
+
+   ```
+   curl -sI https://decks.tappstracker.com/deck_names.json
+   ```
+
+   should answer 200 with an `ETag`, and the same request with
+   `-H 'If-None-Match: <that ETag>'` should answer 304. The tracker's daily request
+   depends on that.
+6. **Schedule it.** A launchd job on the Mac Studio runs the builder with `--publish`
+   once a week. A failed run changes nothing online and writes its reason to a log
+   beside the env file.
+
+The token can write to this one bucket and nothing else. If it leaks, delete it under
+**API Tokens** and make another; nothing in the app or the repository holds it.
+
+### 3. Getting the file to trackers
+
+A new module on the `paper_prices.py` pattern:
+
+- a daemon thread, started by the launcher after tracking is up, asks for
+  `https://decks.tappstracker.com/deck_names.json` at most once a day with the stored
+  ETag, and writes a changed file to `<data dir>/deck_names/`. It sends nothing but
+  the request. This is the first request the app makes to the project's own site, so
+  the README's list of what the app contacts gains a line;
+- the file is read with a size cap and a strict check of its shape; a file that fails
+  is ignored and the last good one (or the bundled copy) stays in use;
+- `MTGA_TRACKER_DECK_NAMES_URL` points a test build elsewhere;
+- Settings gets a "Deck naming" card with one switch, default on
+  (`settings.json` `deck_names.update`), worded as under "What the player sees". Off
+  stops the download only; naming goes on from the copy on disk. Restore defaults puts
+  it back on.
+
+Offline and failed downloads are silent and retried the next day.
+
+### 4. The matcher
+
+`deck_names.py`: pure functions, no I/O, the file passed in.
+
+Input: the opponent's nonland card names seen, the format, the game's start time.
+Output: a name and where it came from (`list`, `rule`, `role`, `makeup`), or nothing.
+
+- **Cards seen** are every named `game_card_summary` row of the opponent in the game
+  (played, and milled, discarded or exiled in view), lands and "Card #N" rows left
+  out, each name once. Copies are not counted.
+- **Colours seen** are the colour identity of those nonland cards
+  (`cards.color_identity`); a card of unknown colour adds none. The measurement used
+  the stored `opp_revealed` letters, which include lands; with nonland cards only the
+  same 263 games came to 44% named (ranked 75%), so that is what ships.
+
+1. **Under three nonland cards:** nothing.
+2. **Lists** of the period holding the game's start time. A deck is a candidate only
+   if its colours contain every colour seen. Its score is the share of the seen cards
+   it explains, each card weighted by how few decks hold it; a seen card no deck holds
+   counts against all. At least three seen cards must be in the deck and the best score
+   must reach 50%. Decks within 0.08 of the best are close calls: the one with fewer
+   colours not yet seen wins, then the more played one.
+   A ladder name that is only colours ("Mardu", "Mono-Red") is not a name. The game
+   goes on to steps 3 to 5, and a rule or role name found there takes that list's
+   colours, not just the colours seen.
+3. **Rules** judged on the seen cards alone: a required card not seen yet fails the
+   rule, an excluded card seen fails it. The rule with the most conditions met wins;
+   the format's own rules beat borrowed ones on a tie.
+4. **Role**: the role whose card list covers the largest share of the seen cards, at
+   least 30% and at least two cards, gives "<colours> <role>".
+5. **Makeup**, with five or more nonland cards and the format's cut-offs in the file:
+   the share of creatures, the share of instants and sorceries and the mean mana value
+   of the seen cards give Aggro, Control or Midrange, and "<colours> <role>". As
+   measured: Aggro at 50% creatures or more and a mean mana value of 2.3 or less;
+   Control at 20% creatures or fewer, or 25% or fewer with 40% instants and sorceries;
+   otherwise Midrange. Types and mana values come from the `cards` table; a card
+   missing either is left out of that share.
+
+**Brawl** uses steps 4 and 5 only (no lists, and no rules: a rule's signature cards
+mean little in a 100-card singleton deck), with the commander's colour identity as the colours (as the
+colour name does today). Neither step was measured on Brawl: the history used holds
+one Brawl game. Its makeup cut-offs cannot be the Standard ones (a higher curve). The
+builder sets them from the Brawl ladder lists if their archetypes carry a role, and
+otherwise Brawl ships with cut-offs marked provisional in the file.
+
+Step 2 exactly, as measured. `share[deck][card]` is the part of the deck's lists
+holding the card in the main deck, each list weighted by its matches played (at least
+1). A deck's colours are the colour identity of its nonland cards with a share of 25%
+or more, or the colours its name states when no such card has a known colour.
+
+```python
+def match(seen, colours_seen, decks, floor=0.5, min_hits=3, margin=0.08):
+    # holders[card]: how many decks hold the card at a share of 10% or more
+    idf = {c: math.log((len(decks) + 1) / (holders.get(c, 0) + 1)) + 0.1 for c in seen}
+    ranked = []
+    for deck in decks:
+        if colours_seen and deck.colours is not None and not colours_seen <= deck.colours:
+            continue
+        hit = [c for c in seen if deck.share.get(c, 0) >= 0.05]
+        if len(hit) < min_hits:
+            continue
+        score = sum(idf[c] * min(1.0, deck.share[c] * 1.5) for c in hit) / sum(idf.values())
+        unseen = len(deck.colours - colours_seen) if deck.colours and colours_seen else 0
+        ranked.append((score, -unseen, deck.played, deck.name))
+    if not ranked or max(ranked)[0] < floor:
+        return None
+    best = max(ranked)[0]
+    return max((r for r in ranked if best - r[0] <= margin), key=lambda r: (r[1], r[2]))[3]
 ```
-meta_snapshots(id, source, format, fetched_at, note)
-meta_decks(id, snapshot_id, archetype, variant_name, source_url,
-           meta_share, matches, win_rate, colors)
-meta_deck_cards(deck_id, card_name, quantity, board)  -- board: main/side
-```
 
-- Refresh via `scripts/refresh_meta_decks.py` (manual) and a menu action /
-  dashboard button ("Update meta decks"); auto-refresh at most weekly, always
-  in a background thread, silent no-op offline. Keep the last 2 snapshots per
-  source/format and prune older (disk hygiene).
-- Scope v1 to **Standard Bo1 + Bo3 from untapped.gg** (top ~30 archetypes ×
-  up to ~10 variants each ≈ a few thousand rows — trivial for SQLite).
-- Card names normalized exactly like tracker names (front face for DFCs,
-  `_clean_card_name` conventions) at ingest time, so matching is a plain
-  string join.
-- **ToS care**: untapped.gg has no public API; we already scrape it for Deck
-  Finder with polite rate limits — reuse that session/backoff code, cache
-  hard, and never fetch during a match.
+Dividing by every seen card's weight is what makes a card no deck holds count against
+all of them. The builder's known-answer test deals cards from lists, so it cannot
+show what happens on decks outside them; the plan's first task is to run the finished
+matcher over a real history and compare with the table above.
 
-## Phase 2 — The matcher
+The numbers in steps 1 to 4 are the ones measured, but for the two-card minimum in step 4,
+added after its test: with one card allowed, three cards seen gave the right role only
+78% of the time. The builder repeats that test (dealing cards from ladder lists whose
+own name ends in a role word) and writes a format's roles only if the role is right at
+least 80% of the time at five cards; without roles the step does nothing. It tunes
+and tests the makeup cut-offs the same way and writes a format's only if they are
+right at least 75% of the time at five cards. The plan may add the share of removal
+and counterspells (`removal_classifier.py`) if that lifts Midrange.
 
-New module `src/mtga_tracker/deck_matcher.py`, pure functions, no I/O:
+### 5. Storing names
 
-**Evidence extraction** (per match, not per game): union of the opponent's
-identified cards across the match's games with max **distinct evidenced** copies
-per card, when object identity supports that count. Otherwise use presence
-only; played/drawn event totals must not stand in for distinct copies. Account
-for stolen, conjured, copied and token cards before attributing cards to the
-opponent's submitted deck.
-Weight game 1 fully; discount cards seen only in games 2–3 by ~0.5 (could be
-sideboard). Basic lands carry almost no signal on their own but their *count
-and colors* still gate candidates.
+Migration 40 adds three nullable columns to `participants`: `deck_match` (the name),
+`deck_match_source` (`list` / `rule` / `role` / `makeup`) and `deck_match_period`. Like the AI
+name, a matched name is stored, not recomputed on every read.
 
-**Scoring a candidate list** against evidence:
+- **At game end**, after the game's card rows are saved, the tracker matches and
+  writes the opponent's row. A failure is reported and never costs the game.
+- **Bo3:** the evidence is every game of the match so far, and the result is written
+  to the opponent's row of each of them, so a match has one name.
+- **Older games:** a background pass after "Now ready to track" fills rows that have
+  no match yet, newest first, in batches under the existing write lock.
+- **A new file:** games of the file's current period whose name did not come from a
+  list are matched again. Nothing else is revisited.
+- The dashboard's cache fingerprint counts `deck_match`, as it counts `deck_archetype`.
+- Reset empties the columns with the games; backups carry them with `participants`.
 
-1. **Hard gates**: candidate colors must cover observed colors; candidate
-   format must match the game's format.
-2. **Weighted overlap**: each observed card contributes
-   `min(observed_copies, candidate_copies) × idf(card)`, where
-   `idf(card) = log(total_decks / decks_playing(card))` computed over the
-   snapshot — a Swamp is worth ~nothing, a niche rare is worth a lot. This
-   directly encodes "20 cards seen → high likelihood it's one specific deck".
-3. **Negative evidence**: an observed card the candidate doesn't play at all
-   subtracts `idf(card) × 1.5` (mainboard sightings; halved for games 2–3
-   sightings, since it may be their sideboard). This is what separates "the
-   deck" from "a similar deck".
-4. **Prior**: multiply into a small meta-share prior (log-space addition) so
-   ties break toward popular lists without letting popularity fake a match.
-5. **Normalize** to a 0–100 fit score: achieved weight ÷ maximum achievable
-   weight for this evidence set. Report alongside raw counts ("21/23 fit").
+### 6. Which name is shown
 
-**Decision thresholds** (tunable constants, all in one place):
+One function (and one SQL expression for grouping) decides, used by every reader:
 
-- fit ≥ 80 AND ≥ 10 distinct nonland cards seen → "matched list";
-- top archetype's best variants clustered but no clear winner, archetype-sum
-  fit ≥ 65 → "archetype match";
-- otherwise → fallback (AI archetype's top meta deck, labeled as such);
-- < 5 distinct nonland cards seen → don't even guess; show "not enough
-  cards seen (N)".
+1. a `list` or `rule` name;
+2. the AI name;
+3. a `role` or `makeup` name;
+4. the colour name.
 
-**Special cases**: Brawl → the commander IS the identity; skip list-matching
-in v1 (future: match the 99). Limited/draft → feature disabled. Ties between
-sources deduped by identical maindeck signature.
+In Brawl the commander stays where it is shown today and the deck type is shown with
+it.
 
-## Phase 3 — Dashboard + UI
+Fixed names come first so a deck reads the same in every game and the table adds up.
+The AI name still fills in where lists and rules have nothing. Game Detail says where
+the name came from and, when the AI name differs from the one shown, shows it too.
 
-- `dashboard.py`: `_opponent_deck_match(conn, match_id)` runs the matcher
-  from a read-only path. Measure matching against a copy of a real DB before
-  committing to request-time work. Populate any persisted
-  `opponent_deck_matches(match_id, computed_at, json)` cache in a background
-  writer after a match/corpus update; GET requests must not write analytics.
-  Invalidate on evidence changes and corpus updates. Ship in the game payload as
-  `opponent_deck_match` with: verdict (matched/archetype/fallback/insufficient),
-  candidates [{name, url, source, fit_score, seen_fit, seen_total,
-  contradictions[], meta_share}], and the evidence summary.
-- UI: panel in the game page's Opponent Deck section; expandable candidate
-  rows showing matched cards (with counts), unaccounted cards, and — for the
-  fallback — the explicit "not matched to their cards" banner. Opponent page
-  gets the per-match verdicts in its match list.
+Two limits are accepted in this version:
 
-## Phase 4 — Breadth & polish (later)
+- A rule or role name takes its colours from the cards seen, so a two-colour deck that
+  showed one colour is stored as "Mono-Red Prowess" in that game and "Izzet Prowess"
+  in another. List names do not have this problem; their colours belong to the name.
+- AI names stay as they are: one per game, free text, not passed through the alias
+  list. A Bo3 the matcher cannot name may carry a different AI name in each game.
+- Colours are colour identity, so a mono-red deck with one two-part card whose other
+  half is black reads as Rakdos unless a ladder list names it. A rule of our own in
+  `deck_rules/` with a fixed name ("Mono-Red Fling") is the way to pin such a deck.
 
-- mtgdecks.net scraper as a second corpus source (agreement between sources
-  boosts confidence; also covers Explorer/Timeless where untapped is thin).
-- Sideboard-aware Bo3 scoring (games 2–3 evidence matched against main+side).
-- "Deck evolution": same opponent seen across days → merge evidence.
-- Export: "copy this matched list to Deck Finder".
+### 7. Live naming
 
-## Testing & verification
+`/api/live` and `/api/overlay` name the opponent during a game from the cards seen so
+far: commander (Brawl, as now), then the matcher's `list` or `rule` name, then
+`_archetype_guess`, then the matcher's `role` or `makeup` name, then colours. The parsed file is
+held in memory; the result is part of the existing memo, so it is recomputed only when
+the cards seen change.
 
-- Matcher unit tests on a synthetic corpus: exact-list evidence → matched;
-  evidence with 3 swapped cards → still matched with contradictions listed;
-  two overlapping archetypes → archetype verdict; 4 cards seen → insufficient;
-  off-color card → candidate gated out.
-- Golden test against the real replay DB: take a finished game where WE know
-  the opponent's deck (e.g. mirror matches or netdeck opponents), assert the
-  top candidate.
-- Scraper tests with recorded HTML fixtures (same pattern as Deck Finder's
-  existing scraper tests). Corpus refresh is never exercised in CI against
-  the live site.
+### 8. The Matchups table
 
-## Risks / open questions
+- `_matchup_rows` groups by the shown name (section 6) and adds, per row, wins and
+  losses in game 1 and in games 2-3 of Bo3 matches. Games with only a colour name fall
+  in one "Not named" row. Brawl and limited games are left out.
+- The deck page gets a Matchups section from the same query filtered to the deck.
+- The Overview gets a Matchups section with a nav entry; rows open to the player's
+  decks.
+- Columns sort; default is most games first. Paged like the Decks table.
 
-- **untapped.gg page drift**: the `__NEXT_DATA__` shape changes occasionally;
-  the scraper already handles one fallback path — corpus refresh must fail
-  soft (keep last snapshot, surface "meta data is N days old" in the UI).
-- **Meta lag**: a week-old snapshot misses brand-new brews; the honest
-  confidence display and fallback tier cover this.
-- **Name mismatches** (nicknamed archetypes vs AI labels): map by fuzzy color
-  + keyword match; fallback tier only needs the AI label to pick a category.
-- **Effort**: Phase 1 ≈ a day (mostly plumbing around existing scrapers),
-  Phase 2 ≈ a day with tests, Phase 3 ≈ half a day. Phase 4 open-ended.
+### 9. Credits
+
+The Settings switch's note and the README name the sources: ladder data from
+untapped.gg, archetype rules from MTGOFormatData (MIT).
+
+## Other sources
+
+**MTGA Assistant** (`mtgaassistant.net/Meta`), checked 2026-11-27. It lists about 200
+decks per queue with a share of its meta, for the same Arena queues, but names them by
+colours only ("Mono White", "Orzhov"), so its lists have to borrow a name from the
+ladder lists or the rules. On 185 of its Standard Bo1 lists (94% of its meta):
+
+- as whole decks, 48% take a ladder-list name and 19% more a rule name; a third get
+  no name;
+- 35% of the 263 measured games sit on one of its lists, nearly all of them games the
+  ladder lists already name. It added a name to 12 games (5%), 9 of the 130 games
+  (7%) inside its own 30-day window;
+- each list is a page of its own: about 200 requests per queue, against two per queue
+  for the ladder source.
+
+Left out of the first version for that gain. The file needs no change to take such
+lists later: a list that earns a name becomes one more weighted list under that name.
+
+## Constraints
+
+- Nothing here may block live tracking, game end or launch (AGENTS.md invariants).
+  Downloads and the history pass run on daemon threads.
+- The dashboard never migrates: readers use the new columns only when they exist.
+- No SQL statement binds one parameter per game (`_in_chunks`).
+- The AI call's rules are unchanged.
+- `CHANGELOG.md`, `AGENTS.md`, the README and `docs/plans/INDEX.md` are updated with
+  the work. Tests never download.
+
+## Testing
+
+- Matcher: a small made-up file. Exact evidence names the deck; an off-colour card
+  rules a deck out; two close decks resolve by colours then play; two cards seen names
+  nothing; rule conditions of each kind; the role step with and without roles.
+- Fixtures are made up: no payload or list from the ladder source is committed. The
+  known-answer check on real lists runs only in the builder, on the maintainer's
+  machine; tests run the same check on a made-up file.
+- Builder: made-up payloads in the source's shape; a broken payload leaves the old file.
+- Download: a local file URL; malformed, oversized and unchanged (304) responses.
+- Storage: migration 40, game-end write, Bo3 sharing one name, the history pass, the
+  re-match on a new file, reset and backup.
+- Dashboard: `_matchup_rows` against hand-counted games; `scripts/dashboard_payloads.py`
+  shows only the expected name and matchup changes.
+- UI: vitest for the table (faint low samples, the Bo3 columns, the "Not named" row).
+
+## Left to the plan
+
+- The file's exact field names and the strict reader.
+- The upload code for `--publish` (R2's S3-compatible API, with a signing helper or a
+  small dependency used only by the script), and the launchd job's file.
+- When the feature ships, section 2a moves to a reference guide (`docs/RELEASING.md`
+  or a guide of its own).
+- How a match's format maps to the file's format key (through `format_normalizer.py`).
+- Where the Settings switch sits, and the table's exact columns on narrow widths.
+- Whether the first release ships any rules of our own in `deck_rules/`.
+
+## Later
+
+- The candidate-list panel from the earlier plan (which list, cards that fit, cards
+  that do not), and sideboard-aware Bo3 matching.
+- Skipping the AI call when a list already names the deck.
+- Filtering All Games by opponent deck.
+- More list sources (MTGA Assistant, above).
