@@ -1434,3 +1434,236 @@ def test_live_feed_links_a_card_first_seen_in_a_new_game_summary(tmp_path):
     cards = [s for s in after["events"][0]["text_segments"] if s["kind"] == "card"]
     assert cards and cards[0]["card_name"] == "Brand New Card" and cards[0]["card_type"] == "Creature"
     live_api.reset_poll_connections()
+
+
+# --------------------------------------------------------------------------
+# Live deck names (deck_names.match over the cards seen so far)
+# --------------------------------------------------------------------------
+
+#: name, primary type, colour identity, mana value
+_NAMED_CARDS = [
+    ("Ethereal Armor", "Enchantment", "W", 1.0),
+    ("Audacity", "Instant", "W", 1.0),
+    ("Sheltered by Ghosts", "Enchantment", "W", 2.0),
+    ("Plains", "Land", "W", 0.0),
+    ("Sacred Foundry", "Land", "RW", 0.0),
+    ("Heartfire Hero", "Creature", "R", 1.0),
+    ("Emberheart Challenger", "Creature", "R", 2.0),
+    ("Manifold Mouse", "Creature", "R", 2.0),
+    ("Zada, Hedron Grinder", "Creature", "WR", 4.0),
+]
+
+_AURAS = ["Ethereal Armor (Enchantment)", "Audacity (Instant)", "Sheltered by Ghosts (Enchantment)"]
+_RED = [
+    "Heartfire Hero (Creature 1/1)",
+    "Emberheart Challenger (Creature 2/2)",
+    "Manifold Mouse (Creature 1/2)",
+]
+
+
+@pytest.fixture
+def deck_file(monkeypatch):
+    """The made-up deck-names file in use, and a way to swap it."""
+    from mtga_tracker import deck_names, deck_names_file
+    from tests.deck_names_fixtures import SAMPLE_FILE
+
+    parsed = deck_names.parse_file(SAMPLE_FILE)
+
+    def use(file):
+        monkeypatch.setattr(deck_names_file, "current", lambda: file)
+        monkeypatch.setattr(deck_names_file, "version", lambda: file.built if file else "")
+
+    use(parsed)
+    live_api.reset_poll_connections()
+    yield parsed, use
+    live_api.reset_poll_connections()
+
+
+def _named_store(tmp_path):
+    store = _store(tmp_path)
+    conn = store.connect()
+    conn.executemany(
+        "INSERT INTO cards (name, primary_type, color_identity, mana_value, first_seen_at) "
+        "VALUES (?, ?, ?, ?, '2026-11-01T00:00:00')",
+        _NAMED_CARDS,
+    )
+    conn.commit()
+    return store
+
+
+def _named_live(cards, colors, **overrides):
+    """A Standard game in progress whose opponent has shown `cards`."""
+    fields = {
+        "format": "Standard Best-of-1 (Ranked)",
+        "player_commanders": None,
+        "opponent_commanders": None,
+        "opponent_cards": json.dumps(cards),
+        "opponent_colors": colors,
+        "overlay_json": json.dumps({"game_active": True}),
+    }
+    fields.update(overrides)
+    return _live(**fields)
+
+
+def _payloads(db_path):
+    live_api.reset_poll_connections()
+    now = live_api.build_live_payload(db_path, include_events=False)["now"]
+    opponent = live_api.build_overlay_payload(db_path)["opponent"]
+    return now, opponent
+
+
+def _label_history(conn, archetype, cards, outcomes=("win", "loss")):
+    """Earlier games against a Deck AI-labelled opponent who played `cards`."""
+    _seed_history(
+        conn,
+        [
+            (f"h{i}", "Skellies", f"Foe{i}", archetype, outcome, "2026-08-01")
+            for i, outcome in enumerate(outcomes)
+        ],
+    )
+    for i, _ in enumerate(outcomes):
+        conn.executemany(
+            "INSERT INTO game_card_summary (game_id, participant_id, display_name, played_count) "
+            "VALUES (?, ?, ?, 1)",
+            [(f"h{i}", f"h{i}-o", name) for name in cards],
+        )
+    conn.commit()
+
+
+def test_live_names_the_deck_from_a_list_before_the_history_guess(tmp_path, deck_file, monkeypatch):
+    from mtga_tracker import dashboard
+
+    monkeypatch.setattr(
+        dashboard,
+        "_opponent_color_rows",
+        lambda conn, where, params: [{"color_label": "Mono-White", "wins": 3, "losses": 2}],
+    )
+    store = _named_store(tmp_path)
+    _label_history(store.connect(), "White Weenie", [name.split(" (")[0] for name in _AURAS])
+    _log_line(store, "x", live=_named_live(_AURAS + ["Plains (Land)"], "W"))
+    store.close()
+
+    now, opponent = _payloads(tmp_path / "tracker.sqlite3")
+    assert now["deck_match"] == {"name": "Mono-White Auras", "source": "list"}
+    # The history guess is still sent as it was, for older pages.
+    assert now["archetype_guess"]["archetype"] == "White Weenie"
+    # A list name outranks the history guess; its record is the colours'.
+    assert opponent["deck"] == {
+        "label": "Mono-White Auras",
+        "source": "list",
+        "matched_cards": None,
+    }
+    assert opponent["record"] == {"wins": 3, "losses": 2}
+
+
+def test_live_history_guess_outranks_a_role_name(tmp_path, deck_file):
+    store = _named_store(tmp_path)
+    _log_line(store, "x", live=_named_live(_RED + ["Sacred Foundry (Land)"], "RW"))
+    db_path = tmp_path / "tracker.sqlite3"
+    # The Sacred Foundry is a land: the colours are the spells' (red), not the row's.
+    now, opponent = _payloads(db_path)
+    assert now["deck_match"] == {"name": "Mono-Red Aggro", "source": "role"}
+    assert opponent["deck"] == {"label": "Mono-Red Aggro", "source": "role", "matched_cards": None}
+
+    _label_history(store.connect(), "Boros Heroes", [name.split(" (")[0] for name in _RED])
+    store.close()
+    now, opponent = _payloads(db_path)
+    assert now["deck_match"] == {"name": "Mono-Red Aggro", "source": "role"}
+    assert opponent["deck"] == {"label": "Boros Heroes", "source": "history", "matched_cards": 3}
+
+
+def test_live_two_cards_seen_fall_back_to_the_colours(tmp_path, deck_file):
+    store = _named_store(tmp_path)
+    _log_line(store, "x", live=_named_live(_AURAS[:2], "W"))
+    store.close()
+    now, opponent = _payloads(tmp_path / "tracker.sqlite3")
+    assert now["deck_match"] is None
+    assert opponent["deck"] == {"label": "Mono-White", "source": "colors", "matched_cards": None}
+
+
+def test_live_brawl_keeps_the_commander_and_adds_the_deck_type(tmp_path, deck_file):
+    store = _named_store(tmp_path)
+    _log_line(
+        store,
+        "x",
+        live=_named_live(
+            _RED,
+            "R",
+            format="Brawl",
+            opponent_commanders=json.dumps(["Zada, Hedron Grinder"]),
+        ),
+    )
+    store.close()
+    now, opponent = _payloads(tmp_path / "tracker.sqlite3")
+    # The commander's colours (Boros), not only the red cards seen.
+    assert now["deck_match"] == {"name": "Boros Aggro", "source": "role"}
+    assert opponent["deck"] == {
+        "label": "Zada, Hedron Grinder",
+        "source": "commander",
+        "matched_cards": None,
+        "type": "Boros Aggro",
+    }
+
+
+def test_live_names_follow_a_new_deck_names_file_without_a_commit(tmp_path, deck_file):
+    _, use = deck_file
+    use(None)
+    store = _named_store(tmp_path)
+    _log_line(store, "x", live=_named_live(_AURAS, "W"))
+    store.close()
+    db_path = tmp_path / "tracker.sqlite3"
+    live_api.reset_poll_connections()
+    assert live_api.build_live_payload(db_path, include_events=False)["now"]["deck_match"] is None
+    body, etag = live_api.overlay_response(db_path)
+    assert json.loads(body)["opponent"]["deck"]["source"] == "colors"
+
+    use(deck_file[0])
+    assert live_api.build_live_payload(db_path, include_events=False)["now"]["deck_match"] == {
+        "name": "Mono-White Auras",
+        "source": "list",
+    }
+    body, new_etag = live_api.overlay_response(db_path)
+    assert new_etag != etag
+    assert json.loads(body)["opponent"]["deck"]["label"] == "Mono-White Auras"
+    live_api.reset_poll_connections()
+
+
+def _today_answer(folder, mutate=None, **live):
+    """Both payloads for the auras game in a database of its own under
+    `folder`, changed by `mutate` first."""
+    folder.mkdir()
+    store = _named_store(folder)
+    _log_line(store, "x", live=_named_live(_AURAS, "W", **live))
+    store.close()
+    db_path = folder / "tracker.sqlite3"
+    if mutate:
+        with sqlite3.connect(db_path) as conn:
+            mutate(conn)
+    return _payloads(db_path)
+
+
+def test_live_naming_answers_as_before_without_file_columns_or_pool(tmp_path, deck_file):
+    parsed, use = deck_file
+    use(None)
+    before_now, before_opponent = _today_answer(tmp_path / "no-file")
+    # Today's answer: no name, the colour name, and no deck type.
+    assert before_now["deck_match"] is None
+    assert before_opponent["deck"] == {
+        "label": "Mono-White",
+        "source": "colors",
+        "matched_cards": None,
+    }
+
+    use(parsed)
+
+    def unmigrated(conn):
+        for column in ("deck_match", "deck_match_source", "deck_match_period"):
+            conn.execute(f"ALTER TABLE participants DROP COLUMN {column}")
+
+    # A database the tracker has not migrated yet, with the file in use.
+    old_now, old_opponent = _today_answer(tmp_path / "unmigrated", unmigrated)
+    assert old_now["deck_match"] is None and old_opponent == before_opponent
+
+    # A format with no deck pool (limited), with the file in use.
+    draft_now, draft_opponent = _today_answer(tmp_path / "draft", format="Premier Draft - MSH")
+    assert draft_now["deck_match"] is None and draft_opponent == before_opponent

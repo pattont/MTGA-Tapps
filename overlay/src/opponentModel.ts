@@ -52,17 +52,26 @@ export function colorLetters(colors: string | null | undefined): string[] {
   return ['W', 'U', 'B', 'R', 'G'].filter((c) => shown.has(c));
 }
 
+/** The note beside a deck-names file name. The Stream Kit's opponent widget
+    (ui/src/stream/liveView.ts `DECK_MATCH_NOTES`) says the same: change both. */
+const DECK_MATCH_NOTES: Partial<Record<OverlayOpponent['deck']['source'], string>> = {
+  list: 'Matches current meta decks',
+  rule: 'From its signature cards',
+  role: 'By its colours and cards',
+  makeup: 'By its colours and cards',
+};
+
 /** The deck line: the name, and a short note on where it came from. A
     guess is always worded as one. */
 export function deckLine(opponent: OverlayOpponent | null | undefined): { name: string; note: string | null } {
   const deck = opponent?.deck;
   if (!deck || !deck.label || deck.source === 'none') return { name: 'Not revealed yet', note: null };
-  if (deck.source === 'commander') return { name: deck.label, note: 'Commander' };
+  if (deck.source === 'commander') return { name: deck.label, note: deck.type ? `Commander · ${deck.type}` : 'Commander' };
   if (deck.source === 'history') {
     const matched = deck.matched_cards ?? 0;
     return { name: deck.label, note: `Likely · ${matched} card${matched === 1 ? '' : 's'} match your history` };
   }
-  return { name: deck.label, note: 'From the colours shown' };
+  return { name: deck.label, note: DECK_MATCH_NOTES[deck.source] ?? 'From the colours shown' };
 }
 
 /** The opponent panel's band: a label and a note short enough for one line
@@ -70,12 +79,12 @@ export function deckLine(opponent: OverlayOpponent | null | undefined): { name: 
 export function bandText(opponent: OverlayOpponent | null | undefined): { label: string; note: string } {
   const deck = opponent?.deck;
   if (!deck || !deck.label || deck.source === 'none') return { label: 'Their deck', note: 'Nothing revealed yet' };
-  if (deck.source === 'commander') return { label: 'Their deck', note: 'Their commander' };
+  if (deck.source === 'commander') return { label: 'Their deck', note: deck.type ? `Commander · ${deck.type}` : 'Their commander' };
   if (deck.source === 'history') {
     const matched = deck.matched_cards ?? 0;
     return { label: 'Likely deck', note: `${matched} card${matched === 1 ? '' : 's'} match history` };
   }
-  return { label: 'Their deck', note: 'From their colours' };
+  return { label: 'Their deck', note: DECK_MATCH_NOTES[deck.source] ?? 'From their colours' };
 }
 
 /** The rail's tooltip: the deck line in words. */

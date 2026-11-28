@@ -7,6 +7,8 @@ import {
   hypergeomPmf,
   landZones,
   matchLine,
+  opponentDeck,
+  opponentDeckName,
   percent,
   rankName,
   rankOrder,
@@ -142,5 +144,48 @@ describe('live view helpers', () => {
     expect(rankOrder({ ...rank('Mythic', 0), mythic_rank: 500 }) > rankOrder(rank('Diamond', 1, 5))).toBe(true);
     expect(rankName(rank('Diamond', 2))).toBe('Diamond 2');
     expect(rankName({ ...rank('Mythic', 0), mythic_percentile: 92 })).toBe('Mythic 92%');
+  });
+});
+
+describe('opponentDeckName', () => {
+  const guess = { archetype: 'Dimir Midrange', matched_cards: 4, wins: 7, losses: 5 };
+  const live = (overrides: Partial<LiveNow>): LiveNow =>
+    ({ ...now, opponent_commanders: [], opponent_colors: 'UB', archetype_guess: null, deck_match: null, ...overrides }) as LiveNow;
+
+  it('puts a list or rule name before the history guess', () => {
+    const list = live({ archetype_guess: guess, deck_match: { name: 'Dimir Excavator', source: 'list' } });
+    expect(opponentDeckName(list)).toEqual({ name: 'Dimir Excavator', source: 'list', note: 'Matches current meta decks' });
+    expect(opponentDeck(list)).toBe('Dimir Excavator');
+    const rule = live({ archetype_guess: guess, deck_match: { name: 'Dimir Reanimator', source: 'rule' } });
+    expect(opponentDeckName(rule)).toEqual({ name: 'Dimir Reanimator', source: 'rule', note: 'From its signature cards' });
+  });
+
+  it('puts the history guess before a role or makeup name, then the colours', () => {
+    const role = { name: 'Dimir Control', source: 'role' } as const;
+    expect(opponentDeckName(live({ archetype_guess: guess, deck_match: role }))).toEqual({
+      name: 'Dimir Midrange',
+      source: 'history',
+      note: 'Likely · 4 cards match',
+    });
+    expect(opponentDeckName(live({ deck_match: role }))).toEqual({ name: 'Dimir Control', source: 'role', note: 'By its colours and cards' });
+    expect(opponentDeckName(live({ deck_match: { name: 'Dimir Aggro', source: 'makeup' } })).note).toBe('By its colours and cards');
+    expect(opponentDeckName(live({}))).toEqual({ name: 'Dimir', source: 'colors', note: null });
+    expect(opponentDeckName(live({ opponent_colors: '' }))).toEqual({ name: null, source: 'none', note: null });
+  });
+
+  it('keeps the commander in Brawl, with the deck type beside it', () => {
+    const brawl = live({ opponent_commanders: ['Zada, Hedron Grinder'], archetype_guess: guess });
+    expect(opponentDeckName(brawl)).toEqual({ name: 'Zada, Hedron Grinder', source: 'commander', note: null });
+    expect(opponentDeckName({ ...brawl, deck_match: { name: 'Boros Aggro', source: 'role' } })).toEqual({
+      name: 'Zada, Hedron Grinder',
+      source: 'commander',
+      note: 'Commander · Boros Aggro',
+    });
+  });
+
+  it('reads a tracker that sends no deck_match as before', () => {
+    const old = { ...live({ archetype_guess: guess }) };
+    delete old.deck_match;
+    expect(opponentDeck(old)).toBe('Dimir Midrange');
   });
 });

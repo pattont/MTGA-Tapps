@@ -27,13 +27,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import deck_names, deck_names_file, deck_names_games
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
+from .deck_names import DeckFile, Match
+from .format_normalizer import deck_pool
 
 #: live_status.updated_at older than this means the tracker is not running
 #: (its idle heartbeat writes every ~5 seconds).
@@ -910,6 +914,102 @@ def _archetype_guess(
     }
 
 
+#: Sources of a deck name that outrank the Deck AI history guess (fixed
+#: names: a ladder list, a rule), and those it outranks (role, makeup).
+FIXED_NAME_SOURCES = ("list", "rule")
+TYPE_NAME_SOURCES = ("role", "makeup")
+
+#: The last live name per database: its inputs and the answer. It changes
+#: only when the cards seen (or the game, its format or the file) change,
+#: while `/api/live` is rebuilt on every console line.
+_live_match_cache: Dict[str, Tuple[Tuple[Any, ...], Optional[Match], float]] = {}
+LIVE_MATCH_MEMO_SECONDS = 60.0
+
+
+def _live_match(
+    conn: sqlite3.Connection,
+    opponent_cards_json: Any,
+    raw_format: Any,
+    commanders: Sequence[str],
+    started_at: Any,
+    cache_scope: Optional[str] = None,
+) -> Optional[Match]:
+    """The deck-names file's name for the opponent's deck from the cards seen
+    so far (the live row's `opponent_cards`), as `deck_names_games` names a
+    finished game: the nonland cards (lands dropped through the `cards`
+    table), their colour identity, or in Brawl the commanders', and each
+    card's `CardInfo`. A game in progress belongs to the open period: its
+    start, or now when the row has none.
+
+    None when no file is in use, the format has no pool, or the database
+    has not been migrated for stored deck names (so a live name never shows
+    where the stored one cannot). Never raises."""
+    deck_file = deck_names_file.current()
+    if deck_file is None:
+        return None
+    pool = deck_pool(raw_format if isinstance(raw_format, str) else None)
+    if pool is None or not deck_names_games.columns_ready(conn):
+        return None
+    names = tuple(str(name) for name in _json_list(opponent_cards_json))
+    commander_names = tuple(str(name) for name in commanders if name)
+    key = (deck_file.built, names, pool, commander_names, started_at)
+    cached = _live_match_cache.get(cache_scope) if cache_scope is not None else None
+    if cached is not None and cached[0] == key and time.monotonic() < cached[2]:
+        return cached[1]
+    try:
+        result = _name_live_cards(conn, deck_file, pool, names, commander_names, started_at)
+    except Exception as exc:  # noqa: BLE001 - naming must never break a live page
+        print(f"Deck names: could not name the live game ({exc})", file=sys.stderr)
+        return None
+    if cache_scope is not None:
+        if len(_live_match_cache) > 8:
+            _live_match_cache.clear()
+        _live_match_cache[cache_scope] = (key, result, time.monotonic() + LIVE_MATCH_MEMO_SECONDS)
+    return result
+
+
+def _name_live_cards(
+    conn: sqlite3.Connection,
+    deck_file: DeckFile,
+    pool: str,
+    names: Sequence[str],
+    commanders: Sequence[str],
+    started_at: Any,
+) -> Optional[Match]:
+    # The stored evidence's rules (deck_names_games.evidence), applied to
+    # the live row's console labels; its card lookups are reused as they are.
+    games = deck_names_games
+    candidates: Dict[str, None] = {}
+    for label in names:
+        name = label.strip()
+        if not name or games._UNKNOWN_CARD_RE.match(name) or games._LAND_SUFFIX_RE.search(name):
+            continue
+        key = deck_names.normalize_card(name)
+        if key:
+            candidates[key] = None
+    known = games._cards_by_name(conn, candidates)
+    seen = {key for key in candidates if not (key in known and known[key].is_land)}
+    colours = games._letters(known[key].colours for key in seen if key in known)
+    info = {key: known[key].info for key in seen if key in known}
+    if pool == "brawl":
+        wanted: Dict[str, None] = {}
+        for name in commanders:
+            key = deck_names.normalize_card(name)
+            if key:
+                wanted[key] = None
+        commander_colours = games._letters(
+            card.colours for card in games._cards_by_name(conn, wanted).values()
+        )
+        colours = commander_colours or colours
+    start = games.game_start(started_at) or datetime.now(timezone.utc).isoformat()
+    return deck_names.match(deck_file, pool, seen, colours, start, info)
+
+
+def _deck_match_payload(result: Optional[Match]) -> Optional[Dict[str, str]]:
+    """`now.deck_match`: the name and its source, or None."""
+    return {"name": result.name, "source": result.source} if result else None
+
+
 def _latest_event_game_id(conn: sqlite3.Connection, session_id: Optional[str]) -> Optional[str]:
     """game_id of the newest game_events row in the CURRENT tracker session —
     the game whose feed the page should keep showing between games. The
@@ -1113,8 +1213,10 @@ def build_live_payload(
         status = _live_status(conn)
         state = _tracker_state(status, now)
         session_id = status.get("session_id") if status else None
+        # The deck-names file's version too: a new file names the opponent
+        # again without any commit.
         memo_key: Optional[Tuple[Any, ...]] = (
-            (data_version, state, now.strftime("%Y-%m-%d"))
+            (data_version, state, now.strftime("%Y-%m-%d"), deck_names_file.version())
             if data_version is not None
             else None
         )
@@ -1257,6 +1359,22 @@ def _live_body(
                 if status.get("in_game")
                 else None
             ),
+            # The deck-names file's name from the cards seen so far, during a
+            # game like the guess above (the page picks between the two).
+            "deck_match": (
+                _deck_match_payload(
+                    _live_match(
+                        conn,
+                        status.get("opponent_cards"),
+                        status.get("format"),
+                        _json_list(status.get("opponent_commanders")),
+                        status.get("game_started_at"),
+                        cache_scope=db_uri,
+                    )
+                )
+                if status.get("in_game")
+                else None
+            ),
         }
 
     body = {
@@ -1393,6 +1511,7 @@ def reset_poll_connections() -> None:
     _archetype_index_cache.clear()
     _draw_luck_cache.clear()
     _color_records_cache.clear()
+    _live_match_cache.clear()
     with _live_payload_lock:
         _live_payload_cache.clear()
         _linkable_cards_cache.clear()
@@ -1435,7 +1554,8 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
     # the footer (a new day zeroes it at midnight), what its rank and deck
     # chips read (the game's format and deck, live or frozen, and the newest
     # rank snapshot), what the opponent panel shows (their cards, colours,
-    # lands and commanders), the flood meter's numbers, and live/idle/offline.
+    # lands and commanders), the flood meter's numbers, live/idle/offline, and
+    # the deck-names file's version (a new file names their deck again).
     # Not updated_at:the tracker's 5 s heartbeat bumps it without changing
     # anything the overlay shows, and every poller would get a full 200 and
     # a re-render each time instead of a 304.
@@ -1459,6 +1579,7 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
         status.get("opponent_commanders") if status else None,
         status.get("draw_quality") if status else None,
         _tracker_state(status, now),
+        deck_names_file.version(),
     )
     monotonic = time.monotonic()
     cached = _overlay_response_cache.get(db_uri)
@@ -1522,8 +1643,12 @@ def _overlay_opponent(
     game (the opponent window hides then).
 
     `deck.source` says where the name came from, in the order tried: their
-    commander(s) in Brawl, the guess from your own Deck AI-labelled history
-    (`_archetype_guess`), the colour name, or nothing yet."""
+    commander(s) in Brawl, a fixed name from the deck-names file (`list`,
+    `rule`), the guess from your own Deck AI-labelled history
+    (`_archetype_guess`), the file's name from the deck's role or makeup
+    (`role`, `makeup`), the colour name, or nothing yet. In Brawl the label
+    stays the commander and `deck.type` (only when there is one) carries
+    the file's role or makeup name. A file name's record is the colours'."""
     if not status or not state or not (state.get("game_active") or state.get("game_over")):
         return None
     in_game = bool(status.get("in_game"))
@@ -1535,18 +1660,40 @@ def _overlay_opponent(
     exclude = game_id if in_game else None
     colors = str(source.get("opponent_colors") or "")
     commanders = [str(name) for name in _json_list(source.get("opponent_commanders")) if name]
+    named = _live_match(
+        conn,
+        source.get("opponent_cards"),
+        source.get("format"),
+        commanders,
+        source.get("game_started_at"),
+        cache_scope=cache_scope,
+    )
     deck: Dict[str, Any] = {"label": None, "source": "none", "matched_cards": None}
     record: Optional[Dict[str, int]] = None
     if commanders:
         deck = {"label": " + ".join(commanders), "source": "commander", "matched_cards": None}
+        if named is not None and named.source in TYPE_NAME_SOURCES:
+            deck["type"] = named.name
         records = _commander_record(conn, source.get("opponent_commanders"), exclude)
         if records:
             record = {"wins": records[0]["wins"], "losses": records[0]["losses"]}
     else:
-        guess = _archetype_guess(
-            conn, source.get("opponent_cards"), game_id, colors, cache_scope=cache_scope
+        fixed = named if named is not None and named.source in FIXED_NAME_SOURCES else None
+        guess = (
+            None
+            if fixed is not None
+            else _archetype_guess(
+                conn, source.get("opponent_cards"), game_id, colors, cache_scope=cache_scope
+            )
         )
-        if guess:
+        # A role or makeup name only where the history has no guess.
+        by_file = fixed or (named if guess is None else None)
+        if by_file is not None:
+            deck = {"label": by_file.name, "source": by_file.source, "matched_cards": None}
+            by_color = _color_record(conn, colors, False, cache_scope)
+            if by_color:
+                record = {"wins": by_color["wins"], "losses": by_color["losses"]}
+        elif guess:
             deck = {
                 "label": guess["archetype"],
                 "source": "history",

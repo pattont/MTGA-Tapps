@@ -14,7 +14,7 @@ import { DeckLink } from './DeckLink';
 import { LiveLandMeter } from './LiveLandMeter';
 import { LiveOpponentCards } from './LiveOpponentCards';
 import { LiveTodayPanel } from './LiveTodayPanel';
-import { matchScoreText } from '../liveScoreboard';
+import { deckGuessLine, matchScoreText } from '../liveScoreboard';
 import { NO_GAMES_TEXT, todayGames } from '../liveToday';
 import { ReplayLink } from './ReplayLink';
 import { TimelineList } from './TimelineList';
@@ -165,6 +165,7 @@ function Scoreboard({
         : 'Starting up…';
   const expected = expectedLands(now);
   const matchScore = matchScoreText(now);
+  const deckGuess = deckGuessLine(now);
 
   return (
     <div className="live-scoreboard">
@@ -294,12 +295,10 @@ function Scoreboard({
               {recordText(record.wins, record.losses)} vs <strong>{record.commander}</strong>
             </p>
           ))}
-          {now.archetype_guess ? (
+          {deckGuess ? (
             <p className="live-side-stat">
-              Looks like <strong>{now.archetype_guess.archetype}</strong>
-              {now.archetype_guess.wins + now.archetype_guess.losses > 0
-                ? ` · you're ${recordText(now.archetype_guess.wins, now.archetype_guess.losses)} vs it`
-                : ''}
+              Looks like <strong>{deckGuess.name}</strong>
+              {deckGuess.record ? ` · you're ${recordText(deckGuess.record.wins, deckGuess.record.losses)} vs it` : ''}
             </p>
           ) : null}
           {now.opponent_lands != null ? (
