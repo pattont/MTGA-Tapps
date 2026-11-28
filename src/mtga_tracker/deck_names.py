@@ -4,16 +4,20 @@ The file (schema 1) holds, per format, naming rules, role card lists, the
 makeup cut-offs for Aggro / Midrange / Control, and the ladder decks of recent
 periods with each card's share. ``parse_file`` turns the decoded JSON into
 read-only types and refuses anything outside the format's limits with a
-``DeckFileError``; unknown keys and formats are ignored. Pure: no I/O here.
+``DeckFileError``; unknown keys and formats are ignored. ``match`` names an
+opponent's deck from the nonland cards seen: the ladder lists of the game's
+period first, then the naming rules. Pure: no I/O here.
 """
 
 import json
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from types import MappingProxyType
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, Collection, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Tuple
+
+from .colors import color_combo_label, normalize_colors
 
 SCHEMA = 1
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -28,6 +32,12 @@ MAX_NAME = 80
 MAX_CARD_NAME = 150
 HOLDER_SHARE = 0.10
 COLOUR_ORDER = "WUBRG"
+
+MIN_CARDS = 3
+LIST_FLOOR = 0.5
+LIST_MIN_HITS = 3
+LIST_MARGIN = 0.08
+LIST_CARD_SHARE = 0.05
 
 _TYPE_SUFFIX_RE = re.compile(r"\s*\([^()]*\)\s*$")
 
@@ -93,6 +103,149 @@ class DeckFile:
     built: str
     sources: Tuple[str, ...]
     formats: Mapping[str, FormatData]
+
+
+class Match(NamedTuple):
+    """A deck name and the step that gave it: ``list``, ``rule``, ``role`` or ``makeup``.
+    ``period`` is the id of the ladder period whose list matched, else None."""
+
+    name: str
+    source: str
+    period: Optional[int]
+
+
+class CardInfo(NamedTuple):
+    """What the makeup step knows of a seen card."""
+
+    primary_type: str
+    mana_value: Optional[float]
+
+
+def match(
+    deck_file: DeckFile,
+    pool: str,
+    seen: Collection[str],
+    colours: str,
+    started_at: Optional[str],
+    card_info: Optional[Mapping[str, CardInfo]] = None,
+) -> Optional[Match]:
+    """Name the opponent's deck, or None.
+
+    ``seen`` holds the normalized nonland card names seen, ``colours`` their colour
+    letters, ``started_at`` the game's start. Under ``MIN_CARDS`` cards, nothing.
+    Then the ladder lists of the period holding the game; a list whose name is
+    only colours ("Mardu") is not a name, but lends its colours and period to a
+    rule's name. Then the format's rules. Brawl uses neither. ``card_info`` is for
+    the role and makeup steps, which are not here yet.
+    """
+    fmt = deck_file.formats.get(pool)
+    cards = frozenset(card for card in seen if card)
+    if fmt is None or len(cards) < MIN_CARDS or pool == "brawl":
+        return None
+    colours_seen = frozenset(letter for letter in (colours or "").upper() if letter in COLOUR_ORDER)
+    letters = normalize_colors(colours)
+    period_id: Optional[int] = None
+    period = period_for(fmt, started_at)
+    if period is not None:
+        deck = _best_list(period, cards, colours_seen)
+        if deck is not None and not deck.plain:
+            return Match(deck.name, "list", period.id)
+        if deck is not None:
+            period_id = period.id
+            if deck.colours is not None:
+                letters = "".join(letter for letter in COLOUR_ORDER if letter in deck.colours)
+    rule = _best_rule(fmt.rules, cards)
+    if rule is not None:
+        return Match(_coloured(rule.name, letters) if rule.color else rule.name, "rule", period_id)
+    return None
+
+
+def period_for(fmt: FormatData, started_at: Optional[str]) -> Optional[Period]:
+    """The period holding ``started_at`` (start inclusive, end exclusive), or None.
+    A time without a time zone is UTC."""
+    moment = _game_time(started_at)
+    if moment is None:
+        return None
+    for period in fmt.periods:
+        if _when(period.start) <= moment and (period.end is None or moment < _when(period.end)):
+            return period
+    return None
+
+
+def _game_time(started_at: Optional[str]) -> Optional[datetime]:
+    if not isinstance(started_at, str) or not started_at.strip():
+        return None
+    text = started_at.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment
+
+
+def _best_list(
+    period: Period, seen: FrozenSet[str], colours_seen: FrozenSet[str]
+) -> Optional[LadderDeck]:
+    """Step 2: the ladder deck explaining the most of the seen cards.
+
+    Each card is weighted by how few decks hold it; dividing by every seen card's
+    weight makes a card no deck holds count against all of them. A deck must hold
+    every colour seen, ``LIST_MIN_HITS`` of the cards, and the best score must reach
+    ``LIST_FLOOR``. Within ``LIST_MARGIN`` of the best, the deck with fewer colours
+    not yet seen wins, then the more played one.
+    """
+    decks = period.decks
+    idf = {
+        card: math.log((len(decks) + 1) / (period.holders.get(card, 0) + 1)) + 0.1 for card in seen
+    }
+    total = sum(idf.values())
+    ranked = []
+    for deck in decks:
+        if colours_seen and deck.colours is not None and not colours_seen <= deck.colours:
+            continue
+        hit = [card for card in seen if deck.cards.get(card, 0) >= LIST_CARD_SHARE]
+        if len(hit) < LIST_MIN_HITS:
+            continue
+        score = sum(idf[card] * min(1.0, deck.cards[card] * 1.5) for card in hit) / total
+        unseen = len(deck.colours - colours_seen) if deck.colours and colours_seen else 0
+        ranked.append((score, -unseen, deck.played, deck))
+    if not ranked:
+        return None
+    best = max(entry[0] for entry in ranked)
+    if best < LIST_FLOOR:
+        return None
+    close = [entry for entry in ranked if best - entry[0] <= LIST_MARGIN]
+    return max(close, key=lambda entry: (entry[1], entry[2]))[3]
+
+
+def _best_rule(rules: Tuple[Rule, ...], seen: FrozenSet[str]) -> Optional[Rule]:
+    """Step 3: of the rules the seen cards meet, the one with the most conditions;
+    the format's own rules beat borrowed ones on a tie, then file order."""
+    best: Optional[Rule] = None
+    for rule in rules:
+        if not _rule_holds(rule, seen):
+            continue
+        if best is None or (rule.weight, rule.own) > (best.weight, best.own):
+            best = rule
+    return best
+
+
+def _rule_holds(rule: Rule, seen: FrozenSet[str]) -> bool:
+    return (
+        rule.all <= seen
+        and all(group & seen for group in rule.any)
+        and all(len(group & seen) >= 2 for group in rule.two)
+        and not rule.none & seen
+    )
+
+
+def _coloured(name: str, letters: str) -> str:
+    label = color_combo_label(letters)
+    return f"{label} {name}" if label else name
 
 
 def normalize_card(name: Optional[str]) -> str:

@@ -289,3 +289,253 @@ def test_normalize_card(raw, expected):
 )
 def test_normalize_card_more_shapes(raw, expected):
     assert deck_names.normalize_card(raw) == expected
+
+
+# --- The matcher: steps 1 to 3 (lists and rules) --------------------------------------------
+
+F = deck_names.parse_file(SAMPLE_FILE)
+Match = deck_names.Match
+match = deck_names.match
+
+IN_P1 = "2026-10-20T12:00:00+00:00"
+IN_P2 = "2026-11-20T12:00:00+00:00"
+OUTSIDE = "2020-01-01T00:00:00+00:00"
+A_CARDS = ["ethereal armor", "sentinel of the nameless city", "audacity", "sheltered by ghosts"]
+UNKNOWN_CARDS = ["made-up card one", "made-up card two", "made-up card three", "made-up card four"]
+# Every condition of the Energy rule, and the plain "Mardu" list of period 2.
+RULE_CARDS = ["guide of souls", "amped raiders", "galvanic discharge", "ocelot pride"]
+MARDU_CARDS_WITH_RULE = RULE_CARDS
+
+
+def _variant(change):
+    data = copy.deepcopy(SAMPLE_FILE)
+    change(data)
+    return deck_names.parse_file(data)
+
+
+def _one_period_file(decks):
+    """A standard format of one open period holding ``decks``, and no rules."""
+    period = {"id": 9, "start": "2026-11-01T00:00:00+00:00", "end": None, "decks": decks}
+    return deck_names.parse_file(
+        {"schema": 1, "built": "2026-11-27", "formats": {"standard": {"periods": [period]}}}
+    )
+
+
+def _ladder(name, colors, played, cards):
+    return {"name": name, "played": played, "colors": colors, "plain": False, "cards": cards}
+
+
+def test_list_match_names_the_deck():
+    # 4 of deck A's cards, started inside period 2
+    assert match(F, "standard", A_CARDS, "W", IN_P2) == Match("Mono-White Auras", "list", 2)
+    assert match(F, "standard", A_CARDS, "W", IN_P1) == Match("Mono-White Auras", "list", 1)
+
+
+def test_off_colour_card_rules_a_deck_out():
+    # A's cards, colours "WU": A is skipped
+    assert match(F, "standard", A_CARDS, "WU", IN_P2) is None
+
+
+def test_close_call_prefers_fewer_unseen_colours_then_more_played():
+    cards = {"card a": 1.0, "card b": 1.0, "card c": 1.0, "card d": 1.0}
+    seen = list(cards)
+    slightly_worse = dict(cards, **{"card d": 0.6})  # scores 0.975 against 1.0
+    much_worse = dict(cards, **{"card d": 0.2})  # scores 0.825: outside the 0.08 margin
+
+    # Within the margin, the deck with fewer colours not seen wins, though it scores
+    # lower and is played less.
+    f = _one_period_file(
+        [
+            _ladder("Boros Aggro", "WR", 9000, cards),
+            _ladder("Mono-Red Aggro", "R", 100, slightly_worse),
+        ]
+    )
+    assert match(f, "standard", seen, "R", IN_P2) == Match("Mono-Red Aggro", "list", 9)
+
+    # Same colours not seen: the more played deck wins.
+    f = _one_period_file(
+        [
+            _ladder("Mono-Red Aggro", "R", 100, cards),
+            _ladder("Mono-Red Burn", "R", 9000, slightly_worse),
+        ]
+    )
+    assert match(f, "standard", seen, "R", IN_P2) == Match("Mono-Red Burn", "list", 9)
+
+    # Outside the margin, the best score wins.
+    f = _one_period_file(
+        [
+            _ladder("Boros Aggro", "WR", 100, cards),
+            _ladder("Mono-Red Aggro", "R", 9000, much_worse),
+        ]
+    )
+    assert match(f, "standard", seen, "R", IN_P2) == Match("Boros Aggro", "list", 9)
+
+
+def test_two_cards_name_nothing():
+    assert match(F, "standard", A_CARDS[:2], "W", IN_P2) is None
+    # Under three cards, not even a rule that holds names the deck.
+    prowess = ["monastery swiftspear", "slickshot show-off"]
+    assert match(F, "standard", prowess, "UR", None) is None
+    assert match(F, "standard", prowess + ["made-up card one"], "UR", None) == Match(
+        "Izzet Prowess", "rule", None
+    )
+
+
+def test_a_card_no_deck_holds_counts_against_all():
+    # 3 of A's cards + 4 unknown cards: below the floor
+    three = ["ethereal armor", "audacity", "sheltered by ghosts"]
+    assert match(F, "standard", three, "W", IN_P2) == Match("Mono-White Auras", "list", 2)
+    assert match(F, "standard", three + UNKNOWN_CARDS, "W", IN_P2) is None
+
+
+def test_list_needs_three_cards_in_the_deck():
+    # Two of A's cards and one card of no deck: only two hits.
+    seen = A_CARDS[:2] + UNKNOWN_CARDS[:1]
+    assert match(F, "standard", seen, "W", IN_P2) is None
+
+
+def test_game_outside_every_period_skips_lists_and_uses_rules():
+    assert match(F, "standard", RULE_CARDS, "R", OUTSIDE).source == "rule"
+    assert match(F, "standard", RULE_CARDS, "R", OUTSIDE) == Match("Mono-Red Energy", "rule", None)
+    assert match(F, "standard", A_CARDS, "W", OUTSIDE) is None
+    assert match(F, "standard", RULE_CARDS, "R", None) == Match("Mono-Red Energy", "rule", None)
+
+
+def test_format_without_lists_uses_rules():
+    f = _variant(lambda d: d["formats"]["standard"].pop("periods"))
+    assert match(f, "standard", RULE_CARDS, "WR", IN_P2) == Match("Boros Energy", "rule", None)
+    assert match(f, "standard", A_CARDS, "W", IN_P2) is None
+
+
+def test_plain_list_gives_colours_not_a_name():
+    # the plain "Mardu" deck matches; the rule name takes its colours, not the one colour seen
+    assert match(F, "standard", MARDU_CARDS_WITH_RULE, "R", IN_P2) == Match(
+        "Mardu Energy", "rule", 2
+    )
+    # Without a rule the plain list alone names nothing.
+    no_rule = ["ocelot pride", "galvanic discharge", "amped raiders"]
+    assert match(F, "standard", no_rule, "R", IN_P2) is None
+
+
+ENERGY_PASSES = ["guide of souls", "amped raiders", "galvanic discharge", "ocelot pride"]
+
+
+@pytest.mark.parametrize(
+    "seen, named",
+    [
+        (ENERGY_PASSES, True),
+        # any: either card of the group will do
+        (["guide of souls", "static prison", "galvanic discharge", "ocelot pride"], True),
+        # two: any two of the group of three
+        (["guide of souls", "amped raiders", "ajani, nacatl pariah", "ocelot pride"], True),
+        # all: a required card not seen yet fails the rule
+        (["made-up card one", "amped raiders", "galvanic discharge", "ocelot pride"], False),
+        # any: no card of the group seen
+        (["guide of souls", "made-up card one", "galvanic discharge", "ocelot pride"], False),
+        # two: only one card of the group seen
+        (["guide of souls", "amped raiders", "galvanic discharge", "made-up card one"], False),
+        # none: an excluded card seen fails the rule
+        (ENERGY_PASSES + ["ethereal armor"], False),
+    ],
+)
+def test_rule_kinds(seen, named):
+    # all / any / two / none, each failing and passing; a required card not seen fails
+    expected = Match("Mono-Red Energy", "rule", None) if named else None
+    assert match(F, "standard", seen, "R", None) == expected
+
+
+def test_rule_with_most_conditions_met_wins():
+    def add_rules(d):
+        d["formats"]["standard"]["rules"] = [
+            {"name": "Small", "color": True, "own": True, "all": ["card a"]},
+            {"name": "Big", "color": True, "own": False, "all": ["card a", "card b"]},
+        ]
+
+    f = _variant(add_rules)
+    assert match(f, "standard", ["card a", "card b", "card c"], "G", None) == Match(
+        "Mono-Green Big", "rule", None
+    )
+    assert match(f, "standard", ["card a", "card c", "card d"], "G", None) == Match(
+        "Mono-Green Small", "rule", None
+    )
+
+
+def test_rule_tie_goes_to_the_own_rule():
+    def add_rules(d):
+        d["formats"]["standard"]["rules"] = [
+            {"name": "Borrowed", "color": True, "own": False, "all": ["card a", "card b"]},
+            {
+                "name": "Ours",
+                "color": True,
+                "own": True,
+                "any": [["card a"]],
+                "two": [["card b", "card c"]],
+            },
+            {"name": "Ours Too", "color": True, "own": True, "all": ["card a", "card c"]},
+        ]
+
+    f = _variant(add_rules)
+    # Both weigh 2 and hold; the own rule wins, the first of them on a further tie.
+    assert match(f, "standard", ["card a", "card b", "card c"], "B", None) == Match(
+        "Mono-Black Ours", "rule", None
+    )
+
+
+def test_rule_without_colour_flag_keeps_its_name():
+    # color false: name unchanged
+    f = _variant(lambda d: d["formats"]["standard"]["rules"][0].update(color=False))
+    assert match(f, "standard", RULE_CARDS, "R", None) == Match("Energy", "rule", None)
+    assert match(f, "standard", RULE_CARDS, "R", IN_P2) == Match("Energy", "rule", 2)
+
+
+def test_rule_name_without_a_known_colour_is_bare():
+    assert match(F, "standard", RULE_CARDS, "", None) == Match("Energy", "rule", None)
+
+
+def test_unknown_pool_names_nothing():
+    assert match(F, "pauper", A_CARDS, "W", IN_P2) is None
+    assert match(F, "historic", A_CARDS, "W", IN_P2) is None
+
+
+def test_brawl_uses_no_lists_and_no_rules():
+    def copy_standard_into_brawl(d):
+        std = d["formats"]["standard"]
+        d["formats"]["brawl"].update(rules=std["rules"], periods=std["periods"])
+
+    f = _variant(copy_standard_into_brawl)
+    assert match(f, "brawl", A_CARDS, "W", IN_P2) is None
+    assert match(f, "brawl", RULE_CARDS, "R", IN_P2) is None
+
+
+def test_match_takes_card_info_without_using_it_yet():
+    info = {card: deck_names.CardInfo("creature", 2.0) for card in A_CARDS}
+    assert match(F, "standard", A_CARDS, "W", IN_P2, card_info=info) == Match(
+        "Mono-White Auras", "list", 2
+    )
+
+
+@pytest.mark.parametrize(
+    "started_at, period_id",
+    [
+        ("2026-10-01T16:00:00+00:00", 1),  # a period's start is inside it
+        ("2026-10-01T15:59:59+00:00", None),
+        ("2026-11-10T15:59:59+00:00", 1),
+        ("2026-11-10T16:00:00+00:00", 2),  # its end is not: the next period holds it
+        ("2026-11-10T17:00:00+02:00", 1),  # 15:00 UTC
+        ("2026-11-10T16:30:00", 2),  # no time zone is UTC
+        ("2026-11-10 16:30:00", 2),
+        ("2026-11-10T16:30:00Z", 2),
+        ("2099-01-01T00:00:00+00:00", 2),  # the last period has no end
+        ("2020-01-01T00:00:00+00:00", None),
+        (None, None),
+        ("", None),
+        ("not a time", None),
+    ],
+)
+def test_period_for(started_at, period_id):
+    period = deck_names.period_for(F.formats["standard"], started_at)
+    assert (period.id if period else None) == period_id
+
+
+def test_period_for_a_format_without_periods():
+    assert deck_names.period_for(F.formats["brawl"], IN_P2) is None

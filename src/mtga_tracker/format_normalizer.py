@@ -346,3 +346,32 @@ def trusted_queue_raw(
     if isinstance(format_value, str) and format_value.strip():
         return format_value.strip()
     return None
+
+
+_BRAWL_POOL_FAMILIES = frozenset({"brawl", "standard_brawl", "historic_brawl"})
+_NO_POOL_FAMILIES = frozenset(
+    {"draft", "sealed", "cube", "midweek_magic", "jump_in", "color_challenge"}
+)
+
+
+def deck_pool(raw_format: Optional[str]) -> Optional[str]:
+    """The deck-names format whose lists and rules name a game's decks, or None.
+
+    Every Brawl queue is ``brawl`` and the Standard queues ``standard``; other
+    constructed queues are found by name, Explorer (or Pioneer) first. Limited,
+    Midweek Magic, Jump In! and Color Challenge have no pool.
+    """
+    family = normalize_match_format(raw_format).family
+    if family in _BRAWL_POOL_FAMILIES:
+        return "brawl"
+    if family == "standard":
+        return "standard"
+    if family in _NO_POOL_FAMILIES or not isinstance(raw_format, str):
+        return None
+    text = raw_format.casefold()
+    if "explorer" in text or "pioneer" in text:
+        return "explorer"
+    for pool in ("historic", "timeless", "alchemy"):
+        if pool in text:
+            return pool
+    return None
