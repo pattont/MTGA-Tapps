@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import (
     Any,
     Callable,
+    Collection,
     Dict,
     FrozenSet,
     Iterable,
@@ -42,16 +43,20 @@ from typing import (
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from mtga_deck_downloader.scrapers.common import ScrapeError  # noqa: E402
 from mtga_tracker import deck_names  # noqa: E402
 from mtga_tracker.colors import COLOR_NAMES, COMBO_NAMES, WUBRG_ORDER  # noqa: E402
 from mtga_tracker.deck_names import CardInfo, normalize_card  # noqa: E402
 
 #: A ladder period as fetched, one per event: ``{"id", "start", "end", "event",
 #: "archetypes": {group id: name}, "decks": [{"archetype", "matches", "main": {card:
-#: copies}}], "counts": {...}}`` with card names as the source spells them. ``counts``
-#: (optional) holds the deck rows read (``rows``), those that failed to decode
-#: (``undecoded``), and the card entries whose name was found (``cards``) or not
-#: (``unresolved``).
+#: copies}}], "counts": {...}}`` with card names as the source spells them. ``id``,
+#: ``start`` and ``end`` are the pool's period (its first event's); ``end`` is null for
+#: the open period and set for the one that just ended. ``counts`` (optional) holds
+#: the deck rows read (``rows``), those that failed to decode (``undecoded``), and the
+#: card entries whose name was found (``cards``) or not (``unresolved``). An event the
+#: source had not computed has ``"ready": false`` and no decks (``ready`` defaults to
+#: true); ``source_id`` (optional) is the event's own period id.
 RawPeriod = Dict[str, Any]
 
 EVENTS = {
@@ -71,6 +76,21 @@ RANK_FILTER = "RankingClassScopeFilter=BRONZE_TO_PLATINUM"
 USER_AGENT = "deck-names-builder"
 
 KEEP_PERIODS = 4
+#: An event the source has not computed yet (HTTP 202 with an empty body) is asked
+#: again this many times, this many seconds apart, then skipped for the run.
+NOT_READY_RETRIES = 2
+NOT_READY_WAIT = 5.0
+#: Brawl's provisional makeup cut-offs when no pool has a block of its own: the values
+#: measured on Standard games.
+STARTING_MAKEUP = {
+    "aggro_creatures": 0.5,
+    "aggro_mana": 2.3,
+    "control_creatures": 0.2,
+    "control_creatures_with_spells": 0.25,
+    "control_spells": 0.4,
+}
+#: Where Brawl borrows a makeup block from, in order, before any other pool's.
+BRAWL_MAKEUP_FROM = ("historic", "standard")
 CARD_SHARE_FLOOR = 0.05
 COLOUR_SHARE = 0.25
 VET_CORE_SHARE = 0.5
@@ -133,19 +153,49 @@ class BuildRefused(Exception):
 # The network: the ladder, MTGOFormatData, the bucket
 
 
-def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]:
+def fetch_ladder(
+    scraper: Any,
+    pause: float = 1.0,
+    sleep: Callable[[float], None] = time.sleep,
+    not_ready: Optional[List[Tuple[str, str]]] = None,
+    have_periods: Optional[Mapping[str, Collection[int]]] = None,
+) -> Dict[str, List[RawPeriod]]:
     """The open period of each ladder event, per pool, through the Deck Finder's
-    ladder scraper. One pause between requests. A pool with no open period for any
-    of its events is left out. A payload that is not a list raises ``ValueError``,
-    as the scraper itself does."""
+    ladder scraper, one pause between requests. A pool with no open period for any of
+    its events is left out. A payload that is not a list raises ``ValueError``, as
+    the scraper itself does.
+
+    With ``have_periods`` (pool -> period ids the starting file already holds), each
+    pool but Brawl also gets the period that ended most recently (each event's latest
+    ``end_ts``) unless the file has it. Every RawPeriod carries the pool's period id,
+    start and end, taken from its first event in ``EVENTS`` that has such a period.
+
+    An event whose archetype or deck query the source has not computed yet (the
+    scraper's "Unsupported JSON payload" for an empty body) is asked again
+    ``NOT_READY_RETRIES`` times, ``NOT_READY_WAIT`` seconds apart. Then it is a
+    RawPeriod with ``"ready": false`` and no decks, and is appended to ``not_ready``
+    as ``(pool, event)`` (``"<event> (ended period)"`` for the ended one). The period
+    and tag lists failing in any way stay fatal.
+    """
     api = scraper.API_BASE
     asked = [False]
 
     def get(url: str) -> Any:
         if asked[0] and pause > 0:
-            time.sleep(pause)
+            sleep(pause)
         asked[0] = True
         return scraper._get_json(url)
+
+    def get_event(url: str) -> Any:
+        for attempt in range(NOT_READY_RETRIES + 1):
+            if attempt:
+                sleep(NOT_READY_WAIT)
+            try:
+                return get(url)
+            except ScrapeError as exc:
+                if not _not_computed(exc):
+                    raise
+        return _NOT_READY
 
     periods = get(f"{api}/meta-periods/active")
     if not isinstance(periods, list):
@@ -156,46 +206,105 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
     tags_by_id = scraper._build_tag_lookup(tags)
     decoder = scraper._deckstring_decoder
     if pause > 0:
-        time.sleep(pause)
+        sleep(pause)
     decoder._ensure_lookups()
     title_names = decoder._title_to_name or {}
 
     ladder: Dict[str, List[RawPeriod]] = {}
     for pool, events in EVENTS.items():
-        for event in events:
-            open_periods = [
-                period
-                for period in periods
-                if isinstance(period, dict)
-                and period.get("event_name") == event
-                and period.get("end_ts") is None
-                and isinstance(period.get("id"), int)
-            ]
-            if not open_periods:
+        found = {event: _event_periods(periods, event) for event in events}
+        kinds = [0]
+        if have_periods is not None and pool != "brawl":
+            kinds.append(1)
+        for kind in kinds:
+            identity = next(
+                (found[event][kind] for event in events if found[event][kind] is not None),
+                None,
+            )
+            if identity is None:
                 continue
-            period = max(open_periods, key=lambda item: str(item.get("start_ts") or ""))
-            query = f"?MetaPeriodId={period['id']}&{RANK_FILTER}"
-            archetypes = get(
-                f"{api}/analytics/query/archetypes_by_event_scope_and_rank_v2/free{query}"
-            )
-            rows = get(f"{api}/analytics/query/decks_by_event_scope_and_rank_v2/free{query}")
-            if not isinstance(archetypes, list):
-                raise ValueError(f"unexpected archetype payload for {event}")
-            if not isinstance(rows, list):
-                raise ValueError(f"unexpected deck payload for {event}")
-            decks, counts = _raw_decks(scraper, decoder, title_names, rows)
-            ladder.setdefault(pool, []).append(
-                {
-                    "id": period["id"],
-                    "start": _utc_text(period.get("start_ts")),
-                    "end": _utc_text(period.get("end_ts")),
+            if kind == 1 and identity["id"] in (have_periods or {}).get(pool, ()):
+                continue
+            for event in events:
+                period = found[event][kind]
+                if period is None:
+                    continue
+                raw: RawPeriod = {
+                    "id": identity["id"],
+                    "start": _utc_text(identity.get("start_ts")),
+                    "end": _utc_text(identity.get("end_ts")),
                     "event": event,
-                    "archetypes": scraper._build_archetype_names(archetypes, tags_by_id),
-                    "decks": decks,
-                    "counts": counts,
+                    "source_id": period["id"],
                 }
-            )
+                query = f"?MetaPeriodId={period['id']}&{RANK_FILTER}"
+                archetypes = get_event(
+                    f"{api}/analytics/query/archetypes_by_event_scope_and_rank_v2/free{query}"
+                )
+                rows = _NOT_READY
+                if archetypes is not _NOT_READY:
+                    rows = get_event(
+                        f"{api}/analytics/query/decks_by_event_scope_and_rank_v2/free{query}"
+                    )
+                if rows is _NOT_READY:
+                    if not_ready is not None:
+                        not_ready.append((pool, event if kind == 0 else f"{event} (ended period)"))
+                    raw.update(
+                        ready=False,
+                        archetypes={},
+                        decks=[],
+                        counts=dict.fromkeys(COUNT_KEYS, 0),
+                    )
+                    ladder.setdefault(pool, []).append(raw)
+                    continue
+                if not isinstance(archetypes, list):
+                    raise ValueError(f"unexpected archetype payload for {event}")
+                if not isinstance(rows, list):
+                    raise ValueError(f"unexpected deck payload for {event}")
+                decks, counts = _raw_decks(scraper, decoder, title_names, rows)
+                raw.update(
+                    ready=True,
+                    archetypes=scraper._build_archetype_names(archetypes, tags_by_id),
+                    decks=decks,
+                    counts=counts,
+                )
+                ladder.setdefault(pool, []).append(raw)
     return ladder
+
+
+def _event_periods(periods: List[Any], event: str) -> Tuple[Optional[dict], Optional[dict]]:
+    """An event's open period (the newest start with no end) and the one that ended
+    most recently (the latest end), each or both None."""
+    mine = [
+        period
+        for period in periods
+        if isinstance(period, dict)
+        and period.get("event_name") == event
+        and isinstance(period.get("id"), int)
+    ]
+    open_ = [period for period in mine if period.get("end_ts") is None]
+    ended = [period for period in mine if period.get("end_ts") is not None]
+    return (
+        max(open_, key=lambda item: str(item.get("start_ts") or "")) if open_ else None,
+        max(ended, key=lambda item: str(item.get("end_ts"))) if ended else None,
+    )
+
+
+def period_ids(previous: Optional[Mapping[str, Any]]) -> Dict[str, Set[int]]:
+    """Pool -> the period ids a deck-names file holds (empty for None)."""
+    formats = (previous or {}).get("formats") or {}
+    return {
+        pool: {period["id"] for period in (entry or {}).get("periods") or []}
+        for pool, entry in formats.items()
+    }
+
+
+_NOT_READY = object()
+
+
+def _not_computed(exc: ScrapeError) -> bool:
+    """The scraper's error for a body that is neither a list nor an object: what the
+    source answers (HTTP 202, an empty string) for a query it has not computed yet."""
+    return "unsupported json payload" in str(exc).lower()
 
 
 def _raw_decks(
@@ -906,17 +1015,25 @@ def build(
     card_info: Optional[Mapping[str, CardInfo]] = None,
     log: Optional[Callable[[str], None]] = None,
     held_back: Optional[List[Tuple[str, str]]] = None,
+    left_out: Optional[List[Tuple[str, str]]] = None,
 ) -> dict:
-    """The new file: each pool's open period replaced and the newest four kept, its
-    own rules then the vetted borrowed ones, the pooled roles when they pass the role
-    check, and makeup cut-offs when they pass theirs. ``previous`` is not changed.
+    """The new file: each pool's open period replaced, the period that just ended
+    added when the ladder holds it, the newest four kept; its own rules then the vetted
+    borrowed ones, the pooled roles when they pass the role check, and makeup
+    cut-offs when they pass theirs. ``previous`` is not changed.
 
-    A pool whose new lists name its ladder decks right under 85% of the time is held
-    back: it keeps exactly the previous file's periods (none without one) and still
-    gets its rules, roles and makeup. Each held-back pool is appended to ``held_back``
-    as ``(pool, reason)``. Raises ``BuildRefused`` when a pool's names fall under half
-    of the previous file's (the source is broken), or when pools were held back and
-    the file would hold no lists at all.
+    A pool whose open period is not ready (``"ready": false`` on all its events), has
+    no decks, or names its ladder decks right under 85% of the time is held back: it
+    keeps exactly the previous file's periods (none without one), plus a good ended
+    period, and still gets its rules, roles and makeup. Each is appended to
+    ``held_back`` as ``(pool, reason)``. An ended period that is not ready, has no
+    decks, fails the source checks or the known-answer test is left out and appended
+    to ``left_out``; it never refuses the build.
+
+    Raises ``BuildRefused`` when a pool's names fall under half of the previous
+    file's, its open lists fail to decode or name their cards too often, or most of
+    their play is in unnamed archetypes (the source is broken), and when no format
+    other than Brawl ends up with a new open period that has decks.
     """
     say = log or (lambda message: None)
     facts = facts or {}
@@ -926,6 +1043,7 @@ def build(
     previous_formats = (previous or {}).get("formats") or {}
     formats: Dict[str, dict] = {}
     held: List[Tuple[str, str]] = []
+    dropped: List[Tuple[str, str]] = []
     fresh: List[str] = []
 
     for pool in EVENTS:
@@ -935,35 +1053,12 @@ def build(
         old_periods = [
             dict(period) for period in (previous_formats.get(pool) or {}).get("periods") or []
         ]
-        new = None
-        if raws:
-            merged = merge_events(raws)
-            _check_counts(pool, merged["counts"], say)
-            unnamed: Dict[str, int] = {}
-            new = ladder_decks(merged, aliases, facts, unnamed)
-            if unnamed["lists"]:
-                say(
-                    f"{pool}: {unnamed['lists']} lists of unnamed archetypes left out "
-                    f"({unnamed['played']} of {unnamed['total']} play)"
-                )
-            if not old_periods and unnamed["played"] > MAX_UNNAMED_SHARE * unnamed["total"]:
-                raise BuildRefused(
-                    f"{pool}: {unnamed['played']} of {unnamed['total']} play is in archetypes "
-                    f"the source did not name"
-                )
-            if not new["decks"]:
-                reason = "the new period has no decks"
-                say(f"{pool}: held back, the previous periods kept: {reason}")
-                held.append((pool, reason))
-                new = None
-        if new is not None and old_periods:
-            before = len(_newest_period({"periods": old_periods})["decks"])
-            if len(new["decks"]) < before / 2:
-                raise BuildRefused(
-                    f"{pool}: {len(new['decks'])} names, under half of the previous file's "
-                    f"{before}"
-                )
-        periods = _keep_periods(new, old_periods) if new is not None else old_periods
+        open_raws = [raw for raw in raws if raw.get("end") is None]
+        ended_raws = [raw for raw in raws if raw.get("end") is not None]
+        new = _open_period(pool, open_raws, old_periods, aliases, facts, say, held)
+        ended = _ended_period(pool, ended_raws, aliases, facts, say, dropped)
+        base = _with_ended(ended, old_periods) if ended is not None else old_periods
+        periods = _keep_periods(new, base) if new is not None else base
         decks = periods[0]["decks"] if periods else []
 
         own_format = OWN_RULES.get(pool)
@@ -993,13 +1088,40 @@ def build(
             entry["makeup"] = makeup
         if decks:
             say(f"{pool}: makeup cut-offs {'written' if makeup else 'left out'}")
+
+        if ended is not None and any(not deck["plain"] for deck in ended["decks"]):
+            named, right = known_answer(
+                _file(today, {pool: dict(entry, periods=[ended])}),
+                pool,
+                facts=facts,
+                card_info=card_info,
+            )
+            say(
+                f"{pool}: ended period {ended['id']}, {len(ended['decks'])} names; "
+                f"known answer named {named:.0%}, {right:.0%} right"
+            )
+            if right < KNOWN_ANSWER_BAR:
+                reason = (
+                    f"ended period {ended['id']}: known-answer test {right:.0%} right "
+                    f"(named {named:.0%}), under {KNOWN_ANSWER_BAR:.0%}"
+                )
+                say(f"{pool}: left out the {reason}")
+                dropped.append((pool, reason))
+                entry["periods"] = [period for period in entry["periods"] if period is not ended]
+                ended = None
+                if not entry["periods"]:
+                    entry.pop("periods")
+
         if new is not None:
             fresh.append(pool)
-        if new is not None and any(not deck["plain"] for deck in decks):
+        if new is not None and any(not deck["plain"] for deck in new["decks"]):
             named, right = known_answer(
                 _file(today, {pool: entry}), pool, facts=facts, card_info=card_info
             )
-            say(f"{pool}: {len(decks)} names; known answer named {named:.0%}, {right:.0%} right")
+            say(
+                f"{pool}: {len(new['decks'])} names; known answer named {named:.0%}, "
+                f"{right:.0%} right"
+            )
             if right < KNOWN_ANSWER_BAR:
                 reason = (
                     f"known-answer test {right:.0%} right (named {named:.0%}), "
@@ -1012,6 +1134,8 @@ def build(
                     dict(period)
                     for period in (previous_formats.get(pool) or {}).get("periods") or []
                 ]
+                if ended is not None:
+                    kept = _with_ended(ended, kept)
                 if kept:
                     entry["periods"] = kept
                 else:
@@ -1030,6 +1154,8 @@ def build(
         )
     if held_back is not None:
         held_back.extend(held)
+    if left_out is not None:
+        left_out.extend(dropped)
 
     result = _file(today, formats)
     try:
@@ -1037,6 +1163,121 @@ def build(
     except deck_names.DeckFileError as exc:
         raise BuildRefused(f"the reader refuses the new file: {exc}") from None
     return result
+
+
+def _ready(raws: List[RawPeriod]) -> Tuple[List[RawPeriod], List[str]]:
+    """The raws the source had computed, and the events of those it had not."""
+    ready = [raw for raw in raws if raw.get("ready", True)]
+    waiting = [str(raw.get("event")) for raw in raws if not raw.get("ready", True)]
+    return ready, waiting
+
+
+def _open_period(
+    pool: str,
+    raws: List[RawPeriod],
+    old_periods: List[dict],
+    aliases: Mapping[str, str],
+    facts: Mapping[str, Tuple[str, bool]],
+    say: Callable[[str], None],
+    held: List[Tuple[str, str]],
+) -> Optional[dict]:
+    """The pool's new open period, or None (none fetched, or held back)."""
+    if not raws:
+        return None
+    ready, waiting = _ready(raws)
+    if not ready:
+        reason = f"the source has not computed {', '.join(waiting)} yet"
+        say(f"{pool}: held back, the previous periods kept: {reason}")
+        held.append((pool, reason))
+        return None
+    if waiting:
+        say(f"{pool}: {', '.join(waiting)} not ready; built from the other events")
+    merged = merge_events(ready)
+    _check_counts(pool, merged["counts"], say)
+    unnamed: Dict[str, int] = {}
+    new = ladder_decks(merged, aliases, facts, unnamed)
+    if unnamed["lists"]:
+        say(
+            f"{pool}: {unnamed['lists']} lists of unnamed archetypes left out "
+            f"({unnamed['played']} of {unnamed['total']} play)"
+        )
+    if not old_periods and unnamed["played"] > MAX_UNNAMED_SHARE * unnamed["total"]:
+        raise BuildRefused(
+            f"{pool}: {unnamed['played']} of {unnamed['total']} play is in archetypes "
+            f"the source did not name"
+        )
+    if not new["decks"]:
+        reason = "the new period has no decks"
+        say(f"{pool}: held back, the previous periods kept: {reason}")
+        held.append((pool, reason))
+        return None
+    if old_periods:
+        before = len(_newest_period({"periods": old_periods})["decks"])
+        if len(new["decks"]) < before / 2:
+            raise BuildRefused(
+                f"{pool}: {len(new['decks'])} names, under half of the previous file's " f"{before}"
+            )
+    return new
+
+
+def _ended_period(
+    pool: str,
+    raws: List[RawPeriod],
+    aliases: Mapping[str, str],
+    facts: Mapping[str, Tuple[str, bool]],
+    say: Callable[[str], None],
+    dropped: List[Tuple[str, str]],
+) -> Optional[dict]:
+    """The period that just ended, built like the open one; None, and reported in
+    ``dropped``, when it is not ready, empty or fails a source check."""
+    if not raws:
+        return None
+    label = f"ended period {raws[0]['id']}"
+    ready, waiting = _ready(raws)
+
+    def leave_out(reason: str) -> None:
+        say(f"{pool}: left out the {label}: {reason}")
+        dropped.append((pool, f"{label}: {reason}"))
+
+    if not ready:
+        leave_out(f"the source has not computed {', '.join(waiting)} yet")
+        return None
+    if waiting:
+        say(f"{pool}: {label}: {', '.join(waiting)} not ready; built from the other events")
+    merged = merge_events(ready)
+    try:
+        _check_counts(pool, merged["counts"], say)
+    except BuildRefused as exc:
+        leave_out(str(exc).split(": ", 1)[-1])
+        return None
+    unnamed: Dict[str, int] = {}
+    period = ladder_decks(merged, aliases, facts, unnamed)
+    if unnamed["played"] > MAX_UNNAMED_SHARE * unnamed["total"]:
+        leave_out(
+            f"{unnamed['played']} of {unnamed['total']} play is in archetypes the source "
+            f"did not name"
+        )
+        return None
+    if not period["decks"]:
+        leave_out("it has no decks")
+        return None
+    return period
+
+
+def _with_ended(ended: dict, periods: List[dict]) -> List[dict]:
+    """``periods`` with the ended period in place of one with its id, an older open
+    period closed at the ended one's start, newest first, at most ``KEEP_PERIODS``."""
+    start = _when(ended["start"])
+    kept = []
+    for period in periods:
+        if period["id"] == ended["id"]:
+            continue
+        if _when(period["start"]) < start and period.get("end") is None:
+            period = dict(period, end=ended["start"])
+        kept.append(period)
+    kept.append(ended)
+    kept.sort(key=lambda period: _when(period["start"]), reverse=True)
+    return kept[:KEEP_PERIODS]
 
 
 def _check_counts(pool: str, counts: Mapping[str, int], say: Callable[[str], None]) -> None:
@@ -1067,15 +1308,17 @@ def _brawl(
     today: str,
     say: Callable[[str], None],
 ) -> Dict[str, Any]:
-    """Brawl: the pooled roles, and makeup cut-offs tuned on its own ladder lists
-    when their names carry a role, otherwise Historic's marked provisional. No rules
-    and no lists."""
+    """Brawl: the pooled roles, and makeup cut-offs tuned on its own open ladder
+    lists when their names carry a role and the tuning passes its bar. Otherwise a
+    block marked provisional: Historic's, else Standard's, else another pool's written
+    this run, else ``STARTING_MAKEUP``. No rules and no lists."""
     entry: Dict[str, Any] = {}
     if roles:
         entry["roles"] = roles
+    ready, _waiting = _ready([raw for raw in raws if raw.get("end") is None])
     period = None
-    if raws:
-        merged = merge_events(raws)
+    if ready:
+        merged = merge_events(ready)
         _check_counts("brawl", merged["counts"], say)
         period = ladder_decks(merged, aliases, facts)
     if period is not None and any(_role_word(deck["name"]) for deck in period["decks"]):
@@ -1083,9 +1326,17 @@ def _brawl(
             _file(today, {"brawl": {"periods": [period]}}), "brawl", card_info, facts=facts
         )
         if makeup is not None:
+            say("brawl: makeup cut-offs tuned on its own lists")
             entry["makeup"] = makeup
-    elif (formats.get("historic") or {}).get("makeup"):
-        entry["makeup"] = dict(formats["historic"]["makeup"], provisional=True)
+            return entry
+    order = list(BRAWL_MAKEUP_FROM) + [pool for pool in EVENTS if pool not in BRAWL_MAKEUP_FROM]
+    source = next((pool for pool in order if (formats.get(pool) or {}).get("makeup")), None)
+    if source is not None:
+        say(f"brawl: provisional makeup cut-offs copied from {source}")
+        entry["makeup"] = dict(formats[source]["makeup"], provisional=True)
+    else:
+        say("brawl: provisional makeup cut-offs from the starting values")
+        entry["makeup"] = dict(STARTING_MAKEUP, provisional=True)
     return entry
 
 

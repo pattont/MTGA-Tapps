@@ -37,6 +37,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(SCRIPTS))
 
 import deck_names_builder as builder  # noqa: E402
+import requests  # noqa: E402
+from mtga_deck_downloader.scrapers.common import ScrapeError  # noqa: E402
 from mtga_tracker import deck_names  # noqa: E402
 from mtga_tracker.deck_names_file import DECK_NAMES_URL  # noqa: E402
 
@@ -167,12 +169,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         formats_dir = builder.download_formatdata(work / "formatdata")
-        ladder = builder.fetch_ladder(make_scraper())
+        not_ready: List[Tuple[str, str]] = []
+        try:
+            ladder = builder.fetch_ladder(
+                make_scraper(),
+                not_ready=not_ready,
+                have_periods=builder.period_ids(previous),
+            )
+        except (ScrapeError, ValueError, requests.RequestException) as exc:
+            print(f"Build refused: reading the ladder failed: {exc}", file=sys.stderr)
+            return 1
+        for pool, event in not_ready:
+            print(f"Not ready this run: {event} ({pool}); the source has not computed it.")
         names = builder.ladder_card_names(ladder)
         card_db = builder.open_card_database()
         facts = builder.card_facts(names, formats_dir, card_db)
         card_info = builder.card_info_for(names, card_db)
         held_back: List[Tuple[str, str]] = []
+        left_out: List[Tuple[str, str]] = []
         try:
             data = builder.build(
                 ladder,
@@ -184,12 +198,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                 card_info,
                 log=print,
                 held_back=held_back,
+                left_out=left_out,
             )
         except builder.BuildRefused as exc:
             print(f"Build refused: {exc}", file=sys.stderr)
             return 1
         for pool, reason in held_back:
-            print(f"Held back {pool}: {reason}; its previous periods are kept.")
+            kept = ((previous or {}).get("formats") or {}).get(pool, {}).get("periods")
+            note = "its previous periods are kept" if kept else "no previous periods"
+            print(f"Held back {pool}: {reason}; {note}.")
+        for pool, reason in left_out:
+            print(f"Left out for {pool}: {reason}.")
 
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         _write_atomic(args.out, text)
