@@ -8,6 +8,7 @@ const RESTORED = [
   'Updates: check and download automatically, install when you choose',
   'Saved game modes: Direct Challenge on, the rest off',
   'In-game overlay and Buy on Paper on',
+  'Deck naming updates on',
   'Deck AI off',
 ];
 

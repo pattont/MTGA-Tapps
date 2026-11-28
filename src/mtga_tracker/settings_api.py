@@ -19,6 +19,8 @@ Endpoints (all under /api/settings):
                                   its ⚙ flyout
 - POST /api/settings/buy-on-paper -> {enabled} show Buy on Paper; off stops store
                                   price downloads and deletes the saved lists
+- POST /api/settings/deck-names -> {enabled} the daily deck-names download;
+                                  off keeps naming with the file in use
 """
 
 from __future__ import annotations
@@ -328,7 +330,8 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Settings → Restore defaults: put the page's preferences back as shipped.
 
     Startup, update preferences, saved game modes, the
-    overlay, Buy on Paper and the Deck AI switch go back to their defaults.
+    overlay, Buy on Paper, deck naming updates and the Deck AI switch go back
+    to their defaults.
     What is the user's own (Deck AI keys, provider and models, Deck Finder
     creators, the backup folder, Stream Kit links, games and decks) stays.
     Each setting is restored on its own, so one failure (an overlay that
@@ -336,7 +339,7 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     if payload.get("confirm") is not True:
         raise ValueError('Restoring defaults needs {"confirm": true}')
-    from . import dashboard, deck_llm, paper_prices
+    from . import dashboard, deck_llm, deck_names_file, paper_prices
     from .overlay_launcher import OVERLAY_ENABLED_DEFAULT, OVERLAY_PANELS_DEFAULT, get_manager
     from .settings import (
         DEFAULT_OPEN_DASHBOARD_ON_LAUNCH,
@@ -364,6 +367,10 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
         if not paper_prices.status()["enabled"]:
             paper_prices.set_enabled(True)
 
+    def deck_names() -> None:
+        if deck_names_file.load_enabled() != deck_names_file.ENABLED_DEFAULT:
+            deck_names_file.set_enabled(deck_names_file.ENABLED_DEFAULT)
+
     def deck_ai() -> None:
         # Only the switch: keys, provider and models are the user's own.
         deck_llm.save_settings({"DECK_LLM_ENABLED": False})
@@ -390,6 +397,7 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
         ("Saved game modes", tracking),
         ("In-game overlay", overlay),
         ("Buy on Paper", buy_on_paper),
+        ("Deck naming", deck_names),
         ("Deck AI", deck_ai),
     )
     errors = []
@@ -409,7 +417,7 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
     if path != "/api/settings":
         return None
     try:
-        from . import paper_prices
+        from . import deck_names_file, paper_prices
         from .deckfinder_api import read_creator_config
 
         return 200, {
@@ -424,6 +432,7 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
             "overlay": _overlay_status(),
             "updates": _updates_payload(),
             "buy_on_paper": paper_prices.status(),
+            "deck_names": deck_names_file.status(),
             "tracking": _tracking_payload(),
         }
     except Exception as exc:  # pragma: no cover - defensive surface
@@ -462,6 +471,12 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
             if not isinstance(payload.get("enabled"), bool):
                 raise ValueError("'enabled' must be a boolean")
             return 200, {"buy_on_paper": paper_prices.set_enabled(payload["enabled"])}
+        if path == "/api/settings/deck-names":
+            from . import deck_names_file
+
+            if not isinstance(payload.get("enabled"), bool):
+                raise ValueError("'enabled' must be a boolean")
+            return 200, {"deck_names": deck_names_file.set_enabled(payload["enabled"])}
     except (ValueError, TypeError) as exc:
         return 400, {"error": str(exc)}
     except Exception as exc:  # pragma: no cover - defensive surface

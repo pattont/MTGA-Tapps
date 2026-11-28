@@ -14,14 +14,19 @@ function stubSettings({
   collectionExport = true,
   updates = {},
   status = 'up_to_date',
+  deckNames = { enabled: true, built: '2026-11-26', source: 'bundled', checked_at: null },
 }: {
   games?: number | null;
   collectionExport?: boolean;
   updates?: Record<string, unknown>;
   status?: 'up_to_date' | 'idle';
+  /** null: a tracker older than the Deck naming card sends no `deck_names`. */
+  deckNames?: { enabled: boolean; built: string | null; source: string | null; checked_at: string | null } | null;
 } = {}) {
   const state = {
     buyOnPaper: { enabled: true, cache_bytes: 0 },
+    deckNames,
+    deckNamesSaves: [] as unknown[],
     tracking: {
       direct_challenge: true,
       jump_in: false,
@@ -46,6 +51,12 @@ function stubSettings({
     if (init?.method === 'POST' && path === '/api/settings/buy-on-paper') {
       state.buyOnPaper = { ...state.buyOnPaper, ...JSON.parse(String(init.body)) };
       return json({ buy_on_paper: state.buyOnPaper });
+    }
+    if (init?.method === 'POST' && path === '/api/settings/deck-names') {
+      const body = JSON.parse(String(init.body));
+      state.deckNamesSaves.push(body);
+      state.deckNames = { ...(state.deckNames ?? { built: null, source: null, checked_at: null }), ...body };
+      return json({ deck_names: state.deckNames });
     }
     if (init?.method === 'POST' && path === '/api/settings/deck-ai') {
       const body = JSON.parse(String(init.body));
@@ -96,6 +107,7 @@ function stubSettings({
         startup: { start_at_login: true, open_dashboard_on_launch: true, available: true, registered: true, error: null },
         overlay: state.overlay,
         buy_on_paper: state.buyOnPaper,
+        ...(state.deckNames ? { deck_names: state.deckNames } : {}),
         tracking: state.tracking,
         updates: {
           check: true,
@@ -159,6 +171,7 @@ describe('Settings page layout', () => {
       'Saved game modes',
       'In-game overlay',
       'Buy on Paper',
+      'Deck naming',
       'Deck AI',
       'Deck Finder Creators',
       'Stream Kit',
@@ -205,6 +218,7 @@ describe('Settings page layout', () => {
     // Feature cards carry an on/off switch instead of a tag.
     expect(screen.getByRole('switch', { name: 'In-game overlay' })).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('switch', { name: 'Buy on Paper' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch', { name: 'Deck naming' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'Deck AI' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByLabelText(/Enable AI deck identification/)).toBeNull();
     expect(tag('Deck Finder Creators')).toBe('2 creators');
@@ -246,6 +260,47 @@ describe('Settings page layout', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(toggle).toHaveTextContent('Off');
     expect(api.state.buyOnPaper.enabled).toBe(false);
+  });
+
+  it('explains deck naming, names its sources and the deck data date, and saves its switch', async () => {
+    const api = stubSettings();
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
+    expect(card).toHaveAttribute('id', 'settings-deck-naming');
+    expect(
+      within(card).getByText(
+        'Deck naming rules, updated daily. Tapps downloads the current meta decks and compares the cards your opponent plays with them to name the deck you are facing, so you can see which decks beat the ones you play. Nothing about your games is sent.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByText('Deck data from 2026-11-26 · Sources: untapped.gg ladder data, MTGOFormatData (MIT)'),
+    ).toBeInTheDocument();
+    const toggle = within(card).getByRole('switch', { name: 'Deck naming' });
+
+    await user.click(toggle);
+
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    expect(api.state.deckNamesSaves).toEqual([{ enabled: false }]);
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    expect(api.state.deckNamesSaves).toEqual([{ enabled: false }, { enabled: true }]);
+  });
+
+  it('says there is no deck data yet when no deck-names file is in use', async () => {
+    stubSettings({ deckNames: { enabled: true, built: null, source: null, checked_at: null } });
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
+    expect(within(card).getByText('No deck data yet.')).toBeInTheDocument();
+    expect(within(card).queryByText(/Deck data from/)).toBeNull();
+  });
+
+  it('treats a tracker without deck naming settings as on with no deck data', async () => {
+    stubSettings({ deckNames: null });
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
+    expect(within(card).getByRole('switch', { name: 'Deck naming' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(card).getByText('No deck data yet.')).toBeInTheDocument();
   });
 
   it('turns Deck AI on and off from its switch, keeping the saved key', async () => {
@@ -317,6 +372,7 @@ describe('Settings page layout', () => {
     await user.click(screen.getByRole('button', { name: 'Restore defaults…' }));
     const dialog = screen.getByRole('dialog', { name: 'Restore default settings?' });
     expect(within(dialog).getByText('Deck AI provider, API keys and models')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Deck naming updates/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(state.restores).toEqual([]);
