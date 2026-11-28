@@ -134,6 +134,41 @@ describe('MatchupsTable', () => {
     expect(firstCells()).toEqual(['Orzhov Sacrifice']);
   });
 
+  it('says so when a search matches no opponent deck', () => {
+    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search opponent decks' }), {
+      target: { value: 'no such deck' },
+    });
+    expect(screen.getByText('No opponent decks match.')).toBeInTheDocument();
+    expect(screen.queryByText('No rows yet.')).not.toBeInTheDocument();
+    // The search box stays, so the search can be changed.
+    expect(screen.getByRole('searchbox', { name: 'Search opponent decks' })).toHaveValue('no such deck');
+  });
+
+  it('sums a group of several decks on its top line, and names its expander', () => {
+    render(
+      <MatchupsTable
+        rows={[
+          row({ deck_name: 'Boros Mouse', games: 4, wins: 3, losses: 1 }),
+          row({ deck_name: 'Dimir Tempo', games: 10, wins: 6, losses: 4 }),
+        ]}
+        expandable
+      />,
+    );
+    expect(within(bodyRows()[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      'Mono-Green Landfall',
+      '14',
+      '9–5',
+      '64%',
+    ]);
+    const open = within(bodyRows()[0]).getByRole('button', { name: 'Show your decks' });
+    fireEvent.click(open);
+    expect(within(bodyRows()[0]).getByRole('button', { name: 'Hide your decks' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
   it('pages ten groups at a time', () => {
     const many = Array.from({ length: 12 }, (_, index) =>
       row({ opponent_deck: `Deck ${index + 1}`, games: 20 - index, wins: 1, losses: 1 }),

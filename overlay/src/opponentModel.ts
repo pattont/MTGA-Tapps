@@ -53,7 +53,8 @@ export function colorLetters(colors: string | null | undefined): string[] {
 }
 
 /** The note beside a deck-names file name. The Stream Kit's opponent widget
-    (ui/src/stream/liveView.ts `DECK_MATCH_NOTES`) says the same: change both. */
+    (ui/src/stream/liveView.ts `DECK_MATCH_NOTES`) says the same with the
+    dashboard's spelling ("colors"): change both. */
 const DECK_MATCH_NOTES: Partial<Record<OverlayOpponent['deck']['source'], string>> = {
   list: 'Matches current meta decks',
   rule: 'From its signature cards',

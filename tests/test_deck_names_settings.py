@@ -39,14 +39,12 @@ def test_anything_but_a_boolean_is_refused(payload):
 def test_restore_defaults_turns_deck_naming_updates_back_on(monkeypatch):
     from types import SimpleNamespace
 
-    from mtga_tracker import overlay_launcher, paper_prices, updater
+    from mtga_tracker import overlay_launcher, paper_prices
 
     settings_api.handle_post("/api/settings/deck-names", {"enabled": False})
+    assert deck_names_file.load_enabled() is False
     monkeypatch.setattr(settings_api, "_save_startup", lambda change: {})
     monkeypatch.setattr(settings_api, "_save_updates", lambda change: {})
-    monkeypatch.setattr(
-        updater, "_manager", SimpleNamespace(settings_changed=lambda: None, support=lambda: {})
-    )
     monkeypatch.setattr(paper_prices, "status", lambda path=None: {"enabled": True})
     monkeypatch.setattr(
         overlay_launcher,

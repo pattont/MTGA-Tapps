@@ -271,8 +271,8 @@ const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
   list: 'Matches current meta decks',
   rule: 'From its signature cards',
   ai: 'Named by Deck AI',
-  role: 'By its colours and cards',
-  makeup: 'By its colours and cards',
+  role: 'By its colors and cards',
+  makeup: 'By its colors and cards',
 };
 
 /** Opponent Deck Type: the server's shown name (a matched deck name or the
@@ -280,8 +280,9 @@ const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
  * name when it differs. The pips still show every colour actually seen. An
  * older server sends no ``deck_label``: the AI name, else the colour label. */
 export function OpponentDeckTypeCard({ opponent }: { opponent: GameParticipant }) {
-  const label =
-    opponent.deck_label !== undefined ? opponent.deck_label : (opponent.deck_archetype ?? opponent.color_label);
+  // A blank Deck AI name is no name.
+  const archetype = opponent.deck_archetype?.trim() ? opponent.deck_archetype : null;
+  const label = opponent.deck_label !== undefined ? opponent.deck_label : (archetype ?? opponent.color_label);
   const value = opponent.colors ? (
     <span className="color-combo" title={opponent.color_label ?? undefined}>
       <ColorPips colors={opponent.colors} size={20} />
@@ -291,7 +292,7 @@ export function OpponentDeckTypeCard({ opponent }: { opponent: GameParticipant }
     (label ?? 'Unknown')
   );
   const sourceLine = opponent.deck_label_source ? DECK_LABEL_SOURCE_LINES[opponent.deck_label_source] : undefined;
-  const aiName = opponent.deck_archetype && opponent.deck_archetype !== label ? opponent.deck_archetype : null;
+  const aiName = archetype && archetype !== label ? archetype : null;
   const detail =
     sourceLine || aiName ? (
       <>

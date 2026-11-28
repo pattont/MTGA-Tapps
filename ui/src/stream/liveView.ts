@@ -17,12 +17,13 @@ export interface OpponentDeckName {
   note: string | null;
 }
 
-/** The note beside a deck-names file name (the overlay's `deckLine` says the same). */
+/** The note beside a deck-names file name. The overlay's `deckLine` says the same in its
+    own spelling ("colours"): change both. */
 export const DECK_MATCH_NOTES: Record<DeckMatchSource, string> = {
   list: 'Matches current meta decks',
   rule: 'From its signature cards',
-  role: 'By its colours and cards',
-  makeup: 'By its colours and cards',
+  role: 'By its colors and cards',
+  makeup: 'By its colors and cards',
 };
 
 /**

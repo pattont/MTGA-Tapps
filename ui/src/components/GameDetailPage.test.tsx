@@ -7,7 +7,7 @@ const SOURCE_LINES = [
   'Matches current meta decks',
   'From its signature cards',
   'Named by Deck AI',
-  'By its colours and cards',
+  'By its colors and cards',
 ];
 
 function opponent(fields: Partial<GameParticipant>): GameParticipant {
@@ -24,8 +24,8 @@ describe('OpponentDeckTypeCard', () => {
       ['list', 'Matches current meta decks'],
       ['rule', 'From its signature cards'],
       ['ai', 'Named by Deck AI'],
-      ['role', 'By its colours and cards'],
-      ['makeup', 'By its colours and cards'],
+      ['role', 'By its colors and cards'],
+      ['makeup', 'By its colors and cards'],
     ];
     for (const [source, line] of cases) {
       const { unmount } = render(
@@ -94,5 +94,20 @@ describe('OpponentDeckTypeCard', () => {
 
     render(<OpponentDeckTypeCard opponent={opponent({})} />);
     expect(screen.getByText('Izzet')).toBeInTheDocument();
+  });
+
+  it('shows no Deck AI line for a blank Deck AI name', () => {
+    const { unmount } = render(
+      <OpponentDeckTypeCard
+        opponent={opponent({ deck_label: 'Izzet Prowess', deck_label_source: 'list', deck_archetype: '   ' })}
+      />,
+    );
+    expect(screen.queryByText(/Deck AI:/)).toBeNull();
+    unmount();
+
+    // An older server (no deck_label): a blank AI name falls back to the colour label.
+    render(<OpponentDeckTypeCard opponent={opponent({ deck_archetype: '  ' })} />);
+    expect(screen.getByText('Izzet')).toBeInTheDocument();
+    expect(screen.queryByText(/Deck AI:/)).toBeNull();
   });
 });

@@ -734,6 +734,9 @@ describe('App', () => {
         name: 'Record against opponent decks',
       }),
     ).toHaveTextContent('Dimir Midrange');
+    // The app spells it "color" in what it shows.
+    expect(document.getElementById('matchups')).toHaveTextContent('opponents with only a color name');
+    expect(document.getElementById('matchups')?.textContent).not.toMatch(/colour/i);
     const overviewSection = document.getElementById('overview');
     expect(overviewSection).not.toBeNull();
     expect(within(overviewSection as HTMLElement).getByRole('table', { name: 'Play and draw performance' })).toBeInTheDocument();
@@ -1441,6 +1444,7 @@ describe('App', () => {
     );
     expect(screen.getAllByText('Mouse Mentor').length).toBeGreaterThan(0);
     expect(screen.getByText('Signature card: Mouse Mentor')).toBeInTheDocument();
+    expect(document.getElementById('deck-matchups')).toHaveTextContent('opponents with only a color name');
     const lastPlayed = document.querySelector('.deck-last-played');
     expect(lastPlayed).toHaveTextContent(/^Last played .+ · .+ago$/);
     expect(lastPlayed?.querySelector('time')).toHaveAttribute('datetime', '2026-06-04T00:10:00');

@@ -9192,8 +9192,9 @@ a.sidebar-deck-finder {
     gap: 2px;
   }
 
+  /* 5px: the deck page's list (with Matchups) fits an 800 px window in Firefox. */
   .sidebar nav a {
-    padding: 6px 10px;
+    padding: 5px 10px;
   }
 
   .sidebar-bottom {

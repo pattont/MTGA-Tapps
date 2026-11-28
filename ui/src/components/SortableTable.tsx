@@ -83,6 +83,8 @@ interface SortableTableProps<T extends object> {
    * renders in one cell spanning every column.
    */
   renderDetailRow?: (row: T) => ReactNode | null | undefined;
+  /** The expander's aria-labels, closed and open; match games by default. */
+  expanderLabels?: { show: string; hide: string };
   /** Extra class for a row's <tr>, e.g. to highlight changed rows. */
   getRowClassName?: (row: T) => string | undefined;
   /**
@@ -92,6 +94,8 @@ interface SortableTableProps<T extends object> {
    */
   footerCells?: Partial<Record<string, ReactNode>>;
 }
+
+const DEFAULT_EXPANDER_LABELS = { show: 'Show match games', hide: 'Hide match games' };
 
 export function SortableTable<T extends object>({
   caption,
@@ -107,6 +111,7 @@ export function SortableTable<T extends object>({
   paginationKey = '',
   getSubRows,
   renderDetailRow,
+  expanderLabels = DEFAULT_EXPANDER_LABELS,
   getRowClassName,
   footerCells,
 }: SortableTableProps<T>) {
@@ -260,7 +265,7 @@ export function SortableTable<T extends object>({
                           <span className="row-expander-cell">
                             <button
                               aria-expanded={expanded}
-                              aria-label={expanded ? 'Hide match games' : 'Show match games'}
+                              aria-label={expanded ? expanderLabels.hide : expanderLabels.show}
                               className="row-expander"
                               type="button"
                               onClick={() => toggleExpanded(rowKey)}

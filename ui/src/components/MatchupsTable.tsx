@@ -6,6 +6,8 @@ import { SortableTable, type Column } from './SortableTable';
 
 const NOT_NAMED = 'Not named';
 const EMPTY_TEXT = 'No constructed games in view.';
+const NO_MATCH_TEXT = 'No opponent decks match.';
+const EXPANDER_LABELS = { show: 'Show your decks', hide: 'Hide your decks' };
 
 interface MatchupsTableProps {
   rows: MatchupRow[];
@@ -167,17 +169,22 @@ export function MatchupsTable({ rows, expandable }: MatchupsTableProps) {
           />
         </div>
       </div>
-      <SortableTable
-        caption="Record against opponent decks"
-        columns={columns}
-        getRowKey={(line) => line.key}
-        getSubRows={expandable ? (line) => line.subRows : undefined}
-        initialSort={{ key: 'games', direction: 'desc' }}
-        pageSize={10}
-        paginationControls="full"
-        paginationKey={query}
-        rows={visibleLines}
-      />
+      {visibleLines.length === 0 ? (
+        <p className="empty-state">{NO_MATCH_TEXT}</p>
+      ) : (
+        <SortableTable
+          caption="Record against opponent decks"
+          columns={columns}
+          expanderLabels={EXPANDER_LABELS}
+          getRowKey={(line) => line.key}
+          getSubRows={expandable ? (line) => line.subRows : undefined}
+          initialSort={{ key: 'games', direction: 'desc' }}
+          pageSize={10}
+          paginationControls="full"
+          paginationKey={query}
+          rows={visibleLines}
+        />
+      )}
     </>
   );
 }

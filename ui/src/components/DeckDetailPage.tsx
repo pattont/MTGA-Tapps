@@ -1266,7 +1266,7 @@ export function DeckDetailPage({
       <Section
         id="deck-matchups"
         title="Matchups"
-        description="This deck's record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a colour name count as Not named."
+        description="This deck's record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a color name count as Not named."
       >
         <MatchupsTable rows={detail.matchups ?? []} expandable={false} />
       </Section>

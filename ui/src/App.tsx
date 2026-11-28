@@ -1767,7 +1767,7 @@ function Dashboard({
       <Section
         id="matchups"
         title="Matchups"
-        description="Your record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a colour name count as Not named. Open a row to see your decks against it."
+        description="Your record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a color name count as Not named. Open a row to see your decks against it."
       >
         <MatchupsTable rows={snapshot.matchups ?? []} expandable />
       </Section>

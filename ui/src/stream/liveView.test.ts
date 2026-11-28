@@ -167,8 +167,8 @@ describe('opponentDeckName', () => {
       source: 'history',
       note: 'Likely · 4 cards match',
     });
-    expect(opponentDeckName(live({ deck_match: role }))).toEqual({ name: 'Dimir Control', source: 'role', note: 'By its colours and cards' });
-    expect(opponentDeckName(live({ deck_match: { name: 'Dimir Aggro', source: 'makeup' } })).note).toBe('By its colours and cards');
+    expect(opponentDeckName(live({ deck_match: role }))).toEqual({ name: 'Dimir Control', source: 'role', note: 'By its colors and cards' });
+    expect(opponentDeckName(live({ deck_match: { name: 'Dimir Aggro', source: 'makeup' } })).note).toBe('By its colors and cards');
     expect(opponentDeckName(live({}))).toEqual({ name: 'Dimir', source: 'colors', note: null });
     expect(opponentDeckName(live({ opponent_colors: '' }))).toEqual({ name: null, source: 'none', note: null });
   });
