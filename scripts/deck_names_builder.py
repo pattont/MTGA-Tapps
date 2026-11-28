@@ -42,6 +42,7 @@ from typing import (
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from mtga_deck_downloader.scrapers.common import ScrapeError  # noqa: E402
 from mtga_tracker import deck_names  # noqa: E402
 from mtga_tracker.colors import COLOR_NAMES, COMBO_NAMES, WUBRG_ORDER  # noqa: E402
 from mtga_tracker.deck_names import CardInfo, normalize_card  # noqa: E402
@@ -71,6 +72,10 @@ RANK_FILTER = "RankingClassScopeFilter=BRONZE_TO_PLATINUM"
 USER_AGENT = "deck-names-builder"
 
 KEEP_PERIODS = 4
+#: An event the source has not computed yet (HTTP 202 with an empty body) is asked
+#: again this many times, this many seconds apart, then skipped for the run.
+NOT_READY_RETRIES = 2
+NOT_READY_WAIT = 5.0
 CARD_SHARE_FLOOR = 0.05
 COLOUR_SHARE = 0.25
 VET_CORE_SHARE = 0.5
@@ -133,19 +138,42 @@ class BuildRefused(Exception):
 # The network: the ladder, MTGOFormatData, the bucket
 
 
-def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]:
+def fetch_ladder(
+    scraper: Any,
+    pause: float = 1.0,
+    sleep: Callable[[float], None] = time.sleep,
+    not_ready: Optional[List[Tuple[str, str]]] = None,
+) -> Dict[str, List[RawPeriod]]:
     """The open period of each ladder event, per pool, through the Deck Finder's
     ladder scraper. One pause between requests. A pool with no open period for any
     of its events is left out. A payload that is not a list raises ``ValueError``,
-    as the scraper itself does."""
+    as the scraper itself does.
+
+    An event whose archetype or deck query the source has not computed yet (the
+    scraper's "Unsupported JSON payload" for an empty body) is asked again
+    ``NOT_READY_RETRIES`` times, ``NOT_READY_WAIT`` seconds apart, then left out for
+    this run and appended to ``not_ready`` as ``(pool, event)``. The period and tag
+    lists failing in any way stay fatal.
+    """
     api = scraper.API_BASE
     asked = [False]
 
     def get(url: str) -> Any:
         if asked[0] and pause > 0:
-            time.sleep(pause)
+            sleep(pause)
         asked[0] = True
         return scraper._get_json(url)
+
+    def get_event(url: str) -> Any:
+        for attempt in range(NOT_READY_RETRIES + 1):
+            if attempt:
+                sleep(NOT_READY_WAIT)
+            try:
+                return get(url)
+            except ScrapeError as exc:
+                if not _not_computed(exc):
+                    raise
+        return _NOT_READY
 
     periods = get(f"{api}/meta-periods/active")
     if not isinstance(periods, list):
@@ -156,7 +184,7 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
     tags_by_id = scraper._build_tag_lookup(tags)
     decoder = scraper._deckstring_decoder
     if pause > 0:
-        time.sleep(pause)
+        sleep(pause)
     decoder._ensure_lookups()
     title_names = decoder._title_to_name or {}
 
@@ -175,10 +203,18 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
                 continue
             period = max(open_periods, key=lambda item: str(item.get("start_ts") or ""))
             query = f"?MetaPeriodId={period['id']}&{RANK_FILTER}"
-            archetypes = get(
+            archetypes = get_event(
                 f"{api}/analytics/query/archetypes_by_event_scope_and_rank_v2/free{query}"
             )
-            rows = get(f"{api}/analytics/query/decks_by_event_scope_and_rank_v2/free{query}")
+            rows = _NOT_READY
+            if archetypes is not _NOT_READY:
+                rows = get_event(
+                    f"{api}/analytics/query/decks_by_event_scope_and_rank_v2/free{query}"
+                )
+            if rows is _NOT_READY:
+                if not_ready is not None:
+                    not_ready.append((pool, event))
+                continue
             if not isinstance(archetypes, list):
                 raise ValueError(f"unexpected archetype payload for {event}")
             if not isinstance(rows, list):
@@ -196,6 +232,15 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
                 }
             )
     return ladder
+
+
+_NOT_READY = object()
+
+
+def _not_computed(exc: ScrapeError) -> bool:
+    """The scraper's error for a body that is neither a list nor an object: what the
+    source answers (HTTP 202, an empty string) for a query it has not computed yet."""
+    return "unsupported json payload" in str(exc).lower()
 
 
 def _raw_decks(
@@ -906,6 +951,7 @@ def build(
     card_info: Optional[Mapping[str, CardInfo]] = None,
     log: Optional[Callable[[str], None]] = None,
     held_back: Optional[List[Tuple[str, str]]] = None,
+    not_ready: Iterable[Tuple[str, str]] = (),
 ) -> dict:
     """The new file: each pool's open period replaced and the newest four kept, its
     own rules then the vetted borrowed ones, the pooled roles when they pass the role
@@ -914,9 +960,14 @@ def build(
     A pool whose new lists name its ladder decks right under 85% of the time is held
     back: it keeps exactly the previous file's periods (none without one) and still
     gets its rules, roles and makeup. Each held-back pool is appended to ``held_back``
-    as ``(pool, reason)``. Raises ``BuildRefused`` when a pool's names fall under half
-    of the previous file's (the source is broken), or when pools were held back and
-    the file would hold no lists at all.
+    as ``(pool, reason)``. ``not_ready`` lists the ``(pool, event)`` pairs the source
+    had not computed (``fetch_ladder``): a pool with none of its events ready is held
+    back the same way, and one with some ready is built from those.
+
+    Raises ``BuildRefused`` when a pool's names fall under half of the previous
+    file's, its lists fail to decode or name their cards too often, or most of its
+    play is in unnamed archetypes (the source is broken), and when no format other
+    than Brawl ends up with a new period that has decks.
     """
     say = log or (lambda message: None)
     facts = facts or {}
@@ -932,6 +983,13 @@ def build(
         if pool == "brawl":
             continue
         raws = ladder.get(pool) or []
+        waiting = [event for name, event in not_ready if name == pool]
+        if waiting and not raws:
+            reason = f"the source has not computed {', '.join(waiting)} yet"
+            say(f"{pool}: held back, the previous periods kept: {reason}")
+            held.append((pool, reason))
+        elif waiting:
+            say(f"{pool}: {', '.join(waiting)} not ready; built from the other events")
         old_periods = [
             dict(period) for period in (previous_formats.get(pool) or {}).get("periods") or []
         ]

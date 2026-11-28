@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from mtga_deck_downloader.scrapers.common import ScrapeError
 from mtga_deck_downloader.scrapers.untapped import UntappedScraper
 from mtga_tracker import deck_names
 from mtga_tracker.deck_names import CardInfo
@@ -402,7 +403,9 @@ def test_tune_makeup_finds_cut_offs_or_none_without_card_info():
 # build
 
 
-def _build(tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None, held_back=None):
+def _build(
+    tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None, held_back=None, not_ready=()
+):
     sub = tmp_path / f"run{len(list(tmp_path.iterdir()))}"
     sub.mkdir()
     return builder.build(
@@ -414,6 +417,7 @@ def _build(tmp_path, ladder, previous=None, roles=GOOD_ROLES, aliases=None, held
         facts=FACTS,
         card_info=INFO,
         held_back=held_back,
+        not_ready=not_ready,
     )
 
 
@@ -794,6 +798,106 @@ def test_fetch_ladder_raises_on_a_payload_that_is_not_a_list(payload):
         builder.fetch_ladder(scraper, pause=0)
 
 
+class _SlowScraper(_FakeScraper):
+    """The source answering "not computed yet" (the scraper's ScrapeError for an
+    empty body) to the URLs holding a key of ``waits``, that many times (-1: always)."""
+
+    def __init__(self, waits):
+        super().__init__()
+        self.waits = dict(waits)
+
+    def _get_json(self, url):
+        for key, left in self.waits.items():
+            if key in url and left:
+                self.waits[key] = left - 1
+                self.urls.append(url)
+                raise ScrapeError(f"Unsupported JSON payload from {url}.")
+        return super()._get_json(url)
+
+
+def test_fetch_ladder_asks_again_for_an_event_not_ready_yet():
+    scraper = _SlowScraper({"decks_by_event_scope_and_rank_v2/free?MetaPeriodId=75": 2})
+    waits, not_ready = [], []
+    ladder = builder.fetch_ladder(scraper, pause=0, sleep=waits.append, not_ready=not_ready)
+    asked = [url for url in scraper.urls if "decks_by_event" in url and "MetaPeriodId=75" in url]
+    assert len(asked) == 3
+    assert waits == [builder.NOT_READY_WAIT] * 2
+    assert not_ready == []
+    assert [raw["id"] for raw in ladder["standard"]] == [75, 76]
+    assert ladder["standard"][0]["decks"]
+
+
+def test_fetch_ladder_skips_and_reports_an_event_never_ready():
+    scraper = _SlowScraper({"archetypes_by_event_scope_and_rank_v2/free?MetaPeriodId=76": -1})
+    waits, not_ready = [], []
+    ladder = builder.fetch_ladder(scraper, pause=0, sleep=waits.append, not_ready=not_ready)
+    assert not_ready == [("standard", "Traditional_Ladder")]
+    assert [raw["id"] for raw in ladder["standard"]] == [75]
+    asked = [url for url in scraper.urls if "MetaPeriodId=76" in url]
+    assert len(asked) == 3 and all("archetypes_by_event" in url for url in asked)  # no deck query
+    assert waits == [builder.NOT_READY_WAIT] * 2
+
+
+@pytest.mark.parametrize("payload", ["/meta-periods/active", "/tags"])
+def test_fetch_ladder_a_scrape_error_on_the_period_or_tag_list_is_fatal(payload):
+    scraper = _SlowScraper({payload: -1})
+    waits = []
+    with pytest.raises(ScrapeError):
+        builder.fetch_ladder(scraper, pause=0, sleep=waits.append, not_ready=[])
+    assert waits == [] and len([url for url in scraper.urls if payload in url]) == 1
+
+
+def test_build_holds_back_a_pool_with_no_ready_event(tmp_path):
+    previous = _previous_with(
+        {"standard": {"periods": [_period(4, "2026-10-20T16:00:00+00:00", names=("A", "B"))]}}
+    )
+    waiting = [("standard", "Ladder"), ("standard", "Traditional_Ladder")]
+    held = []
+    data = _build(
+        tmp_path,
+        {"historic": [_role_raw()]},
+        previous=previous,
+        held_back=held,
+        not_ready=waiting,
+    )
+    assert held == [("standard", "the source has not computed Ladder, Traditional_Ladder yet")]
+    assert data["formats"]["standard"]["periods"] == previous["formats"]["standard"]["periods"]
+    assert [p["id"] for p in data["formats"]["historic"]["periods"]] == [5]
+
+
+def test_build_refuses_when_nothing_was_ready_and_there_is_no_previous_file(tmp_path):
+    waiting = [(pool, event) for pool, events in builder.EVENTS.items() for event in events]
+    with pytest.raises(builder.BuildRefused, match="no format has a new period"):
+        _build(tmp_path, {}, not_ready=waiting)
+
+
+def test_cli_a_ladder_read_error_is_one_line_and_exit_1(tmp_path, monkeypatch, capsys):
+    _offline_build(monkeypatch, tmp_path, {})
+
+    def broken(scraper, **kwargs):
+        raise ScrapeError("Unsupported JSON payload from https://example.invalid/periods.")
+
+    monkeypatch.setattr(cli.builder, "fetch_ladder", broken)
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--previous", "none", "--out", str(out)]) == 1
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("Build refused: reading the ladder failed:")
+    assert not out.exists()
+
+
+def test_cli_prints_the_events_not_ready(tmp_path, monkeypatch, capsys):
+    _offline_build(monkeypatch, tmp_path, {})
+
+    def partly(scraper, not_ready=None, **kwargs):
+        not_ready.append(("standard", "Traditional_Ladder"))
+        return {"standard": [_role_raw()]}
+
+    monkeypatch.setattr(cli.builder, "fetch_ladder", partly)
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--previous", "none", "--out", str(out)]) == 0
+    assert "Not ready this run: Traditional_Ladder (standard)" in capsys.readouterr().out
+
+
 class _FakeS3:
     def __init__(self):
         self.puts = []
@@ -857,7 +961,7 @@ def test_publish_without_the_env_file_exits_2_and_creates_no_client(tmp_path, mo
 
 def _offline_build(monkeypatch, tmp_path, ladder):
     formats = _formats(tmp_path, GOOD_ROLES)
-    monkeypatch.setattr(cli.builder, "fetch_ladder", lambda scraper, pause=1.0: ladder)
+    monkeypatch.setattr(cli.builder, "fetch_ladder", lambda scraper, **kwargs: ladder)
     monkeypatch.setattr(cli.builder, "download_formatdata", lambda dest: formats)
     monkeypatch.setattr(cli.builder, "open_card_database", lambda: None)
     monkeypatch.setattr(cli.builder, "card_facts", lambda names, *a, **k: FACTS)
@@ -892,6 +996,7 @@ def test_cli_prints_a_held_back_pool_and_exits_0(tmp_path, monkeypatch, capsys):
     assert cli.main(["--previous", "none", "--out", str(out)]) == 0
     printed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Held")]
     assert len(printed) == 1 and printed[0].startswith("Held back standard: known-answer test")
+    assert printed[0].endswith("; no previous periods.")
     written = json.loads(out.read_text(encoding="utf-8"))
     assert "periods" not in written["formats"]["standard"]
     assert written["formats"]["historic"]["periods"]
