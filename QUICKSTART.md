@@ -63,9 +63,10 @@ on fully automatic installs (only while Arena is closed; your game history is ba
 up first). The portable Windows zip and source checkouts show a download link
 instead.
 
-The macOS build is ad-hoc signed and not notarized by default. If Gatekeeper
-blocks a downloaded release you trust, dismiss the dialog, open **System
-Settings → Privacy & Security**, and use **Open Anyway** for that app.
+The macOS build carries the project's own self-signed signature and is not
+notarized by Apple. If Gatekeeper blocks a downloaded release you trust,
+dismiss the dialog, open **System Settings → Privacy & Security**, and use
+**Open Anyway** for that app.
 See [Apple's instructions](https://support.apple.com/en-ie/102445).
 
 Windows builds are unsigned. For a trusted release, SmartScreen's **More

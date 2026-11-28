@@ -638,8 +638,21 @@ history stays out: nothing from them lands in your stats.
 ## Data & privacy
 
 Game history stays in local SQLite. Stored logs are scrubbed of tokens and
-personal paths before persistence. Gameplay tracking reads `Player.log`;
-the optional collection-export action separately reads Arena's process memory.
+personal paths before persistence. Gameplay tracking reads `Player.log`.
+
+Two optional features work inside the running game, and only when you start
+them:
+
+- **Collection export** reads Arena's process memory to find your collection.
+  It only reads.
+- **Deck Manager's Arena actions** (beta) attach to Arena with
+  [Frida](https://frida.re) to read the deck roster and, when you ask, add,
+  restore, favorite or move decks to Trash. Arena saves each change the way it
+  saves any deck edit.
+
+Frida ships in every macOS and Windows build whether or not you use these
+features, which is the most likely reason an antivirus or sandbox flags the
+tracker.
 
 Network requests are limited to the features that use them:
 
