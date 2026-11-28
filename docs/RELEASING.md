@@ -161,6 +161,21 @@ update, so rotate before that can happen:
 If the private key leaks, do the same immediately and treat every release
 signed after the leak as suspect.
 
+## Before tagging: the bundled deck-names file
+
+Every build ships `src/mtga_tracker/assets/deck_names.json`, the copy of the
+opponent deck-names file a tracker uses before its first download (see the
+[deck names guide](DECK_NAMES.md)). Before tagging, refresh it on the
+maintainer's Mac (with Arena installed, for its card database) and commit it:
+
+```bash
+venv/bin/python scripts/build_deck_names.py --bundle
+```
+
+The build starts from the published file. Until the bucket is set up, add
+`--previous src/mtga_tracker/assets/deck_names.json`. A refused build writes
+nothing and says why; fix that or ship the bundled copy as it is.
+
 ## Checks before publishing
 
 From the repository root on macOS; on Windows use `venv\Scripts\python`

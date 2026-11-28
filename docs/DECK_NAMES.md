@@ -1,0 +1,407 @@
+# Opponent deck names and Matchups
+
+Tapps names the opponent's deck from the cards they showed, using one published
+file of deck names, and keeps a record of your games against each name. It needs
+no AI key and no account, and nothing about your games leaves your computer. The
+file is built by the maintainer once a week; trackers download it.
+
+Not done yet: the file is not published. Until the bucket below exists, every
+tracker uses the copy bundled with the app, and the daily download fails quietly.
+Nothing has been checked in a running app or in a browser yet; the numbers below
+come from the builder's own checks and a read-only report on one history.
+
+## What you see
+
+- **Game Detail**: the Opponent Deck Type card shows the name ("Mono-Green
+  Landfall" where it used to read "Mono-Green"), a line saying where it came from
+  ("Matches current meta decks", "From its signature cards", "Named by Deck AI",
+  "By its colours and cards") and, when Deck AI named the deck differently, that
+  name too. Replays use the same name.
+- **Live Scoreboard**: the "Looks like" line under the opponent.
+- **In-game overlay**: the opponent panel's deck line.
+- **Stream Kit**: the `opponent` widget's deck name.
+- **Brawl**: the commander stays the deck's name, and the deck type sits beside it
+  ("Commander · Mono-Red Aggro"). Brawl gets no list or rule names.
+- **Matchups**: a table on the Overview and on each deck page (below).
+- **Settings → Features → Deck naming**: a switch for the daily download, on by
+  default, with the date of the file in use and its sources.
+
+## Where a name comes from
+
+The evidence is the opponent's nonland cards seen over every game of the match:
+each `game_card_summary` row of theirs (cards played, and cards milled, discarded or
+exiled in view), each name once, copies not counted. Lands and "Card #N" rows are
+left out. Their colours are the colour identity of those cards in the `cards` table;
+a card of unknown colour adds none. Card names are compared lower case, front face
+only.
+
+With **fewer than three nonland cards** there is no name, and the colour name stays.
+
+Then `deck_names.match` tries four steps in order and stops at the first that gives
+a name. Its result carries the step (`list`, `rule`, `role`, `makeup`):
+
+1. **Ladder lists** of the period holding the match's first game. A list is a
+   candidate only if its colours hold every colour seen. Its score is the share of
+   the seen cards it explains, each card weighted by how few lists hold it, so a
+   seen card no list holds counts against all of them. A list needs three of the
+   seen cards and the best score must reach 0.5. Lists within 0.08 of the best are
+   close calls: the one with fewer colours not yet seen wins, then the more played
+   one. A ladder name that is only colours ("Mardu") is not a name: the game goes on
+   to the next steps, and a name found there takes that list's colours and period.
+2. **Rules**: conditions on cards (all of these, one or more of these, two or more
+   of these, none of these), judged on the seen cards alone. Of the rules that hold,
+   the one with the most conditions wins; the format's own rules beat borrowed ones
+   on a tie, then the order in the file. A rule may put the colours in front of its
+   name.
+3. **Role**: the role whose card list holds the largest share of the seen cards, at
+   least 30% of them and at least two cards, gives "<colours> <role>"
+   ("Azorius Control").
+4. **Makeup**, with five or more nonland cards of known type and the format's
+   cut-offs in the file: the share of creatures, the share of instants and sorceries
+   and the mean mana value give Aggro, Control or Midrange.
+
+**Brawl** uses steps 3 and 4 only, with the colour identity of the opponent's
+commanders as the colours (the cards seen when no commander is recorded).
+
+The format comes from the match's queue through `format_normalizer.deck_pool`:
+`standard`, `alchemy`, `explorer` (Explorer and Pioneer queues), `historic`,
+`timeless` or `brawl`. Events take the pool from the format word in their id.
+Limited, Midweek Magic, Jump In! and Color Challenge have none and are never named.
+
+A game's start is stored as local time without a zone; it is read in this
+computer's zone before it is compared with the file's periods, so a game near a
+period change lands in the right one.
+
+### Which name is shown
+
+One rule, in Python (`deck_names_games.shown_name`) and in SQL (`shown_name_sql`),
+used by every page:
+
+1. a `list` or `rule` name;
+2. the Deck AI name;
+3. a `role` or `makeup` name;
+4. the colour name.
+
+Fixed names come first so a deck reads the same in every game and the Matchups table
+adds up. During a game the live pages try the commander (Brawl), then a list or rule
+name, then the guess from your own Deck AI-named history, then a role or makeup
+name, then the colours. Live naming uses the current game's cards only; the stored
+name uses every game of the match.
+
+## The file
+
+`deck_names.json`, schema 1. It holds the date it was built, its sources, and per
+format (`standard`, `alchemy`, `explorer`, `historic`, `timeless`, `brawl`):
+
+- **rules**: a name, whether the colours go in front of it, the card conditions,
+  and whether the rule is the format's own or borrowed;
+- **roles**: Aggro, Control, Midrange, Ramp and the like, each a list of typical
+  cards;
+- **makeup**: the Aggro / Midrange / Control cut-offs, marked `provisional` when they
+  were not tuned on the format's own lists;
+- **periods**: the ladder's meta periods, each with one entry per deck name: how
+  much it is played, its colours, whether the name is colours only, and the share of
+  its lists holding each nonland card (5% or more). No win rates and no single lists.
+
+Bo1 and Bo3 ladders of a format are merged into one entry per name. The reader
+(`deck_names.parse_file`, `parse_bytes`) is strict: at most 8 MB, schema 1 only, and
+fixed limits on periods, decks, cards, rules, roles and name lengths; anything outside
+them raises `DeckFileError` and the file is not used. Unknown keys and formats are
+ignored.
+
+### Where it comes from
+
+- **Download**: `https://decks.tappstracker.com/deck_names.json`. The tracker checks
+  at most once a day, on a daemon thread started after "Now ready to track", with the
+  ETag of the last download (`If-None-Match`). A new file is read in full before it
+  replaces the old one, so a bad download never costs the last good file. A failed
+  or offline check shows nothing to the player and is retried the next day. The copy lives in
+  `<data dir>/deck_names/` with a small `state.json` (time of the last check, ETag).
+- **Bundled copy**: `src/mtga_tracker/assets/deck_names.json`, shipped in every
+  build. The tracker uses whichever valid copy has the newer `built` date, so an app
+  update with a newer bundled file wins over an old download, and a damaged download
+  falls back to the bundled copy.
+- **What the app sends**: one GET request for that file, with a fixed User-Agent and
+  the stored ETag. Nothing about your games, decks or account.
+
+`MTGA_TRACKER_DECK_NAMES_URL` points a test build at another address;
+`MTGA_TRACKER_DISABLE_UPDATES=1` (the same switch as the app updater) keeps the
+download thread from starting.
+
+### The Settings switch
+
+**Settings → Features → Deck naming** (after Buy on Paper) turns the daily download
+on or off (`settings.json` `deck_names.update`, on by default; `POST
+/api/settings/deck-names {enabled}`). Off stops the download only: naming goes on
+with the file already in use. **Restore defaults** turns it back on.
+
+## How names are stored
+
+Three nullable columns on `participants` (migration 40): `deck_match` (the name),
+`deck_match_source` (`list`, `rule`, `role`, `makeup`, or `none` when the match was
+tried and nothing was found) and `deck_match_period` (the ladder period). NULL means
+never tried.
+
+- **At game end**, after the game's card rows and derived values are saved, the
+  tracker names the match from all its games so far and writes the name to the
+  opponent's row of each of them, so a Bo3 match has one name. A failure is reported
+  ("deck name") and never costs the game.
+- **A stored name is never replaced by a weaker one** (list over rule over role over
+  makeup over none). When a later game of the match gives a weaker result, the
+  stronger stored name is kept and written to every game of the match.
+- **A game stays untried** while the file has no data for its format, so a later file
+  with that format still names it.
+- **Older games** are named by a background pass after launch (`fill_history`),
+  newest match first.
+- **A new file** starts a re-match (`rematch_current`): matches whose first game
+  started in a format's open period and that no list named are named again. Older
+  periods and list names are left alone.
+
+Both passes run on daemon threads with their own connection, 50 matches a
+transaction under `game_derived.WRITE_LOCK` (a batch held it about 40 ms on a warm
+1,300-game copy), and stop with the tracker. Matches whose format has no pool are
+left out in SQL, so they are not read again at every launch.
+
+A reset empties the columns with the games; backups carry them with `participants`.
+The dashboard reads them only when they exist (it never migrates) and its cache
+follows the stored names.
+
+## The Matchups table
+
+On the Overview (its own nav entry, after Decks) and on each deck page (after
+Formats):
+
+- one line per opponent deck, by the shown name, with games, record and win rate;
+- **Not named** holds the games whose opponent has only a colour name, and always
+  sorts last;
+- **Game 1** and **Games 2-3** columns appear when the games in view include Bo3
+  matches. They use Arena's own game number, so a filter that leaves out game 1 never
+  makes game 2 the first;
+- win rates over fewer than five decided games are shown faint, in brackets;
+- constructed games only: Brawl (its matchups are the commander tables) and formats
+  without a pool are left out;
+- the page's filters apply. On the Overview each line opens to your own decks against
+  that deck. Search, sorting by any column (most games first by default) and ten lines
+  a page, like the Decks table.
+
+## Maintaining the file
+
+Everything below is for the maintainer. The builder runs on the maintainer's Mac,
+never in CI and never in a tracker. It is in the repository like any other script, so
+how the file is made is open.
+
+### Running the builder
+
+```bash
+venv/bin/python scripts/build_deck_names.py --previous none   # first run, ./deck_names.json
+venv/bin/python scripts/build_deck_names.py                   # weekly, from the published file
+venv/bin/python scripts/build_deck_names.py --bundle          # also the app's copy
+venv/bin/python scripts/build_deck_names.py --publish         # and upload it
+```
+
+- `--previous` is the file the build starts from: a path, a URL, or `none` for a
+  fresh start. The default is the published file. A missing or failing `--previous`
+  stops the run, so the very first run says `none`. Until the bucket exists, start
+  from the bundled copy: `--previous src/mtga_tracker/assets/deck_names.json`.
+- `--out` is where the file is written (default `./deck_names.json`). `--bundle` also
+  writes `src/mtga_tracker/assets/deck_names.json`; run it before tagging a release
+  (see [RELEASING.md](RELEASING.md)).
+- `--publish` uploads the file (below).
+
+Run it on a machine with Arena installed. The builder reads Arena's local card
+database for each card's type, colours and mana value; without it, lands and colours
+come from MTGOFormatData's card list alone, no format gets makeup cut-offs, and Brawl
+gets the starting values.
+
+What a run reads:
+
+- untapped.gg's ladder data for each format's open period, Bronze to Platinum, Bo1 and
+  Bo3 events, through the Deck Finder's ladder scraper: the periods list, the tags,
+  and per event the archetypes and the deck lists, one second apart. That is 26
+  requests on a weekly run. When the starting file lacks the period that just ended
+  (a first run, or the week a period changes), it reads that period too: 46 requests.
+- MTGOFormatData's repository as one zip (rules, role lists and card colours for
+  Standard, Pioneer, Modern, Legacy, Vintage and Pauper), MIT licence.
+- `deck_rules/` in this repository.
+
+An event the source has not computed yet (it answers with an empty body) is asked
+twice more, 5 seconds apart, then skipped for the run and reported as "Not ready this
+run".
+
+The file keeps the newest four periods per format. Rules: the format's own
+MTGOFormatData rules (Standard for `standard`, Pioneer for `explorer`) and
+`deck_rules/<format>/` first, then rules borrowed from the other formats that pass
+vetting against the format's ladder lists. Role lists are pooled from every format.
+
+The first build, on 2026-11-27, came to 633 KB with two periods a format. Its
+known-answer test named the right deck 94% of the time in Standard and Alchemy, 90%
+in Explorer and Timeless, and 87% in Historic. Makeup cut-offs passed only for
+Standard and Alchemy, Timeless has no role lists, and Brawl's cut-offs are a
+provisional copy. On one real history (268 Standard games since 2026-09-29) the
+report script named 43% of games from lists (75% in ranked, 34% in unranked Play)
+and 71% in all.
+
+### What it checks
+
+Each format is checked on its own before anything is written:
+
+- **Known answer**: 2,000 hands of five cards dealt from the format's newest ladder
+  lists, each named with everything the new file holds for the format. Of the hands
+  it names, at least 85% must get the list's own name.
+- **Borrowed rules**: over the format's ladder lists (each list's cards at a share of
+  0.5 or more), a borrowed rule must fire on some list, 70% of the play it fires on
+  must belong to at most three names, and a colour word in its name must fit 80% of
+  that play exactly. Otherwise it is left out.
+- **Roles** are written only when hands dealt from lists whose name ends in Aggro,
+  Midrange or Control get the right role at least 80% of the time.
+- **Makeup** cut-offs are tuned over 162 combinations on the same hands and written
+  only when the best is right at least 75% of the time.
+- **Brawl** gets the pooled roles and cut-offs tuned on its own ladder lists when
+  their names carry a role and the tuning passes. Otherwise it gets a copy marked
+  provisional of the cut-offs written this run for Historic, else Standard, else
+  another format, else the starting values (Aggro at 50% creatures or more and a mean mana value of
+  2.3 or less; Control at 20% creatures or fewer, or 25% or fewer with 40% instants
+  and sorceries). No rules and no lists.
+
+**Held back** (the run goes on): a format whose new open period has not been
+computed, has no decks, or fails the known-answer test keeps the previous file's
+periods (none without a previous file) and still gets its rules, roles and makeup. The
+run prints "Held back <format>: <reason>".
+
+**Left out** (the run goes on): a period that just ended is dropped when it is not
+ready, has no decks, fails the source checks below or fails the known-answer test.
+
+**Refused** (nothing is written or uploaded, exit 1):
+
+- no format other than Brawl has a new open period with decks;
+- a format's new period has under half the names of the previous file's newest one;
+- over 5% of a format's lists fail to decode, or over 5% of its card entries have no
+  name;
+- for a format with no previous periods, unnamed "Archetype N" lists hold over half
+  the play;
+- reading the ladder fails (other than an event that is not ready), or the reader
+  refuses the new file.
+
+`--publish` without the env file stops before building and exits 2.
+
+### The report script
+
+`scripts/deck_names_report.py` shows what the matcher would name in a tracker
+database, without writing to it (the database is opened read-only):
+
+```bash
+venv/bin/python scripts/deck_names_report.py --db data/mtga_tracker.sqlite3 \
+    --file deck_names.json --since 2026-09-29
+```
+
+It names each match the way the tracker does and counts per game: by format, by
+queue and by nonland cards seen for the most played format, the share named by each
+step, and the most given names. Stored names are never read, so it works on a
+database without the new columns. Without `--file` it reads the file the tracker
+uses. Its output describes your own history: keep it out of git.
+
+### Setting up the bucket (once)
+
+The address says what it serves, `decks.tappstracker.com`, because the hostname is
+what a firewall prompt or a network monitor shows a player, and what the README's
+list of connections names. The file is in a bucket, not the website's repository: a
+file this size committed weekly would grow that repository and rebuild the site each
+time.
+
+Steps follow Cloudflare's R2 documentation as read on 2026-11-27; dashboard labels
+may have moved since.
+
+1. **Create the bucket.** Cloudflare dashboard, **R2 object storage**, **Create
+   bucket**. Name it `tapps-deck-names`, leave the location automatic and the storage
+   class Standard.
+2. **Give it the address.** Open the bucket, **Settings**, and under **Custom
+   Domains** select **Add**. Enter `decks.tappstracker.com`, **Continue**, check the
+   DNS record it proposes, **Connect Domain**. The domain must be a zone in the same
+   Cloudflare account as the bucket, which `tappstracker.com` is. Leave the bucket's
+   `r2.dev` public address off: Cloudflare offers it for non-production traffic only.
+3. **Make the upload token.** On the R2 page, under **Account Details**, select
+   **Manage** beside **API Tokens**, then **Create Account API token**. Permission:
+   **Object Read & Write**, limited to the `tapps-deck-names` bucket. Create it and
+   copy the **Access Key ID** and **Secret Access Key**; the secret is shown once.
+4. **Store the token on the Mac**, outside any repository, in
+   `~/.config/tapps-tracker/deck-names-r2.env` with mode 600:
+
+   ```
+   R2_ACCOUNT_ID=<the account id shown on the R2 page>
+   R2_ACCESS_KEY_ID=<from step 3>
+   R2_SECRET_ACCESS_KEY=<from step 3>
+   R2_BUCKET=tapps-deck-names
+   ```
+
+   The builder uploads through R2's S3-compatible endpoint,
+   `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`, with boto3, which only the
+   maintainer's machine needs: `venv/bin/pip install -e '.[deckdata]'`.
+5. **First upload and check.** Run the builder with `--publish` (and `--previous`
+   pointing at the bundled copy, since nothing is published yet). It uploads
+   `SOURCES.txt` (the sources and MTGOFormatData's licence) and `deck_names.json`,
+   with `Content-Type: application/json` for the file and a one-hour
+   `Cache-Control`. Then:
+
+   ```
+   curl -sI https://decks.tappstracker.com/deck_names.json
+   ```
+
+   should answer 200 with an `ETag`, and the same request with
+   `-H 'If-None-Match: <that ETag>'` should answer 304. The tracker's daily request
+   depends on that.
+6. **Schedule it** (below).
+
+The token can write to this one bucket and nothing else. If it leaks, delete it under
+**API Tokens** and make another; nothing in the app or the repository holds it.
+
+### Scheduling it
+
+`scripts/com.tappstracker.decknames.plist.example` is a launchd job that runs the
+builder with `--publish` on Wednesdays at 06:00, writes the file to
+`~/.config/tapps-tracker/deck_names.json` and its output to
+`~/.config/tapps-tracker/deck-names.log`. It starts from the published file, so load
+it only after the first upload. Copy it to `~/Library/LaunchAgents/`, replace the
+placeholder paths with the checkout and the account (launchd does not expand `~`),
+then:
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tappstracker.decknames.plist
+```
+
+A refused or failed run changes nothing online and leaves its reason in the log.
+
+### Adding a rule or an alias
+
+Both live in `deck_rules/` and take effect at the next build.
+
+- **A rule**: `deck_rules/<format>/<Name>.json`, where `<format>` is `standard`,
+  `alchemy`, `explorer`, `historic` or `timeless`, in MTGOFormatData's archetype
+  shape:
+
+  ```json
+  {
+    "Name": "Mono-Red Fling",
+    "IncludeColorInName": false,
+    "Conditions": [
+      {"Type": "InMainboard", "Cards": ["Fling"]},
+      {"Type": "OneOrMoreInMainboard", "Cards": ["Card A", "Card B"]}
+    ]
+  }
+  ```
+
+  Condition types: `InMainboard` (all of these), `OneOrMoreInMainboard` and
+  `TwoOrMoreInMainboard` (each also as `...InMainOrSideboard`), and `DoesNotContain`
+  or `DoesNotContainMainboard`. A rule that needs a sideboard card is left out.
+  `Variants` are rules of their own, each with the archetype's conditions plus its
+  own. A file that does not parse is skipped
+  without a message, so check the JSON. Our rules count as the format's own: they go
+  in first, are never vetted, and win a tie against MTGOFormatData's. A fixed name
+  is the way to pin a deck whose colour identity misleads ("Mono-Red Fling" for a
+  red deck with one two-part card whose other half is black).
+- **An alias**: `deck_rules/aliases.json` maps a ladder name to the name it should
+  become, so two names for one deck end up as one entry:
+  `{"Orzhov Aristocrats": "Orzhov Sacrifice"}`. Aliases apply to ladder names only,
+  not to rule names or Deck AI names.
+
+Then run the report script against a history before and after, and check that only
+the names you meant changed.

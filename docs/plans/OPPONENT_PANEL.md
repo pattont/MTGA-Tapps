@@ -50,6 +50,10 @@ The deck panel's width, look, Scale, background and density. Top to bottom:
 2. **Deck line.** The best label available, in this order: commander(s) in
    Brawl; the history guess ("Likely Rakdos Midrange · 4 cards match"); the
    colour name ("Rakdos"); "Not revealed yet". Colour pips beside it.
+   Since the [deck names](../DECK_NAMES.md) work the line uses the matcher too: a
+   list or rule name comes before the history guess and a role or makeup name after
+   it (`deck.source` `list` / `rule` / `role` / `makeup`), and in Brawl the matched
+   deck type shows beside the commander (`deck.type`).
 3. **Record line.** Your wins and losses against that deck, colours or
    commander, when there are any.
 4. **Cards played**, grouped by type with mana cost and ×count, ordered by mana
@@ -232,14 +236,10 @@ needs no window but cannot show both at once).
   most useful addition for Bo3 players.
 - **Shown, not played.** Cards milled, discarded, exiled or revealed to both
   players (`GameState.revealed_card_events`), under their own heading.
-- **A real deck match.** The history guess only exists for players who run
-  Deck AI and have met the deck before; everyone else gets a colour name.
-  [Opponent deck matching](opponent_deck_research.md) (seen cards against cached
-  meta lists, with a stated confidence) is what would make the deck line good
-  for every player, and would add "what they likely still have". This panel is
-  where that result would show during a game. That plan currently targets the
-  game page after the match; an in-game use needs its matcher to run from
-  memory in a few milliseconds.
+- **A real deck match.** Done for the name: the deck line now takes the
+  [deck names](../DECK_NAMES.md) matcher's name from the cards seen so far (the
+  file held in memory, the result memoised on those cards). Still later: "what
+  they likely still have" from the matched lists.
 
 ## Open questions
 

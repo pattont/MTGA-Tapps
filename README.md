@@ -95,10 +95,13 @@ with community archetype names (Dimir, Jeskai, Mono-Red…), tracked across your
 history so you can see which matchups actually beat you. An Opponents section
 shows your most-faced opponents and your record by opponent color combination,
 and the **All Opponents** page lists everyone you've ever been paired against
-(a Bo3 counts once) with a per-opponent page behind each name. Optionally,
-bring your own AI key (OpenAI, Anthropic, Google, or xAI) and the tracker names the
-opponent's actual archetype — "Jeskai Control", "Gruul Aggro" — after each
-game.
+(a Bo3 counts once) with a per-opponent page behind each name. With no key and
+no account, the opponent's deck gets a name from the current meta decks — "Mono-Green
+Landfall" instead of "Mono-Green" — and a **Matchups** table shows your record
+against each deck; see [Opponent deck names](#opponent-deck-names-and-matchups).
+Optionally, bring your own AI key (OpenAI, Anthropic, Google, or xAI) and the
+tracker names the opponent's archetype — "Jeskai Control", "Gruul Aggro" — after
+each game.
 
 **Brawl, done properly.** Commanders are tracked from the command zone of
 every Brawl game — yours and your opponent's. The Brawl section on the
@@ -166,8 +169,9 @@ version and file locations. Below it:
   dashboard) and **Updates** (automatic checks, downloads and installs, plus
   **Check now**).
 - **Features**: on/off switches for the [in-game overlay](#in-game-overlay),
-  [Buy on Paper](#buy-on-paper) and [Deck AI](#ai-deck-identification-optional),
-  and the creators [Deck Finder](#deck-finder) follows.
+  [Buy on Paper](#buy-on-paper), [Deck naming](#opponent-deck-names-and-matchups)
+  and [Deck AI](#ai-deck-identification-optional), and the creators
+  [Deck Finder](#deck-finder) follows.
 - **Streaming**: a link to the [Stream Kit](#stream-kit-obs-widgets) page, which has
   its own icon at the top right.
 - **Your data**: [backup & restore](#backup--restore) and
@@ -551,11 +555,39 @@ play the week, back up there, then **Merge** (or restore) at home — see
 [QUICKSTART.md](QUICKSTART.md#what-to-expect) for the five-line version. The
 backup carries your Deck AI key unless you untick *Include API keys*.
 
+## Opponent deck names and Matchups
+
+The tracker names the opponent's deck from the cards they showed: "Mono-Green
+Landfall" where it used to say "Mono-Green". It compares their cards with the
+current meta decks of each Arena constructed format and, failing that, with
+archetype rules and the deck's colors and card types ("Azorius Control"). Under
+three cards that aren't lands, the deck keeps its color name. The name shows on
+Game Detail (with where it came from), the Live Scoreboard, the overlay's
+opponent panel, the Stream Kit opponent widget and replays. In Brawl the commander stays the name, with the deck type beside it.
+
+A Bo3 match gets one name, games recorded before this feature are named in the
+background, and a name, once given, is never swapped for a vaguer one.
+
+**Matchups**, on the Overview and on every deck page, is your record against each
+opponent deck, with game 1 and games 2–3 split out when Bo3 matches are in view.
+Games where the opponent only has a color name count as **Not named**. Brawl and
+limited games are left out.
+
+The names come from one file that the tracker downloads from
+`decks.tappstracker.com` at most once a day; the app also ships a copy, so it
+works offline and before the first download. Nothing about your games is sent.
+**Settings → Deck naming** turns the download off; naming goes on with the copy
+you have. The file is built from [untapped.gg](https://untapped.gg) ladder data
+and the archetype rules of [MTGOFormatData](https://github.com/Badaro/MTGOFormatData)
+(MIT license), with thanks to both. The [deck names guide](docs/DECK_NAMES.md) covers how a name is
+chosen and how the file is made.
+
 ## AI deck identification (optional)
 
 With an API key, the tracker starts one identification job per completed
 tracked game and names the opponent's deck — the Game Detail page shows it
-as the Opponent Deck Type, falling back to plain colors when there's no guess. The
+as the Opponent Deck Type when the [deck names](#opponent-deck-names-and-matchups)
+file has no fixed name for it, falling back to plain colors when there's no guess. The
 call runs in the background after the game ends (and only when at least three
 opponent cards were revealed), so tracking never waits on it. Normally this
 is one request; OpenAI and Grok reasoning models can retry once if their token
@@ -655,6 +687,9 @@ Network requests are limited to the features that use them:
 - Buy on Paper asks Scryfall for TCGplayer prices and downloads Card Kingdom's
   and Mana Pool's public price lists at most once a day (it can be turned off
   in Settings). Your list goes to a store only when you click **Buy**.
+- Deck naming downloads one file, `https://decks.tappstracker.com/deck_names.json`,
+  at most once a day, and sends nothing but that request (off in
+  **Settings → Deck naming**).
 - Enabled AI deck identification sends revealed opponent card names to your
   chosen provider after a tracked game, with the retry exception described above.
 
@@ -834,6 +869,7 @@ guidance lives.
 - [Card database discovery](docs/MTGA_INSTALL_DISCOVERY.md) — resolution and troubleshooting
 - [Replay data contract](docs/REPLAY_FORMAT.md) — capture, stream and playback fields
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
+- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, Matchups and the weekly file
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 
 ## License

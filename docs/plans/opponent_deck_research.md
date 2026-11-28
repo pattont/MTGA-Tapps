@@ -1,8 +1,12 @@
 # Opponent deck names and the matchup table: design
 
-**Status (2026-11-27): design, not built.** This replaces the earlier plan in this
-file (a local scrape into corpus tables). The matcher's numbers below were measured
-with a throwaway script against one real history; nothing here exists in the code yet.
+**Status (2026-11-27): built, needs a live check.** The design below was built as
+the [implementation plan](opponent_deck_names_plan.md) describes; where the build
+differs, see "As built" at the end. Current behaviour, the bucket setup (section 2a)
+and the builder's use are in the [deck names guide](../DECK_NAMES.md). Left: publish
+the file from the bucket (until then trackers use the bundled copy), a live check
+during real games on macOS and Windows 11, and a browser layout check. The matcher's
+numbers below were measured with a throwaway script against one real history.
 
 ## Why
 
@@ -484,3 +488,49 @@ lists later: a list that earns a name becomes one more weighted list under that 
 - Skipping the AI call when a list already names the deck.
 - Filtering All Games by opponent deck.
 - More list sources (MTGA Assistant, above).
+
+## As built
+
+Where the code differs from the design above:
+
+- **Local start times.** The tracker stores a game's start as local time with no
+  zone. `deck_names_games.game_start` gives it this machine's zone before it is
+  compared with the file's periods (in UTC), so a game near a period change lands in
+  the right period.
+- **A stored name is never weakened.** Section 5 kept a stored name; the build also
+  never replaces one with a weaker result (`list` > `rule` > `role` > `makeup` >
+  `none`). When a later game of a Bo3 gives less, the stronger name stays on every
+  game of the match.
+- **Games stay untried while the file lacks their format.** A match whose pool the
+  file has no data for is left NULL, not `none`, so the history pass names it when a
+  file with that pool arrives. Matches with no pool at all are left out in SQL.
+- **Batches of 50.** The history pass and the re-match name 50 matches per
+  transaction under `game_derived.WRITE_LOCK`; a batch held it about 40 ms on a warm
+  1,300-game copy (200 held it 150-170 ms). Both stop with the tracker.
+- **The download thread is the tracker's.** It starts after "Now ready to track"
+  beside the history pass (`tracker_analytics._start_deck_name_work`), not from the
+  launcher, so the console tracker downloads too.
+- **The Bo3 split uses the stored game number.** Game 1 and Games 2-3 count
+  `games.game_number` (1, above 1) in best-of-three matches, so a filter that leaves
+  out game 1 never makes game 2 the first. Low-sample win rates are under five
+  decided games.
+- **The builder holds a format back instead of refusing.** A format whose new period
+  is not computed yet, is empty or scores under 85% on the known-answer test keeps the
+  previous file's periods, and the build goes on. The whole build is refused only when
+  no format other than Brawl has a new period with decks, a format loses over half its
+  names, over 5% of a format's lists fail to decode or of its card entries have no
+  name, or, with no previous periods, unnamed "Archetype N" lists hold over half the
+  play.
+- **The not-ready retry.** An event the source has not computed yet (an empty
+  answer) is asked twice more, 5 seconds apart, then skipped and reported.
+- **The ended period.** When the starting file lacks the period that just ended (a
+  first run, or the week a period changes), the builder reads it too: 46 ladder
+  requests instead of 26. A bad ended period is left out; it never refuses the build.
+- **Brawl's cut-offs.** Brawl gets cut-offs tuned on its own ladder lists when their
+  names carry a role and the tuning passes 75%; otherwise a copy marked provisional
+  of this run's Historic cut-offs, else Standard's, else another format's, else the
+  starting values. The first file's Brawl block is provisional.
+- **First build.** 2026-11-27: 633 KB, two periods a format, known answer right 94%
+  (Standard, Alchemy), 90% (Explorer, Timeless) and 87% (Historic). On one history
+  (268 Standard games since 2026-09-29) 43% were named by lists (75% in ranked, 34% in
+  unranked Play) and 71% in all.

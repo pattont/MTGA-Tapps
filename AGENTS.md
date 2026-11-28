@@ -74,9 +74,12 @@ Repo layout:
   `share_payload` (only while the setting is on), which forwards it and shows the
   window only while the body has an `opponent` block. That block
   (`live_api._overlay_opponent`) is null unless a game is on screen and names the
-  deck from the commander, then `_archetype_guess` over the Deck AI-labelled
-  history (with `cache_scope`, an in-memory index kept two minutes or until a new
-  participant row), then the colour name. Its list (`overlay/src/opponentModel.ts`
+  deck from the commander (with the deck-names file's role/makeup name as
+  `deck.type`), then a `list`/`rule` name from `_live_match`, then `_archetype_guess`
+  over the Deck AI-labelled history (with `cache_scope`, an in-memory index kept two
+  minutes or until a new participant row), then a `role`/`makeup` name, then the
+  colour name (`deck.source` says which; `stream/liveView.ts` `opponentDeckName`
+  mirrors the order). Its list (`overlay/src/opponentModel.ts`
   `groupSeen`) mirrors the Stream Kit opponent widget's (`stream/liveView.ts`):
   change both. The flood meter (overlay setting `floodMeter`: `off`/`above`/`below`, default
   `above`, in the ⚙ flyout's framed "Bottom of the panel" group with Today's record) is the
@@ -162,6 +165,10 @@ Primary code paths:
 - `src/mtga_tracker/tracker_opening_deck.py`: opening hand, mulligan, format, commander, deck metadata.
 - `src/mtga_tracker/tracker_analytics.py`: SQLite persistence helpers.
 - `src/mtga_tracker/format_normalizer.py`: single source of truth for raw queue/format labels and best-of inference. Unknown identifiers with an `Event` token or a terminal YYYYMMDD date are generic events: preserve and humanize them instead of guessing a constructed or Brawl format.
+  `deck_pool(raw_format)` maps a match to its deck-names pool (`standard` / `explorer` /
+  `historic` / `timeless` / `alchemy` / `brawl`, events by the format word in their id) or
+  None (limited, Midweek Magic, Jump In!, Color Challenge, unknown); deck naming and
+  Matchups read nothing else.
 - `src/mtga_tracker/removal_classifier.py`: text-based card-role classification (removal /
   board wipe / bounce / counter) from Arena rules text, cached per grpId. Roles feed the
   played/drawn interaction stats; behavioral stats (things actually destroyed, countered,
@@ -312,6 +319,7 @@ Primary code paths:
   `game_card_summary`'s row count, max rowid and filled types. `/api/overlay`'s memo key
   deliberately leaves out `live_status.updated_at` (the heartbeat) and includes the
   day and its totals and the opponent panel's live fields; neither payload carries a timestamp the clients read.
+  Both memo keys also carry the deck-names file's `built` (`deck_names_file.version()`).
 - `src/mtga_tracker/draw_quality.py`: CLI/report helpers for land flood/screw and repeated-card draw audits.
 - `src/mtga_tracker/tracker_summary.py`: end-game and session summary rendering.
 - `src/mtga_tracker/tracker_rendering.py`: console formatting, actor labels, mana/text cleanup, runtime strings.
@@ -342,6 +350,55 @@ Primary code paths:
   examples ("Selesnya Enchantments" for a W/U/R game). `fits_seen_colors` drops a
   reply whose color word names a color no seen card had (skipped when a card's
   color is unknown); the label then falls back to the color label.
+- `src/mtga_tracker/deck_names.py` / `deck_names_file.py` / `deck_names_games.py`:
+  opponent deck names from one published file (guide: `docs/DECK_NAMES.md`).
+  `deck_names.py` is pure: the schema-1 file's strict reader (`parse_file`/`parse_bytes`,
+  8 MB cap, `DeckFileError` for anything outside its limits), `normalize_card` (lower
+  case, front face) and `match(deck_file, pool, seen, colours, started_at, card_info)` →
+  `Match(name, source, period)`. Under `MIN_CARDS` (3) nonland cards nothing; then the
+  ladder lists of the period holding the game (`list`; a colours-only name, `plain`,
+  lends its colours and period to the later steps instead), rules (`rule`), role card
+  lists (`role`), makeup cut-offs (`makeup`); Brawl runs only the last two. The
+  thresholds are module constants from the design's measurements, and the builder's
+  checks run this same `match`, so rerun a build after changing one.
+  `deck_names_file.py` picks the file in use (the valid one with the newer `built` of
+  `<data dir>/deck_names/deck_names.json` and the bundled
+  `assets/deck_names.json`; `current()`, `version()` for memo keys, `status()`) and runs
+  the daily check (`start_updates`, one daemon thread, ETag, a new file parsed before
+  it replaces the old; `MTGA_TRACKER_DECK_NAMES_URL` overrides the URL,
+  `MTGA_TRACKER_DISABLE_UPDATES=1` keeps the thread off; switch `settings.json`
+  `deck_names.update`, off stops the download only). `deck_names_games.py` is the
+  database side: one set of evidence rules for stored, live and report naming
+  (`evidence`, `evidence_from_names`, `name_from_evidence`: the opponent's nonland
+  `game_card_summary` names, lands and "Card #N" dropped, colours from `cards`, in Brawl
+  the commanders'), `game_start` (a stored start is local time with no zone: give it
+  this machine's zone before comparing it with a period), the write `name_match` /
+  `name_game` (inside the caller's transaction, never commits), the history pass
+  (`start_history` → `fill_history`) and the re-match on a new file (`start_rematch`
+  → `rematch_current`: matches of each pool's open period that no list named), both
+  stopped by `stop_work` from the run loop's `finally` and `stop()`, and `shown_name` /
+  `shown_name_sql`, the one rule every reader shows: `list`/`rule` name, then the AI
+  name (`deck_archetype`), then `role`/`makeup`, then the colour label. The tracker
+  wires it in `tracker_analytics._start_deck_name_work` (after "Now ready to track",
+  beside the `game_derived` backfill) and at game end after `game_derived.store`.
+  Game Detail's payload carries `deck_label` / `deck_label_source`
+  (`list`/`rule`/`ai`/`role`/`makeup`/`colors`), replays use `shown_name`, and
+  `/api/live` `now.deck_match` and `/api/overlay` `opponent.deck` name the live game from
+  its current cards (`live_api._live_match`); both memo keys include the file's `built`.
+- `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's weekly
+  builder of `deck_names.json` (untapped.gg ladder lists through the Deck Finder's
+  `UntappedScraper`, paced a second apart; MTGOFormatData's zip; `deck_rules/`). Never
+  run by a tracker or CI, never packaged. Only `fetch_ladder`, `download_formatdata`
+  and `upload_r2` touch the network; the rest is pure and tested with made-up payloads.
+  It checks before writing: per pool a new period that fails the 85% known-answer test,
+  is empty or not computed yet is held back (previous periods kept); it refuses the
+  whole build (writes and uploads nothing, exit 1) when no non-Brawl pool has a new
+  period with decks, a pool loses over half its names, over 5% of lists fail to decode
+  or of card entries have no name, or (no previous periods) unnamed lists hold over half
+  the play. `--bundle` writes the app's copy (run before tagging), `--publish` uploads to
+  the R2 bucket with `~/.config/tapps-tracker/deck-names-r2.env` and boto3 (the
+  `deckdata` extra). `scripts/deck_names_report.py` names a database's matches read-only
+  and prints the shares; `deck_rules/` holds our own rules and `aliases.json`.
 - `src/mtga_tracker/replay_capture.py` / `replay_capture_events.py`: live replay capture.
   Tracker mixins attach a `ReplayFact` to the lines they already print and write silent
   (`visible = 0`) `game_events` rows for facts the console never prints (taps, counters,
@@ -536,21 +593,23 @@ Primary code paths:
   anything themselves, and `ResetPage.tsx` lists what a reset deletes and keeps); there is no
   Database Health section), then `SettingsGroup`s General (Startup beside Updates), Tracking (the full-width Saved game modes card,
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
-  two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck AI, creators),
+  two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, Deck AI, creators),
   Streaming (a Stream Kit card that only links to `#/stream-kit`) and
   Your data (Backup beside Export at 60/40, `columns="split"`, stacking under 1240px), then
   Defaults: Restore defaults (`RestoreDefaults.tsx`, a confirmation listing what goes back and
   what stays) posts `POST /api/settings/restore-defaults` `{"confirm": true}`
   (`settings_api._restore_defaults`, local origin and JSON only). It puts startup,
-  update preferences, saved game modes, the overlay, Buy on Paper and the Deck AI switch
-  back to their defaults, step by step (a failing step is listed in `errors`, the rest still
-  run), and keeps Deck AI keys/provider/models, Deck Finder creators, the backup folder and
+  update preferences, saved game modes, the overlay, Buy on Paper, Deck naming and the
+  Deck AI switch back to their defaults, step by step (a failing step is listed in
+  `errors`, the rest still run), and keeps Deck AI keys/provider/models, Deck Finder creators, the backup folder and
   Stream Kit choices. Change a default and keep the dialog's lists in step. The page then reads
   the settings again and rebuilds every card above Defaults from them (`cardsKey`).
   Two-column groups drop to one under 940px of group width (container queries).
   Each card's state tag is `Section`'s `badge`; forms report saves upward
-  (`onChange`/`onSaved`) so the tags stay current. The overlay, Buy on Paper and Deck AI
-  use a `FeatureSwitch` (role="switch") in that slot, and the page owns their saves.
+  (`onChange`/`onSaved`) so the tags stay current. The overlay, Buy on Paper, Deck naming
+  and Deck AI use a `FeatureSwitch` (role="switch") in that slot, and the page owns their
+  saves. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
+  {enabled}`) switches only the daily download and shows the file's date and sources.
   The Deck AI switch saves only on/off with the last saved provider, keys and models
   (its form has no enable checkbox; Save keeps the switch's state), and a "No API key"
   tag sits beside it while it is on without a key. A finished update check that found
@@ -1163,6 +1222,15 @@ Preserve these behaviors unless the user explicitly changes requirements:
   previous one ended starts a new one; counted in SQL with `LAG`). Its Play / Draw column
   (teal/purple counts of `went_first`) sits before Win Rate and sorts by the draw share.
   Habits' "Games Into the Day" (`_fatigue_rows`) numbers each game within its day.
+- Matchups (`dashboard._matchup_rows`, in the Overview snapshot and the deck payload as
+  `matchups`; UI `ui/src/matchups.ts` + `components/MatchupsTable.tsx`): one row per (own
+  deck, shown opponent deck by `shown_name_sql`), `opponent_deck` null = "Not named" (sorts
+  last). Brawl and formats with no `deck_pool` are left out. The Bo3 split (`g1_*`,
+  `later_*`) counts only best-of-three matches by the stored `games.game_number` (1 = game
+  1, above 1 = later), never by position in view. Overview section `#matchups` after Decks
+  (rows open to the player's decks); deck page section `deck-matchups` after Formats (not
+  expandable). Win rates under `LOW_SAMPLE` (5) decided games are faint, in brackets;
+  Game 1 / Games 2-3 columns show only when the rows hold Bo3 games.
 - Records count calendar days, never the tracker session: the Live Scoreboard, the
   overlay footer, the Stream Kit and the Overview's Days all mean every game that
   started since local midnight (`live_api._day_bounds` / `DAY_WHERE`, a range on
@@ -1250,9 +1318,23 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - AI deck identification starts at most ONE identification job per game, only after the game
   completes, only for tracked matches, and always on a background thread. Normally it makes
   one request; the existing OpenAI token-starvation retry is the sole exception. The result lands in
-  `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type with the plain
+  `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type after a
+  `list`/`rule` deck name and before a `role`/`makeup` one (`shown_name`), with the plain
   color label as fallback. Keep calls cheap — no extra calls, no retries beyond the existing
   token-starvation retry.
+- Opponent deck names (`deck_names*.py`): under three nonland cards seen, no name (the colour
+  label stays). A name is stored per match (written to every opponent row of it, never
+  recomputed on read) and never weakened (`list` > `rule` > `role` > `makeup` > `none`).
+  Besides a later game of the same match, only the re-match on a new file revisits a
+  name, and only the open period's non-list ones. A match stays NULL (untried) while the file has no data
+  for its pool, so a later file names it. Nothing here may block tracking, game end or
+  launch: game end wraps the write ("deck name" error, never costs the game), the history
+  pass and re-match run on daemon threads in batches of 50 under `game_derived.WRITE_LOCK`,
+  and a missing, old or malformed file means no name, never an error. The tracker fetches
+  exactly one URL (`https://decks.tappstracker.com/deck_names.json`, at most daily, sending
+  nothing but the request); it never contacts a deck site. The builder is never run by the
+  app, a tracker or CI. Live naming and stored naming share `deck_names_games`' evidence
+  rules; change them in one place.
 - Brawl: commanders for both seats persist to `participant_commanders`; starting life is 25.
   Queue labels: Play_Brawl_Historic → "Brawl" (Arena's name since late 2026; the family id
   stays `historic_brawl`), Brawl_Ladder → "Brawl (Ranked)" (Arena's "Competitive Brawl"; the
@@ -1402,6 +1484,12 @@ Important tables:
 - `matches`: match grouping within a session.
 - `games`: one game result, duration, total turns, player/opponent turn counts, winner/outcome.
 - `participants`: player/opponent seat, deck metadata, life, opening hand size, mulligans.
+  `deck_archetype` is the opt-in AI name. Migration 40 (also in the baseline) adds the
+  matched opponent deck name: `deck_match`, `deck_match_source` (`list` / `rule` / `role`
+  / `makeup`; `none` = tried, nothing found; NULL = never tried) and `deck_match_period`
+  (the ladder period id). One name per match, on every opponent row of it. Readers use
+  them only when they exist (`deck_names_games.columns_ready`); the dashboard fingerprint
+  counts them.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.
@@ -1475,7 +1563,8 @@ Important tables:
   needs no restart: once its committed session row is gone, `_upsert_session_row`
   starts a new session (zeroed totals, no frozen game) instead of writing the old
   in-memory totals back.
-  Other existing POSTs are `/api/settings/*` (settings, overlay actions and Restore defaults),
+  Other existing POSTs are `/api/settings/*` (settings, overlay actions, `deck-names` and
+  Restore defaults),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
   `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
   (explicit memory scan/export job), and `/api/update/*` (update check, download, install,
