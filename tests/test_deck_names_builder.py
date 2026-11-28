@@ -9,6 +9,7 @@ import importlib.util
 import json
 import sys
 import types
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -520,7 +521,7 @@ def test_build_held_back_pool_without_a_previous_file_has_no_lists(tmp_path):
 
 
 def test_build_refuses_when_every_pool_is_held_back_without_a_previous_file(tmp_path):
-    with pytest.raises(builder.BuildRefused, match="held back"):
+    with pytest.raises(builder.BuildRefused, match="no format has a new period"):
         _build(tmp_path, {"standard": [_low_raw()], "explorer": [_low_raw()]})
 
 
@@ -582,6 +583,77 @@ def test_build_vets_borrowed_rules_and_keeps_own_ones(tmp_path):
     )
     rules = [(r["name"], r["own"]) for r in data["formats"]["standard"]["rules"]]
     assert rules == [("Our Pile", True), ("Rogue Pile", True), ("Goblins", False)]
+
+
+def test_ladder_decks_leaves_out_unnamed_archetypes_and_counts_them():
+    raw = _raw(
+        [_list(1, 9, ["A", "B"]), _list(2, 29, ["C", "D"]), _list(2, 0, ["C"])],
+        {1: "Mono-Red Aggro", 2: "Archetype 12"},
+    )
+    unnamed = {}
+    period = builder.ladder_decks(raw, {}, {}, unnamed)
+    assert [deck["name"] for deck in period["decks"]] == ["Mono-Red Aggro"]
+    assert unnamed == {"lists": 2, "played": 30, "total": 39}
+
+
+def test_build_refuses_mostly_unnamed_archetypes_without_a_previous_file(tmp_path):
+    raw = _role_raw()
+    raw["archetypes"][9] = "Archetype 9"
+    raw["decks"].append(_list(9, 700, TWINS))
+    with pytest.raises(builder.BuildRefused, match="did not name"):
+        _build(tmp_path, {"standard": [raw]})
+    raw["decks"][-1]["matches"] = 500  # under half of the play: left out, build goes on
+    data = _build(tmp_path, {"standard": [raw]})
+    names = {d["name"] for d in data["formats"]["standard"]["periods"][0]["decks"]}
+    assert names == set(ROLE_ARCHETYPES.values())
+
+
+def _previous_with(pool_periods):
+    return {"schema": 1, "built": "2026-11-20", "sources": [], "formats": pool_periods}
+
+
+def test_build_holds_back_an_empty_period_and_refuses_when_nothing_has_decks(tmp_path):
+    previous = _previous_with(
+        {"standard": {"periods": [_period(4, "2026-10-20T16:00:00+00:00", names=("A", "B"))]}}
+    )
+    empty = _raw([], {1: "Mono-Red Aggro"})
+    held = []
+    data = _build(
+        tmp_path,
+        {"standard": [empty], "historic": [_role_raw()]},
+        previous=previous,
+        held_back=held,
+    )
+    assert held == [("standard", "the new period has no decks")]
+    assert data["formats"]["standard"]["periods"] == previous["formats"]["standard"]["periods"]
+    with pytest.raises(builder.BuildRefused, match="no format has a new period"):
+        _build(tmp_path, {"standard": [empty]}, previous=previous)
+    with pytest.raises(builder.BuildRefused, match="no format has a new period"):
+        _build(tmp_path, {}, previous=previous)
+    with pytest.raises(builder.BuildRefused, match="no format has a new period"):
+        _build(tmp_path, {"brawl": [_role_raw(event="Brawl_Ladder")]})
+
+
+@pytest.mark.parametrize(
+    "counts, refused",
+    [
+        ({"rows": 100, "undecoded": 5, "cards": 95, "unresolved": 5}, None),
+        ({"rows": 100, "undecoded": 6, "cards": 100, "unresolved": 0}, "failed to decode"),
+        ({"rows": 100, "undecoded": 0, "cards": 94, "unresolved": 6}, "have no name"),
+    ],
+)
+def test_build_refuses_lists_that_failed_to_decode_or_name_their_cards(tmp_path, counts, refused):
+    bo3 = dict(_role_raw(event="Traditional_Ladder"), counts=counts)
+    brawl = dict(bo3, event="Brawl_Ladder")
+    for ladder in (
+        {"standard": [_role_raw(), bo3]},
+        {"historic": [_role_raw()], "brawl": [brawl]},
+    ):
+        if refused is None:
+            _build(tmp_path, ladder)
+        else:
+            with pytest.raises(builder.BuildRefused, match=refused):
+                _build(tmp_path, ladder)
 
 
 # --------------------------------------------------------------------------
@@ -678,7 +750,7 @@ class _FakeScraper(UntappedScraper):
             return [{"primary_tag_group_id": 11, "primary_tags": [900, 901], "stats": {}}]
         if "decks_by_event" in url:
             return [
-                {"ds": "1.1.2.3", "ptg": 11, "rs": {"BRONZE": [5, 3], "GOLD": [2, 1]}},
+                {"ds": "1.1.2.3.9", "ptg": 11, "rs": {"BRONZE": [5, 3], "GOLD": [2, 1]}},
                 {"ds": "broken", "ptg": 11, "rs": {}},
                 {"ds": "", "ptg": 11, "rs": {}},
             ]
@@ -703,12 +775,23 @@ def test_fetch_ladder_reads_the_open_period_of_each_event():
                 "main": {"Goblin A": 2, "Goblin B": 1, "Fire // Ice": 1},
             }
         ],
+        # Title id 9 has no name; the "broken" row did not decode.
+        "counts": {"rows": 2, "undecoded": 1, "cards": 4, "unresolved": 1},
     }
     assert bo3["id"] == 76 and bo3["event"] == "Traditional_Ladder"
     queries = [url for url in scraper.urls if "_by_event_" in url]
     assert len(queries) == 4
     assert all("MetaPeriodId=7" in url for url in queries)
     assert all("RankingClassScopeFilter=BRONZE_TO_PLATINUM" in url for url in queries)
+
+
+@pytest.mark.parametrize("payload", ["archetypes_by_event", "decks_by_event", "/tags"])
+def test_fetch_ladder_raises_on_a_payload_that_is_not_a_list(payload):
+    scraper = _FakeScraper()
+    real = scraper._get_json
+    scraper._get_json = lambda url: {"error": "moved"} if payload in url else real(url)
+    with pytest.raises(ValueError, match="unexpected"):
+        builder.fetch_ladder(scraper, pause=0)
 
 
 class _FakeS3:
@@ -825,6 +908,42 @@ def test_cli_reads_a_previous_file_from_a_path(tmp_path, monkeypatch):
     assert cli.main(["--previous", str(previous), "--out", str(out)]) == 0
     periods = json.loads(out.read_text(encoding="utf-8"))["formats"]["standard"]["periods"]
     assert [p["id"] for p in periods] == [5, 4]
+
+
+def _env_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _write(
+        tmp_path / ".config" / "tapps-tracker" / "deck-names-r2.env",
+        "R2_ACCOUNT_ID=acct\nR2_ACCESS_KEY_ID=key\nR2_SECRET_ACCESS_KEY=secret\n"
+        "R2_BUCKET=bucket\n",
+    )
+
+
+def test_cli_a_missing_previous_url_stops_the_build(tmp_path, monkeypatch, capsys):
+    _no_network(monkeypatch)
+    _env_file(tmp_path, monkeypatch)
+
+    def not_found(request, timeout=None):
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", not_found)
+    out = tmp_path / "deck_names.json"
+    code = cli.main(
+        ["--previous", "https://example.invalid/deck_names.json", "--out", str(out), "--publish"]
+    )
+    assert code == 1
+    assert not out.exists()
+    assert "--previous none" in capsys.readouterr().err
+
+
+def test_cli_refused_build_with_publish_uploads_nothing(tmp_path, monkeypatch):
+    _offline_build(monkeypatch, tmp_path, {"standard": [_low_raw()]})
+    _env_file(tmp_path, monkeypatch)
+    uploads = []
+    monkeypatch.setattr(cli.builder, "upload_r2", lambda *a, **k: uploads.append(a))
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--previous", "none", "--out", str(out), "--publish"]) == 1
+    assert uploads == [] and not out.exists()
 
 
 def test_cli_publishes_the_file_and_a_sources_note(tmp_path, monkeypatch):

@@ -48,7 +48,10 @@ from mtga_tracker.deck_names import CardInfo, normalize_card  # noqa: E402
 
 #: A ladder period as fetched, one per event: ``{"id", "start", "end", "event",
 #: "archetypes": {group id: name}, "decks": [{"archetype", "matches", "main": {card:
-#: copies}}]}`` with card names as the source spells them.
+#: copies}}], "counts": {...}}`` with card names as the source spells them. ``counts``
+#: (optional) holds the deck rows read (``rows``), those that failed to decode
+#: (``undecoded``), and the card entries whose name was found (``cards``) or not
+#: (``unresolved``).
 RawPeriod = Dict[str, Any]
 
 EVENTS = {
@@ -75,6 +78,14 @@ VET_NAMES = 3
 VET_NAME_SHARE = 0.7
 VET_COLOUR_SHARE = 0.8
 KNOWN_ANSWER_BAR = 0.85
+#: A pool's ladder data is refused when more than this share of its deck rows fail to
+#: decode, or of its card entries have no name.
+MAX_UNDECODED_SHARE = 0.05
+MAX_UNRESOLVED_SHARE = 0.05
+#: Without a previous file, a pool is refused when more than this share of its play
+#: belongs to lists whose archetype has no name (the source's "Archetype <id>").
+MAX_UNNAMED_SHARE = 0.5
+COUNT_KEYS = ("rows", "undecoded", "cards", "unresolved")
 ROLE_BAR = 0.80
 MAKEUP_BAR = 0.75
 ROLE_WORDS = ("Aggro", "Midrange", "Control")
@@ -110,6 +121,8 @@ _NEUTRAL_WORDS = frozenset(
 )
 _WORD_SPLIT = re.compile(r"[\s\-]+")
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
+#: The ladder scraper's name for an archetype whose tags it could not resolve.
+_UNNAMED_ARCHETYPE = re.compile(r"^Archetype \d+$")
 
 
 class BuildRefused(Exception):
@@ -123,7 +136,8 @@ class BuildRefused(Exception):
 def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]:
     """The open period of each ladder event, per pool, through the Deck Finder's
     ladder scraper. One pause between requests. A pool with no open period for any
-    of its events is left out."""
+    of its events is left out. A payload that is not a list raises ``ValueError``,
+    as the scraper itself does."""
     api = scraper.API_BASE
     asked = [False]
 
@@ -136,7 +150,10 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
     periods = get(f"{api}/meta-periods/active")
     if not isinstance(periods, list):
         raise ValueError("unexpected meta period payload")
-    tags_by_id = scraper._build_tag_lookup(get(f"{api}/tags"))
+    tags = get(f"{api}/tags")
+    if not isinstance(tags, list):
+        raise ValueError("unexpected tags payload")
+    tags_by_id = scraper._build_tag_lookup(tags)
     decoder = scraper._deckstring_decoder
     if pause > 0:
         time.sleep(pause)
@@ -162,6 +179,11 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
                 f"{api}/analytics/query/archetypes_by_event_scope_and_rank_v2/free{query}"
             )
             rows = get(f"{api}/analytics/query/decks_by_event_scope_and_rank_v2/free{query}")
+            if not isinstance(archetypes, list):
+                raise ValueError(f"unexpected archetype payload for {event}")
+            if not isinstance(rows, list):
+                raise ValueError(f"unexpected deck payload for {event}")
+            decks, counts = _raw_decks(scraper, decoder, title_names, rows)
             ladder.setdefault(pool, []).append(
                 {
                     "id": period["id"],
@@ -169,35 +191,46 @@ def fetch_ladder(scraper: Any, pause: float = 1.0) -> Dict[str, List[RawPeriod]]
                     "end": _utc_text(period.get("end_ts")),
                     "event": event,
                     "archetypes": scraper._build_archetype_names(archetypes, tags_by_id),
-                    "decks": _raw_decks(scraper, decoder, title_names, rows),
+                    "decks": decks,
+                    "counts": counts,
                 }
             )
     return ladder
 
 
-def _raw_decks(scraper: Any, decoder: Any, title_names: Mapping[int, str], rows: Any) -> list:
+def _raw_decks(
+    scraper: Any, decoder: Any, title_names: Mapping[int, str], rows: List[Any]
+) -> Tuple[list, Dict[str, int]]:
+    """The decoded lists of a deck payload, and how many rows failed to decode and
+    card entries had no name."""
     decks = []
-    for row in rows if isinstance(rows, list) else []:
+    counts = dict.fromkeys(COUNT_KEYS, 0)
+    for row in rows:
         if not isinstance(row, dict):
             continue
         deckstring = str(row.get("ds") or "").strip()
         group = row.get("ptg")
         if not deckstring or not isinstance(group, int):
             continue
+        counts["rows"] += 1
         try:
             decoded = decoder._decode_deckstring(deckstring)
         except Exception:
+            counts["undecoded"] += 1
             continue
         main: Dict[str, int] = {}
         for title_id in decoded.main_deck_title_ids:
             name = title_names.get(title_id)
             if name:
                 main[name] = main.get(name, 0) + 1
+                counts["cards"] += 1
+            else:
+                counts["unresolved"] += 1
         if not main:
             continue
         matches, _wins = scraper._aggregate_ranked_stats(row.get("rs") or {})
         decks.append({"archetype": group, "matches": matches, "main": main})
-    return decks
+    return decks, counts
 
 
 def download_formatdata(dest: Path) -> Path:
@@ -366,7 +399,10 @@ def merge_events(raws: List[RawPeriod]) -> RawPeriod:
     first = raws[0]
     archetypes: Dict[str, str] = {}
     decks: List[dict] = []
+    counts = dict.fromkeys(COUNT_KEYS, 0)
     for index, raw in enumerate(raws):
+        for key in COUNT_KEYS:
+            counts[key] += int((raw.get("counts") or {}).get(key, 0))
         for group, name in (raw.get("archetypes") or {}).items():
             archetypes[f"{index}:{group}"] = name
         for deck in raw.get("decks") or []:
@@ -378,6 +414,7 @@ def merge_events(raws: List[RawPeriod]) -> RawPeriod:
         "event": "+".join(str(raw.get("event")) for raw in raws),
         "archetypes": archetypes,
         "decks": decks,
+        "counts": counts,
     }
 
 
@@ -385,8 +422,13 @@ def ladder_decks(
     raw: RawPeriod,
     aliases: Optional[Mapping[str, str]] = None,
     facts: Optional[Mapping[str, Tuple[str, bool]]] = None,
+    unnamed: Optional[Dict[str, int]] = None,
 ) -> dict:
     """The period in the file's shape: one deck entry per name after ``aliases``.
+
+    Lists whose archetype the source could not name ("Archetype 4521") are left out;
+    when ``unnamed`` is given it receives their count (``lists``), their weight
+    (``played``) and the weight of every list read (``total``).
 
     A card's share is the part of that name's lists holding it in the main deck, each
     list weighted by ``max(1, matches)``; shares under 0.05 are left out and the rest
@@ -398,9 +440,17 @@ def ladder_decks(
     facts = facts or {}
     names = {str(group): name for group, name in (raw.get("archetypes") or {}).items()}
     lists: Dict[str, List[Tuple[int, Set[str]]]] = defaultdict(list)
+    dropped = {"lists": 0, "played": 0, "total": 0}
     for deck in raw.get("decks") or []:
         name = names.get(str(deck.get("archetype")))
         if not isinstance(name, str) or not name.strip():
+            continue
+        matches = deck.get("matches")
+        weight = max(1, int(matches)) if isinstance(matches, (int, float)) else 1
+        dropped["total"] += weight
+        if _UNNAMED_ARCHETYPE.match(name.strip()):
+            dropped["lists"] += 1
+            dropped["played"] += weight
             continue
         name = aliases.get(name.strip(), name.strip()).strip()
         if not name or len(name) > deck_names.MAX_NAME:
@@ -414,9 +464,9 @@ def ladder_decks(
                 held.add(key)
         if not held:
             continue
-        matches = deck.get("matches")
-        weight = max(1, int(matches)) if isinstance(matches, (int, float)) else 1
         lists[name].append((weight, held))
+    if unnamed is not None:
+        unnamed.update(dropped)
 
     entries = []
     for name, name_lists in lists.items():
@@ -876,15 +926,36 @@ def build(
     previous_formats = (previous or {}).get("formats") or {}
     formats: Dict[str, dict] = {}
     held: List[Tuple[str, str]] = []
+    fresh: List[str] = []
 
     for pool in EVENTS:
         if pool == "brawl":
             continue
         raws = ladder.get(pool) or []
-        new = ladder_decks(merge_events(raws), aliases, facts) if raws else None
         old_periods = [
             dict(period) for period in (previous_formats.get(pool) or {}).get("periods") or []
         ]
+        new = None
+        if raws:
+            merged = merge_events(raws)
+            _check_counts(pool, merged["counts"], say)
+            unnamed: Dict[str, int] = {}
+            new = ladder_decks(merged, aliases, facts, unnamed)
+            if unnamed["lists"]:
+                say(
+                    f"{pool}: {unnamed['lists']} lists of unnamed archetypes left out "
+                    f"({unnamed['played']} of {unnamed['total']} play)"
+                )
+            if not old_periods and unnamed["played"] > MAX_UNNAMED_SHARE * unnamed["total"]:
+                raise BuildRefused(
+                    f"{pool}: {unnamed['played']} of {unnamed['total']} play is in archetypes "
+                    f"the source did not name"
+                )
+            if not new["decks"]:
+                reason = "the new period has no decks"
+                say(f"{pool}: held back, the previous periods kept: {reason}")
+                held.append((pool, reason))
+                new = None
         if new is not None and old_periods:
             before = len(_newest_period({"periods": old_periods})["decks"])
             if len(new["decks"]) < before / 2:
@@ -892,7 +963,7 @@ def build(
                     f"{pool}: {len(new['decks'])} names, under half of the previous file's "
                     f"{before}"
                 )
-        periods = _keep_periods(new, old_periods)
+        periods = _keep_periods(new, old_periods) if new is not None else old_periods
         decks = periods[0]["decks"] if periods else []
 
         own_format = OWN_RULES.get(pool)
@@ -922,6 +993,8 @@ def build(
             entry["makeup"] = makeup
         if decks:
             say(f"{pool}: makeup cut-offs {'written' if makeup else 'left out'}")
+        if new is not None:
+            fresh.append(pool)
         if new is not None and any(not deck["plain"] for deck in decks):
             named, right = known_answer(
                 _file(today, {pool: entry}), pool, facts=facts, card_info=card_info
@@ -934,6 +1007,7 @@ def build(
                 )
                 say(f"{pool}: held back, the previous periods kept: {reason}")
                 held.append((pool, reason))
+                fresh.remove(pool)
                 kept = [
                     dict(period)
                     for period in (previous_formats.get(pool) or {}).get("periods") or []
@@ -945,13 +1019,15 @@ def build(
         if entry:
             formats[pool] = entry
 
-    brawl = _brawl(ladder.get("brawl") or [], aliases, facts, card_info, roles, formats, today)
+    brawl = _brawl(ladder.get("brawl") or [], aliases, facts, card_info, roles, formats, today, say)
     if brawl:
         formats["brawl"] = brawl
 
-    if held and not any(entry.get("periods") for entry in formats.values()):
+    if not fresh:
         reasons = "; ".join(f"{pool}: {reason}" for pool, reason in held)
-        raise BuildRefused(f"every pool with lists was held back ({reasons})")
+        raise BuildRefused(
+            "no format has a new period with decks" + (f" ({reasons})" if reasons else "")
+        )
     if held_back is not None:
         held_back.extend(held)
 
@@ -963,6 +1039,24 @@ def build(
     return result
 
 
+def _check_counts(pool: str, counts: Mapping[str, int], say: Callable[[str], None]) -> None:
+    """Refuse a pool whose deck rows failed to decode, or whose card entries had no
+    name, past the allowed shares."""
+    rows, undecoded = counts.get("rows", 0), counts.get("undecoded", 0)
+    found, unresolved = counts.get("cards", 0), counts.get("unresolved", 0)
+    if rows:
+        say(
+            f"{pool}: {rows} lists read, {undecoded} not decoded; "
+            f"{unresolved} of {found + unresolved} card entries without a name"
+        )
+    if rows and undecoded > MAX_UNDECODED_SHARE * rows:
+        raise BuildRefused(f"{pool}: {undecoded} of {rows} lists failed to decode")
+    if unresolved and unresolved > MAX_UNRESOLVED_SHARE * (found + unresolved):
+        raise BuildRefused(
+            f"{pool}: {unresolved} of {found + unresolved} card entries have no name"
+        )
+
+
 def _brawl(
     raws: List[RawPeriod],
     aliases: Mapping[str, str],
@@ -971,6 +1065,7 @@ def _brawl(
     roles: Dict[str, List[str]],
     formats: Mapping[str, dict],
     today: str,
+    say: Callable[[str], None],
 ) -> Dict[str, Any]:
     """Brawl: the pooled roles, and makeup cut-offs tuned on its own ladder lists
     when their names carry a role, otherwise Historic's marked provisional. No rules
@@ -978,7 +1073,11 @@ def _brawl(
     entry: Dict[str, Any] = {}
     if roles:
         entry["roles"] = roles
-    period = ladder_decks(merge_events(raws), aliases, facts) if raws else None
+    period = None
+    if raws:
+        merged = merge_events(raws)
+        _check_counts("brawl", merged["counts"], say)
+        period = ladder_decks(merged, aliases, facts)
     if period is not None and any(_role_word(deck["name"]) for deck in period["decks"]):
         makeup = tune_makeup(
             _file(today, {"brawl": {"periods": [period]}}), "brawl", card_info, facts=facts

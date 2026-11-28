@@ -9,7 +9,8 @@ Run by the maintainer (weekly, from launchd: see
     venv/bin/python scripts/build_deck_names.py --bundle            # also the app's copy
     venv/bin/python scripts/build_deck_names.py --publish           # and upload it
 
-The build starts from the previous file (by default the published one), reads the
+The build starts from the previous file (by default the published one; a failed
+download stops the build, and the first run says ``--previous none``), reads the
 ladder lists and MTGOFormatData, and checks the result before writing anything. A
 refused build prints why, changes nothing and exits 1. A format whose new lists fail
 the known-answer check is held back (it keeps the previous file's lists): the build
@@ -72,8 +73,8 @@ def read_env(path: Path) -> Optional[Dict[str, str]]:
 
 
 def read_previous(source: str) -> Optional[dict]:
-    """The previous file from a path or URL; None for ``none`` or a URL that has no
-    file yet (404)."""
+    """The previous file from a path or URL; None for ``none`` only. Any failure,
+    a 404 included, is a ``PreviousError``: the very first run says ``none``."""
     if source.strip().lower() == "none":
         return None
     if source.startswith(("https://", "http://")):
@@ -81,13 +82,10 @@ def read_previous(source: str) -> Optional[dict]:
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 raw = response.read()
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                print(f"No previous file at {source}: starting fresh.")
-                return None
-            raise PreviousError(f"could not download {source}: {exc}") from None
         except (OSError, urllib.error.URLError) as exc:
-            raise PreviousError(f"could not download {source}: {exc}") from None
+            raise PreviousError(
+                f"could not download {source}: {exc} (the first run uses --previous none)"
+            ) from None
     else:
         try:
             raw = Path(source).read_bytes()
