@@ -2906,19 +2906,18 @@ def test_dashboard_snapshot_reports_opponent_threats_and_matchups(tmp_path):
     assert threats[0]["plays"] == 3
     assert threats[0]["loss_rate"] == 50.0
 
-    matchups = {
-        (row["deck_name"], row["opponent_archetype"]): row for row in snapshot["matchups"]
-    }
+    matchups = {(row["deck_name"], row["opponent_deck"]): row for row in snapshot["matchups"]}
     assert matchups[("Boros Mouse", "Dimir Midrange")]["losses"] == 1
-    assert matchups[("Boros Mouse", "(unidentified)")]["wins"] == 1
+    assert matchups[("Boros Mouse", None)]["wins"] == 1
 
 
-def test_dashboard_snapshot_matchups_empty_without_archetypes(tmp_path):
+def test_dashboard_snapshot_matchups_without_names_are_one_not_named_row(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
 
     snapshot = dashboard_snapshot(db_path)
 
-    assert snapshot["matchups"] == []
+    # The fixture's match is a Bo1, so neither game counts in the Bo3 split.
+    assert snapshot["matchups"] == [_matchup("Boros Mouse", None, 2, 1, 1, 50.0)]
 
 
 def test_dashboard_snapshot_supports_custom_date_range(tmp_path):
@@ -4691,3 +4690,219 @@ def test_fingerprint_moves_when_a_deck_name_is_stored(tmp_path):
     assert without is not None
     assert without[:-1] == renamed[:-2]
     assert without[-1] == renamed[-1]
+
+
+def _matchup_db(tmp_path):
+    """Hand-counted games for the Matchups rows.
+
+    Boros Mouse meets "Mono-Red Aggro" (a list name) in a Bo1 Standard win and
+    a Bo3 Standard match whose first game, by start time, is a loss (the ids
+    sort the other way round); "Dimir Midrange" (an AI name only) in a
+    Historic loss; "Izzet Prowess" (a role name) in an Explorer win; and an
+    unnamed opponent in a two-game Bo1 match (a draw, an unknown result).
+    Izzet Spells beats "Dimir Midrange" in Historic. A named Brawl game and a
+    named draft game are left out.
+    """
+    db_path = tmp_path / "matchups.sqlite3"
+    with sqlite3.connect(db_path) as conn:
+        AnalyticsStore.ensure_schema(conn)
+        conn.execute(
+            "insert into tracker_sessions (id, started_at) values ('s', '2026-06-03T00:00:00')"
+        )
+        matches = [
+            ("bo1-std", "Ladder", 1),
+            ("bo1-hist", "Historic_Ladder", 1),
+            ("bo1-exp", "Explorer_Ladder", 1),
+            ("bo1-none", "Ladder", 1),
+            ("bo3-std", "Traditional_Ladder", 3),
+            ("bo1-izzet", "Historic_Ladder", 1),
+            ("brawl", "Play_Brawl_Historic", 1),
+            ("draft", "QuickDraft_FDN_20260101", 1),
+        ]
+        conn.executemany(
+            "insert into matches (id, session_id, format, queue, event_name, best_of) "
+            "values (?, 's', ?, ?, ?, ?)",
+            [(match_id, fmt, fmt, fmt, best_of) for match_id, fmt, best_of in matches],
+        )
+        # (game, match, number, started_at, outcome, own deck,
+        #  deck_match, deck_match_source, deck_archetype)
+        games = [
+            (
+                "a1",
+                "bo1-std",
+                1,
+                "2026-06-03T01:00:00",
+                "win",
+                "Boros Mouse",
+                "Mono-Red Aggro",
+                "list",
+                "Red Burn",
+            ),
+            (
+                "a2",
+                "bo1-hist",
+                1,
+                "2026-06-03T02:00:00",
+                "loss",
+                "Boros Mouse",
+                None,
+                "none",
+                "Dimir Midrange",
+            ),
+            (
+                "a3",
+                "bo1-exp",
+                1,
+                "2026-06-03T03:00:00",
+                "win",
+                "Boros Mouse",
+                "Izzet Prowess",
+                "role",
+                None,
+            ),
+            ("a4", "bo1-none", 1, "2026-06-03T04:00:00", "draw", "Boros Mouse", None, "none", None),
+            ("a5", "bo1-none", 2, "2026-06-03T04:20:00", None, "Boros Mouse", "", "role", " "),
+            (
+                "m5-c",
+                "bo3-std",
+                1,
+                "2026-06-04T23:50:00",
+                "loss",
+                "Boros Mouse",
+                "Mono-Red Aggro",
+                "list",
+                None,
+            ),
+            (
+                "m5-b",
+                "bo3-std",
+                2,
+                "2026-06-05T00:10:00",
+                "win",
+                "Boros Mouse",
+                "Mono-Red Aggro",
+                "list",
+                None,
+            ),
+            (
+                "m5-a",
+                "bo3-std",
+                3,
+                "2026-06-05T00:30:00",
+                "win",
+                "Boros Mouse",
+                "Mono-Red Aggro",
+                "list",
+                None,
+            ),
+            (
+                "i1",
+                "bo1-izzet",
+                1,
+                "2026-06-03T05:00:00",
+                "win",
+                "Izzet Spells",
+                "Dimir Midrange",
+                "rule",
+                None,
+            ),
+            (
+                "br",
+                "brawl",
+                1,
+                "2026-06-03T06:00:00",
+                "win",
+                "Boros Mouse",
+                "Mono-Red Aggro",
+                "list",
+                "Red Burn",
+            ),
+            (
+                "dr",
+                "draft",
+                1,
+                "2026-06-03T07:00:00",
+                "loss",
+                "Boros Mouse",
+                "Mono-Red Aggro",
+                "list",
+                "Red Burn",
+            ),
+        ]
+        for game_id, match_id, number, started_at, outcome, deck, match, source, ai in games:
+            conn.execute(
+                "insert into games (id, session_id, match_id, game_number, started_at, outcome) "
+                "values (?, 's', ?, ?, ?, ?)",
+                (game_id, match_id, number, started_at, outcome),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, deck_name) "
+                "values (?, ?, 1, 'player', 'Tapps', ?)",
+                (f"p-{game_id}", game_id, deck),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, "
+                "deck_match, deck_match_source, deck_archetype) "
+                "values (?, ?, 2, 'opponent', 'Opponent', ?, ?, ?)",
+                (f"o-{game_id}", game_id, match, source, ai),
+            )
+    return db_path
+
+
+def _matchup(deck, opponent, games, wins, losses, win_rate, g1=(0, 0), later=(0, 0)):
+    return {
+        "deck_name": deck,
+        "opponent_deck": opponent,
+        "games": games,
+        "wins": wins,
+        "losses": losses,
+        "win_rate": win_rate,
+        "g1_wins": g1[0],
+        "g1_losses": g1[1],
+        "later_wins": later[0],
+        "later_losses": later[1],
+    }
+
+
+BOROS_MATCHUPS = [
+    _matchup("Boros Mouse", "Mono-Red Aggro", 4, 3, 1, 75.0, g1=(0, 1), later=(2, 0)),
+    _matchup("Boros Mouse", None, 2, 0, 0, None),
+    _matchup("Boros Mouse", "Dimir Midrange", 1, 0, 1, 0.0),
+    _matchup("Boros Mouse", "Izzet Prowess", 1, 1, 0, 100.0),
+]
+
+
+def test_matchup_rows_group_by_the_shown_deck_name(tmp_path):
+    db_path = _matchup_db(tmp_path)
+
+    assert dashboard_snapshot(db_path)["matchups"] == BOROS_MATCHUPS + [
+        _matchup("Izzet Spells", "Dimir Midrange", 1, 1, 0, 100.0),
+    ]
+
+
+def test_matchup_rows_number_bo3_games_over_the_whole_match(tmp_path):
+    """A date filter that leaves out game 1 of a match does not make game 2
+    the first."""
+    db_path = _matchup_db(tmp_path)
+
+    rows = dashboard_snapshot(db_path, since="2026-06-05")["matchups"]
+
+    assert rows == [_matchup("Boros Mouse", "Mono-Red Aggro", 2, 2, 0, 100.0, later=(2, 0))]
+
+
+def test_matchup_rows_without_the_deck_match_columns_use_the_ai_name(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    _drop_deck_match_columns(db_path)
+
+    assert dashboard_snapshot(db_path)["matchups"] == [
+        _matchup("Boros Mouse", None, 6, 3, 1, 75.0, g1=(0, 1), later=(2, 0)),
+        _matchup("Boros Mouse", "Dimir Midrange", 1, 0, 1, 0.0),
+        _matchup("Boros Mouse", "Red Burn", 1, 1, 0, 100.0),
+        _matchup("Izzet Spells", None, 1, 1, 0, 100.0),
+    ]
+
+
+def test_deck_detail_carries_the_decks_matchups(tmp_path):
+    db_path = _matchup_db(tmp_path)
+
+    assert deck_detail(db_path, "Boros Mouse")["matchups"] == BOROS_MATCHUPS

@@ -46,6 +46,7 @@ from .colors import _MANA_PIP_RE, color_combo_label, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
 from . import deck_names_games, game_derived
 from .format_normalizer import (
+    deck_pool,
     format_label,
     is_midweek_format,
     is_momir_format,
@@ -1512,33 +1513,104 @@ def _opponent_threat_rows(
     return rows
 
 
+#: The counts of a matchup row: every game, then the wins and losses of game 1
+#: and of games 2-3 of Bo3 matches.
+_MATCHUP_COUNTS = (
+    "games",
+    "wins",
+    "losses",
+    "g1_wins",
+    "g1_losses",
+    "later_wins",
+    "later_losses",
+)
+#: A matchup row's keys, in the order the payload lists them.
+_MATCHUP_ROW_KEYS = (
+    "deck_name",
+    "opponent_deck",
+    *_MATCHUP_COUNTS[:3],
+    "win_rate",
+    *_MATCHUP_COUNTS[3:],
+)
+
+
 def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> List[Dict[str, Any]]:
-    """Your deck vs identified opponent archetype win rates."""
-    has_archetypes = conn.execute(
-        "SELECT 1 FROM participants WHERE role = 'opponent' AND deck_archetype IS NOT NULL LIMIT 1"
-    ).fetchone()
-    if not has_archetypes:
-        return []
-    return _dict_rows(
-        conn.execute(
-            f"""
-            SELECT
-              COALESCE(pp.deck_name, '(unknown)') AS deck_name,
-              COALESCE(po.deck_archetype, '(unidentified)') AS opponent_archetype,
-              COUNT(*) AS games,
-              SUM(g.outcome = 'win') AS wins,
-              SUM(g.outcome = 'loss') AS losses,
-              ROUND(100.0 * SUM(g.outcome = 'win') / NULLIF(SUM(g.outcome IN ('win', 'loss')), 0), 1) AS win_rate
-            FROM games g
-            CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
-            CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
-            WHERE {where}
-            GROUP BY COALESCE(pp.deck_name, '(unknown)'), COALESCE(po.deck_archetype, '(unidentified)')
-            ORDER BY COALESCE(pp.deck_name, '(unknown)') COLLATE NOCASE, games DESC
-            """,
-            params,
+    """Your decks against each opponent deck, by the name every page shows
+    (``deck_names_games.shown_name``); ``opponent_deck`` None is the deck's
+    "Not named" row (the opponent has only a colour name).
+
+    Only constructed games count: a game whose format has no deck pool
+    (limited, Midweek Magic...) or the Brawl pool is left out. ``g1_*`` and
+    ``later_*`` split the games of Bo3 matches into each match's first game
+    and the rest; a game's number comes from every game of its match, also
+    those outside the filter, so a date filter never makes game 2 the first.
+    """
+    has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
+    deck_sql = "COALESCE(pp.deck_name, '(unknown)')"
+    opponent_sql = deck_names_games.shown_name_sql("po", has_columns)
+    rows = conn.execute(
+        f"""
+        WITH numbered AS (
+          SELECT
+            gn.id AS game_id,
+            ROW_NUMBER() OVER (
+              PARTITION BY gn.match_id ORDER BY gn.started_at, gn.id
+            ) AS game_number
+          FROM games gn
+          WHERE gn.match_id IN (SELECT g.match_id FROM games g WHERE {where})
+        )
+        SELECT
+          {deck_sql},
+          {opponent_sql},
+          m.format,
+          COALESCE(m.best_of, 1),
+          COUNT(*),
+          SUM(g.outcome = 'win'),
+          SUM(g.outcome = 'loss'),
+          SUM(g.outcome = 'win' AND n.game_number = 1),
+          SUM(g.outcome = 'loss' AND n.game_number = 1),
+          SUM(g.outcome = 'win' AND n.game_number > 1),
+          SUM(g.outcome = 'loss' AND n.game_number > 1)
+        FROM games g
+        CROSS JOIN matches m ON m.id = g.match_id
+        CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
+        CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+        CROSS JOIN numbered n ON n.game_id = g.id
+        WHERE {where}
+        GROUP BY {deck_sql}, {opponent_sql}, m.format, COALESCE(m.best_of, 1)
+        """,
+        [*params, *params],
+    ).fetchall()
+    merged: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {}
+    for deck_name, opponent_deck, raw_format, best_of, *counts in rows:
+        pool = deck_pool(raw_format)
+        if pool is None or pool == "brawl":
+            continue
+        row = merged.setdefault(
+            (deck_name, opponent_deck),
+            {
+                "deck_name": deck_name,
+                "opponent_deck": opponent_deck,
+                **{name: 0 for name in _MATCHUP_COUNTS},
+            },
+        )
+        is_bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
+        for name, count in zip(_MATCHUP_COUNTS, counts):
+            if is_bo3 or not name.startswith(("g1_", "later_")):
+                row[name] += int(count or 0)
+    result = []
+    for row in merged.values():
+        row["win_rate"] = _win_rate(row["wins"], row["losses"])
+        result.append({key: row[key] for key in _MATCHUP_ROW_KEYS})
+    result.sort(
+        key=lambda row: (
+            row["deck_name"].casefold(),
+            -row["games"],
+            row["opponent_deck"] is None,
+            (row["opponent_deck"] or "").casefold(),
         )
     )
+    return result
 
 
 def _opponent_color_tallies(
@@ -4001,6 +4073,7 @@ def deck_detail(
         )
         mana_readiness_rows = _mana_readiness_rows(conn, where, params)
         format_rows, midweek_rows = _grouped_format_rows(conn, where, params)
+        matchup_rows = _matchup_rows(conn, where, params)
         submitted_cards_by_game: Dict[str, Set[str]] = {}
         if _table_exists(conn, "game_deck_cards"):
             split_index = _split_card_index(conn)
@@ -4416,6 +4489,7 @@ def deck_detail(
         "mana_readiness": mana_readiness_rows,
         "formats": format_rows,
         "midweek_formats": midweek_rows,
+        "matchups": matchup_rows,
         "card_performance": card_rows,
         "card_mana": deck_card_mana,
         "opening_hands": opener_rows,
