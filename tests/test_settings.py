@@ -343,6 +343,7 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
                     "ANTHROPIC_API_KEY": "sk-keep",
                 },
                 "backup": {"folder": "/keep/me"},
+                "deck_names": {"update": False},
             }
         ),
         encoding="utf-8",
@@ -411,3 +412,4 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
         "ANTHROPIC_API_KEY": "sk-keep",
     }
     assert document["backup"] == {"folder": "/keep/me"}
+    assert document["deck_names"] == {"update": True}

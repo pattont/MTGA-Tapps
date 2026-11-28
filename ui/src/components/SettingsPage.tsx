@@ -12,6 +12,7 @@ import {
   fetchTrackerSettings,
   saveDeckAiSettings,
   saveDeckFinderCreators,
+  saveDeckNamesEnabled,
   saveStartupSettings,
   startCollectionExport,
   setOverlayEnabled,
@@ -26,6 +27,7 @@ import {
   type DeckAiSettings,
   type DeckFinderCreator,
   type DeckFinderCreatorSettings,
+  type DeckNamesSettings,
   type PlatformSettings,
   type StartupSettings,
   type TrackerInfoSettings,
@@ -511,13 +513,16 @@ export function SettingsPage() {
   // undefined while loading; null when the tracker predates the updater.
   const [updates, setUpdates] = useState<UpdateSettings | null | undefined>(undefined);
   const [buyOnPaper, setBuyOnPaper] = useState<BuyOnPaperSettings | null>(null);
+  const [deckNames, setDeckNames] = useState<DeckNamesSettings | null>(null);
   const [tracking, setTracking] = useState<TrackingSettings | null>(null);
-  // The overlay, Buy on Paper and Deck AI switches sit in their card titles,
+  // The overlay, Buy on Paper, Deck naming and Deck AI switches sit in their card titles,
   // so the page owns saving them.
   const [overlayBusy, setOverlayBusy] = useState(false);
   const [overlayError, setOverlayError] = useState<string | null>(null);
   const [buyOnPaperBusy, setBuyOnPaperBusy] = useState(false);
   const [buyOnPaperError, setBuyOnPaperError] = useState<string | null>(null);
+  const [deckNamesBusy, setDeckNamesBusy] = useState(false);
+  const [deckNamesError, setDeckNamesError] = useState<string | null>(null);
   const [deckAiBusy, setDeckAiBusy] = useState(false);
   const [deckAiError, setDeckAiError] = useState<string | null>(null);
 
@@ -554,6 +559,18 @@ export function SettingsPage() {
       setBuyOnPaperError(exc instanceof Error ? exc.message : 'Buy on Paper could not be changed');
     } finally {
       setBuyOnPaperBusy(false);
+    }
+  }
+
+  async function changeDeckNames(enabled: boolean) {
+    setDeckNamesBusy(true);
+    setDeckNamesError(null);
+    try {
+      setDeckNames(await saveDeckNamesEnabled(enabled));
+    } catch (exc: unknown) {
+      setDeckNamesError(exc instanceof Error ? exc.message : 'Deck naming could not be changed');
+    } finally {
+      setDeckNamesBusy(false);
     }
   }
 
@@ -598,6 +615,8 @@ export function SettingsPage() {
           setOverlay(settings.overlay ?? null);
           setUpdates(settings.updates ?? null);
           setBuyOnPaper(settings.buy_on_paper ?? { enabled: true, cache_bytes: 0 });
+          // A tracker older than the Deck naming card: updates are on, no file is known.
+          setDeckNames(settings.deck_names ?? { enabled: true, built: null });
           setTracking(settings.tracking ?? null);
           setCardsKey(generation);
         }
@@ -720,6 +739,20 @@ export function SettingsPage() {
         >
           {settingsBody(buyOnPaper, (loaded) => (
             <BuyOnPaperDetails error={buyOnPaperError} settings={loaded} />
+          ))}
+        </Section>
+
+        <Section
+          id="settings-deck-naming"
+          title="Deck naming"
+          badge={
+            deckNames ? (
+              <FeatureSwitch busy={deckNamesBusy} checked={deckNames.enabled} label="Deck naming" onChange={(next) => void changeDeckNames(next)} />
+            ) : undefined
+          }
+        >
+          {settingsBody(deckNames, (loaded) => (
+            <DeckNamingDetails error={deckNamesError} settings={loaded} />
           ))}
         </Section>
 
@@ -1272,6 +1305,28 @@ function BuyOnPaperDetails({ settings, error }: { settings: BuyOnPaperSettings; 
           No button and no price downloads. The saved price lists have been deleted.
         </p>
       )}
+      {error ? (
+        <p className="collection-export-status collection-export-fail" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function DeckNamingDetails({ settings, error }: { settings: DeckNamesSettings; error: string | null }) {
+  return (
+    <div className="feature-body">
+      <p className="feature-text">
+        Deck naming rules, updated daily. Tapps downloads the current meta decks and compares the cards your
+        opponent plays with them to name the deck you are facing, so you can see which decks beat the ones you
+        play. Nothing about your games is sent.
+      </p>
+      <p className="feature-keys">
+        {settings.built
+          ? `Deck data from ${settings.built} · Sources: untapped.gg ladder data, MTGOFormatData (MIT)`
+          : 'No deck data yet.'}
+      </p>
       {error ? (
         <p className="collection-export-status collection-export-fail" role="alert">
           {error}

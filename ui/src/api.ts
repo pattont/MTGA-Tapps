@@ -1899,6 +1899,8 @@ export interface TrackerSettings {
   updates?: UpdateSettings;
   /** Missing from trackers older than Buy on Paper. */
   buy_on_paper?: BuyOnPaperSettings;
+  /** Missing from trackers older than the Deck naming card. */
+  deck_names?: DeckNamesSettings;
   /** Missing from trackers older than the Direct Challenge switch. */
   tracking?: TrackingSettings;
 }
@@ -1921,6 +1923,16 @@ export interface BuyOnPaperSettings {
   enabled: boolean;
   /** Bytes the saved store price lists take on disk. */
   cache_bytes: number;
+}
+
+/** Settings → Deck naming: the daily deck-names download and the file in use. */
+export interface DeckNamesSettings {
+  /** The daily download; naming goes on with the file in use when it is off. */
+  enabled: boolean;
+  /** The file in use's build date (YYYY-MM-DD), or null when there is none. */
+  built: string | null;
+  source?: 'downloaded' | 'bundled' | null;
+  checked_at?: string | null;
 }
 
 export async function fetchTrackerSettings(signal?: AbortSignal): Promise<TrackerSettings> {
@@ -2198,6 +2210,16 @@ export async function setOverlayEnabled(enabled: boolean): Promise<OverlaySettin
   });
   const body = await deckFinderJson<{ overlay: OverlaySettings }>(response);
   return body.overlay;
+}
+
+export async function saveDeckNamesEnabled(enabled: boolean): Promise<DeckNamesSettings> {
+  const response = await fetch('/api/settings/deck-names', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  const body = await deckFinderJson<{ deck_names: DeckNamesSettings }>(response);
+  return body.deck_names;
 }
 
 // Settings → Updates and `/api/update` live in updateStatus.ts.
