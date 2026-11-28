@@ -1089,3 +1089,225 @@ def test_shown_name_sql_without_the_columns_is_the_ai_name():
     assert "deck_match" not in expression
     rows = conn.execute(f"SELECT {expression} FROM participants p ORDER BY p.id").fetchall()
     assert rows == [("Dimir Midrange",), (None,), (None,)]
+
+
+# --- one bad match never stops the pass ---------------------------------------
+
+
+def test_a_match_whose_naming_raises_does_not_stop_the_history_pass(tmp_path, monkeypatch, capsys):
+    store, conn = _store(tmp_path)
+    for match_id, started_at in (
+        ("M-new", "2026-11-22T12:00:00"),
+        ("M-bad", "2026-11-21T12:00:00"),
+        ("M-old", "2026-11-20T12:00:00"),
+    ):
+        _match(conn, match_id, "Ladder")
+        _game(conn, f"g-{match_id}", match_id, started_at, AURAS)
+    conn.commit()
+    real = deck_names_games.name_match
+    calls = []
+
+    def flaky(conn, match_id, deck_file):
+        calls.append(match_id)
+        if match_id == "M-bad":
+            # A half-done write, then a bug: the write must not survive.
+            conn.execute(
+                "UPDATE participants SET deck_match = 'Half', deck_match_source = 'list' "
+                "WHERE id = 'g-M-bad-o'"
+            )
+            raise KeyError("a bug in the naming")
+        return real(conn, match_id, deck_file)
+
+    monkeypatch.setattr(deck_names_games, "name_match", flaky)
+
+    # All three in one batch.
+    assert deck_names_games.fill_history(conn, _deck_file(), batch=50) == 3
+
+    assert calls == ["M-new", "M-bad", "M-old"]
+    assert _opponent_row(conn, "g-M-new") == ("Mono-White Auras", "list", 2)
+    assert _opponent_row(conn, "g-M-old") == ("Mono-White Auras", "list", 2)
+    # Marked tried, so it is not read again at every launch.
+    assert _opponent_row(conn, "g-M-bad") == (None, "none", None)
+    errors = capsys.readouterr().err.strip().splitlines()
+    assert len(errors) == 1 and "M-bad" in errors[0] and "KeyError" in errors[0]
+
+    # Committed: another connection sees the batch.
+    with sqlite3.connect(tmp_path / "analytics.sqlite3") as other:
+        assert _opponent_row(other, "g-M-new") == ("Mono-White Auras", "list", 2)
+
+    # The next run has nothing to do.
+    assert deck_names_games.fill_history(conn, _deck_file()) == 0
+    assert calls == ["M-new", "M-bad", "M-old"]
+    store.close()
+
+
+def test_a_failing_rematch_never_weakens_the_stored_name(tmp_path, monkeypatch, capsys):
+    store, conn = _store(tmp_path)
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", AURAS)
+    _set_row(conn, "g1", "Mono-White Aggro", "role")
+    conn.commit()
+
+    def broken(conn, match_id, deck_file):
+        raise RuntimeError("a bug in the naming")
+
+    monkeypatch.setattr(deck_names_games, "name_match", broken)
+
+    assert deck_names_games.rematch_current(conn, _deck_file()) == 1
+
+    # Only untried rows are marked: a stored name stays as it was.
+    assert _opponent_row(conn, "g1") == ("Mono-White Aggro", "role", None)
+    assert "M1" in capsys.readouterr().err
+    store.close()
+
+
+# --- a newer file at launch names the open period again -----------------------
+
+
+def _rematched(conn):
+    return AnalyticsStore.maintenance_watermark(
+        conn, deck_names_games.REMATCH_STATE, deck_names_games.REMATCH_STATE_VERSION
+    )
+
+
+def _file_built(built):
+    return deck_names.parse_file({**SAMPLE_FILE, "built": built})
+
+
+def test_launch_records_the_first_file_without_a_rematch(tmp_path, monkeypatch):
+    store, conn = _store(tmp_path)
+    conn.commit()
+    rematches = []
+    monkeypatch.setattr(
+        deck_names_games, "rematch_current", lambda *a, **k: rematches.append(a) or 0
+    )
+
+    deck_names_games.launch_work(conn, _file_built("2026-11-27"), threading.Event())
+
+    # The history pass has just named every match with this file.
+    assert rematches == []
+    assert _rematched(conn) == "2026-11-27"
+    store.close()
+
+
+def test_launch_with_the_same_file_does_not_rematch(tmp_path, monkeypatch):
+    store, conn = _store(tmp_path)
+    AnalyticsStore.set_maintenance_watermark(
+        conn, deck_names_games.REMATCH_STATE, deck_names_games.REMATCH_STATE_VERSION, "2026-11-27"
+    )
+    conn.commit()
+    rematches = []
+    monkeypatch.setattr(
+        deck_names_games, "rematch_current", lambda *a, **k: rematches.append(a) or 0
+    )
+
+    deck_names_games.launch_work(conn, _file_built("2026-11-27"), threading.Event())
+    # An older bundled file (a newer download was already used) neither.
+    deck_names_games.launch_work(conn, _file_built("2026-11-20"), threading.Event())
+
+    assert rematches == []
+    assert _rematched(conn) == "2026-11-27"
+    store.close()
+
+
+def test_launch_with_a_newer_file_rematches_and_records_it(tmp_path):
+    store, conn = _store(tmp_path)
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", AURAS)
+    _set_row(conn, "g1", "Mono-White Aggro", "role")
+    AnalyticsStore.set_maintenance_watermark(
+        conn, deck_names_games.REMATCH_STATE, deck_names_games.REMATCH_STATE_VERSION, "2026-11-20"
+    )
+    conn.commit()
+
+    deck_names_games.launch_work(conn, _file_built("2026-11-27"), threading.Event())
+
+    assert _opponent_row(conn, "g1") == ("Mono-White Auras", "list", 2)
+    assert _rematched(conn) == "2026-11-27"
+    store.close()
+
+
+def test_a_stopped_rematch_does_not_record(tmp_path, monkeypatch):
+    store, conn = _store(tmp_path)
+    for index in range(2):
+        _match(conn, f"M{index}", "Ladder")
+        _game(conn, f"g{index}", f"M{index}", f"2026-11-2{index}T12:00:00", AURAS)
+        _set_row(conn, f"g{index}", "Mono-White Aggro", "role")
+    AnalyticsStore.set_maintenance_watermark(
+        conn, deck_names_games.REMATCH_STATE, deck_names_games.REMATCH_STATE_VERSION, "2026-11-20"
+    )
+    conn.commit()
+    monkeypatch.setattr(deck_names_games, "BATCH", 1)
+    stop = threading.Event()
+    real = deck_names_games.name_match
+
+    def name_then_stop(conn, match_id, deck_file):
+        stop.set()
+        return real(conn, match_id, deck_file)
+
+    monkeypatch.setattr(deck_names_games, "name_match", name_then_stop)
+
+    deck_names_games.launch_work(conn, _file_built("2026-11-27"), stop)
+
+    assert _rematched(conn) == "2026-11-20"
+    # A download-started re-match that is stopped does not record either.
+    deck_names_games.rematch_and_record(conn, _file_built("2026-11-27"), stop)
+    assert _rematched(conn) == "2026-11-20"
+    store.close()
+
+
+def test_a_download_rematch_records_its_file_and_never_moves_it_back(tmp_path):
+    store, conn = _store(tmp_path)
+    conn.commit()
+
+    deck_names_games.rematch_and_record(conn, _file_built("2026-11-27"), threading.Event())
+    assert _rematched(conn) == "2026-11-27"
+    deck_names_games.rematch_and_record(conn, _file_built("2026-11-20"), threading.Event())
+    assert _rematched(conn) == "2026-11-27"
+    store.close()
+
+
+def test_start_history_runs_the_launch_rematch_after_the_history_pass(tmp_path, deck_threads):
+    store, conn = _store(tmp_path)
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", AURAS)
+    _set_row(conn, "g1", "Mono-White Aggro", "role")
+    AnalyticsStore.set_maintenance_watermark(
+        conn, deck_names_games.REMATCH_STATE, deck_names_games.REMATCH_STATE_VERSION, "2026-11-01"
+    )
+    conn.commit()
+    store.close()
+    db_path = tmp_path / "analytics.sqlite3"
+
+    assert deck_names_games.start_history(db_path) is True
+    deck_names_games._threads["history"].join(5)
+
+    with sqlite3.connect(db_path) as conn:
+        assert _opponent_row(conn, "g1") == ("Mono-White Auras", "list", 2)
+        assert _rematched(conn) == deck_threads.built
+
+
+# --- end to end: the real game-end save ----------------------------------------
+
+
+def test_a_real_game_end_stores_the_opponents_deck_name(tmp_path, monkeypatch):
+    from mtga_tracker.state import CardEvent
+
+    # The cards table the evidence reads (colours, types) is already filled.
+    store, _conn = _store(tmp_path)
+    store.close()
+    deck_file = _deck_file()
+    monkeypatch.setattr(deck_names_file, "current", lambda: deck_file)
+    tracker = _ready_tracker(tmp_path)
+    tracker.game_state.format_str = "Ladder"
+    for name in AURAS:
+        tracker.opponent_cards.append(CardEvent(name, "opponent", card_type_category="Enchantment"))
+
+    assert tracker._persist_game_analytics("win", "Opponent conceded") is True
+
+    with sqlite3.connect(tracker._console_db_path) as conn:
+        assert conn.execute("SELECT format FROM matches").fetchall() == [("Ladder",)]
+        rows = conn.execute(
+            f"SELECT {', '.join(COLUMNS)} FROM participants WHERE role = 'opponent'"
+        ).fetchall()
+    assert rows == [("Mono-White Auras", "list", 2)]

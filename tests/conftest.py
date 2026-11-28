@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 
-from mtga_tracker import dashboard, deck_names_file, log_timestamp, settings
+from mtga_tracker import dashboard, deck_names_file, deck_names_games, log_timestamp, settings
 
 
 @pytest.fixture(autouse=True)
@@ -37,10 +37,13 @@ def _private_settings_file(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _private_deck_names_folder(tmp_path, monkeypatch):
-    """Each test keeps its downloaded deck-names file in its own folder, and
-    nothing starts the daily download (no test may reach the network)."""
+    """Each test keeps its downloaded deck-names file in its own folder,
+    nothing starts the daily download (no test may reach the network), and no
+    naming pass or stop is left over from another test."""
     deck_names_file._reset_for_tests()
+    deck_names_games._reset_for_tests()
     monkeypatch.setattr(deck_names_file, "_cache_dir", lambda: tmp_path / "deck_names")
     monkeypatch.setattr(deck_names_file, "start_updates", lambda on_new_file=None: False)
     yield
+    deck_names_games._reset_for_tests()
     deck_names_file._reset_for_tests()

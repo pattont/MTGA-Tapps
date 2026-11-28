@@ -21,8 +21,12 @@ that one is kept and written to every game of the match.
 Older games are named by ``fill_history`` on a daemon thread
 (``start_history``, after "Now ready to track"); a new deck-names file names
 again the matches of each format's open period that no list named
-(``rematch_current`` through ``start_rematch``). Both work in batches, one
-transaction each, under ``game_derived.WRITE_LOCK``.
+(``rematch_current``): a download through ``start_rematch``, a newer file at
+launch (a newer bundled copy) on the history pass's thread once it is done
+(``launch_work``; the last re-matched ``built`` date is kept in
+``maintenance_state``). Both work in batches, one transaction each, under
+``game_derived.WRITE_LOCK``, and a match whose naming raises is reported, marked
+``none`` and passed over, so one bad match never stops a pass.
 """
 
 import re
@@ -35,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from . import deck_names, deck_names_file
+from .analytics import AnalyticsStore
 from .colors import normalize_colors
 from .deck_names import CardInfo, DeckFile, Match
 from .format_normalizer import deck_pool
@@ -285,8 +290,9 @@ def name_match(
     """Name the opponent's deck from every game of the match and store it.
 
     The pool comes from ``matches.format`` and the period from the start of the
-    match's first game (local time, see ``game_start``). In Brawl the colours are the opponent commanders' colour
-    identity (the cards seen when none is recorded). The result goes to the
+    match's first game (local time, see ``game_start``). In Brawl the colours
+    are the opponent commanders' colour identity (the cards seen when none is
+    recorded). The result goes to the
     opponent's row of every game of the match, ``none`` when nothing is found.
     Does nothing and returns None when ``deck_file`` is None, the format has no
     pool, the file has no data for that pool (``has_data``) or the database
@@ -425,6 +431,62 @@ def rematch_current(
     return _in_batches(conn, deck_file, outstanding, stop, BATCH)
 
 
+#: ``maintenance_state`` row holding the ``built`` date of the file the last
+#: completed re-match used.
+REMATCH_STATE = "deck_names_rematch"
+REMATCH_STATE_VERSION = 1
+
+
+def rematched_built(conn: sqlite3.Connection) -> Optional[str]:
+    """The ``built`` date of the file the last completed re-match used, or None."""
+    return AnalyticsStore.maintenance_watermark(conn, REMATCH_STATE, REMATCH_STATE_VERSION)
+
+
+def _record_rematch(conn: sqlite3.Connection, built: str) -> None:
+    """Remember ``built`` as re-matched, never moving the stored date back (a
+    download's re-match and the launch's can finish in either order)."""
+    with WRITE_LOCK, conn:
+        stored = rematched_built(conn)
+        if stored is None or built > stored:
+            AnalyticsStore.set_maintenance_watermark(
+                conn, REMATCH_STATE, REMATCH_STATE_VERSION, built
+            )
+
+
+def rematch_and_record(
+    conn: sqlite3.Connection, deck_file: Optional[DeckFile], stop: Optional[threading.Event] = None
+) -> int:
+    """``rematch_current``, then remember the file's ``built`` date unless the
+    re-match was stopped (a stopped one runs again at the next launch)."""
+    if deck_file is None or not columns_ready(conn):
+        return 0
+    named = rematch_current(conn, deck_file, stop)
+    if stop is None or not stop.is_set():
+        _record_rematch(conn, deck_file.built)
+    return named
+
+
+def launch_work(
+    conn: sqlite3.Connection, deck_file: Optional[DeckFile], stop: threading.Event
+) -> None:
+    """The launch's work, one pass after the other on one thread: ``fill_history``,
+    then the re-match when the file in use is newer (``built``) than the one the
+    last completed re-match used, so a newer bundled file names the open period
+    again as a download does. With nothing recorded (the first launch with deck
+    names) the history pass has just named every match with this file, so the
+    file is recorded with no re-match."""
+    if deck_file is None or not columns_ready(conn):
+        return
+    fill_history(conn, deck_file, stop)
+    if stop.is_set():
+        return
+    used = rematched_built(conn)
+    if used is None:
+        _record_rematch(conn, deck_file.built)
+    elif deck_file.built > used:
+        rematch_and_record(conn, deck_file, stop)
+
+
 def _format_pools(conn: sqlite3.Connection) -> List[Tuple[str, str]]:
     """Each stored match format that has a deck pool, with that pool (a few
     dozen distinct formats however long the history)."""
@@ -450,12 +512,39 @@ def _in_batches(
             break
         chunk = match_ids[start : start + size]
         with WRITE_LOCK, conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN")
             for match_id in chunk:
-                name_match(conn, match_id, deck_file)
+                _name_one(conn, match_id, deck_file)
         named += len(chunk)
         # Let the tracker thread take the lock (and the GIL) between batches.
         time.sleep(_PAUSE)
     return named
+
+
+def _name_one(conn: sqlite3.Connection, match_id: Any, deck_file: DeckFile) -> None:
+    """``name_match`` for one match of a batch, inside a savepoint: a match whose
+    naming raises loses only its own writes, is reported once and has its untried
+    opponent rows marked ``none`` (so no launch reads it again; a stored name is
+    left as it is), and the batch goes on with the next match."""
+    conn.execute("SAVEPOINT deck_name_match")
+    try:
+        name_match(conn, match_id, deck_file)
+    except Exception as exc:  # noqa: BLE001 - one bad match must not stop the pass
+        conn.execute("ROLLBACK TO deck_name_match")
+        conn.execute("RELEASE deck_name_match")
+        print(
+            f"Deck names: could not name match {match_id} ({type(exc).__name__}: {exc})",
+            file=sys.stderr,
+        )
+        conn.execute(
+            "UPDATE participants SET deck_match_source = ? "
+            "WHERE role = 'opponent' AND deck_match_source IS NULL "
+            "AND game_id IN (SELECT id FROM games WHERE match_id = ?)",
+            (NOTHING_FOUND, match_id),
+        )
+    else:
+        conn.execute("RELEASE deck_name_match")
 
 
 def _moment(text: Optional[str]) -> Optional[datetime]:
@@ -484,22 +573,24 @@ _guard = threading.Lock()
 
 
 def start_history(db_path: Optional[Path]) -> bool:
-    """Run ``fill_history`` on a daemon thread with its own connection. False
+    """Run ``launch_work`` (``fill_history``, then the re-match when the file is
+    newer than the last one re-matched) on a daemon thread with its own
+    connection. False
     when there is no deck-names file, the database lacks the columns or a
     history pass is already running, or when a pass stopped with the last
     tracker is still finishing. This is the tracker's launch: it lifts the stop
     ``stop_work`` set. Loads the file now, so the first game end does not pay
     for reading it."""
-    return _start("history", db_path, lambda conn, deck_file: fill_history(conn, deck_file, _stop))
+    return _start("history", db_path, lambda conn, deck_file: launch_work(conn, deck_file, _stop))
 
 
 def start_rematch(db_path: Optional[Path]) -> bool:
-    """Run ``rematch_current`` on a daemon thread with its own connection (the
+    """Run ``rematch_and_record`` on a daemon thread with its own connection (the
     tracker calls it when a new deck-names file has been downloaded). False
     when there is no file, the database lacks the columns, a re-match is
     already running or the tracker has stopped (``stop_work``)."""
     return _start(
-        "rematch", db_path, lambda conn, deck_file: rematch_current(conn, deck_file, _stop)
+        "rematch", db_path, lambda conn, deck_file: rematch_and_record(conn, deck_file, _stop)
     )
 
 
