@@ -135,11 +135,15 @@ const snapshot = {
   matchups: [
     {
       deck_name: 'Boros Mouse',
-      opponent_archetype: 'Dimir Midrange',
+      opponent_deck: 'Dimir Midrange',
       games: 1,
       wins: 0,
       losses: 1,
       win_rate: 0,
+      g1_wins: 0,
+      g1_losses: 0,
+      later_wins: 0,
+      later_losses: 0,
     },
   ],
   mana_readiness: [

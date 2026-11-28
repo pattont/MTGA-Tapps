@@ -229,13 +229,23 @@ export interface OpponentThreatRow {
   loss_rate: number | null;
 }
 
+/** One of your decks against one opponent deck name, as every page shows it
+ * (constructed games only; Brawl and limited are left out). */
 export interface MatchupRow {
   deck_name: string;
-  opponent_archetype: string;
+  /** Null for the deck's "Not named" row: opponents with only a colour name. */
+  opponent_deck: string | null;
+  /** Every game, draws and unknown results included. */
   games: number;
   wins: number;
   losses: number;
   win_rate: number | null;
+  /** Bo3 matches only: wins and losses in each match's first game... */
+  g1_wins: number;
+  g1_losses: number;
+  /** ...and in its games 2-3. */
+  later_wins: number;
+  later_losses: number;
 }
 
 export interface ManaReadinessRow {
@@ -731,6 +741,8 @@ export interface DeckDetail {
   mana_readiness: ManaReadinessRow[];
   formats: FormatRow[];
   midweek_formats: FormatRow[];
+  /** This deck's matchups (absent from an older tracker). */
+  matchups?: MatchupRow[];
   card_performance: CardPerformanceRow[];
   opening_hands: OpeningHandRow[];
   mulligans: MulliganRow[];
