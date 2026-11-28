@@ -81,9 +81,13 @@ _BUNDLED: Optional[Tuple[Optional[DeckFile]]] = None
 
 
 def _read(path: Path) -> Optional[DeckFile]:
+    """The parsed copy at ``path``, or None when it is missing or cannot be read
+    for any reason (the caller caches the None, so a broken copy is read once)."""
     try:
         return deck_names.parse_bytes(path.read_bytes())
-    except (OSError, deck_names.DeckFileError):
+    except Exception as exc:  # noqa: BLE001 - a broken copy is no copy
+        if not isinstance(exc, (OSError, deck_names.DeckFileError)):
+            print(f"Deck names: could not read {path.name} ({exc})", file=sys.stderr)
         return None
 
 
@@ -116,6 +120,29 @@ def _in_use() -> Tuple[Optional[DeckFile], Optional[str]]:
     if bundled is not None:
         return bundled, "bundled"
     return None, None
+
+
+def _downloaded() -> Optional[DeckFile]:
+    """The downloaded copy when it parses, else None (cached like ``current``)."""
+    global _DOWNLOADED
+    try:
+        with _LOCK:
+            path = _downloaded_path()
+            key = _stat_key(path)
+            if _DOWNLOADED is None or _DOWNLOADED[0] != key:
+                _DOWNLOADED = (key, _read(path) if key is not None else None)
+            return _DOWNLOADED[1]
+    except Exception:  # noqa: BLE001 - treated as no download
+        return None
+
+
+def _keep_downloaded(deck_file: DeckFile) -> None:
+    """Cache the file a check just wrote, so ``current()`` does not read it
+    again (possibly at game end, under the write lock)."""
+    global _DOWNLOADED
+    with _LOCK:
+        key = _stat_key(_downloaded_path())
+        _DOWNLOADED = (key, deck_file) if key is not None else None
 
 
 def current() -> Optional[DeckFile]:
@@ -210,7 +237,10 @@ def _default_fetch(address: str, etag: Optional[str]) -> FetchResult:
     headers = {"User-Agent": USER_AGENT}
     if etag:
         headers["If-None-Match"] = etag
-    with requests.get(address, stream=True, timeout=FETCH_TIMEOUT, headers=headers) as response:
+    # A redirect is not followed: its 3xx status makes the check "failed".
+    with requests.get(
+        address, stream=True, timeout=FETCH_TIMEOUT, headers=headers, allow_redirects=False
+    ) as response:
         if response.status_code != 200:
             return FetchResult(response.status_code, b"", response.headers.get("ETag"))
         body = bytearray()
@@ -231,8 +261,8 @@ def check_now(fetch: Optional[Callable[[str, Optional[str]], FetchResult]] = Non
     with _CHECK_LOCK:
         state = _read_state()
         stored = state.get("etag") if isinstance(state.get("etag"), str) else None
-        # Without a downloaded file a 304 would leave nothing to keep.
-        etag = stored if _downloaded_path().is_file() else None
+        # Without a downloaded copy that parses a 304 would leave nothing to keep.
+        etag = stored if _downloaded() is not None else None
         try:
             result = (fetch or _default_fetch)(url(), etag)
             if result.status == 304:
@@ -240,8 +270,9 @@ def check_now(fetch: Optional[Callable[[str, Optional[str]], FetchResult]] = Non
                 return "unchanged"
             if result.status != 200:
                 raise ValueError(f"HTTP {result.status}")
-            deck_names.parse_bytes(result.body)
+            parsed = deck_names.parse_bytes(result.body)
             _replace(_downloaded_path(), result.body)
+            _keep_downloaded(parsed)
         except Exception as exc:  # noqa: BLE001 - keep the last good file, retry tomorrow
             print(f"Deck names: download failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             _record_check(stored)
@@ -277,7 +308,9 @@ def _run(stop: threading.Event, on_new_file: Optional[Callable[[], None]]) -> No
 
 
 def start_updates(on_new_file: Optional[Callable[[], None]] = None) -> bool:
-    """Start the daily check on a daemon thread; False when running or turned off."""
+    """Start the daily check on a daemon thread; False when it is already running
+    or ``MTGA_TRACKER_DISABLE_UPDATES=1``. The Settings switch is not read here:
+    the thread runs either way and each check returns "off" while it is off."""
     global _THREAD, _STOP
     if os.environ.get(DISABLE_ENV) == "1":
         return False

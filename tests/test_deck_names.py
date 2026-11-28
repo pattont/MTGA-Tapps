@@ -743,3 +743,21 @@ def test_period_for(started_at, period_id):
 
 def test_period_for_a_format_without_periods():
     assert deck_names.period_for(F.formats["brawl"], IN_P2) is None
+
+
+@pytest.mark.parametrize(
+    "built", ["27/11/2026", "2026-11-27T00:00:00", "2026-13-01", "", "20261127"]
+)
+def test_parse_file_refuses_a_built_that_is_not_a_date(built):
+    data = copy.deepcopy(SAMPLE_FILE)
+    data["built"] = built
+    with pytest.raises(deck_names.DeckFileError, match="built"):
+        deck_names.parse_file(data)
+
+
+def test_the_bundled_file_has_a_dated_built():
+    from mtga_tracker import deck_names_file
+
+    raw = deck_names_file._bundled_path().read_bytes()
+    built = deck_names.parse_bytes(raw).built
+    assert len(built) == 10 and built[4] == built[7] == "-"

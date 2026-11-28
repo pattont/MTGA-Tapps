@@ -246,3 +246,134 @@ def test_start_updates_skips_a_check_made_today(bundled, monkeypatch):
     assert REAL_START_UPDATES() is True
     assert looked.wait(5)
     assert not checked.wait(0.2)
+
+
+# --- the file a successful check wrote is not read again -----------------------
+
+
+def test_current_after_an_update_does_not_parse_the_new_file_again(bundled, monkeypatch):
+    calls = []
+    real_parse = deck_names.parse_bytes
+
+    def counting_parse(raw):
+        calls.append(raw)
+        return real_parse(raw)
+
+    monkeypatch.setattr(deck_names, "parse_bytes", counting_parse)
+    assert f.current().built == "2026-11-27"  # the bundled copy, read once
+    calls.clear()
+
+    assert f.check_now(lambda url, etag: FetchResult(200, GOOD_BYTES, '"v2"')) == "updated"
+    assert calls == [GOOD_BYTES]  # the check's own parse
+    assert f.current().built == "2026-12-04"
+    assert f.status()["source"] == "downloaded"
+    assert calls == [GOOD_BYTES]
+
+
+# --- a broken downloaded copy -----------------------------------------------------
+
+
+def test_a_downloaded_copy_that_breaks_the_reader_is_read_once(bundled, monkeypatch):
+    real_parse = deck_names.parse_bytes
+    tried = []
+
+    def parse(raw):
+        if raw == GOOD_BYTES:
+            tried.append(raw)
+            raise RuntimeError("a bug in the reader")
+        return real_parse(raw)
+
+    monkeypatch.setattr(deck_names, "parse_bytes", parse)
+    _write_downloaded(GOOD_BYTES)
+
+    for _ in range(3):
+        assert f.current().built == "2026-11-27"
+        assert f.status()["source"] == "bundled"
+    assert len(tried) == 1
+
+
+def test_check_now_sends_no_etag_when_the_downloaded_copy_does_not_parse(bundled):
+    _write_downloaded(b"{broken")
+    f._write_state({"etag": '"v2"', "checked_at": "2026-11-01T00:00:00+00:00"})
+    seen = []
+
+    def fetch(url, etag):
+        seen.append(etag)
+        return FetchResult(200, GOOD_BYTES, '"v3"')
+
+    assert f.check_now(fetch) == "updated"
+    assert seen == [None]
+    assert f.current().built == "2026-12-04"
+
+
+# --- the real fetch, with requests faked ------------------------------------------
+
+
+class _FakeResponse:
+    def __init__(self, status, chunks=(), etag=None):
+        self.status_code = status
+        self.headers = {"ETag": etag} if etag else {}
+        self._chunks = list(chunks)
+        self.read = 0
+
+    def iter_content(self, chunk_size=1):
+        for chunk in self._chunks:
+            self.read += 1
+            yield chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _fake_get(monkeypatch, response):
+    import requests
+
+    calls = []
+
+    def get(address, **kwargs):
+        calls.append((address, kwargs))
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    return calls
+
+
+def test_default_fetch_sends_the_agent_the_etag_and_a_timeout(monkeypatch):
+    calls = _fake_get(monkeypatch, _FakeResponse(200, [GOOD_BYTES[:10], GOOD_BYTES[10:]], '"v9"'))
+
+    result = f._default_fetch("https://example.invalid/deck_names.json", '"v2"')
+
+    assert result == FetchResult(200, GOOD_BYTES, '"v9"')
+    [(address, kwargs)] = calls
+    assert address == "https://example.invalid/deck_names.json"
+    assert kwargs["headers"] == {"User-Agent": f.USER_AGENT, "If-None-Match": '"v2"'}
+    assert kwargs["timeout"] == f.FETCH_TIMEOUT
+    assert kwargs["stream"] is True
+    assert kwargs["allow_redirects"] is False
+
+
+def test_default_fetch_sends_no_etag_without_one(monkeypatch):
+    calls = _fake_get(monkeypatch, _FakeResponse(304))
+
+    assert f._default_fetch("https://example.invalid/x.json", None).status == 304
+    assert calls[0][1]["headers"] == {"User-Agent": f.USER_AGENT}
+
+
+def test_default_fetch_stops_reading_past_the_size_cap(monkeypatch):
+    big = b" " * (deck_names.MAX_FILE_BYTES // 2 + 1)
+    response = _FakeResponse(200, [big, big, big, big])
+    _fake_get(monkeypatch, response)
+
+    with pytest.raises(deck_names.DeckFileError):
+        f._default_fetch("https://example.invalid/x.json", None)
+    assert response.read == 2
+
+
+def test_a_redirect_is_a_failed_check(bundled, monkeypatch):
+    _fake_get(monkeypatch, _FakeResponse(302, etag='"v9"'))
+
+    assert f.check_now() == "failed"
+    assert f.status()["source"] == "bundled"

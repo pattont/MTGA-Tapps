@@ -44,6 +44,7 @@ ROLE_MIN_HITS = 2
 MAKEUP_MIN_CARDS = 5
 
 _TYPE_SUFFIX_RE = re.compile(r"\s*\([^()]*\)\s*$")
+_BUILT_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 
 
 class DeckFileError(ValueError):
@@ -334,7 +335,7 @@ def parse_file(data: Any) -> DeckFile:
         raise DeckFileError(f"schema: expected a whole number, got {schema!r}")
     if schema > SCHEMA:
         raise DeckFileError(f"schema {schema} is newer than this reader ({SCHEMA})")
-    built = _text(top.get("built"), "built", MAX_NAME)
+    built = _built(top.get("built"))
     sources = tuple(
         _text(item, f"sources[{i}]", MAX_NAME)
         for i, item in enumerate(_list(top.get("sources", []), "sources"))
@@ -346,6 +347,18 @@ def parse_file(data: Any) -> DeckFile:
         if key in formats_raw
     }
     return DeckFile(schema=schema, built=built, sources=sources, formats=MappingProxyType(formats))
+
+
+def _built(value: Any) -> str:
+    """The file's ``built`` date, YYYY-MM-DD: copies are compared by it as text."""
+    built = _text(value, "built", MAX_NAME)
+    try:
+        valid = bool(_BUILT_RE.fullmatch(built)) and bool(datetime.strptime(built, "%Y-%m-%d"))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise DeckFileError(f"built: expected a YYYY-MM-DD date, got {built!r}")
+    return built
 
 
 def _format(value: Any, where: str) -> FormatData:
