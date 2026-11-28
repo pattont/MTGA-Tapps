@@ -211,6 +211,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"Left out for {pool}: {reason}.")
 
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        try:
+            # The tracker's own reader, size cap included: build() checks the data only.
+            deck_names.parse_bytes(text.encode("utf-8"))
+        except deck_names.DeckFileError as exc:
+            print(f"Build refused: the reader refuses the new file: {exc}", file=sys.stderr)
+            return 1
         _write_atomic(args.out, text)
         print(f"Wrote {args.out} ({len(text.encode('utf-8')):,} bytes).")
         if args.bundle:

@@ -1023,7 +1023,9 @@ def build(
     cut-offs when they pass theirs. ``previous`` is not changed.
 
     A pool whose open period is not ready (``"ready": false`` on all its events), has
-    no decks, or names its ladder decks right under 85% of the time is held back: it
+    no decks, is a new period (an id the previous file does not hold for the pool)
+    with under half of the previous file's names, or names its ladder decks right
+    under 85% of the time is held back: it
     keeps exactly the previous file's periods (none without one), plus a good ended
     period, and still gets its rules, roles and makeup. Each is appended to
     ``held_back`` as ``(pool, reason)``. An ended period that is not ready, has no
@@ -1031,9 +1033,10 @@ def build(
     to ``left_out``; it never refuses the build.
 
     Raises ``BuildRefused`` when a pool's names fall under half of the previous
-    file's, its open lists fail to decode or name their cards too often, or most of
-    their play is in unnamed archetypes (the source is broken), and when no format
-    other than Brawl ends up with a new open period that has decks.
+    file's for the same period id, its open lists fail to decode or name their cards
+    too often, or most of their play is in unnamed archetypes (the source is broken),
+    and when no format other than Brawl ends up with a new open period that has decks.
+    A Brawl list problem only leaves Brawl's lists out (``_brawl``).
     """
     say = log or (lambda message: None)
     facts = facts or {}
@@ -1143,7 +1146,9 @@ def build(
         if entry:
             formats[pool] = entry
 
-    brawl = _brawl(ladder.get("brawl") or [], aliases, facts, card_info, roles, formats, today, say)
+    brawl = _brawl(
+        ladder.get("brawl") or [], aliases, facts, card_info, roles, formats, today, say, dropped
+    )
     if brawl:
         formats["brawl"] = brawl
 
@@ -1214,9 +1219,20 @@ def _open_period(
     if old_periods:
         before = len(_newest_period({"periods": old_periods})["decks"])
         if len(new["decks"]) < before / 2:
-            raise BuildRefused(
-                f"{pool}: {len(new['decks'])} names, under half of the previous file's " f"{before}"
+            if new["id"] in {period["id"] for period in old_periods}:
+                # The same period read again with half its names gone: the source broke.
+                raise BuildRefused(
+                    f"{pool}: {len(new['decks'])} names, under half of the previous file's "
+                    f"{before}"
+                )
+            # A period change: the new period can be under a day old and thin.
+            reason = (
+                f"new period {new['id']} has {len(new['decks'])} names, under half of the "
+                f"previous file's {before}"
             )
+            say(f"{pool}: held back, the previous periods kept: {reason}")
+            held.append((pool, reason))
+            return None
     return new
 
 
@@ -1307,11 +1323,14 @@ def _brawl(
     formats: Mapping[str, dict],
     today: str,
     say: Callable[[str], None],
+    dropped: Optional[List[Tuple[str, str]]] = None,
 ) -> Dict[str, Any]:
     """Brawl: the pooled roles, and makeup cut-offs tuned on its own open ladder
     lists when their names carry a role and the tuning passes its bar. Otherwise a
     block marked provisional: Historic's, else Standard's, else another pool's written
-    this run, else ``STARTING_MAKEUP``. No rules and no lists."""
+    this run, else ``STARTING_MAKEUP``. No rules and no lists. Lists that fail the
+    source checks are left out (appended to ``dropped``) and Brawl takes the
+    provisional block: a Brawl problem never refuses the build."""
     entry: Dict[str, Any] = {}
     if roles:
         entry["roles"] = roles
@@ -1319,8 +1338,15 @@ def _brawl(
     period = None
     if ready:
         merged = merge_events(ready)
-        _check_counts("brawl", merged["counts"], say)
-        period = ladder_decks(merged, aliases, facts)
+        try:
+            _check_counts("brawl", merged["counts"], say)
+        except BuildRefused as exc:
+            reason = f"its open lists: {str(exc).split(': ', 1)[-1]}"
+            say(f"brawl: left out its own lists ({reason})")
+            if dropped is not None:
+                dropped.append(("brawl", reason))
+        else:
+            period = ladder_decks(merged, aliases, facts)
     if period is not None and any(_role_word(deck["name"]) for deck in period["decks"]):
         makeup = tune_makeup(
             _file(today, {"brawl": {"periods": [period]}}), "brawl", card_info, facts=facts

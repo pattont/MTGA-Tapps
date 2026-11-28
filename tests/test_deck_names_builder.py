@@ -540,10 +540,41 @@ def test_build_refuses_when_every_pool_is_held_back_without_a_previous_file(tmp_
 
 
 def test_build_refuses_when_a_pool_loses_half_its_names(tmp_path):
+    # The same open period as the previous file's: the source broke.
     names = tuple(f"Old Deck {i}" for i in range(7))
-    previous = _file({"periods": [_period(4, "2026-10-20T16:00:00+00:00", names=names)]})
+    previous = _file({"periods": [_period(5, START, names=names)]})
     with pytest.raises(builder.BuildRefused, match="names"):
-        _build(tmp_path, {"standard": [_role_raw()]}, previous=previous)
+        _build(tmp_path, {"standard": [_role_raw(period_id=5)]}, previous=previous)
+
+
+def test_build_holds_back_a_new_period_that_lost_half_the_names(tmp_path):
+    # A period change: the new period is days old and thin. Standard is held back
+    # (its previous periods kept) and the build goes on with Historic.
+    names = tuple(f"Old Deck {i}" for i in range(7))
+    previous = {
+        "schema": 1,
+        "built": "2026-11-20",
+        "sources": [],
+        "formats": {
+            "standard": {"periods": [_period(4, "2026-10-20T16:00:00+00:00", names=names)]},
+            "historic": {"periods": [_period(3, "2026-10-20T16:00:00+00:00")]},
+        },
+    }
+    before = copy.deepcopy(previous)
+    held, lines = [], []
+    data = _build(
+        tmp_path,
+        {"standard": [_role_raw(period_id=5)], "historic": [_role_raw(period_id=5)]},
+        previous=previous,
+        held_back=held,
+        log=lines.append,
+    )
+    assert [pool for pool, _ in held] == ["standard"]
+    assert "new period 5" in held[0][1] and "under half" in held[0][1]
+    assert any(line.startswith("standard: held back") for line in lines)
+    assert data["formats"]["standard"]["periods"] == before["formats"]["standard"]["periods"]
+    assert [p["id"] for p in data["formats"]["historic"]["periods"]] == [5, 3]
+    deck_names.parse_file(data)
 
 
 def test_build_leaves_roles_out_under_the_bar(tmp_path):
@@ -658,16 +689,40 @@ def test_build_holds_back_an_empty_period_and_refuses_when_nothing_has_decks(tmp
 )
 def test_build_refuses_lists_that_failed_to_decode_or_name_their_cards(tmp_path, counts, refused):
     bo3 = dict(_role_raw(event="Traditional_Ladder"), counts=counts)
-    brawl = dict(bo3, event="Brawl_Ladder")
-    for ladder in (
-        {"standard": [_role_raw(), bo3]},
-        {"historic": [_role_raw()], "brawl": [brawl]},
-    ):
-        if refused is None:
+    ladder = {"standard": [_role_raw(), bo3]}
+    if refused is None:
+        _build(tmp_path, ladder)
+    else:
+        with pytest.raises(builder.BuildRefused, match=refused):
             _build(tmp_path, ladder)
-        else:
-            with pytest.raises(builder.BuildRefused, match=refused):
-                _build(tmp_path, ladder)
+
+
+@pytest.mark.parametrize(
+    "counts, problem",
+    [
+        ({"rows": 100, "undecoded": 6, "cards": 100, "unresolved": 0}, "failed to decode"),
+        ({"rows": 100, "undecoded": 0, "cards": 94, "unresolved": 6}, "have no name"),
+    ],
+)
+def test_a_brawl_check_failure_leaves_brawls_lists_out_and_the_build_goes_on(
+    tmp_path, counts, problem
+):
+    # Role-named Brawl lists that would tune its own cut-offs, but whose counts fail.
+    brawl = dict(_role_raw(event="Brawl_Ladder"), counts=counts)
+    left_out, lines = [], []
+    data = _build(
+        tmp_path,
+        {"historic": [_role_raw()], "brawl": [brawl]},
+        left_out=left_out,
+        log=lines.append,
+    )
+    assert [pool for pool, _ in left_out] == ["brawl"]
+    assert problem in left_out[0][1]
+    assert any(line.startswith("brawl: left out its own lists") for line in lines)
+    # The provisional fallback: Historic's cut-offs.
+    assert _makeup_of(data, "brawl") == dict(_makeup_of(data, "historic"), provisional=True)
+    assert data["formats"]["brawl"]["roles"]
+    deck_names.parse_file(data)
 
 
 # --------------------------------------------------------------------------
@@ -1297,6 +1352,24 @@ def test_cli_refused_build_with_publish_uploads_nothing(tmp_path, monkeypatch):
     assert uploads == [] and not out.exists()
 
 
+def test_cli_refuses_a_file_over_the_readers_size_cap(tmp_path, monkeypatch, capsys):
+    # build()'s own check has no size cap; the tracker's reader has one.
+    _offline_build(monkeypatch, tmp_path, {"standard": [_role_raw()]})
+    _env_file(tmp_path, monkeypatch)
+    bundle = tmp_path / "assets" / "deck_names.json"
+    monkeypatch.setattr(cli, "BUNDLE_PATH", bundle)
+    monkeypatch.setattr(deck_names, "MAX_FILE_BYTES", 100)
+    uploads = []
+    monkeypatch.setattr(cli.builder, "upload_r2", lambda *a, **k: uploads.append(a))
+    out = tmp_path / "deck_names.json"
+
+    assert cli.main(["--previous", "none", "--out", str(out), "--bundle", "--publish"]) == 1
+
+    assert uploads == [] and not out.exists() and not bundle.exists()
+    err = capsys.readouterr().err
+    assert err.startswith("Build refused: ") and "over 100" in err
+
+
 def test_cli_publishes_the_file_and_a_sources_note(tmp_path, monkeypatch):
     _offline_build(monkeypatch, tmp_path, {"standard": [_role_raw()]})
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -1324,3 +1397,15 @@ def test_previous_file_deep_copies_are_left_alone(tmp_path):
     before = copy.deepcopy(previous)
     _build(tmp_path, {"standard": [_role_raw(period_id=5)]}, previous=previous)
     assert previous == before
+
+
+def test_the_example_schedule_runs_on_friday():
+    # Ladder periods start on Tuesdays at 16:00 UTC: by Friday a new one has days of play.
+    import plistlib
+
+    path = (
+        Path(__file__).resolve().parents[1] / "scripts" / "com.tappstracker.decknames.plist.example"
+    )
+    with path.open("rb") as stream:
+        schedule = plistlib.load(stream)["StartCalendarInterval"]
+    assert schedule["Weekday"] == 5

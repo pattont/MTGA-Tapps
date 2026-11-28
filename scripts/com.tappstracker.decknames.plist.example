@@ -9,6 +9,9 @@
 
       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tappstracker.decknames.plist
 
+  It runs on Fridays at 06:00: ladder periods start on Tuesdays at 16:00 UTC, and by
+  Friday a new period has a few days of lists behind it.
+
   The run uploads only when every check passes; a refused or failed run changes nothing
   online and leaves its reason in the log beside the env file.
 -->
@@ -29,7 +32,7 @@
     <key>StartCalendarInterval</key>
     <dict>
         <key>Weekday</key>
-        <integer>3</integer>
+        <integer>5</integer>
         <key>Hour</key>
         <integer>6</integer>
         <key>Minute</key>
