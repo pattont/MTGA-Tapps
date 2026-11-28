@@ -1603,6 +1603,11 @@ th.center .table-sort {
   font-weight: 600;
 }
 
+/* A win rate over too few decided games to mean much (Matchups). */
+.low-sample {
+  color: var(--subtle);
+}
+
 .win-rate-track {
   display: block;
   width: 88px;

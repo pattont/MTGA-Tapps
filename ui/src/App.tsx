@@ -38,6 +38,7 @@ import { DeckLink } from './components/DeckLink';
 import { DeckVisual } from './components/DeckVisual';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
+import { MatchupsTable } from './components/MatchupsTable';
 import { GameDetailPage } from './components/GameDetailPage';
 import { ChallengesPage } from './components/ChallengesPage';
 import { GamesPage } from './components/GamesPage';
@@ -1761,6 +1762,14 @@ function Dashboard({
           paginationKey={`${deckSearch.trim().toLocaleLowerCase()}:${dashboardRouteHash(filters)}:${deckSortId}`}
           rows={filteredDecks}
         />
+      </Section>
+
+      <Section
+        id="matchups"
+        title="Matchups"
+        description="Your record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a colour name count as Not named. Open a row to see your decks against it."
+      >
+        <MatchupsTable rows={snapshot.matchups ?? []} expandable />
       </Section>
 
       <Section

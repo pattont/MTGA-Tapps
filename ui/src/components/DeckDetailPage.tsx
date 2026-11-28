@@ -68,6 +68,7 @@ import { Section } from './Section';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
 import { parseDeckFinderImport } from '../deckFinderImport';
 import { ManaReadinessTable } from './ManaReadinessTable';
+import { MatchupsTable } from './MatchupsTable';
 import { MetricCard } from './MetricCard';
 import { SortableTable, type Column } from './SortableTable';
 import { TrendChart } from './TrendChart';
@@ -1260,6 +1261,14 @@ export function DeckDetailPage({
         ) : (
           <p className="empty-state">No format data recorded for this deck yet.</p>
         )}
+      </Section>
+
+      <Section
+        id="deck-matchups"
+        title="Matchups"
+        description="This deck's record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a colour name count as Not named."
+      >
+        <MatchupsTable rows={detail.matchups ?? []} expandable={false} />
       </Section>
 
       <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">

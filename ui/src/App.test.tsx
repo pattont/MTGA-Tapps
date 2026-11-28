@@ -721,6 +721,7 @@ describe('App', () => {
       'rank-progress',
       'recent-games',
       'decks',
+      'matchups',
       'land-drops',
       'habits',
       'brawl',
@@ -728,6 +729,11 @@ describe('App', () => {
       'formats',
       'days',
     ]);
+    expect(
+      within(document.getElementById('matchups') as HTMLElement).getByRole('table', {
+        name: 'Record against opponent decks',
+      }),
+    ).toHaveTextContent('Dimir Midrange');
     const overviewSection = document.getElementById('overview');
     expect(overviewSection).not.toBeNull();
     expect(within(overviewSection as HTMLElement).getByRole('table', { name: 'Play and draw performance' })).toBeInTheDocument();
