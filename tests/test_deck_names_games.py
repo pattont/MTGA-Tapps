@@ -874,3 +874,43 @@ def test_tracker_launch_starts_the_history_pass_and_the_rematch(tmp_path, monkey
 
     monkeypatch.setattr(deck_names_games, "start_history", broken)
     tracker._start_deck_name_work()  # never raises
+
+
+# --- a file with no data for the format leaves the game untried ---------------
+
+EMPTY_FILE = {"schema": 1, "built": "2026-11-27", "sources": [], "formats": {}}
+
+
+def test_game_end_with_a_file_holding_no_data_leaves_the_row_untried(tmp_path):
+    store, conn = _store(tmp_path)
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", AURAS)
+    empty = deck_names.parse_file(EMPTY_FILE)
+    # A pool present with nothing in it is no data either.
+    hollow = deck_names.parse_file({**EMPTY_FILE, "formats": {"standard": {}}})
+
+    for deck_file in (empty, hollow):
+        assert deck_names_games.name_game(conn, "g1", deck_file) is None
+        assert _opponent_row(conn, "g1") == (None, None, None)
+        assert deck_names_games.fill_history(conn, deck_file) == 0
+        assert deck_names_games.pending(conn, 10) == ["M1"]
+    conn.commit()
+
+    # Once a file with that pool arrives, the history pass names it.
+    assert deck_names_games.fill_history(conn, _deck_file()) == 1
+    assert _opponent_row(conn, "g1") == ("Mono-White Auras", "list", 2)
+    store.close()
+
+
+def test_a_pool_with_data_and_no_match_still_stores_none(tmp_path):
+    store, conn = _store(tmp_path)
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", ["Opt", "Audacity", "Shared Card"])
+    # Only a role list, which these cards do not meet.
+    roles_only = deck_names.parse_file(
+        {**EMPTY_FILE, "formats": {"standard": {"roles": {"Aggro": ["heartfire hero"]}}}}
+    )
+
+    assert deck_names_games.name_game(conn, "g1", roles_only) is None
+    assert _opponent_row(conn, "g1") == (None, "none", None)
+    store.close()

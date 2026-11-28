@@ -151,13 +151,14 @@ def name_match(
     identity (the cards seen when none is recorded). The result goes to the
     opponent's row of every game of the match, ``none`` when nothing is found.
     Does nothing and returns None when ``deck_file`` is None, the format has no
-    pool or the database lacks the columns.
+    pool, the file has no data for that pool (``has_data``) or the database
+    lacks the columns: the rows stay untried for a later file.
     """
     if deck_file is None or match_id is None or not columns_ready(conn):
         return None
     row = conn.execute("SELECT format FROM matches WHERE id = ?", (match_id,)).fetchone()
     pool = deck_pool(row[0]) if row else None
-    if pool is None:
+    if pool is None or not has_data(deck_file, pool):
         return None
     first = conn.execute(
         "SELECT started_at FROM games WHERE match_id = ? ORDER BY started_at, id LIMIT 1",
@@ -192,6 +193,14 @@ def name_match(
             (*values, *chunk),
         )
     return result
+
+
+def has_data(deck_file: DeckFile, pool: str) -> bool:
+    """True when the file can name a deck of ``pool``: it holds the pool with
+    rules, roles, a makeup or periods. Without data a game is left untried
+    (never ``none``), so a later file with that pool still names it."""
+    fmt = deck_file.formats.get(pool)
+    return fmt is not None and bool(fmt.rules or fmt.roles or fmt.makeup or fmt.periods)
 
 
 def name_game(
@@ -252,7 +261,8 @@ def fill_history(
         return 0
     # One look for everything outstanding, then batches: asking again before
     # every batch would read the whole history each time.
-    outstanding = pending(conn, 1_000_000_000, deck_file.formats)
+    pools = [pool for pool in deck_file.formats if has_data(deck_file, pool)]
+    outstanding = pending(conn, 1_000_000_000, pools)
     return _in_batches(conn, deck_file, outstanding, stop, batch)
 
 
