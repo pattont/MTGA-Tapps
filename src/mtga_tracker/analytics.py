@@ -153,6 +153,9 @@ class AnalyticsStore:
                 starting_life INTEGER,
                 ending_life INTEGER,
                 went_first INTEGER,
+                deck_match TEXT,
+                deck_match_source TEXT,
+                deck_match_period INTEGER,
                 FOREIGN KEY(game_id) REFERENCES games(id)
             );
 
@@ -782,6 +785,7 @@ class AnalyticsStore:
             (37, AnalyticsStore._migrate_v21_repair_swapped_log_dates),
             (38, AnalyticsStore._migrate_v38_prune_console_logs),
             (39, AnalyticsStore._migrate_v39_library_remaining),
+            (40, AnalyticsStore._migrate_v40_deck_match),
         )
 
     @staticmethod
@@ -1367,6 +1371,20 @@ class AnalyticsStore:
         }
         if "library_remaining" not in existing:
             conn.execute("ALTER TABLE game_participant_stats ADD COLUMN library_remaining INTEGER")
+
+    @staticmethod
+    def _migrate_v40_deck_match(conn: sqlite3.Connection) -> None:
+        """Add the opponent's matched deck name (``deck_names_games``): the name,
+        the step that gave it (list / rule / role / makeup, or none when nothing
+        was found) and the ladder period. NULL until a game is tried."""
+        existing = {str(row[1]) for row in conn.execute("PRAGMA table_info(participants)")}
+        for column, column_type in (
+            ("deck_match", "TEXT"),
+            ("deck_match_source", "TEXT"),
+            ("deck_match_period", "INTEGER"),
+        ):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE participants ADD COLUMN {column} {column_type}")
 
     @staticmethod
     def _migrate_v20_poison_stat(conn: sqlite3.Connection) -> None:
