@@ -25,7 +25,7 @@ import sys
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -60,22 +60,6 @@ def _tally() -> Dict[str, Any]:
     return {"games": 0, "sources": {source: 0 for source in SOURCES}}
 
 
-def _name_match(
-    conn: sqlite3.Connection,
-    deck_file: DeckFile,
-    pool: str,
-    opponents: List[str],
-    first_start: Optional[str],
-) -> Tuple[Optional[deck_names.Match], int]:
-    """``name_match`` without the write: the name (or None) and the nonland
-    cards seen over the match."""
-    seen, colours, info = deck_names_games.evidence(conn, opponents)
-    if pool == "brawl":
-        colours = deck_names_games._commander_colours(conn, opponents) or colours
-    started = deck_names_games.game_start(first_start)
-    return deck_names.match(deck_file, pool, seen, colours, started, info), len(seen)
-
-
 def build_report(db_path: Path, deck_file: DeckFile, since: Optional[str] = None) -> Dict[str, Any]:
     """Count what the matcher names, per game. ``since`` is a YYYY-MM-DD date
     compared with each game's stored (local) start."""
@@ -87,38 +71,35 @@ def build_report(db_path: Path, deck_file: DeckFile, since: Optional[str] = None
             "LEFT JOIN matches m ON m.id = g.match_id "
             "WHERE p.role = 'opponent'"
         ).fetchall()
-        # Every opponent row of a match, in game order, for the evidence and
-        # the first game's start; the games counted are those since ``since``.
+        # Every opponent row of a match, for the count of cards seen; the
+        # games counted are those since ``since``.
         matches: Dict[Any, Dict[str, Any]] = {}
         no_pool = 0
-        for game_id, match_id, started_at, raw_format, opponent_id in rows:
+        for _game_id, match_id, started_at, raw_format, opponent_id in rows:
             counted = since is None or (started_at or "")[:10] >= since
             pool = deck_pool(raw_format) if match_id is not None else None
             if pool is None:
                 no_pool += counted
                 continue
             entry = matches.setdefault(
-                match_id, {"format": raw_format, "pool": pool, "games": [], "counted": 0}
+                match_id, {"format": raw_format, "pool": pool, "opponents": [], "counted": 0}
             )
-            entry["games"].append((started_at or "", str(game_id), str(opponent_id)))
+            entry["opponents"].append(str(opponent_id))
             entry["counted"] += counted
 
         pools: Dict[str, Dict[str, Any]] = {}
         queues: Dict[str, Dict[str, Dict[str, Any]]] = {}
         cards_seen: Dict[str, Dict[str, Dict[str, Any]]] = {}
         names: Counter = Counter()
-        for entry in matches.values():
+        for match_id, entry in matches.items():
             if not entry["counted"]:
                 continue
             pool = entry["pool"]
             has_data = deck_names_games.has_data(deck_file, pool)
-            ordered = sorted(entry["games"])
-            opponents = [opponent for _start, _game, opponent in ordered]
-            if has_data:
-                result, cards = _name_match(conn, deck_file, pool, opponents, ordered[0][0])
-            else:
-                # The tracker leaves such a match untried; count the cards only.
-                result, cards = None, len(deck_names_games.evidence(conn, opponents)[0])
+            # The tracker's own name (None when nothing is found, and for a
+            # pool the file has no data for, which the tracker leaves untried).
+            result = deck_names_games.find_match(conn, match_id, deck_file)
+            cards = len(deck_names_games.evidence(conn, entry["opponents"])[0])
             source = result.source if result else "none"
             games = entry["counted"]
             if pool not in pools:
@@ -214,8 +195,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.since is not None:
+        # Compared as text with each game's stored start, so in that form:
+        # "20260929" is a date to fromisoformat on newer Pythons, not a prefix.
         try:
-            date.fromisoformat(args.since)
+            args.since = date.fromisoformat(args.since).isoformat()
         except ValueError:
             print(
                 f"error: --since must be a date (YYYY-MM-DD), got {args.since!r}", file=sys.stderr

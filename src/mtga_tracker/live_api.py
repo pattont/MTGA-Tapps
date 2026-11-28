@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import deck_names, deck_names_file, deck_names_games
+from . import deck_names_file, deck_names_games
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool
@@ -941,14 +941,18 @@ def _live_match(
     card's `CardInfo`. A game in progress belongs to the open period: its
     start, or now when the row has none.
 
-    None when no file is in use, the format has no pool, or the database
-    has not been migrated for stored deck names (so a live name never shows
+    None when no file is in use, the format has no pool (or the file no data
+    for it), or the database has not been migrated for stored deck names (so a live name never shows
     where the stored one cannot). Never raises."""
     deck_file = deck_names_file.current()
     if deck_file is None:
         return None
     pool = deck_pool(raw_format if isinstance(raw_format, str) else None)
-    if pool is None or not deck_names_games.columns_ready(conn):
+    if (
+        pool is None
+        or not deck_names_games.has_data(deck_file, pool)
+        or not deck_names_games.columns_ready(conn)
+    ):
         return None
     names = tuple(str(name) for name in _json_list(opponent_cards_json))
     commander_names = tuple(str(name) for name in commanders if name)
@@ -976,33 +980,13 @@ def _name_live_cards(
     commanders: Sequence[str],
     started_at: Any,
 ) -> Optional[Match]:
-    # The stored evidence's rules (deck_names_games.evidence), applied to
-    # the live row's console labels; its card lookups are reused as they are.
+    # The stored name's rules (deck_names_games), over the live row's names.
     games = deck_names_games
-    candidates: Dict[str, None] = {}
-    for label in names:
-        name = label.strip()
-        if not name or games._UNKNOWN_CARD_RE.match(name) or games._LAND_SUFFIX_RE.search(name):
-            continue
-        key = deck_names.normalize_card(name)
-        if key:
-            candidates[key] = None
-    known = games._cards_by_name(conn, candidates)
-    seen = {key for key in candidates if not (key in known and known[key].is_land)}
-    colours = games._letters(known[key].colours for key in seen if key in known)
-    info = {key: known[key].info for key in seen if key in known}
-    if pool == "brawl":
-        wanted: Dict[str, None] = {}
-        for name in commanders:
-            key = deck_names.normalize_card(name)
-            if key:
-                wanted[key] = None
-        commander_colours = games._letters(
-            card.colours for card in games._cards_by_name(conn, wanted).values()
-        )
-        colours = commander_colours or colours
+    commander_colours = games.commander_colours_by_name(conn, commanders) if pool == "brawl" else ""
     start = games.game_start(started_at) or datetime.now(timezone.utc).isoformat()
-    return deck_names.match(deck_file, pool, seen, colours, start, info)
+    return games.name_from_evidence(
+        deck_file, pool, games.evidence_from_names(conn, names), commander_colours, start
+    )
 
 
 def _deck_match_payload(result: Optional[Match]) -> Optional[Dict[str, str]]:

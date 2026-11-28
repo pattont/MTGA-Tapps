@@ -1667,3 +1667,65 @@ def test_live_naming_answers_as_before_without_file_columns_or_pool(tmp_path, de
     # A format with no deck pool (limited), with the file in use.
     draft_now, draft_opponent = _today_answer(tmp_path / "draft", format="Premier Draft - MSH")
     assert draft_now["deck_match"] is None and draft_opponent == before_opponent
+
+
+@pytest.mark.parametrize(
+    "stored_format, live_format, labels, commanders, expected",
+    [
+        (
+            "Ladder",
+            "Standard Best-of-1 (Ranked)",
+            _AURAS + ["Plains (Land)", "Card #4521"],
+            [],
+            ("Mono-White Auras", "list"),
+        ),
+        (
+            "Play_Brawl_Historic",
+            "Brawl",
+            [f"Made-Up Goblin {n} (Creature 1/1)" for n in range(1, 6)] + ["Sacred Foundry (Land)"],
+            ["Zada, Hedron Grinder"],
+            ("Boros Aggro", "makeup"),
+        ),
+    ],
+)
+def test_live_and_stored_names_agree_for_the_same_cards(
+    tmp_path, deck_file, stored_format, live_format, labels, commanders, expected
+):
+    """The name shown during the game is the one stored when it ends: the
+    same cards, format and start through `_live_match` and `name_match`."""
+    from mtga_tracker import deck_names_games
+
+    parsed, _ = deck_file
+    store = _named_store(tmp_path)
+    conn = store.connect()
+    conn.executemany(
+        "INSERT INTO cards (name, primary_type, color_identity, mana_value, first_seen_at) "
+        "VALUES (?, 'Creature', 'R', 1.0, '2026-11-01T00:00:00')",
+        [(f"Made-Up Goblin {n}",) for n in range(1, 6)],
+    )
+    started = "2026-11-26T20:15:00"
+    conn.execute("INSERT INTO tracker_sessions (id, started_at) VALUES ('SN', ?)", (started,))
+    conn.execute(
+        "INSERT INTO matches (id, session_id, format) VALUES ('mn', 'SN', ?)", (stored_format,)
+    )
+    conn.execute(
+        "INSERT INTO games (id, session_id, match_id, started_at) VALUES ('gn', 'SN', 'mn', ?)",
+        (started,),
+    )
+    conn.execute("INSERT INTO participants (id, game_id, role) VALUES ('gn-o', 'gn', 'opponent')")
+    conn.executemany(
+        "INSERT INTO game_card_summary (game_id, participant_id, display_name, played_count) "
+        "VALUES ('gn', 'gn-o', ?, 1)",
+        [(label,) for label in labels],
+    )
+    conn.executemany(
+        "INSERT INTO participant_commanders (participant_id, card_name) VALUES ('gn-o', ?)",
+        [(name,) for name in commanders],
+    )
+
+    stored = deck_names_games.name_match(conn, "mn", parsed)
+    found = deck_names_games.find_match(conn, "mn", parsed)
+    live = live_api._live_match(conn, json.dumps(labels), live_format, commanders, started)
+    store.close()
+    assert (stored.name, stored.source) == expected
+    assert found == stored and live == stored
