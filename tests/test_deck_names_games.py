@@ -1311,3 +1311,114 @@ def test_a_real_game_end_stores_the_opponents_deck_name(tmp_path, monkeypatch):
             f"SELECT {', '.join(COLUMNS)} FROM participants WHERE role = 'opponent'"
         ).fetchall()
     assert rows == [("Mono-White Auras", "list", 2)]
+
+
+# --- the batch against the tracker's own writes (WAL) ---------------------------
+
+
+def _three_untried(tmp_path):
+    store, conn = _store(tmp_path)
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    conn.execute("CREATE TABLE IF NOT EXISTS other_writer (n INTEGER)")
+    for index in range(3):
+        _match(conn, f"M{index}", "Ladder")
+        _game(conn, f"g{index}", f"M{index}", f"2026-11-2{index}T12:00:00", AURAS)
+    conn.commit()
+    return store, conn
+
+
+def test_a_batch_survives_another_connection_committing_mid_batch(tmp_path, monkeypatch, capsys):
+    # The tracker writes live_status on every console line without WRITE_LOCK. A
+    # commit that lands after the batch read its evidence and before its first
+    # write must not fail the batch (a stale WAL snapshot cannot be upgraded).
+    store, conn = _three_untried(tmp_path)
+    store.close()
+    db_path = tmp_path / "analytics.sqlite3"
+    batch = sqlite3.connect(db_path, timeout=10.0)
+    batch.execute("PRAGMA busy_timeout = 10000")
+    real = deck_names_games.name_from_evidence
+    committed = threading.Event()
+    writers = []
+
+    def other_write():
+        other = sqlite3.connect(db_path, timeout=10.0)
+        other.execute("INSERT INTO other_writer (n) VALUES (1)")
+        other.commit()
+        other.close()
+        committed.set()
+
+    def evidence_read_then_other_commit(*args, **kwargs):
+        if not writers:
+            # The batch has read; the other writer commits before the first write.
+            # It cannot while the batch holds the write lock: then it waits on its
+            # busy timeout and commits after the batch.
+            writers.append(threading.Thread(target=other_write))
+            writers[0].start()
+            committed.wait(2)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(deck_names_games, "name_from_evidence", evidence_read_then_other_commit)
+
+    assert deck_names_games.fill_history(batch, _deck_file()) == 3
+
+    writers[0].join(15)
+    assert committed.is_set()
+    for index in range(3):
+        assert _opponent_row(batch, f"g{index}") == ("Mono-White Auras", "list", 2)
+    assert batch.execute("SELECT COUNT(*) FROM other_writer").fetchone() == (1,)
+    assert "could not name match" not in capsys.readouterr().err
+    batch.close()
+
+
+def _holding_the_write_lock(db_path):
+    holder = sqlite3.connect(db_path, timeout=10.0)
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("INSERT INTO other_writer (n) VALUES (1)")
+    return holder
+
+
+def test_a_batch_that_finds_the_database_busy_tries_again(tmp_path, monkeypatch):
+    store, conn = _three_untried(tmp_path)
+    store.close()
+    db_path = tmp_path / "analytics.sqlite3"
+    batch = sqlite3.connect(db_path, timeout=0)
+    holder = _holding_the_write_lock(db_path)
+    pauses = []
+
+    def pause(seconds):
+        pauses.append(seconds)
+        if holder.in_transaction:
+            holder.commit()  # the other writer finishes during the pause
+
+    monkeypatch.setattr(deck_names_games.time, "sleep", pause)
+
+    assert deck_names_games.fill_history(batch, _deck_file()) == 3
+
+    for index in range(3):
+        assert _opponent_row(batch, f"g{index}") == ("Mono-White Auras", "list", 2)
+    assert len(pauses) == 2  # one after the busy answer, one after the batch
+    holder.close()
+    batch.close()
+
+
+def test_a_database_busy_past_the_bound_ends_the_pass_without_recording(tmp_path, monkeypatch):
+    store, conn = _three_untried(tmp_path)
+    store.close()
+    db_path = tmp_path / "analytics.sqlite3"
+    batch = sqlite3.connect(db_path, timeout=0)
+    holder = _holding_the_write_lock(db_path)
+    pauses = []
+    monkeypatch.setattr(deck_names_games.time, "sleep", pauses.append)
+
+    with pytest.raises(sqlite3.OperationalError):
+        deck_names_games.rematch_and_record(batch, _file_built("2026-11-27"))
+    with pytest.raises(sqlite3.OperationalError):
+        deck_names_games.fill_history(batch, _deck_file())
+
+    holder.rollback()
+    holder.close()
+    assert len(pauses) == 2 * (deck_names_games.BUSY_TRIES - 1)
+    for index in range(3):
+        assert _opponent_row(batch, f"g{index}") == (None, None, None)
+    assert _rematched(batch) is None
+    batch.close()

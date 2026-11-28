@@ -64,6 +64,10 @@ _SOURCE_RANK = {"list": 4, "rule": 3, "role": 2, "makeup": 1, NOTHING_FOUND: 0}
 BATCH = 50
 #: Seconds between batches, so the tracker thread takes the lock (and the GIL).
 _PAUSE = 0.01
+#: Tries to start one batch while another writer holds the database (each waits
+#: on the connection's busy timeout, 10 s for the passes' own connection) before
+#: the pass gives up; what is left is named at the next launch.
+BUSY_TRIES = 3
 
 
 class _Card:
@@ -507,19 +511,53 @@ def _in_batches(
 ) -> int:
     named = 0
     size = max(1, int(batch))
-    for start in range(0, len(match_ids), size):
+    start = 0
+    busy = 0
+    while start < len(match_ids):
         if stop is not None and stop.is_set():
             break
         chunk = match_ids[start : start + size]
-        with WRITE_LOCK, conn:
-            if not conn.in_transaction:
-                conn.execute("BEGIN")
-            for match_id in chunk:
-                _name_one(conn, match_id, deck_file)
+        with WRITE_LOCK:
+            began = _begin_immediate(conn)
+            if began:
+                with conn:
+                    for match_id in chunk:
+                        _name_one(conn, match_id, deck_file)
+        if not began:
+            # Another writer held the database past the busy timeout: try this
+            # batch again after the pause, a bounded number of times.
+            busy += 1
+            if busy >= BUSY_TRIES:
+                raise sqlite3.OperationalError(
+                    f"database is locked: {busy} tries to start a batch, none got the lock"
+                )
+            time.sleep(_PAUSE)
+            continue
+        busy = 0
         named += len(chunk)
+        start += size
         # Let the tracker thread take the lock (and the GIL) between batches.
         time.sleep(_PAUSE)
     return named
+
+
+def _begin_immediate(conn: sqlite3.Connection) -> bool:
+    """Open the batch's transaction with the write lock taken up front, waiting on
+    the connection's busy timeout. A deferred begin would read the evidence on a
+    WAL snapshot that the tracker's own commits (``live_status`` on every console
+    line, outside ``WRITE_LOCK``) can make stale, and the batch's first write would
+    then fail at once. False when the database stayed busy; a transaction the
+    caller already opened is used as it is."""
+    if conn.in_transaction:
+        return True
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as exc:
+        message = str(exc).lower()
+        if "locked" in message or "busy" in message:
+            return False
+        raise
+    return True
 
 
 def _name_one(conn: sqlite3.Connection, match_id: Any, deck_file: DeckFile) -> None:
