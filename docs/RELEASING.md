@@ -169,8 +169,11 @@ opponent deck-names file a tracker uses before its first download (see the
 maintainer's Mac (with Arena installed, for its card database) and commit it:
 
 ```bash
-venv/bin/python scripts/build_deck_names.py --bundle
+venv/bin/python scripts/build_deck_names.py --bundle --out /tmp/deck_names.json
 ```
+
+`--out` keeps the plain copy outside the checkout (its default is `./deck_names.json`);
+commit only `src/mtga_tracker/assets/deck_names.json`.
 
 The build starts from the published file. Until the bucket is set up, add
 `--previous src/mtga_tracker/assets/deck_names.json`. A refused build writes

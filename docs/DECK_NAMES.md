@@ -7,18 +7,21 @@ file is built by the maintainer once a week; trackers download it.
 
 Not done yet: the file is not published. Until the bucket below exists, every
 tracker uses the copy bundled with the app, and the daily download fails quietly.
-Nothing has been checked in a running app or in a browser yet; the numbers below
-come from the builder's own checks and a read-only report on one history.
+Nothing has been checked in a running app yet: the Matchups layout was checked in
+Chrome and Firefox against made-up data, and the numbers below come from the
+builder's own checks and a read-only report on one history.
 
 ## What you see
 
 - **Game Detail**: the Opponent Deck Type card shows the name ("Mono-Green
   Landfall" where it used to read "Mono-Green"), a line saying where it came from
   ("Matches current meta decks", "From its signature cards", "Named by Deck AI",
-  "By its colours and cards") and, when Deck AI named the deck differently, that
+  "By its colors and cards") and, when Deck AI named the deck differently, that
   name too. Replays use the same name.
 - **Live Scoreboard**: the "Looks like" line under the opponent.
-- **In-game overlay**: the opponent panel's deck line.
+- **In-game overlay**: the opponent panel's deck line. Beside a name from the file its
+  "You" box stays empty: the only record at hand would be the colours', which is not a
+  record against that deck (the Stream Kit and the Live Scoreboard show none either).
 - **Stream Kit**: the `opponent` widget's deck name.
 - **Brawl**: the commander stays the deck's name, and the deck type sits beside it
   ("Commander · Mono-Red Aggro"). Brawl gets no list or rule names.
@@ -150,17 +153,26 @@ never tried.
   makeup over none). When a later game of the match gives a weaker result, the
   stronger stored name is kept and written to every game of the match.
 - **A game stays untried** while the file has no data for its format, so a later file
-  with that format still names it.
+  with that format still names it: the history pass does, at the first launch after
+  that file arrives.
 - **Older games** are named by a background pass after launch (`fill_history`),
   newest match first.
 - **A new file** starts a re-match (`rematch_current`): matches whose first game
   started in a format's open period and that no list named are named again. Older
-  periods and list names are left alone.
+  periods and list names are left alone. A download starts it at once; at launch, once
+  the history pass is done, it runs when the file in use is newer (`built`) than the
+  one the last completed re-match used, so an app update with a newer bundled file
+  does the same. That date is kept in `maintenance_state` (`deck_names_rematch`); a
+  stopped re-match does not record it, and the first launch with deck names records
+  it without a re-match (the history pass has just used that file).
 
 Both passes run on daemon threads with their own connection, 50 matches a
 transaction under `game_derived.WRITE_LOCK` (a batch held it about 40 ms on a warm
 1,300-game copy), and stop with the tracker. Matches whose format has no pool are
-left out in SQL, so they are not read again at every launch.
+left out in SQL, so they are not read again at every launch. Each match is named in
+a savepoint: one whose naming fails is reported once ("could not name match"),
+loses only its own writes and has its untried rows marked `none`, and the batch goes
+on, so one bad match never stops a pass.
 
 A reset empties the columns with the games; backups carry them with `participants`.
 The dashboard reads them only when they exist (it never migrates) and its cache
@@ -195,7 +207,7 @@ how the file is made is open.
 ```bash
 venv/bin/python scripts/build_deck_names.py --previous none   # first run, ./deck_names.json
 venv/bin/python scripts/build_deck_names.py                   # weekly, from the published file
-venv/bin/python scripts/build_deck_names.py --bundle          # also the app's copy
+venv/bin/python scripts/build_deck_names.py --bundle --out /tmp/deck_names.json  # the app's copy
 venv/bin/python scripts/build_deck_names.py --publish         # and upload it
 ```
 
@@ -205,7 +217,8 @@ venv/bin/python scripts/build_deck_names.py --publish         # and upload it
   from the bundled copy: `--previous src/mtga_tracker/assets/deck_names.json`.
 - `--out` is where the file is written (default `./deck_names.json`). `--bundle` also
   writes `src/mtga_tracker/assets/deck_names.json`; run it before tagging a release
-  (see [RELEASING.md](RELEASING.md)).
+  (see [RELEASING.md](RELEASING.md)) with `--out` pointing outside the checkout (for
+  example `--out /tmp/deck_names.json`), and commit only the bundled asset.
 - `--publish` uploads the file (below).
 
 Run it on a machine with Arena installed. The builder reads Arena's local card
@@ -257,30 +270,38 @@ Each format is checked on its own before anything is written:
 - **Makeup** cut-offs are tuned over 162 combinations on the same hands and written
   only when the best is right at least 75% of the time.
 - **Brawl** gets the pooled roles and cut-offs tuned on its own ladder lists when
-  their names carry a role and the tuning passes. Otherwise it gets a copy marked
+  their names carry a role, the lists pass the source checks below and the tuning
+  passes. Otherwise it gets a copy marked
   provisional of the cut-offs written this run for Historic, else Standard, else
   another format, else the starting values (Aggro at 50% creatures or more and a mean mana value of
   2.3 or less; Control at 20% creatures or fewer, or 25% or fewer with 40% instants
   and sorceries). No rules and no lists.
 
 **Held back** (the run goes on): a format whose new open period has not been
-computed, has no decks, or fails the known-answer test keeps the previous file's
-periods (none without a previous file) and still gets its rules, roles and makeup. The
-run prints "Held back <format>: <reason>".
+computed, has no decks, fails the known-answer test, or is a new period (an id the
+previous file does not hold for the format) with under half the names of the previous
+file's newest one keeps the previous file's periods (none without a previous file)
+and still gets its rules, roles and makeup. The run prints "Held back <format>:
+<reason>". A new period can be under a day old and thin in the week periods change,
+which is why it is held back rather than refused.
 
 **Left out** (the run goes on): a period that just ended is dropped when it is not
 ready, has no decks, fails the source checks below or fails the known-answer test.
+Brawl's own ladder lists are dropped when they fail the source checks; Brawl then
+takes the provisional cut-offs. The run prints "Left out for <format>: <reason>".
 
 **Refused** (nothing is written or uploaded, exit 1):
 
 - no format other than Brawl has a new open period with decks;
-- a format's new period has under half the names of the previous file's newest one;
+- a format's open period, the same period id as the previous file's, has under half
+  the names it had there (the source broke);
 - over 5% of a format's lists fail to decode, or over 5% of its card entries have no
   name;
 - for a format with no previous periods, unnamed "Archetype N" lists hold over half
   the play;
-- reading the ladder fails (other than an event that is not ready), or the reader
-  refuses the new file.
+- reading the ladder fails (other than an event that is not ready), or the tracker's
+  reader refuses the new file, its 8 MB size cap included (checked on the exact text
+  before it is written or uploaded).
 
 `--publish` without the env file stops before building and exits 2.
 
@@ -357,9 +378,11 @@ The token can write to this one bucket and nothing else. If it leaks, delete it 
 ### Scheduling it
 
 `scripts/com.tappstracker.decknames.plist.example` is a launchd job that runs the
-builder with `--publish` on Wednesdays at 06:00, writes the file to
+builder with `--publish` on Fridays at 06:00, writes the file to
 `~/.config/tapps-tracker/deck_names.json` and its output to
-`~/.config/tapps-tracker/deck-names.log`. It starts from the published file, so load
+`~/.config/tapps-tracker/deck-names.log`. Ladder periods start on Tuesdays at 16:00
+UTC, so by Friday a new period has a few days of lists behind it (a Wednesday run
+could meet one under a day old). It starts from the published file, so load
 it only after the first upload. Copy it to `~/Library/LaunchAgents/`, replace the
 placeholder paths with the checkout and the account (launchd does not expand `~`),
 then:
@@ -390,8 +413,10 @@ Both live in `deck_rules/` and take effect at the next build.
   ```
 
   Condition types: `InMainboard` (all of these), `OneOrMoreInMainboard` and
-  `TwoOrMoreInMainboard` (each also as `...InMainOrSideboard`), and `DoesNotContain`
-  or `DoesNotContainMainboard`. A rule that needs a sideboard card is left out.
+  `TwoOrMoreInMainboard` (each also as `...InMainOrSideboard`, which counts the same
+  as its main-deck form: `InMainOrSideboard` is "all of these"), and `DoesNotContain`
+  or `DoesNotContainMainboard`. `DoesNotContainSideboard` is ignored (the tracker sees
+  no sideboard), and a rule that needs a sideboard card is left out.
   `Variants` are rules of their own, each with the archetype's conditions plus its
   own. A file that does not parse is skipped
   without a message, so check the JSON. Our rules count as the format's own: they go

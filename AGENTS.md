@@ -374,9 +374,14 @@ Primary code paths:
   the commanders'), `game_start` (a stored start is local time with no zone: give it
   this machine's zone before comparing it with a period), the write `name_match` /
   `name_game` (inside the caller's transaction, never commits), the history pass
-  (`start_history` → `fill_history`) and the re-match on a new file (`start_rematch`
-  → `rematch_current`: matches of each pool's open period that no list named), both
-  stopped by `stop_work` from the run loop's `finally` and `stop()`, and `shown_name` /
+  (`start_history` → `launch_work` → `fill_history`) and the re-match on a new file
+  (`rematch_current`: matches of each pool's open period that no list named; a download
+  starts it through `start_rematch`, and at launch `launch_work` runs it after the
+  history pass when the file's `built` is newer than `maintenance_state`
+  `deck_names_rematch`, the file the last completed re-match used), both stopped by
+  `stop_work` from the run loop's `finally` and `stop()`; each match of a batch is named
+  in a savepoint (`_name_one`), so one that raises is reported once, its untried rows
+  marked `none`, and the batch goes on; and `shown_name` /
   `shown_name_sql`, the one rule every reader shows: `list`/`rule` name, then the AI
   name (`deck_archetype`), then `role`/`makeup`, then the colour label. The tracker
   wires it in `tracker_analytics._start_deck_name_work` (after "Now ready to track",
@@ -384,18 +389,26 @@ Primary code paths:
   Game Detail's payload carries `deck_label` / `deck_label_source`
   (`list`/`rule`/`ai`/`role`/`makeup`/`colors`), replays use `shown_name`, and
   `/api/live` `now.deck_match` and `/api/overlay` `opponent.deck` name the live game from
-  its current cards (`live_api._live_match`); both memo keys include the file's `built`.
+  its current cards (`live_api._live_match`, a failure memoised as no name); both memo
+  keys include the file's `built`. The overlay's `opponent.record` is null beside a
+  `list`/`rule`/`role`/`makeup` name (the overlay's `opponentRecord` drops one too), as
+  the Stream Kit and Live Scoreboard show none.
 - `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's weekly
   builder of `deck_names.json` (untapped.gg ladder lists through the Deck Finder's
   `UntappedScraper`, paced a second apart; MTGOFormatData's zip; `deck_rules/`). Never
-  run by a tracker or CI, never packaged. Only `fetch_ladder`, `download_formatdata`
-  and `upload_r2` touch the network; the rest is pure and tested with made-up payloads.
+  run by a tracker or CI, never packaged. Only `fetch_ladder`, `download_formatdata`,
+  `upload_r2` and `build_deck_names.read_previous` (a URL `--previous`, the published
+  file by default) touch the network; the rest is pure and tested with made-up payloads.
   It checks before writing: per pool a new period that fails the 85% known-answer test,
-  is empty or not computed yet is held back (previous periods kept); it refuses the
-  whole build (writes and uploads nothing, exit 1) when no non-Brawl pool has a new
-  period with decks, a pool loses over half its names, over 5% of lists fail to decode
-  or of card entries have no name, or (no previous periods) unnamed lists hold over half
-  the play. `--bundle` writes the app's copy (run before tagging), `--publish` uploads to
+  is empty, is not computed yet, or is a new period id with under half the previous
+  names is held back (previous periods kept); Brawl lists that fail the source checks are
+  left out (Brawl takes the provisional cut-offs). It refuses the whole build (writes and
+  uploads nothing, exit 1) when no non-Brawl pool has a new period with decks, a pool's
+  same period loses over half its names, over 5% of lists fail to decode or of card
+  entries have no name, (no previous periods) unnamed lists hold over half the play, or
+  the tracker's reader (`parse_bytes`, 8 MB cap) refuses the text. The example launchd job
+  runs on Fridays (periods start Tuesdays 16:00 UTC). `--bundle` writes the app's copy
+  (run before tagging; commit only that asset), `--publish` uploads to
   the R2 bucket with `~/.config/tapps-tracker/deck-names-r2.env` and boto3 (the
   `deckdata` extra). `scripts/deck_names_report.py` names a database's matches read-only
   and prints the shares; `deck_rules/` holds our own rules and `aliases.json`.
@@ -1325,9 +1338,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - Opponent deck names (`deck_names*.py`): under three nonland cards seen, no name (the colour
   label stays). A name is stored per match (written to every opponent row of it, never
   recomputed on read) and never weakened (`list` > `rule` > `role` > `makeup` > `none`).
-  Besides a later game of the same match, only the re-match on a new file revisits a
-  name, and only the open period's non-list ones. A match stays NULL (untried) while the file has no data
-  for its pool, so a later file names it. Nothing here may block tracking, game end or
+  Besides a later game of the same match, only the re-match on a newer file (a download,
+  or a newer bundled copy at launch) revisits a name, and only the open period's non-list
+  ones. A match stays NULL (untried) while the file has no data for its pool, so the
+  history pass names it at the first launch after a file with that pool arrives. A match
+  whose naming raises is marked `none` and passed over. Nothing here may block tracking, game end or
   launch: game end wraps the write ("deck name" error, never costs the game), the history
   pass and re-match run on daemon threads in batches of 50 under `game_derived.WRITE_LOCK`,
   and a missing, old or malformed file means no name, never an error. The tracker fetches
@@ -1580,7 +1595,8 @@ Important tables:
   only: safe to empty, never read without the live-compute fallback. See `game_derived.py` above.
 - `maintenance_state`: watermarks for startup repair passes that would otherwise re-check all
   history at every launch (`turn_time_recovery` by `games.rowid`, `event_reassignment` by
-  `game_events.id`), stored as `"<pass version>:<watermark>"`. A pass resumes from its watermark
+  `game_events.id`; `deck_names_rematch` holds the `built` date of the deck-names file the
+  last completed re-match used), stored as `"<pass version>:<watermark>"`. A pass resumes from its watermark
   while its `*_PASS_VERSION` constant in `tracker_analytics.py` is unchanged; bump that constant
   when a fix must look at every row once more (a numbered migration also works). Backup merges
   clear the table (`merge_snapshot_into`), a reset empties it (`RESET_TABLES`), restore carries it

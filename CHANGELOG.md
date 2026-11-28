@@ -6,14 +6,14 @@
 
 ### Opponent deck names
 
-- **A name for the deck you are facing, with no AI key.** Where the tracker used to say "Mono-Green", it now says "Mono-Green Landfall". It compares the cards your opponent shows with the current meta decks of each Arena constructed format (Standard, Alchemy, Explorer, Historic and Timeless), then with archetype rules, then with what the deck's cards are ("Azorius Control"). With fewer than three cards that are not lands, the deck keeps its colour name.
+- **A name for the deck you are facing, with no AI key.** Where the tracker used to say "Mono-Green", it now says "Mono-Green Landfall". It compares the cards your opponent shows with the current meta decks of each Arena constructed format (Standard, Alchemy, Explorer, Historic and Timeless), then with archetype rules, then with what the deck's cards are ("Azorius Control"). With fewer than three cards that are not lands, the deck keeps its color name.
 - **Everywhere the opponent's deck is shown:** Game Detail (with a line saying where the name came from, and the Deck AI name too when it differs), the Live Scoreboard, the overlay's opponent panel, the Stream Kit opponent widget and replays. In Brawl the commander stays the name and the deck type sits beside it ("Commander · Mono-Red Aggro").
 - **One name per match, kept.** A Best-of-3 gets one name from all its games, and a name is never swapped for a vaguer one later. Games you recorded before this version are named in the background after launch.
-- **Deck AI names still count.** A name from the meta decks or the rules comes first; your Deck AI name comes next, before a name made from the deck's colours and card types.
+- **Deck AI names still count.** A name from the meta decks or the rules comes first; your Deck AI name comes next, before a name made from the deck's colors and card types.
 
 ### Matchups
 
-- **Your record against each opponent deck**, in a new **Matchups** table on the Overview (in the sidebar after Decks) and on every deck page. On the Overview each row opens to show your own decks against that deck. With Best-of-3 matches in view, **Game 1** and **Games 2-3** columns show how you do before and after sideboarding. Win rates from fewer than five games are shown faint, in brackets; opponents with only a colour name count as **Not named**. Brawl and limited games are left out.
+- **Your record against each opponent deck**, in a new **Matchups** table on the Overview (in the sidebar after Decks) and on every deck page. On the Overview each row opens to show your own decks against that deck. With Best-of-3 matches in view, **Game 1** and **Games 2-3** columns show how you do before and after sideboarding. Win rates from fewer than five decided games are shown faint, in brackets; opponents with only a color name count as **Not named**. Brawl and limited games are left out.
 
 ### Settings
 

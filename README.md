@@ -596,7 +596,8 @@ budget produces an empty reply.
 What leaves your machine is only the names of the cards your opponent
 revealed in that game — never your deck, your account, or your log. Nothing
 else uses the key: the live scoreboard's colors come from Arena's local card
-database, and its mid-game deck label is a local guess that reuses names
+database, and its mid-game deck label comes from the deck-names file first
+(see [deck names](docs/DECK_NAMES.md)), then a local guess that reuses names
 from earlier games.
 
 Configure it on the dashboard's **Settings** page (gear icon, top right — or

@@ -502,8 +502,20 @@ Where the code differs from the design above:
   `none`). When a later game of a Bo3 gives less, the stronger name stays on every
   game of the match.
 - **Games stay untried while the file lacks their format.** A match whose pool the
-  file has no data for is left NULL, not `none`, so the history pass names it when a
-  file with that pool arrives. Matches with no pool at all are left out in SQL.
+  file has no data for is left NULL, not `none`, so the history pass names it at the
+  first launch after a file with that pool arrives (the re-match a download starts
+  names only each format's open period). Matches with no pool at all are left out in
+  SQL.
+- **A newer file at launch names the open period again.** Not only a download starts
+  the re-match: at launch, once the history pass is done, its thread re-matches when
+  the file in use has a newer `built` date than the one the last completed re-match
+  used (an app update with a newer bundled file). That date is kept in
+  `maintenance_state` (`deck_names_rematch`); a stopped re-match does not record it,
+  and the first launch with deck names records it without a re-match.
+- **One bad match never stops a pass.** Each match of a batch is named inside a
+  savepoint. A match whose naming raises loses only its own writes, is reported once
+  on stderr and has its untried opponent rows marked `none`, so no launch reads it
+  again; the batch goes on.
 - **Batches of 50.** The history pass and the re-match name 50 matches per
   transaction under `game_derived.WRITE_LOCK`; a batch held it about 40 ms on a warm
   1,300-game copy (200 held it 150-170 ms). Both stop with the tracker.
@@ -515,12 +527,16 @@ Where the code differs from the design above:
   out game 1 never makes game 2 the first. Low-sample win rates are under five
   decided games.
 - **The builder holds a format back instead of refusing.** A format whose new period
-  is not computed yet, is empty or scores under 85% on the known-answer test keeps the
-  previous file's periods, and the build goes on. The whole build is refused only when
-  no format other than Brawl has a new period with decks, a format loses over half its
-  names, over 5% of a format's lists fail to decode or of its card entries have no
-  name, or, with no previous periods, unnamed "Archetype N" lists hold over half the
-  play.
+  is not computed yet, is empty, is a new period (one the previous file does not hold)
+  with under half the previous names, or scores under 85% on the known-answer test
+  keeps the previous file's periods, and the build goes on. The whole build is refused
+  only when no format other than Brawl has a new period with decks, a format's same
+  period loses over half its names (the source broke), over 5% of a format's lists
+  fail to decode or of its card entries have no name, or, with no previous periods,
+  unnamed "Archetype N" lists hold over half the play. Brawl's own lists failing those
+  checks only leaves them out (Brawl takes the provisional cut-offs). Before writing
+  or uploading, the script reads the new file with the tracker's own reader, size cap
+  included, and refuses the build if it would be refused.
 - **The not-ready retry.** An event the source has not computed yet (an empty
   answer) is asked twice more, 5 seconds apart, then skipped and reported.
 - **The ended period.** When the starting file lacks the period that just ended (a
