@@ -169,6 +169,7 @@ class TrackerRuntimeMixin:
             self._print_line("=" * 75)
         finally:
             self._stop_game_derived_backfill()
+            self._stop_deck_name_work()
             self.analytics.close()
 
     def stop(self):

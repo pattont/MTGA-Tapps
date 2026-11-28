@@ -769,8 +769,9 @@ def deck_threads(monkeypatch):
     """The file in use is the sample; threads started are stopped afterwards."""
     deck_file = _deck_file()
     monkeypatch.setattr(deck_names_file, "current", lambda: deck_file)
+    deck_names_games._reset_for_tests()
     yield deck_file
-    deck_names_games.stop_work()
+    deck_names_games._reset_for_tests()
 
 
 def _blocking(monkeypatch, name):
@@ -914,3 +915,111 @@ def test_a_pool_with_data_and_no_match_still_stores_none(tmp_path):
     assert deck_names_games.name_game(conn, "g1", roles_only) is None
     assert _opponent_row(conn, "g1") == (None, "none", None)
     store.close()
+
+
+# --- the passes stop with the tracker ------------------------------------------
+
+
+def test_the_run_loops_exit_stops_the_passes(monkeypatch):
+    from types import SimpleNamespace
+
+    from mtga_tracker import game_derived
+    from mtga_tracker.tracker_runtime import TrackerRuntimeMixin
+
+    stopped = []
+    monkeypatch.setattr(deck_names_games, "stop_work", lambda *a, **k: stopped.append("names"))
+    monkeypatch.setattr(game_derived, "stop_backfill", lambda *a, **k: stopped.append("derived"))
+
+    class BareTracker(TrackerRuntimeMixin):
+        waiting_for_next_game = False
+        parser = SimpleNamespace(reset_position=lambda: None)
+        analytics = SimpleNamespace(close=lambda: stopped.append("closed"))
+
+        def _process_new_events(self):
+            # The app's stop_tracker: request_stop, then the loop ends.
+            self.request_stop()
+
+        def __getattr__(self, name):  # every other startup helper is a no-op here
+            if name.startswith("_"):
+                return lambda *args, **kwargs: None
+            raise AttributeError(name)
+
+    BareTracker().start()
+    assert stopped == ["derived", "names", "closed"]
+
+    class InterruptedTracker(BareTracker):
+        def _process_new_events(self):
+            raise KeyboardInterrupt  # Ctrl+C in the console tracker
+
+    stopped.clear()
+    InterruptedTracker().start()
+    assert stopped == ["derived", "names", "closed"]
+
+
+def test_rematch_current_stops_on_its_event(tmp_path, monkeypatch):
+    store, conn = _store(tmp_path)
+    for index in range(3):
+        _match(conn, f"M{index}", "Ladder")
+        _game(conn, f"g{index}", f"M{index}", f"2026-11-2{index}T12:00:00", AURAS)
+        _set_row(conn, f"g{index}", "Mono-White Aggro", "role")
+    conn.commit()
+    monkeypatch.setattr(deck_names_games, "BATCH", 1)
+    stop = threading.Event()
+    real = deck_names_games.name_match
+
+    def name_then_stop(conn, match_id, deck_file):
+        stop.set()
+        return real(conn, match_id, deck_file)
+
+    monkeypatch.setattr(deck_names_games, "name_match", name_then_stop)
+
+    assert deck_names_games.rematch_current(conn, _deck_file(), stop) == 1
+    sources = [_opponent_row(conn, f"g{index}")[1] for index in range(3)]
+    assert sorted(sources) == ["list", "role", "role"]
+    store.close()
+
+
+def test_a_rematch_after_a_stop_starts_nothing_and_keeps_the_stop(
+    tmp_path, monkeypatch, deck_threads
+):
+    store, conn = _store(tmp_path)
+    store.close()
+    db_path = tmp_path / "analytics.sqlite3"
+    at_start, at_end = [], []
+    release = threading.Event()
+    running = threading.Event()
+
+    def slow_history(conn, deck_file, stop=None, batch=200):
+        at_start.append(stop.is_set())
+        running.set()
+        release.wait(5)
+        at_end.append(stop.is_set())
+        return 0
+
+    monkeypatch.setattr(deck_names_games, "fill_history", slow_history)
+    rematch_started, rematch_release, rematch_calls = _blocking(monkeypatch, "rematch_current")
+    rematch_release.set()
+
+    assert deck_names_games.start_history(db_path) is True
+    assert running.wait(5)
+    # The tracker stops; the pass is still finishing its batch.
+    deck_names_games.stop_work(timeout=0.05)
+    # The download thread outlives the tracker and finds a new file.
+    assert deck_names_games.start_rematch(db_path) is False
+    release.set()
+    deck_names_games.stop_work()
+    # The refused re-match did not un-stop the pass under way.
+    assert at_end == [True]
+    assert rematch_calls == []
+    assert deck_names_games.start_rematch(db_path) is False
+
+    # The tracker's next launch starts again, and a re-match may follow.
+    release.clear()
+    running.clear()
+    assert deck_names_games.start_history(db_path) is True
+    assert running.wait(5)
+    assert deck_names_games.start_rematch(db_path) is True
+    assert rematch_started.wait(5)
+    release.set()
+    deck_names_games.stop_work()
+    assert at_start == [False, False]

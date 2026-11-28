@@ -52,8 +52,11 @@ _NAME_CHUNK = 200
 #: How a source ranks: a stored name is only replaced by an equal or better one.
 #: NULL (never tried) and any unknown value rank lowest.
 _SOURCE_RANK = {"list": 4, "rule": 3, "role": 2, "makeup": 1, NOTHING_FOUND: 0}
-#: Matches named per transaction by the history pass and the re-match.
-BATCH = 200
+#: Matches named per transaction by the history pass and the re-match. The
+#: game-end save waits on ``WRITE_LOCK`` while a batch holds it: about 0.8 ms
+#: a match on a warm 1,300-game copy (a 200-match batch held it 150-170 ms;
+#: 50 hold it 40-46 ms), several times that with a cold disk cache.
+BATCH = 50
 #: Seconds between batches, so the tracker thread takes the lock (and the GIL).
 _PAUSE = 0.01
 
@@ -266,11 +269,16 @@ def fill_history(
     return _in_batches(conn, deck_file, outstanding, stop, batch)
 
 
-def rematch_current(conn: sqlite3.Connection, deck_file: Optional[DeckFile]) -> int:
+def rematch_current(
+    conn: sqlite3.Connection,
+    deck_file: Optional[DeckFile],
+    stop: Optional[threading.Event] = None,
+) -> int:
     """Name again, with a new file, the matches of each format's open period
     (``end`` null) that no list named: a match whose first game started at or
     after that period's start. Older periods and list names are left alone.
-    Returns the matches named again."""
+    Returns the matches named again; stops between batches once ``stop`` is
+    set."""
     if deck_file is None or not columns_ready(conn):
         return 0
     formats: Dict[str, List[str]] = {}
@@ -296,7 +304,7 @@ def rematch_current(conn: sqlite3.Connection, deck_file: Optional[DeckFile]) -> 
                 started = _moment(game_start(first))
                 if started is not None and started >= since:
                     outstanding.append(match_id)
-    return _in_batches(conn, deck_file, outstanding, None, BATCH)
+    return _in_batches(conn, deck_file, outstanding, stop, BATCH)
 
 
 def _format_pools(conn: sqlite3.Connection) -> List[Tuple[str, str]]:
@@ -350,6 +358,9 @@ def _rank(source: Optional[str]) -> int:
 # --- background threads ------------------------------------------------------
 
 _threads: Dict[str, threading.Thread] = {}
+#: Set by ``stop_work`` (the tracker stopping) and cleared only by the next
+#: launch's ``start_history``: the download thread outlives the tracker, and a
+#: new file must not start a re-match, or resume a stopped pass, meanwhile.
 _stop = threading.Event()
 _guard = threading.Lock()
 
@@ -357,21 +368,26 @@ _guard = threading.Lock()
 def start_history(db_path: Optional[Path]) -> bool:
     """Run ``fill_history`` on a daemon thread with its own connection. False
     when there is no deck-names file, the database lacks the columns or a
-    history pass is already running. Loads the file now, so the first game end
-    does not pay for reading it."""
+    history pass is already running, or when a pass stopped with the last
+    tracker is still finishing. This is the tracker's launch: it lifts the stop
+    ``stop_work`` set. Loads the file now, so the first game end does not pay
+    for reading it."""
     return _start("history", db_path, lambda conn, deck_file: fill_history(conn, deck_file, _stop))
 
 
 def start_rematch(db_path: Optional[Path]) -> bool:
     """Run ``rematch_current`` on a daemon thread with its own connection (the
-    tracker calls it when a new deck-names file has been downloaded). False as
-    for ``start_history``, or when a re-match is already running."""
-    return _start("rematch", db_path, lambda conn, deck_file: rematch_current(conn, deck_file))
+    tracker calls it when a new deck-names file has been downloaded). False
+    when there is no file, the database lacks the columns, a re-match is
+    already running or the tracker has stopped (``stop_work``)."""
+    return _start(
+        "rematch", db_path, lambda conn, deck_file: rematch_current(conn, deck_file, _stop)
+    )
 
 
 def stop_work(timeout: float = 5.0) -> None:
-    """Ask the history pass to stop after its current batch and wait for both
-    threads."""
+    """Ask both passes to stop after their current batch and wait for them.
+    Nothing starts again until the next ``start_history``."""
     with _guard:
         _stop.set()
         threads = list(_threads.values())
@@ -386,13 +402,21 @@ def _start(
     if db_path is None:
         return False
     with _guard:
+        if kind == "history":
+            # A launch. A pass still alive is either this one already running
+            # or one stopped with the last tracker and finishing its batch:
+            # never lift the stop under it.
+            if any(thread.is_alive() for thread in _threads.values()):
+                return False
+            _stop.clear()
+        elif _stop.is_set():
+            return False
         running = _threads.get(kind)
         if running is not None and running.is_alive():
             return False
         deck_file = deck_names_file.current()
         if deck_file is None or not _columns_ready_at(Path(db_path)):
             return False
-        _stop.clear()
         thread = threading.Thread(
             target=_run,
             args=(kind, Path(db_path), deck_file, work),
@@ -512,3 +536,11 @@ def _letters(identities: Iterable[str]) -> str:
 
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _reset_for_tests() -> None:
+    """Stop and forget the threads and lift the stop (tests only)."""
+    stop_work()
+    with _guard:
+        _threads.clear()
+        _stop.clear()
