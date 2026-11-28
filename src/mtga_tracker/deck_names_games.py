@@ -13,18 +13,32 @@ The tracker calls ``name_game`` at game end, after the game's card rows are
 saved, inside its own write transaction. Nothing here commits: the caller owns
 the transaction. It only reads and updates rows that exist, so it is safe for a
 match whose later games are still being played.
+
+A stored name is never replaced by a weaker one (list > rule > role > makeup >
+none): when the new result ranks below the best already stored on the match,
+that one is kept and written to every game of the match.
+
+Older games are named by ``fill_history`` on a daemon thread
+(``start_history``, after "Now ready to track"); a new deck-names file names
+again the matches of each format's open period that no list named
+(``rematch_current`` through ``start_rematch``). Both work in batches, one
+transaction each, under ``game_derived.WRITE_LOCK``.
 """
 
 import re
 import sqlite3
+import sys
+import threading
+import time
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from pathlib import Path
+from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from . import deck_names
+from . import deck_names, deck_names_file
 from .colors import normalize_colors
 from .deck_names import CardInfo, DeckFile, Match
 from .format_normalizer import deck_pool
-from .game_derived import _chunks
+from .game_derived import WRITE_LOCK, _chunks
 
 COLUMNS = ("deck_match", "deck_match_source", "deck_match_period")
 NOTHING_FOUND = "none"
@@ -35,6 +49,13 @@ _LAND_SUFFIX_RE = re.compile(r"\(\s*land\s*\)\s*$", re.IGNORECASE)
 #: Normalized names per statement when looking cards up by name (two LIKE
 #: patterns each).
 _NAME_CHUNK = 200
+#: How a source ranks: a stored name is only replaced by an equal or better one.
+#: NULL (never tried) and any unknown value rank lowest.
+_SOURCE_RANK = {"list": 4, "rule": 3, "role": 2, "makeup": 1, NOTHING_FOUND: 0}
+#: Matches named per transaction by the history pass and the re-match.
+BATCH = 200
+#: Seconds between batches, so the tracker thread takes the lock (and the GIL).
+_PAUSE = 0.01
 
 
 class _Card:
@@ -144,21 +165,26 @@ def name_match(
     ).fetchone()
     if first is None:
         return None
-    opponents = [
-        str(pid)
-        for (pid,) in conn.execute(
-            "SELECT p.id FROM participants p JOIN games g ON g.id = p.game_id "
-            "WHERE g.match_id = ? AND p.role = 'opponent'",
-            (match_id,),
-        )
-    ]
-    if not opponents:
+    rows = conn.execute(
+        "SELECT p.id, p.deck_match, p.deck_match_source, p.deck_match_period "
+        "FROM participants p JOIN games g ON g.id = p.game_id "
+        "WHERE g.match_id = ? AND p.role = 'opponent' ORDER BY g.started_at, g.id",
+        (match_id,),
+    ).fetchall()
+    if not rows:
         return None
+    opponents = [str(row[0]) for row in rows]
     seen, colours, info = evidence(conn, opponents)
     if pool == "brawl":
         colours = _commander_colours(conn, opponents) or colours
     result = deck_names.match(deck_file, pool, seen, colours, game_start(first[0]), info)
     values = (result.name, result.source, result.period) if result else (None, NOTHING_FOUND, None)
+    # Never a weaker name over a stronger one: keep the best stored (the
+    # first game's on a tie) and give it to every game of the match.
+    kept = max(rows, key=lambda row: _rank(row[2]))
+    if _rank(kept[2]) > _rank(values[1]) and kept[1] is not None:
+        values = (kept[1], kept[2], kept[3])
+        result = Match(kept[1], kept[2], kept[3])
     for placeholders, chunk in _chunks(opponents):
         conn.execute(
             "UPDATE participants SET deck_match = ?, deck_match_source = ?, "
@@ -178,6 +204,222 @@ def name_game(
     if row is None:
         return None
     return name_match(conn, row[0], deck_file)
+
+
+def pending(
+    conn: sqlite3.Connection, limit: int, pools: Optional[Collection[str]] = None
+) -> List[Any]:
+    """Matches with an opponent row never tried (``deck_match_source`` NULL),
+    the match with the newest such game first.
+
+    Matches whose format has no deck pool (limited, an unknown queue) can never
+    be named and are left out, so they are not read again at every launch; with
+    ``pools``, so are matches of a pool not in it (the file has no data for it
+    yet). Empty when the database lacks the columns.
+    """
+    if not columns_ready(conn):
+        return []
+    formats = [raw for raw, pool in _format_pools(conn) if pools is None or pool in pools]
+    found: List[Tuple[str, Any]] = []
+    for placeholders, chunk in _chunks(formats):
+        found.extend(
+            (newest or "", match_id)
+            for match_id, newest in conn.execute(
+                "SELECT g.match_id, MAX(COALESCE(g.started_at, g.ended_at)) "
+                "FROM participants p JOIN games g ON g.id = p.game_id "
+                "JOIN matches m ON m.id = g.match_id "
+                "WHERE p.role = 'opponent' AND p.deck_match_source IS NULL "
+                f"AND m.format IN ({placeholders}) "
+                "GROUP BY g.match_id",
+                chunk,
+            )
+        )
+    found.sort(key=lambda entry: entry[0], reverse=True)
+    return [match_id for _newest, match_id in found[: int(limit)]]
+
+
+def fill_history(
+    conn: sqlite3.Connection,
+    deck_file: Optional[DeckFile],
+    stop: Optional[threading.Event] = None,
+    batch: int = BATCH,
+) -> int:
+    """Name every match never tried, newest first, ``batch`` matches a
+    transaction under ``WRITE_LOCK``. Returns the matches named or marked
+    ``none``. Safe to stop between batches: what is left is found again on the
+    next run."""
+    if deck_file is None or not columns_ready(conn):
+        return 0
+    # One look for everything outstanding, then batches: asking again before
+    # every batch would read the whole history each time.
+    outstanding = pending(conn, 1_000_000_000, deck_file.formats)
+    return _in_batches(conn, deck_file, outstanding, stop, batch)
+
+
+def rematch_current(conn: sqlite3.Connection, deck_file: Optional[DeckFile]) -> int:
+    """Name again, with a new file, the matches of each format's open period
+    (``end`` null) that no list named: a match whose first game started at or
+    after that period's start. Older periods and list names are left alone.
+    Returns the matches named again."""
+    if deck_file is None or not columns_ready(conn):
+        return 0
+    formats: Dict[str, List[str]] = {}
+    for raw, pool in _format_pools(conn):
+        formats.setdefault(pool, []).append(raw)
+    outstanding: List[Any] = []
+    for pool, fmt in deck_file.formats.items():
+        opened = [period for period in fmt.periods if period.end is None]
+        if not opened or pool not in formats:
+            continue
+        since = min(_moment(period.start) for period in opened)
+        if since is None:
+            continue
+        for placeholders, chunk in _chunks(formats[pool]):
+            for match_id, first in conn.execute(
+                "SELECT g.match_id, MIN(g.started_at) FROM games g "
+                "JOIN matches m ON m.id = g.match_id "
+                "JOIN participants p ON p.game_id = g.id AND p.role = 'opponent' "
+                f"WHERE m.format IN ({placeholders}) GROUP BY g.match_id "
+                "HAVING MAX(p.deck_match_source IS NULL OR p.deck_match_source != 'list') = 1",
+                chunk,
+            ):
+                started = _moment(game_start(first))
+                if started is not None and started >= since:
+                    outstanding.append(match_id)
+    return _in_batches(conn, deck_file, outstanding, None, BATCH)
+
+
+def _format_pools(conn: sqlite3.Connection) -> List[Tuple[str, str]]:
+    """Each stored match format that has a deck pool, with that pool (a few
+    dozen distinct formats however long the history)."""
+    found = []
+    for (raw,) in conn.execute("SELECT DISTINCT format FROM matches WHERE format IS NOT NULL"):
+        pool = deck_pool(raw)
+        if pool is not None:
+            found.append((raw, pool))
+    return found
+
+
+def _in_batches(
+    conn: sqlite3.Connection,
+    deck_file: DeckFile,
+    match_ids: Sequence[Any],
+    stop: Optional[threading.Event],
+    batch: int,
+) -> int:
+    named = 0
+    size = max(1, int(batch))
+    for start in range(0, len(match_ids), size):
+        if stop is not None and stop.is_set():
+            break
+        chunk = match_ids[start : start + size]
+        with WRITE_LOCK, conn:
+            for match_id in chunk:
+                name_match(conn, match_id, deck_file)
+        named += len(chunk)
+        # Let the tracker thread take the lock (and the GIL) between batches.
+        time.sleep(_PAUSE)
+    return named
+
+
+def _moment(text: Optional[str]) -> Optional[datetime]:
+    """An aware time from an ISO string with a zone, or None."""
+    if not text:
+        return None
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _rank(source: Optional[str]) -> int:
+    return _SOURCE_RANK.get(source, -1) if source is not None else -1
+
+
+# --- background threads ------------------------------------------------------
+
+_threads: Dict[str, threading.Thread] = {}
+_stop = threading.Event()
+_guard = threading.Lock()
+
+
+def start_history(db_path: Optional[Path]) -> bool:
+    """Run ``fill_history`` on a daemon thread with its own connection. False
+    when there is no deck-names file, the database lacks the columns or a
+    history pass is already running. Loads the file now, so the first game end
+    does not pay for reading it."""
+    return _start("history", db_path, lambda conn, deck_file: fill_history(conn, deck_file, _stop))
+
+
+def start_rematch(db_path: Optional[Path]) -> bool:
+    """Run ``rematch_current`` on a daemon thread with its own connection (the
+    tracker calls it when a new deck-names file has been downloaded). False as
+    for ``start_history``, or when a re-match is already running."""
+    return _start("rematch", db_path, lambda conn, deck_file: rematch_current(conn, deck_file))
+
+
+def stop_work(timeout: float = 5.0) -> None:
+    """Ask the history pass to stop after its current batch and wait for both
+    threads."""
+    with _guard:
+        _stop.set()
+        threads = list(_threads.values())
+    for thread in threads:
+        if thread.is_alive():
+            thread.join(timeout)
+
+
+def _start(
+    kind: str, db_path: Optional[Path], work: Callable[[sqlite3.Connection, DeckFile], int]
+) -> bool:
+    if db_path is None:
+        return False
+    with _guard:
+        running = _threads.get(kind)
+        if running is not None and running.is_alive():
+            return False
+        deck_file = deck_names_file.current()
+        if deck_file is None or not _columns_ready_at(Path(db_path)):
+            return False
+        _stop.clear()
+        thread = threading.Thread(
+            target=_run,
+            args=(kind, Path(db_path), deck_file, work),
+            name=f"deck-names-{kind}",
+            daemon=True,
+        )
+        _threads[kind] = thread
+        thread.start()
+        return True
+
+
+def _run(
+    kind: str,
+    db_path: Path,
+    deck_file: DeckFile,
+    work: Callable[[sqlite3.Connection, DeckFile], int],
+) -> None:
+    try:
+        conn = sqlite3.connect(db_path, timeout=10.0)
+        try:
+            conn.execute("PRAGMA busy_timeout = 10000")
+            work(conn, deck_file)
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001 - names are extra: never take the tracker down
+        print(f"Deck names: the {kind} pass failed ({exc})", file=sys.stderr)
+
+
+def _columns_ready_at(db_path: Path) -> bool:
+    try:
+        conn = sqlite3.connect(db_path, timeout=10.0)
+    except sqlite3.Error:
+        return False
+    try:
+        return columns_ready(conn)
+    finally:
+        conn.close()
 
 
 def _commander_colours(conn: sqlite3.Connection, opponent_ids: Sequence[str]) -> str:

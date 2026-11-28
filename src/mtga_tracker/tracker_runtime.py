@@ -119,6 +119,9 @@ class TrackerRuntimeMixin:
         # older rules) get theirs now, on a background thread: seconds of
         # work on a long history, and tracking must not wait for it.
         self._start_game_derived_backfill(at_launch=True)
+        # Opponent deck names for older games, and again for the current
+        # period's games whenever a new deck-names file arrives.
+        self._start_deck_name_work()
 
         # Start from current end of file
         self.parser.reset_position()
@@ -172,6 +175,7 @@ class TrackerRuntimeMixin:
         """Stop tracking cards."""
         self.running = False
         self._stop_game_derived_backfill()
+        self._stop_deck_name_work()
         self.analytics.close()
 
     @staticmethod
@@ -180,6 +184,15 @@ class TrackerRuntimeMixin:
             from . import game_derived
 
             game_derived.stop_backfill()
+        except Exception:
+            return
+
+    @staticmethod
+    def _stop_deck_name_work() -> None:
+        try:
+            from . import deck_names_games
+
+            deck_names_games.stop_work()
         except Exception:
             return
 

@@ -2250,6 +2250,17 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         except Exception:
             return
 
+    def _start_deck_name_work(self) -> None:
+        """Name the opponent decks of games recorded before deck names existed,
+        and name the current period's games again when a new deck-names file
+        is downloaded, both on background threads. Never blocks tracking."""
+        try:
+            path = self._analytics_store().path
+            deck_names_games.start_history(path)
+            deck_names_file.start_updates(lambda: deck_names_games.start_rematch(path))
+        except Exception:
+            return
+
     @staticmethod
     def _tell_dashboard_values_ready(path: Any) -> None:
         try:
