@@ -507,10 +507,214 @@ def test_brawl_uses_no_lists_and_no_rules():
     assert match(f, "brawl", RULE_CARDS, "R", IN_P2) is None
 
 
-def test_match_takes_card_info_without_using_it_yet():
+def test_a_list_name_wins_over_card_info():
     info = {card: deck_names.CardInfo("creature", 2.0) for card in A_CARDS}
     assert match(F, "standard", A_CARDS, "W", IN_P2, card_info=info) == Match(
         "Mono-White Auras", "list", 2
+    )
+
+
+CardInfo = deck_names.CardInfo
+FILLER = ["made-up card one", "made-up card two", "made-up card three"]
+
+
+def _info(*groups):
+    """card_info from (cards, primary type, mana value) groups."""
+    return {card: CardInfo(kind, mana) for cards, kind, mana in groups for card in cards}
+
+
+def _cards(prefix, count):
+    return [f"{prefix} {i}" for i in range(count)]
+
+
+def test_role_constants():
+    assert deck_names.ROLE_SHARE == 0.3
+    assert deck_names.ROLE_MIN_HITS == 2
+    assert deck_names.MAKEUP_MIN_CARDS == 5
+
+
+def test_role_needs_two_cards_and_thirty_percent():
+    # 1 of 3 role cards: under two hits
+    assert match(F, "standard", ["no more lies"] + FILLER[:2], "WU", IN_P2) is None
+    # 2 of 5: 40%
+    seen = ["no more lies", "memory deluge"] + FILLER
+    assert match(F, "standard", seen, "WU", IN_P2) == Match("Azorius Control", "role", None)
+    # 2 of 7: under 30%
+    seen = ["no more lies", "memory deluge"] + _cards("made-up filler", 5)
+    assert match(F, "standard", seen, "WU", IN_P2) is None
+    # No colour known: the bare role
+    seen = ["no more lies", "memory deluge"] + FILLER
+    assert match(F, "standard", seen, "", None) == Match("Control", "role", None)
+
+
+def test_role_with_the_largest_share_wins_and_a_tie_goes_to_the_first_name():
+    seen = ["no more lies", "memory deluge", "sunfall", "heartfire hero", "emberheart challenger"]
+    assert match(F, "standard", seen, "W", None) == Match("Mono-White Control", "role", None)
+
+    def tied_roles(d):
+        d["formats"]["standard"]["roles"] = {
+            "Zoo": ["card a", "card b"],
+            "Burn": ["card c", "card d"],
+        }
+
+    f = _variant(tied_roles)
+    seen = ["card a", "card b", "card c", "card d", "card e"]
+    assert match(f, "standard", seen, "R", None) == Match("Mono-Red Burn", "role", None)
+
+
+MAKEUP_CARDS = _cards("made-up makeup card", 8)
+
+
+def test_makeup_aggro_control_midrange():
+    five = MAKEUP_CARDS[:5]
+    # 3 of 5 creatures (60%), mean mana value 2.0: Aggro
+    aggro = _info((five[:3], "Creature", 1.0), (five[3:], "Instant", 3.5))
+    assert match(F, "standard", five, "R", IN_P2, aggro) == Match("Mono-Red Aggro", "makeup", None)
+    # 1 of 5 creatures (20%): Control
+    control = _info((five[:1], "creature", 4.0), (five[1:], "enchantment", 3.0))
+    assert match(F, "standard", five, "WU", IN_P2, control) == Match(
+        "Azorius Control", "makeup", None
+    )
+    # 3 of 5 creatures, mean mana value 3.0: Midrange
+    midrange = _info((five[:3], "Creature", 3.0), (five[3:], "Sorcery", 3.0))
+    assert match(F, "standard", five, "BG", IN_P2, midrange) == Match(
+        "Golgari Midrange", "makeup", None
+    )
+    # 25% creatures with 50% instants and sorceries: Control
+    spells = _info(
+        (MAKEUP_CARDS[:2], "Creature", 3.0),
+        (MAKEUP_CARDS[2:4], "Instant", 2.0),
+        (MAKEUP_CARDS[4:6], "Sorcery", 2.0),
+        (MAKEUP_CARDS[6:], "Artifact", 2.0),
+    )
+    assert match(F, "standard", MAKEUP_CARDS, "U", None, spells) == Match(
+        "Mono-Blue Control", "makeup", None
+    )
+    # 25% creatures with only 37.5% instants and sorceries: Midrange
+    fewer_spells = _info(
+        (MAKEUP_CARDS[:2], "Creature", 3.0),
+        (MAKEUP_CARDS[2:5], "Instant", 2.0),
+        (MAKEUP_CARDS[5:], "Artifact", 2.0),
+    )
+    assert match(F, "standard", MAKEUP_CARDS, "U", None, fewer_spells) == Match(
+        "Mono-Blue Midrange", "makeup", None
+    )
+
+
+def test_makeup_needs_five_known_cards():
+    six = MAKEUP_CARDS[:6]
+    # Four cards with a type, one with an empty type and one with no info: nothing
+    info = _info((six[:4], "Creature", 1.0), (six[4:5], "", 1.0))
+    assert match(F, "standard", six, "R", None, info) is None
+    # A fifth card with a type: named
+    info[six[5]] = CardInfo("creature", 1.0)
+    assert match(F, "standard", six, "R", None, info) == Match("Mono-Red Aggro", "makeup", None)
+    # A makeup block is needed too
+    f = _variant(lambda d: d["formats"]["standard"].pop("makeup"))
+    assert match(f, "standard", six, "R", None, info) is None
+
+
+def test_makeup_with_no_known_types_is_none_not_an_error():
+    five = MAKEUP_CARDS[:5]
+    assert match(F, "standard", five, "R", None, {}) is None
+    assert match(F, "standard", five, "R", None, None) is None
+    assert match(F, "standard", five, "R", None, _info((five, "", 2.0))) is None
+
+
+def test_makeup_ignores_cards_without_a_mana_value():
+    five = MAKEUP_CARDS[:5]
+    # Counted as 0 the two cards would bring the mean to 1.5 (Aggro); left out it is 2.5.
+    info = _info((five[:3], "Creature", 2.5), (five[3:], "Instant", None))
+    assert match(F, "standard", five, "R", None, info) == Match("Mono-Red Midrange", "makeup", None)
+    info = _info((five[:3], "Creature", 2.0), (five[3:], "Instant", None))
+    assert match(F, "standard", five, "R", None, info) == Match("Mono-Red Aggro", "makeup", None)
+    # With no mana value at all the creature share alone cannot make it Aggro.
+    info = _info((five, "Creature", None))
+    assert match(F, "standard", five, "R", None, info) == Match("Mono-Red Midrange", "makeup", None)
+    info = _info((five, "Instant", None))
+    assert match(F, "standard", five, "R", None, info) == Match("Mono-Red Control", "makeup", None)
+
+
+def test_brawl_uses_roles_and_makeup_only():
+    def copy_standard_into_brawl(d):
+        std = d["formats"]["standard"]
+        d["formats"]["brawl"].update(rules=std["rules"], periods=std["periods"])
+
+    f = _variant(copy_standard_into_brawl)
+    seen = RULE_CARDS + ["heartfire hero", "emberheart challenger"]
+    # Standard: the Energy rule names it.
+    assert match(f, "standard", seen, "R", None) == Match("Mono-Red Energy", "rule", None)
+    # Brawl: no rule and no list; the Aggro role names it with the colours passed in.
+    assert match(f, "brawl", seen, "R", IN_P2) == Match("Mono-Red Aggro", "role", None)
+    # Brawl's own makeup cut-offs: a mean mana value of 2.6 is Midrange in Standard
+    # (Aggro up to 2.3) and Aggro in Brawl (up to 2.8).
+    five = MAKEUP_CARDS[:5]
+    info = _info((five[:3], "Creature", 2.6), (five[3:], "Instant", 2.6))
+    assert match(f, "standard", five, "R", None, info) == Match("Mono-Red Midrange", "makeup", None)
+    assert match(f, "brawl", five, "R", IN_P2, info) == Match("Mono-Red Aggro", "makeup", None)
+    # 40% creatures: under Brawl's 45% for Aggro.
+    info = _info((five[:2], "Creature", 2.0), (five[2:], "Artifact", 2.0))
+    assert match(f, "brawl", five, "R", IN_P2, info) == Match("Mono-Red Midrange", "makeup", None)
+    # Step 1 holds in Brawl too.
+    assert match(f, "brawl", ["heartfire hero", "emberheart challenger"], "R", IN_P2) is None
+
+
+ORDERED_ROLES = {
+    "Aggro": ["list card 1", "list card 2", "role card", "plain card 1", "plain card 2"]
+}
+
+
+def _ordered_file(roles=ORDERED_ROLES):
+    """One plain and one named ladder deck, a rule, ``roles`` and the Standard cut-offs."""
+    cards = {"list card 1": 1.0, "list card 2": 1.0, "list card 3": 1.0}
+    plain = {f"plain card {i}": 1.0 for i in range(1, 6)}
+    period = {
+        "id": 9,
+        "start": "2026-11-01T00:00:00+00:00",
+        "end": None,
+        "decks": [
+            _ladder("Named Deck", "R", 100, cards),
+            dict(_ladder("Mardu", "WBR", 100, plain), plain=True),
+        ],
+    }
+    standard = copy.deepcopy(_standard(SAMPLE_FILE))
+    standard.update(
+        periods=[period],
+        rules=[{"name": "Ruled", "color": True, "own": True, "all": ["list card 1"]}],
+        roles=roles,
+    )
+    return deck_names.parse_file(
+        {"schema": 1, "built": "2026-11-27", "formats": {"standard": standard}}
+    )
+
+
+def test_order_is_list_rule_role_makeup():
+    f = _ordered_file()
+    listed = ["list card 1", "list card 2", "list card 3"]
+    everything = listed + ["role card"] + FILLER + MAKEUP_CARDS
+    # Every card an instant: the makeup step alone would say Control wherever five are seen.
+    info = _info((everything, "Instant", 2.0))
+    # The list wins over the rule, the role and the makeup.
+    assert match(f, "standard", listed, "R", IN_P2, info) == Match("Named Deck", "list", 9)
+    # No period: the rule wins over the role and the makeup.
+    assert match(f, "standard", listed, "R", None, info) == Match("Mono-Red Ruled", "rule", None)
+    # No rule holds: the role wins over the makeup.
+    seen = ["list card 2", "role card"] + FILLER
+    assert match(f, "standard", seen, "R", None, info) == Match("Mono-Red Aggro", "role", None)
+    # Nothing else: the makeup.
+    assert match(f, "standard", MAKEUP_CARDS[:5], "R", None, info) == Match(
+        "Mono-Red Control", "makeup", None
+    )
+
+
+def test_plain_list_lends_its_colours_and_period_to_role_and_makeup():
+    plain = ["plain card 1", "plain card 2", "plain card 3"]
+    assert match(_ordered_file(), "standard", plain, "R", IN_P2) == Match("Mardu Aggro", "role", 9)
+    # Without the role, the makeup step takes the plain list's colours and period.
+    seen = plain + ["plain card 4", "plain card 5"]
+    info = _info((seen, "Creature", 2.0))
+    assert match(_ordered_file(roles={}), "standard", seen, "R", IN_P2, info) == Match(
+        "Mardu Aggro", "makeup", 9
     )
 
 

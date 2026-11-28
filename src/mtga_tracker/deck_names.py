@@ -6,7 +6,8 @@ periods with each card's share. ``parse_file`` turns the decoded JSON into
 read-only types and refuses anything outside the format's limits with a
 ``DeckFileError``; unknown keys and formats are ignored. ``match`` names an
 opponent's deck from the nonland cards seen: the ladder lists of the game's
-period first, then the naming rules. Pure: no I/O here.
+period first, then the naming rules, the role card lists and the makeup of the
+cards (Brawl uses only the last two). Pure: no I/O here.
 """
 
 import json
@@ -38,6 +39,9 @@ LIST_FLOOR = 0.5
 LIST_MIN_HITS = 3
 LIST_MARGIN = 0.08
 LIST_CARD_SHARE = 0.05
+ROLE_SHARE = 0.3
+ROLE_MIN_HITS = 2
+MAKEUP_MIN_CARDS = 5
 
 _TYPE_SUFFIX_RE = re.compile(r"\s*\([^()]*\)\s*$")
 
@@ -132,31 +136,42 @@ def match(
     """Name the opponent's deck, or None.
 
     ``seen`` holds the normalized nonland card names seen, ``colours`` their colour
-    letters, ``started_at`` the game's start. Under ``MIN_CARDS`` cards, nothing.
-    Then the ladder lists of the period holding the game; a list whose name is
-    only colours ("Mardu") is not a name, but lends its colours and period to a
-    rule's name. Then the format's rules. Brawl uses neither. ``card_info`` is for
-    the role and makeup steps, which are not here yet.
+    letters (in Brawl, the commander's), ``started_at`` the game's start and
+    ``card_info`` each seen card's type and mana value. Under ``MIN_CARDS`` cards,
+    nothing. Then the ladder lists of the period holding the game; a list whose
+    name is only colours ("Mardu") is not a name, but lends its colours and period
+    to a later step's name. Then the format's rules, then its role card lists, then
+    the makeup of the seen cards. Brawl uses only the role and makeup steps.
     """
     fmt = deck_file.formats.get(pool)
     cards = frozenset(card for card in seen if card)
-    if fmt is None or len(cards) < MIN_CARDS or pool == "brawl":
+    if fmt is None or len(cards) < MIN_CARDS:
         return None
-    colours_seen = frozenset(letter for letter in (colours or "").upper() if letter in COLOUR_ORDER)
     letters = normalize_colors(colours)
     period_id: Optional[int] = None
-    period = period_for(fmt, started_at)
-    if period is not None:
-        deck = _best_list(period, cards, colours_seen)
-        if deck is not None and not deck.plain:
-            return Match(deck.name, "list", period.id)
-        if deck is not None:
-            period_id = period.id
-            if deck.colours is not None:
-                letters = "".join(letter for letter in COLOUR_ORDER if letter in deck.colours)
-    rule = _best_rule(fmt.rules, cards)
-    if rule is not None:
-        return Match(_coloured(rule.name, letters) if rule.color else rule.name, "rule", period_id)
+    if pool != "brawl":
+        colours_seen = frozenset(
+            letter for letter in (colours or "").upper() if letter in COLOUR_ORDER
+        )
+        period = period_for(fmt, started_at)
+        if period is not None:
+            deck = _best_list(period, cards, colours_seen)
+            if deck is not None and not deck.plain:
+                return Match(deck.name, "list", period.id)
+            if deck is not None:
+                period_id = period.id
+                if deck.colours is not None:
+                    letters = "".join(letter for letter in COLOUR_ORDER if letter in deck.colours)
+        rule = _best_rule(fmt.rules, cards)
+        if rule is not None:
+            name = _coloured(rule.name, letters) if rule.color else rule.name
+            return Match(name, "rule", period_id)
+    role = _best_role(fmt.roles, cards)
+    if role is not None:
+        return Match(_coloured(role, letters), "role", period_id)
+    role = _makeup_role(fmt.makeup, cards, card_info or {})
+    if role is not None:
+        return Match(_coloured(role, letters), "makeup", period_id)
     return None
 
 
@@ -241,6 +256,49 @@ def _rule_holds(rule: Rule, seen: FrozenSet[str]) -> bool:
         and all(len(group & seen) >= 2 for group in rule.two)
         and not rule.none & seen
     )
+
+
+def _best_role(roles: Mapping[str, FrozenSet[str]], seen: FrozenSet[str]) -> Optional[str]:
+    """Step 4: the role whose card list holds the largest share of the seen cards,
+    with at least ``ROLE_MIN_HITS`` of them and ``ROLE_SHARE`` of all; on a tie the
+    name that sorts first."""
+    best: Optional[Tuple[int, str]] = None
+    for name, role_cards in roles.items():
+        hits = len(seen & role_cards)
+        if hits < ROLE_MIN_HITS or hits / len(seen) < ROLE_SHARE:
+            continue
+        if best is None or hits > best[0] or (hits == best[0] and name < best[1]):
+            best = (hits, name)
+    return best[1] if best else None
+
+
+def _makeup_role(
+    makeup: Optional[Makeup], seen: FrozenSet[str], card_info: Mapping[str, CardInfo]
+) -> Optional[str]:
+    """Step 5: Aggro, Control or Midrange from the seen cards' types and mana values.
+
+    The creature and instant-or-sorcery shares are over the seen cards with a known
+    type, at least ``MAKEUP_MIN_CARDS`` of them; the mean mana value is over the seen
+    cards that have one. With no mana value known a deck cannot be Aggro.
+    """
+    if makeup is None:
+        return None
+    infos = [card_info[card] for card in seen if card in card_info]
+    kinds = ((info.primary_type or "").strip().lower() for info in infos)
+    types = [kind for kind in kinds if kind]
+    if len(types) < MAKEUP_MIN_CARDS:
+        return None
+    creatures = sum(kind == "creature" for kind in types) / len(types)
+    spells = sum(kind in ("instant", "sorcery") for kind in types) / len(types)
+    values = [info.mana_value for info in infos if info.mana_value is not None]
+    mana = sum(values) / len(values) if values else None
+    if creatures >= makeup.aggro_creatures and mana is not None and mana <= makeup.aggro_mana:
+        return "Aggro"
+    if creatures <= makeup.control_creatures or (
+        creatures <= makeup.control_creatures_with_spells and spells >= makeup.control_spells
+    ):
+        return "Control"
+    return "Midrange"
 
 
 def _coloured(name: str, letters: str) -> str:
