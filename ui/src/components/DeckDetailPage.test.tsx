@@ -1,24 +1,15 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeckDetail, SnapshotFilters } from '../api';
 import { fetchDeckDetail } from '../api';
 import { deckNavItems } from '../nav';
+import { markReturnSection } from '../returnSection';
 import { DeckDetailPage } from './DeckDetailPage';
-import type { MatchupFocusProps } from './MatchupFocus';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
   return { ...actual, fetchDeckDetail: vi.fn() };
 });
-
-const focusProps = vi.hoisted(() => ({ last: null as MatchupFocusProps | null }));
-
-vi.mock('./MatchupFocus', () => ({
-  MatchupFocus: (props: MatchupFocusProps) => {
-    focusProps.last = props;
-    return <div data-testid="matchup-focus">Focus on {props.opponentDeck}</div>;
-  },
-}));
 
 const fetchDetail = vi.mocked(fetchDeckDetail);
 
@@ -76,7 +67,6 @@ const DETAIL = {
 
 describe('DeckDetailPage matchups', () => {
   beforeEach(() => {
-    focusProps.last = null;
     fetchDetail.mockResolvedValue(DETAIL);
     vi.stubGlobal(
       'fetch',
@@ -88,6 +78,7 @@ describe('DeckDetailPage matchups', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    window.history.replaceState(null, '', '#');
   });
 
   async function renderPage(filters: SnapshotFilters = { days: 30 }) {
@@ -112,12 +103,27 @@ describe('DeckDetailPage matchups', () => {
     expect(ids[ids.indexOf('deck-matchups') + 1]).toBe('deck-opponent-colors');
   });
 
-  it('opens an opponent deck scoped to this deck', async () => {
+  it('links an opponent deck to its page scoped to this deck', async () => {
     await renderPage({ days: 30 });
-    fireEvent.click(screen.getByRole('button', { name: 'Lifegain' }));
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
-    expect(focusProps.last?.filters).toEqual({ days: 30, deck: 'Boros Mouse' });
-    expect(focusProps.last?.info).toEqual({ opponent_deck: 'Lifegain', colors: 'W', source: 'list' });
-    expect(focusProps.last?.ownDecks).toBeUndefined();
+    expect(screen.getByRole('link', { name: 'Lifegain' })).toHaveAttribute(
+      'href',
+      '#/matchup/Lifegain?deck=Boros+Mouse&days=30',
+    );
+  });
+
+  it('lands on Matchups when Back returns from an opponent deck', async () => {
+    const scrolled: string[] = [];
+    const scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this.id);
+    });
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    try {
+      markReturnSection('deck-matchups');
+      await renderPage();
+      expect(scrolled).toEqual(['deck-matchups']);
+      expect(window.history.state).toBeNull();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 });

@@ -120,3 +120,61 @@ describe('replay routes', () => {
     expect(replayRouteHash('g', { at: -1, returnHash: 'https://x' })).toBe('#/replay/g');
   });
 });
+
+describe('matchup routes', () => {
+  it('round-trips an exact name and a group', async () => {
+    const { matchupRouteHash, parseMatchupRoute } = await import('./routes');
+    expect(matchupRouteHash('Mono-Red Aggro')).toBe('#/matchup/Mono-Red%20Aggro');
+    expect(parseMatchupRoute('#/matchup/Mono-Red%20Aggro')).toEqual({ name: 'Mono-Red Aggro', group: false, filters: {} });
+    expect(matchupRouteHash('Lifegain', { group: true })).toBe('#/matchup/Lifegain?group=1');
+    expect(parseMatchupRoute('#/matchup/Lifegain?group=1')).toEqual({ name: 'Lifegain', group: true, filters: {} });
+    // Anything but group=1 is an exact name.
+    expect(parseMatchupRoute('#/matchup/Lifegain?group=yes')?.group).toBe(false);
+  });
+
+  it.each([
+    "Kiki's Combo",
+    'Rakdos / Sacrifice',
+    'R&D "Burn" 100%? #1',
+    'Izzet  Spells ',
+    'Ünder the Söil',
+    'a/b?c=d&group=1',
+  ])('keeps the name %j whole', async (name) => {
+    const { matchupRouteHash, parseMatchupRoute } = await import('./routes');
+    for (const group of [false, true]) {
+      const hash = matchupRouteHash(name, { group, filters: { days: 7 } });
+      expect(hash.split('?')).toHaveLength(2);
+      expect(parseMatchupRoute(hash)).toEqual({ name, group, filters: { days: 7 } });
+    }
+  });
+
+  it('carries the deck, format, days and dates, and only those', async () => {
+    const { matchupRouteHash, parseMatchupRoute } = await import('./routes');
+    const filters = { deck: 'Boros Mouse', format: 'Ladder', days: 30, since: '2026-06-01', until: '2026-06-30' };
+    const hash = matchupRouteHash('Lifegain', {
+      group: true,
+      filters: { ...filters, season: 91, colors: 'WU', quick: 'bo1' },
+    });
+    expect(hash).toBe(
+      '#/matchup/Lifegain?group=1&deck=Boros+Mouse&format=Ladder&days=30&since=2026-06-01&until=2026-06-30',
+    );
+    expect(parseMatchupRoute(hash)).toEqual({ name: 'Lifegain', group: true, filters });
+    expect(parseMatchupRoute('#/matchup/X?days=0&since=nope&season=3&colors=WU')).toEqual({
+      name: 'X',
+      group: false,
+      filters: {},
+    });
+  });
+
+  it('reads an address with no name as an empty name, and others as not a matchup', async () => {
+    const { parseMatchupRoute } = await import('./routes');
+    expect(parseMatchupRoute('#/matchup/')).toEqual({ name: '', group: false, filters: {} });
+    expect(parseMatchupRoute('#/matchup')).toEqual({ name: '', group: false, filters: {} });
+    expect(parseMatchupRoute('#/matchup/%20?group=1')).toEqual({ name: '', group: true, filters: {} });
+    expect(parseMatchupRoute('#/matchups')).toBeNull();
+    expect(parseMatchupRoute('#/opponent/Foe')).toBeNull();
+    expect(parseMatchupRoute('#opponents')).toBeNull();
+    // A malformed escape keeps the raw text.
+    expect(parseMatchupRoute('#/matchup/100%')?.name).toBe('100%');
+  });
+});

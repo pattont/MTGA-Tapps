@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import App from './App';
 import { makeSampleStream } from './replay/fixtures/sampleStream';
-import { cardRouteHash, gameRouteHash, replayRouteHash } from './routes';
+import { cardRouteHash, gameRouteHash, matchupRouteHash, replayRouteHash } from './routes';
 
 /**
  * The newest Overview request. Card-image lookups (Scryfall) go through the
@@ -734,7 +734,10 @@ describe('App', () => {
     expect(
       within(opponentsSection).getByRole('table', { name: 'Record against opponent decks' }),
     ).toHaveTextContent('Dimir Midrange');
-    expect(within(opponentsSection).getByRole('button', { name: /^Most faced: Dimir Midrange/ })).toBeInTheDocument();
+    expect(within(opponentsSection).getByRole('link', { name: /^Most faced: Dimir Midrange/ })).toHaveAttribute(
+      'href',
+      '#/matchup/Dimir%20Midrange',
+    );
     expect(within(dashboardNav).getByRole('link', { name: 'Opponents' })).toHaveAttribute('href', '#opponents');
     expect(within(dashboardNav).queryByRole('link', { name: 'Matchups' })).not.toBeInTheDocument();
     // The app spells it "color" in what it shows.
@@ -2280,6 +2283,132 @@ describe('App', () => {
       .getAllByText('Land streak')
       .filter((element) => element.classList.contains('badge'))
       .forEach((badge) => expect(badge).toHaveClass('badge-streak'));
+  });
+
+  describe('the opponent deck page', () => {
+    const matchupBody = {
+      opponent_deck: 'Lifegain',
+      group: 'Lifegain',
+      colors: 'WB',
+      source: 'rule',
+      games: 3,
+      wins: 2,
+      losses: 1,
+      win_rate: 66.7,
+      last_faced: '2026-06-04T00:10:00',
+      play: { wins: 1, losses: 1 },
+      draw: { wins: 1, losses: 0 },
+      g1: { wins: 0, losses: 0 },
+      later: { wins: 0, losses: 0 },
+      cards: [],
+      recent: [],
+      names: [
+        { name: 'Orzhov Lifegain', games: 2, colors: 'WB', source: 'rule', type: 'Lifegain' },
+        { name: 'Mono-White Lifegain', games: 1, colors: 'W', source: 'rule', type: 'Lifegain' },
+      ],
+      decks: [{ deck_name: 'Boros Mouse', games: 3, wins: 2, losses: 1, win_rate: 66.7 }],
+    };
+
+    function stubMatchup(status = 200, body: unknown = matchupBody) {
+      const fetchMock = vi.fn(async (url: string) => {
+        const target = String(url);
+        if (target.startsWith('/api/matchup')) {
+          return new Response(status === 200 ? JSON.stringify(body) : 'No games', { status });
+        }
+        return new Response(JSON.stringify(snapshot), { status: 200 });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
+    it('opens cold from its address: a group with its filters, with no Overview read', async () => {
+      const fetchMock = stubMatchup();
+      window.location.hash = matchupRouteHash('Lifegain', { group: true, filters: { deck: 'Boros Mouse', days: 30 } });
+      render(<App />);
+
+      expect(await screen.findByRole('heading', { level: 2, name: 'Lifegain' })).toBeInTheDocument();
+      expect(await screen.findByText('2–1 in 3 games')).toBeInTheDocument();
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls).toContain('/api/matchup?group=Lifegain&deck=Boros+Mouse&days=30');
+      expect(urls.some((url) => url.startsWith('/api/snapshot'))).toBe(false);
+      expect(document.title).toBe('Tapps Tracker – Lifegain');
+      expect(screen.getByRole('list', { name: 'Names in this group' })).toHaveTextContent('Orzhov Lifegain');
+      // The deck filter names your deck; its own table is left out.
+      expect(screen.queryByRole('table', { name: 'Your decks against Lifegain' })).toBeNull();
+      const nav = screen.getByRole('navigation', { name: 'Dashboard sections' });
+      expect(within(nav).getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '#opponents');
+      expect(within(nav).queryByRole('link', { name: 'Recent Games' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
+    });
+
+    it('opens an exact name with a slash and an apostrophe, and lists your decks', async () => {
+      const name = "Rakdos / Kiki's Combo";
+      const fetchMock = stubMatchup(200, { ...matchupBody, opponent_deck: name, group: null, names: [{ name, games: 3 }] });
+      window.location.hash = matchupRouteHash(name);
+      render(<App />);
+
+      expect(await screen.findByRole('heading', { level: 2, name })).toBeInTheDocument();
+      expect(fetchMock.mock.calls.map((call) => String(call[0]))).toContain(
+        `/api/matchup?opponent_deck=${encodeURIComponent(name).replace(/%20/g, '+').replace(/'/g, '%27')}`,
+      );
+      expect(await screen.findByRole('table', { name: `Your decks against ${name}` })).toBeInTheDocument();
+      expect(document.title).toBe(`Tapps Tracker – ${name}`);
+    });
+
+    it('shows a plain empty state with the way back for a deck with no games in view', async () => {
+      const fetchMock = stubMatchup(404);
+      window.location.hash = matchupRouteHash('Gone Deck', { filters: { days: 7 } });
+      render(<App />);
+
+      expect(await screen.findByText('No constructed games against Gone Deck in view.')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
+      expect(fetchMock.mock.calls.filter((call) => String(call[0]).startsWith('/api/matchup'))).toHaveLength(1);
+    });
+
+    it('shows the empty state without asking for an address that names no deck', async () => {
+      const fetchMock = stubMatchup();
+      window.location.hash = '#/matchup/';
+      render(<App />);
+
+      expect(await screen.findByText('This address names no opponent deck.')).toBeInTheDocument();
+      expect(fetchMock.mock.calls.some((call) => String(call[0]).startsWith('/api/matchup'))).toBe(false);
+      expect(document.title).toBe('Tapps Tracker – Opponent deck');
+    });
+
+    it('opens from the Overview grid and Back lands on the Opponents section', async () => {
+      stubMatchup(200, { ...matchupBody, opponent_deck: 'Dimir Midrange', group: null, names: [{ name: 'Dimir Midrange', games: 1 }] });
+      const user = userEvent.setup();
+      const scrolled: string[] = [];
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: function (this: HTMLElement) {
+          scrolled.push(this.id);
+        },
+      });
+      try {
+        window.location.hash = '#overview?days=30';
+        render(<App />);
+        const grid = await screen.findByRole('table', { name: 'Record against opponent decks' });
+        const link = within(grid).getByRole('link', { name: 'Dimir Midrange' });
+        expect(link).toHaveAttribute('href', '#/matchup/Dimir%20Midrange?days=30');
+        await user.click(link);
+        expect(await screen.findByRole('heading', { level: 2, name: 'Dimir Midrange' })).toBeInTheDocument();
+        expect(window.location.hash).toBe('#/matchup/Dimir%20Midrange?days=30');
+
+        scrolled.length = 0;
+        vi.mocked(window.scrollTo).mockClear();
+        await act(async () => {
+          window.history.back();
+        });
+        await waitFor(() => expect(window.location.hash).toBe('#overview?days=30'));
+        expect(await screen.findByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
+        await waitFor(() => expect(scrolled).toContain('opponents'));
+        expect(window.scrollTo).not.toHaveBeenCalledWith({ top: 0, left: 0 });
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
   });
 
   it('renders sortable head-to-head history for an opponent route', async () => {

@@ -96,6 +96,12 @@ export const opponentNavItems: AppNavItem[] = [
   { id: 'opponent-games', label: 'Game History' },
 ];
 
+// An opponent deck's page (#/matchup/<name>): one short page, so the way back and its name.
+export const matchupNavItems: AppNavItem[] = [
+  { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#opponents' },
+  { id: 'matchup-summary', label: 'Opponent Deck' },
+];
+
 export const deckFinderNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '\u2190 Back to dashboard', route: '#overview' },
   { id: 'deck-finder-browse', label: 'Browse Decks' },

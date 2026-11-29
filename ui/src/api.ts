@@ -294,9 +294,29 @@ export interface MatchupRecentGame {
   format_label: string | null;
 }
 
-/** `/api/matchup`: every game in view against one opponent deck name. */
+/** One of your decks against the opponent deck of a `/api/matchup` answer. */
+export interface MatchupOwnDeck {
+  deck_name: string;
+  games: number;
+  wins: number;
+  losses: number;
+  win_rate: number | null;
+}
+
+/** A name the answer covers; colours, source and type are absent from an older tracker. */
+export interface MatchupName {
+  name: string;
+  games: number;
+  colors?: string | null;
+  source?: string | null;
+  type?: string | null;
+}
+
+/** `/api/matchup`: every game in view against one opponent deck name, or a group's names. */
 export interface MatchupDetail {
   opponent_deck: string;
+  /** The group asked for, as the data spells it; null for names. Absent from an older tracker. */
+  group?: string | null;
   colors: string;
   source: string | null;
   games: number;
@@ -313,7 +333,9 @@ export interface MatchupDetail {
   cards: MatchupCard[];
   recent: MatchupRecentGame[];
   /** The names asked for that had games, most games first; absent from an older tracker. */
-  names?: { name: string; games: number }[];
+  names?: MatchupName[];
+  /** Your decks against it, most games first; absent from an older tracker. */
+  decks?: MatchupOwnDeck[];
 }
 
 export interface ManaReadinessRow {
@@ -1386,7 +1408,8 @@ export async function fetchOpponentDetail(
   return response.json() as Promise<OpponentDetail>;
 }
 
-/** Thrown by fetchMatchupDetail when no game in view was against that deck. */
+/** Thrown by fetchMatchupDetail when no game in view was against that deck (404),
+ * or no deck was named (400). */
 export class MatchupNotFoundError extends Error {
   readonly opponentDeck: string;
 
@@ -1397,22 +1420,29 @@ export class MatchupNotFoundError extends Error {
   }
 }
 
-/** One opponent deck name, or every name of a group (`opponent_deck` repeated). */
+/** One opponent deck name, several names (`opponent_deck` repeated), or a group by its name. */
 export async function fetchMatchupDetail(
-  names: string | string[],
+  target: string | string[] | { group: string },
   filters: SnapshotFilters = {},
   signal?: AbortSignal,
 ): Promise<MatchupDetail> {
-  const list = typeof names === 'string' ? [names] : names;
   const params = new URLSearchParams();
-  for (const name of list) {
-    params.append('opponent_deck', name);
+  let asked: string;
+  if (typeof target === 'object' && !Array.isArray(target)) {
+    params.set('group', target.group);
+    asked = target.group;
+  } else {
+    const list = typeof target === 'string' ? [target] : target;
+    for (const name of list) {
+      params.append('opponent_deck', name);
+    }
+    asked = list[0] ?? '';
   }
   appendDetailFilters(params, filters);
   const response = await fetch(`/api/matchup?${params.toString()}`, { signal });
   if (!response.ok) {
-    if (response.status === 404) {
-      throw new MatchupNotFoundError(list[0] ?? '');
+    if (response.status === 404 || response.status === 400) {
+      throw new MatchupNotFoundError(asked);
     }
     throw new Error(`Dashboard API returned ${response.status}`);
   }

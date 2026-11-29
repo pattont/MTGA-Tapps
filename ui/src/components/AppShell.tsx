@@ -123,6 +123,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'card-opponent-multiplicity': Repeat2,
   'card-decks': Layers,
   'opponent-summary': FileText,
+  'matchup-summary': Scale,
   'opponent-games': History,
   'deck-finder-browse': Search,
   'live-scoreboard': Activity,

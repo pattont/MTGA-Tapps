@@ -751,6 +751,23 @@ describe('fetchMatchupDetail', () => {
     await expect(failure).rejects.toThrow('No games against Lifegain in view.');
   });
 
+  it('asks for a group by its name alone', async () => {
+    const fetchSpy = stubFetch(new Response('{}', { status: 200 }));
+    await fetchMatchupDetail({ group: "Rakdos Sac / Kiki's" }, { deck: 'Boros Mouse', since: '2026-06-01' });
+    const params = new URLSearchParams(String(fetchSpy.mock.calls[0][0]).split('?')[1]);
+    expect(params.get('group')).toBe("Rakdos Sac / Kiki's");
+    expect(params.getAll('opponent_deck')).toEqual([]);
+    expect(params.get('deck')).toBe('Boros Mouse');
+    expect(params.get('since')).toBe('2026-06-01');
+  });
+
+  it('rejects a 400 (no deck named) with a MatchupNotFoundError naming the group', async () => {
+    stubFetch(new Response('Missing', { status: 400 }));
+    const failure = fetchMatchupDetail({ group: 'Lifegain' });
+    await expect(failure).rejects.toBeInstanceOf(MatchupNotFoundError);
+    await expect(failure).rejects.toThrow('No games against Lifegain in view.');
+  });
+
   it('rejects any other failure with a plain error', async () => {
     stubFetch(new Response('oops', { status: 500 }));
     const failure = fetchMatchupDetail('Lifegain');

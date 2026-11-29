@@ -27,8 +27,11 @@ export interface OpponentGridProps {
   pageSize?: number;
   /** Resets to page 1 when it changes. */
   paginationKey?: string;
-  /** Rows with opensFocus become buttons. */
-  onOpen?: (row: GridRow) => void;
+  /** Rows with opensFocus link here (their opponent deck's page): the label and every cell. */
+  rowHref?: (row: GridRow) => string | undefined;
+  /** Keeps the sort and page for the tab's session under this name (sessionStorage),
+   * so the grid is as it was left when the page shows it again. */
+  memoryKey?: string;
   /** Colors: link to All Games. */
   labelHref?: (row: GridRow) => string | undefined;
   emptyText: string;
@@ -37,6 +40,46 @@ export interface OpponentGridProps {
 }
 
 const DEFAULT_SORT: GridSort = { key: 'games', direction: 'desc' };
+const MEMORY_PREFIX = 'tapps.opponentGrid:';
+
+interface GridMemory {
+  sort: GridSort;
+  pagination: { key: string; page: number };
+}
+
+function readMemory(memoryKey: string | undefined): GridMemory | null {
+  if (!memoryKey) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(`${MEMORY_PREFIX}${memoryKey}`) ?? 'null') as GridMemory | null;
+    const sort = parsed?.sort;
+    const pagination = parsed?.pagination;
+    if (
+      typeof sort?.key === 'string' &&
+      (sort.direction === 'asc' || sort.direction === 'desc') &&
+      typeof pagination?.key === 'string' &&
+      Number.isInteger(pagination.page) &&
+      pagination.page >= 1
+    ) {
+      return { sort: { key: sort.key, direction: sort.direction }, pagination: { key: pagination.key, page: pagination.page } };
+    }
+  } catch {
+    // Unreadable: start as new.
+  }
+  return null;
+}
+
+function storeMemory(memoryKey: string | undefined, memory: GridMemory): void {
+  if (!memoryKey) {
+    return;
+  }
+  try {
+    sessionStorage.setItem(`${MEMORY_PREFIX}${memoryKey}`, JSON.stringify(memory));
+  } catch {
+    // Persistence is best-effort only.
+  }
+}
 const GROUPINGS: { id: OpponentGrouping; label: string }[] = [
   { id: 'archetype', label: 'Archetype' },
   { id: 'exact', label: 'Exact name' },
@@ -117,13 +160,14 @@ function RateCellView({
   deck,
   cell,
   className,
-  onOpen,
+  href,
 }: {
   row: GridRow;
   deck: string;
   cell: GridCell | undefined;
   className?: string;
-  onOpen?: (row: GridRow) => void;
+  /** The row's page; absent for rows that open nothing. */
+  href?: string;
 }) {
   const title = cellTitle(row, deck, cell);
   const classes = ['opponent-grid-cell', className];
@@ -152,16 +196,16 @@ function RateCellView({
   );
   return (
     <td className={classes.filter(Boolean).join(' ')} style={style} title={title}>
-      {onOpen && row.opensFocus ? (
-        <button
+      {href ? (
+        // One tab stop a row (its label); a cell is still a link for the pointer.
+        <a
           className="opponent-grid-tile opponent-grid-open"
-          type="button"
+          href={href}
           tabIndex={-1}
           aria-label={`${title}${rate ? `, ${rate.text.replace(/[()]/g, '')} win rate` : ''}`}
-          onClick={() => onOpen(row)}
         >
           {content}
-        </button>
+        </a>
       ) : (
         <span className="opponent-grid-tile">{content}</span>
       )}
@@ -171,21 +215,22 @@ function RateCellView({
 
 function RowLabel({
   row,
-  onOpen,
+  openHref,
   labelHref,
 }: {
   row: GridRow;
-  onOpen?: (row: GridRow) => void;
+  /** The row's page; absent for rows that open nothing. */
+  openHref?: string;
   labelHref?: (row: GridRow) => string | undefined;
 }) {
   const text = <span className="opponent-grid-label-text">{row.label}</span>;
   const href = row.notNamed ? undefined : labelHref?.(row);
   let label: ReactNode;
-  if (onOpen && row.opensFocus) {
+  if (openHref) {
     label = (
-      <button className="opponent-grid-label-link opponent-grid-open" type="button" title={row.label} onClick={() => onOpen(row)}>
+      <a className="opponent-grid-label-link opponent-grid-open" href={openHref} title={row.label}>
         {text}
-      </button>
+      </a>
     );
   } else if (href) {
     label = (
@@ -254,14 +299,16 @@ export function OpponentGrid({
   rows,
   pageSize = 12,
   paginationKey = '',
-  onOpen,
+  rowHref,
+  memoryKey,
   labelHref,
   emptyText,
   rowNoun,
 }: OpponentGridProps) {
   const shownRows = rows ?? model.rows;
-  const [requestedSort, setRequestedSort] = useState<GridSort>(DEFAULT_SORT);
-  const [pagination, setPagination] = useState({ key: paginationKey, page: 1 });
+  const [memory] = useState(() => readMemory(memoryKey));
+  const [requestedSort, setRequestedSortState] = useState<GridSort>(memory?.sort ?? DEFAULT_SORT);
+  const [pagination, setPaginationState] = useState(memory?.pagination ?? { key: paginationKey, page: 1 });
   // A deck column that left (filters changed) falls back to the default sort.
   const sort =
     requestedSort.key.startsWith('deck:') && !model.columns.includes(requestedSort.key.slice('deck:'.length))
@@ -278,6 +325,16 @@ export function OpponentGrid({
 
   if (shownRows.length === 0) {
     return <p className="empty-state">{emptyText}</p>;
+  }
+
+  function setRequestedSort(next: GridSort) {
+    setRequestedSortState(next);
+    storeMemory(memoryKey, { sort: next, pagination: { key: paginationKey, page: 1 } });
+  }
+
+  function setPagination(next: { key: string; page: number }) {
+    setPaginationState(next);
+    storeMemory(memoryKey, { sort: requestedSort, pagination: next });
   }
 
   function changeSort(key: GridSortKey) {
@@ -327,11 +384,23 @@ export function OpponentGrid({
           <tbody>
             {visibleRows.map((row) => (
               <tr key={row.key} className={row.notNamed ? 'opponent-grid-not-named' : undefined}>
-                <RowLabel row={row} onOpen={onOpen} labelHref={labelHref} />
+                <RowLabel row={row} openHref={row.opensFocus ? rowHref?.(row) : undefined} labelHref={labelHref} />
                 <FacedCell row={row} model={model} />
-                <RateCellView row={row} deck={ALL_DECKS} cell={row.total} className="opponent-grid-total" onOpen={onOpen} />
+                <RateCellView
+                  row={row}
+                  deck={ALL_DECKS}
+                  cell={row.total}
+                  className="opponent-grid-total"
+                  href={row.opensFocus ? rowHref?.(row) : undefined}
+                />
                 {model.columns.map((deck) => (
-                  <RateCellView key={deck} row={row} deck={deck} cell={row.cells[deck]} onOpen={onOpen} />
+                  <RateCellView
+                    key={deck}
+                    row={row}
+                    deck={deck}
+                    cell={row.cells[deck]}
+                    href={row.opensFocus ? rowHref?.(row) : undefined}
+                  />
                 ))}
               </tr>
             ))}

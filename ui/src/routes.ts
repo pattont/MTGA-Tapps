@@ -22,6 +22,15 @@ export interface OpponentRoute {
   filters: SnapshotFilters;
 }
 
+/** An opponent deck's page: one exact name, or an archetype group by its name. */
+export interface MatchupRoute {
+  /** The exact name, or the group's; '' when the address names none. */
+  name: string;
+  group: boolean;
+  /** What `/api/matchup` reads: deck, format, days, since and until. */
+  filters: SnapshotFilters;
+}
+
 function routeQuery(filters: SnapshotFilters, includeDeck = false): string {
   const params = new URLSearchParams();
   if (includeDeck && filters.deck) {
@@ -87,6 +96,38 @@ export function cardRouteHash(cardName: string, returnHash?: string): string {
 
 export function opponentRouteHash(opponentName: string): string {
   return `#/opponent/${encodeURIComponent(opponentName)}`;
+}
+
+export const MATCHUP_ROUTE_PREFIX = '#/matchup/';
+
+/** The filters an opponent deck's page carries, in the order its address lists them. */
+function matchupFilters(filters: SnapshotFilters): SnapshotFilters {
+  const kept: SnapshotFilters = {};
+  if (filters.deck) kept.deck = filters.deck;
+  if (filters.format) kept.format = filters.format;
+  if (filters.days) kept.days = filters.days;
+  if (filters.since) kept.since = filters.since;
+  if (filters.until) kept.until = filters.until;
+  return kept;
+}
+
+/**
+ * `#/matchup/<name>`, then `group=1` for an archetype group and the page's
+ * filters: everything the page needs to open cold in a new tab.
+ */
+export function matchupRouteHash(
+  name: string,
+  options: { group?: boolean; filters?: SnapshotFilters } = {},
+): string {
+  const params = new URLSearchParams();
+  if (options.group) {
+    params.set('group', '1');
+  }
+  for (const [key, value] of new URLSearchParams(routeQuery(matchupFilters(options.filters ?? {}), true))) {
+    params.set(key, value);
+  }
+  const query = params.toString();
+  return `${MATCHUP_ROUTE_PREFIX}${encodeURIComponent(name)}${query ? `?${query}` : ''}`;
 }
 
 export function dashboardRouteHash(filters: SnapshotFilters = {}): string {
@@ -214,6 +255,25 @@ export function parseOpponentRoute(hash: string): OpponentRoute | null {
   } catch {
     return { name: encoded, filters };
   }
+}
+
+export function parseMatchupRoute(hash: string): MatchupRoute | null {
+  if (hash !== MATCHUP_ROUTE_PREFIX.slice(0, -1) && !hash.startsWith(MATCHUP_ROUTE_PREFIX)) {
+    return null;
+  }
+  const route = hash.slice(MATCHUP_ROUTE_PREFIX.length);
+  const queryAt = route.indexOf('?');
+  const encoded = queryAt === -1 ? route : route.slice(0, queryAt);
+  const query = queryAt === -1 ? '' : route.slice(queryAt + 1);
+  const group = new URLSearchParams(query).get('group') === '1';
+  const filters = matchupFilters(parseFilters(query, true));
+  let name = encoded;
+  try {
+    name = decodeURIComponent(encoded);
+  } catch {
+    // Keep the raw segment.
+  }
+  return { name: name.trim() ? name : '', group, filters };
 }
 
 export function parseAuditRoute(hash: string): boolean {

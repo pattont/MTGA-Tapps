@@ -92,7 +92,7 @@ function RenameDialog({
   );
 }
 
-/** "Rename" beside an opponent deck name in the focus view: a dialog that makes
+/** "Rename" beside an opponent deck name on its page: a dialog that makes
  * a standing rule renaming the name everywhere, new games too. */
 export function RenameDeckButton(props: RenameDeckButtonProps) {
   // The button that opened the dialog, to give focus back when it closes.

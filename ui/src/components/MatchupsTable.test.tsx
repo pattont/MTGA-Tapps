@@ -1,28 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, SnapshotFilters } from '../api';
-import type { MatchupFocusProps } from './MatchupFocus';
+import { takeReturnSection } from '../returnSection';
 import { MatchupsTable } from './MatchupsTable';
-
-const focusProps = vi.hoisted(() => ({ last: null as MatchupFocusProps | null }));
-
-// The focus view fetches; here it only has to show what it was given.
-vi.mock('./MatchupFocus', () => ({
-  MatchupFocus: (props: MatchupFocusProps) => {
-    focusProps.last = props;
-    return (
-      <div data-testid="matchup-focus">
-        <p>Focus on {props.opponentDeck}</p>
-        <p>Names: {(props.names ?? []).join(', ')}</p>
-        {props.renderNameAction?.((props.names ?? [props.opponentDeck])[0], 6)}
-        <button type="button" onClick={props.onClose}>
-          Close focus
-        </button>
-      </div>
-    );
-  },
-}));
 
 function row(overrides: Partial<MatchupRow>): MatchupRow {
   return {
@@ -89,7 +69,10 @@ function barWidth(cell: HTMLElement, selector: string): string {
 describe('MatchupsTable', () => {
   beforeEach(() => {
     sessionStorage.clear();
-    focusProps.last = null;
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '#');
   });
 
   it('shows the empty state with no rows', () => {
@@ -258,42 +241,33 @@ describe('MatchupsTable', () => {
     expect(screen.queryByRole('button', { expanded: false })).not.toBeInTheDocument();
   });
 
-  it('opens a named deck in the focus view with the filters and no own decks', () => {
+  it('links a named deck to its page with the filters, this deck among them', () => {
     renderTable(BO1_ROWS);
-    fireEvent.click(screen.getByRole('button', { name: 'Mono-Green Landfall' }));
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Mono-Green Landfall');
-    expect(focusProps.last?.filters).toEqual(FILTERS);
-    expect(focusProps.last?.info).toEqual(INFO[0]);
-    expect(focusProps.last?.ownDecks).toBeUndefined();
-    // The table and its search give way to the focus view.
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Mono-Green Landfall' })).toHaveAttribute(
+      'href',
+      '#/matchup/Mono-Green%20Landfall?deck=Boros+Mouse&days=30',
+    );
+    // No in-place view: the table stays.
+    fireEvent.click(screen.getByRole('link', { name: 'Orzhov Sacrifice' }));
+    expect(screen.queryByTestId('matchup-focus')).toBeNull();
+    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 
-  it('gives Not named no button', () => {
+  it('gives Not named no link', () => {
     renderTable(BO1_ROWS);
     const notNamed = cellsOf(bodyRows()[2])[0];
+    expect(within(notNamed).queryByRole('link')).toBeNull();
     expect(within(notNamed).queryByRole('button')).toBeNull();
     expect(notNamed).toHaveTextContent('Not named');
   });
 
-  it('returns to the table, with its sort, when the focus view closes', () => {
+  it('marks this history entry on a plain click, so Back lands on Matchups', () => {
     renderTable(BO1_ROWS);
-    fireEvent.click(screen.getByRole('button', { name: /Faced/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Orzhov Sacrifice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close focus' }));
-    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
-    expect(names()).toEqual(['Orzhov Sacrifice', 'Mono-Green Landfall', 'Not named']);
-    expect(screen.getByRole('button', { name: 'Orzhov Sacrifice' })).toHaveFocus();
-  });
-
-  it('goes back to the table when the focused deck leaves the rows', () => {
-    const { rerender } = renderTable(BO1_ROWS);
-    fireEvent.click(screen.getByRole('button', { name: 'Orzhov Sacrifice' }));
-    expect(screen.getByTestId('matchup-focus')).toBeInTheDocument();
-    rerender(<MatchupsTable rows={[BO1_ROWS[0], BO1_ROWS[2]]} info={INFO} filters={FILTERS} />);
-    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
-    expect(names()).toEqual(['Mono-Green Landfall', 'Not named']);
+    const link = screen.getByRole('link', { name: 'Orzhov Sacrifice' });
+    fireEvent.click(link, { button: 0, shiftKey: true });
+    expect(takeReturnSection()).toBeNull();
+    fireEvent.click(link, { button: 0 });
+    expect(takeReturnSection()).toBe('deck-matchups');
   });
 
   describe('grouping by archetype', () => {
@@ -372,75 +346,16 @@ describe('MatchupsTable', () => {
       expect(names()).toEqual(['Lifegain']);
     });
 
-    it('opens a group in the focus view with every name in it', () => {
-      const action = vi.fn(() => null);
-      render(<MatchupsTable rows={GROUPED_ROWS} info={GROUPED_INFO} filters={FILTERS} renderNameAction={action} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Lifegain' }));
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
-      expect(focusProps.last?.names).toEqual(['Mono-White Lifegain', 'Orzhov Lifegain']);
-      expect(focusProps.last?.info).toEqual({ opponent_deck: 'Lifegain', colors: 'W', source: 'rule' });
-      expect(focusProps.last?.ownDecks).toBeUndefined();
-      expect(focusProps.last?.renderNameAction).toBe(action);
-    });
-
-    it('renames from the focus view, fetches again and opens the new name’s line', async () => {
-      Object.defineProperties(HTMLDialogElement.prototype, {
-        showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
-        close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
-      });
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (_url: string, init?: RequestInit) =>
-          init?.method === 'POST'
-            ? new Response(
-                JSON.stringify({ rename: { from: 'Dimir Control', to: 'Dimir Lifegain' }, renames: [], used_types: [], ready: true }),
-              )
-            : new Response(JSON.stringify({ renames: [], used_types: [], ready: true, types: [] })),
-        ),
+    it('links a group to its page by the group name, and a one-name group by the name', () => {
+      renderGrouped();
+      expect(screen.getByRole('link', { name: 'Lifegain' })).toHaveAttribute(
+        'href',
+        '#/matchup/Lifegain?group=1&deck=Boros+Mouse&days=30',
       );
-      const onDeckRenamed = vi.fn();
-      const user = userEvent.setup();
-      const { rerender } = render(
-        <MatchupsTable rows={GROUPED_ROWS} info={GROUPED_INFO} filters={FILTERS} onDeckRenamed={onDeckRenamed} />,
+      expect(screen.getByRole('link', { name: 'Dimir Control' })).toHaveAttribute(
+        'href',
+        '#/matchup/Dimir%20Control?deck=Boros+Mouse&days=30',
       );
-      await user.click(screen.getByRole('button', { name: 'Dimir Control' }));
-      await user.click(screen.getByRole('button', { name: 'Rename Dimir Control' }));
-      const dialog = screen.getByRole('dialog', { name: 'Rename Dimir Control' });
-      const box = within(dialog).getByRole('textbox', { name: 'Type' });
-      await user.clear(box);
-      await user.type(box, 'Lifegain');
-      await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
-      await vi.waitFor(() => expect(onDeckRenamed).toHaveBeenCalledTimes(1));
-
-      rerender(
-        <MatchupsTable
-          rows={GROUPED_ROWS.map((item) => (item.opponent_deck === 'Dimir Control' ? { ...item, opponent_deck: 'Dimir Lifegain' } : item))}
-          info={GROUPED_INFO.map((item) =>
-            item.opponent_deck === 'Dimir Control'
-              ? { ...item, opponent_deck: 'Dimir Lifegain', source: 'renamed', type: 'Lifegain', group: 'Lifegain' }
-              : item,
-          )}
-          filters={FILTERS}
-          onDeckRenamed={onDeckRenamed}
-        />,
-      );
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
-      expect(focusProps.last?.names).toContain('Dimir Lifegain');
-    });
-
-    it('offers no Rename beside a name the player set', async () => {
-      const user = userEvent.setup();
-      render(
-        <MatchupsTable
-          rows={GROUPED_ROWS}
-          info={GROUPED_INFO.map((item) => (item.opponent_deck === 'Dimir Control' ? { ...item, source: 'user' } : item))}
-          filters={FILTERS}
-          onDeckRenamed={vi.fn()}
-        />,
-      );
-      await user.click(screen.getByRole('button', { name: 'Dimir Control' }));
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Dimir Control');
-      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
     });
   });
 });

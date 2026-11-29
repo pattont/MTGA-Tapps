@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MatchupDetail, MatchupRow, SnapshotFilters } from '../api';
+import type { MatchupDetail, MatchupName, MatchupOwnDeck, SnapshotFilters } from '../api';
 import { fetchMatchupDetail, MatchupNotFoundError } from '../api';
 import { formatDate, formatDateTime } from '../format';
 import { MatchupFocus } from './MatchupFocus';
@@ -57,27 +57,16 @@ function detail(overrides: Partial<MatchupDetail> = {}): MatchupDetail {
         format_label: 'Standard Best-of-1 (Ranked)',
       },
     ],
+    decks: OWN_DECKS,
     ...overrides,
   };
 }
 
-function ownRow(deck: string, wins: number, losses: number, games = wins + losses): MatchupRow {
-  return {
-    deck_name: deck,
-    opponent_deck: 'Lifegain',
-    games,
-    wins,
-    losses,
-    win_rate: wins + losses ? (100 * wins) / (wins + losses) : null,
-    g1_wins: 0,
-    g1_losses: 0,
-    later_wins: 0,
-    later_losses: 0,
-  };
+function ownRow(deck: string, wins: number, losses: number, games = wins + losses): MatchupOwnDeck {
+  return { deck_name: deck, games, wins, losses, win_rate: wins + losses ? (100 * wins) / (wins + losses) : null };
 }
 
 const OWN_DECKS = [ownRow('Azorius Artifacts', 2, 2), ownRow('Mono Black Skellies', 2, 5), ownRow('Golgari Annex', 4, 2)];
-const INFO = { opponent_deck: 'Lifegain', colors: 'W', source: 'list' };
 const FILTERS: SnapshotFilters = {};
 
 interface Deferred {
@@ -98,11 +87,19 @@ function deferCalls(): Deferred[] {
 }
 
 function renderFocus(props: Partial<Parameters<typeof MatchupFocus>[0]> = {}) {
-  const onClose = vi.fn();
+  const onNotFound = vi.fn();
   const result = render(
-    <MatchupFocus opponentDeck="Lifegain" info={INFO} ownDecks={OWN_DECKS} filters={FILTERS} onClose={onClose} {...props} />,
+    <MatchupFocus opponentDeck="Lifegain" filters={FILTERS} backHref="#opponents" onNotFound={onNotFound} {...props} />,
   );
-  return { ...result, onClose };
+  return { ...result, onNotFound };
+}
+
+function focusElement(props: Partial<Parameters<typeof MatchupFocus>[0]> = {}) {
+  return <MatchupFocus opponentDeck="Lifegain" filters={FILTERS} backHref="#opponents" {...props} />;
+}
+
+function nameAction() {
+  return vi.fn((entry: MatchupName) => <button type="button">{`Rename ${entry.name} (${entry.games})`}</button>);
 }
 
 async function renderLoaded(body: MatchupDetail = detail(), props: Partial<Parameters<typeof MatchupFocus>[0]> = {}) {
@@ -128,7 +125,7 @@ afterEach(() => {
 describe('MatchupFocus', () => {
   it('pages your decks with the simple pager, as befits a side box', async () => {
     const many = Array.from({ length: 12 }, (_, index) => ownRow(`Deck ${String(index + 1).padStart(2, '0')}`, 1, 0));
-    await renderLoaded(detail(), { ownDecks: many });
+    await renderLoaded(detail({ decks: many }));
 
     const pager = screen.getByRole('navigation', { name: 'Your decks against Lifegain pagination' });
     expect(within(pager).getByText('Page 1 of 2')).toBeInTheDocument();
@@ -137,24 +134,21 @@ describe('MatchupFocus', () => {
     expect(within(pager).queryByRole('button', { name: 'Page 2' })).not.toBeInTheDocument();
   });
 
-  it('goes back through the back link and the chip', async () => {
-    const user = userEvent.setup();
-    const { onClose } = await renderLoaded();
-
-    const back = screen.getByRole('button', { name: 'All opponent decks' });
-    expect(back).toHaveTextContent('← All opponent decks');
-    await user.click(back);
-    expect(onClose).toHaveBeenCalledTimes(1);
-
-    expect(screen.getByText('vs Lifegain')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(onClose).toHaveBeenCalledTimes(2);
+  it('heads the page with the way back to the Opponents section', async () => {
+    await renderLoaded();
+    const back = screen.getByRole('link', { name: '← Back to Opponents' });
+    expect(back).toHaveAttribute('href', '#opponents');
+    expect(screen.getByRole('heading', { level: 2, name: 'Lifegain' })).toBeInTheDocument();
+    expect(screen.getByText('Opponent deck', { selector: '.detail-eyebrow' })).toBeInTheDocument();
+    // The page leaves keyboard focus where the browser put it.
+    expect(back).not.toHaveFocus();
   });
 
-  it('takes keyboard focus from the grid control that opened it', () => {
-    deferCalls();
-    renderFocus();
-    expect(screen.getByRole('button', { name: 'All opponent decks' })).toHaveFocus();
+  it('names your deck when the filters carry it', async () => {
+    await renderLoaded(detail(), { filters: { deck: 'Golgari Annex', days: 30 }, showOwnDecks: false });
+    const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Golgari Annex' })).toHaveAttribute('href', '#/deck/Golgari%20Annex');
+    expect(fetchDetail.mock.calls[0][1]).toEqual({ deck: 'Golgari Annex', days: 30 });
   });
 
   it('heads the view with the deck, its record and when it was last faced', async () => {
@@ -215,8 +209,8 @@ describe('MatchupFocus', () => {
     expect(deckNames()).toEqual(['Mono Black Skellies', 'Golgari Annex', 'Azorius Artifacts']);
   });
 
-  it('leaves out your decks without ownDecks (the deck page)', async () => {
-    await renderLoaded(detail(), { ownDecks: undefined });
+  it('leaves out your decks when told to (the filters name your deck)', async () => {
+    await renderLoaded(detail(), { showOwnDecks: false });
     expect(screen.queryByRole('heading', { name: 'Your decks against it' })).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
@@ -264,82 +258,90 @@ describe('MatchupFocus', () => {
     expect(within(links[2]).queryByText('Draw')).toBeNull();
   });
 
-  it('shows the header from info and a loading line until the answer comes', async () => {
+  it('shows the name and a loading line until the answer comes', async () => {
     const calls = deferCalls();
     renderFocus();
     expect(screen.getByRole('heading', { name: 'Lifegain' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
-    expect(screen.getByText('Meta list')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Loading…');
 
     await act(async () => calls[0].resolve(detail()));
     expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
+    expect(screen.getByText('Meta list')).toBeInTheDocument();
     expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
   });
 
   it('shows a failure and keeps the way back', async () => {
-    const user = userEvent.setup();
     fetchDetail.mockRejectedValue(new Error('Dashboard API returned 500'));
-    const { onClose } = renderFocus();
+    const { onNotFound } = renderFocus();
     expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard API returned 500');
-    expect(onClose).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'All opponent decks' }));
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onNotFound).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
   });
 
-  it('closes when the deck has no games in view', async () => {
+  it('shows a plain empty state and the way back when the deck has no games in view', async () => {
     fetchDetail.mockRejectedValue(new MatchupNotFoundError('Lifegain'));
-    const { onClose } = renderFocus();
-    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const { onNotFound } = renderFocus();
+    await vi.waitFor(() => expect(onNotFound).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('No constructed games against Lifegain in view.')).toHaveClass('empty-state');
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('shows only the way back after a 404 while the parent keeps it mounted', async () => {
-    const user = userEvent.setup();
-    fetchDetail.mockRejectedValue(new MatchupNotFoundError('Lifegain'));
-    const { onClose } = renderFocus();
-    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText('Loading…')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Lifegain' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'All opponent decks' }));
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('heading', { name: 'Lifegain' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Back to Opponents' })).toBeInTheDocument();
+    // Asked once: no retry loop.
+    expect(fetchDetail).toHaveBeenCalledTimes(1);
   });
 
-  it('closes once when new filters leave the deck with no games', async () => {
+  it('asks nothing for an address that names no deck', async () => {
+    const { onNotFound } = renderFocus({ opponentDeck: '' });
+    expect(fetchDetail).not.toHaveBeenCalled();
+    expect(screen.getByText('This address names no opponent deck.')).toHaveClass('empty-state');
+    expect(screen.getByRole('heading', { level: 2, name: 'Opponent deck' })).toBeInTheDocument();
+    expect(onNotFound).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports no games once when new filters leave the deck with none', async () => {
     const calls = deferCalls();
-    const onClose = vi.fn();
-    const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" filters={{}} onClose={onClose} />);
+    const onNotFound = vi.fn();
+    const { rerender } = render(focusElement({ filters: {}, onNotFound }));
     await act(async () => calls[0].resolve(detail()));
-    rerender(<MatchupFocus opponentDeck="Lifegain" filters={{ days: 1 }} onClose={onClose} />);
+    rerender(focusElement({ filters: { days: 1 }, onNotFound }));
     expect(fetchDetail).toHaveBeenCalledTimes(2);
     await act(async () => calls[1].reject(new MatchupNotFoundError('Lifegain')));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onNotFound).toHaveBeenCalledTimes(1);
   });
 
   it('neither refetches nor blanks the view for equal filters in a new object', async () => {
     fetchDetail.mockResolvedValue(detail());
-    const onClose = vi.fn();
-    const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" filters={{ deck: 'Golgari Annex' }} onClose={onClose} />);
+    const { rerender } = render(focusElement({ filters: { deck: 'Golgari Annex' } }));
     await screen.findByText('25–31 in 56 games');
-    rerender(<MatchupFocus opponentDeck="Lifegain" filters={{ deck: 'Golgari Annex' }} onClose={onClose} />);
+    rerender(focusElement({ filters: { deck: 'Golgari Annex' } }));
     expect(screen.queryByText('Loading…')).toBeNull();
     expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
     expect(fetchDetail).toHaveBeenCalledTimes(1);
   });
 
+  it('reads again on a new reload key, keeping the last answer on screen meanwhile', async () => {
+    const calls = deferCalls();
+    const { rerender } = render(focusElement({ reloadKey: 0 }));
+    await act(async () => calls[0].resolve(detail()));
+    rerender(focusElement({ reloadKey: 1 }));
+    expect(fetchDetail).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).toBeNull();
+    await act(async () => calls[1].resolve(detail({ games: 57, wins: 26 })));
+    expect(screen.getByText('26–31 in 57 games')).toBeInTheDocument();
+  });
+
   it('aborts the earlier request and never shows its late answer when the deck changes', async () => {
     const calls = deferCalls();
-    const onClose = vi.fn();
-    const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" filters={FILTERS} onClose={onClose} />);
-    rerender(<MatchupFocus opponentDeck="Landfall" filters={FILTERS} onClose={onClose} />);
+    const { rerender } = render(focusElement({ opponentDeck: 'Lifegain' }));
+    rerender(focusElement({ opponentDeck: 'Landfall' }));
 
     expect(fetchDetail).toHaveBeenCalledTimes(2);
-    expect(fetchDetail.mock.calls[0][0]).toEqual(['Lifegain']);
+    expect(fetchDetail.mock.calls[0][0]).toBe('Lifegain');
     expect(fetchDetail.mock.calls[0][2]?.aborted).toBe(true);
-    expect(fetchDetail.mock.calls[1][0]).toEqual(['Landfall']);
+    expect(fetchDetail.mock.calls[1][0]).toBe('Landfall');
     expect(fetchDetail.mock.calls[1][2]?.aborted).toBe(false);
 
     await act(async () => calls[1].resolve(detail({ opponent_deck: 'Landfall', games: 9, wins: 4, losses: 5 })));
@@ -351,87 +353,76 @@ describe('MatchupFocus', () => {
 
   it('aborts the earlier request when the filters change', async () => {
     const calls = deferCalls();
-    const onClose = vi.fn();
-    const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" filters={{}} onClose={onClose} />);
+    const onNotFound = vi.fn();
+    const { rerender } = render(focusElement({ filters: {}, onNotFound }));
     const narrowed: SnapshotFilters = { days: 7 };
-    rerender(<MatchupFocus opponentDeck="Lifegain" filters={narrowed} onClose={onClose} />);
+    rerender(focusElement({ filters: narrowed, onNotFound }));
 
     expect(fetchDetail).toHaveBeenCalledTimes(2);
     expect(fetchDetail.mock.calls[0][2]?.aborted).toBe(true);
     expect(fetchDetail.mock.calls[1][1]).toBe(narrowed);
 
     await act(async () => calls[1].resolve(detail({ games: 3, wins: 2, losses: 1 })));
-    // A late 404 for the old filters must not close the newer view.
+    // A late 404 for the old filters must not empty the newer view.
     await act(async () => calls[0].reject(new MatchupNotFoundError('Lifegain')));
     expect(screen.getByText('2–1 in 3 games')).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onNotFound).not.toHaveBeenCalled();
   });
 
   describe('a group of names', () => {
-    const NAMES = ['Mono-White Lifegain', 'Orzhov Lifegain'];
-    const GROUP_INFO = { opponent_deck: 'Lifegain', colors: 'W', source: '' };
     const groupDetail = () =>
       detail({
-        opponent_deck: 'Mono-White Lifegain',
+        opponent_deck: 'Lifegain',
+        group: 'Lifegain',
         source: 'rule',
         names: [
-          { name: 'Mono-White Lifegain', games: 40 },
-          { name: 'Orzhov Lifegain', games: 16 },
+          { name: 'Mono-White Lifegain', games: 40, colors: 'W', source: 'rule', type: 'Lifegain' },
+          { name: 'Orzhov Lifegain', games: 16, colors: 'WB', source: 'list', type: 'Lifegain' },
         ],
       });
 
-    it('requests every name of the group', async () => {
-      await renderLoaded(groupDetail(), { names: NAMES, info: GROUP_INFO });
+    it('asks for the group by its name', async () => {
+      await renderLoaded(groupDetail(), { group: true });
       expect(fetchDetail).toHaveBeenCalledTimes(1);
-      expect(fetchDetail.mock.calls[0][0]).toEqual(NAMES);
+      expect(fetchDetail.mock.calls[0][0]).toEqual({ group: 'Lifegain' });
       expect(fetchDetail.mock.calls[0][1]).toBe(FILTERS);
     });
 
     it('lists the names in the group with their games, under the group name', async () => {
-      await renderLoaded(groupDetail(), { names: NAMES, info: GROUP_INFO });
+      await renderLoaded(groupDetail(), { group: true });
       expect(screen.getByRole('heading', { name: 'Lifegain' })).toBeInTheDocument();
+      expect(screen.getByText('Opponent archetype', { selector: '.detail-eyebrow' })).toBeInTheDocument();
       const list = screen.getByRole('list', { name: 'Names in this group' });
       const items = within(list).getAllByRole('listitem');
       expect(items.map((item) => item.textContent)).toEqual(['Mono-White Lifegain40 games', 'Orzhov Lifegain16 games']);
-      // Mixed sources: no name tag for the group.
+      // Several names: no name tag for the group.
       const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
       expect(within(header).queryByText('Archetype')).toBeNull();
     });
 
-    it('puts the name action beside each listed name', async () => {
-      const action = vi.fn((name: string, games: number) => <button type="button">{`Rename ${name} (${games})`}</button>);
-      await renderLoaded(groupDetail(), { names: NAMES, info: GROUP_INFO, renderNameAction: action });
+    it('puts the name action beside each listed name, with what the tracker says of it', async () => {
+      const action = nameAction();
+      await renderLoaded(groupDetail(), { group: true, renderNameAction: action });
       const list = screen.getByRole('list', { name: 'Names in this group' });
       expect(within(list).getByRole('button', { name: 'Rename Mono-White Lifegain (40)' })).toBeInTheDocument();
       expect(within(list).getByRole('button', { name: 'Rename Orzhov Lifegain (16)' })).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: /^Rename/ })).toHaveLength(2);
-    });
-
-    it('requests again when the names change', async () => {
-      fetchDetail.mockResolvedValue(groupDetail());
-      const onClose = vi.fn();
-      const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" names={NAMES} filters={FILTERS} onClose={onClose} />);
-      rerender(<MatchupFocus opponentDeck="Lifegain" names={[...NAMES]} filters={FILTERS} onClose={onClose} />);
-      expect(fetchDetail).toHaveBeenCalledTimes(1);
-      rerender(<MatchupFocus opponentDeck="Lifegain" names={NAMES.slice(0, 1)} filters={FILTERS} onClose={onClose} />);
-      expect(fetchDetail).toHaveBeenCalledTimes(2);
-      expect(fetchDetail.mock.calls[1][0]).toEqual(['Mono-White Lifegain']);
-      await screen.findByText('25–31 in 56 games');
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ name: 'Orzhov Lifegain', colors: 'WB', type: 'Lifegain' }));
     });
   });
 
   describe('one name', () => {
     it('shows no names list, and puts the name action beside the name', async () => {
-      const action = vi.fn((name: string, games: number) => <button type="button">{`Rename ${name} (${games})`}</button>);
+      const action = nameAction();
       await renderLoaded(detail({ names: [{ name: 'Lifegain', games: 56 }] }), { renderNameAction: action });
       expect(screen.queryByRole('list', { name: 'Names in this group' })).toBeNull();
       const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
       expect(within(header).getByRole('button', { name: 'Rename Lifegain (56)' })).toBeInTheDocument();
-      expect(action).toHaveBeenLastCalledWith('Lifegain', 56);
+      expect(action).toHaveBeenLastCalledWith({ name: 'Lifegain', games: 56 });
     });
 
     it('still offers the action with an older tracker that sends no names', async () => {
-      const action = vi.fn((name: string, games: number) => <button type="button">{`Rename ${name} (${games})`}</button>);
+      const action = nameAction();
       await renderLoaded(detail(), { renderNameAction: action });
       expect(screen.getByRole('button', { name: 'Rename Lifegain (56)' })).toBeInTheDocument();
     });

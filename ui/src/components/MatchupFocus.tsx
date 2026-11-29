@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import {
   fetchMatchupDetail,
   MatchupNotFoundError,
   snapshotQueryString,
-  type MatchupDeckInfo,
   type MatchupDetail,
+  type MatchupName,
+  type MatchupOwnDeck,
   type MatchupRecentGame,
-  type MatchupRow,
   type SnapshotFilters,
   type WinLoss,
 } from '../api';
@@ -23,32 +23,36 @@ import { RateCell } from './RateCell';
 import { SortableTable, type Column } from './SortableTable';
 
 export interface MatchupFocusProps {
-  /** What the view is headed with: the name, or the group's name. */
+  /** The exact name, or the group's name with `group`. */
   opponentDeck: string;
-  /** The exact names the view covers (a group's); defaults to opponentDeck alone. */
-  names?: string[];
-  /** Pips and name tag before the request answers. */
-  info?: MatchupDeckInfo;
-  /** Omit on the deck page: no "Your decks against it" table. */
-  ownDecks?: MatchupRow[];
-  /** The page's filters; the deck page adds its deck. */
+  /** An archetype group: the tracker resolves its names over the games in view. */
+  group?: boolean;
+  /** The page's filters (deck, format, days, since, until). */
   filters: SnapshotFilters;
-  onClose: () => void;
+  /** "Your decks against it"; left out when the filters already name your deck. */
+  showOwnDecks?: boolean;
   /** Drawn beside the name (one name) or beside each of "Names in this group". */
-  renderNameAction?: (name: string, games: number) => ReactNode;
+  renderNameAction?: (entry: MatchupName) => ReactNode;
+  /** A change reads the data again (after a rename). */
+  reloadKey?: number;
+  /** No game in view against it (or no name): the view shows its empty state. */
+  onNotFound?: () => void;
+  /** Where the header's back link goes. */
+  backHref: string;
+  backLabel?: string;
 }
 
 type LoadState =
   | { status: 'loading' }
   | { status: 'loaded'; detail: MatchupDetail }
   | { status: 'error'; message: string }
-  /** No game in view against the deck: onClose was called; only the way back shows. */
-  | { status: 'closed' };
+  /** No game in view against the deck, or no name: only the header and the way back show. */
+  | { status: 'missing' };
 
 /** An answer, kept with the request it answers, so a newer request reads as loading. */
 interface Answer {
-  /** The names asked for, joined. */
-  namesKey: string;
+  /** The name asked for, and whether it is a group's, with the reload count. */
+  targetKey: string;
   /** The filters as a query string: equal filters in a new object are the same request. */
   filtersKey: string;
   state: LoadState;
@@ -97,8 +101,8 @@ function NamesPanel({
   names,
   renderNameAction,
 }: {
-  names: { name: string; games: number }[];
-  renderNameAction?: (name: string, games: number) => ReactNode;
+  names: MatchupName[];
+  renderNameAction?: (entry: MatchupName) => ReactNode;
 }) {
   const headingId = useId();
   return (
@@ -111,7 +115,7 @@ function NamesPanel({
           <li key={entry.name} className="matchup-focus-names-item">
             <span className="matchup-focus-names-name">{entry.name}</span>
             <span className="matchup-focus-names-games">{gamesText(entry.games)}</span>
-            {renderNameAction ? renderNameAction(entry.name, entry.games) : null}
+            {renderNameAction ? renderNameAction(entry) : null}
           </li>
         ))}
       </ul>
@@ -166,7 +170,7 @@ const OWN_DECK_COLUMNS: Column<OwnDeckLine>[] = [
   },
 ];
 
-function OwnDecksPanel({ opponentDeck, rows }: { opponentDeck: string; rows: MatchupRow[] }) {
+function OwnDecksPanel({ opponentDeck, rows }: { opponentDeck: string; rows: MatchupOwnDeck[] }) {
   const headingId = useId();
   const lines = useMemo(
     () =>
@@ -274,36 +278,46 @@ function LatestGamesPanel({ games }: { games: MatchupRecentGame[] }) {
   );
 }
 
+const NO_NAME_TEXT = 'This address names no opponent deck.';
+
+function missingText(opponentDeck: string): string {
+  return opponentDeck ? `No constructed games against ${opponentDeck} in view.` : NO_NAME_TEXT;
+}
+
 /**
- * One opponent deck in place of the grid: its record, play/draw and Bo3
- * splits, your decks against it, the cards it played and its latest games.
+ * One opponent deck's page body, headed by its name and the way back: its
+ * record, play/draw and Bo3 splits, your decks against it, the cards it
+ * played and its latest games. A group is read by its name: the tracker finds
+ * its names over the games in view (`/api/matchup?group=`).
  */
 export function MatchupFocus({
   opponentDeck,
-  names,
-  info,
-  ownDecks,
+  group = false,
   filters,
-  onClose,
+  showOwnDecks = true,
   renderNameAction,
+  reloadKey = 0,
+  onNotFound,
+  backHref,
+  backLabel = '← Back to Opponents',
 }: MatchupFocusProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
-  const backRef = useRef<HTMLButtonElement>(null);
-  const close = useEffectEvent(() => onClose());
-  const asked = names && names.length > 0 ? names : [opponentDeck];
-  const namesKey = asked.join('\u0000');
+  const notFound = useEffectEvent(() => onNotFound?.());
+  const targetKey = `${group ? 'group' : 'name'}\u0000${opponentDeck}\u0000${reloadKey}`;
   const filtersKey = snapshotQueryString(filters);
-  // Reads the newest names and filters; the effect below reruns only when their keys change.
-  const request = useEffectEvent((signal: AbortSignal) => fetchMatchupDetail(asked, filters, signal));
-
-  // The grid control that opened this view is gone; keep keyboard focus in the view.
-  useEffect(() => {
-    backRef.current?.focus({ preventScroll: true });
-  }, []);
+  // Reads the newest name and filters; the effect below reruns only when their keys change.
+  const request = useEffectEvent((signal: AbortSignal) =>
+    fetchMatchupDetail(group ? { group: opponentDeck } : opponentDeck, filters, signal),
+  );
 
   useEffect(() => {
+    const settle = (state: LoadState) => setAnswer({ targetKey, filtersKey, state });
+    if (!opponentDeck.trim()) {
+      settle({ status: 'missing' });
+      notFound();
+      return;
+    }
     const controller = new AbortController();
-    const settle = (state: LoadState) => setAnswer({ namesKey, filtersKey, state });
     request(controller.signal).then(
       (detail) => {
         if (!controller.signal.aborted) {
@@ -315,55 +329,62 @@ export function MatchupFocus({
           return;
         }
         if (error instanceof MatchupNotFoundError) {
-          settle({ status: 'closed' });
-          close();
+          settle({ status: 'missing' });
+          notFound();
           return;
         }
         settle({ status: 'error', message: error instanceof Error ? error.message : 'Dashboard API failed' });
       },
     );
     return () => controller.abort();
-  }, [namesKey, filtersKey]);
+  }, [opponentDeck, targetKey, filtersKey]);
 
-  const state = answer && answer.namesKey === namesKey && answer.filtersKey === filtersKey ? answer.state : LOADING;
-  const detail = state.status === 'loaded' ? state.detail : null;
-  const shownInfo = info?.opponent_deck === opponentDeck ? info : undefined;
+  const current = answer && answer.targetKey === targetKey && answer.filtersKey === filtersKey ? answer : null;
+  const state = current ? current.state : LOADING;
+  // While a reload (after a rename) is under way, the last answer stays on screen.
+  const shown = state.status === 'loading' && answer?.state.status === 'loaded' && answer.filtersKey === filtersKey ? answer.state : state;
+  const detail = shown.status === 'loaded' ? shown.detail : null;
+  const heading = opponentDeck.trim() ? opponentDeck : 'Opponent deck';
   // An older tracker sends no names: the one name asked for, with every game.
-  const found = detail ? (Array.isArray(detail.names) ? detail.names : [{ name: asked[0], games: detail.games }]) : [];
+  const found: MatchupName[] = detail
+    ? Array.isArray(detail.names)
+      ? detail.names
+      : [{ name: opponentDeck, games: detail.games }]
+    : [];
   const several = found.length > 1;
-  const colors = detail ? detail.colors : shownInfo?.colors;
-  // The answer's source is its most played name's; a group shows the row's shared one.
-  const source = detail && !several ? detail.source : shownInfo?.source;
+  const colors = detail?.colors;
+  // A group's source is its most played name's; it shows only for one name.
+  const source = detail && !several ? detail.source : undefined;
   const sourceLabel = source ? SOURCE_LABELS[source] : undefined;
   const overall = detail ? rateOf(detail.wins, detail.losses) : null;
   const hasBo3 = detail ? detail.g1.wins + detail.g1.losses + detail.later.wins + detail.later.losses > 0 : false;
+  const ownDecks = showOwnDecks && detail && Array.isArray(detail.decks) ? detail.decks : null;
 
   return (
     <div className="matchup-focus">
-      <div className="matchup-focus-nav">
-        <button ref={backRef} className="matchup-focus-back" type="button" onClick={onClose}>
-          <span aria-hidden="true">←</span> All opponent decks
-        </button>
-        <span className="matchup-focus-chip">
-          <span>vs {opponentDeck}</span>
-          <button className="matchup-focus-chip-clear" type="button" aria-label="Clear" title="Clear" onClick={onClose}>
-            <span aria-hidden="true">✕</span>
-          </button>
-        </span>
-      </div>
-
-      {state.status === 'closed' ? null : (
+      <div className="deck-detail-header matchup-page-header" id="matchup-summary">
+        <a className="back-link" href={backHref}>
+          {backLabel}
+        </a>
         <div className="matchup-focus-header">
           <div className="matchup-focus-identity">
-            {colors ? <ColorPips colors={colors} size={18} /> : null}
             <div className="matchup-focus-title">
-              <h3 className="matchup-focus-name">{opponentDeck}</h3>
-              {renderNameAction && found.length === 1 ? renderNameAction(found[0].name, found[0].games) : null}
+              <p className="detail-eyebrow">{group ? 'Opponent archetype' : 'Opponent deck'}</p>
+              <div className="matchup-focus-name-row">
+                {colors ? <ColorPips colors={colors} size={22} /> : null}
+                <h2 className="matchup-focus-name">{heading}</h2>
+                {renderNameAction && found.length === 1 ? renderNameAction(found[0]) : null}
+              </div>
             </div>
             <p className="matchup-focus-meta">
               {sourceLabel ? (
                 <span className={source === 'list' ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
                   {sourceLabel}
+                </span>
+              ) : null}
+              {filters.deck ? (
+                <span>
+                  With <DeckLink deckName={filters.deck} />
                 </span>
               ) : null}
               {detail?.last_faced ? <span>Last faced {formatDate(detail.last_faced)}</span> : null}
@@ -381,18 +402,19 @@ export function MatchupFocus({
             </div>
           ) : null}
         </div>
-      )}
+      </div>
 
-      {state.status === 'loading' ? (
+      {shown.status === 'loading' ? (
         <p className="matchup-focus-status" role="status">
           Loading…
         </p>
       ) : null}
-      {state.status === 'error' ? (
+      {shown.status === 'error' ? (
         <p className="matchup-focus-status matchup-focus-error" role="alert">
-          {state.message}
+          {shown.message}
         </p>
       ) : null}
+      {shown.status === 'missing' ? <p className="empty-state matchup-focus-missing">{missingText(opponentDeck.trim())}</p> : null}
 
       {detail ? (
         <>
@@ -410,7 +432,7 @@ export function MatchupFocus({
           <div className="matchup-focus-columns">
             {ownDecks ? (
               <>
-                <OwnDecksPanel opponentDeck={opponentDeck} rows={ownDecks} />
+                <OwnDecksPanel opponentDeck={heading} rows={ownDecks} />
                 <div className="matchup-focus-side">
                   <CardsPanel detail={detail} />
                   <LatestGamesPanel games={detail.recent} />

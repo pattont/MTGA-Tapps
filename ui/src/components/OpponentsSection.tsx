@@ -1,25 +1,23 @@
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
-import { LOW_SAMPLE, rateOf, usableMatchupRows } from '../matchups';
+import { LOW_SAMPLE, rateOf } from '../matchups';
 import {
   buildColorGrid,
   buildDeckGrid,
   cellRate,
+  gridRowHref,
   hasGroups,
   matchesSearch,
   matchupHighlights,
   readGrouping,
-  rowsAgainst,
   storeGrouping,
   type GridRow,
   type OpponentGrouping,
 } from '../opponentGrid';
-import { foldName } from '../deckNames';
+import { markReturnOnMatchupClick } from '../returnSection';
 import { gamesRouteHash } from '../routes';
 import { ColorPips } from './ColorPips';
-import { RenameDeckButton } from './DeckRenameDialog';
-import { MatchupFocus, type MatchupFocusProps } from './MatchupFocus';
 import { GroupingSwitch, OpponentGrid } from './OpponentGrid';
 import { Section } from './Section';
 
@@ -30,18 +28,15 @@ export interface OpponentsSectionProps {
   opponentColorDecks: OpponentColorDeckRow[] | undefined;
   /** The Most-faced people table and its footer, built by the page. */
   people: ReactNode;
-  /** The page's filters, passed on to the focus view as they are. */
+  /** The page's filters, carried in each opponent deck's address. */
   filters: SnapshotFilters;
-  /** Passed on to the focus view: drawn beside each opponent deck name it shows. */
-  renderNameAction?: MatchupFocusProps['renderNameAction'];
-  /** With this (and no renderNameAction), the focus view offers Rename beside its
-   * names; called after a rename so the page fetches its data again. */
-  onDeckRenamed?: () => void;
 }
 
 type OpponentsView = 'decks' | 'colors' | 'people';
 
 const VIEW_STORAGE_KEY = 'tapps.overview.opponentsView';
+/** The Decks search, kept for the tab's session like the grid's sort and page. */
+const SEARCH_STORAGE_KEY = 'tapps.overview.opponentsSearch';
 const VIEWS: { id: OpponentsView; label: string }[] = [
   { id: 'decks', label: 'Decks' },
   { id: 'colors', label: 'Colors' },
@@ -69,6 +64,26 @@ function storeView(view: OpponentsView): void {
   }
 }
 
+function readSearch(): string {
+  try {
+    return sessionStorage.getItem(SEARCH_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function storeSearch(search: string): void {
+  try {
+    if (search) {
+      sessionStorage.setItem(SEARCH_STORAGE_KEY, search);
+    } else {
+      sessionStorage.removeItem(SEARCH_STORAGE_KEY);
+    }
+  } catch {
+    // Persistence is best-effort only.
+  }
+}
+
 function colorHref(row: GridRow): string | undefined {
   return row.colors ? gamesRouteHash({ colors: row.colors }) : undefined;
 }
@@ -90,13 +105,13 @@ function HighlightTile({
   label,
   row,
   toned,
-  onOpen,
+  href,
 }: {
   label: string;
   row: GridRow;
   /** Best and Toughest tint the whole tile; Most faced only its rate. */
   toned: boolean;
-  onOpen: (row: GridRow) => void;
+  href: string | undefined;
 }) {
   const rate = cellRate(row.total);
   const tone = rateTone(row);
@@ -115,13 +130,12 @@ function HighlightTile({
     rateClasses.push('low-sample');
   }
   return (
-    <button
+    <a
       className={classes.join(' ')}
-      type="button"
+      href={href}
       aria-label={`${label}: ${row.label}, ${
         rate ? `${rate.text.replace(/[()]/g, '')} win rate, ${rate.low ? 'small sample, ' : ''}` : ''
       }${record}`}
-      onClick={() => onOpen(row)}
     >
       <span className="opponents-section-tile-label">{label}</span>
       <span className="opponents-section-tile-name">
@@ -137,14 +151,16 @@ function HighlightTile({
         ) : null}
         <span className="opponents-section-tile-record">{record}</span>
       </span>
-    </button>
+    </a>
   );
 }
 
 /**
  * The Overview's Opponents section: Most faced / Best / Toughest tiles, then
- * the opponent decks grid, the colors grid or the people table. Opening a deck
- * shows its focus view in place of all of that.
+ * the opponent decks grid, the colors grid or the people table. An opponent
+ * deck (its name, a cell or a tile) links to its own page (`#/matchup/...`).
+ * Sort, page and search are kept for the tab's session, and a plain click on
+ * a deck marks this history entry so Back lands on this section.
  */
 export function OpponentsSection({
   matchups,
@@ -153,16 +169,10 @@ export function OpponentsSection({
   opponentColorDecks,
   people,
   filters,
-  renderNameAction,
-  onDeckRenamed,
 }: OpponentsSectionProps) {
   const [view, setView] = useState<OpponentsView>(readView);
   const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
-  const [search, setSearch] = useState('');
-  const [focused, setFocused] = useState<string | null>(null);
-  // What opened the focus view, to give keyboard focus back on an explicit close.
-  const openerRef = useRef<HTMLElement | null>(null);
-  const returnFocusRef = useRef(false);
+  const [search, setSearch] = useState(readSearch);
 
   const deckModel = useMemo(
     () => buildDeckGrid(matchups, matchupDecks, { grouping }),
@@ -180,100 +190,7 @@ export function OpponentsSection({
     () => (query ? deckModel.rows.filter((row) => matchesSearch(row, query)) : deckModel.rows),
     [deckModel, query],
   );
-
-  // After a rename, the first data without the old name opens the row holding the new one.
-  const [refocus, setRefocus] = useState<{ name: string; data: MatchupDeckInfo[] | undefined } | null>(null);
-  let focusKey = focused;
-  if (refocus !== null && refocus.data !== matchupDecks) {
-    const wanted = foldName(refocus.name);
-    const target = deckModel.rows.find(
-      (row) => row.opensFocus && (foldName(row.label) === wanted || row.names.some((name) => foldName(name) === wanted)),
-    );
-    setRefocus(null);
-    if (target) {
-      focusKey = target.key;
-      if (target.key !== focused) {
-        setFocused(target.key);
-      }
-    }
-  }
-  const focusRow =
-    focusKey === null ? null : (deckModel.rows.find((row) => row.opensFocus && row.key === focusKey) ?? null);
-  if (focusKey !== null && focusRow === null) {
-    // The filters left that deck out: back to the views.
-    setFocused(null);
-  }
-  const focusName = focusRow?.label ?? null;
-  const focusNames = focusRow?.names;
-  const ownDecks = useMemo(
-    () => (focusNames === undefined ? [] : rowsAgainst(usableMatchupRows(matchups), focusNames)),
-    [matchups, focusNames],
-  );
-  const focusInfo = useMemo((): MatchupDeckInfo | undefined => {
-    if (!focusRow) {
-      return undefined;
-    }
-    if (focusRow.names.length === 1) {
-      return matchupDecks?.find((item) => item.opponent_deck === focusRow.names[0]);
-    }
-    return { opponent_deck: focusRow.label, colors: focusRow.colors, source: focusRow.source ?? '' };
-  }, [focusRow, matchupDecks]);
-
-  // Only a close (the back link, the chip, a 404) gives focus back; a filter
-  // change that drops the deck leaves keyboard focus alone.
-  useEffect(() => {
-    if (focused === null && openerRef.current) {
-      const opener = openerRef.current;
-      const returnFocus = returnFocusRef.current;
-      openerRef.current = null;
-      returnFocusRef.current = false;
-      if (returnFocus && opener.isConnected) {
-        opener.focus({ preventScroll: true });
-      }
-    }
-  }, [focused]);
-
-  function openDeck(row: GridRow) {
-    if (!row.opensFocus) {
-      return;
-    }
-    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    returnFocusRef.current = false;
-    setFocused(row.key);
-  }
-
-  const nameAction = useMemo((): MatchupFocusProps['renderNameAction'] => {
-    // An older tracker sends no groups and has no rename endpoints: no Rename there.
-    if (renderNameAction || !onDeckRenamed || !grouped) {
-      return renderNameAction;
-    }
-    return function renameAction(name: string, games: number) {
-      const item = matchupDecks?.find((entry) => entry.opponent_deck === name);
-      // A rule never renames a name the player set (source "user"): Change it on
-      // the game page instead.
-      if (item?.source === 'user') {
-        return null;
-      }
-      return (
-        <RenameDeckButton
-          name={name}
-          games={games}
-          colors={item?.colors ?? ''}
-          type={item?.type}
-          format={filters.format}
-          onRenamed={(to) => {
-            setRefocus({ name: to, data: matchupDecks });
-            onDeckRenamed();
-          }}
-        />
-      );
-    };
-  }, [renderNameAction, onDeckRenamed, grouped, matchupDecks, filters.format]);
-
-  function closeFocus() {
-    returnFocusRef.current = true;
-    setFocused(null);
-  }
+  const rowHref = (row: GridRow) => gridRowHref(row, filters);
 
   function changeView(next: OpponentsView) {
     setView(next);
@@ -283,6 +200,11 @@ export function OpponentsSection({
   function changeGrouping(next: OpponentGrouping) {
     setGrouping(next);
     storeGrouping(next);
+  }
+
+  function changeSearch(next: string) {
+    setSearch(next);
+    storeSearch(next);
   }
 
   const tiles = [
@@ -297,25 +219,12 @@ export function OpponentsSection({
       title="Opponents"
       description="What you play against and how you do against it: by deck, by color and by player. Constructed games only for decks; click a deck to open it."
     >
-      {focusRow && focusName !== null ? (
-        <div className="opponents-section-focus">
-          <MatchupFocus
-            opponentDeck={focusName}
-            names={focusNames}
-            info={focusInfo}
-            ownDecks={ownDecks}
-            filters={filters}
-            onClose={closeFocus}
-            renderNameAction={nameAction}
-          />
-        </div>
-      ) : null}
-      {/* Hidden, not unmounted, while a deck is open: the grid keeps its sort and page. */}
-      <div className="opponents-section-views" hidden={focusRow !== null}>
+      {/* A plain click on a deck's link marks this entry: Back lands on this section. */}
+      <div className="opponents-section-views" onClick={(event) => markReturnOnMatchupClick(event, 'opponents')}>
         {tiles.length > 0 ? (
           <div className="opponents-section-tiles">
             {tiles.map((tile) => (
-              <HighlightTile key={tile.label} label={tile.label} row={tile.row} toned={tile.toned} onOpen={openDeck} />
+              <HighlightTile key={tile.label} label={tile.label} row={tile.row} toned={tile.toned} href={rowHref(tile.row)} />
             ))}
           </div>
         ) : null}
@@ -333,7 +242,7 @@ export function OpponentsSection({
               aria-label="Search opponent decks"
               placeholder="Search opponent decks"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => changeSearch(event.target.value)}
             />
           ) : null}
           {view === 'decks' && deckModel.rows.length > 0 && grouped ? (
@@ -349,7 +258,8 @@ export function OpponentsSection({
             model={deckModel}
             rows={deckRows}
             paginationKey={`${grouping}\u0000${query}`}
-            onOpen={openDeck}
+            rowHref={rowHref}
+            memoryKey="overview.decks"
             emptyText={deckModel.rows.length === 0 ? 'No constructed games in view.' : 'No opponent decks match.'}
             rowNoun={DECK_ROW_NOUN}
           />
@@ -361,6 +271,7 @@ export function OpponentsSection({
             rowHeader="Opponent colors"
             model={colorModel}
             labelHref={colorHref}
+            memoryKey="overview.colors"
             emptyText="No opponent colors in view."
             rowNoun={COLOR_ROW_NOUN}
           />

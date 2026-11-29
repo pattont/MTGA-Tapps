@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cellTint, NOT_NAMED, type GridCell, type GridRow, type OpponentGridModel } from '../opponentGrid';
 import { OpponentGrid } from './OpponentGrid';
 
@@ -65,6 +65,10 @@ function rowLabels(): string[] {
 }
 
 describe('OpponentGrid', () => {
+  afterEach(() => {
+    sessionStorage.clear();
+  });
+
   it('puts a header per deck after Faced and All your decks, the full name in a title', () => {
     renderGrid();
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent?.replace(/[↕↑↓]/g, '').trim());
@@ -128,32 +132,30 @@ describe('OpponentGrid', () => {
     expect(rowLabels()).toEqual(['Landfall', 'Lifegain', 'Boros Aggro', NOT_NAMED]);
   });
 
-  it('makes the label and the filled cells of rows that open into buttons', async () => {
-    const user = userEvent.setup();
-    const onOpen = vi.fn();
-    renderGrid({ onOpen });
+  it('links the label and the filled cells of rows that open to the row page', () => {
+    renderGrid({ rowHref: (row) => `#/matchup/${encodeURIComponent(row.label)}` });
 
-    await user.click(screen.getByRole('button', { name: 'Lifegain' }));
-    expect(onOpen).toHaveBeenLastCalledWith(lifegain);
-
+    expect(screen.getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain');
     const filled = screen.getByTitle('Landfall vs Deck A: 1–4 in 5 games');
-    await user.click(within(filled).getByRole('button'));
-    expect(onOpen).toHaveBeenLastCalledWith(landfall);
-    await user.click(within(screen.getByTitle('Landfall vs All your decks: 3–5 in 8 games')).getByRole('button'));
-    expect(onOpen).toHaveBeenLastCalledWith(landfall);
-    expect(onOpen).toHaveBeenCalledTimes(3);
+    expect(within(filled).getByRole('link')).toHaveAttribute('href', '#/matchup/Landfall');
+    expect(within(screen.getByTitle('Landfall vs All your decks: 3–5 in 8 games')).getByRole('link')).toHaveAttribute(
+      'href',
+      '#/matchup/Landfall',
+    );
 
-    expect(within(screen.getByTitle(`Landfall vs ${LONG_DECK}: no games`)).queryByRole('button')).toBeNull();
+    expect(within(screen.getByTitle(`Landfall vs ${LONG_DECK}: no games`)).queryByRole('link')).toBeNull();
     const notNamedRow = bodyRows().find((row) => row.textContent?.includes(NOT_NAMED));
     expect(notNamedRow).toBeDefined();
+    expect(within(notNamedRow as HTMLElement).queryAllByRole('link')).toHaveLength(0);
     expect(within(notNamedRow as HTMLElement).queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('has no buttons but the headers without onOpen', () => {
+  it('has no buttons but the headers, and no links, without rowHref', () => {
     renderGrid();
     const headerButtons = within(screen.getAllByRole('rowgroup')[0]).getAllByRole('button');
     expect(headerButtons).toHaveLength(5);
     expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
   it('shows pips and the source tag beside the label', () => {
@@ -173,10 +175,40 @@ describe('OpponentGrid', () => {
   });
 
   it('keeps the label the one tab stop per row', () => {
-    renderGrid({ onOpen: vi.fn() });
-    expect(screen.getByRole('button', { name: 'Lifegain' })).not.toHaveAttribute('tabindex');
-    const filled = within(screen.getByTitle('Lifegain vs Deck A: 4–2 in 6 games')).getByRole('button');
+    renderGrid({ rowHref: () => '#/matchup/x' });
+    expect(screen.getByRole('link', { name: 'Lifegain' })).not.toHaveAttribute('tabindex');
+    const filled = within(screen.getByTitle('Lifegain vs Deck A: 4–2 in 6 games')).getByRole('link');
     expect(filled).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('keeps its sort and page under a memory key for the tab, and nothing without one', async () => {
+    const user = userEvent.setup();
+    const first = renderGrid({ memoryKey: 'test', pageSize: 2 });
+    await user.click(screen.getByRole('button', { name: /^Opponent deck/ }));
+    const firstPage = rowLabels();
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    const shown = rowLabels();
+    expect(shown).not.toEqual(firstPage);
+    first.unmount();
+
+    renderGrid({ memoryKey: 'test', pageSize: 2 });
+    expect(rowLabels()).toEqual(shown);
+    expect(screen.getByRole('columnheader', { name: /opponent deck/i })).toHaveAttribute('aria-sort', 'ascending');
+    cleanup();
+
+    renderGrid({ pageSize: 2 });
+    expect(screen.getByRole('columnheader', { name: /faced/i })).toHaveAttribute('aria-sort', 'descending');
+    cleanup();
+    // A stored page for another search or grouping starts again at page 1.
+    renderGrid({ memoryKey: 'test', pageSize: 2, paginationKey: 'other' });
+    expect(screen.getByRole('columnheader', { name: /opponent deck/i })).toHaveAttribute('aria-sort', 'ascending');
+    expect(rowLabels()).toEqual(firstPage);
+  });
+
+  it('ignores an unreadable memory', () => {
+    sessionStorage.setItem('tapps.opponentGrid:test', '{"sort":{"key":5},"pagination":null}');
+    renderGrid({ memoryKey: 'test' });
+    expect(screen.getByRole('columnheader', { name: /faced/i })).toHaveAttribute('aria-sort', 'descending');
   });
 
   it('falls back to the default sort when the sorted deck column leaves', async () => {

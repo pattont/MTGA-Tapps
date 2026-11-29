@@ -1,5 +1,6 @@
-import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow } from './api';
+import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from './api';
 import { LOW_SAMPLE, rateOf, usableMatchupRows } from './matchups';
+import { matchupRouteHash } from './routes';
 
 /** A cell's tint is at full strength from this many decided games. */
 export const GRID_FULL_TINT_GAMES = 5;
@@ -60,7 +61,7 @@ export interface NameGroup {
   colors: string;
   /** Shared by every name in the group; null when they differ or are unknown. */
   source: string | null;
-  /** For the focus view: the name's own info for one name, the row's for several. */
+  /** Pips and name tag: the name's own info for one name, the row's for several. */
   info?: MatchupDeckInfo;
 }
 
@@ -174,7 +175,7 @@ export interface GridRow {
   /** The exact opponent deck names the row holds, most games first; [] for
    * "Not named" and colour rows. */
   names: string[];
-  /** Whether the row opens the focus view for its deck. */
+  /** Whether the row opens its opponent deck's page (`gridRowHref`). */
   opensFocus: boolean;
   notNamed: boolean;
   games: number;
@@ -182,6 +183,22 @@ export interface GridRow {
   total: GridCell;
   /** By your deck name, for the column decks only; no entry means no games. */
   cells: Record<string, GridCell>;
+}
+
+/**
+ * An opponent deck's page: its exact name for one name, the group's name (the
+ * label) for several, as the page then asks the tracker for the group's names;
+ * with the page's filters.
+ */
+export function opponentDeckHref(label: string, names: readonly string[], filters: SnapshotFilters): string {
+  return names.length > 1
+    ? matchupRouteHash(label, { group: true, filters })
+    : matchupRouteHash(names[0] ?? label, { filters });
+}
+
+/** A grid row's page (`opponentDeckHref`); none for rows that open nothing. */
+export function gridRowHref(row: GridRow, filters: SnapshotFilters): string | undefined {
+  return row.opensFocus ? opponentDeckHref(row.label, row.names, filters) : undefined;
 }
 
 export interface OpponentGridModel {

@@ -1,30 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
-import { gamesRouteHash } from '../routes';
-import type { MatchupFocusProps } from './MatchupFocus';
+import { takeReturnSection } from '../returnSection';
+import { gamesRouteHash, parseMatchupRoute } from '../routes';
 import { OpponentsSection, type OpponentsSectionProps } from './OpponentsSection';
-
-const focusProps = vi.hoisted(() => ({ last: null as MatchupFocusProps | null }));
-
-// The focus view fetches; here it only has to show what it was given.
-vi.mock('./MatchupFocus', () => ({
-  MatchupFocus: (props: MatchupFocusProps) => {
-    focusProps.last = props;
-    return (
-      <div data-testid="matchup-focus">
-        <p>Focus on {props.opponentDeck}</p>
-        <p>Names: {(props.names ?? []).join(', ')}</p>
-        <p>Own decks: {(props.ownDecks ?? []).map((row) => row.deck_name).join(', ')}</p>
-        {props.renderNameAction?.((props.names ?? [props.opponentDeck])[0], 8)}
-        <button type="button" ref={(button) => button?.focus()} onClick={props.onClose}>
-          Close focus
-        </button>
-      </div>
-    );
-  },
-}));
 
 const VIEW_KEY = 'tapps.overview.opponentsView';
 const GROUPING_KEY = 'tapps.overview.opponentsGrouping';
@@ -106,18 +86,19 @@ function viewButton(name: string) {
 
 describe('OpponentsSection', () => {
   beforeEach(() => {
-    focusProps.last = null;
     stubStorage(null);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '#');
   });
 
   it('shows the Most faced, Best matchup and Toughest matchup tiles', () => {
     render(<OpponentsSection {...props()} />);
 
-    const mostFaced = screen.getByRole('button', { name: /^Most faced/ });
+    const mostFaced = screen.getByRole('link', { name: /^Most faced/ });
     expect(mostFaced).toHaveTextContent('Lifegain');
     expect(mostFaced).toHaveTextContent('50%');
     expect(mostFaced).toHaveTextContent('7–7 in 14 games');
@@ -125,13 +106,13 @@ describe('OpponentsSection', () => {
 
     expect(mostFaced).toHaveAccessibleName('Most faced: Lifegain, 50% win rate, 7–7 in 14 games');
 
-    const best = screen.getByRole('button', { name: /^Best matchup/ });
+    const best = screen.getByRole('link', { name: /^Best matchup/ });
     expect(best).toHaveTextContent('Mono-Red Aggro');
     expect(best).toHaveTextContent('89%');
     expect(best).toHaveTextContent('8–1 in 9 games');
     expect(within(best).getByRole('img', { name: 'Colors: R' })).toBeInTheDocument();
 
-    const toughest = screen.getByRole('button', { name: /^Toughest matchup/ });
+    const toughest = screen.getByRole('link', { name: /^Toughest matchup/ });
     expect(toughest).toHaveTextContent('Dimir Control');
     expect(toughest).toHaveTextContent('25%');
     expect(toughest).toHaveTextContent('2–6 in 8 games');
@@ -140,7 +121,7 @@ describe('OpponentsSection', () => {
 
   it('says small sample in a tile name when the rate is from fewer than 5 decided games', () => {
     render(<OpponentsSection {...props({ matchups: [row('Lifegain', 'Boros Mouse', 2, 1)] })} />);
-    const tile = screen.getByRole('button', { name: /^Most faced/ });
+    const tile = screen.getByRole('link', { name: /^Most faced/ });
     expect(tile).toHaveAccessibleName('Most faced: Lifegain, 67% win rate, small sample, 2–1 in 3 games');
     expect(tile).toHaveTextContent('(67%)');
   });
@@ -149,12 +130,12 @@ describe('OpponentsSection', () => {
     const { rerender } = render(
       <OpponentsSection {...props({ matchups: [row('Lifegain', 'Boros Mouse', 2, 1), row(null, 'Boros Mouse', 1, 1)] })} />,
     );
-    expect(screen.getByRole('button', { name: /^Most faced/ })).toHaveTextContent('Lifegain');
-    expect(screen.queryByRole('button', { name: /^Best matchup/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Toughest matchup/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('Lifegain');
+    expect(screen.queryByRole('link', { name: /^Best matchup/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Toughest matchup/ })).not.toBeInTheDocument();
 
     rerender(<OpponentsSection {...props({ matchups: [row(null, 'Boros Mouse', 1, 1)] })} />);
-    expect(screen.queryByRole('button', { name: /^Most faced/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Most faced/ })).not.toBeInTheDocument();
     expect(document.querySelector('.opponents-section-tiles')).toBeNull();
     // "Not named" alone still makes a grid.
     expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Not named');
@@ -251,7 +232,7 @@ describe('OpponentsSection', () => {
   it('says so when no constructed games are in view, with no tiles', () => {
     render(<OpponentsSection {...props({ matchups: [] })} />);
     expect(screen.getByText('No constructed games in view.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Most faced/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Most faced/ })).not.toBeInTheDocument();
     expect(document.querySelector('.opponents-section-tiles')).toBeNull();
   });
 
@@ -297,67 +278,104 @@ describe('OpponentsSection', () => {
     expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
   });
 
-  it('opens a deck from its row label in place of the tiles and views', async () => {
-    const user = userEvent.setup();
+  it('links a deck from its row label to its page, with the filters', () => {
     render(<OpponentsSection {...props()} />);
-
     const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-    await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
-
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Own decks: Boros Mouse, Golgari Annex');
-    expect(focusProps.last?.ownDecks).toEqual([MATCHUPS[0], MATCHUPS[1]]);
-    expect(focusProps.last?.info).toEqual(DECK_INFO[0]);
-    expect(focusProps.last?.filters).toBe(FILTERS);
-    expect(screen.queryByRole('group', { name: 'Opponents view' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('table', { name: 'Record against opponent decks' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Most faced/ })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Close focus' }));
-    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
-    expect(within(screen.getByRole('table', { name: 'Record against opponent decks' })).getByRole('button', { name: 'Lifegain' })).toHaveFocus();
-    expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain?days=30');
+    expect(within(table).getByRole('link', { name: 'Dimir Control' })).toHaveAttribute('href', '#/matchup/Dimir%20Control?days=30');
+    // "Not named" opens nothing.
+    const notNamed = within(table).getByRole('rowheader', { name: /Not named/ });
+    expect(within(notNamed).queryByRole('link')).toBeNull();
+    // No in-place view any more.
+    expect(screen.queryByTestId('matchup-focus')).toBeNull();
   });
 
-  it('opens a deck from a cell', async () => {
-    const user = userEvent.setup();
+  it('links each cell of a deck row to the same page, out of the tab order', () => {
     render(<OpponentsSection {...props()} />);
-
-    await user.click(screen.getByRole('button', { name: /^Dimir Control vs Golgari Annex/ }));
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Dimir Control');
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Own decks: Golgari Annex');
+    const cell = screen.getByRole('link', { name: /^Dimir Control vs Golgari Annex/ });
+    expect(cell).toHaveAttribute('href', '#/matchup/Dimir%20Control?days=30');
+    expect(cell).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('link', { name: /^Dimir Control vs All your decks/ })).toHaveAttribute(
+      'href',
+      '#/matchup/Dimir%20Control?days=30',
+    );
   });
 
-  it('opens a deck from a tile and closes back to the view it came from', async () => {
-    stubStorage('people');
-    const user = userEvent.setup();
+  it('links the tiles to their decks', () => {
+    render(<OpponentsSection {...props({ filters: { deck: 'Boros Mouse', format: 'Ladder', since: '2026-06-01' } })} />);
+    const href = screen.getByRole('link', { name: /^Best matchup/ }).getAttribute('href') ?? '';
+    expect(parseMatchupRoute(href)).toEqual({
+      name: 'Mono-Red Aggro',
+      group: false,
+      filters: { deck: 'Boros Mouse', format: 'Ladder', since: '2026-06-01' },
+    });
+    expect(screen.getByRole('link', { name: /^Toughest matchup/ })).toHaveAttribute(
+      'href',
+      '#/matchup/Dimir%20Control?deck=Boros+Mouse&format=Ladder&since=2026-06-01',
+    );
+  });
+
+  it('marks this history entry on a plain click, so Back lands on Opponents', () => {
     render(<OpponentsSection {...props()} />);
-
-    await user.click(screen.getByRole('button', { name: /^Best matchup/ }));
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Mono-Red Aggro');
-    expect(screen.getByText('Most-faced people table')).not.toBeVisible();
-
-    await user.click(screen.getByRole('button', { name: 'Close focus' }));
-    expect(viewButton('People')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
+    const link = within(screen.getByRole('table', { name: 'Record against opponent decks' })).getByRole('link', { name: 'Lifegain' });
+    // A click that opens a new tab leaves this entry alone.
+    fireEvent.click(link, { button: 0, metaKey: true });
+    fireEvent.click(link, { button: 0, ctrlKey: true });
+    expect(takeReturnSection()).toBeNull();
+    fireEvent.click(link, { button: 0 });
+    expect(takeReturnSection()).toBe('opponents');
+    // Read once.
+    expect(takeReturnSection()).toBeNull();
+    // A colour row's link to All Games is not a matchup link.
+    fireEvent.click(screen.getByRole('link', { name: /^Most faced/ }));
+    expect(takeReturnSection()).toBe('opponents');
   });
 
-  it('shows the grid again when the focused deck leaves the rows', async () => {
+  it('keeps the grid sort, page and search for the tab when shown again', async () => {
+    const many = Array.from({ length: 15 }, (_, index) =>
+      row(`Deck ${String(index + 1).padStart(2, '0')}`, 'Boros Mouse', 30 - index, 0),
+    );
     const user = userEvent.setup();
-    const { rerender } = render(<OpponentsSection {...props()} />);
-    await user.click(screen.getByRole('button', { name: /^Toughest matchup/ }));
-    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Dimir Control');
+    const first = render(<OpponentsSection {...props({ matchups: many, matchupDecks: [] })} />);
+    await user.click(screen.getByRole('button', { name: /^Opponent deck/ }));
+    await user.click(screen.getByRole('button', { name: /^Opponent deck/ }));
+    // Z–A by name: Deck 15 first; page 2 holds Deck 03 to Deck 01.
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Deck 01');
+    first.unmount();
 
-    rerender(<OpponentsSection {...props({ matchups: MATCHUPS.filter((item) => item.opponent_deck !== 'Dimir Control') })} />);
-    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
-    // A filter change is not a close: keyboard focus is not pulled back to the grid.
-    expect(screen.getByRole('button', { name: /^Toughest matchup/ })).not.toHaveFocus();
+    render(<OpponentsSection {...props({ matchups: many, matchupDecks: [] })} />);
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(table).toHaveTextContent('Deck 01');
+    expect(table).not.toHaveTextContent('Deck 15');
+    expect(within(table).getByRole('columnheader', { name: /Opponent deck/ })).toHaveAttribute('aria-sort', 'descending');
+  });
 
-    // It does not come back on its own when the deck returns.
-    rerender(<OpponentsSection {...props()} />);
-    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+  it('keeps the search text for the tab when shown again', async () => {
+    const user = userEvent.setup();
+    const first = render(<OpponentsSection {...props()} />);
+    await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'dimir');
+    first.unmount();
+
+    render(<OpponentsSection {...props()} />);
+    expect(screen.getByRole('searchbox', { name: 'Search opponent decks' })).toHaveValue('dimir');
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(table).toHaveTextContent('Dimir Control');
+    expect(table).not.toHaveTextContent('Lifegain');
+  });
+
+  it('keeps the page only for the same search and grouping', async () => {
+    const many = Array.from({ length: 15 }, (_, index) =>
+      row(`Deck ${String(index + 1).padStart(2, '0')}`, 'Boros Mouse', 30 - index, 0),
+    );
+    const user = userEvent.setup();
+    const first = render(<OpponentsSection {...props({ matchups: many, matchupDecks: [] })} />);
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    first.unmount();
+    sessionStorage.setItem('tapps.overview.opponentsSearch', 'deck');
+
+    render(<OpponentsSection {...props({ matchups: many, matchupDecks: [] })} />);
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Deck 01');
   });
 
   it('renders the grid with no pips and no name tag without matchupDecks', () => {
@@ -446,128 +464,36 @@ describe('OpponentsSection', () => {
       expect(rowLabels()).toEqual(['Lifegain']);
     });
 
-    it('opens a group with every name in it and your decks summed over them', async () => {
-      const user = userEvent.setup();
-      render(<OpponentsSection {...grouped()} />);
+    it('links a group to its page by the group name, and a one-name group by the name', () => {
+      render(<OpponentsSection {...grouped()} filters={{ format: 'Ladder' }} />);
       const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
-
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
-      expect(focusProps.last?.names).toEqual(['Mono-White Lifegain', 'Orzhov Lifegain']);
-      expect(focusProps.last?.info).toEqual({ opponent_deck: 'Lifegain', colors: 'W', source: '' });
-      expect(focusProps.last?.ownDecks).toEqual([
-        { ...GROUPED[0], games: 14, wins: 7, losses: 7, win_rate: 50 },
-        GROUPED[2],
-      ]);
+      expect(within(table).getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain?group=1&format=Ladder');
+      expect(screen.getByRole('link', { name: /^Lifegain vs Boros Mouse/ })).toHaveAttribute(
+        'href',
+        '#/matchup/Lifegain?group=1&format=Ladder',
+      );
+      expect(within(table).getByRole('link', { name: 'Azorius Control' })).toHaveAttribute(
+        'href',
+        '#/matchup/Azorius%20Control?format=Ladder',
+      );
     });
 
-    it('opens a one-name group with that name and its own info', async () => {
+    it('links exact names from the Exact name switch', async () => {
       const user = userEvent.setup();
       render(<OpponentsSection {...grouped()} />);
+      await user.click(groupingButton('Exact name'));
       const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
-      expect(focusProps.last?.names).toEqual(['Azorius Control']);
-      expect(focusProps.last?.info).toEqual(GROUPED_INFO[2]);
+      expect(within(table).getByRole('link', { name: 'Orzhov Lifegain' })).toHaveAttribute(
+        'href',
+        '#/matchup/Orzhov%20Lifegain?days=30',
+      );
     });
 
     it('fills the tiles from the groups', () => {
       render(<OpponentsSection {...grouped()} />);
-      expect(screen.getByRole('button', { name: /^Most faced/ })).toHaveTextContent('Lifegain');
-      expect(screen.getByRole('button', { name: /^Most faced/ })).toHaveTextContent('16 games');
+      expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('Lifegain');
+      expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('16 games');
     });
 
-    it('passes the name action on to the focus view', async () => {
-      const action = vi.fn(() => null);
-      const user = userEvent.setup();
-      render(<OpponentsSection {...grouped()} renderNameAction={action} />);
-      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
-      expect(focusProps.last?.renderNameAction).toBe(action);
-    });
-
-    it('offers Rename beside the name, fetches again and opens the new name’s group', async () => {
-      Object.defineProperties(HTMLDialogElement.prototype, {
-        showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
-        close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
-      });
-      const posts: unknown[] = [];
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (url: string, init?: RequestInit) => {
-          if (init?.method === 'POST') {
-            posts.push(JSON.parse(String(init.body)));
-            return new Response(
-              JSON.stringify({ rename: { from: 'Azorius Control', to: 'Azorius Lifegain' }, renames: [], used_types: [], ready: true }),
-            );
-          }
-          if (String(url).startsWith('/api/deck-renames?')) {
-            return new Response(JSON.stringify({ renames: [], used_types: [], ready: true, games: 8 }));
-          }
-          return new Response(JSON.stringify({ types: ['Lifegain', 'Control'] }));
-        }),
-      );
-      const onDeckRenamed = vi.fn();
-      const user = userEvent.setup();
-      const { rerender } = render(<OpponentsSection {...grouped()} filters={{ format: 'Ladder' }} onDeckRenamed={onDeckRenamed} />);
-      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
-      await user.click(screen.getByRole('button', { name: 'Rename Azorius Control' }));
-
-      const dialog = screen.getByRole('dialog', { name: 'Rename Azorius Control' });
-      const box = within(dialog).getByRole('textbox', { name: 'Type' });
-      expect(box).toHaveValue('Control');
-      await user.clear(box);
-      await user.type(box, 'Lifegain');
-      await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
-      await vi.waitFor(() => expect(onDeckRenamed).toHaveBeenCalledTimes(1));
-      expect(posts).toEqual([{ from: 'Azorius Control', colors: 'WU', type: 'Lifegain' }]);
-      // Until the page's data comes back, the view stays on the old name.
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Azorius Control');
-
-      const renamedRows = GROUPED.map((item) =>
-        item.opponent_deck === 'Azorius Control' ? { ...item, opponent_deck: 'Azorius Lifegain' } : item,
-      );
-      const renamedInfo = GROUPED_INFO.map((item) =>
-        item.opponent_deck === 'Azorius Control'
-          ? { ...item, opponent_deck: 'Azorius Lifegain', source: 'renamed', type: 'Lifegain', group: 'Lifegain' }
-          : item,
-      );
-      rerender(
-        <OpponentsSection
-          {...props({ matchups: renamedRows, matchupDecks: renamedInfo })}
-          filters={{ format: 'Ladder' }}
-          onDeckRenamed={onDeckRenamed}
-        />,
-      );
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
-      expect(focusProps.last?.names).toEqual(['Mono-White Lifegain', 'Azorius Lifegain', 'Orzhov Lifegain']);
-    });
-
-    it('offers no Rename to an older tracker, whose payload names no groups', async () => {
-      const user = userEvent.setup();
-      render(<OpponentsSection {...props()} onDeckRenamed={vi.fn()} />);
-      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Mono-Red Aggro' }));
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Mono-Red Aggro');
-      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
-    });
-
-    it('offers no Rename beside a name the player set', async () => {
-      const user = userEvent.setup();
-      const info = GROUPED_INFO.map((item) => (item.opponent_deck === 'Azorius Control' ? { ...item, source: 'user' } : item));
-      render(<OpponentsSection {...props({ matchups: GROUPED, matchupDecks: info })} onDeckRenamed={vi.fn()} />);
-      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
-      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Azorius Control');
-      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
-    });
-
-    it('offers no Rename without onDeckRenamed', async () => {
-      const user = userEvent.setup();
-      render(<OpponentsSection {...grouped()} />);
-      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
-      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
-      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
-    });
   });
 });

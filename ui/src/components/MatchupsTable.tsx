@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { MatchupDeckInfo, MatchupRow, SnapshotFilters } from '../api';
 import { groupMatchups, hasBo3, rateOf, usableMatchupRows, type Rate } from '../matchups';
 import {
@@ -6,15 +6,14 @@ import {
   hasGroups,
   matchesSearch,
   NOT_NAMED,
+  opponentDeckHref,
   readGrouping,
   SOURCE_LABELS,
   storeGrouping,
   type OpponentGrouping,
 } from '../opponentGrid';
-import { foldName } from '../deckNames';
+import { markReturnOnMatchupClick } from '../returnSection';
 import { ColorPips } from './ColorPips';
-import { RenameDeckButton } from './DeckRenameDialog';
-import { MatchupFocus, type MatchupFocusProps } from './MatchupFocus';
 import { GroupingSwitch } from './OpponentGrid';
 import { RateCell } from './RateCell';
 import { SortableTable, type Column } from './SortableTable';
@@ -26,13 +25,8 @@ interface MatchupsTableProps {
   rows: MatchupRow[];
   /** Pips and name tag per opponent deck. */
   info?: MatchupDeckInfo[];
-  /** The page's filters, already carrying the deck; passed on to the focus view. */
+  /** The page's filters, already carrying the deck; carried in each opponent deck's address. */
   filters: SnapshotFilters;
-  /** Passed on to the focus view: drawn beside each opponent deck name it shows. */
-  renderNameAction?: MatchupFocusProps['renderNameAction'];
-  /** With this (and no renderNameAction), the focus view offers Rename beside its
-   * names; called after a rename so the page fetches its data again. */
-  onDeckRenamed?: () => void;
 }
 
 /** One table line: an opponent deck (or its archetype), summed over the rows. */
@@ -52,8 +46,6 @@ interface MatchupLine {
   later: Rate;
 }
 
-type OpenLine = (line: MatchupLine, opener: HTMLElement) => void;
-
 /** A sort value that keeps the "Not named" line last in both directions. */
 function sortValue<T>(value: (line: MatchupLine) => T) {
   return (line: MatchupLine): T | null => (line.opponentDeck === null ? null : value(line));
@@ -64,8 +56,8 @@ function rateSort(rate: (line: MatchupLine) => Rate) {
   return sortValue((line) => rate(line).rate);
 }
 
-/** Pips, the name (a button that opens the deck) and its name tag, as in the Overview grid. */
-function DeckLabel({ line, onOpen }: { line: MatchupLine; onOpen: OpenLine }) {
+/** Pips, the name (a link to the opponent deck's page) and its name tag, as in the Overview grid. */
+function DeckLabel({ line, filters }: { line: MatchupLine; filters: SnapshotFilters }) {
   const label = line.opponentDeck ?? NOT_NAMED;
   const text = <span className="opponent-grid-label-text">{label}</span>;
   const source = line.info ? SOURCE_LABELS[line.info.source] : undefined;
@@ -77,14 +69,13 @@ function DeckLabel({ line, onOpen }: { line: MatchupLine; onOpen: OpenLine }) {
           {text}
         </span>
       ) : (
-        <button
+        <a
           className="opponent-grid-label-link opponent-grid-open"
-          type="button"
+          href={opponentDeckHref(line.opponentDeck, line.names, filters)}
           title={label}
-          onClick={(event) => onOpen(line, event.currentTarget)}
         >
           {text}
-        </button>
+        </a>
       )}
       {source ? (
         <span
@@ -127,12 +118,12 @@ function RecordCell({ wins, losses }: { wins: number; losses: number }) {
   );
 }
 
-function makeColumns(bo3: boolean, maxGames: number, onOpen: OpenLine): Column<MatchupLine>[] {
+function makeColumns(bo3: boolean, maxGames: number, filters: SnapshotFilters): Column<MatchupLine>[] {
   const columns: Column<MatchupLine>[] = [
     {
       key: 'opponentDeck',
       header: 'Opponent deck',
-      render: (line) => <DeckLabel line={line} onOpen={onOpen} />,
+      render: (line) => <DeckLabel line={line} filters={filters} />,
       sortValue: sortValue((line) => line.opponentDeck),
     },
     {
@@ -180,14 +171,12 @@ function makeColumns(bo3: boolean, maxGames: number, onOpen: OpenLine): Column<M
 
 /**
  * One deck's record against each opponent deck name (constructed games only).
- * A named deck opens the focus view, scoped by the filters, in place of the list.
+ * A named deck links to its page, scoped by the filters (which carry the deck);
+ * a plain click marks this history entry so Back lands on the Matchups section.
  */
-export function MatchupsTable({ rows, info, filters, renderNameAction, onDeckRenamed }: MatchupsTableProps) {
+export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
   const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
   const [search, setSearch] = useState('');
-  const [focused, setFocused] = useState<string | null>(null);
-  // The name that opened the focus view, to give keyboard focus back on close.
-  const [opener, setOpener] = useState<HTMLElement | null>(null);
   const usable = useMemo(() => usableMatchupRows(rows), [rows]);
   const grouped = useMemo(() => hasGroups(info), [info]);
   const lines = useMemo(() => {
@@ -218,14 +207,7 @@ export function MatchupsTable({ rows, info, filters, renderNameAction, onDeckRen
     () => lines.reduce((most, line) => (line.opponentDeck === null ? most : Math.max(most, line.games)), 0),
     [lines],
   );
-  const columns = useMemo(
-    () =>
-      makeColumns(hasBo3(usable), maxGames, (line, element) => {
-        setOpener(element);
-        setFocused(line.key);
-      }),
-    [usable, maxGames],
-  );
+  const columns = useMemo(() => makeColumns(hasBo3(usable), maxGames, filters), [usable, maxGames, filters]);
   const query = search.trim().toLocaleLowerCase();
   const visibleLines = useMemo(
     () =>
@@ -238,121 +220,47 @@ export function MatchupsTable({ rows, info, filters, renderNameAction, onDeckRen
     [lines, query],
   );
 
-  // After a rename, the first data without the old name opens the line holding the new one.
-  const [refocus, setRefocus] = useState<{ name: string; data: MatchupDeckInfo[] | undefined } | null>(null);
-  let focusKey = focused;
-  if (refocus !== null && refocus.data !== info) {
-    const wanted = foldName(refocus.name);
-    const target = lines.find(
-      (line) =>
-        line.opponentDeck !== null &&
-        (foldName(line.opponentDeck) === wanted || line.names.some((name) => foldName(name) === wanted)),
-    );
-    setRefocus(null);
-    if (target) {
-      focusKey = target.key;
-      if (target.key !== focused) {
-        setFocused(target.key);
-      }
-    }
-  }
-  const focusLine =
-    focusKey === null ? null : (lines.find((line) => line.opponentDeck !== null && line.key === focusKey) ?? null);
-  if (focusKey !== null && focusLine === null) {
-    // The filters left that deck out: back to the list.
-    setFocused(null);
-  }
-
-  const nameAction = useMemo((): MatchupFocusProps['renderNameAction'] => {
-    // An older tracker sends no groups and has no rename endpoints: no Rename there.
-    if (renderNameAction || !onDeckRenamed || !grouped) {
-      return renderNameAction;
-    }
-    return function renameAction(name: string, games: number) {
-      const item = info?.find((entry) => entry.opponent_deck === name);
-      // A rule never renames a name the player set (source "user"): Change it on
-      // the game page instead.
-      if (item?.source === 'user') {
-        return null;
-      }
-      return (
-        <RenameDeckButton
-          name={name}
-          games={games}
-          colors={item?.colors ?? ''}
-          type={item?.type}
-          format={filters.format}
-          onRenamed={(to) => {
-            setRefocus({ name: to, data: info });
-            onDeckRenamed();
-          }}
-        />
-      );
-    };
-  }, [renderNameAction, onDeckRenamed, grouped, info, filters.format]);
-
-  useEffect(() => {
-    if (focused === null && opener?.isConnected) {
-      opener.focus({ preventScroll: true });
-    }
-  }, [focused, opener]);
-
   if (usable.length === 0) {
     return <p className="empty-state">{EMPTY_TEXT}</p>;
   }
 
   return (
-    <div className="deck-matchups">
-      {focusLine && focusLine.opponentDeck !== null ? (
-        <div className="opponents-section-focus">
-          <MatchupFocus
-            opponentDeck={focusLine.opponentDeck}
-            names={focusLine.names}
-            info={focusLine.info}
-            filters={filters}
-            onClose={() => setFocused(null)}
-            renderNameAction={nameAction}
+    <div className="deck-matchups" onClick={(event) => markReturnOnMatchupClick(event, 'deck-matchups')}>
+      <div className="table-filter table-filter-row">
+        <div className="table-filter-controls">
+          <input
+            type="search"
+            aria-label="Search opponent decks"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search opponent decks"
           />
-        </div>
-      ) : null}
-      {/* Hidden, not unmounted, while a deck is open: the table keeps its sort and page. */}
-      <div hidden={focusLine !== null}>
-        <div className="table-filter table-filter-row">
-          <div className="table-filter-controls">
-            <input
-              type="search"
-              aria-label="Search opponent decks"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search opponent decks"
+          {grouped ? (
+            <GroupingSwitch
+              value={grouping}
+              onChange={(next) => {
+                setGrouping(next);
+                storeGrouping(next);
+              }}
             />
-            {grouped ? (
-              <GroupingSwitch
-                value={grouping}
-                onChange={(next) => {
-                  setGrouping(next);
-                  storeGrouping(next);
-                }}
-              />
-            ) : null}
-          </div>
+          ) : null}
         </div>
-        {visibleLines.length === 0 ? (
-          <p className="empty-state">{NO_MATCH_TEXT}</p>
-        ) : (
-          <SortableTable
-            caption="Record against opponent decks"
-            columns={columns}
-            getRowClassName={(line) => (line.opponentDeck === null ? 'deck-matchups-not-named' : undefined)}
-            getRowKey={(line) => line.key}
-            initialSort={{ key: 'games', direction: 'desc' }}
-            pageSize={10}
-            paginationControls="full"
-            paginationKey={`${grouping}\u0000${query}`}
-            rows={visibleLines}
-          />
-        )}
       </div>
+      {visibleLines.length === 0 ? (
+        <p className="empty-state">{NO_MATCH_TEXT}</p>
+      ) : (
+        <SortableTable
+          caption="Record against opponent decks"
+          columns={columns}
+          getRowClassName={(line) => (line.opponentDeck === null ? 'deck-matchups-not-named' : undefined)}
+          getRowKey={(line) => line.key}
+          initialSort={{ key: 'games', direction: 'desc' }}
+          pageSize={10}
+          paginationControls="full"
+          paginationKey={`${grouping}\u0000${query}`}
+          rows={visibleLines}
+        />
+      )}
     </div>
   );
 }

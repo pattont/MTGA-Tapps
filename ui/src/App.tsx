@@ -50,6 +50,7 @@ import { MetricCard } from './components/MetricCard';
 import { WildcardStrip } from './components/WildcardStrip';
 import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
+import { MatchupPage } from './components/MatchupPage';
 import { OpponentDetailPage } from './components/OpponentDetailPage';
 import { OpponentsPage } from './components/OpponentsPage';
 import { OpponentLink } from './components/OpponentLink';
@@ -64,7 +65,7 @@ import { bestDeckMetric, formatPercent, metricCards } from './dashboardData';
 import type { MetricDefinition } from './dashboardData';
 import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber, formatTimeAgo, outcomeLabel, outcomeTone, shortFormatLabel } from './format';
 import { auditNavItems, resetNavItems,
-  challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, opponentNavItems,
+  challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, matchupNavItems, opponentNavItems,
   opponentsNavItems, liveNavItems, replayNavItems, settingsNavItems, streamKitNavItems } from './nav';
 import { quickFilterPredicate } from './quickFilters';
 import { FormatQuickFilters } from './components/FormatQuickFilters';
@@ -89,9 +90,11 @@ import {
   parseDashboardRouteFilters,
   parseDeckRoute,
   parseGameRoute,
+  parseMatchupRoute,
   parseOpponentRoute,
   parseReplayRoute,
 } from './routes';
+import { takeReturnSection } from './returnSection';
 import './styles.css';
 
 const loadReplayPage = () => import('./replay/components/ReplayPage');
@@ -941,13 +944,12 @@ export default function App() {
   const [filters, setFilters] = useState<SnapshotFilters>(() => parseDashboardRouteFilters(window.location.hash) ?? {});
   const [trendRange, setTrendRange] = useState('days:30');
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
-  // Bumped after a write the Overview shows (an opponent deck renamed): fetch it again now.
-  const [snapshotReload, setSnapshotReload] = useState(0);
   const [routeHash, setRouteHash] = useState<string>(() => window.location.hash);
   const deckRoute = useMemo(() => parseDeckRoute(routeHash), [routeHash]);
   const gameRoute = useMemo(() => parseGameRoute(routeHash), [routeHash]);
   const cardRoute = useMemo(() => parseCardRoute(routeHash), [routeHash]);
   const opponentRoute = useMemo(() => parseOpponentRoute(routeHash), [routeHash]);
+  const matchupRoute = useMemo(() => parseMatchupRoute(routeHash), [routeHash]);
   const auditRoute = useMemo(() => parseAuditRoute(routeHash), [routeHash]);
   const resetRoute = useMemo(() => parseResetRoute(routeHash), [routeHash]);
   const deckFinderRoute = useMemo(() => parseDeckFinderRoute(routeHash), [routeHash]);
@@ -971,7 +973,7 @@ export default function App() {
   const gameId = gameRoute?.id ?? null;
   const cardName = cardRoute?.name ?? null;
   const deckRouteFilters = deckRoute?.filters ?? {};
-  const activeRouteFilters = deckRoute ? deckRouteFilters : filters;
+  const activeRouteFilters = deckRoute ? deckRouteFilters : matchupRoute ? matchupRoute.filters : filters;
   const deckBackHref = deckRoute ? dashboardRouteHash(deckRoute.filters) : '#overview';
   const deckPageNavItems = useMemo(
     () =>
@@ -1055,6 +1057,7 @@ export default function App() {
       || gameRoute
       || cardRoute
       || opponentRoute
+      || matchupRoute
       || auditRoute
       || resetRoute
       || deckFinderRoute
@@ -1071,13 +1074,14 @@ export default function App() {
     ) {
       return;
     }
-    const sectionId = routeHash.slice(1).split('?')[0];
+    // Back from an opponent deck's page lands on the section its link was in.
+    const sectionId = takeReturnSection() ?? routeHash.slice(1).split('?')[0];
     if (sectionId === 'overview') {
       window.scrollTo({ top: 0, left: 0 });
     } else if (sectionId && !sectionId.startsWith('/')) {
       document.getElementById(sectionId)?.scrollIntoView?.({ block: 'start' });
     }
-  }, [auditRoute, cardRoute, challengesRoute, deckFinderRoute, deckManagerRoute, deckRoute, gameRoute, gamesRoute, liveRoute, loadState.status, opponentRoute, opponentsRoute, replayRoute, resetRoute, routeHash, settingsRoute, streamKitRoute]);
+  }, [auditRoute, cardRoute, challengesRoute, deckFinderRoute, deckManagerRoute, deckRoute, gameRoute, gamesRoute, liveRoute, loadState.status, matchupRoute, opponentRoute, opponentsRoute, replayRoute, resetRoute, routeHash, settingsRoute, streamKitRoute]);
 
   useEffect(() => {
     if (replayRoute?.gameId) {
@@ -1096,6 +1100,8 @@ export default function App() {
           ? pageTitle(cardRoute.name)
           : opponentRoute
             ? pageTitle(opponentRoute.name)
+            : matchupRoute
+            ? pageTitle(matchupRoute.name || 'Opponent deck')
             : auditRoute
               ? pageTitle('DB Health')
               : resetRoute
@@ -1111,12 +1117,12 @@ export default function App() {
                     : streamKitRoute
                     ? pageTitle('Stream Kit')
                     : pageTitle('Overview');
-  }, [auditRoute, resetRoute, deckRoute, gameRoute, gamesRoute, cardRoute, opponentRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, streamKitRoute]);
+  }, [auditRoute, resetRoute, deckRoute, gameRoute, gamesRoute, cardRoute, opponentRoute, matchupRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, streamKitRoute]);
 
   useEffect(() => {
     // Live Scoreboard and Settings show nothing from the snapshot; without
     // them here the Overview kept refetching its 400 KB every 20 s there.
-    if (deckManagerRoute || deckName || gameId || cardName || opponentRoute || auditRoute || resetRoute || gamesRoute || opponentsRoute || challengesRoute || deckFinderRoute || replayRoute || liveRoute || settingsRoute || streamKitRoute) {
+    if (deckManagerRoute || deckName || gameId || cardName || opponentRoute || matchupRoute || auditRoute || resetRoute || gamesRoute || opponentsRoute || challengesRoute || deckFinderRoute || replayRoute || liveRoute || settingsRoute || streamKitRoute) {
       return;
     }
     let ignore = false;
@@ -1156,7 +1162,7 @@ export default function App() {
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [filters, trendRange, snapshotReload, deckName, gameId, cardName, opponentRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
+  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
 
   const playerName =
     loadState.status === 'loaded' ? loadState.snapshot.summary.player_name : undefined;
@@ -1173,7 +1179,7 @@ export default function App() {
     setFilters(nextFilters);
     // Keep the dashboard URL shareable/bookmarkable without triggering a
     // scroll jump or an extra hashchange round-trip.
-    if (!deckRoute && !gameRoute && !cardRoute && !opponentRoute) {
+    if (!deckRoute && !gameRoute && !cardRoute && !opponentRoute && !matchupRoute) {
       try {
         window.history.replaceState(null, '', dashboardRouteHash(nextFilters));
         setRouteHash(window.location.hash);
@@ -1219,9 +1225,11 @@ export default function App() {
                 ? deckPageNavItems
                 : opponentRoute
                   ? opponentNavItems
-                  : undefined
+                  : matchupRoute
+                    ? matchupNavItems
+                    : undefined
         }
-        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : (opponentRoute ? 'Opponent Information' : dashboardTitle)}
+        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Opponent Deck' : dashboardTitle}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' : undefined}
@@ -1291,6 +1299,8 @@ export default function App() {
           />
         ) : opponentRoute ? (
           <OpponentDetailPage key={opponentRoute.name} filters={opponentRoute.filters} opponentName={opponentRoute.name} />
+        ) : matchupRoute ? (
+          <MatchupPage key={routeHash} route={matchupRoute} />
         ) : (
           <>
             {loadState.status === 'loading' ? <p className="state-panel">Loading dashboard snapshot...</p> : null}
@@ -1308,7 +1318,6 @@ export default function App() {
                 snapshot={loadState.snapshot}
                 trendRange={trendRange}
                 onTrendRangeChange={setTrendRange}
-                onDataChanged={() => setSnapshotReload((count) => count + 1)}
               />
             ) : null}
           </>
@@ -1326,7 +1335,6 @@ function Dashboard({
   snapshot,
   trendRange,
   onTrendRangeChange,
-  onDataChanged,
 }: {
   filters: SnapshotFilters;
   lastUpdated: string;
@@ -1335,8 +1343,6 @@ function Dashboard({
   snapshot: DashboardSnapshot;
   trendRange: string;
   onTrendRangeChange: (range: string) => void;
-  /** Fetch the snapshot again now (after an opponent deck rename). */
-  onDataChanged?: () => void;
 }) {
   const [deckSearch, setDeckSearch] = useState('');
   const [deckSort, setDeckSort] = useState<DeckSort>(readDeckSort);
@@ -1782,7 +1788,6 @@ function Dashboard({
         opponentColors={snapshot.opponent_colors}
         opponentColorDecks={snapshot.opponent_color_decks}
         filters={filters}
-        onDeckRenamed={onDataChanged}
         people={
           <>
             <SortableTable
