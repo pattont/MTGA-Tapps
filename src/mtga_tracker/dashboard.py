@@ -30,6 +30,7 @@ from typing import (
     List,
     NamedTuple,
     Optional,
+    Sequence,
     Set,
     Tuple,
 )
@@ -42,7 +43,7 @@ from .draw_quality import (
     hypergeom_tail_at_most,
     is_land_row,
 )
-from .colors import _MANA_PIP_RE, color_combo_label, normalize_colors
+from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
 from . import deck_names_games, game_derived
 from .format_normalizer import (
@@ -1604,48 +1605,133 @@ def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> Li
     return result
 
 
-def _opponent_color_tallies(
+#: Where a shown name comes from, strongest first: a tie goes to the first.
+_MATCHUP_SOURCES = ("list", "rule", deck_names_games.AI_SOURCE, "role", "makeup")
+
+
+def _matchup_deck_info(
     conn: sqlite3.Connection, where: str, params: List[Any]
-) -> Optional[Dict[Tuple[Any, str, str, Any], int]]:
+) -> List[Dict[str, Any]]:
+    """Each opponent deck name of the Matchups rows (named decks only, the
+    same constructed games as ``_matchup_rows``) with its colours and where
+    the name came from, sorted by name.
+
+    The colours are those the name states (``colors_in_name``); otherwise
+    each colour seen in at least half of the name's games that showed any
+    colour, or the single most seen when none reaches half (a tie goes to the
+    first in WUBRG), and "C" only when nothing but colourless cards was seen.
+    The source is the one most of the name's games gave (a tie goes to the
+    stronger, ``_MATCHUP_SOURCES``)."""
+    has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
+    tallies = _opponent_color_tallies(
+        conn,
+        where,
+        params,
+        (
+            deck_names_games.shown_name_sql("po", has_columns),
+            deck_names_games.shown_source_sql("po", has_columns),
+        ),
+    )
+    if tallies is None:
+        return []
+    constructed: Dict[Any, bool] = {}
+    decks: Dict[str, Dict[str, Any]] = {}
+    for (raw_format, letters, commander_letters, _outcome, name, source), count in tallies.items():
+        if name is None:
+            continue
+        if raw_format not in constructed:
+            pool = deck_pool(raw_format)
+            constructed[raw_format] = pool is not None and pool != "brawl"
+        if not constructed[raw_format]:
+            continue
+        deck = decks.setdefault(name, {"sources": {}, "letters": {}, "coloured": 0})
+        deck["sources"][source] = deck["sources"].get(source, 0) + count
+        colors = _display_opponent_colors(raw_format, letters, commander_letters)
+        if colors:
+            deck["coloured"] += count
+            for letter in colors:
+                deck["letters"][letter] = deck["letters"].get(letter, 0) + count
+    rank = {source: number for number, source in enumerate(_MATCHUP_SOURCES)}
+    result = []
+    for name in sorted(decks, key=lambda name: (name.casefold(), name)):
+        deck = decks[name]
+        source = min(
+            deck["sources"],
+            key=lambda source: (-deck["sources"][source], rank.get(source, len(rank))),
+        )
+        colors = colors_in_name(name) or _colors_seen(deck["letters"], deck["coloured"])
+        result.append({"opponent_deck": name, "colors": colors, "source": source})
+    return result
+
+
+def _colors_seen(letters: Dict[str, int], games: int) -> str:
+    """The colours of ``_matchup_deck_info``, from the games each letter was
+    seen in out of ``games`` that showed any colour."""
+    colored = [letter for letter in "WUBRG" if letters.get(letter)]
+    if not colored:
+        return "C" if letters.get("C") else ""
+    half = "".join(letter for letter in colored if letters[letter] * 2 >= games)
+    if half:
+        return half
+    most = max(letters[letter] for letter in colored)
+    return next(letter for letter in colored if letters[letter] == most)
+
+
+def _opponent_color_tallies(
+    conn: sqlite3.Connection, where: str, params: List[Any], group_sql: Sequence[str] = ()
+) -> Optional[Dict[Tuple[Any, ...], int]]:
     """Games per (raw format, opponent's revealed letters, their commander
     letters, outcome); None when the games cannot be read.
+
+    Each expression of ``group_sql`` adds its value to the key, after the
+    outcome. They may use ``g``, ``m``, ``po`` and ``pp``, the player's row,
+    which is joined (LEFT, so no game drops out) only for them.
 
     The games with a current ``game_derived`` row are counted by SQLite from
     the stored letters, in one statement that returns a few hundred rows.
     Only the games without one come back a row each, to have their letters
     computed (``_opponent_letters``), as every game once did: 38,000 rows
     into Python for a page that shows a dozen."""
-    games_sql = """
-        SELECT g.id, g.outcome, m.format
+    group_sql = tuple(group_sql)
+    extra = "".join(f", {expression}" for expression in group_sql)
+    player_join = (
+        "LEFT JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'" if group_sql else ""
+    )
+    games_sql = f"""
+        SELECT g.id, g.outcome, m.format{extra}
         FROM games g
         CROSS JOIN matches m ON m.id = g.match_id
         CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
-        WHERE {where}{unstored}
+        {player_join}
+        WHERE {{where}}{{unstored}}
         """
     stored_row = f"gd.game_id = g.id AND gd.rules_version = {int(game_derived.RULES_VERSION)}"
     unstored = f" AND NOT EXISTS (SELECT 1 FROM {game_derived.TABLE} gd WHERE {stored_row})"
-    tallies: Dict[Tuple[Any, str, str, Any], int] = {}
+    group_by = ", ".join(str(number) for number in range(1, 5 + len(group_sql)))
+    tallies: Dict[Tuple[Any, ...], int] = {}
     games: Optional[List[Any]] = None
     try:
         if game_derived.table_exists(conn):
             counted = conn.execute(
                 f"""
                 SELECT m.format, COALESCE(gd.opp_revealed, ''), COALESCE(gd.opp_commander, ''),
-                       g.outcome, COUNT(*)
+                       g.outcome{extra}, COUNT(*)
                 FROM games g
                 CROSS JOIN matches m ON m.id = g.match_id
                 CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
                 CROSS JOIN {game_derived.TABLE} gd ON {stored_row}
+                {player_join}
                 WHERE {where}
-                GROUP BY 1, 2, 3, 4
+                GROUP BY {group_by}
                 """,
                 params,
             ).fetchall()
             games = conn.execute(
                 games_sql.format(where=where, unstored=unstored), params
             ).fetchall()
-            for raw_format, letters, commander_letters, outcome, count in counted:
-                tallies[(raw_format, str(letters), str(commander_letters), outcome)] = int(count)
+            for raw_format, letters, commander_letters, outcome, *rest in counted:
+                key = (raw_format, str(letters), str(commander_letters), outcome, *rest[:-1])
+                tallies[key] = int(rest[-1])
     except sqlite3.Error:
         # Stored rows that cannot be read are no rows: every game is computed.
         tallies, games = {}, None
@@ -1655,26 +1741,34 @@ def _opponent_color_tallies(
         except sqlite3.OperationalError:
             return None
     opp_letters = _opponent_letters(conn, (row[0] for row in games))
-    for game_id, outcome, raw_format in games:
+    for game_id, outcome, raw_format, *groups in games:
         letters, commander_letters = opp_letters.get(str(game_id), ("", ""))
-        key = (raw_format, letters, commander_letters, outcome)
+        key = (raw_format, letters, commander_letters, outcome, *groups)
         tallies[key] = tallies.get(key, 0) + 1
     return tallies
+
+
+#: The player's deck as the colour and matchup tables name it.
+_PLAYER_DECK_SQL = "COALESCE(pp.deck_name, '(unknown)')"
 
 
 def _opponent_color_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> List[Dict[str, Any]]:
     """Win/loss record grouped by the opponent's known color combination."""
+    return _color_rows(_opponent_color_tallies(conn, where, params))
+
+
+def _color_rows(tallies: Optional[Dict[Tuple[Any, ...], int]]) -> List[Dict[str, Any]]:
+    """``_opponent_color_rows`` from tallies, whatever groups their keys add."""
     # Count the games of each distinct (format, letters, outcome) first: a
     # history has a few hundred of those, and the colours and their label
     # depend on nothing else. Their order does not reach the result: a label
     # names one set of colours, and the rows are sorted at the end.
-    tallies = _opponent_color_tallies(conn, where, params)
     if tallies is None:
         return []
     buckets: Dict[str, Dict[str, Any]] = {}
-    for (raw_format, letters, commander_letters, outcome), count in tallies.items():
+    for (raw_format, letters, commander_letters, outcome, *_groups), count in tallies.items():
         colors = _display_opponent_colors(raw_format, letters, commander_letters)
         label = color_combo_label(colors)
         if not label:
@@ -1698,6 +1792,46 @@ def _opponent_color_rows(
         result.append(entry)
     result.sort(key=lambda item: (-item["games"], item["color_label"]))
     return result
+
+
+def _opponent_color_deck_rows(
+    conn: sqlite3.Connection, where: str, params: List[Any]
+) -> List[Dict[str, Any]]:
+    """``_opponent_color_rows``' counts split by the player's deck."""
+    return _color_deck_rows(_opponent_color_tallies(conn, where, params, (_PLAYER_DECK_SQL,)))
+
+
+def _color_deck_rows(tallies: Optional[Dict[Tuple[Any, ...], int]]) -> List[Dict[str, Any]]:
+    """``_opponent_color_deck_rows`` from tallies whose first added group is
+    the player's deck (``_PLAYER_DECK_SQL``)."""
+    if tallies is None:
+        return []
+    buckets: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for (raw_format, letters, commander_letters, outcome, deck_name, *_), count in tallies.items():
+        colors = _display_opponent_colors(raw_format, letters, commander_letters)
+        label = color_combo_label(colors)
+        if not label:
+            continue
+        entry = buckets.setdefault(
+            (label, deck_name),
+            {
+                "color_label": label,
+                "colors": colors,
+                "deck_name": deck_name,
+                "games": 0,
+                "wins": 0,
+                "losses": 0,
+            },
+        )
+        entry["games"] += count
+        if outcome == "win":
+            entry["wins"] += count
+        elif outcome == "loss":
+            entry["losses"] += count
+    return sorted(
+        buckets.values(),
+        key=lambda item: (item["color_label"], -item["games"], item["deck_name"].casefold()),
+    )
 
 
 def _brawl_summary(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
@@ -3830,8 +3964,12 @@ def dashboard_snapshot(
         land_profile = _deck_land_profile(conn, where, params)
         streaks = _streak_summary(conn, where, params)
         # (Opponent colours are a sum too once every game has its stored
-        # row, but take a row per game for the games that have none.)
-        opponent_color_rows = _opponent_color_rows(conn, where, params)
+        # row, but take a row per game for the games that have none.) One
+        # tally split by your deck gives both colour tables.
+        color_tallies = _opponent_color_tallies(conn, where, params, (_PLAYER_DECK_SQL,))
+        opponent_color_rows = _color_rows(color_tallies)
+        opponent_color_deck_rows = _color_deck_rows(color_tallies)
+        matchup_decks = _matchup_deck_info(conn, where, params)
         match_results = _match_level_results(conn, where, params)
         match_summary = _summarize_match_results(match_results)
         ranked_results = [
@@ -3972,12 +4110,14 @@ def dashboard_snapshot(
         "opener_lands": opener_land_rows,
         "opponent_threats": opponent_threat_rows,
         "opponent_colors": opponent_color_rows,
+        "opponent_color_decks": opponent_color_deck_rows,
         "top_opponents": top_opponent_rows,
         "opponents_total": opponents_total,
         "brawl": brawl_summary,
         "your_commanders": your_commander_rows,
         "faced_commanders": faced_commander_rows,
         "matchups": matchup_rows,
+        "matchup_decks": matchup_decks,
         "recent": recent_rows,
         "trend": trend_rows,
         "rank_progress": rank_progress_rows,
@@ -4065,6 +4205,7 @@ def deck_detail(
         mana_readiness_rows = _mana_readiness_rows(conn, where, params)
         format_rows, midweek_rows = _grouped_format_rows(conn, where, params)
         matchup_rows = _matchup_rows(conn, where, params)
+        matchup_decks = _matchup_deck_info(conn, where, params)
         submitted_cards_by_game: Dict[str, Set[str]] = {}
         if _table_exists(conn, "game_deck_cards"):
             split_index = _split_card_index(conn)
@@ -4481,6 +4622,7 @@ def deck_detail(
         "formats": format_rows,
         "midweek_formats": midweek_rows,
         "matchups": matchup_rows,
+        "matchup_decks": matchup_decks,
         "card_performance": card_rows,
         "card_mana": deck_card_mana,
         "opening_hands": opener_rows,

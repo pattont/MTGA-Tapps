@@ -1,7 +1,14 @@
 import sqlite3
 
+import pytest
+
 from mtga_tracker.card_database import CardDatabase
-from mtga_tracker.colors import arena_color_codes_to_letters, color_combo_label, normalize_colors
+from mtga_tracker.colors import (
+    arena_color_codes_to_letters,
+    color_combo_label,
+    colors_in_name,
+    normalize_colors,
+)
 
 
 def test_normalize_colors_orders_and_dedupes():
@@ -64,3 +71,24 @@ def test_color_identity_index_reads_arena_card_database(tmp_path, monkeypatch):
     assert index["Steam Vents"] == "UR"
     assert index["Duress"] == "B"
     assert "Wastes" not in index
+
+
+@pytest.mark.parametrize(
+    "name, letters",
+    [
+        ("Azorius Control", "WU"),
+        ("Mono-Red Aggro", "R"),
+        ("mono green landfall", "G"),
+        ("Mono Black Midrange", "B"),
+        ("Jeskai Control", "WUR"),
+        ("5c Legends", "WUBRG"),
+        ("Lifegain", ""),
+        ("4c Legends", ""),
+        ("Redirect Burn", ""),
+        ("Monolith Ramp", ""),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_colors_in_name(name, letters):
+    assert colors_in_name(name) == letters

@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from mtga_tracker import dashboard, game_derived
 from mtga_tracker.analytics import AnalyticsStore
 from mtga_tracker.dashboard import (
     _send_bytes,
@@ -4944,3 +4945,364 @@ def test_deck_detail_carries_the_decks_matchups(tmp_path):
     db_path = _matchup_db(tmp_path)
 
     assert deck_detail(db_path, "Boros Mouse")["matchups"] == BOROS_MATCHUPS
+
+
+def _named_opponents_db(tmp_path, games):
+    """One Bo1 match per game. Each game is (id, format, outcome, own deck,
+    deck_match, deck_match_source, deck_archetype, colours the opponent
+    revealed: a card of each letter, "C" a colourless one)."""
+    db_path = tmp_path / "named-opponents.sqlite3"
+    with sqlite3.connect(db_path) as conn:
+        AnalyticsStore.ensure_schema(conn)
+        conn.execute(
+            "insert into tracker_sessions (id, started_at) values ('s', '2026-06-03T00:00:00')"
+        )
+        card_ids = {}
+        for letter in "WUBRGC":
+            identity = "" if letter == "C" else letter
+            cursor = conn.execute(
+                "insert into cards (name, primary_type, color_identity, first_seen_at) "
+                "values (?, 'Instant', ?, '2026-06-03T00:00:00')",
+                (f"Test {letter} Spell", identity),
+            )
+            card_ids[letter] = cursor.lastrowid
+        for number, (game_id, fmt, outcome, deck, match, source, ai, colours) in enumerate(games):
+            conn.execute(
+                "insert into matches (id, session_id, format, queue, event_name, best_of) "
+                "values (?, 's', ?, ?, ?, 1)",
+                (f"m-{game_id}", fmt, fmt, fmt),
+            )
+            conn.execute(
+                "insert into games (id, session_id, match_id, game_number, started_at, outcome) "
+                "values (?, 's', ?, 1, ?, ?)",
+                (
+                    game_id,
+                    f"m-{game_id}",
+                    f"2026-06-03T{number // 60:02d}:{number % 60:02d}:00",
+                    outcome,
+                ),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, deck_name) "
+                "values (?, ?, 1, 'player', 'Tapps', ?)",
+                (f"p-{game_id}", game_id, deck),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, "
+                "deck_match, deck_match_source, deck_archetype) "
+                "values (?, ?, 2, 'opponent', 'Opponent', ?, ?, ?)",
+                (f"o-{game_id}", game_id, match, source, ai),
+            )
+            for letter in colours:
+                conn.execute(
+                    "insert into game_card_summary "
+                    "(game_id, participant_id, card_id, display_name, type_category, played_count) "
+                    "values (?, ?, ?, ?, 'Instant', 1)",
+                    (game_id, f"o-{game_id}", card_ids[letter], f"Test {letter} Spell"),
+                )
+    return db_path
+
+
+def _read_only(db_path):
+    return sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)
+
+
+def _matchup_decks(db_path, where="1 = 1", params=()):
+    conn = _read_only(db_path)
+    try:
+        return dashboard._matchup_deck_info(conn, where, list(params))
+    finally:
+        conn.close()
+
+
+def _deck_info(name, colors, source):
+    return {"opponent_deck": name, "colors": colors, "source": source}
+
+
+def test_matchup_deck_info_takes_colours_from_the_name_first(tmp_path):
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("a1", "Ladder", "win", "Boros Mouse", "Azorius Control", "list", None, "R"),
+            ("a2", "Ladder", "loss", "Boros Mouse", "Azorius Control", "list", None, "R"),
+        ],
+    )
+
+    assert _matchup_decks(db_path) == [_deck_info("Azorius Control", "WU", "list")]
+
+
+def test_matchup_deck_info_falls_back_to_colours_seen_in_half_the_games(tmp_path):
+    lifegain = [
+        (f"l{n}", "Ladder", "win", "Boros Mouse", "Lifegain", "rule", None, colours)
+        for n, colours in enumerate(("W", "W", "W", "W", "WB", ""))
+    ]
+    burn = [
+        (f"b{n}", "Ladder", "loss", "Boros Mouse", "Burn", "role", None, colours)
+        for n, colours in enumerate(("R", "W", "U"))
+    ]
+    eldrazi = [
+        (f"e{n}", "Ladder", "loss", "Boros Mouse", "Eldrazi Ramp", "makeup", None, colours)
+        for n, colours in enumerate(("C", ""))
+    ]
+    db_path = _named_opponents_db(tmp_path, lifegain + burn + eldrazi)
+
+    assert _matchup_decks(db_path) == [
+        # Each colour seen once in three: none reaches half, and the tie goes
+        # to the first in WUBRG.
+        _deck_info("Burn", "W", "role"),
+        # Colourless only when no colour was seen.
+        _deck_info("Eldrazi Ramp", "C", "makeup"),
+        # White in all five games that showed a colour; black in one.
+        _deck_info("Lifegain", "W", "rule"),
+    ]
+
+
+def test_matchup_deck_info_reports_the_commonest_source(tmp_path):
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("d1", "Ladder", "win", "Boros Mouse", "Dimir Midrange", "rule", None, "UB"),
+            ("d2", "Ladder", "win", "Boros Mouse", "Dimir Midrange", "rule", None, "UB"),
+            ("d3", "Ladder", "win", "Boros Mouse", None, "none", "Dimir Midrange", "UB"),
+            # A tie goes to the stronger source.
+            ("i1", "Ladder", "win", "Boros Mouse", "Izzet Prowess", "list", None, "UR"),
+            ("i2", "Ladder", "win", "Boros Mouse", None, "none", "Izzet Prowess", "UR"),
+        ],
+    )
+
+    assert _matchup_decks(db_path) == [
+        _deck_info("Dimir Midrange", "UB", "rule"),
+        _deck_info("Izzet Prowess", "UR", "list"),
+    ]
+
+
+def test_matchup_deck_info_leaves_out_brawl_limited_and_unnamed_games(tmp_path):
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("c1", "Ladder", "win", "Boros Mouse", "Mono-Red Aggro", "list", None, "R"),
+            ("br", "Play_Brawl_Historic", "win", "Boros Mouse", "Golgari Food", "list", None, "BG"),
+            ("dr", "QuickDraft_FDN_20260101", "loss", "Boros Mouse", None, None, "Selesnya", "WG"),
+            ("un", "Ladder", "loss", "Boros Mouse", None, "none", None, "UB"),
+        ],
+    )
+
+    assert _matchup_decks(db_path) == [_deck_info("Mono-Red Aggro", "R", "list")]
+
+
+def test_matchup_deck_info_without_the_deck_match_columns_or_game_derived(tmp_path):
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("r1", "Ladder", "win", "Boros Mouse", "Mono-Red Aggro", "list", "Red Burn", "R"),
+            ("r2", "Ladder", "win", "Boros Mouse", "Mono-Red Aggro", "list", None, "R"),
+            ("r3", "Ladder", "loss", "Boros Mouse", None, None, "Red Burn", "R"),
+        ],
+    )
+    expected = [
+        _deck_info("Mono-Red Aggro", "R", "list"),
+        _deck_info("Red Burn", "R", "ai"),
+    ]
+    assert _matchup_decks(db_path) == expected
+    # Counted from stored values, the same.
+    game_derived.run_backfill(db_path, pause=0)
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute(f"select count(*) from {game_derived.TABLE}").fetchone()[0] == 3
+    assert _matchup_decks(db_path) == expected
+
+    _drop_deck_match_columns(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(f"drop table {game_derived.TABLE}")
+
+    assert _matchup_decks(db_path) == [_deck_info("Red Burn", "R", "ai")]
+
+
+#: Opponents of three of your decks (one unnamed), over constructed, Brawl and
+#: limited queues; one game showed no colour.
+GRID_GAMES = [
+    ("g1", "Ladder", "win", "Boros Mouse", "Azorius Control", "list", None, "R"),
+    ("g2", "Ladder", "loss", "Boros Mouse", "Azorius Control", "list", None, "WU"),
+    ("g3", "Ladder", "win", "Izzet Spells", "Azorius Control", "list", None, "WU"),
+    ("g4", "Historic_Ladder", "loss", "Izzet Spells", None, "none", "Lifegain", "W"),
+    ("g5", "Historic_Ladder", "draw", None, None, "none", "Lifegain", "W"),
+    ("g6", "Ladder", "win", None, None, "none", None, "R"),
+    ("g7", "Play_Brawl_Historic", "win", "Boros Mouse", "Mono-Red Aggro", "list", None, "R"),
+    ("g8", "QuickDraft_FDN_20260101", "loss", "Boros Mouse", None, None, None, "WU"),
+    ("g9", "Ladder", None, "Boros Mouse", None, None, None, ""),
+    ("g10", "Ladder", "loss", "Izzet Spells", None, "none", "Lifegain", "WB"),
+]
+
+
+def test_opponent_color_deck_rows_sum_to_opponent_color_rows(tmp_path):
+    db_path = _named_opponents_db(tmp_path, GRID_GAMES)
+    conn = _read_only(db_path)
+    try:
+        by_color = dashboard._opponent_color_rows(conn, "1 = 1", [])
+        by_deck = dashboard._opponent_color_deck_rows(conn, "1 = 1", [])
+    finally:
+        conn.close()
+
+    assert by_deck == [
+        {
+            "color_label": "Azorius",
+            "colors": "WU",
+            "deck_name": "Boros Mouse",
+            "games": 2,
+            "wins": 0,
+            "losses": 2,
+        },
+        {
+            "color_label": "Azorius",
+            "colors": "WU",
+            "deck_name": "Izzet Spells",
+            "games": 1,
+            "wins": 1,
+            "losses": 0,
+        },
+        {
+            "color_label": "Mono-Red",
+            "colors": "R",
+            "deck_name": "Boros Mouse",
+            "games": 2,
+            "wins": 2,
+            "losses": 0,
+        },
+        {
+            "color_label": "Mono-Red",
+            "colors": "R",
+            "deck_name": "(unknown)",
+            "games": 1,
+            "wins": 1,
+            "losses": 0,
+        },
+        {
+            "color_label": "Mono-White",
+            "colors": "W",
+            "deck_name": "(unknown)",
+            "games": 1,
+            "wins": 0,
+            "losses": 0,
+        },
+        {
+            "color_label": "Mono-White",
+            "colors": "W",
+            "deck_name": "Izzet Spells",
+            "games": 1,
+            "wins": 0,
+            "losses": 1,
+        },
+        {
+            "color_label": "Orzhov",
+            "colors": "WB",
+            "deck_name": "Izzet Spells",
+            "games": 1,
+            "wins": 0,
+            "losses": 1,
+        },
+    ]
+    for row in by_color:
+        decks = [deck for deck in by_deck if deck["color_label"] == row["color_label"]]
+        for key in ("games", "wins", "losses"):
+            assert sum(deck[key] for deck in decks) == row[key], (row["color_label"], key)
+        assert {deck["colors"] for deck in decks} == {row["colors"]}
+    assert {row["color_label"] for row in by_color} == {row["color_label"] for row in by_deck}
+
+
+#: The Overview's colour and matchup rows of ``GRID_GAMES`` as they were before
+#: the new lists were added.
+GRID_OPPONENT_COLORS = [
+    {
+        "color_label": "Azorius",
+        "colors": "WU",
+        "games": 3,
+        "wins": 1,
+        "losses": 2,
+        "win_rate": 33.3,
+        "pct_of_games": 33.3,
+    },
+    {
+        "color_label": "Mono-Red",
+        "colors": "R",
+        "games": 3,
+        "wins": 3,
+        "losses": 0,
+        "win_rate": 100.0,
+        "pct_of_games": 33.3,
+    },
+    {
+        "color_label": "Mono-White",
+        "colors": "W",
+        "games": 2,
+        "wins": 0,
+        "losses": 1,
+        "win_rate": 0.0,
+        "pct_of_games": 22.2,
+    },
+    {
+        "color_label": "Orzhov",
+        "colors": "WB",
+        "games": 1,
+        "wins": 0,
+        "losses": 1,
+        "win_rate": 0.0,
+        "pct_of_games": 11.1,
+    },
+]
+GRID_MATCHUPS = [
+    _matchup("(unknown)", "Lifegain", 1, 0, 0, None),
+    _matchup("(unknown)", None, 1, 1, 0, 100.0),
+    _matchup("Boros Mouse", "Azorius Control", 2, 1, 1, 50.0),
+    _matchup("Boros Mouse", None, 1, 0, 0, None),
+    _matchup("Izzet Spells", "Lifegain", 2, 0, 2, 0.0),
+    _matchup("Izzet Spells", "Azorius Control", 1, 1, 0, 100.0),
+]
+
+
+def test_snapshot_and_deck_detail_carry_the_new_lists(tmp_path):
+    db_path = _named_opponents_db(tmp_path, GRID_GAMES)
+    conn = _read_only(db_path)
+    try:
+        color_decks = dashboard._opponent_color_deck_rows(conn, "1 = 1", [])
+        matchup_decks = dashboard._matchup_deck_info(conn, "1 = 1", [])
+    finally:
+        conn.close()
+
+    snapshot = dashboard_snapshot(db_path)
+
+    assert snapshot["opponent_colors"] == GRID_OPPONENT_COLORS
+    assert snapshot["matchups"] == GRID_MATCHUPS
+    assert snapshot["opponent_color_decks"] == color_decks
+    assert (
+        snapshot["matchup_decks"]
+        == matchup_decks
+        == [
+            _deck_info("Azorius Control", "WU", "list"),
+            _deck_info("Lifegain", "W", "ai"),
+        ]
+    )
+    # Over the deck's own games: black in one of Lifegain's two is half.
+    assert deck_detail(db_path, "Izzet Spells")["matchup_decks"] == [
+        _deck_info("Azorius Control", "WU", "list"),
+        _deck_info("Lifegain", "WB", "ai"),
+    ]
+    assert deck_detail(db_path, "Boros Mouse")["matchup_decks"] == [
+        # Colours from the name, though Boros Mouse saw them show red.
+        _deck_info("Azorius Control", "WU", "list"),
+    ]
+
+
+def test_the_overview_tallies_opponent_colours_twice(tmp_path, monkeypatch):
+    """Once split by your deck for both colour tables, once by opponent deck name."""
+    db_path = _named_opponents_db(tmp_path, GRID_GAMES)
+    calls = []
+    tallies = dashboard._opponent_color_tallies
+
+    def counting(conn, where, params, group_sql=()):
+        calls.append(tuple(group_sql))
+        return tallies(conn, where, params, group_sql)
+
+    monkeypatch.setattr(dashboard, "_opponent_color_tallies", counting)
+    dashboard_snapshot(db_path)
+
+    assert len(calls) == 2
+    assert calls[0] == (dashboard._PLAYER_DECK_SQL,)

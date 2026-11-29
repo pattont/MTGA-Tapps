@@ -348,6 +348,8 @@ def _per_game_sections(db_path):
             found.append(
                 {
                     "colors": dashboard._opponent_color_rows(conn, where, params),
+                    "color_decks": dashboard._opponent_color_deck_rows(conn, where, params),
+                    "matchup_decks": dashboard._matchup_deck_info(conn, where, params),
                     "brawl": dashboard._brawl_summary(conn, where, params),
                     "lands": dashboard._deck_land_profile(conn, where, params),
                 }
@@ -361,7 +363,7 @@ def test_sections_counted_from_stored_values_match_the_games_computed_one_by_one
     db_path = _scaled_db(tmp_path, factor=6)
     with sqlite3.connect(db_path) as conn:
         # Opponents who showed cards of a few colour pairs, so there are
-        # colours to count.
+        # colours to count, and some AI names whose colours come from them.
         conn.executemany(
             "INSERT INTO cards (id, name, color_identity, first_seen_at) VALUES (?, ?, ?, '2026-06-04')",
             [
@@ -381,12 +383,17 @@ def test_sections_counted_from_stored_values_match_the_games_computed_one_by_one
                     " type_category, played_count) VALUES (?, ?, ?, ?, 'Instant', 1)",
                     (game_id, participant_id, card_id, f"Test Card {card_id}"),
                 )
+            conn.execute(
+                "UPDATE participants SET deck_archetype = ? WHERE id = ?",
+                ((None, "Lifegain", "Burn", "Tempo")[number % 4], participant_id),
+            )
         game_derived.invalidate_all(conn)
         outstanding = game_derived.pending(conn, 1_000_000)
     assert len(outstanding) > 10
     # No stored row at all: every game is read and computed, as it once was.
     computed = _per_game_sections(db_path)
     assert len(computed[0]["colors"]) == 3 and computed[0]["lands"]["classified_games"]
+    assert computed[0]["color_decks"] and len(computed[0]["matchup_decks"]) == 3
 
     # Some games stored, then all of them: the same sections, whoever counted.
     with sqlite3.connect(db_path) as conn:

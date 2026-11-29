@@ -1091,6 +1091,36 @@ def test_shown_name_sql_without_the_columns_is_the_ai_name():
     assert rows == [("Dimir Midrange",), (None,), (None,)]
 
 
+def test_shown_source_sql_agrees_with_shown_name():
+    stored = [
+        (match, source, archetype)
+        for match in (None, "", " ", "X")
+        for source in (None, "none", "list", "rule", "role", "makeup", "odd")
+        for archetype in (None, "", " ", "AI")
+    ]
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE participants "
+        "(id INTEGER, deck_match TEXT, deck_match_source TEXT, deck_archetype TEXT)"
+    )
+    conn.executemany(
+        "INSERT INTO participants VALUES (?, ?, ?, ?)",
+        [(index, *row) for index, row in enumerate(stored)],
+    )
+    for has_columns in (True, False):
+        expression = deck_names_games.shown_source_sql("p", has_columns)
+        if not has_columns:
+            assert "deck_match" not in expression
+        found = dict(
+            conn.execute(f"SELECT p.id, {expression} FROM participants p ORDER BY p.id").fetchall()
+        )
+        expected = [
+            deck_names_games.shown_name(*(row if has_columns else (None, None, row[2])))[1]
+            for row in stored
+        ]
+        assert [found[index] for index in range(len(stored))] == expected, has_columns
+
+
 # --- one bad match never stops the pass ---------------------------------------
 
 

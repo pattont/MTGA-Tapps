@@ -139,6 +139,30 @@ def colors_from_label(label: Optional[str]) -> Optional[str]:
     return None
 
 
+#: A deck name's leading word, lowercased, -> the colours it states: the
+#: labels ``color_combo_label`` gives one to three colours and the named
+#: four-colour combinations, and "5c".
+_NAME_COLORS: Dict[str, str] = {
+    **{f"mono-{name.lower()}": letter for letter, name in COLOR_NAMES.items()},
+    **{name.lower(): letters for letters, name in COMBO_NAMES.items()},
+    "5c": WUBRG_ORDER,
+}
+
+
+def colors_in_name(name: Optional[str]) -> str:
+    """WUBRG letters when a deck name's leading word states a colour
+    combination ("Azorius Control" -> "WU", "Mono-Red Aggro" and "mono red
+    aggro" -> "R", "5c Legends" -> "WUBRG"), else "". The whole word must be
+    the colour word: "Redirect Burn" and "Monolith Ramp" state none."""
+    words = str(name or "").split()
+    if not words:
+        return ""
+    head = words[0].lower()
+    if head == "mono" and len(words) > 1:
+        head = f"mono-{words[1].lower()}"
+    return _NAME_COLORS.get(head, "")
+
+
 _MANA_PIP_RE = re.compile(r"\{([^}]+)\}")
 
 

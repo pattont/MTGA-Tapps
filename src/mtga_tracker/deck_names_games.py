@@ -122,19 +122,30 @@ def shown_name_sql(alias: str, has_columns: bool) -> str:
     """``shown_name``'s name as one SQL expression over the participants row
     ``alias``, NULL when there is none; usable in SELECT and GROUP BY. Without
     the deck-match columns (``columns_ready`` false) it is the AI name."""
-    ai_name = f"{alias}.deck_archetype"
-    has_ai = f"TRIM({ai_name}) != ''"
+    return _shown_case(alias, has_columns, f"{alias}.deck_match", f"{alias}.deck_archetype")
+
+
+def shown_source_sql(alias: str, has_columns: bool) -> str:
+    """``shown_name``'s source as one SQL expression, beside ``shown_name_sql``:
+    ``'list'``, ``'rule'``, ``'ai'``, ``'role'``, ``'makeup'``, or NULL when
+    there is no name."""
+    return _shown_case(alias, has_columns, f"{alias}.deck_match_source", f"'{AI_SOURCE}'")
+
+
+def _shown_case(alias: str, has_columns: bool, matched_value: str, ai_value: str) -> str:
+    """``shown_name``'s rule as a CASE over the participants row ``alias``,
+    giving ``matched_value`` for a matched name and ``ai_value`` for the AI name."""
+    has_ai = f"TRIM({alias}.deck_archetype) != ''"
     if not has_columns:
-        return f"CASE WHEN {has_ai} THEN {ai_name} END"
-    matched = f"{alias}.deck_match"
+        return f"CASE WHEN {has_ai} THEN {ai_value} END"
     source = f"{alias}.deck_match_source"
-    has_match = f"TRIM({matched}) != ''"
+    has_match = f"TRIM({alias}.deck_match) != ''"
     fixed = ", ".join(f"'{name}'" for name in _FIXED_SOURCES)
     loose = ", ".join(f"'{name}'" for name in _LOOSE_SOURCES)
     return (
-        f"CASE WHEN {source} IN ({fixed}) AND {has_match} THEN {matched} "
-        f"WHEN {has_ai} THEN {ai_name} "
-        f"WHEN {source} IN ({loose}) AND {has_match} THEN {matched} END"
+        f"CASE WHEN {source} IN ({fixed}) AND {has_match} THEN {matched_value} "
+        f"WHEN {has_ai} THEN {ai_value} "
+        f"WHEN {source} IN ({loose}) AND {has_match} THEN {matched_value} END"
     )
 
 
