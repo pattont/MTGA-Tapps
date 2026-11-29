@@ -3660,6 +3660,7 @@ def dashboard_snapshot(
         )
         # Match-level record: a Bo3 counts once (you faced them once), with
         # the match decided by its games — not three separate rows of record.
+        # Every opponent in view, most faced first: the People view pages them.
         top_opponent_rows_read = reads.rows(
             f"""
                 SELECT
@@ -3684,7 +3685,6 @@ def dashboard_snapshot(
                 )
                 GROUP BY opponent_name
                 ORDER BY games DESC, opponent_name
-                LIMIT 5
                 """,
             params,
         )

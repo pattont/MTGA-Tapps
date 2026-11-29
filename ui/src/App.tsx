@@ -840,6 +840,9 @@ const recentColumns: Column<RecentGameWithDrawQuality>[] = [
   },
 ];
 
+/** Rows a page of the Opponents section's People view (every opponent in view, most faced first). */
+const PEOPLE_PAGE_SIZE = 15;
+
 const topOpponentColumns: Column<TopOpponentRow>[] = [
   {
     key: 'opponent_name',
@@ -1352,6 +1355,7 @@ function Dashboard({
     snapshot.land_profile && snapshot.land_profile.classified_games > 0
       ? snapshot.land_profile
       : null;
+  const topOpponents = snapshot.top_opponents ?? [];
   const filteredDecks = useMemo(() => {
     const combatByDeck = new Map((snapshot.combat_decks ?? []).map((row) => [row.deck_name, row]));
     const merged = snapshot.decks.map((row) => ({ ...combatByDeck.get(row.deck_name), ...row }));
@@ -1779,13 +1783,17 @@ function Dashboard({
               columns={topOpponentColumns}
               getRowKey={(row) => row.opponent_name}
               initialSort={{ key: 'games', direction: 'desc' }}
-              pageSize={5}
-              rows={snapshot.top_opponents ?? []}
+              pageSize={PEOPLE_PAGE_SIZE}
+              paginationControls="full"
+              paginationKey={dashboardRouteHash(filters)}
+              rows={topOpponents}
             />
             <div className="opponents-tablefoot">
+              {/* Past one page the table's own pager says how many there are. */}
               <span className="opponents-count">
-                Showing 1–{Math.min(5, (snapshot.top_opponents ?? []).length)} of{' '}
-                {snapshot.opponents_total ?? (snapshot.top_opponents ?? []).length} opponents
+                {topOpponents.length <= PEOPLE_PAGE_SIZE
+                  ? `Showing 1–${topOpponents.length} of ${snapshot.opponents_total ?? topOpponents.length} opponents`
+                  : null}
               </span>
               <a className="pill-link" href={OPPONENTS_ROUTE_HASH}>
                 All opponents →

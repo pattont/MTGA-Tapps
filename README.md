@@ -590,7 +590,7 @@ your choice:
   beside the search box shows every name on its own row instead.
 - **Colors**: the same grid by opponent color combination. A color opens All Games
   for those colors.
-- **People**: your most-faced opponents, with a link to All Opponents.
+- **People**: every opponent you faced, most faced first, 15 to a page, with a link to All Opponents.
 
 Click an opponent deck (its name, a cell or a tile) to see your record against it,
 on the play and on the draw, in game 1 and games 2–3 when you played Bo3, your decks

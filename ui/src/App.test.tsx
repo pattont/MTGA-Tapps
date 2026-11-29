@@ -1768,6 +1768,63 @@ describe('App', () => {
     expect(within(table).getByText('41')).toBeInTheDocument();
   });
 
+  it('pages every opponent in the People view, 15 a page', async () => {
+    const peopleSnapshot = {
+      ...snapshot,
+      top_opponents: Array.from({ length: 40 }, (_, index) => ({
+        opponent_name: `Opponent ${index + 1}`,
+        games: 50 - index,
+        wins: 1,
+        losses: 1,
+        win_rate: 50,
+        last_played: '2026-05-01T19:00:00',
+      })),
+      opponents_total: 40,
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(peopleSnapshot), { status: 200 })));
+    const user = userEvent.setup();
+    render(<App />);
+    const opponentsSection = (await screen.findByRole('heading', { name: 'Opponents' })).closest('section') as HTMLElement;
+    await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
+    const table = within(opponentsSection).getByRole('table', { name: 'Most-faced opponents' });
+    expect(within(table).getAllByRole('row')).toHaveLength(16);
+    expect(within(table).getByText('Opponent 15')).toBeInTheDocument();
+    expect(within(table).queryByText('Opponent 16')).not.toBeInTheDocument();
+    const pagination = within(opponentsSection).getByRole('navigation', { name: 'Most-faced opponents pagination' });
+    expect(within(pagination).getByText('Showing 1-15 of 40')).toBeInTheDocument();
+    // The pager says how many there are, so the footer line does not repeat it.
+    expect(within(opponentsSection).queryByText(/of 40 opponents/)).not.toBeInTheDocument();
+    await user.click(within(pagination).getByRole('button', { name: 'Last page' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(11);
+    expect(within(table).getByText('Opponent 40')).toBeInTheDocument();
+    // Sorting covers every opponent, not only the page shown.
+    await user.click(within(table).getByRole('button', { name: /Matches/ }));
+    expect(within(pagination).getByText('Showing 1-15 of 40')).toBeInTheDocument();
+    expect(within(table).getByText('Opponent 40')).toBeInTheDocument();
+  });
+
+  it('counts a short People list in its footer', async () => {
+    const peopleSnapshot = {
+      ...snapshot,
+      top_opponents: Array.from({ length: 3 }, (_, index) => ({
+        opponent_name: `Opponent ${index + 1}`,
+        games: 3 - index,
+        wins: 1,
+        losses: 0,
+        win_rate: 100,
+        last_played: '2026-05-01T19:00:00',
+      })),
+      opponents_total: 3,
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(peopleSnapshot), { status: 200 })));
+    const user = userEvent.setup();
+    render(<App />);
+    const opponentsSection = (await screen.findByRole('heading', { name: 'Opponents' })).closest('section') as HTMLElement;
+    await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
+    expect(within(opponentsSection).getByText('Showing 1–3 of 3 opponents')).toBeInTheDocument();
+    expect(within(opponentsSection).queryByRole('navigation', { name: 'Most-faced opponents pagination' })).not.toBeInTheDocument();
+  });
+
   it('shows setup guidance when there are no tracked games yet', async () => {
     const emptySnapshot = {
       ...snapshot,
