@@ -624,6 +624,8 @@ export function DeckDetailPage({
   onFiltersChange?: (filters: SnapshotFilters) => void;
 }) {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
+  // Bumped after an opponent deck rename: the deck is fetched again now.
+  const [reloadToken, setReloadToken] = useState(0);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [buyingOpener, setBuyingOpener] = useState<HTMLElement | null>(null);
 
@@ -670,7 +672,7 @@ export function DeckDetailPage({
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [deckName, filters]);
+  }, [deckName, filters, reloadToken]);
 
   const deckFacedCommanderColumns = useMemo(() => makeCommanderColumns('Opponent Commander'), []);
   const deckOpponentColorColumns = useMemo(
@@ -1272,6 +1274,7 @@ export function DeckDetailPage({
           rows={detail.matchups ?? []}
           info={detail.matchup_decks}
           filters={{ ...filters, deck: deckName }}
+          onDeckRenamed={() => setReloadToken((count) => count + 1)}
         />
       </Section>
 

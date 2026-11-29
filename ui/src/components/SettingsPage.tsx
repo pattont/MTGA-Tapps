@@ -3,6 +3,7 @@ import { Bot, CalendarClock, Gamepad2, Radio, Tag } from 'lucide-react';
 import { STREAM_KIT_ROUTE_HASH } from '../routes';
 import { Badge } from './Badge';
 import { BackupCard } from './BackupCard';
+import { DeckRenameRules } from './DeckRenameRules';
 import { RESET_ROUTE } from './ResetPage';
 import { MetricCard } from './MetricCard';
 import {
@@ -1327,6 +1328,7 @@ function DeckNamingDetails({ settings, error }: { settings: DeckNamesSettings; e
           ? `Deck data from ${settings.built} · Sources: untapped.gg ladder data, MTGOFormatData (MIT)`
           : 'No deck data yet.'}
       </p>
+      <DeckRenameRules />
       {error ? (
         <p className="collection-export-status collection-export-fail" role="alert">
           {error}

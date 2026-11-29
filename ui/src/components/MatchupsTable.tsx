@@ -11,7 +11,9 @@ import {
   storeGrouping,
   type OpponentGrouping,
 } from '../opponentGrid';
+import { foldName } from '../deckNames';
 import { ColorPips } from './ColorPips';
+import { RenameDeckButton } from './DeckRenameDialog';
 import { MatchupFocus, type MatchupFocusProps } from './MatchupFocus';
 import { GroupingSwitch } from './OpponentGrid';
 import { RateCell } from './RateCell';
@@ -28,6 +30,9 @@ interface MatchupsTableProps {
   filters: SnapshotFilters;
   /** Passed on to the focus view: drawn beside each opponent deck name it shows. */
   renderNameAction?: MatchupFocusProps['renderNameAction'];
+  /** With this (and no renderNameAction), the focus view offers Rename beside its
+   * names; called after a rename so the page fetches its data again. */
+  onDeckRenamed?: () => void;
 }
 
 /** One table line: an opponent deck (or its archetype), summed over the rows. */
@@ -177,7 +182,7 @@ function makeColumns(bo3: boolean, maxGames: number, onOpen: OpenLine): Column<M
  * One deck's record against each opponent deck name (constructed games only).
  * A named deck opens the focus view, scoped by the filters, in place of the list.
  */
-export function MatchupsTable({ rows, info, filters, renderNameAction }: MatchupsTableProps) {
+export function MatchupsTable({ rows, info, filters, renderNameAction, onDeckRenamed }: MatchupsTableProps) {
   const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
   const [search, setSearch] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
@@ -233,12 +238,53 @@ export function MatchupsTable({ rows, info, filters, renderNameAction }: Matchup
     [lines, query],
   );
 
+  // After a rename, the first data without the old name opens the line holding the new one.
+  const [refocus, setRefocus] = useState<{ name: string; data: MatchupDeckInfo[] | undefined } | null>(null);
+  let focusKey = focused;
+  if (refocus !== null && refocus.data !== info) {
+    const wanted = foldName(refocus.name);
+    const target = lines.find(
+      (line) =>
+        line.opponentDeck !== null &&
+        (foldName(line.opponentDeck) === wanted || line.names.some((name) => foldName(name) === wanted)),
+    );
+    setRefocus(null);
+    if (target) {
+      focusKey = target.key;
+      if (target.key !== focused) {
+        setFocused(target.key);
+      }
+    }
+  }
   const focusLine =
-    focused === null ? null : (lines.find((line) => line.opponentDeck !== null && line.key === focused) ?? null);
-  if (focused !== null && focusLine === null) {
+    focusKey === null ? null : (lines.find((line) => line.opponentDeck !== null && line.key === focusKey) ?? null);
+  if (focusKey !== null && focusLine === null) {
     // The filters left that deck out: back to the list.
     setFocused(null);
   }
+
+  const nameAction = useMemo((): MatchupFocusProps['renderNameAction'] => {
+    // An older tracker sends no groups and has no rename endpoints: no Rename there.
+    if (renderNameAction || !onDeckRenamed || !grouped) {
+      return renderNameAction;
+    }
+    return function renameAction(name: string, games: number) {
+      const item = info?.find((entry) => entry.opponent_deck === name);
+      return (
+        <RenameDeckButton
+          name={name}
+          games={games}
+          colors={item?.colors ?? ''}
+          type={item?.type}
+          format={filters.format}
+          onRenamed={(to) => {
+            setRefocus({ name: to, data: info });
+            onDeckRenamed();
+          }}
+        />
+      );
+    };
+  }, [renderNameAction, onDeckRenamed, grouped, info, filters.format]);
 
   useEffect(() => {
     if (focused === null && opener?.isConnected) {
@@ -260,7 +306,7 @@ export function MatchupsTable({ rows, info, filters, renderNameAction }: Matchup
             info={focusLine.info}
             filters={filters}
             onClose={() => setFocused(null)}
-            renderNameAction={renderNameAction}
+            renderNameAction={nameAction}
           />
         </div>
       ) : null}

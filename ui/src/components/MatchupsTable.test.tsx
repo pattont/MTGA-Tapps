@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, SnapshotFilters } from '../api';
 import type { MatchupFocusProps } from './MatchupFocus';
@@ -14,6 +15,7 @@ vi.mock('./MatchupFocus', () => ({
       <div data-testid="matchup-focus">
         <p>Focus on {props.opponentDeck}</p>
         <p>Names: {(props.names ?? []).join(', ')}</p>
+        {props.renderNameAction?.((props.names ?? [props.opponentDeck])[0], 6)}
         <button type="button" onClick={props.onClose}>
           Close focus
         </button>
@@ -379,6 +381,51 @@ describe('MatchupsTable', () => {
       expect(focusProps.last?.info).toEqual({ opponent_deck: 'Lifegain', colors: 'W', source: 'rule' });
       expect(focusProps.last?.ownDecks).toBeUndefined();
       expect(focusProps.last?.renderNameAction).toBe(action);
+    });
+
+    it('renames from the focus view, fetches again and opens the new name’s line', async () => {
+      Object.defineProperties(HTMLDialogElement.prototype, {
+        showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
+        close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: string, init?: RequestInit) =>
+          init?.method === 'POST'
+            ? new Response(
+                JSON.stringify({ rename: { from: 'Dimir Control', to: 'Dimir Lifegain' }, renames: [], used_types: [], ready: true }),
+              )
+            : new Response(JSON.stringify({ renames: [], used_types: [], ready: true, types: [] })),
+        ),
+      );
+      const onDeckRenamed = vi.fn();
+      const user = userEvent.setup();
+      const { rerender } = render(
+        <MatchupsTable rows={GROUPED_ROWS} info={GROUPED_INFO} filters={FILTERS} onDeckRenamed={onDeckRenamed} />,
+      );
+      await user.click(screen.getByRole('button', { name: 'Dimir Control' }));
+      await user.click(screen.getByRole('button', { name: 'Rename Dimir Control' }));
+      const dialog = screen.getByRole('dialog', { name: 'Rename Dimir Control' });
+      const box = within(dialog).getByRole('textbox', { name: 'Type' });
+      await user.clear(box);
+      await user.type(box, 'Lifegain');
+      await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+      await vi.waitFor(() => expect(onDeckRenamed).toHaveBeenCalledTimes(1));
+
+      rerender(
+        <MatchupsTable
+          rows={GROUPED_ROWS.map((item) => (item.opponent_deck === 'Dimir Control' ? { ...item, opponent_deck: 'Dimir Lifegain' } : item))}
+          info={GROUPED_INFO.map((item) =>
+            item.opponent_deck === 'Dimir Control'
+              ? { ...item, opponent_deck: 'Dimir Lifegain', source: 'renamed', type: 'Lifegain', group: 'Lifegain' }
+              : item,
+          )}
+          filters={FILTERS}
+          onDeckRenamed={onDeckRenamed}
+        />,
+      );
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
+      expect(focusProps.last?.names).toContain('Dimir Lifegain');
     });
   });
 });

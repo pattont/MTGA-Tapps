@@ -10499,3 +10499,370 @@ select:not([multiple]):not([size]) {
   background-position: right 12px center !important;
   background-size: 12px 8px !important;
 }
+
+/* Opponent deck names the player sets: the Change / Rename buttons, the name
+   editor (colors and a type) and Settings → Deck naming's rules. */
+.deck-name-change {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--accent-strong);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.deck-name-change:hover,
+.deck-name-change:focus-visible {
+  border-color: var(--accent);
+}
+
+.metric-card-detail .deck-name-change {
+  display: flex;
+  margin-top: 6px;
+}
+
+.matchup-focus-names-item .deck-name-change {
+  padding: 0 7px;
+}
+
+/* The Opponent Deck Type card while it is being changed takes a row of its own
+   under the other cards, which keep their width (at most five to a row). */
+.metric-grid:has(> .deck-name-edit-card) {
+  grid-template-columns: repeat(auto-fit, minmax(max(130px, calc((100% - 48px) / 5)), 1fr));
+}
+
+.deck-name-edit-card {
+  display: grid;
+  grid-column: 1 / -1;
+  order: 1;
+  gap: 10px;
+  padding: 14px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.deck-name-edit-card-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.deck-name-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.deck-name-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.deck-name-editor-label {
+  flex: 0 0 56px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.deck-name-editor-colors {
+  display: flex;
+  gap: 8px;
+}
+
+.deck-name-editor-color {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-strong);
+  opacity: 0.4;
+  cursor: pointer;
+}
+
+.deck-name-editor-color[aria-pressed='true'] {
+  border-color: var(--accent);
+  opacity: 1;
+}
+
+.deck-name-editor-color:hover,
+.deck-name-editor-color:focus-visible {
+  opacity: 1;
+}
+
+.deck-name-editor-color img {
+  width: 20px;
+  height: 20px;
+  filter: var(--pip-shadow);
+}
+
+.deck-name-editor-word {
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.deck-name-editor .deck-name-editor-type {
+  flex: 1 1 220px;
+  max-width: 420px;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.deck-name-editor .deck-name-editor-type::placeholder {
+  color: var(--subtle);
+  font-weight: 400;
+}
+
+.deck-name-editor .deck-name-editor-type:focus-visible {
+  border-color: var(--accent-strong);
+  outline: none;
+}
+
+.deck-name-editor-hint,
+.deck-name-editor-suggestions,
+.deck-name-editor-preview {
+  margin: 0 0 0 66px;
+}
+
+.deck-name-editor-hint {
+  margin-top: -4px;
+  color: var(--subtle);
+  font-size: 0.78rem;
+}
+
+.deck-name-editor-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.deck-name-editor-suggestion {
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.deck-name-editor-suggestion:hover,
+.deck-name-editor-suggestion:focus-visible {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.deck-name-editor-suggestion-picked {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.deck-name-editor-suggestion-new {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.deck-name-editor-suggestion-new:hover,
+.deck-name-editor-suggestion-new:focus-visible {
+  border-color: var(--accent-strong);
+  color: var(--bg);
+}
+
+.deck-name-editor-suggestion-more {
+  border-style: dashed;
+}
+
+.deck-name-editor-preview {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.deck-name-editor-preview b {
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.deck-name-editor-note {
+  min-width: 0;
+}
+
+.deck-name-editor-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.deck-name-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.deck-name-editor-save,
+.deck-name-editor-cancel {
+  padding: 7px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.deck-name-editor-save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.deck-name-editor-cancel {
+  background: transparent;
+  color: var(--muted);
+}
+
+.deck-name-editor-cancel:hover,
+.deck-name-editor-cancel:focus-visible {
+  color: var(--text);
+}
+
+.deck-name-editor-save:disabled,
+.deck-name-editor-cancel:disabled,
+.deck-name-editor-suggestion:disabled,
+.deck-name-editor-color:disabled,
+.deck-name-editor-reset:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.deck-name-editor-reset {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.deck-name-editor-reset:hover,
+.deck-name-editor-reset:focus-visible {
+  color: var(--text);
+}
+
+.deck-manager-modal.deck-rename-modal {
+  width: min(640px, calc(100% - 40px));
+}
+
+.deck-rename-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.deck-rename-note b {
+  color: var(--text);
+}
+
+@media (max-width: 560px) {
+  .deck-name-editor-hint,
+  .deck-name-editor-suggestions,
+  .deck-name-editor-preview {
+    margin-left: 0;
+  }
+}
+
+.deck-rename-rules {
+  margin-top: 12px;
+}
+
+.deck-rename-rules-title {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.deck-rename-rules-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-rename-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.deck-rename-rule-names {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.deck-rename-rule-games {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-rename-rule-remove {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.deck-rename-rule-remove:hover,
+.deck-rename-rule-remove:focus-visible {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.deck-rename-rule-remove:disabled {
+  cursor: default;
+  opacity: 0.5;
+}

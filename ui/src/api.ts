@@ -862,8 +862,15 @@ export interface GameParticipant {
   deck_match_source?: 'list' | 'rule' | 'role' | 'makeup' | 'none' | null;
   /** The opponent deck name to show: the shown name, else the colour label. */
   deck_label?: string | null;
-  /** Where ``deck_label`` came from ("ai": Deck AI, "colors": the colour label). */
-  deck_label_source?: 'list' | 'rule' | 'ai' | 'role' | 'makeup' | 'colors' | null;
+  /** Where ``deck_label`` came from ("ai": Deck AI, "colors": the colour label,
+   * "user": the player's name for the match, "renamed": a rename rule's). */
+  deck_label_source?: 'list' | 'rule' | 'ai' | 'role' | 'makeup' | 'colors' | 'user' | 'renamed' | null;
+  /** The automatic name a rename rule replaced (source "renamed" only). */
+  deck_label_renamed_from?: string | null;
+  /** The type part of the shown name, the name editor's starting value ("" for a colour name). */
+  deck_label_type?: string;
+  /** Whether the player can change this match's name (constructed, a database with the columns). */
+  deck_name_editable?: boolean;
   went_first?: number | null;
   mulligans?: number | null;
   opening_hand_size?: number | null;
@@ -1409,6 +1416,107 @@ export async function fetchMatchupDetail(
     throw new Error(`Dashboard API returned ${response.status}`);
   }
   return response.json() as Promise<MatchupDetail>;
+}
+
+/** A rename rule: games whose automatic name is ``from`` show ``to``. */
+export interface DeckRename {
+  from: string;
+  to: string;
+  /** Games the rule renames (games the player named themselves are left out). */
+  games: number;
+}
+
+/** `GET /api/deck-renames`. */
+export interface DeckRenamesBody {
+  renames: DeckRename[];
+  /** Types the player has used, most used first (the editor's second suggestions). */
+  used_types: string[];
+  /** False on a database the tracker has not opened since the update. */
+  ready: boolean;
+  /** With `?name=`: how many games show that name now. */
+  games?: number;
+}
+
+/** Reads the server's `{error}` message, or says the status. */
+async function deckNameJson<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let message = `Dashboard API returned ${response.status}`;
+    try {
+      const body = (await response.json()) as { error?: unknown };
+      if (typeof body.error === 'string' && body.error.trim()) {
+        message = body.error;
+      }
+    } catch {
+      // keep the status message
+    }
+    throw new Error(message);
+  }
+  return response.json() as Promise<T>;
+}
+
+async function postDeckName<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return deckNameJson<T>(response);
+}
+
+/** The deck types a raw match format's names use, most played first; [] when the
+ * format has none or the tracker is older than the endpoint. */
+export async function fetchDeckTypes(format: string | null | undefined, signal?: AbortSignal): Promise<string[]> {
+  if (!format) {
+    return [];
+  }
+  const response = await fetch(`/api/deck-types?${new URLSearchParams({ format }).toString()}`, { signal });
+  if (!response.ok) {
+    return [];
+  }
+  const body = (await response.json()) as { types?: unknown };
+  return Array.isArray(body.types) ? body.types.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/** The rename rules; with `name`, also how many games show that name now. */
+export async function fetchDeckRenames(name?: string, signal?: AbortSignal): Promise<DeckRenamesBody> {
+  const query = name ? `?${new URLSearchParams({ name }).toString()}` : '';
+  const body = await deckNameJson<Partial<DeckRenamesBody>>(await fetch(`/api/deck-renames${query}`, { signal }));
+  return {
+    renames: Array.isArray(body.renames) ? body.renames : [],
+    used_types: Array.isArray(body.used_types) ? body.used_types : [],
+    ready: body.ready === true,
+    ...(typeof body.games === 'number' ? { games: body.games } : {}),
+  };
+}
+
+/** The game's shown opponent deck name after a change. */
+export interface GameDeckName {
+  game_id: string;
+  name: string | null;
+  source: string | null;
+}
+
+/** Change (one match): the name, as colours and a type, on every game of the match. */
+export function saveGameDeckName(gameId: string, colors: string, type: string): Promise<GameDeckName> {
+  return postDeckName('/api/game/deck-name', { game_id: gameId, colors, type });
+}
+
+/** Use the automatic name again for the game's match. */
+export function resetGameDeckName(gameId: string): Promise<GameDeckName> {
+  return postDeckName('/api/game/deck-name', { game_id: gameId, reset: true });
+}
+
+/** Rename (a name, everywhere): a standing rule. */
+export function createDeckRename(
+  from: string,
+  colors: string,
+  type: string,
+): Promise<DeckRenamesBody & { rename: { from: string; to: string } }> {
+  return postDeckName('/api/deck-renames', { from, colors, type });
+}
+
+export function removeDeckRename(from: string): Promise<DeckRenamesBody> {
+  return postDeckName('/api/deck-renames/remove', { from });
 }
 
 export async function fetchCardDetail(

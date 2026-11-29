@@ -15,6 +15,8 @@ function stubSettings({
   updates = {},
   status = 'up_to_date',
   deckNames = { enabled: true, built: '2026-11-26', source: 'bundled', checked_at: null },
+  renames = [],
+  removeStatus = 200,
 }: {
   games?: number | null;
   collectionExport?: boolean;
@@ -22,11 +24,17 @@ function stubSettings({
   status?: 'up_to_date' | 'idle';
   /** null: a tracker older than the Deck naming card sends no `deck_names`. */
   deckNames?: { enabled: boolean; built: string | null; source: string | null; checked_at: string | null } | null;
+  /** Settings → Deck naming's rename rules (`GET /api/deck-renames`). */
+  renames?: { from: string; to: string; games: number }[];
+  /** The status `POST /api/deck-renames/remove` answers. */
+  removeStatus?: number;
 } = {}) {
   const state = {
     buyOnPaper: { enabled: true, cache_bytes: 0 },
     deckNames,
     deckNamesSaves: [] as unknown[],
+    renames: [...renames],
+    renameRemovals: [] as unknown[],
     tracking: {
       direct_challenge: true,
       jump_in: false,
@@ -57,6 +65,18 @@ function stubSettings({
       state.deckNamesSaves.push(body);
       state.deckNames = { ...(state.deckNames ?? { built: null, source: null, checked_at: null }), ...body };
       return json({ deck_names: state.deckNames });
+    }
+    if (init?.method === 'POST' && path === '/api/deck-renames/remove') {
+      const body = JSON.parse(String(init.body)) as { from: string };
+      state.renameRemovals.push(body);
+      if (removeStatus !== 200) {
+        return json({ error: 'The database is busy. Try again in a moment.' }, { status: removeStatus });
+      }
+      state.renames = state.renames.filter((rule) => rule.from !== body.from);
+      return json({ renames: state.renames, used_types: [], ready: true });
+    }
+    if (path === '/api/deck-renames') {
+      return json({ renames: state.renames, used_types: [], ready: true });
     }
     if (init?.method === 'POST' && path === '/api/settings/deck-ai') {
       const body = JSON.parse(String(init.body));
@@ -301,6 +321,51 @@ describe('Settings page layout', () => {
     const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
     expect(within(card).getByRole('switch', { name: 'Deck naming' })).toHaveAttribute('aria-checked', 'true');
     expect(within(card).getByText('No deck data yet.')).toBeInTheDocument();
+  });
+
+  it('lists no renamed decks when there are no rules', async () => {
+    stubSettings();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
+    await screen.findByText('Games captured');
+    expect(within(card).queryByText('Renamed decks')).toBeNull();
+    expect(within(card).queryByRole('button', { name: /^Remove/ })).toBeNull();
+  });
+
+  it('lists each rename rule with its games, and Remove takes it away', async () => {
+    const api = stubSettings({
+      renames: [
+        { from: 'Selesnya Enchantments', to: 'Selesnya Auras', games: 14 },
+        { from: 'Mono-White Lifegain', to: 'Orzhov Lifegain', games: 1 },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
+    const list = await within(card).findByRole('list', { name: 'Renamed decks' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Selesnya Enchantments → Selesnya Auras14 gamesRemove',
+      'Mono-White Lifegain → Orzhov Lifegain1 gameRemove',
+    ]);
+
+    await user.click(within(card).getByRole('button', { name: 'Remove the rename of Selesnya Enchantments' }));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+    expect(api.state.renameRemovals).toEqual([{ from: 'Selesnya Enchantments' }]);
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Mono-White Lifegain → Orzhov Lifegain');
+
+    await user.click(within(card).getByRole('button', { name: 'Remove the rename of Mono-White Lifegain' }));
+    await waitFor(() => expect(within(card).queryByText('Renamed decks')).toBeNull());
+  });
+
+  it('shows why a rule could not be removed and keeps it', async () => {
+    stubSettings({ renames: [{ from: 'Selesnya Enchantments', to: 'Selesnya Auras', games: 14 }], removeStatus: 503 });
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'Deck naming' }));
+    await user.click(await within(card).findByRole('button', { name: 'Remove the rename of Selesnya Enchantments' }));
+    expect(await within(card).findByRole('alert')).toHaveTextContent('The database is busy. Try again in a moment.');
+    expect(within(card).getByRole('list', { name: 'Renamed decks' })).toHaveTextContent('Selesnya Enchantments → Selesnya Auras');
   });
 
   it('turns Deck AI on and off from its switch, keeping the saved key', async () => {

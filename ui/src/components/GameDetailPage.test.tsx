@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import type { GameParticipant } from '../api';
-import { OpponentDeckTypeCard } from './GameDetailPage';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GameDetail, GameParticipant } from '../api';
+import { GameDetailPage, OpponentDeckTypeCard } from './GameDetailPage';
 
 const SOURCE_LINES = [
   'Matches current meta decks',
@@ -109,5 +110,282 @@ describe('OpponentDeckTypeCard', () => {
     render(<OpponentDeckTypeCard opponent={opponent({ deck_archetype: '  ' })} />);
     expect(screen.getByText('Izzet')).toBeInTheDocument();
     expect(screen.queryByText(/Deck AI:/)).toBeNull();
+  });
+});
+
+describe('OpponentDeckTypeCard: Change', () => {
+  function json(body: unknown, init: ResponseInit = {}) {
+    return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });
+  }
+
+  function stubApi({ post = () => json({ game_id: 'g1', name: 'Selesnya Landfall', source: 'user' }) }: {
+    post?: (body: Record<string, unknown>) => Response;
+  } = {}) {
+    const posts: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === 'POST' && path === '/api/game/deck-name') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        posts.push(body);
+        return post(body);
+      }
+      if (path.startsWith('/api/deck-types?')) {
+        return json({ types: ['Lifegain', 'Landfall', 'Enchantments', 'Aggro'] });
+      }
+      if (path === '/api/deck-renames') {
+        return json({ renames: [], used_types: ['Discard'], ready: true });
+      }
+      return json({}, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return { fetchMock, posts };
+  }
+
+  const editable = (fields: Partial<GameParticipant> = {}) =>
+    opponent({
+      colors: 'WG',
+      color_label: 'Selesnya',
+      deck_label: 'Selesnya Enchantments',
+      deck_label_source: 'ai',
+      deck_label_type: 'Enchantments',
+      deck_name_editable: true,
+      ...fields,
+    });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offers Change only for a game that can be edited', () => {
+    const onChanged = vi.fn();
+    const { unmount } = render(
+      <OpponentDeckTypeCard opponent={editable({ deck_name_editable: false })} gameId="g1" onChanged={onChanged} />,
+    );
+    expect(screen.queryByRole('button', { name: /Change/ })).toBeNull();
+    unmount();
+
+    // An older server sends no deck_name_editable.
+    const older = render(<OpponentDeckTypeCard opponent={opponent({ deck_label: 'Izzet Prowess' })} gameId="g1" onChanged={onChanged} />);
+    expect(screen.queryByRole('button', { name: /Change/ })).toBeNull();
+    older.unmount();
+
+    render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" onChanged={onChanged} />);
+    expect(screen.getByRole('button', { name: 'Change the opponent deck name' })).toBeInTheDocument();
+  });
+
+  it('opens the editor from the name shown, with the format’s types, and saves the match', async () => {
+    const { fetchMock, posts } = stubApi();
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" rawFormat="Traditional_Ladder" onChanged={onChanged} />);
+    await user.click(screen.getByRole('button', { name: 'Change the opponent deck name' }));
+
+    const box = screen.getByRole('textbox', { name: 'Type' });
+    expect(box).toHaveValue('Enchantments');
+    expect(screen.getByRole('button', { name: 'White' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Green' })).toHaveAttribute('aria-pressed', 'true');
+    expect(fetchMock).toHaveBeenCalledWith('/api/deck-types?format=Traditional_Ladder', expect.anything());
+    // The automatic name is not the player's: nothing to go back to.
+    expect(screen.queryByRole('button', { name: 'Use the automatic name again' })).toBeNull();
+
+    await user.clear(box);
+    await user.type(box, 'Land');
+    expect(await screen.findByRole('button', { name: 'Landfall' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Landfall' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posts).toEqual([{ game_id: 'g1', colors: 'WG', type: 'Landfall' }]);
+    expect(screen.queryByRole('textbox', { name: 'Type' })).toBeNull();
+  });
+
+  it('suggests the types the player has used after the format’s', async () => {
+    stubApi();
+    const user = userEvent.setup();
+    render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" rawFormat="Ladder" onChanged={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Change the opponent deck name' }));
+    await user.clear(screen.getByRole('textbox', { name: 'Type' }));
+    expect(await screen.findByRole('button', { name: 'Discard' })).toBeInTheDocument();
+  });
+
+  it('cancels without a call', async () => {
+    const { posts } = stubApi();
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" onChanged={onChanged} />);
+    await user.click(screen.getByRole('button', { name: 'Change the opponent deck name' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('textbox', { name: 'Type' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change the opponent deck name' })).toBeInTheDocument();
+    expect(posts).toEqual([]);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('says a name is the player’s and goes back to the automatic one', async () => {
+    const { posts } = stubApi({ post: () => json({ game_id: 'g1', name: 'Selesnya Enchantments', source: 'ai' }) });
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <OpponentDeckTypeCard
+        opponent={editable({ deck_label: 'Selesnya Landfall', deck_label_source: 'user', deck_label_type: 'Landfall' })}
+        gameId="g1"
+        onChanged={onChanged}
+      />,
+    );
+    expect(screen.getByText('Named by you')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Change the opponent deck name' }));
+    await user.click(screen.getByRole('button', { name: 'Use the automatic name again' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posts).toEqual([{ game_id: 'g1', reset: true }]);
+  });
+
+  it('says a renamed name came from its automatic one', () => {
+    render(
+      <OpponentDeckTypeCard
+        opponent={editable({
+          deck_label: 'Selesnya Landfall',
+          deck_label_source: 'renamed',
+          deck_label_renamed_from: 'Selesnya Enchantments',
+        })}
+      />,
+    );
+    expect(screen.getByText('Renamed from Selesnya Enchantments')).toBeInTheDocument();
+  });
+
+  it('shows the server’s message for a 409 and keeps the editor open', async () => {
+    stubApi({
+      post: () =>
+        json(
+          { error: 'This database has not been updated for deck names yet. Open the tracker once, then try again.' },
+          { status: 409 },
+        ),
+    });
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" onChanged={onChanged} />);
+    await user.click(screen.getByRole('button', { name: 'Change the opponent deck name' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This database has not been updated for deck names yet. Open the tracker once, then try again.',
+    );
+    expect(screen.getByRole('textbox', { name: 'Type' })).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('still takes typed text from a tracker without the deck-types endpoint', async () => {
+    const { posts } = stubApi();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+          return json({ game_id: 'g1', name: 'Selesnya Auras', source: 'user' });
+        }
+        return new Response('Not found', { status: 404 });
+      }),
+    );
+    const onChanged = vi.fn();
+    const user = userEvent.setup();
+    render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" rawFormat="Ladder" onChanged={onChanged} />);
+    await user.click(screen.getByRole('button', { name: 'Change the opponent deck name' }));
+    const box = screen.getByRole('textbox', { name: 'Type' });
+    await user.clear(box);
+    await user.type(box, 'Auras');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(posts).toEqual([{ game_id: 'g1', colors: 'WG', type: 'Auras' }]);
+  });
+});
+
+describe('GameDetailPage: Change', () => {
+  function json(body: unknown, init: ResponseInit = {}) {
+    return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });
+  }
+
+  function gameDetail(opponentFields: Partial<GameParticipant>): GameDetail {
+    const timing = { total_seconds: null, turns_timed: 0, avg_seconds: null };
+    return {
+      game: {
+        game_id: 'g1',
+        match_id: 'm1',
+        game_number: 1,
+        started_at: '2026-11-20T20:00:00',
+        ended_at: null,
+        duration_seconds: 600,
+        total_turns: 9,
+        player_turns: 5,
+        opponent_turns: 4,
+        outcome: 'loss',
+        outcome_reason: null,
+        raw_format: 'Ladder',
+        format_label: 'Standard (Ranked)',
+        best_of: 1,
+      },
+      player: { role: 'player', deck_name: 'My Deck' },
+      opponent: {
+        role: 'opponent',
+        colors: 'WG',
+        color_label: 'Selesnya',
+        deck_label: 'Selesnya Enchantments',
+        deck_label_source: 'ai',
+        deck_label_type: 'Enchantments',
+        deck_name_editable: true,
+        ...opponentFields,
+      },
+      participant_stats: [],
+      opening_hand: [],
+      drawn: [],
+      draw_quality: { total_draws: 0, identified_draws: 0, land_draws: 0, land_draw_pct: null, is_flood: false },
+      turn_timing: { player: timing, opponent: timing },
+      turns: [],
+      cards_played: [],
+      opponent_cards: [],
+      timeline: [],
+      life_curve: [],
+    } as GameDetail;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches the game again after a save and shows the new name', async () => {
+    let saved = false;
+    const gets: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === 'POST' && path === '/api/game/deck-name') {
+          saved = true;
+          return json({ game_id: 'g1', name: 'Selesnya Landfall', source: 'user' });
+        }
+        if (path.startsWith('/api/game?')) {
+          gets.push(path);
+          return json(
+            gameDetail(
+              saved
+                ? { deck_label: 'Selesnya Landfall', deck_label_source: 'user', deck_label_type: 'Landfall' }
+                : {},
+            ),
+          );
+        }
+        if (path.startsWith('/api/deck-types?')) {
+          return json({ types: ['Landfall'] });
+        }
+        return json({});
+      }),
+    );
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g1" />);
+    await user.click(await screen.findByRole('button', { name: 'Change the opponent deck name' }));
+    const box = screen.getByRole('textbox', { name: 'Type' });
+    await user.clear(box);
+    await user.type(box, 'Landfall');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Named by you')).toBeInTheDocument();
+    expect(screen.getByText('Selesnya Landfall')).toBeInTheDocument();
+    expect(gets).toEqual(['/api/game?id=g1', '/api/game?id=g1']);
   });
 });

@@ -931,6 +931,8 @@ export default function App() {
   const [filters, setFilters] = useState<SnapshotFilters>(() => parseDashboardRouteFilters(window.location.hash) ?? {});
   const [trendRange, setTrendRange] = useState('days:30');
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
+  // Bumped after a write the Overview shows (an opponent deck renamed): fetch it again now.
+  const [snapshotReload, setSnapshotReload] = useState(0);
   const [routeHash, setRouteHash] = useState<string>(() => window.location.hash);
   const deckRoute = useMemo(() => parseDeckRoute(routeHash), [routeHash]);
   const gameRoute = useMemo(() => parseGameRoute(routeHash), [routeHash]);
@@ -1144,7 +1146,7 @@ export default function App() {
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
+  }, [filters, trendRange, snapshotReload, deckName, gameId, cardName, opponentRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
 
   const playerName =
     loadState.status === 'loaded' ? loadState.snapshot.summary.player_name : undefined;
@@ -1296,6 +1298,7 @@ export default function App() {
                 snapshot={loadState.snapshot}
                 trendRange={trendRange}
                 onTrendRangeChange={setTrendRange}
+                onDataChanged={() => setSnapshotReload((count) => count + 1)}
               />
             ) : null}
           </>
@@ -1313,6 +1316,7 @@ function Dashboard({
   snapshot,
   trendRange,
   onTrendRangeChange,
+  onDataChanged,
 }: {
   filters: SnapshotFilters;
   lastUpdated: string;
@@ -1321,6 +1325,8 @@ function Dashboard({
   snapshot: DashboardSnapshot;
   trendRange: string;
   onTrendRangeChange: (range: string) => void;
+  /** Fetch the snapshot again now (after an opponent deck rename). */
+  onDataChanged?: () => void;
 }) {
   const [deckSearch, setDeckSearch] = useState('');
   const [deckSort, setDeckSort] = useState<DeckSort>(readDeckSort);
@@ -1765,6 +1771,7 @@ function Dashboard({
         opponentColors={snapshot.opponent_colors}
         opponentColorDecks={snapshot.opponent_color_decks}
         filters={filters}
+        onDeckRenamed={onDataChanged}
         people={
           <>
             <SortableTable

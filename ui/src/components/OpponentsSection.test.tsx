@@ -17,6 +17,7 @@ vi.mock('./MatchupFocus', () => ({
         <p>Focus on {props.opponentDeck}</p>
         <p>Names: {(props.names ?? []).join(', ')}</p>
         <p>Own decks: {(props.ownDecks ?? []).map((row) => row.deck_name).join(', ')}</p>
+        {props.renderNameAction?.((props.names ?? [props.opponentDeck])[0], 8)}
         <button type="button" ref={(button) => button?.focus()} onClick={props.onClose}>
           Close focus
         </button>
@@ -482,6 +483,81 @@ describe('OpponentsSection', () => {
       const table = screen.getByRole('table', { name: 'Record against opponent decks' });
       await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
       expect(focusProps.last?.renderNameAction).toBe(action);
+    });
+
+    it('offers Rename beside the name, fetches again and opens the new name’s group', async () => {
+      Object.defineProperties(HTMLDialogElement.prototype, {
+        showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
+        close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
+      });
+      const posts: unknown[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (init?.method === 'POST') {
+            posts.push(JSON.parse(String(init.body)));
+            return new Response(
+              JSON.stringify({ rename: { from: 'Azorius Control', to: 'Azorius Lifegain' }, renames: [], used_types: [], ready: true }),
+            );
+          }
+          if (String(url).startsWith('/api/deck-renames?')) {
+            return new Response(JSON.stringify({ renames: [], used_types: [], ready: true, games: 8 }));
+          }
+          return new Response(JSON.stringify({ types: ['Lifegain', 'Control'] }));
+        }),
+      );
+      const onDeckRenamed = vi.fn();
+      const user = userEvent.setup();
+      const { rerender } = render(<OpponentsSection {...grouped()} filters={{ format: 'Ladder' }} onDeckRenamed={onDeckRenamed} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
+      await user.click(screen.getByRole('button', { name: 'Rename Azorius Control' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Rename Azorius Control' });
+      const box = within(dialog).getByRole('textbox', { name: 'Type' });
+      expect(box).toHaveValue('Control');
+      await user.clear(box);
+      await user.type(box, 'Lifegain');
+      await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+      await vi.waitFor(() => expect(onDeckRenamed).toHaveBeenCalledTimes(1));
+      expect(posts).toEqual([{ from: 'Azorius Control', colors: 'WU', type: 'Lifegain' }]);
+      // Until the page's data comes back, the view stays on the old name.
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Azorius Control');
+
+      const renamedRows = GROUPED.map((item) =>
+        item.opponent_deck === 'Azorius Control' ? { ...item, opponent_deck: 'Azorius Lifegain' } : item,
+      );
+      const renamedInfo = GROUPED_INFO.map((item) =>
+        item.opponent_deck === 'Azorius Control'
+          ? { ...item, opponent_deck: 'Azorius Lifegain', source: 'renamed', type: 'Lifegain', group: 'Lifegain' }
+          : item,
+      );
+      rerender(
+        <OpponentsSection
+          {...props({ matchups: renamedRows, matchupDecks: renamedInfo })}
+          filters={{ format: 'Ladder' }}
+          onDeckRenamed={onDeckRenamed}
+        />,
+      );
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
+      expect(focusProps.last?.names).toEqual(['Mono-White Lifegain', 'Azorius Lifegain', 'Orzhov Lifegain']);
+    });
+
+    it('offers no Rename to an older tracker, whose payload names no groups', async () => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...props()} onDeckRenamed={vi.fn()} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Mono-Red Aggro' }));
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Mono-Red Aggro');
+      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
+    });
+
+    it('offers no Rename without onDeckRenamed', async () => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
+      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
     });
   });
 });

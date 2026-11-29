@@ -26,7 +26,8 @@ import {
   type GamePlayedCardRow,
   type GameTimelineRow,
 } from '../api';
-import { saveGameAnnotation } from '../api';
+import { fetchDeckRenames, fetchDeckTypes, resetGameDeckName, saveGameAnnotation, saveGameDeckName } from '../api';
+import { DeckNameEditor } from './DeckNameEditor';
 import { pageTitle } from '../branding';
 import { formatPercent } from '../dashboardData';
 import { boFormatLabel, formatDateTime, formatDuration, formatNumber, formatTurnDuration, outcomeLabel, outcomeTone } from '../format';
@@ -273,13 +274,84 @@ const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
   ai: 'Named by Deck AI',
   role: 'By its colors and cards',
   makeup: 'By its colors and cards',
+  user: 'Named by you',
 };
 
 /** Opponent Deck Type: the server's shown name (a matched deck name or the
  * Deck AI name, else the colour label), where it came from, and the Deck AI
  * name when it differs. The pips still show every colour actually seen. An
- * older server sends no ``deck_label``: the AI name, else the colour label. */
-export function OpponentDeckTypeCard({ opponent }: { opponent: GameParticipant }) {
+ * older server sends no ``deck_label``: the AI name, else the colour label.
+ * With ``onChanged``, a game the server says can be edited gets a Change
+ * button that opens the name editor in the card. */
+export function OpponentDeckTypeCard({
+  opponent,
+  gameId,
+  rawFormat,
+  onChanged,
+}: {
+  opponent: GameParticipant;
+  gameId?: string;
+  /** The game's raw match format: the editor suggests its deck types. */
+  rawFormat?: string | null;
+  /** After a save or reset: the page fetches the game again. */
+  onChanged?: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [types, setTypes] = useState<string[]>([]);
+  const [usedTypes, setUsedTypes] = useState<string[]>([]);
+  const editable = opponent.deck_name_editable === true && !!gameId && !!onChanged;
+
+  // The suggestions load as the editor opens; without them it still takes typed text.
+  useEffect(() => {
+    if (!editing) {
+      return;
+    }
+    const controller = new AbortController();
+    fetchDeckTypes(rawFormat, controller.signal).then(
+      (loaded) => {
+        if (!controller.signal.aborted) setTypes(loaded);
+      },
+      () => undefined,
+    );
+    fetchDeckRenames(undefined, controller.signal).then(
+      (body) => {
+        if (!controller.signal.aborted) setUsedTypes(body.used_types);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [editing, rawFormat]);
+
+  if (editing && editable && gameId && onChanged) {
+    return (
+      <article className="deck-name-edit-card" aria-label="Opponent Deck Type">
+        <span className="deck-name-edit-card-label">Opponent Deck Type</span>
+        <DeckNameEditor
+          colors={opponent.colors ?? ''}
+          type={opponent.deck_label_type ?? ''}
+          types={types}
+          usedTypes={usedTypes}
+          saveLabel="Save"
+          onSave={async (colors, type) => {
+            await saveGameDeckName(gameId, colors, type);
+            setEditing(false);
+            onChanged();
+          }}
+          onCancel={() => setEditing(false)}
+          onReset={
+            opponent.deck_label_source === 'user'
+              ? async () => {
+                  await resetGameDeckName(gameId);
+                  setEditing(false);
+                  onChanged();
+                }
+              : undefined
+          }
+        />
+      </article>
+    );
+  }
+
   // A blank Deck AI name is no name.
   const archetype = opponent.deck_archetype?.trim() ? opponent.deck_archetype : null;
   const label = opponent.deck_label !== undefined ? opponent.deck_label : (archetype ?? opponent.color_label);
@@ -291,14 +363,34 @@ export function OpponentDeckTypeCard({ opponent }: { opponent: GameParticipant }
   ) : (
     (label ?? 'Unknown')
   );
-  const sourceLine = opponent.deck_label_source ? DECK_LABEL_SOURCE_LINES[opponent.deck_label_source] : undefined;
+  const renamedFrom = opponent.deck_label_renamed_from?.trim() ? opponent.deck_label_renamed_from : null;
+  const sourceLine =
+    opponent.deck_label_source === 'renamed'
+      ? renamedFrom
+        ? `Renamed from ${renamedFrom}`
+        : 'Renamed'
+      : opponent.deck_label_source
+        ? DECK_LABEL_SOURCE_LINES[opponent.deck_label_source]
+        : undefined;
   const aiName = archetype && archetype !== label ? archetype : null;
+  const change = editable ? (
+    <button
+      type="button"
+      className="deck-name-change"
+      aria-label="Change the opponent deck name"
+      title="Change the opponent deck name for this match"
+      onClick={() => setEditing(true)}
+    >
+      <span aria-hidden="true">✎</span> Change
+    </button>
+  ) : null;
   const detail =
-    sourceLine || aiName ? (
+    sourceLine || aiName || change ? (
       <>
         {sourceLine ? <span>{sourceLine}</span> : null}
         {sourceLine && aiName ? <br /> : null}
         {aiName ? <span>Deck AI: {aiName}</span> : null}
+        {change}
       </>
     ) : undefined;
   return <MetricCard icon={<Shield />} label="Opponent Deck Type" value={value} detail={detail} />;
@@ -318,6 +410,8 @@ export function GameDetailPage({
   focusId?: 'game-timeline' | null;
 }) {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
+  // Bumped after the opponent deck name is changed: the game is fetched again.
+  const [reloadToken, setReloadToken] = useState(0);
   const [noteDraft, setNoteDraft] = useState('');
   const [tagsDraft, setTagsDraft] = useState('');
   const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -389,7 +483,7 @@ export function GameDetailPage({
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [gameId]);
+  }, [gameId, reloadToken]);
 
   // Mana costs for both seats' played cards feed the mana-value rows in
   // Combat & Resources: Arena-derived payload costs first, Scryfall for gaps.
@@ -771,7 +865,17 @@ export function GameDetailPage({
   );
   const metricCards = [
     { label: 'Play / Draw', value: playDraw, icon: <Play /> },
-    { label: 'Opponent Deck Type', card: <OpponentDeckTypeCard opponent={detail.opponent} /> },
+    {
+      label: 'Opponent Deck Type',
+      card: (
+        <OpponentDeckTypeCard
+          opponent={detail.opponent}
+          gameId={detail.game.game_id}
+          rawFormat={detail.game.raw_format}
+          onChanged={() => setReloadToken((token) => token + 1)}
+        />
+      ),
+    },
     {
       label: 'Mulligans (You / Opp)',
       value: `${formatNumber(detail.player.mulligans)} / ${formatNumber(detail.opponent.mulligans)}`,
