@@ -51,14 +51,6 @@ describe('groupMatchups', () => {
     expect(group.later).toEqual({ wins: 2, losses: 1, rate: (100 * 2) / 3 });
   });
 
-  it('lists a group’s decks by games, most first', () => {
-    const [group] = groupMatchups([
-      row({ deck_name: 'Boros Mouse', games: 2, wins: 1, losses: 1 }),
-      row({ deck_name: 'Dimir Tempo', games: 7, wins: 4, losses: 3 }),
-    ]);
-    expect(group.decks.map((deck) => deck.deck_name)).toEqual(['Dimir Tempo', 'Boros Mouse']);
-  });
-
   it('orders groups by games and keeps the Not named group last', () => {
     const groups = groupMatchups([
       row({ opponent_deck: null, games: 41, wins: 22, losses: 19 }),

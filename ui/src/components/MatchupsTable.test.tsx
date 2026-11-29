@@ -155,6 +155,13 @@ describe('MatchupsTable', () => {
     expect(faced[0].querySelector('.opponent-grid-bar')).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('draws a full faced bar when every row is Not named', () => {
+    renderTable([row({ opponent_deck: null, games: 6, wins: 3, losses: 3 })]);
+    const faced = cellsOf(bodyRows()[0])[1];
+    expect(faced).toHaveTextContent('6');
+    expect(barWidth(faced, '.opponent-grid-bar-fill')).toBe('100%');
+  });
+
   it('draws a win/loss bar beside the record', () => {
     renderTable(BO1_ROWS);
     const record = cellsOf(bodyRows()[0])[2];

@@ -21,8 +21,6 @@ export interface MatchupGroup {
   /** Bo3 matches only: game 1, and games 2-3. */
   g1: Rate;
   later: Rate;
-  /** The own decks against it, most games first. */
-  decks: MatchupRow[];
 }
 
 export function rateOf(wins: number, losses: number): Rate {
@@ -95,7 +93,6 @@ export function groupMatchups(rows: MatchupRow[]): MatchupGroup[] {
       winRate: rateOf(wins, losses).rate,
       g1: rateOf(sum('g1_wins'), sum('g1_losses')),
       later: rateOf(sum('later_wins'), sum('later_losses')),
-      decks: [...decks].sort(byGames((deck) => deck.deck_name)),
     };
   });
   const named = groups.filter((group) => group.opponentDeck !== null);

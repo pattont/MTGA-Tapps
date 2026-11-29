@@ -78,7 +78,8 @@ function DeckLabel({ line, onOpen }: { line: MatchupLine; onOpen: OpenLine }) {
 }
 
 function FacedBar({ games, maxGames }: { games: number; maxGames: number }) {
-  const width = maxGames > 0 ? Math.min(100, (100 * games) / maxGames) : 0;
+  // With no named row there is no scale: a row with games is the most faced.
+  const width = maxGames > 0 ? Math.min(100, (100 * games) / maxGames) : games > 0 ? 100 : 0;
   return (
     <span className="opponent-grid-faced-inner">
       <span className="opponent-grid-bar" aria-hidden="true">
@@ -99,7 +100,7 @@ function RecordCell({ wins, losses }: { wins: number; losses: number }) {
           <span className="win-rate-fill" style={{ width: `${(100 * wins) / decided}%` }} />
         </span>
       ) : null}
-      <span>
+      <span className="deck-matchups-record-text">
         {wins}–{losses}
       </span>
     </span>
@@ -224,7 +225,7 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
   return (
     <div className="deck-matchups">
       {focusLine && focusLine.opponentDeck !== null ? (
-        <div className="deck-matchups-focus">
+        <div className="opponents-section-focus">
           <MatchupFocus
             opponentDeck={focusLine.opponentDeck}
             info={focusLine.info}

@@ -2504,10 +2504,6 @@ button.opponent-grid-tile:hover {
 
 /* --- Deck page Matchups: the grid's row label and faced bar, one deck's list --- */
 
-.deck-matchups-focus {
-  padding: 12px 16px 16px;
-}
-
 .deck-matchups .opponent-grid-label-inner {
   color: var(--text);
   font-weight: 600;
@@ -2528,6 +2524,12 @@ button.opponent-grid-tile:hover {
 
 .deck-matchups-record .win-rate-track {
   width: 72px;
+}
+
+/* A fixed width keeps the bars in one column when records differ in length. */
+.deck-matchups-record-text {
+  min-width: 5.5ch;
+  text-align: right;
 }
 
 .win-rate-track {
