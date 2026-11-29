@@ -1385,14 +1385,24 @@ Preserve these behaviors unless the user explicitly changes requirements:
   for, or the group as the data spells it), `group` (that spelling, null for names),
   `colors`/`source` (by `_matchup_deck_info`'s rule, of the name with the most games),
   `games`, `wins`, `losses`, `win_rate`, `last_faced`, `play`/`draw`
-  (`participants.went_first`), `g1`/`later` (Bo3 only), `cards` (`_matchup_cards`: the
+  (`participants.went_first`), `ranked`/`unranked` (`_is_constructed_ranked_format`),
+  `bo1`/`bo3` (the match's normalized best-of) and `game1`/`game2`/`game3` (Bo3 games by
+  `games.game_number`), each `{games, wins, losses}` from the totals statement, and
+  `bo3_matches` (`_matchup_bo3_matches`: `{matches, wins, losses}`, a match once, its games
+  added up by match id across name slices first, since without the deck-name columns a
+  match can carry two names; a level match counts only in `matches`), `cards` (`_matchup_cards`: the
   `_MATCHUP_CARDS_MAX` (12) nonland cards that deck played in the most games, a card's
   "(Type)" names counted once a game; empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games),
   `recent` (the newest `_MATCHUP_RECENT_GAMES`, 8), `names` (`[{name, games, colors,
   source, type}]`, most games first) and `decks` (`[{deck_name, games, wins, losses,
   win_rate}]`, your decks against it by `_matchup_rows`' own-deck name, most games first).
-  The page shows "Names in this group" when `names` holds more than one, the record, On
-  the play / On the draw tiles, Game 1 / Games 2–3 tiles only with Bo3 games, "Your decks
+  The page shows "Names in this group" when `names` holds more than one, the record, then
+  the record strip (`RecordStrip`): On the play / On the draw / Ranked / Unranked tiles
+  (four a row, two by two under a 640 px container; a side with `games` 0 shows a dash
+  over "No games", play/draw keep their "No games"), then, only with Bo3 games, a
+  Best-of-1 tile beside the Best-of-3 group (`Bo3Box`, 1 : 3, its own frame; its rate and
+  record, "W–L in matches", and Game 1 / 2 / 3 tiles inside it, a game with none showing a
+  dash; alone and full width without Bo1 games; stacked under 640 px), "Your decks
   against it" (sortable, from `decks`, left out when the filters name your deck), "What
   they played against you" ("N of M games") and "Latest games" linking to the game pages.
   Its Rename button (`DeckRenameDialog.tsx` `RenameDeckButton`, from each `names` entry's

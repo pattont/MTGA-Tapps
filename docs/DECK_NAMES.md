@@ -333,8 +333,12 @@ nav entry:
   and the All opponents link for the rest.
 
 The chosen view is remembered in the browser. An opponent deck (its name, a cell or a
-tile) links to its own page, `#/matchup/<name>`: its record, On the play and On the
-draw, Game 1 and Games 2–3 (with Bo3 games only), your decks against it, the 12
+tile) links to its own page, `#/matchup/<name>`: its record; On the play, On the
+draw, Ranked and Unranked tiles (Ranked: a queue whose label says "(Ranked)";
+Unranked: every other queue and event; a side with no games shows a dash); then, with
+Bo3 games in view, a Best-of-1 tile beside a Best-of-3 group holding the Bo3 games'
+record, the match record (each match once) and Game 1, Game 2 and Game 3 by Arena's
+game number (Best-of-3 alone, full width, when every game was Bo3); your decks against it, the 12
 nonland cards that deck played in the most games (from 3 games), and the last 8
 games, each linking to its game page. The address carries the exact name, or the
 group's name with `group=1`, and the Overview's deck, format, days, since and until
