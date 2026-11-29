@@ -421,6 +421,84 @@ the cards seen change.
   decks.
 - Columns sort; default is most games first. Paged like the Decks table.
 
+### 8a. The Opponents section (decided 2026-11-28, not built yet)
+
+Replaces the Overview's Matchups section from section 8 and its separate Opponents
+section. The query in section 8 stays.
+
+**Why.** The first build showed the matchup data as a plain table. One opponent deck
+could not be held in view, the player's decks under it were fixed sub-rows that did
+not sort, and Matchups sat four sidebar entries away from Opponents although both
+answer "what do I play against, and how do I do". The grid of the player's decks
+against opponent decks is the part no plain table gives, so it is the first thing
+the section shows.
+
+**Approaches considered.** (A) One Opponents section on the Overview with the decks,
+colours and people as views of it. (B) The same content on a page of its own, with
+the Overview keeping three tiles and a link. (C) A grid of the player's decks against
+opponent decks. Chosen: A and C together. B was left out: the player wants it on the
+Overview. For putting A and C together: a Grid tab beside a Decks tab hides the grid
+behind a click and repeats the same rows; a grid above a list shows every deck twice.
+Chosen: the grid is the deck table. The list's columns were the grid's "All your
+decks" column plus extras.
+
+**What the player sees.** One section, "Opponents", directly after Decks, and one
+sidebar entry for it (no Matchups entry).
+
+- **Tiles** on top: Most faced, Best matchup, Toughest matchup. Best and Toughest
+  need 8 decided games (the Best Deck floor); a tile with no deck is left out. A tile
+  opens its deck.
+- **Three views**, one segmented control, the choice remembered
+  (`tapps.overview.opponentsView`, default Decks):
+  - **Decks:** the grid. A row per opponent deck with its colour pips, where the name
+    came from (Meta list / Archetype / Deck type / Deck AI) and a bar for how often it
+    is faced. Then "All your decks", then the player's most played decks (up to
+    seven) as columns. A cell shows win rate over W-L on a red-to-green tint whose
+    strength grows with the games behind it, full at 5; under 5 the rate is in
+    brackets; no games is a dot. Every column sorts; a deck's column sorts by games
+    with that deck. Search by opponent deck. 12 rows a page. The opponent deck column
+    stays put when the table scrolls sideways. "Not named" stays last and does not
+    open.
+  - **Colors:** the same grid with opponent colour combinations as rows (today's
+    Opponent Color Meta table gains the deck columns). A colour's name still links to
+    All Games for those colours. Rows do not open.
+  - **People:** today's Most-faced opponents table with its All opponents link.
+- **Focus.** Clicking an opponent deck (its row, a tile, a cell) replaces the views
+  with that deck, under a "← All opponent decks" link and a "vs <name> ✕" chip:
+  - its record, and tiles for On the play, On the draw, Game 1 and Games 2-3 (the last
+    two only with Bo3 games; under 5 games faint and bracketed);
+  - **Your decks against it**, every column sortable;
+  - **What they played against you**: the 12 nonland cards that deck played in the
+    most games, each with "N of M games"; shown from 3 games up;
+  - **Latest games**: the last 8, each linking to its game page.
+  The focused deck is not part of the address.
+- **Deck page.** One deck makes no grid: its Matchups section is a list with the same
+  pips, name tag, faced bar and win/loss bar, and the same focus scoped to that deck
+  (no "Your decks" table). Vs Opponent Colors moves to sit directly after it, in the
+  page and in its sidebar.
+
+Win rates are always printed; colour and bars only repeat them. Both themes.
+
+**Data.**
+
+- Snapshot and deck payloads gain `matchup_decks`: per shown name, `colors` and
+  `source`. Colours come from the name when it states them ("Azorius Control",
+  "Mono-Red Aggro", "5c Legends"); otherwise each colour seen in at least half of
+  that name's games in view that showed any colour, or the single most seen colour
+  when none reaches half.
+- The snapshot gains `opponent_color_decks`: the Opponent Color Meta counts split by
+  the player's deck. `opponent_colors` and `matchups` are unchanged; both grids are
+  built from the rows in the browser.
+- New read `GET /api/matchup?opponent_deck=<name>` with the page's filters (and the
+  deck on the deck page): record, play/draw and Bo3 splits, the card list and the
+  latest games, over the same games as `_matchup_rows`. Set-based, no parameter per
+  game, cached like other pages; never migrates.
+
+**Not in this.** A page of its own; Brawl; win rates per opponent card; a focus view
+for a colour; the sideboard guide, which will build on the focus view.
+
+**Left to the plan.** Component split, the endpoint's exact shape, narrow-width rules.
+
 ### 9. Credits
 
 The Settings switch's note and the README name the sources: ladder data from
