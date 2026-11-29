@@ -3,11 +3,14 @@
 **Status (2026-11-27): built, needs a live check.** The design below was built as
 the [implementation plan](opponent_deck_names_plan.md) describes; where the build
 differs, see "As built" at the end. Section 8a, the Opponents section, was built on
-2026-11-28 from [its own plan](opponents_section_plan.md). Current behaviour, the
+2026-11-28 from [its own plan](opponents_section_plan.md), and section 8b (two-part
+names, grouping, Deck AI's vocabulary and names the player sets) on 2026-11-29 from
+[its plan](deck_name_editing_plan.md). Current behaviour, the
 bucket setup (section 2a) and the builder's use are in the
 [deck names guide](../DECK_NAMES.md). Left: publish the file from the bucket (until
 then trackers use the bundled copy), a live check during real games on macOS and
-Windows 11, and a browser layout check of the Deck naming card. The matcher's
+Windows 11, a browser layout check of the Deck naming card, and Change and Rename
+tried against a running dashboard (so far checked with tests and stubbed answers). The matcher's
 numbers below were measured with a throwaway script against one real history.
 
 ## Why
@@ -501,7 +504,7 @@ for a colour; the sideboard guide, which will build on the focus view.
 
 **Left to the plan.** Component split, the endpoint's exact shape, narrow-width rules.
 
-### 8b. Two-part names, grouping, Deck AI's vocabulary and names the player sets (decided 2026-11-29, not built yet)
+### 8b. Two-part names, grouping, Deck AI's vocabulary and names the player sets (decided and built 2026-11-29)
 
 **Why.** On one real history 1,071 named constructed games carried 287 names. Deck AI
 gave 160 of them (97 used once); rules gave 93, because the colours seen in each game
@@ -743,3 +746,67 @@ here:
   the plans index. `matchup_detail` took 0.14-0.16 s over the whole history.
 - **Narrow widths.** Below 700 px the grid's name tag drops under the name to keep the
   fixed column narrow; the focus view's two columns stack under 900 px of section width.
+
+Section 8b, built 2026-11-29 ([plan](deck_name_editing_plan.md)), differs from its text
+here:
+
+- **No colours known, no colour word.** The matcher puts the colour word of the match's
+  colours in front of a name that has none, but when no seen card has a known colour the
+  name stays bare: a missing colour identity does not prove a card colourless. A list
+  name takes its list deck's colours, or the colours seen when the deck has none.
+- **Four colours read "4c".** Outside the ladder lists four colours are written "4c"
+  (they read "Dune", "Yore" and so on before), so `split_name` and the names agree. The
+  one-time pass (`deck_names_colour_words.add_colour_words`, watermark
+  `maintenance_state` `deck_names_colour_words`, run by `launch_work` after the history
+  pass) also turns a leading named four-colour word the matcher gave into "4c". It reads
+  only the matcher's own sources (`list`, `rule`, `role`, `makeup`), Brawl included.
+- **Groups.** A role group writes its colour word one way ("Mono Red Aggro" and
+  "Mono-Red Aggro" are one group, "Mono-Red Aggro"); a name with no type part
+  ("Mardu") is its own group; groups that differ only in case take the spelling of the
+  most-faced name. A row holding one name is labelled by that name ("Orzhov Lifegain"),
+  a row of several by the group ("Lifegain"). Its source tag shows only when every name
+  in it has the same source. The switch is hidden when the payload has no groups (an
+  older tracker), and the Overview and the deck page share its setting.
+- **The group's focus view.** `GET /api/matchup` answers 404 only when none of the
+  names asked for has games in view. The body's `opponent_deck` is the first name asked
+  for, `colors` and `source` are the most-played name's, and a new `names` list gives
+  each name found with its games, most games first.
+- **Deck AI's list.** The prompt lists at most 40 of the format's types with the six
+  roles left out of it, then the roles as the fallback line. Its colour guide gives "4c",
+  "5c" and "Colorless" instead of the named four-colour words. The types come from the
+  deck-names file on the Deck AI thread (`tracker_analytics._deck_ai_types`).
+- **One name without regard to case.** Rule keys fold ASCII letters only, as SQLite's
+  NOCASE does, so Python and SQL pick the same rule. A name the player sets, or a
+  rule's new name, takes the spelling of an existing name that differs only in case: a
+  rule's name first, then a stored name, then a Deck AI name.
+- **No chains, both ways.** Besides repointing A→B when B→C is made, making A→B while
+  B→C exists stores A→C, making A→B while B→A exists removes B→A, and a rule left
+  pointing at its own name is dropped. In a backup merge an incoming rule on a name this
+  database already renames, or one that would loop back, is skipped.
+- **Use the automatic name again** names the match at once with the deck-names file in
+  use; with no file the match is left untried for the next history pass. A `user` name
+  ranks above every matcher source, so a later game of the match gets it too, and the
+  re-match on a new file skips a match that holds one.
+- **The editor's data.** `GET /api/deck-renames` answers 200 with `ready: false` on a
+  database without the table (the writes answer 409), carries `used_types` (the types of
+  the player's names, one use a game, and of the rules' names, most used first), and with
+  `?name=` the count the Rename dialog shows. That count, and each rule's count in
+  Settings, leaves out games the player named. `/api/deck-types` gives `[]` for no format
+  or one with no deck pool and the six roles when no file can be read; it reads no
+  database. A type is refused when it holds a character that does not print, and runs of
+  spaces inside it are kept as one.
+- **Change** answers 400 for a Brawl or Limited game and 404 for an unknown game or one
+  with no opponent row. The button sits under the card's source lines, and the editor
+  opens as a full-width card under the game page's other cards.
+- **Rename** shows only when the payload has groups (a tracker with this build). Its
+  type suggestions are those of the page's Format filter, else Standard's. After a
+  rename the page reads its data again and opens the row holding the new name.
+- **Live names** follow the rules but keep the file's source, which the scoreboard, the
+  overlay and the Stream Kit order names by. The rules are kept in memory per database:
+  a rule made through this dashboard shows at once, one made elsewhere (a restore)
+  within 60 seconds (`deck_name_edits.RENAMES_MEMO_SECONDS`). Replays apply the rules too.
+- **Cost.** With no rules the SQL never mentions the rules table and the fingerprint is
+  unchanged. With rules, each opponent row costs one indexed lookup where the shown name
+  is read; that was not timed on a scaled database.
+- **Not done in this build.** The Reset page's list of what a reset deletes does not
+  name the rename rules, although a reset empties them.

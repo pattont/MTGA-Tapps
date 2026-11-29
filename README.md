@@ -99,7 +99,8 @@ after Decks, shows your record against each opponent deck with each of your deck
 the same by opponent color combination, and your most-faced opponents; click an
 opponent deck for your record on the play and on the draw, the cards it played
 against you and your latest games against it. Each deck page has a **Matchups**
-list for that deck; see [Opponent deck names](#opponent-deck-names-and-matchups).
+list for that deck. A name the tracker got wrong can be changed for one match, or
+renamed everywhere; see [Opponent deck names](#opponent-deck-names-and-matchups).
 The **All Opponents** page lists everyone you've ever been paired against (a Bo3
 counts once) with a per-opponent page behind each name.
 Optionally, bring your own AI key (OpenAI, Anthropic, Google, or xAI) and the
@@ -568,7 +569,8 @@ three cards that aren't lands, the deck keeps its color name. The name shows on
 Game Detail (with where it came from), the Live Scoreboard, the overlay's
 opponent panel, the Stream Kit opponent widget and replays. In Brawl the commander stays the name, with the deck type beside it.
 
-A Bo3 match gets one name, games recorded before this feature are named in the
+Every name is colors plus a type: "Mono-Red Aggro", "Azorius Flash", "Orzhov
+Lifegain". A Bo3 match gets one name, games recorded before this feature are named in the
 background, and a name, once given, is never swapped for a vaguer one.
 
 The Overview's **Opponents** section, right after Decks, starts with three tiles:
@@ -581,7 +583,11 @@ your choice:
   face it. The columns are all your decks together, then your seven most played
   decks. Each cell is your win rate over your record, on a green or red tint that
   gets stronger as games add up; under five decided games the rate is in brackets.
-  Every column sorts, and you can search by opponent deck.
+  Every column sorts, and you can search by opponent deck. Decks of one archetype
+  share a row ("Mono-White Lifegain" and "Orzhov Lifegain" are both **Lifegain**;
+  Aggro, Midrange, Control, Ramp, Combo and Tempo keep their colors, so "Azorius
+  Control" stays apart from "Dimir Control"). **Group: Archetype | Exact name**
+  beside the search box shows every name on its own row instead.
 - **Colors**: the same grid by opponent color combination. A color opens All Games
   for those colors.
 - **People**: your most-faced opponents, with a link to All Opponents.
@@ -598,6 +604,22 @@ view when you click a deck. **Vs Opponent Colors** follows it.
 Games where the opponent only has a color name count as **Not named** and sit at the
 bottom. Brawl and limited games are left out; the page's filters apply.
 
+**Fixing a name.** A name read from a few cards is sometimes wrong. Both fixes use
+the same editor: pick the colors, type the deck type (up to 30 characters, with
+suggestions from the format's decks and the types you have used before) and see the
+name it will read.
+
+- **Change** on a game page (Opponent Deck Type, constructed games) names the
+  opponent's deck for that match, every game of it. Your name comes before every
+  other and is never replaced; **Use the automatic name again** undoes it.
+- **Rename** in an opponent deck's view renames that name everywhere, for the games
+  you have and the ones to come, except games you named yourself. It is a rule, not
+  a rewrite: **Settings → Deck naming** lists your renames, and removing one brings
+  the old names back.
+
+Your names and renames stay on your computer. Backups carry the renames, and Reset
+tracker data clears them.
+
 The names come from one file that the tracker downloads from
 `decks.tappstracker.com` at most once a day; the app also ships a copy, so it
 works offline and before the first download. Nothing about your games is sent.
@@ -612,7 +634,10 @@ chosen and how the file is made.
 With an API key, the tracker starts one identification job per completed
 tracked game and names the opponent's deck — the Game Detail page shows it
 as the Opponent Deck Type when the [deck names](#opponent-deck-names-and-matchups)
-file has no fixed name for it, falling back to plain colors when there's no guess. The
+file has no fixed name for it, falling back to plain colors when there's no guess.
+The model is asked for a color word and a deck type, using one of the types the
+format's meta decks go by when one fits (or Aggro, Midrange, Control, Ramp, Combo or
+Tempo), so its names match the rest. The
 call runs in the background after the game ends (and only when at least three
 opponent cards were revealed), so tracking never waits on it. Normally this
 is one request; OpenAI and Grok reasoning models can retry once if their token
@@ -792,9 +817,10 @@ passed for that run.
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
 `/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/opponents`,
-`/api/opponent`, `/api/matchup`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
+`/api/opponent`, `/api/matchup`, `/api/deck-types`, `/api/deck-renames`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
 actions save game notes/tags
-(`/api/game/annotation`) and settings (`/api/settings/*`), run Deck Finder
+(`/api/game/annotation`), opponent deck names (`/api/game/deck-name`,
+`/api/deck-renames`, `/api/deck-renames/remove`) and settings (`/api/settings/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
 (`/api/deck-downloader/launch`), and start collection exports
 (`/api/collection/export`). `/api/db/reset` clears the analytics database

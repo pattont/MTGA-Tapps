@@ -322,7 +322,8 @@ Primary code paths:
   `game_card_summary`'s row count, max rowid and filled types. `/api/overlay`'s memo key
   deliberately leaves out `live_status.updated_at` (the heartbeat) and includes the
   day and its totals and the opponent panel's live fields; neither payload carries a timestamp the clients read.
-  Both memo keys also carry the deck-names file's `built` (`deck_names_file.version()`).
+  Both memo keys also carry the deck-names file's `built` (`deck_names_file.version()`)
+  and `deck_name_edits.renames_generation()` (rename rules written in this process).
 - `src/mtga_tracker/draw_quality.py`: CLI/report helpers for land flood/screw and repeated-card draw audits.
 - `src/mtga_tracker/tracker_summary.py`: end-game and session summary rendering.
 - `src/mtga_tracker/tracker_rendering.py`: console formatting, actor labels, mana/text cleanup, runtime strings.
@@ -350,7 +351,12 @@ Primary code paths:
   `reasoning_effort: low` and a retry on token-starved empty replies.
   The prompt lists each seen card's color identity (the live scoreboard's
   `_live_card_identity`) and names no sample archetypes: models copied the old
-  examples ("Selesnya Enchantments" for a W/U/R game). `fits_seen_colors` drops a
+  examples ("Selesnya Enchantments" for a W/U/R game). It asks for "<color word>
+  <type>": `identify_deck(card_names, colors_by_name, types)` lists at most
+  `MAX_PROMPT_TYPES` (40) of the format's types (`deck_names.deck_types`, looked up on
+  the worker thread by `tracker_analytics._deck_ai_types`; the roles left out of that
+  list), then the six `ROLE_TYPES` as the fallback; the color guide writes four colors
+  as "4c". A reply in that shape with another type is kept. `fits_seen_colors` drops a
   reply whose color word names a color no seen card had (skipped when a card's
   color is unknown); the label then falls back to the color label.
 - `src/mtga_tracker/deck_names.py` / `deck_names_file.py` / `deck_names_games.py`:
@@ -363,7 +369,19 @@ Primary code paths:
   lends its colours and period to the later steps instead), rules (`rule`), role card
   lists (`role`), makeup cut-offs (`makeup`); Brawl runs only the last two. The
   thresholds are module constants from the design's measurements, and the builder's
-  checks run this same `match`, so rerun a build after changing one.
+  checks run this same `match`, so rerun a build after changing one. A name is a
+  colour word and a type: `split_name(name, source=None) -> (colour word or None,
+  type)` (colour words: `color_combo_label`'s one to three colours, "Mono X", 4c/5c and
+  their spelled forms, Colorless, No-Color; Dune/Glint/Ink/Witch/Yore and their long
+  forms only when `source == "list"`), `group_of` (the type, except the six
+  `ROLE_TYPES`, which keep their colour word, written canonically), `colour_word`,
+  `compose_name(colors, type)` and `deck_types(deck_file, pool)` (the newest period's
+  list types by play, then rule types, then the roles, each once). `match` puts the
+  match's colour word in front of a name that has none (four colours as "4c"); with no
+  colour known the name stays bare. `deck_names_colour_words.add_colour_words` corrects
+  names stored before that once, from `launch_work` after the history pass
+  (`maintenance_state` `deck_names_colour_words`, by opponent `participants.rowid`,
+  batches under `WRITE_LOCK`), reading only the matcher's sources.
   `deck_names_file.py` picks the file in use (the valid one with the newer `built` of
   `<data dir>/deck_names/deck_names.json` and the bundled
   `assets/deck_names.json`; `current()`, `version()` for memo keys, `status()`) and runs
@@ -385,15 +403,49 @@ Primary code paths:
   `stop_work` from the run loop's `finally` and `stop()`; each match of a batch is named
   in a savepoint (`_name_one`), so one that raises is reported once, its untried rows
   marked `none`, and the batch goes on; and `shown_name` /
-  `shown_name_sql`, the one rule every reader shows: `list`/`rule` name, then the AI
-  name (`deck_archetype`), then `role`/`makeup`, then the colour label. The tracker
+  `shown_name_sql` / `shown_source_sql`, the one rule every reader shows: a `user`
+  name (`USER_SOURCE`, the player's, ranked above every matcher source in
+  `_SOURCE_RANK`, so no pass replaces it, and `rematch_current` skips its match), then
+  `list`/`rule` name, then the AI name (`deck_archetype`), then `role`/`makeup`, then
+  the colour label; a rename rule (`renames(conn)`, keys `fold`ed: ASCII letters only,
+  as SQLite's NOCASE) on any but a `user` name shows the rule's name with source
+  `renamed` (`automatic_name` / `automatic_name_sql` is the name before the rule).
+  Pass `has_renames` from `name_sql_flags(conn)`: with no rule the SQL never reads the
+  rules table, and with one it costs an indexed lookup a row. The tracker
   wires it in `tracker_analytics._start_deck_name_work` (after "Now ready to track",
   beside the `game_derived` backfill) and at game end after `game_derived.store`.
   Game Detail's payload carries `deck_label` / `deck_label_source`
-  (`list`/`rule`/`ai`/`role`/`makeup`/`colors`), replays use `shown_name`, and
+  (`user`/`renamed`/`list`/`rule`/`ai`/`role`/`makeup`/`colors`), `deck_label_renamed_from`,
+  `deck_label_type` (the editor's starting type) and `deck_name_editable` (a
+  constructed game in a database with the columns); replays use `shown_name` with the
+  rules (`load_replay_rows` adds `deck_name_renames` only when there are rules), and
   `/api/live` `now.deck_match` and `/api/overlay` `opponent.deck` name the live game from
   its current cards (`live_api._live_match`, a failure memoised as no name); both memo
-  keys include the file's `built`. The overlay's `opponent.record` is null beside a
+  keys include the file's `built`. Live names follow rename rules but keep the file's
+  source (the pages order names by it), read from `deck_name_edits.cached_renames`
+  (no query per poll; a rule made through this dashboard shows at once, one from
+  another process within `RENAMES_MEMO_SECONDS`, 60), and both memo keys carry
+  `renames_generation()`.
+- `src/mtga_tracker/deck_name_edits.py`: opponent deck names the player sets. Change
+  (one match): `set_game_name` / `reset_game_name` (`POST /api/game/deck-name`
+  `{game_id, colors, type}` or `{game_id, reset: true}`), the name on every opponent
+  row of the match with source `user`; reset clears it and runs `name_match` at once
+  (no file: left NULL for the history pass). Rename (everywhere): `create_rename` /
+  `remove_rename` (`POST /api/deck-renames` `{from, colors, type}`, `POST
+  /api/deck-renames/remove` `{from}`), standing rules in `deck_name_renames`, applied
+  when shown, never a rewrite. `_add_rule` keeps one lookup and no chains (B→C
+  repoints A→B; A→B with B→C stores A→C; A→B removes B→A; a rule onto itself is
+  refused or dropped), and a new name takes an existing spelling that differs only in
+  case (`_spelling`). `GET /api/deck-renames[?name=]` (`list_body`: `{renames: [{from,
+  to, games}], used_types, ready}`, plus `games` for `name`; `ready: false` without the
+  table). `clean_colors` (WUBRG letters, "" colourless) and `clean_type` (trimmed,
+  spaces collapsed, 1 to `MAX_TYPE_LENGTH` 30 printable characters) answer 400. Every
+  write answers 409 (`NOT_READY`) on a database without the columns or table, holds
+  `game_derived.WRITE_LOCK` with `BEGIN IMMEDIATE` (503 when busy), and the handler
+  takes only local-origin JSON (403 otherwise) and clears the response cache. A
+  backup merge calls `merge_rules` (the local rule wins). `GET /api/deck-types?format=`
+  (`dashboard.py`, no database) gives the editor `deck_types` for the format's pool:
+  `[]` for none, the six roles without a file. The overlay's `opponent.record` is null beside a
   `list`/`rule`/`role`/`makeup` name (the overlay's `opponentRecord` drops one too), as
   the Stream Kit and Live Scoreboard show none.
 - `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's weekly
@@ -625,7 +677,8 @@ Primary code paths:
   (`onChange`/`onSaved`) so the tags stay current. The overlay, Buy on Paper, Deck naming
   and Deck AI use a `FeatureSwitch` (role="switch") in that slot, and the page owns their
   saves. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
-  {enabled}`) switches only the daily download and shows the file's date and sources.
+  {enabled}`) switches only the daily download and shows the file's date and sources;
+  under it the player's rename rules ("Renamed decks", each with its games and Remove).
   The Deck AI switch saves only on/off with the last saved provider, keys and models
   (its form has no enable checkbox; Save keeps the switch's state), and a "No API key"
   tag sits beside it while it is on without a key. A finished update check that found
@@ -1252,8 +1305,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   start ordinary deck names and are never read as colours), else `_colors_seen`: each
   colour seen in at least half of the name's games that showed any colour, else the single
   most seen (a tie to the first in WUBRG), `C` only when nothing but colourless cards was
-  seen. `source` (`deck_names_games.shown_source_sql`: `list`/`rule`/`ai`/`role`/`makeup`)
-  is the one most of the name's games gave, a tie to the stronger (`_MATCHUP_SOURCES`). The
+  seen. `source` (`deck_names_games.shown_source_sql`:
+  `user`/`renamed`/`list`/`rule`/`ai`/`role`/`makeup`) is the one most of the name's games
+  gave, a tie to the stronger (`_MATCHUP_SOURCES`). `type` and `group` are
+  `deck_names.split_name`'s type and `group_of` for that source; groups that differ only
+  in case take the most-faced name's spelling. The
   snapshot also carries `opponent_color_decks` (`_color_deck_rows`: `[{color_label, colors,
   deck_name, games, wins, losses}]`, the `opponent_colors` counts split by the player's
   deck). `opponent_colors` and `matchups` are unchanged; both grids are built in the browser
@@ -1268,7 +1324,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   out when its win rate equals Best's; a tile opens its deck). Then a Decks / Colors /
   People switch kept in localStorage `tapps.overview.opponentsView` (default Decks). Decks
   and Colors are `components/OpponentGrid.tsx`: a row per opponent deck (colour pips, the
-  name's source tag from `SOURCE_LABELS`: Meta list / Archetype / Deck type / Deck AI) or
+  name's source tag from `SOURCE_LABELS`: Meta list / Archetype / Deck type / Deck AI /
+  Yours / Renamed) or
   per opponent colour combination (its label links to All Games for those colours; colour
   rows never open); a Faced bar scaled to the most-faced named row ("Not named" would
   flatten it) with the row's share of the games; "All your decks"; then the player's
@@ -1277,28 +1334,48 @@ Preserve these behaviors unless the user explicitly changes requirements:
   a dot. Every column sorts (default most faced; a deck's column by games with that deck),
   the label column is sticky, 12 rows a page with full pagination, and under the table a
   count line (named rows · games; "Not named" adds games, not rows), a 0–100% legend and a
-  note on the tint. Search (opponent deck name) is on Decks only. People is the Most-faced
+  note on the tint. Decks groups names by archetype (`groupOpponentNames`, one row per
+  `group`: labelled by its name when it holds one, by the group otherwise; pips of the
+  most-faced name; a tag only when its names share a source) unless the "Group:
+  Archetype | Exact name" switch beside the search box (`GroupingSwitch`, localStorage
+  `tapps.overview.opponentsGrouping`, default Archetype, shared with the deck page) says
+  Exact name; the switch is hidden and names stay exact when the payload has no `group`
+  (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks only. People is the Most-faced
   opponents table and its All opponents link. Opening an opponent deck (its label, a cell
   or a tile) shows `components/MatchupFocus.tsx` in place of the tiles and views (hidden,
   not unmounted, so sort, page and search survive); the focused deck is not part of the
   address, and the view closes when the filters leave the deck out or the read answers
-  404. The view reads `GET /api/matchup?opponent_deck=<name>` with the page's `deck`,
+  404. The view reads `GET /api/matchup?opponent_deck=<name>` (repeated once per name of
+  a group; one parameter per name, never per game) with the page's `deck`,
   `format`, `days`, `since` and `until` (`dashboard.matchup_detail`, through
-  `cached_response`; read-only; 400 without `opponent_deck`, 404 when the exact name has
-  no constructed games in view). It reads the same games as `_matchup_rows` and returns
-  `opponent_deck`, `colors`/`source` (by `_matchup_deck_info`'s rule), `games`, `wins`,
+  `cached_response`; read-only; 400 without `opponent_deck`, 404 when no name asked for
+  has constructed games in view). It reads the same games as `_matchup_rows` and returns
+  `opponent_deck` (the first name asked for), `colors`/`source` (by `_matchup_deck_info`'s
+  rule, of the name with the most games), `games`, `wins`,
   `losses`, `win_rate`, `last_faced`, `play`/`draw` (`participants.went_first`),
   `g1`/`later` (Bo3 only), `cards` (`_matchup_cards`: the `_MATCHUP_CARDS_MAX` (12) nonland
   cards that deck played in the most games, a card's "(Type)" names counted once a game;
   empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games) and `recent` (the newest
-  `_MATCHUP_RECENT_GAMES`, 8). The view shows the record, On the play / On the draw tiles,
+  `_MATCHUP_RECENT_GAMES`, 8), then `names` (`[{name, games}]`, most games first). The
+  view shows "Names in this group" when `names` holds more than one, the record, On the play / On the draw tiles,
   Game 1 / Games 2–3 tiles only with Bo3 games, "Your decks against it" (sortable, from the
   `matchups` rows), "What they played against you" ("N of M games") and "Latest games"
-  linking to the game pages. Deck page: section `deck-matchups` after Formats,
+  linking to the game pages. Its Rename button (`DeckRenameDialog.tsx`
+  `RenameDeckButton`, built by `OpponentsSection`/`MatchupsTable` when given
+  `onDeckRenamed` and the payload has groups) sits beside the heading for one name and
+  beside each entry of "Names in this group" otherwise; after a rename the page reads its
+  data again and opens the row holding the new name. Game Detail's Opponent Deck Type
+  card has a Change button when `deck_name_editable`. Both open
+  `components/DeckNameEditor.tsx` (pure helpers in `ui/src/deckNames.ts`, which mirror
+  `deck_names.colour_word`, `compose_name` and `deck_name_edits.clean_type`): five
+  colour toggles, a Type box (30 characters) with suggestions from `/api/deck-types`
+  then `used_types` from `GET /api/deck-renames`, and "Will read: <name>". Rename's
+  suggestions use the page's Format filter, else Standard. Settings → Deck naming lists
+  the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: section `deck-matchups` after Formats,
   `components/MatchupsTable.tsx`, a list (pips, source tag, faced bar, win/loss bar beside
   the record, Game 1 / Games 2–3 columns only when the rows hold Bo3 games, search, 10 rows
-  a page) whose named decks open the same focus view with the deck in its filters and no
-  "Your decks against it" table. `deck-opponent-colors` (Vs Opponent Colors) follows it on
+  a page, grouped like the Overview grid with the same switch) whose named decks open the
+  same focus view with the deck in its filters and no "Your decks against it" table. `deck-opponent-colors` (Vs Opponent Colors) follows it on
   the page and in `deckNavItems`.
 - Records count calendar days, never the tracker session: the Live Scoreboard, the
   overlay footer, the Stream Kit and the Overview's Days all mean every game that
@@ -1388,7 +1465,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   completes, only for tracked matches, and always on a background thread. Normally it makes
   one request; the existing OpenAI token-starvation retry is the sole exception. The result lands in
   `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type after a
-  `list`/`rule` deck name and before a `role`/`makeup` one (`shown_name`), with the plain
+  name the player set and a `list`/`rule` deck name and before a `role`/`makeup` one
+  (`shown_name`; a rename rule on it shows the rule's name), with the plain
   color label as fallback. Keep calls cheap — no extra calls, no retries beyond the existing
   token-starvation retry.
 - Opponent deck names (`deck_names*.py`): under three nonland cards seen, no name (the colour
@@ -1405,7 +1483,10 @@ Preserve these behaviors unless the user explicitly changes requirements:
   exactly one URL (`https://decks.tappstracker.com/deck_names.json`, at most daily, sending
   nothing but the request); it never contacts a deck site. The builder is never run by the
   app, a tracker or CI. Live naming and stored naming share `deck_names_games`' evidence
-  rules; change them in one place.
+  rules; change them in one place. A name the player set (`user`) survives the game-end
+  write, the history pass, the re-match, the colour-word pass and every rename rule.
+  Rename rules change what is shown, never what is stored, and with no rules every query
+  and payload is what it was before them.
 - Brawl: commanders for both seats persist to `participant_commanders`; starting life is 25.
   Queue labels: Play_Brawl_Historic → "Brawl" (Arena's name since late 2026; the family id
   stays `historic_brawl`), Brawl_Ladder → "Brawl (Ranked)" (Arena's "Competitive Brawl"; the
@@ -1558,10 +1639,18 @@ Important tables:
 - `participants`: player/opponent seat, deck metadata, life, opening hand size, mulligans.
   `deck_archetype` is the opt-in AI name. Migration 40 (also in the baseline) adds the
   matched opponent deck name: `deck_match`, `deck_match_source` (`list` / `rule` / `role`
-  / `makeup`; `none` = tried, nothing found; NULL = never tried) and `deck_match_period`
+  / `makeup`; `user` = the player's Change, never overwritten; `none` = tried, nothing
+  found; NULL = never tried) and `deck_match_period`
   (the ladder period id). One name per match, on every opponent row of it. Readers use
   them only when they exist (`deck_names_games.columns_ready`); the dashboard fingerprint
   counts them.
+- `deck_name_renames`: the player's opponent deck rename rules (migration 41, also in the
+  baseline): `from_name` (unique, `COLLATE NOCASE`), `to_name`, `created_at`. Applied when a
+  name is shown, never written into `participants`; no chains. In `RESET_TABLES` and
+  `MERGE_SKIP_TABLES` (a merge adds the backup's rules through
+  `deck_name_edits.merge_rules`, the local rule winning); a backup carries it. The
+  dashboard fingerprint folds the rules in only when there are any. See
+  `deck_name_edits.py` above.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.
@@ -1636,7 +1725,9 @@ Important tables:
   starts a new session (zeroed totals, no frozen game) instead of writing the old
   in-memory totals back.
   Other existing POSTs are `/api/settings/*` (settings, overlay actions, `deck-names` and
-  Restore defaults),
+  Restore defaults), `/api/game/deck-name`, `/api/deck-renames` and
+  `/api/deck-renames/remove` (opponent deck names the player sets; local origin and JSON
+  only, 409 on a database without the deck-name columns or table),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
   `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
   (explicit memory scan/export job), and `/api/update/*` (update check, download, install,
@@ -1653,7 +1744,8 @@ Important tables:
 - `maintenance_state`: watermarks for startup repair passes that would otherwise re-check all
   history at every launch (`turn_time_recovery` by `games.rowid`, `event_reassignment` by
   `game_events.id`; `deck_names_rematch` holds the `built` date of the deck-names file the
-  last completed re-match used), stored as `"<pass version>:<watermark>"`. A pass resumes from its watermark
+  last completed re-match used; `deck_names_colour_words` the highest opponent
+  `participants.rowid` the colour-word pass covered), stored as `"<pass version>:<watermark>"`. A pass resumes from its watermark
   while its `*_PASS_VERSION` constant in `tracker_analytics.py` is unchanged; bump that constant
   when a fix must look at every row once more (a numbered migration also works). Backup merges
   clear the table (`merge_snapshot_into`), a reset empties it (`RESET_TABLES`), restore carries it

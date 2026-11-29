@@ -11,7 +11,10 @@ Nothing has been checked in a running app during real games yet. The Opponents
 section and the deck page's Matchups were checked with tests and on a copy of a
 real database: the Overview section in headless Chrome (1440 px, both themes) and
 headless Firefox (1440×800), the deck page's Matchups in headless Chrome (1440
-and 1100 px, both themes). The numbers below come from the builder's own checks
+and 1100 px, both themes). The name editor, Change, Rename and the Settings list of
+renamed decks were checked with tests and on a dashboard over a database copy with
+the server's answers stubbed in the browser: no real save or rename has gone through
+a running dashboard yet. The numbers below come from the builder's own checks
 and a read-only report on one history.
 
 ## What you see
@@ -19,8 +22,9 @@ and a read-only report on one history.
 - **Game Detail**: the Opponent Deck Type card shows the name ("Mono-Green
   Landfall" where it used to read "Mono-Green"), a line saying where it came from
   ("Matches current meta decks", "From its signature cards", "Named by Deck AI",
-  "By its colors and cards") and, when Deck AI named the deck differently, that
-  name too. Replays use the same name.
+  "By its colors and cards", "Named by you", "Renamed from <automatic name>") and,
+  when Deck AI named the deck differently, that name too. In a constructed game a
+  **Change** button opens the name editor (below). Replays use the same name.
 - **Live Scoreboard**: the "Looks like" line under the opponent.
 - **In-game overlay**: the opponent panel's deck line. Beside a name from the file its
   "You" box stays empty: the only record at hand would be the colours', which is not a
@@ -30,7 +34,8 @@ and a read-only report on one history.
   ("Commander · Mono-Red Aggro"). Brawl gets no list or rule names.
 - **Opponents** on the Overview and **Matchups** on each deck page (below).
 - **Settings → Features → Deck naming**: a switch for the daily download, on by
-  default, with the date of the file in use and its sources.
+  default, with the date of the file in use and its sources, and, once you have
+  renamed a deck, the list of **Renamed decks**, each with its games and Remove.
 
 ## Where a name comes from
 
@@ -57,14 +62,27 @@ a name. Its result carries the step (`list`, `rule`, `role`, `makeup`):
 2. **Rules**: conditions on cards (all of these, one or more of these, two or more
    of these, none of these), judged on the seen cards alone. Of the rules that hold,
    the one with the most conditions wins; the format's own rules beat borrowed ones
-   on a tie, then the order in the file. A rule may put the colours in front of its
-   name.
+   on a tie, then the order in the file.
 3. **Role**: the role whose card list holds the largest share of the seen cards, at
    least 30% of them and at least two cards, gives "<colours> <role>"
    ("Azorius Control").
 4. **Makeup**, with five or more nonland cards of known type and the format's
    cut-offs in the file: the share of creatures, the share of instants and sorceries
    and the mean mana value give Aggro, Control or Midrange.
+
+**Every name is colours and a type**: "Mono-Red Aggro", "Azorius Flash", "Naya World
+War Hulk" (a type may be several words). A list or rule name with no colour word
+("Lifegain", "Walkers") gets the colour word of the match's colours in front: the list
+deck's own colours for a list name, else the colours seen. With no seen card of known
+colour the name stays as it is. Colour words are the names `color_combo_label` gives
+one to three colours, "Mono X" with a space, `4c`, `5c`, `4-Color`, `5-Color`,
+`Four-Color`, `Five-Color`, `Colorless` and `No-Color`; the named four-colour words
+(Dune, Glint, Glint-Eye, Ink, Ink-Treader, Witch, Yore) count only in a ladder list's
+name, and the tracker itself writes four colours as "4c". `deck_names.split_name`
+splits a name into its colour word and type. Names stored before this rule are
+corrected once by a background pass after launch (`deck_names_colour_words`, watermark
+`deck_names_colour_words` in `maintenance_state`), which reads only the matcher's own
+names, never Deck AI's or yours.
 
 **Brawl** uses steps 3 and 4 only, with the colour identity of the opponent's
 commanders as the colours (the cards seen when no commander is recorded).
@@ -83,16 +101,34 @@ period change lands in the right one.
 One rule, in Python (`deck_names_games.shown_name`) and in SQL (`shown_name_sql`),
 used by every page:
 
-1. a `list` or `rule` name;
-2. the Deck AI name;
-3. a `role` or `makeup` name;
-4. the colour name.
+1. a name you set for the match (source `user`);
+2. a `list` or `rule` name;
+3. the Deck AI name;
+4. a `role` or `makeup` name;
+5. the colour name.
 
-Fixed names come first so a deck reads the same in every game and the matchup
-records add up. During a game the live pages try the commander (Brawl), then a list or rule
+Then, for any of 2 to 4, a rename rule on that name shows the rule's name instead,
+with source `renamed`. Fixed names come first so a deck reads the same in every game
+and the matchup records add up. During a game the live pages try the commander (Brawl), then a list or rule
 name, then the guess from your own Deck AI-named history, then a role or makeup
-name, then the colours. Live naming uses the current game's cards only; the stored
-name uses every game of the match.
+name, then the colours, and rename rules apply to those names too (the rules are kept
+in memory, so a poll makes no query). Live naming uses the current game's cards only;
+the stored name uses every game of the match.
+
+### Types, and Deck AI's vocabulary
+
+A format's **types** (`deck_names.deck_types`) are the type parts of its newest
+period's ladder list names, most played first, then of its rule names, then the six
+roles Aggro, Midrange, Control, Ramp, Combo and Tempo, each once.
+`GET /api/deck-types?format=<raw format>` returns them as `{"types": [...]}` for the
+name editor: `[]` for no format or one with no deck pool, the six roles when no file
+can be read. It reads no database.
+
+Deck AI's prompt asks for "<colour word> <type>": a type from the format's list when
+one fits (at most 40 are listed, most played first), otherwise one of the six roles.
+The colour word must name colours among the cards seen (`fits_seen_colors`, as
+before). A reply in that shape with another type is kept. Still one request per game
+on a background thread, and stored Deck AI names are not changed.
 
 ## The file
 
@@ -177,9 +213,51 @@ a savepoint: one whose naming fails is reported once ("could not name match"),
 loses only its own writes and has its untried rows marked `none`, and the batch goes
 on, so one bad match never stops a pass.
 
+A name you set has source `user`. It ranks above every name the matcher gives, so
+no game-end write, history pass, re-match or colour-word pass replaces it, and a later
+game of the match gets it too.
+
 A reset empties the columns with the games; backups carry them with `participants`.
 The dashboard reads them only when they exist (it never migrates) and its cache
 follows the stored names.
+
+## Names you set
+
+Two actions share one editor: five colour toggles set to the colours shown, the colour
+word worked out from them, a Type box that takes any text up to 30 characters, and
+suggestions that narrow as you type (the format's types, then the types you have used;
+"Use “<text>”" for a new one; the first eight until "Show all"), above a "Will read:
+<name>" line. A type is trimmed, runs of spaces inside it become one, and an empty type,
+one over 30 characters or one with a character that does not print is refused.
+
+- **Change (one match).** On the game page, in the Opponent Deck Type card of a
+  constructed game. It saves the name on the opponent's row of every game of the match
+  with source `user`, shown before every other name. **Use the automatic name again**
+  clears it and names the match again at once with the file in use (with no file, the
+  next history pass names it). `POST /api/game/deck-name` `{game_id, colors, type}` or
+  `{game_id, reset: true}`: 400 for bad colours or type and for Brawl or Limited games,
+  404 for an unknown game, 409 on a database the tracker has not opened since the
+  update.
+- **Rename (a name, everywhere).** In the Opponents focus view: beside the name when
+  its row holds one name, beside each entry of "Names in this group" otherwise. It is a
+  standing rule, not a rewrite: wherever a stored name other than one you set matches
+  the rule's old name (without regard to case), it is shown as the new name with source
+  `renamed`, so new games follow it and removing it shows the automatic names again.
+  The dialog says how many games carry the name now (leaving out games you named
+  yourself). Rules never chain: making B→C repoints A→B to A→C, making A→B while B→C
+  exists stores A→C, making A→B while B→A exists removes B→A, and a rule onto its own
+  name is refused. A new name that differs from an existing one only in case takes the
+  existing spelling. `GET /api/deck-renames` (`{renames: [{from, to, games}],
+  used_types, ready}`, with `?name=` also `games`; `ready: false` on an older database),
+  `POST /api/deck-renames` `{from, colors, type}`, `POST /api/deck-renames/remove`
+  `{from}` (409 on an older database, 404 for no such rule). Settings → Deck naming
+  lists the rules, each with Remove.
+
+The three writes take only JSON from the local dashboard, like the other POSTs, and
+hold `game_derived.WRITE_LOCK`. The rules live in `deck_name_renames` (migration 41:
+`from_name` unique without regard to case, `to_name`, `created_at`). With no rules,
+every query and payload is what it was. Backups carry the table; a merge adds the
+backup's rules by `from_name`, the local rule winning, and Reset tracker data empties it.
 
 ## The Opponents section and Matchups
 
@@ -195,12 +273,26 @@ The records against each name are counted the same way everywhere:
   without a pool are left out.
 
 Each name also gets colour pips and a tag for where it came from (**Meta list** for
-`list`, **Archetype** for `rule`, **Deck type** for `role` and `makeup`, **Deck AI**).
+`list`, **Archetype** for `rule`, **Deck type** for `role` and `makeup`, **Deck AI**,
+**Yours** for a name you set, **Renamed**).
 The colours are the ones the name states when its first word is a one-, two- or
 three-colour name ("Azorius Control", "Mono-Red Aggro") or "5c"; four-colour words
 are not read, since they start ordinary deck names ("Dune Chanter Ramp"). Otherwise
 they are each colour seen in at least half of that name's games that showed any
 colour, or the single most seen. The tag is the source most of its games gave.
+
+**Grouping.** Each name also has a `type` (the name without its colour word) and a
+`group` (`deck_names.group_of`): the type alone, except for the six roles, which keep
+their colours. "Mono-White Lifegain" and "Orzhov Lifegain" are both "Lifegain";
+"Azorius Control" stays apart from "Dimir Control". The Overview grid and the deck
+page's Matchups list show one row per group, labelled by its name when it holds one
+and by the group otherwise, with the pips of its most-faced name and a tag only when
+all its names share a source. A switch beside the search box, **Group: Archetype |
+Exact name** (kept in the browser, Archetype by default), shows the exact names
+instead. It is hidden when the payload has no groups (an older tracker), which then
+shows exact names. A group's focus view covers all its names (`GET /api/matchup` takes
+`opponent_deck` more than once) and lists "Names in this group", each with its
+games.
 
 **On the Overview**, the Opponents section sits directly after Decks, with its own
 nav entry:
@@ -229,8 +321,8 @@ columns when the rows hold Bo3 games, search and ten lines a page. A named deck 
 the same view for this deck, without "your decks against it". Vs Opponent Colors
 follows Matchups.
 
-The open deck is read from `GET /api/matchup?opponent_deck=<name>` with the page's
-filters. The rest comes with the page.
+The open deck is read from `GET /api/matchup?opponent_deck=<name>` (repeated for a
+group) with the page's filters. The rest comes with the page.
 
 ## Maintaining the file
 
