@@ -501,6 +501,90 @@ for a colour; the sideboard guide, which will build on the focus view.
 
 **Left to the plan.** Component split, the endpoint's exact shape, narrow-width rules.
 
+### 8b. Two-part names, grouping, Deck AI's vocabulary and names the player sets (decided 2026-11-29, not built yet)
+
+**Why.** On one real history 1,071 named constructed games carried 287 names. Deck AI
+gave 160 of them (97 used once); rules gave 93, because the colours seen in each game
+go in front of one rule's name; ladder lists 62. Lists cannot fix it: of 263 matches
+since lists exist, 110 showed too few cards or cards no ladder list holds. And a name
+read from five cards is sometimes wrong, with no way to correct it.
+
+**Approaches considered.** A stricter or looser list threshold (75% names fewer games
+than today's 50%; 40% adds 16 of 263; 30% adds wrong names); a second list source
+(little added, other names for the same decks); grouping what is shown and a fixed
+vocabulary for new AI names; letting the player correct names. Chosen: the last two.
+
+**1. A name is colours and a type.** "Mono-Red Aggro", "Azorius Flash", "Jeskai
+Artifacts", "Naya World War Hulk" (the type may be several words).
+
+- `deck_names.split_name(name, source=None) -> (colour_word or None, type)`. Colour
+  words: every label `colors.color_combo_label` gives for one to three colours,
+  "Mono X" written with a space, `4c`, `5c`, `4-Color`, `5-Color`, `Four-Color`,
+  `Five-Color`, `Colorless`, `No-Color`. The named four-colour words (Dune, Glint,
+  Glint-Eye, Ink, Ink-Treader, Witch, Yore) count only when `source` is `list`.
+- The matcher never returns a name without a colour word: a rule or list name that has
+  none ("Lifegain", "Walkers") gets the colour word of the match's colours in front.
+  Names already stored without one are corrected once by a background pass after
+  launch (a maintenance watermark, never a blocking migration); names from `user` are
+  never touched.
+- **Types** for a format (`deck_names.deck_types(deck_file, pool)`): the type parts of
+  its newest period's list names (most played first), then of its rule names, then
+  the six roles Aggro, Midrange, Control, Ramp, Combo, Tempo; each once, in that order.
+
+**2. The grid groups by archetype.** `matchup_decks` entries gain `type` and `group`.
+`group` is the type alone, except for the six roles, which keep their colours
+("Azorius Control" stays; "Mono-White Lifegain" and "Orzhov Lifegain" are both
+"Lifegain"). The Decks grid and the deck page's Matchups list show one row per group,
+with the pips of the group's most-faced name. A switch beside the search box,
+"Group: Archetype | Exact name" (`tapps.overview.opponentsGrouping`, default Archetype),
+shows the exact names instead. A payload without `group` falls back to exact names.
+The focus view of a group covers all its names: `GET /api/matchup` takes
+`opponent_deck` more than once. Under the header it lists "Names in this group", each
+with its games. Tiles use the groups in view.
+
+**3. Deck AI answers from a vocabulary.** The prompt asks for "<colour word> <type>".
+The colour word must name colours among the seen cards (`fits_seen_colors` stays). The
+type is one of the format's types when one fits (the prompt lists at most 40, most
+played first), otherwise one of the six roles. A reply in that shape with another type
+is kept. Still one request per game and no new retry. Stored AI names are not changed.
+
+**4. Names the player sets.** Two actions, sharing one editor (five colour toggles set
+to the colours shown, the colour word worked out from them; a type box that accepts
+any text up to 30 characters, with suggestions that narrow as the player types: the
+format's types, then types the player has used; a "Use '<text>'" suggestion for a new
+type; "Show all"; a line "Will read: <name>").
+
+- **Change (one match).** On the game page, in the Opponent Deck Type box, for
+  constructed games. Saves the name on every opponent row of the match with source
+  `user`. A `user` name is shown before every other, and the matcher and re-naming
+  passes never overwrite it. "Use the automatic name again" clears it and the match is
+  named again as if new. `POST /api/game/deck-name` `{game_id, colors, type}` or
+  `{game_id, reset: true}`; local origin and JSON only, like the other POSTs; 409 when
+  the database has no deck-name columns yet.
+- **Rename (a name, everywhere).** In the Opponents focus view: beside the name when
+  the group holds one name, and beside each entry of "Names in this group" otherwise.
+  It is a standing rule, not a rewrite: table `deck_name_renames` (`from_name` unique
+  without regard to case, `to_name`, `created_at`; migration 41). Wherever a stored
+  opponent deck name is shown, a name whose source is not `user` and that matches a
+  rule's `from_name` is shown as its `to_name`, with source `renamed`. One lookup, no
+  chains: creating B→C repoints an existing A→B to A→C, and a rule onto itself is
+  refused. New matches follow the rule because it is applied when shown. Removing the
+  rule shows the automatic names again; nothing stored is lost. The dialog says how
+  many games carry the name now. `GET /api/deck-renames`, `POST /api/deck-renames`
+  `{from, colors, type}`, `POST /api/deck-renames/remove` `{from}`. Settings → Deck
+  naming lists the rules, each with Remove. With no rules, every query and payload is
+  exactly as before.
+- Names in an in-progress game (scoreboard, overlay, Stream Kit) follow rename rules
+  too, without a query per poll.
+- The table is carried by backups, merged by `from_name` (the local rule wins), and
+  emptied by Reset tracker data.
+- `GET /api/deck-types?format=<raw format>` gives the editor's suggestions.
+- Source labels: `user` reads "Yours" in the grid and "Named by you" on the game
+  page; `renamed` reads "Renamed" and "Renamed from <automatic name>".
+
+**Not in this.** Brawl names; renaming by ticking several games; sending corrections
+anywhere; changing AI names already stored.
+
 ### 9. Credits
 
 The Settings switch's note and the README name the sources: ladder data from
