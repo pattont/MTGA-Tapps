@@ -96,9 +96,9 @@ history so you can see which matchups actually beat you. With no key and no
 account, the opponent's deck gets a name from the current meta decks — "Mono-Green
 Landfall" instead of "Mono-Green". The Overview's **Opponents** section, right
 after Decks, shows your record against each opponent deck with each of your decks,
-the same by opponent color combination, and your most-faced opponents; click an
-opponent deck for your record on the play and on the draw, the cards it played
-against you and your latest games against it. Each deck page has a **Matchups**
+the same by opponent color combination, and your most-faced opponents; each
+opponent deck has its own page with your record on the play and on the draw, the
+cards it played against you and your latest games against it. Each deck page has a **Matchups**
 list for that deck. A name the tracker got wrong can be changed for one match, or
 renamed everywhere; see [Opponent deck names](#opponent-deck-names-and-matchups).
 The **All Opponents** page lists everyone you've ever been paired against (a Bo3
@@ -592,14 +592,18 @@ your choice:
   for those colors.
 - **People**: your 50 most-faced opponents, 15 to a page, with a link to All Opponents for the rest.
 
-Click an opponent deck (its name, a cell or a tile) to see your record against it,
-on the play and on the draw, in game 1 and games 2–3 when you played Bo3, your decks
-against it, the cards that deck played against you in the most games (from three
-games) and your last eight games against it.
+Each opponent deck has its own page. Click one (its name, a cell or a tile) to see
+your record against it, on the play and on the draw, in game 1 and games 2–3 when you
+played Bo3, your decks against it, the cards that deck played against you in the
+most games (from three games) and your last eight games against it. A group's page
+also lists the names in it. The page's address holds the deck and the filters, so it
+opens the same in a new tab or from a bookmark, and the browser's Back button returns
+to the Opponents section with its view, grouping, sort, page and search as you left
+them.
 
 Each deck page has a **Matchups** list: that deck's record against each opponent
-deck, with game 1 and games 2–3 split out when Bo3 matches are in view, and the same
-view when you click a deck. **Vs Opponent Colors** follows it.
+deck, with game 1 and games 2–3 split out when Bo3 matches are in view; a deck opens
+its page with this deck as the filter. **Vs Opponent Colors** follows it.
 
 Games where the opponent only has a color name count as **Not named** and sit at the
 bottom. Brawl and limited games are left out; the page's filters apply.
@@ -612,7 +616,7 @@ name it will read.
 - **Change** on a game page (Opponent Deck Type, constructed games) names the
   opponent's deck for that match, every game of it. Your name comes before every
   other and is never replaced; **Use the automatic name again** undoes it.
-- **Rename** in an opponent deck's view renames that name everywhere, for the games
+- **Rename** on an opponent deck's page renames that name everywhere, for the games
   you have and the ones to come, except games you named yourself. It is a rule, not
   a rewrite: **Settings → Deck naming** lists your renames, and removing one brings
   the old names back.
@@ -805,6 +809,7 @@ passed for that run.
 | `#/card/<name>` | Card drill-down: by-deck performance, repeat draws, opener impact |
 | `#/games` | Every tracked game with deck picker, format pills, and period filter |
 | `#/opponents` | Everyone you've been paired against; `#/opponent/<name>` for one opponent |
+| `#/matchup/<name>` | One opponent deck: your record against it, your decks against it, the cards it played, your latest games (`?group=1` for an archetype group, plus the Overview's filters) |
 | `#/replay` | Replay (beta) list; `#/replay/<id>` plays a completed game and can export video |
 | `#/deckfinder` | Deck Finder: browse, export or save decklists from creators and sites |
 | `#/deck-manager` | Deck Manager (beta): saved collections, revisions, Trash and supported Arena transfers |

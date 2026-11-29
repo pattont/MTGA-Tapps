@@ -1353,30 +1353,54 @@ Preserve these behaviors unless the user explicitly changes requirements:
   Exact name; the switch is hidden and names stay exact when the payload has no `group`
   (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks only. People is the Most-faced
   opponents table (`top_opponents`: the 50 most faced opponents in view, `dashboard._TOP_OPPONENTS_LIMIT`;
-  15 a page with full pagination, `PEOPLE_PAGE_SIZE`, and "The 50 most faced of N opponents" under it) and its All opponents link. Opening an opponent deck (its label, a cell
-  or a tile) shows `components/MatchupFocus.tsx` in place of the tiles and views (hidden,
-  not unmounted, so sort, page and search survive); the focused deck is not part of the
-  address, and the view closes when the filters leave the deck out or the read answers
-  404. The view reads `GET /api/matchup?opponent_deck=<name>` (repeated once per name of
-  a group; one parameter per name, never per game) with the page's `deck`,
-  `format`, `days`, `since` and `until` (`dashboard.matchup_detail`, through
-  `cached_response`; read-only; 400 without `opponent_deck`, 404 when no name asked for
-  has constructed games in view). It reads the same games as `_matchup_rows` and returns
-  `opponent_deck` (the first name asked for), `colors`/`source` (by `_matchup_deck_info`'s
-  rule, of the name with the most games), `games`, `wins`,
-  `losses`, `win_rate`, `last_faced`, `play`/`draw` (`participants.went_first`),
-  `g1`/`later` (Bo3 only), `cards` (`_matchup_cards`: the `_MATCHUP_CARDS_MAX` (12) nonland
-  cards that deck played in the most games, a card's "(Type)" names counted once a game;
-  empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games) and `recent` (the newest
-  `_MATCHUP_RECENT_GAMES`, 8), then `names` (`[{name, games}]`, most games first). The
-  view shows "Names in this group" when `names` holds more than one, the record, On the play / On the draw tiles,
-  Game 1 / Games 2–3 tiles only with Bo3 games, "Your decks against it" (sortable, from the
-  `matchups` rows), "What they played against you" ("N of M games") and "Latest games"
-  linking to the game pages. Its Rename button (`DeckRenameDialog.tsx`
-  `RenameDeckButton`, built by `OpponentsSection`/`MatchupsTable` when given
-  `onDeckRenamed` and the payload has groups) sits beside the heading for one name and
-  beside each entry of "Names in this group" otherwise; after a rename the page reads its
-  data again and opens the row holding the new name. Game Detail's Opponent Deck Type
+  15 a page with full pagination, `PEOPLE_PAGE_SIZE`, and "The 50 most faced of N opponents" under it) and its All opponents link. An opponent deck (its label, a cell or a
+  tile) is a real `<a href>` to its own page, `#/matchup/<name>` (`routes.matchupRouteHash` /
+  `parseMatchupRoute`, built by `opponentGrid.gridRowHref` / `opponentDeckHref`): the exact
+  name for a row of one name, the group's name with `group=1` for several, then the page's
+  `deck`, `format`, `days`, `since` and `until` and nothing else, so the address alone opens
+  it cold. `#/matchup/` with no name is the page's empty state, never the Overview. The page
+  (`components/MatchupPage.tsx`, App's `matchupRoute`, keyed by the whole hash; tab title the
+  name, heading "Opponent Deck", sidebar `matchupNavItems`: the way back to `#opponents` and
+  one entry) hosts `components/MatchupFocus.tsx`, which draws the header (back link to
+  `#opponents`, eyebrow, pips, name, source tag, "With <your deck>", last faced, record) and
+  the body, and shows a plain empty state on the endpoint's 404 or 400, asking once. The
+  Overview snapshot is not read there. The grid's state survives the trip:
+  view and grouping in localStorage as before, the Decks search in sessionStorage
+  `tapps.overview.opponentsSearch`, and each grid's sort and page in sessionStorage
+  `tapps.opponentGrid:<memoryKey>` (`OpponentGrid` `memoryKey`: `overview.decks`,
+  `overview.colors`; a stored page counts only under the same `paginationKey`). A plain
+  left click on a matchup link (`returnSection.markReturnOnMatchupClick`) marks the current
+  history entry's state (`tappsReturnSection`), and App's section scroll effect, or the deck
+  page once loaded, reads it once (`takeReturnSection`) and scrolls to `opponents` /
+  `deck-matchups` instead of the top; a modifier-key click marks nothing. The page reads
+  `GET /api/matchup?group=<group>` or `?opponent_deck=<name>` with those filters
+  (`dashboard.matchup_detail`, through `cached_response`; read-only; 400 with neither,
+  404 when no name has constructed games in view or the group has no name in view).
+  `group` is resolved on the backend: `_matchup_deck_info` over the filtered games, the
+  entries whose `group` equals it without regard to case (the names the grid row holds),
+  asked for in that order. `opponent_deck` may still be repeated for a list of names.
+  Names go to SQLite a slice at a time through `_in_chunks` (cards merged across slices by
+  game rowid, recent games merged and cut to 8), never one statement per name list. It
+  reads the same games as `_matchup_rows` and returns `opponent_deck` (the first name asked
+  for, or the group as the data spells it), `group` (that spelling, null for names),
+  `colors`/`source` (by `_matchup_deck_info`'s rule, of the name with the most games),
+  `games`, `wins`, `losses`, `win_rate`, `last_faced`, `play`/`draw`
+  (`participants.went_first`), `g1`/`later` (Bo3 only), `cards` (`_matchup_cards`: the
+  `_MATCHUP_CARDS_MAX` (12) nonland cards that deck played in the most games, a card's
+  "(Type)" names counted once a game; empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games),
+  `recent` (the newest `_MATCHUP_RECENT_GAMES`, 8), `names` (`[{name, games, colors,
+  source, type}]`, most games first) and `decks` (`[{deck_name, games, wins, losses,
+  win_rate}]`, your decks against it by `_matchup_rows`' own-deck name, most games first).
+  The page shows "Names in this group" when `names` holds more than one, the record, On
+  the play / On the draw tiles, Game 1 / Games 2–3 tiles only with Bo3 games, "Your decks
+  against it" (sortable, from `decks`, left out when the filters name your deck), "What
+  they played against you" ("N of M games") and "Latest games" linking to the game pages.
+  Its Rename button (`DeckRenameDialog.tsx` `RenameDeckButton`, from each `names` entry's
+  colours and type; none for source `user` or an older tracker's names without `type`)
+  sits beside the heading for one name and beside each entry of "Names in this group"
+  otherwise. After a rename an exact name's page replaces its address with the new name
+  (`location.replace`: no extra history entry); a group's page reads its names again and
+  follows the renamed name only if the group then answers 404. Game Detail's Opponent Deck Type
   card has a Change button when `deck_name_editable`. Both open
   `components/DeckNameEditor.tsx` (pure helpers in `ui/src/deckNames.ts`, which mirror
   `deck_names.colour_word`, `compose_name` and `deck_name_edits.clean_type`): five
@@ -1386,8 +1410,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: section `deck-matchups` after Formats,
   `components/MatchupsTable.tsx`, a list (pips, source tag, faced bar, win/loss bar beside
   the record, Game 1 / Games 2–3 columns only when the rows hold Bo3 games, search, 10 rows
-  a page, grouped like the Overview grid with the same switch) whose named decks open the
-  same focus view with the deck in its filters and no "Your decks against it" table. `deck-opponent-colors` (Vs Opponent Colors) follows it on
+  a page, grouped like the Overview grid with the same switch) whose named decks link to
+  their page with the deck in its filters (so no "Your decks against it" table); Back
+  lands on `deck-matchups`. `deck-opponent-colors` (Vs Opponent Colors) follows it on
   the page and in `deckNavItems`.
 - Records count calendar days, never the tracker session: the Live Scoreboard, the
   overlay footer, the Stream Kit and the Overview's Days all mean every game that

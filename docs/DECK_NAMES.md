@@ -254,9 +254,8 @@ one over 30 characters or one with a character that does not print is refused.
   `{game_id, reset: true}`: 400 for bad colours or type and for Brawl or Limited games,
   404 for an unknown game, 409 on a database the tracker has not opened since the
   update.
-- **Rename (a name, everywhere).** In the focus view of the Overview's Opponents
-  section and of the deck page's Matchups list: beside the name when its row holds one
-  name, beside each entry of "Names in this group" otherwise; never beside a name you
+- **Rename (a name, everywhere).** On an opponent deck's page (`#/matchup/<name>`):
+  beside the name for one name, beside each entry of "Names in this group" for a group; never beside a name you
   set yourself (source `user`), which a rule does not rename. It is a
   standing rule, not a rewrite: wherever a stored name other than one you set matches
   the rule's old name (without regard to case), it is shown as the new name with source
@@ -311,9 +310,11 @@ and by the group otherwise, with the pips of its most-faced name and a tag only 
 all its names share a source. A switch beside the search box, **Group: Archetype |
 Exact name** (kept in the browser, Archetype by default), shows the exact names
 instead. It is hidden when the payload has no groups (an older tracker), which then
-shows exact names. A group's focus view covers all its names (`GET /api/matchup` takes
-`opponent_deck` more than once) and lists "Names in this group", each with its
-games.
+shows exact names. A group's page covers all its names and lists "Names in this
+group", each with its games. Its address names only the group
+(`#/matchup/<group>?group=1`); `GET /api/matchup?group=<group>` finds the names with
+`_matchup_deck_info` over the games in view, the same names the grid row holds.
+(`opponent_deck` may also be given more than once for a list of names.)
 
 **On the Overview**, the Opponents section sits directly after Decks, with its own
 nav entry:
@@ -331,17 +332,21 @@ nav entry:
 - **People**: the 50 most faced opponents in view, 15 a page with full pagination,
   and the All opponents link for the rest.
 
-The chosen view is remembered in the browser. Clicking an opponent deck opens it in
-place of the tiles and views: its record, On the play and On the draw, Game 1 and
-Games 2–3 (with Bo3 games only), your decks against it, the 12 nonland cards that
-deck played in the most games (from 3 games), and the last 8 games, each linking to
-its game page. The open deck is not part of the page's address.
+The chosen view is remembered in the browser. An opponent deck (its name, a cell or a
+tile) links to its own page, `#/matchup/<name>`: its record, On the play and On the
+draw, Game 1 and Games 2–3 (with Bo3 games only), your decks against it, the 12
+nonland cards that deck played in the most games (from 3 games), and the last 8
+games, each linking to its game page. The address carries the exact name, or the
+group's name with `group=1`, and the Overview's deck, format, days, since and until
+filters, so the page opens the same in a new tab. Back returns to the Overview at the
+Opponents section, with the grid's sort, page and search as they were (kept for the
+browser tab's session).
 
 **On each deck page**, Matchups (after Formats) is a list of opponent decks with the
 same pips, tag and faced bar, the record with a win/loss bar, Game 1 and Games 2–3
-columns when the rows hold Bo3 games, search and ten lines a page. A named deck opens
-the same view for this deck, without "your decks against it". Vs Opponent Colors
-follows Matchups.
+columns when the rows hold Bo3 games, search and ten lines a page. A named deck links
+to its page with this deck as the filter, which then leaves out "your decks against
+it"; Back returns to Matchups. Vs Opponent Colors follows Matchups.
 
 The open deck is read from `GET /api/matchup?opponent_deck=<name>` (repeated for a
 group) with the page's filters. The rest comes with the page.
