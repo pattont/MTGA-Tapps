@@ -31,6 +31,8 @@ export interface OpponentGridProps {
   /** Colors: link to All Games. */
   labelHref?: (row: GridRow) => string | undefined;
   emptyText: string;
+  /** The count line's noun; derived from rowHeader when absent. */
+  rowNoun?: { one: string; many: string };
 }
 
 const DEFAULT_SORT: GridSort = { key: 'games', direction: 'desc' };
@@ -125,6 +127,7 @@ function RateCellView({
         <button
           className="opponent-grid-tile opponent-grid-open"
           type="button"
+          tabIndex={-1}
           aria-label={`${title}${rate ? `, ${rate.text.replace(/[()]/g, '')} win rate` : ''}`}
           onClick={() => onOpen(row)}
         >
@@ -147,7 +150,7 @@ function RowLabel({
   labelHref?: (row: GridRow) => string | undefined;
 }) {
   const text = <span className="opponent-grid-label-text">{row.label}</span>;
-  const href = labelHref?.(row);
+  const href = row.notNamed ? undefined : labelHref?.(row);
   let label: ReactNode;
   if (onOpen && row.opensFocus) {
     label = (
@@ -201,9 +204,12 @@ function FacedCell({ row, model }: { row: GridRow; model: OpponentGridModel }) {
 }
 
 /** Rows' noun for the count line: "opponent decks", "opponent colors". */
-function rowNoun(rowHeader: string, count: number): string {
-  const noun = rowHeader.toLowerCase();
-  return count === 1 || noun.endsWith('s') ? noun : `${noun}s`;
+function countNoun(rowHeader: string, count: number, noun?: { one: string; many: string }): string {
+  if (noun) {
+    return count === 1 ? noun.one : noun.many;
+  }
+  const derived = rowHeader.toLowerCase();
+  return count === 1 || derived.endsWith('s') ? derived : `${derived}s`;
 }
 
 /**
@@ -221,6 +227,7 @@ export function OpponentGrid({
   onOpen,
   labelHref,
   emptyText,
+  rowNoun,
 }: OpponentGridProps) {
   const shownRows = rows ?? model.rows;
   const [requestedSort, setRequestedSort] = useState<GridSort>(DEFAULT_SORT);
@@ -258,6 +265,8 @@ export function OpponentGrid({
   }
 
   const shownGames = shownRows.reduce((total, row) => total + row.games, 0);
+  // "Not named" is not a deck: it counts toward the games, not the rows.
+  const namedCount = shownRows.filter((row) => !row.notNamed).length;
 
   return (
     <div className="opponent-grid table-container">
@@ -312,7 +321,7 @@ export function OpponentGrid({
       ) : null}
       <div className="opponent-grid-key">
         <p className="opponent-grid-count">
-          {shownRows.length} {rowNoun(rowHeader, shownRows.length)} · {gamesText(shownGames)}
+          {namedCount} {countNoun(rowHeader, namedCount, rowNoun)} · {gamesText(shownGames)}
         </p>
         <p className="opponent-grid-legend" aria-hidden="true">
           <span>0%</span>

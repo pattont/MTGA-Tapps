@@ -164,9 +164,33 @@ describe('OpponentGrid', () => {
   });
 
   it('links the label when labelHref gives an address', () => {
-    renderGrid({ labelHref: (row) => (row.notNamed ? undefined : `#/games?colors=${row.colors}`) });
+    renderGrid({ labelHref: (row) => `#/games?colors=${row.colors}` });
     expect(screen.getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/games?colors=W');
+    // Not named is plain text whatever the callback returns.
     expect(screen.queryByRole('link', { name: NOT_NAMED })).toBeNull();
+    expect(screen.getAllByRole('link')).toHaveLength(3);
+  });
+
+  it('keeps the label the one tab stop per row', () => {
+    renderGrid({ onOpen: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Lifegain' })).not.toHaveAttribute('tabindex');
+    const filled = within(screen.getByTitle('Lifegain vs Deck A: 4–2 in 6 games')).getByRole('button');
+    expect(filled).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('falls back to the default sort when the sorted deck column leaves', async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderGrid();
+    await user.click(screen.getByRole('button', { name: 'Deck A' }));
+    expect(screen.getByRole('columnheader', { name: /deck a/i })).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByRole('columnheader', { name: /faced/i })).toHaveAttribute('aria-sort', 'none');
+
+    rerender(
+      <OpponentGrid caption="Opponent decks" rowHeader="Opponent deck" emptyText="Nothing." model={makeModel(ROWS, [LONG_DECK])} />,
+    );
+    expect(screen.queryByRole('columnheader', { name: /deck a/i })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /faced/i })).toHaveAttribute('aria-sort', 'descending');
+    expect(rowLabels()).toEqual(['Lifegain', 'Landfall', 'Boros Aggro', NOT_NAMED]);
   });
 
   it('pages past pageSize and goes back to page 1 when paginationKey changes', async () => {
@@ -222,11 +246,28 @@ describe('OpponentGrid', () => {
 
   it('counts the rows and games and explains the tint under the table', () => {
     const { rerender } = renderGrid();
-    expect(screen.getByText('4 opponent decks · 92 games')).toBeInTheDocument();
+    // Not named is not a deck: 3 named rows, every row's games.
+    expect(screen.getByText('3 opponent decks · 92 games')).toBeInTheDocument();
     rerender(
       <OpponentGrid caption="Opponent decks" rowHeader="Opponent deck" emptyText="Nothing." model={makeModel(ROWS)} rows={[aggro]} />,
     );
     expect(screen.getByText('1 opponent deck · 4 games')).toBeInTheDocument();
+    rerender(
+      <OpponentGrid caption="Opponent colors" rowHeader="Opponent colors" emptyText="Nothing." model={makeModel(ROWS)} rows={[aggro]} />,
+    );
+    expect(screen.getByText('1 opponent colors · 4 games')).toBeInTheDocument();
     expect(screen.getByText('Color gets stronger with more games; under 5 the rate is in brackets.')).toBeInTheDocument();
+  });
+
+  it('takes the count line noun from rowNoun', () => {
+    const noun = { one: 'opponent color', many: 'opponent colors' };
+    const { rerender } = render(
+      <OpponentGrid caption="Opponent colors" rowHeader="Opponent colors" emptyText="Nothing." model={makeModel(ROWS)} rows={[aggro]} rowNoun={noun} />,
+    );
+    expect(screen.getByText('1 opponent color · 4 games')).toBeInTheDocument();
+    rerender(
+      <OpponentGrid caption="Opponent colors" rowHeader="Opponent colors" emptyText="Nothing." model={makeModel(ROWS)} rowNoun={noun} />,
+    );
+    expect(screen.getByText('3 opponent colors · 92 games')).toBeInTheDocument();
   });
 });
