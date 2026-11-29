@@ -9,7 +9,13 @@ from datetime import datetime
 
 import pytest
 
-from mtga_tracker import backup, deck_names, deck_names_file, deck_names_games
+from mtga_tracker import (
+    backup,
+    deck_names,
+    deck_names_colour_words,
+    deck_names_file,
+    deck_names_games,
+)
 from mtga_tracker.analytics import AnalyticsStore
 from mtga_tracker.deck_names import CardInfo
 from tests.deck_names_fixtures import SAMPLE_FILE
@@ -1452,3 +1458,135 @@ def test_a_database_busy_past_the_bound_ends_the_pass_without_recording(tmp_path
         assert _opponent_row(batch, f"g{index}") == (None, None, None)
     assert _rematched(batch) is None
     batch.close()
+
+
+# --- the one-time colour-word pass (design 8b part 1) ------------------------
+
+WHITE = ["Ethereal Armor", "Audacity", "Sheltered by Ghosts"]
+
+
+def _stored(conn, game_id, name, source, period=None):
+    conn.execute(
+        "UPDATE participants SET deck_match = ?, deck_match_source = ?, deck_match_period = ? "
+        "WHERE id = ?",
+        (name, source, period, f"{game_id}-o"),
+    )
+
+
+def _names(conn):
+    return dict(
+        conn.execute(
+            "SELECT id, deck_match FROM participants WHERE role = 'opponent' ORDER BY id"
+        ).fetchall()
+    )
+
+
+def _colour_word_history(conn):
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", WHITE)
+    _game(conn, "g2", "M1", "2026-11-20T12:20:00", ["Opt"])
+    _stored(conn, "g1", "Lifegain", "rule")
+    _stored(conn, "g2", "Lifegain", "rule")
+    _match(conn, "M2", "Ladder")
+    _game(conn, "g3", "M2", "2026-11-20T13:00:00", WHITE)
+    _stored(conn, "g3", "Lifegain", "user")
+    _match(conn, "M3", "Ladder")
+    _game(conn, "g4", "M3", "2026-11-20T14:00:00", WHITE)
+    _stored(conn, "g4", "Azorius Auras", "list", 2)
+    _match(conn, "M4", "Ladder")
+    _game(conn, "g5", "M4", "2026-11-20T15:00:00", ["Heartfire Hero", "Manifold Mouse"])
+    _stored(conn, "g5", "Aggro", "role")
+    _match(conn, "M5", "Ladder")
+    _game(conn, "g6", "M5", "2026-11-20T16:00:00", WHITE)
+    _stored(conn, "g6", None, "none")
+    _match(conn, "M6", "Ladder")
+    _game(conn, "g7", "M6", "2026-11-20T17:00:00", ["Mystery Spell"])
+    _stored(conn, "g7", "Walkers", "list", 2)
+    conn.commit()
+
+
+def test_colour_word_pass_fixes_bare_names_and_skips_user_names(tmp_path):
+    store, conn = _store(tmp_path)
+    _colour_word_history(conn)
+
+    fixed = deck_names_colour_words.add_colour_words(conn, _deck_file())
+
+    assert fixed == 2
+    assert _names(conn) == {
+        "g1-o": "Azorius Lifegain",  # both games' cards: W and U, on every row of the match
+        "g2-o": "Azorius Lifegain",
+        "g3-o": "Lifegain",  # the player's own name is never touched
+        "g4-o": "Azorius Auras",  # already has a colour word
+        "g5-o": "Mono-Red Aggro",
+        "g6-o": None,
+        "g7-o": "Walkers",  # no colour known: left as it is
+    }
+    sources = dict(conn.execute("SELECT id, deck_match_source FROM participants").fetchall())
+    assert sources["g1-o"] == "rule" and sources["g3-o"] == "user"
+    store.close()
+
+
+def test_colour_word_pass_writes_nothing_on_a_second_run(tmp_path):
+    store, conn = _store(tmp_path)
+    _colour_word_history(conn)
+    deck_names_colour_words.add_colour_words(conn, _deck_file())
+    before = conn.total_changes
+
+    assert deck_names_colour_words.add_colour_words(conn, _deck_file()) == 0
+    assert conn.total_changes == before
+    store.close()
+
+
+def test_colour_word_pass_is_resumable(tmp_path, monkeypatch):
+    store, conn = _store(tmp_path)
+    _colour_word_history(conn)
+    stop = threading.Event()
+    # Stop after the first batch of one match.
+    monkeypatch.setattr(deck_names_colour_words.time, "sleep", lambda seconds: stop.set())
+
+    assert deck_names_colour_words.add_colour_words(conn, _deck_file(), stop, batch=1) == 1
+    assert _names(conn)["g1-o"] == "Azorius Lifegain"
+    assert _names(conn)["g5-o"] == "Aggro"
+
+    # The next launch carries on from the watermark.
+    assert deck_names_colour_words.add_colour_words(conn, _deck_file(), threading.Event()) == 1
+    assert _names(conn)["g5-o"] == "Mono-Red Aggro"
+    store.close()
+
+
+def test_colour_word_pass_rewrites_a_named_four_colour_word_outside_the_lists(tmp_path):
+    store, conn = _store(tmp_path)
+    conn.executemany(
+        "INSERT INTO cards (name, primary_type, color_identity, mana_value, first_seen_at) "
+        "VALUES (?, ?, ?, ?, '2026-11-01T00:00:00')",
+        [("Black Spell", "Instant", "B", 1.0), ("Shock", "Instant", "R", 1.0)],
+    )
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", ["Opt", "Audacity", "Black Spell", "Shock"])
+    _stored(conn, "g1", "Yore Midrange", "makeup")
+    _match(conn, "M2", "Ladder")
+    _game(conn, "g2", "M2", "2026-11-20T13:00:00", ["Opt", "Audacity", "Black Spell", "Shock"])
+    _stored(conn, "g2", "Yore Midrange", "list", 2)
+    conn.commit()
+
+    assert deck_names_colour_words.add_colour_words(conn, _deck_file()) == 1
+    assert _names(conn) == {"g1-o": "4c Midrange", "g2-o": "Yore Midrange"}
+    store.close()
+
+
+def test_colour_word_pass_needs_the_columns(tmp_path):
+    conn = sqlite3.connect(tmp_path / "old.sqlite3")
+    AnalyticsStore.ensure_schema(conn)
+    for column in COLUMNS:
+        conn.execute(f"ALTER TABLE participants DROP COLUMN {column}")
+    conn.commit()
+    assert deck_names_colour_words.add_colour_words(conn, None) == 0
+    conn.close()
+
+
+def test_launch_work_runs_the_colour_word_pass(tmp_path):
+    store, conn = _store(tmp_path)
+    _colour_word_history(conn)
+    deck_names_games.launch_work(conn, _deck_file(), threading.Event())
+    assert _names(conn)["g5-o"] == "Mono-Red Aggro"
+    store.close()

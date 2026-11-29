@@ -33,9 +33,10 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .colors import COLOR_NAMES, COMBO_NAMES, colors_from_label, normalize_colors
+from .deck_names import ROLE_TYPES
 
 _config: Any = None
 
@@ -312,13 +313,48 @@ def _color_tag(identity: str) -> str:
 
 
 #: Community color names, so the reply uses words colors_from_label can read.
+#: Four colors are "4c", as every deck name writes them outside the ladder lists.
 _COLOR_NAME_GUIDE = "; ".join(
     [", ".join(f"Mono-{name} ({letter})" for letter, name in COLOR_NAMES.items())]
-    + [", ".join(f"{name} ({letters})" for letters, name in COMBO_NAMES.items())]
+    + [
+        ", ".join(
+            f"{name} ({letters})" for letters, name in COMBO_NAMES.items() if len(letters) <= 3
+        )
+    ]
+    + ["4c (any four colors), 5c (all five), Colorless (none)"]
 )
 
+#: The most of a format's deck types the prompt lists, most played first.
+MAX_PROMPT_TYPES = 40
 
-def _build_prompt(card_names: List[str], colors_by_name: Optional[Mapping[str, str]] = None) -> str:
+
+def _type_rules(types: Optional[Sequence[str]]) -> str:
+    """The prompt's lines on the deck type: the format's types (at most
+    ``MAX_PROMPT_TYPES``, the six roles left for the fallback line) when there
+    are any, then the six roles."""
+    roles = {role.casefold() for role in ROLE_TYPES}
+    offered: List[str] = []
+    for kind in types or ():
+        text = " ".join(str(kind or "").split())
+        if text and text.casefold() not in roles and text not in offered:
+            offered.append(text)
+        if len(offered) >= MAX_PROMPT_TYPES:
+            break
+    lines = ""
+    if offered:
+        lines = (
+            "- Types played in this format, most played first: "
+            f"{', '.join(offered)}. Use one of them when one fits.\n"
+        )
+    otherwise = "Otherwise use" if offered else "Use"
+    return lines + f"- {otherwise} one of these types: {', '.join(ROLE_TYPES)}.\n"
+
+
+def _build_prompt(
+    card_names: List[str],
+    colors_by_name: Optional[Mapping[str, str]] = None,
+    types: Optional[Sequence[str]] = None,
+) -> str:
     colors_by_name = colors_by_name or {}
     shown = card_names[:80]  # cap for token safety
     lines = "\n".join(
@@ -347,12 +383,12 @@ def _build_prompt(card_names: List[str], colors_by_name: Optional[Mapping[str, s
 
 {lines}
 {colors_line}
-Respond with exactly one short deck archetype name: a color name followed by the strategy (Aggro, Control, Midrange, Ramp, Tokens, Enchantments, Artifacts, Lifegain and so on). Rules:
+Respond with exactly one deck name: a color word followed by the deck's type, as "<color word> <type>". Rules:
 {color_rule}- Name the deck by its DOMINANT colors and strategy. If a color appears in only a card or two (often just a land), it is a splash — leave it out of the name.
-- Color names: {_COLOR_NAME_GUIDE}.
-- If you do not recognize the specific cards (they may be from a newer set than you know), infer the strategy from the card names and types — never refuse.
+- Color words: {_COLOR_NAME_GUIDE}.
+{_type_rules(types)}- If you do not recognize the specific cards (they may be from a newer set than you know), infer the strategy from the card names and types — never refuse.
 
-Reply with ONLY the archetype name, one short phrase."""
+Reply with ONLY the deck name, one short phrase."""
 
 
 def fits_seen_colors(archetype: Optional[str], colors_by_name: Optional[Mapping[str, str]]) -> bool:
@@ -696,14 +732,19 @@ def diagnose() -> dict:
 
 
 def identify_deck(
-    card_names: List[str], colors_by_name: Optional[Mapping[str, Optional[str]]] = None
+    card_names: List[str],
+    colors_by_name: Optional[Mapping[str, Optional[str]]] = None,
+    types: Optional[Sequence[str]] = None,
 ) -> Optional[str]:
     """Identify the opponent's deck archetype from observed card names.
 
     colors_by_name maps a card name to its WUBRG color identity ("" or "C"
     for colorless, None when unknown); the prompt shows it and a reply that
-    names a color no card had is dropped (see fits_seen_colors). One cheap
-    API call. Returns a short string (e.g. "Izzet Control") or None when
+    names a color no card had is dropped (see fits_seen_colors). ``types``
+    are the format's deck types, most played first (``deck_names.deck_types``):
+    the prompt asks for "<color word> <type>" with one of them when one fits,
+    else one of the six roles; a reply in that shape with another type is kept.
+    One cheap API call. Returns a short string (e.g. "Izzet Control") or None when
     disabled, keyless, or the reply is unusable. Callers should invoke this
     off the tracking thread — it can take seconds.
     """
@@ -714,7 +755,7 @@ def identify_deck(
     # Every card gets an entry; a card missing from the map counts as unknown.
     colors = {name: given.get(name) for name in cards} if given else {}
     known = {name: value for name, value in colors.items() if value is not None}
-    archetype = _parse_reply(_complete_raw(_build_prompt(cards, known)))
+    archetype = _parse_reply(_complete_raw(_build_prompt(cards, known, types)))
     if archetype and not fits_seen_colors(archetype, colors):
         global _last_error
         _last_error = f"reply {archetype!r} names a color not seen ({_seen_colors(known)})"

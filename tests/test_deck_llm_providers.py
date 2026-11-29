@@ -317,3 +317,49 @@ def test_identify_deck_trusts_names_when_a_card_color_is_unknown(monkeypatch):
     assert deck_llm.identify_deck(names, GAME_COLORS) == "Selesnya Enchantments"
     # No colors at all: nothing to check against.
     assert deck_llm.identify_deck(list(GAME_COLORS)) == "Selesnya Enchantments"
+
+
+# --- the deck-name vocabulary (design 8b part 3) ----------------------------
+
+FORMAT_TYPES = [f"Type Number {n}" for n in range(1, 46)] + ["Aggro", "Midrange", "Control"]
+
+
+def test_prompt_asks_for_a_colour_word_and_a_type_from_the_format():
+    from mtga_tracker.deck_names import ROLE_TYPES
+
+    prompt = deck_llm._build_prompt(list(GAME_COLORS), GAME_COLORS, FORMAT_TYPES)
+    assert "Type Number 1, Type Number 2," in prompt
+    assert "Type Number 40" in prompt
+    # At most 40 of the format's types, most played first.
+    assert "Type Number 41" not in prompt and "Type Number 45" not in prompt
+    # Otherwise one of the six roles.
+    assert ", ".join(ROLE_TYPES) in prompt
+    assert "4c" in prompt and "5c" in prompt
+    for example in ("Selesnya Enchantments", "Izzet Control", "Azorius Artifacts"):
+        assert example not in prompt
+
+
+def test_prompt_without_format_types_offers_the_roles():
+    from mtga_tracker.deck_names import ROLE_TYPES
+
+    prompt = deck_llm._build_prompt(list(GAME_COLORS), GAME_COLORS, [])
+    assert ", ".join(ROLE_TYPES) in prompt
+    assert "Types played in this format" not in prompt
+    assert deck_llm._build_prompt(list(GAME_COLORS), GAME_COLORS, None) == prompt
+
+
+@pytest.mark.parametrize(
+    "reply, expected",
+    [
+        ("Jeskai Artifacts", "Jeskai Artifacts"),  # another type in that shape is kept
+        ("Jeskai Type Number 3", "Jeskai Type Number 3"),
+        ("Mono-White Control", "Mono-White Control"),
+        ("Selesnya Type Number 1", None),  # green was never seen: dropped as before
+    ],
+)
+def test_identify_deck_with_types_makes_one_request(monkeypatch, reply, expected):
+    sent = []
+    monkeypatch.setattr(deck_llm, "_complete_raw", lambda prompt: sent.append(prompt) or reply)
+    assert deck_llm.identify_deck(list(GAME_COLORS), GAME_COLORS, FORMAT_TYPES) == expected
+    assert len(sent) == 1
+    assert "Type Number 1" in sent[0]

@@ -5016,8 +5016,56 @@ def _matchup_decks(db_path, where="1 = 1", params=()):
         conn.close()
 
 
-def _deck_info(name, colors, source):
-    return {"opponent_deck": name, "colors": colors, "source": source}
+def _deck_info(name, colors, source, type_text=None, group=None):
+    """A ``matchup_decks`` entry; ``type`` and ``group`` default to what
+    ``deck_names`` makes of the name (their own test gives them by hand)."""
+    from mtga_tracker import deck_names
+
+    return {
+        "opponent_deck": name,
+        "colors": colors,
+        "source": source,
+        "type": deck_names.split_name(name, source)[1] if type_text is None else type_text,
+        "group": deck_names.group_of(name, source) if group is None else group,
+    }
+
+
+def test_matchup_deck_info_carries_type_and_group(tmp_path):
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("w1", "Ladder", "win", "Boros Mouse", "Mono-White Lifegain", "rule", None, "W"),
+            ("w2", "Ladder", "win", "Boros Mouse", "Mono-White Lifegain", "rule", None, "W"),
+            ("o1", "Ladder", "loss", "Boros Mouse", "Orzhov Lifegain", "list", None, "WB"),
+            ("o2", "Ladder", "loss", "Boros Mouse", None, "none", "Orzhov lifegain", "WB"),
+            ("a1", "Ladder", "win", "Boros Mouse", "Azorius Control", "list", None, "WU"),
+            ("d1", "Ladder", "win", "Boros Mouse", "Dimir Control", "rule", None, "UB"),
+            ("y1", "Ladder", "win", "Boros Mouse", "Yore Dinosaurs", "list", None, "WUBR"),
+            ("y2", "Ladder", "win", "Boros Mouse", None, "none", "Dune Chanter Ramp", "WBRG"),
+            ("m1", "Ladder", "win", "Boros Mouse", None, "none", "Mardu", "WBR"),
+        ],
+    )
+
+    by_name = {entry["opponent_deck"]: entry for entry in _matchup_decks(db_path)}
+    assert {name: (entry["type"], entry["group"]) for name, entry in by_name.items()} == {
+        "Azorius Control": ("Control", "Azorius Control"),
+        "Dimir Control": ("Control", "Dimir Control"),
+        "Dune Chanter Ramp": ("Dune Chanter Ramp", "Dune Chanter Ramp"),
+        "Mardu": ("", "Mardu"),
+        "Mono-White Lifegain": ("Lifegain", "Lifegain"),
+        "Orzhov Lifegain": ("Lifegain", "Lifegain"),
+        # Groups are one without regard to case, spelled as the most-faced name's.
+        "Orzhov lifegain": ("lifegain", "Lifegain"),
+        "Yore Dinosaurs": ("Dinosaurs", "Dinosaurs"),
+    }
+    # The keys before them are as they were.
+    assert list(by_name["Azorius Control"]) == [
+        "opponent_deck",
+        "colors",
+        "source",
+        "type",
+        "group",
+    ]
 
 
 def test_matchup_deck_info_takes_colours_from_the_name_first(tmp_path):
@@ -5529,6 +5577,63 @@ def test_matchup_detail_without_the_deck_match_columns_uses_the_ai_name(tmp_path
         dashboard.matchup_detail(db_path, "Mono-Red Aggro")
 
 
+def test_matchup_detail_of_several_names_sums_them_and_lists_them(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    rows = dashboard_snapshot(db_path)["matchups"]
+    one = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+    other = dashboard.matchup_detail(db_path, "Dimir Midrange")
+
+    both = dashboard.matchup_detail(db_path, ["Dimir Midrange", "Mono-Red Aggro", "No Such Deck"])
+
+    sums = _matchup_sums(rows, "Mono-Red Aggro")
+    for key, value in _matchup_sums(rows, "Dimir Midrange").items():
+        sums[key] = (
+            {half: sums[key][half] + value[half] for half in value}
+            if isinstance(value, dict)
+            else sums[key] + value
+        )
+    assert _focus_totals(both) == sums
+    # The first name asked for; the names found, most games first.
+    assert both["opponent_deck"] == "Dimir Midrange"
+    assert both["names"] == [
+        {"name": "Mono-Red Aggro", "games": one["games"]},
+        {"name": "Dimir Midrange", "games": other["games"]},
+    ]
+    # Colours and source are the most-faced name's.
+    assert (both["colors"], both["source"]) == (one["colors"], one["source"])
+    assert both["last_faced"] == max(one["last_faced"], other["last_faced"])
+    assert len(both["recent"]) == min(8, one["games"] + other["games"])
+
+
+def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+    assert detail["names"] == [{"name": "Mono-Red Aggro", "games": 4}]
+    assert dashboard.matchup_detail(db_path, ["Mono-Red Aggro"]) == detail
+    assert dashboard.matchup_detail(db_path, ["Mono-Red Aggro", "Mono-Red Aggro"]) == detail
+    assert list(detail) == [
+        "opponent_deck",
+        "colors",
+        "source",
+        "games",
+        "wins",
+        "losses",
+        "win_rate",
+        "last_faced",
+        "play",
+        "draw",
+        "g1",
+        "later",
+        "cards",
+        "recent",
+        "names",
+    ]
+    with pytest.raises(LookupError):
+        dashboard.matchup_detail(db_path, [])
+    with pytest.raises(LookupError):
+        dashboard.matchup_detail(db_path, ["", "  "])
+
+
 def test_matchup_detail_unknown_or_empty_name_raises_lookup_error(tmp_path):
     db_path = _matchup_db(tmp_path)
 
@@ -5580,3 +5685,85 @@ def test_matchup_route_answers_an_awkward_name(tmp_path):
     assert (payload["games"], payload["wins"]) == (1, 1)
     assert payload["recent"][0]["game_id"] == "a3"
     assert [reply[0] for reply in replies[1:]] == [400, 400, 404]
+
+
+def _get_all(db_path, paths):
+    """(status, Cache-Control, body) for each GET of ``paths`` from a dashboard."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    replies = []
+    thread.start()
+    try:
+        for path in paths:
+            conn = HTTPConnection("127.0.0.1", server.server_address[1])
+            try:
+                conn.request("GET", path)
+                response = conn.getresponse()
+                replies.append(
+                    (response.status, response.getheader("Cache-Control"), response.read())
+                )
+            finally:
+                conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    return replies
+
+
+def test_matchup_route_takes_opponent_deck_more_than_once(tmp_path):
+    from urllib.parse import quote
+
+    db_path = _matchup_db(tmp_path)
+    awkward = 'R&D "Burn" / 100%? #1'
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update participants set deck_match = ? where id = 'o-a3'", (awkward,))
+    replies = _get_all(
+        db_path,
+        [
+            "/api/matchup?opponent_deck=Mono-Red%20Aggro"
+            f"&opponent_deck={quote(awkward, safe='')}&opponent_deck=",
+            "/api/matchup?opponent_deck=Mono-Red%20Aggro",
+            "/api/matchup?opponent_deck=&opponent_deck=",
+        ],
+    )
+
+    status, _cache, body = replies[0]
+    assert status == 200
+    payload = json.loads(body)
+    assert payload["opponent_deck"] == "Mono-Red Aggro"
+    assert payload["names"] == [
+        {"name": "Mono-Red Aggro", "games": 4},
+        {"name": awkward, "games": 1},
+    ]
+    assert payload["games"] == 5
+    assert json.loads(replies[1][2]) == dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+    assert replies[2][0] == 400
+
+
+def test_deck_types_route(tmp_path, monkeypatch):
+    from mtga_tracker import deck_names, deck_names_file
+    from tests.deck_names_fixtures import SAMPLE_FILE
+
+    db_path = _matchup_db(tmp_path)
+    paths = [
+        "/api/deck-types?format=Ladder",
+        "/api/deck-types?format=Traditional_Ladder",
+        "/api/deck-types?format=QuickDraft_FDN_20260101",
+        "/api/deck-types",
+    ]
+    monkeypatch.setattr(deck_names_file, "current", lambda: deck_names.parse_file(SAMPLE_FILE))
+    with_file = _get_all(db_path, paths)
+    monkeypatch.setattr(deck_names_file, "current", lambda: None)
+    without_file = _get_all(db_path, paths[:1])
+
+    standard = ["Auras", "Prowess", "Energy", *deck_names.ROLE_TYPES]
+    assert [json.loads(body) for _status, _cache, body in with_file] == [
+        {"types": standard},
+        {"types": standard},
+        {"types": []},  # a format with no deck pool
+        {"types": []},
+    ]
+    assert {(status, cache) for status, cache, _body in with_file} == {(200, "no-store")}
+    # No file: the six roles.
+    assert json.loads(without_file[0][2]) == {"types": list(deck_names.ROLE_TYPES)}

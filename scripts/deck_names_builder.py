@@ -940,7 +940,20 @@ def known_answer(
     decks and named with the whole file; right is the deck's own name."""
     started, hands = _deals(file, pool, deals, cards, seed, lambda deck: not deck.get("plain"))
     parsed = deck_names.parse_file(file)
-    return _score(parsed, pool, started, hands, facts, card_info, lambda a, b: a == b)
+    return _score(parsed, pool, started, hands, facts, card_info, _same_list_name)
+
+
+def _same_list_name(found: str, expected: str) -> bool:
+    """The deck's own name, or that name with the colour word the matcher puts in
+    front of a list name that has none ("Walkers" -> "Mono-Red Walkers")."""
+    if found == expected:
+        return True
+    colour, kind = deck_names.split_name(found, "list")
+    return (
+        colour is not None
+        and deck_names.split_name(expected, "list")[0] is None
+        and (kind == " ".join(expected.split()))
+    )
 
 
 def role_check(

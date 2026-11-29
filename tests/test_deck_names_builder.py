@@ -369,6 +369,15 @@ def test_known_answer_is_deterministic_for_a_seed_and_right_on_distinct_lists():
     assert first == (1.0, 1.0)
 
 
+def test_known_answer_counts_a_list_name_given_a_colour_word_as_right():
+    # The matcher puts the colours in front of a list name that has none
+    # ("Walkers" -> "Mono-Red Walkers"): still the deck's own name.
+    raw = _role_raw()
+    raw["archetypes"] = {1: "Walkers", 2: "Lockdown", 3: "Stompy"}
+    data = _file({"periods": [builder.ladder_decks(raw, {}, FACTS)]})
+    assert builder.known_answer(data, "standard", deals=300, facts=FACTS) == (1.0, 1.0)
+
+
 def test_known_answer_low_on_lists_it_cannot_tell_apart():
     raw = _raw(
         [_list(1, 100, AGGRO), _list(2, 100, AGGRO)],

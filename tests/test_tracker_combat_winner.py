@@ -6823,7 +6823,7 @@ def test_opponent_archetype_lookup_fires_once_and_caches(monkeypatch):
     monkeypatch.setattr(
         ta,
         "identify_deck",
-        lambda names, colors=None: calls.append(list(names)) or "Mono Red Aggro",
+        lambda names, colors=None, types=None: calls.append(list(names)) or "Mono Red Aggro",
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     monkeypatch.setattr(ta.time, "sleep", lambda seconds: None)
@@ -6850,7 +6850,7 @@ def test_opponent_archetype_lookup_never_blocks_or_calls_when_disabled(monkeypat
     monkeypatch.setattr(
         ta,
         "identify_deck",
-        lambda names, colors=None: (_ for _ in ()).throw(AssertionError("called")),
+        lambda names, colors=None, types=None: (_ for _ in ()).throw(AssertionError("called")),
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     tracker._start_opponent_archetype_lookup(tracker._current_game_id())
@@ -6875,7 +6875,9 @@ def test_opponent_archetype_lookup_sends_each_cards_colors(monkeypatch):
     seen = []
     monkeypatch.setattr(ta, "is_deck_llm_enabled", lambda: True)
     monkeypatch.setattr(
-        ta, "identify_deck", lambda names, colors=None: seen.append(colors) or "Boros Enchantments"
+        ta,
+        "identify_deck",
+        lambda names, colors=None, types=None: seen.append(colors) or "Boros Enchantments",
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     monkeypatch.setattr(ta.time, "sleep", lambda seconds: None)
@@ -6889,6 +6891,47 @@ def test_opponent_archetype_lookup_sends_each_cards_colors(monkeypatch):
             "Mystery Card (Creature 2/2)": None,
         }
     ]
+
+
+def test_opponent_archetype_lookup_offers_the_formats_deck_types(monkeypatch):
+    """One call per game, with the game's format's deck types (most played
+    first) so the AI answers from the same vocabulary as the deck-names file."""
+    from mtga_tracker import deck_names, deck_names_file
+    from mtga_tracker import tracker_analytics as ta
+    from tests.deck_names_fixtures import SAMPLE_FILE
+
+    tracker = make_tracker()
+    tracker.game_state.in_match = True
+    tracker.game_state.format_str = "Ladder"
+    tracker.opponent_cards = [
+        CardEvent("Lightning Bolt", "opponent"),
+        CardEvent("Monastery Swiftspear", "opponent"),
+        CardEvent("Play with Fire", "opponent"),
+    ]
+    monkeypatch.setattr(deck_names_file, "current", lambda: deck_names.parse_file(SAMPLE_FILE))
+    offered = []
+    monkeypatch.setattr(ta, "is_deck_llm_enabled", lambda: True)
+    monkeypatch.setattr(
+        ta,
+        "identify_deck",
+        lambda names, colors=None, types=None: offered.append(types) or "Mono-Red Prowess",
+    )
+    monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
+    monkeypatch.setattr(ta.time, "sleep", lambda seconds: None)
+
+    game_id = tracker._current_game_id()
+    tracker._start_opponent_archetype_lookup(game_id)
+    tracker._start_opponent_archetype_lookup(game_id)
+
+    assert offered == [deck_names.deck_types(deck_names.parse_file(SAMPLE_FILE), "standard")]
+
+    # A format with no deck pool: the six roles only.
+    other = make_tracker()
+    other.game_state.in_match = True
+    other.game_state.format_str = "QuickDraft_FDN_20260101"
+    other.opponent_cards = list(tracker.opponent_cards)
+    other._start_opponent_archetype_lookup(other._current_game_id())
+    assert offered[-1] == list(deck_names.ROLE_TYPES)
 
 
 def test_parse_reply_handles_prose_and_junk():

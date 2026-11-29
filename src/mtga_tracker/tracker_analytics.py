@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .analytics import AnalyticsStore, SessionSnapshot
-from . import deck_names_file, deck_names_games, game_derived
+from . import deck_names, deck_names_file, deck_names_games, game_derived
 from .analytics_persistence import (
     analytics_card_base_name,
     persist_card_summary,
@@ -25,6 +25,7 @@ from .analytics_persistence import (
     persist_submitted_deck,
 )
 from .format_normalizer import (
+    deck_pool,
     is_direct_challenge_format,
     is_jump_in_format,
     is_midweek_format,
@@ -73,6 +74,18 @@ def _momir_saved() -> bool:
         return tracked_modes()["momir"]
     except Exception:  # noqa: BLE001 - an unreadable settings file keeps the default
         return TRACKED_MODE_DEFAULTS["momir"]
+
+
+def _deck_ai_types(raw_format: Optional[str]) -> List[str]:
+    """The deck types Deck AI may answer with for a game of ``raw_format``: the
+    deck-names file's types for its pool (``deck_names.deck_types``), or the six
+    roles for a format with no pool or when the file cannot be read."""
+    pool = deck_pool(raw_format) if isinstance(raw_format, str) else None
+    try:
+        deck_file = deck_names_file.current() if pool is not None else None
+    except Exception:
+        deck_file = None
+    return deck_names.deck_types(deck_file, pool)
 
 
 class TrackerAnalyticsMixin(ReplayEventsMixin):
@@ -1977,12 +1990,17 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             return
         cache[game_id] = None  # mark attempted so no second call ever fires
         db_path = getattr(self._analytics_store(), "path", None)
+        raw_format = getattr(self.game_state, "format_str", None)
 
         def _worker() -> None:
             try:
-                # Colors tell the model which colors it may name; looked up
-                # here, off the tracking thread (Arena's DB may be queried).
-                archetype = identify_deck(card_names, self._card_colors_by_name(events))
+                # Colors tell the model which colors it may name, and the
+                # format's deck types what it may call the deck; both looked
+                # up here, off the tracking thread (Arena's DB may be queried,
+                # the deck-names file read).
+                archetype = identify_deck(
+                    card_names, self._card_colors_by_name(events), _deck_ai_types(raw_format)
+                )
             except Exception:
                 archetype = None
             if not archetype:

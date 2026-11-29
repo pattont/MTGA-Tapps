@@ -33,6 +33,7 @@ from typing import (
     Sequence,
     Set,
     Tuple,
+    Union,
 )
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
@@ -45,7 +46,10 @@ from .draw_quality import (
 )
 from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
-from . import deck_names_games, game_derived
+from . import deck_names_file, deck_names_games, game_derived
+from .deck_names import deck_types as _deck_types
+from .deck_names import group_of as _deck_group
+from .deck_names import split_name as _split_deck_name
 from .format_normalizer import (
     deck_pool,
     format_label,
@@ -1621,7 +1625,10 @@ def _matchup_deck_info(
     colour, or the single most seen when none reaches half (a tie goes to the
     first in WUBRG), and "C" only when nothing but colourless cards was seen.
     The source is the one most of the name's games gave (a tie goes to the
-    stronger, ``_MATCHUP_SOURCES``)."""
+    stronger, ``_MATCHUP_SOURCES``). ``type`` is the name without its colour
+    word and ``group`` the archetype it is grouped under (``deck_names.split_name``
+    and ``group_of`` with that source); names whose groups differ only in case
+    share one spelling, that of the name with the most games."""
     has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
     tallies = _opponent_color_tallies(
         conn,
@@ -1660,7 +1667,22 @@ def _matchup_deck_info(
             key=lambda source: (-deck["sources"][source], rank.get(source, len(rank))),
         )
         colors = colors_in_name(name) or _colors_seen(deck["letters"], deck["coloured"])
-        result.append({"opponent_deck": name, "colors": colors, "source": source})
+        result.append(
+            {
+                "opponent_deck": name,
+                "colors": colors,
+                "source": source,
+                "type": _split_deck_name(name, source)[1],
+                "group": _deck_group(name, source),
+            }
+        )
+    # One spelling per group, the most-faced name's (a tie to the first by name).
+    games = {name: sum(deck["sources"].values()) for name, deck in decks.items()}
+    spelling: Dict[str, str] = {}
+    for entry in sorted(result, key=lambda entry: -games[entry["opponent_deck"]]):
+        spelling.setdefault(entry["group"].casefold(), entry["group"])
+    for entry in result:
+        entry["group"] = spelling[entry["group"].casefold()]
     return result
 
 
@@ -5772,7 +5794,7 @@ _MATCHUP_PLAY_DRAW = ("play_wins", "play_losses", "draw_wins", "draw_losses")
 
 def matchup_detail(
     db_path: Path = DEFAULT_DB_PATH,
-    opponent_deck: str = "",
+    opponent_deck: Union[str, Sequence[str]] = "",
     deck: Optional[str] = None,
     fmt: Optional[str] = None,
     days: Optional[int] = None,
@@ -5783,27 +5805,43 @@ def matchup_detail(
     (``_matchup_rows``: constructed pools only, Bo3 halves by game number):
     its record, play/draw split, the nonland cards it played against you in
     the most games and its latest games. ``colors`` and ``source`` follow
-    ``_matchup_deck_info``.
+    ``_matchup_deck_info``, for the name with the most games.
 
-    Raises ``LookupError`` for an empty name or a name with no such games.
+    ``opponent_deck`` may be several names (an archetype's group): the games of
+    all of them count, ``opponent_deck`` in the body is the first name asked
+    for, and ``names`` lists the names found with their games, most games first.
+
+    Raises ``LookupError`` for no name, only empty names, or names with no such
+    games.
     """
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
-    name = str(opponent_deck or "")
-    if not name.strip():
+    asked = (
+        [opponent_deck]
+        if isinstance(opponent_deck, str) or opponent_deck is None
+        else opponent_deck
+    )
+    wanted = list(dict.fromkeys(str(item) for item in asked if item and str(item).strip()))
+    if not wanted:
         raise LookupError("Opponent deck name is required")
+    name = wanted[0]
     where, filter_params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
         has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
         # The name test joins the filter: SQLite reads the filtered games once.
-        named_where = f"{where} AND {deck_names_games.shown_name_sql('po', has_columns)} = ?"
-        params = [*filter_params, name]
+        shown_sql = deck_names_games.shown_name_sql("po", has_columns)
+        if len(wanted) == 1:
+            named_where = f"{where} AND {shown_sql} = ?"
+        else:
+            named_where = f"{where} AND {shown_sql} IN ({', '.join('?' for _ in wanted)})"
+        params = [*filter_params, *wanted]
         rows = conn.execute(
             f"""
             SELECT
+              {shown_sql},
               m.format,
               COALESCE(m.best_of, 1),
               COUNT(*),
@@ -5823,19 +5861,20 @@ def matchup_detail(
             CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
             CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
             WHERE {named_where}
-            GROUP BY m.format, COALESCE(m.best_of, 1)
+            GROUP BY {shown_sql}, m.format, COALESCE(m.best_of, 1)
             """,
             params,
         ).fetchall()
         constructed: Dict[Any, bool] = {}
-        for raw_format, *_counts in rows:
+        for _shown, raw_format, *_counts in rows:
             if raw_format not in constructed:
                 pool = deck_pool(raw_format)
                 constructed[raw_format] = pool is not None and pool != "brawl"
         keys = _MATCHUP_TOTALS + _MATCHUP_BO3_SPLIT + _MATCHUP_PLAY_DRAW
         totals = dict.fromkeys(keys, 0)
+        per_name: Dict[str, int] = {}
         last_faced: Optional[str] = None
-        for raw_format, best_of, *counts, newest in rows:
+        for shown, raw_format, best_of, *counts, newest in rows:
             if not constructed[raw_format]:
                 continue
             bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
@@ -5843,6 +5882,7 @@ def matchup_detail(
                 # As in _matchup_rows: the game 1 / later split is Bo3's alone.
                 if bo3 or key not in _MATCHUP_BO3_SPLIT:
                     totals[key] += int(count or 0)
+            per_name[shown] = per_name.get(shown, 0) + int(counts[0] or 0)
             if newest is not None and (last_faced is None or str(newest) > last_faced):
                 last_faced = str(newest)
         if not totals["games"]:
@@ -5854,7 +5894,17 @@ def matchup_detail(
             else []
         )
         recent = _matchup_recent(conn, named_where, params, constructed)
-    colors, source = (info[0]["colors"], info[0]["source"]) if info else ("", None)
+    order = {found: number for number, found in enumerate(wanted)}
+    names = [
+        {"name": found, "games": games}
+        for found, games in sorted(
+            per_name.items(), key=lambda item: (-item[1], order.get(item[0], len(order)))
+        )
+        if games
+    ]
+    by_name = {entry["opponent_deck"]: entry for entry in info}
+    top = by_name.get(names[0]["name"]) if names else None
+    colors, source = (top["colors"], top["source"]) if top else ("", None)
     return {
         "opponent_deck": name,
         "colors": colors,
@@ -5870,6 +5920,7 @@ def matchup_detail(
         "later": {"wins": totals["later_wins"], "losses": totals["later_losses"]},
         "cards": cards,
         "recent": recent,
+        "names": names,
     }
 
 
@@ -8804,9 +8855,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
             )
             return
+        if request_path == "/api/deck-types":
+            query = parse_qs(parsed.query)
+            raw_format = query.get("format", [None])[0]
+            pool = deck_pool(raw_format) if raw_format else None
+            types = _deck_types(deck_names_file.current(), pool) if pool is not None else []
+            _send_bytes(
+                self,
+                200,
+                json.dumps({"types": types}).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
         if request_path == "/api/matchup":
             query = parse_qs(parsed.query)
-            opponent_deck = query.get("opponent_deck", [None])[0]
+            # Several names: an archetype's group, every one of its names.
+            opponent_deck = [name for name in query.get("opponent_deck", []) if name.strip()]
             if not opponent_deck:
                 _send_bytes(
                     self,

@@ -481,11 +481,12 @@ def test_rule_tie_goes_to_the_own_rule():
     )
 
 
-def test_rule_without_colour_flag_keeps_its_name():
-    # color false: name unchanged
+def test_rule_without_colour_flag_still_gets_a_colour_word():
+    # color false: a name with no colour word still gets the match's colours
+    # (a name is always colours and a type), never a second one.
     f = _variant(lambda d: d["formats"]["standard"]["rules"][0].update(color=False))
-    assert match(f, "standard", RULE_CARDS, "R", None) == Match("Energy", "rule", None)
-    assert match(f, "standard", RULE_CARDS, "R", IN_P2) == Match("Energy", "rule", 2)
+    assert match(f, "standard", RULE_CARDS, "R", None) == Match("Mono-Red Energy", "rule", None)
+    assert match(f, "standard", RULE_CARDS, "R", IN_P2) == Match("Mardu Energy", "rule", 2)
 
 
 def test_rule_name_without_a_known_colour_is_bare():
@@ -695,7 +696,7 @@ def test_order_is_list_rule_role_makeup():
     # Every card an instant: the makeup step alone would say Control wherever five are seen.
     info = _info((everything, "Instant", 2.0))
     # The list wins over the rule, the role and the makeup.
-    assert match(f, "standard", listed, "R", IN_P2, info) == Match("Named Deck", "list", 9)
+    assert match(f, "standard", listed, "R", IN_P2, info) == Match("Mono-Red Named Deck", "list", 9)
     # No period: the rule wins over the role and the makeup.
     assert match(f, "standard", listed, "R", None, info) == Match("Mono-Red Ruled", "rule", None)
     # No rule holds: the role wins over the makeup.
@@ -761,3 +762,142 @@ def test_the_bundled_file_has_a_dated_built():
     raw = deck_names_file._bundled_path().read_bytes()
     built = deck_names.parse_bytes(raw).built
     assert len(built) == 10 and built[4] == built[7] == "-"
+
+
+# --- two-part names: a colour word and a type (design 8b part 1) -------------
+
+
+@pytest.mark.parametrize(
+    "name, source, expected",
+    [
+        ("Mono-Red Aggro", None, ("Mono-Red", "Aggro")),
+        ("Mono Red Aggro", None, ("Mono Red", "Aggro")),
+        ("Azorius Flash", None, ("Azorius", "Flash")),
+        ("Naya World War Hulk", None, ("Naya", "World War Hulk")),
+        ("5c Legends", None, ("5c", "Legends")),
+        ("4-Color Control", None, ("4-Color", "Control")),
+        ("Four-Color Ramp", "rule", ("Four-Color", "Ramp")),
+        ("Colorless Eldrazi", None, ("Colorless", "Eldrazi")),
+        ("Lifegain", None, (None, "Lifegain")),
+        ("Dune Dinosaurs", "list", ("Dune", "Dinosaurs")),
+        ("Dune Dinosaurs", "ai", (None, "Dune Dinosaurs")),
+        ("Dune Chanter Ramp", "ai", (None, "Dune Chanter Ramp")),
+        ("Glint-Eye Midrange", "list", ("Glint-Eye", "Midrange")),
+        ("Azorius Control", None, ("Azorius", "Control")),
+        ("mono-white lifegain", None, ("mono-white", "lifegain")),
+        ("  Boros   Energy  ", None, ("Boros", "Energy")),
+        ("Mardu", "list", ("Mardu", "")),
+        ("Monolith Ramp", None, (None, "Monolith Ramp")),
+        ("Mono Hearts", None, (None, "Mono Hearts")),
+        ("", None, (None, "")),
+        (None, None, (None, "")),
+    ],
+)
+def test_split_name(name, source, expected):
+    assert deck_names.split_name(name, source) == expected
+
+
+@pytest.mark.parametrize(
+    "name, source, expected",
+    [
+        ("Mono-White Lifegain", None, "Lifegain"),
+        ("Orzhov Lifegain", None, "Lifegain"),
+        ("Lifegain", None, "Lifegain"),
+        ("Azorius Control", None, "Azorius Control"),
+        ("Dimir Control", None, "Dimir Control"),
+        ("Mono Red Aggro", None, "Mono-Red Aggro"),
+        ("4-Color Control", None, "4c Control"),
+        ("Control", None, "Control"),
+        ("Naya World War Hulk", None, "World War Hulk"),
+        ("Dune Dinosaurs", "list", "Dinosaurs"),
+        ("Dune Dinosaurs", "ai", "Dune Dinosaurs"),
+        ("Dune Chanter Ramp", "ai", "Dune Chanter Ramp"),
+        ("Mardu", "list", "Mardu"),
+        ("", None, ""),
+        (None, None, ""),
+    ],
+)
+def test_group_of(name, source, expected):
+    assert deck_names.group_of(name, source) == expected
+
+
+def test_group_of_ignores_case():
+    assert deck_names.group_of("mono-white lifegain").casefold() == "lifegain"
+    assert deck_names.group_of("Lifegain").casefold() == "lifegain"
+    assert deck_names.group_of("azorius control").casefold() == "azorius control"
+
+
+@pytest.mark.parametrize(
+    "colors, type_text, expected",
+    [
+        ("R", "Aggro", "Mono-Red Aggro"),
+        ("WU", " Flash ", "Azorius Flash"),
+        ("UW", "Flash", "Azorius Flash"),
+        ("WRG", "World War Hulk", "Naya World War Hulk"),
+        ("WUBR", "Control", "4c Control"),
+        ("WUBRG", "Legends", "5c Legends"),
+        ("", "Eldrazi", "Colorless Eldrazi"),
+        ("C", "Eldrazi", "Colorless Eldrazi"),
+    ],
+)
+def test_compose_name(colors, type_text, expected):
+    assert deck_names.compose_name(colors, type_text) == expected
+
+
+def test_compose_name_splits_back():
+    for colors in ("W", "UB", "BRG", "WUBR", "WUBRG", ""):
+        name = deck_names.compose_name(colors, "Auras & Equipment")
+        assert deck_names.split_name(name)[1] == "Auras & Equipment"
+        assert deck_names.split_name(name)[0] is not None
+
+
+def test_deck_types_order_and_no_repeats():
+    types = deck_names.deck_types(F, "standard")
+    # The newest period's list names, most played first (the plain "Mardu" adds
+    # nothing), then the rules ("Prowess" once), then the six roles.
+    assert types == ["Auras", "Prowess", "Energy", *deck_names.ROLE_TYPES]
+    assert len({kind.casefold() for kind in types}) == len(types)
+
+
+def test_deck_types_puts_the_most_played_list_first_and_counts_a_role_once():
+    def edit(d):
+        decks = d["formats"]["standard"]["periods"][1]["decks"]
+        decks.append(_ladder("Mono-Red Aggro", "R", 99999, {"heartfire hero": 1.0}))
+        decks.append(_ladder("Boros aggro", "WR", 5, {"heartfire hero": 1.0}))
+
+    types = deck_names.deck_types(_variant(edit), "standard")
+    assert types[:4] == ["Aggro", "Auras", "Prowess", "Energy"]
+    assert types[4:] == ["Midrange", "Control", "Ramp", "Combo", "Tempo"]
+
+
+def test_deck_types_without_data_are_the_roles():
+    assert deck_names.deck_types(F, "brawl") == list(deck_names.ROLE_TYPES)
+    assert deck_names.deck_types(F, "pauper") == list(deck_names.ROLE_TYPES)
+    assert deck_names.deck_types(None, "standard") == list(deck_names.ROLE_TYPES)
+
+
+def test_a_rule_name_without_a_colour_word_gets_the_match_colours():
+    f = _variant(
+        lambda d: d["formats"]["standard"]["rules"][0].update(color=False, name="Lifegain")
+    )
+    assert match(f, "standard", RULE_CARDS, "W", None) == Match("Mono-White Lifegain", "rule", None)
+    # A name that states its colours keeps them.
+    f = _variant(
+        lambda d: d["formats"]["standard"]["rules"][0].update(color=False, name="Boros Energy")
+    )
+    assert match(f, "standard", RULE_CARDS, "R", None) == Match("Boros Energy", "rule", None)
+
+
+def test_a_list_name_without_a_colour_word_gets_the_list_colours():
+    def edit(d):
+        d["formats"]["standard"]["periods"][1]["decks"][0]["name"] = "Auras"
+        d["formats"]["standard"]["periods"][1]["decks"][0]["colors"] = "WG"
+
+    assert match(_variant(edit), "standard", A_CARDS, "W", IN_P2) == Match(
+        "Selesnya Auras", "list", 2
+    )
+
+
+def test_four_colours_read_4c_outside_the_lists():
+    seen = ["no more lies", "memory deluge"] + FILLER
+    assert match(F, "standard", seen, "WUBR", IN_P2) == Match("4c Control", "role", None)

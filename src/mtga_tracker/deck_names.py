@@ -7,7 +7,9 @@ read-only types and refuses anything outside the format's limits with a
 ``DeckFileError``; unknown keys and formats are ignored. ``match`` names an
 opponent's deck from the nonland cards seen: the ladder lists of the game's
 period first, then the naming rules, the role card lists and the makeup of the
-cards (Brawl uses only the last two). Pure: no I/O here.
+cards (Brawl uses only the last two). ``split_name``, ``group_of``,
+``compose_name`` and ``deck_types`` read and make two-part names (a colour word,
+then a type). Pure: no I/O here.
 """
 
 import json
@@ -15,10 +17,22 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import combinations
 from types import MappingProxyType
-from typing import Any, Collection, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Tuple
+from typing import (
+    Any,
+    Collection,
+    Dict,
+    FrozenSet,
+    Iterable,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Tuple,
+)
 
-from .colors import color_combo_label, normalize_colors
+from .colors import COLOR_NAMES, color_combo_label, normalize_colors
 
 SCHEMA = 1
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -143,6 +157,11 @@ def match(
     name is only colours ("Mardu") is not a name, but lends its colours and period
     to a later step's name. Then the format's rules, then its role card lists, then
     the makeup of the seen cards. Brawl uses only the role and makeup steps.
+
+    A name is a colour word and a type: one that does not start with a colour
+    word (``split_name``) gets the colour word of the match's colours in front
+    (a list's own colours for a list name), "4c" for four; with no colour known
+    it stays as it is.
     """
     fmt = deck_file.formats.get(pool)
     cards = frozenset(card for card in seen if card)
@@ -158,21 +177,21 @@ def match(
         if period is not None:
             deck = _best_list(period, cards, colours_seen)
             if deck is not None and not deck.plain:
-                return Match(deck.name, "list", period.id)
+                list_letters = _in_order(deck.colours) if deck.colours else letters
+                return Match(_with_colour_word(deck.name, list_letters, "list"), "list", period.id)
             if deck is not None:
                 period_id = period.id
                 if deck.colours is not None:
-                    letters = "".join(letter for letter in COLOUR_ORDER if letter in deck.colours)
+                    letters = _in_order(deck.colours)
         rule = _best_rule(fmt.rules, cards)
         if rule is not None:
-            name = _coloured(rule.name, letters) if rule.color else rule.name
-            return Match(name, "rule", period_id)
+            return Match(_with_colour_word(rule.name, letters, "rule"), "rule", period_id)
     role = _best_role(fmt.roles, cards)
     if role is not None:
-        return Match(_coloured(role, letters), "role", period_id)
+        return Match(_with_colour_word(role, letters, "role"), "role", period_id)
     role = _makeup_role(fmt.makeup, cards, card_info or {})
     if role is not None:
-        return Match(_coloured(role, letters), "makeup", period_id)
+        return Match(_with_colour_word(role, letters, "makeup"), "makeup", period_id)
     return None
 
 
@@ -302,9 +321,130 @@ def _makeup_role(
     return "Midrange"
 
 
-def _coloured(name: str, letters: str) -> str:
-    label = color_combo_label(letters)
-    return f"{label} {name}" if label else name
+def _in_order(colours: Iterable[str]) -> str:
+    return "".join(letter for letter in COLOUR_ORDER if letter in set(colours))
+
+
+def _with_colour_word(name: str, letters: str, source: str) -> str:
+    """``name`` with the colour word of ``letters`` in front, unless it already
+    starts with one (``split_name``). With no colour known it stays as it is."""
+    if not letters or split_name(name, source)[0] is not None:
+        return name
+    return f"{colour_word(letters)} {name}"
+
+
+# --- two-part names: a colour word, then a type ------------------------------
+
+#: The six roles: the types every format has, and the only ones that keep
+#: their colours when names are grouped ("Azorius Control" is not "Dimir Control").
+ROLE_TYPES: Tuple[str, ...] = ("Aggro", "Midrange", "Control", "Ramp", "Combo", "Tempo")
+_ROLE_KEYS = frozenset(role.casefold() for role in ROLE_TYPES)
+
+
+def _colour_words() -> Dict[str, str]:
+    """A name's leading word, case folded, -> the colour word it is written as
+    canonically: every label ``color_combo_label`` gives one to three colours,
+    and the four-colour, five-colour and colourless words."""
+    words: Dict[str, str] = {}
+    for size in (1, 2, 3):
+        for letters in combinations(COLOUR_ORDER, size):
+            label = color_combo_label("".join(letters))
+            if label:
+                words[label.casefold()] = label
+    for word in ("4c", "4-color", "four-color"):
+        words[word] = "4c"
+    for word in ("5c", "5-color", "five-color"):
+        words[word] = "5c"
+    for word in ("colorless", "no-color"):
+        words[word] = "Colorless"
+    return words
+
+
+_COLOUR_WORDS = _colour_words()
+#: The named four-colour words. They start ordinary deck names ("Dune Chanter
+#: Ramp"), so they are colour words only in a ladder list's name.
+LIST_ONLY_COLOUR_WORDS = frozenset(
+    ("dune", "glint", "glint-eye", "ink", "ink-treader", "witch", "yore")
+)
+_MONO_COLOURS = {name.casefold(): name for name in COLOR_NAMES.values()}
+
+
+def split_name(name: Optional[str], source: Optional[str] = None) -> Tuple[Optional[str], str]:
+    """A deck name as (colour word, type): "Mono-Red Aggro" -> ("Mono-Red",
+    "Aggro"), "Naya World War Hulk" -> ("Naya", "World War Hulk"), "Lifegain"
+    -> (None, "Lifegain"). The colour word is kept as written ("Mono Red" with
+    a space counts); spaces are trimmed and runs of them read as one. The
+    named four-colour words (Dune, Glint, Ink, Witch, Yore and the long forms)
+    count only when ``source`` is ``list``. None or "" gives (None, "")."""
+    words = str(name or "").split()
+    if not words:
+        return None, ""
+    head = words[0].casefold()
+    if head == "mono" and len(words) > 1 and words[1].casefold() in _MONO_COLOURS:
+        return f"{words[0]} {words[1]}", " ".join(words[2:])
+    if head in _COLOUR_WORDS or (source == "list" and head in LIST_ONLY_COLOUR_WORDS):
+        return words[0], " ".join(words[1:])
+    return None, " ".join(words)
+
+
+def group_of(name: Optional[str], source: Optional[str] = None) -> str:
+    """The archetype a name is grouped under: its type ("Orzhov Lifegain" ->
+    "Lifegain"), except for the six ``ROLE_TYPES``, which keep their colours,
+    the colour word written canonically ("Mono Red Aggro" -> "Mono-Red Aggro",
+    "4-Color Control" -> "4c Control"). Compare groups without regard to case.
+    A name with no type part ("Mardu") is its own group."""
+    colour, kind = split_name(name, source)
+    if not kind:
+        return " ".join(str(name or "").split())
+    if colour is not None and kind.casefold() in _ROLE_KEYS:
+        canonical = _COLOUR_WORDS.get(colour.casefold())
+        if canonical is None and colour.casefold().startswith("mono "):
+            canonical = f"Mono-{_MONO_COLOURS[colour.split()[1].casefold()]}"
+        return f"{canonical or colour} {kind}"
+    return kind
+
+
+def colour_word(colours: Optional[str]) -> str:
+    """The colour word for WUBRG letters: ``color_combo_label`` for one to three
+    colours, "4c", "5c", and "Colorless" for none."""
+    letters = "".join(letter for letter in normalize_colors(colours) if letter in COLOUR_ORDER)
+    if not letters:
+        return "Colorless"
+    if len(letters) == 4:
+        return "4c"
+    if len(letters) == 5:
+        return "5c"
+    return color_combo_label(letters) or "Colorless"
+
+
+def compose_name(colors: Optional[str], type_text: Optional[str]) -> str:
+    """A name from WUBRG letters and a type: ``colour_word``, one space, the
+    type trimmed. ``compose_name("WU", " Flash ")`` is "Azorius Flash"."""
+    return f"{colour_word(colors)} {str(type_text or '').strip()}".strip()
+
+
+def deck_types(deck_file: Optional[DeckFile], pool: Optional[str]) -> List[str]:
+    """The types a deck of ``pool`` can be named with, each once (without regard
+    to case): the type parts of its newest period's ladder list names, most
+    played first, then of its rule names in file order, then the six roles."""
+    found: Dict[str, str] = {}
+
+    def add(kind: str) -> None:
+        if kind and kind.casefold() not in found:
+            found[kind.casefold()] = kind
+
+    fmt = deck_file.formats.get(pool) if deck_file is not None and pool else None
+    if fmt is not None:
+        if fmt.periods:
+            newest = max(fmt.periods, key=lambda period: _when(period.start))
+            for deck in sorted(newest.decks, key=lambda deck: -deck.played):
+                if not deck.plain:
+                    add(split_name(deck.name, "list")[1])
+        for rule in fmt.rules:
+            add(split_name(rule.name, "rule")[1])
+    for role in ROLE_TYPES:
+        add(role)
+    return list(found.values())
 
 
 def normalize_card(name: Optional[str]) -> str:
