@@ -194,6 +194,17 @@ export interface OpponentColorRow {
   pct_of_games?: number | null;
 }
 
+/** The Opponent Color Meta counts for one colour combination, split by the
+ * player's deck; summed over `deck_name` they equal that combination's row. */
+export interface OpponentColorDeckRow {
+  color_label: string;
+  colors: string;
+  deck_name: string;
+  games: number;
+  wins: number;
+  losses: number;
+}
+
 export interface BrawlQueueRow {
   format_label: string;
   games: number;
@@ -246,6 +257,55 @@ export interface MatchupRow {
   /** ...and in its games 2-3. */
   later_wins: number;
   later_losses: number;
+}
+
+/** One shown opponent deck name: its colours (WUBRG letters, '' when unknown)
+ * and where the name came from ('list', 'rule', 'ai', 'role' or 'makeup'). */
+export interface MatchupDeckInfo {
+  opponent_deck: string;
+  colors: string;
+  source: string;
+}
+
+export interface WinLoss {
+  wins: number;
+  losses: number;
+}
+
+/** A nonland card the opponent deck played, and in how many of its games. */
+export interface MatchupCard {
+  display_name: string;
+  type_category: string | null;
+  games: number;
+}
+
+export interface MatchupRecentGame {
+  game_id: string;
+  started_at: string | null;
+  deck_name: string | null;
+  outcome: string | null;
+  went_first: number | null;
+  format_label: string | null;
+}
+
+/** `/api/matchup`: every game in view against one opponent deck name. */
+export interface MatchupDetail {
+  opponent_deck: string;
+  colors: string;
+  source: string | null;
+  games: number;
+  wins: number;
+  losses: number;
+  win_rate: number | null;
+  last_faced: string | null;
+  play: WinLoss;
+  draw: WinLoss;
+  /** Bo3 matches only: game 1, and games 2-3. */
+  g1: WinLoss;
+  later: WinLoss;
+  /** Empty when the deck was faced fewer than 3 times. */
+  cards: MatchupCard[];
+  recent: MatchupRecentGame[];
 }
 
 export interface ManaReadinessRow {
@@ -453,6 +513,10 @@ export interface DashboardSnapshot {
   your_commanders?: CommanderRow[];
   faced_commanders?: CommanderRow[];
   matchups: MatchupRow[];
+  /** Colours and name source per opponent deck name (absent from an older tracker). */
+  matchup_decks?: MatchupDeckInfo[];
+  /** `opponent_colors` split by your deck (absent from an older tracker). */
+  opponent_color_decks?: OpponentColorDeckRow[];
   recent: RecentGameRow[];
   matches: MatchRow[];
   /** Every day with games matching the filters, newest first; missing from older trackers. */
@@ -743,6 +807,8 @@ export interface DeckDetail {
   midweek_formats: FormatRow[];
   /** This deck's matchups (absent from an older tracker). */
   matchups?: MatchupRow[];
+  /** Colours and name source per opponent deck name (absent from an older tracker). */
+  matchup_decks?: MatchupDeckInfo[];
   card_performance: CardPerformanceRow[];
   opening_hands: OpeningHandRow[];
   mulligans: MulliganRow[];
@@ -1302,6 +1368,34 @@ export async function fetchOpponentDetail(
     throw new Error(`Dashboard API returned ${response.status}`);
   }
   return response.json() as Promise<OpponentDetail>;
+}
+
+/** Thrown by fetchMatchupDetail when no game in view was against that deck. */
+export class MatchupNotFoundError extends Error {
+  readonly opponentDeck: string;
+
+  constructor(opponentDeck: string) {
+    super(`No games against ${opponentDeck} in view.`);
+    this.name = 'MatchupNotFoundError';
+    this.opponentDeck = opponentDeck;
+  }
+}
+
+export async function fetchMatchupDetail(
+  opponentDeck: string,
+  filters: SnapshotFilters = {},
+  signal?: AbortSignal,
+): Promise<MatchupDetail> {
+  const params = new URLSearchParams({ opponent_deck: opponentDeck });
+  appendDetailFilters(params, filters);
+  const response = await fetch(`/api/matchup?${params.toString()}`, { signal });
+  if (!response.ok) {
+    if (response.status === 404) {
+      throw new MatchupNotFoundError(opponentDeck);
+    }
+    throw new Error(`Dashboard API returned ${response.status}`);
+  }
+  return response.json() as Promise<MatchupDetail>;
 }
 
 export async function fetchCardDetail(
