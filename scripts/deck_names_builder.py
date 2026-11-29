@@ -533,7 +533,9 @@ def ladder_decks(
     facts: Optional[Mapping[str, Tuple[str, bool]]] = None,
     unnamed: Optional[Dict[str, int]] = None,
 ) -> dict:
-    """The period in the file's shape: one deck entry per name after ``aliases``.
+    """The period in the file's shape: one deck entry per name after ``aliases``
+    and the tracker's type aliases (``deck_names.canonical_name``: "Orzhov
+    Lifedrain" lists go in with "Orzhov Lifegain").
 
     Lists whose archetype the source could not name ("Archetype 4521") are left out;
     when ``unnamed`` is given it receives their count (``lists``), their weight
@@ -561,7 +563,7 @@ def ladder_decks(
             dropped["lists"] += 1
             dropped["played"] += weight
             continue
-        name = aliases.get(name.strip(), name.strip()).strip()
+        name = deck_names.canonical_name(aliases.get(name.strip(), name.strip()).strip(), "list")
         if not name or len(name) > deck_names.MAX_NAME:
             continue
         held = set()

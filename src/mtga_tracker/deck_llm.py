@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .colors import COLOR_NAMES, COMBO_NAMES, colors_from_label, normalize_colors
-from .deck_names import ROLE_TYPES
+from .deck_names import ROLE_TYPES, canonical_name
 
 _config: Any = None
 
@@ -743,9 +743,10 @@ def identify_deck(
     names a color no card had is dropped (see fits_seen_colors). ``types``
     are the format's deck types, most played first (``deck_names.deck_types``):
     the prompt asks for "<color word> <type>" with one of them when one fits,
-    else one of the six roles; a reply in that shape with another type is kept.
-    One cheap API call. Returns a short string (e.g. "Izzet Control") or None when
-    disabled, keyless, or the reply is unusable. Callers should invoke this
+    else one of the six roles; a reply in that shape with another type is kept,
+    its type written as ``deck_names.TYPE_ALIASES`` says. One cheap API call.
+    Returns a short string (e.g. "Izzet Control") or None when disabled,
+    keyless, or the reply is unusable. Callers should invoke this
     off the tracking thread — it can take seconds.
     """
     cards = [str(c).strip() for c in card_names if c and str(c).strip()]
@@ -760,4 +761,5 @@ def identify_deck(
         global _last_error
         _last_error = f"reply {archetype!r} names a color not seen ({_seen_colors(known)})"
         return None
-    return archetype
+    # A type with another name is stored under its one name ("Lifedrain" -> "Lifegain").
+    return canonical_name(archetype) if archetype else archetype

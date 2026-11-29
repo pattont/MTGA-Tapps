@@ -211,6 +211,18 @@ def test_ladder_decks_applies_aliases_and_merges_bo1_and_bo3():
     assert deck["cards"] == {"saw": 1.0, "altar": 0.75, "bat": 0.25}
 
 
+def test_ladder_decks_writes_a_type_under_its_one_name():
+    # deck_names.TYPE_ALIASES: "Lifedrain" is "Lifegain", so both lists make one deck.
+    raw = _raw(
+        [_list(7, 3, ["Saw", "Altar"]), _list(8, 1, ["Saw", "Bat"])],
+        {7: "Orzhov Lifegain", 8: "Orzhov Lifedrain"},
+    )
+    (deck,) = builder.ladder_decks(raw, {}, {})["decks"]
+    assert deck["name"] == "Orzhov Lifegain"
+    assert deck["played"] == 4
+    assert deck["cards"] == {"saw": 1.0, "altar": 0.75, "bat": 0.25}
+
+
 def test_ladder_decks_writes_utc_times_in_offset_form():
     raw = _raw([_list(1, 1, ["A"])], {1: "Deck"}, start="2026-11-10T16:00:00Z")
     assert builder.ladder_decks(raw, {}, {})["start"] == START

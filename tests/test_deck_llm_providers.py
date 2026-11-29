@@ -299,6 +299,7 @@ def test_prompt_lists_card_colors_and_no_copyable_archetype_names():
         ("Boros Enchantments", "Boros Enchantments"),
         ("Mono-White Enchantments", "Mono-White Enchantments"),  # splashes may be dropped
         ("Enchantress", "Enchantress"),  # no color word
+        ("Boros Lifedrain", "Boros Lifegain"),  # a type with another name (TYPE_ALIASES)
     ],
 )
 def test_identify_deck_drops_names_with_unseen_colors(monkeypatch, reply, expected):

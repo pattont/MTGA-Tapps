@@ -11,3 +11,7 @@ file the tracker uses to name an opponent's deck.
 - **Aliases:** `aliases.json` maps a ladder deck name to the name it should become, so two
   names for the same deck end up as one entry, for example
   `{"Orzhov Aristocrats": "Orzhov Sacrifice"}`.
+- **Type aliases** are not here: a type that is another type under another name
+  ("Lifedrain" is "Lifegain") goes in `TYPE_ALIASES` in `src/mtga_tracker/deck_names.py`,
+  which covers every colour combination, the rules, Deck AI's names and names already
+  stored. The builder applies it to ladder names too.

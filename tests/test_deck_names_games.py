@@ -1682,3 +1682,134 @@ def test_launch_work_runs_the_colour_word_pass(tmp_path):
     deck_names_games.launch_work(conn, _deck_file(), threading.Event())
     assert _names(conn)["g5-o"] == "Mono-Red Aggro"
     store.close()
+
+
+# --- the type-alias pass (deck_names_aliases) ---------------------------------
+
+
+def _ai(conn, game_id, name):
+    conn.execute("UPDATE participants SET deck_archetype = ? WHERE id = ?", (name, f"{game_id}-o"))
+
+
+def _lifedrain_history(conn):
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-10-20T12:00:00", WHITE)
+    _game(conn, "g2", "M1", "2026-10-20T12:20:00", WHITE)
+    _stored(conn, "g1", "Orzhov Lifedrain", "list", 1)
+    _stored(conn, "g2", "Orzhov Lifedrain", "list", 1)
+    _match(conn, "M2", "Ladder")
+    _game(conn, "g3", "M2", "2026-10-21T12:00:00", WHITE)
+    _stored(conn, "g3", "Orzhov Lifedrain", "user")
+    _ai(conn, "g3", "Orzhov Lifedrain")
+    _match(conn, "M3", "Ladder")
+    _game(conn, "g4", "M3", "2026-10-22T12:00:00", WHITE)
+    _stored(conn, "g4", "Mono-White Lifedrain", "rule")
+    _match(conn, "M4", "Ladder")
+    _game(conn, "g5", "M4", "2026-10-23T12:00:00", WHITE)
+    _stored(conn, "g5", None, "none")
+    _ai(conn, "g5", "Abzan Lifedrain")
+    _match(conn, "M5", "Ladder")
+    _game(conn, "g6", "M5", "2026-10-24T12:00:00", WHITE)
+    _stored(conn, "g6", "Orzhov Lifedrain Bats", "list", 1)
+    conn.commit()
+
+
+def _ai_names(conn):
+    return dict(
+        conn.execute(
+            "SELECT id, deck_archetype FROM participants WHERE role = 'opponent' "
+            "AND deck_archetype IS NOT NULL ORDER BY id"
+        ).fetchall()
+    )
+
+
+def test_type_alias_pass_writes_stored_names_under_their_one_type(tmp_path):
+    from mtga_tracker import deck_names_aliases
+
+    store, conn = _store(tmp_path)
+    _lifedrain_history(conn)
+
+    assert deck_names_aliases.apply_type_aliases(conn) == 5
+    assert _names(conn) == {
+        "g1-o": "Orzhov Lifegain",  # an older period's list name, every game of the match
+        "g2-o": "Orzhov Lifegain",
+        "g3-o": "Orzhov Lifedrain",  # the player's own name is never touched
+        "g4-o": "Mono-White Lifegain",
+        "g5-o": None,
+        "g6-o": "Orzhov Lifedrain Bats",  # only a whole type is aliased
+    }
+    assert _ai_names(conn) == {"g3-o": "Orzhov Lifegain", "g5-o": "Abzan Lifegain"}
+    sources = dict(conn.execute("SELECT id, deck_match_source FROM participants").fetchall())
+    assert sources["g1-o"] == "list" and sources["g3-o"] == "user"
+
+    # A second run reads nothing past the watermark and writes nothing.
+    before = conn.total_changes
+    assert deck_names_aliases.apply_type_aliases(conn) == 0
+    assert conn.total_changes == before
+    store.close()
+
+
+def test_type_alias_pass_runs_again_when_an_alias_is_added(tmp_path, monkeypatch):
+    from mtga_tracker import deck_names_aliases
+
+    store, conn = _store(tmp_path)
+    _lifedrain_history(conn)
+    deck_names_aliases.apply_type_aliases(conn)
+    _stored(conn, "g6", "Orzhov Bats", "list", 1)
+    conn.commit()
+
+    aliases = dict(deck_names.TYPE_ALIASES, bats="Lifegain")
+    monkeypatch.setattr(deck_names, "TYPE_ALIASES", aliases)
+    assert deck_names_aliases.apply_type_aliases(conn) == 1
+    assert _names(conn)["g6-o"] == "Orzhov Lifegain"
+    store.close()
+
+
+def test_type_alias_pass_moves_rename_rules_with_the_names(tmp_path):
+    from mtga_tracker import deck_name_edits, deck_names_aliases
+
+    store, conn = _store(tmp_path)
+    _lifedrain_history(conn)
+    conn.executemany(
+        "INSERT INTO deck_name_renames (from_name, to_name, created_at) VALUES (?, ?, ?)",
+        [
+            ("Orzhov Lifedrain", "Orzhov Lifegain", "2026-11-01T00:00:00"),  # now its own name
+            ("Abzan Lifedrain", "Abzan Tokens", "2026-11-02T00:00:00"),  # moves
+            ("Mono-White Lifedrain", "Mono-White Auras", "2026-11-03T00:00:00"),
+            ("Mono-White Lifegain", "Mono-White Heroic", "2026-11-04T00:00:00"),  # already wins
+        ],
+    )
+    conn.commit()
+
+    deck_names_aliases.apply_type_aliases(conn)
+
+    assert sorted(deck_name_edits._rules(conn)) == [
+        ("Abzan Lifegain", "Abzan Tokens"),
+        ("Mono-White Lifegain", "Mono-White Heroic"),
+    ]
+    rules = deck_names_games.renames(conn)
+    row = conn.execute(
+        "SELECT deck_match, deck_match_source, deck_archetype FROM participants WHERE id = 'g4-o'"
+    ).fetchone()
+    assert deck_names_games.shown_name(*row, rules) == ("Mono-White Heroic", "renamed")
+    store.close()
+
+
+def test_type_alias_pass_needs_the_columns(tmp_path):
+    from mtga_tracker import deck_names_aliases
+
+    conn = sqlite3.connect(tmp_path / "old.sqlite3")
+    AnalyticsStore.ensure_schema(conn)
+    for column in COLUMNS:
+        conn.execute(f"ALTER TABLE participants DROP COLUMN {column}")
+    conn.commit()
+    assert deck_names_aliases.apply_type_aliases(conn) == 0
+    conn.close()
+
+
+def test_launch_work_runs_the_type_alias_pass(tmp_path):
+    store, conn = _store(tmp_path)
+    _lifedrain_history(conn)
+    deck_names_games.launch_work(conn, _deck_file(), threading.Event())
+    assert _names(conn)["g1-o"] == "Orzhov Lifegain"
+    store.close()

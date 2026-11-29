@@ -9,7 +9,9 @@ opponent's deck from the nonland cards seen: the ladder lists of the game's
 period first, then the naming rules, the role card lists and the makeup of the
 cards (Brawl uses only the last two). ``split_name``, ``group_of``,
 ``compose_name`` and ``deck_types`` read and make two-part names (a colour word,
-then a type). Pure: no I/O here.
+then a type); ``canonical_name`` writes a type under its one name
+(``TYPE_ALIASES``), and ``parse_file`` reads every list and rule name through
+it. Pure: no I/O here.
 """
 
 import json
@@ -391,6 +393,31 @@ def split_name(name: Optional[str], source: Optional[str] = None) -> Tuple[Optio
     return None, " ".join(words)
 
 
+#: Types that are another type under another name: a type (folded) -> the type
+#: it is read and written as, wherever a name comes from (the file's lists and
+#: rules, Deck AI's replies, names stored before the alias). One line an alias.
+#: Adding one runs ``deck_names_aliases.apply_type_aliases`` over every stored
+#: name once more (its watermark's version is worked out from this table).
+TYPE_ALIASES: Mapping[str, str] = MappingProxyType(
+    {
+        "lifedrain": "Lifegain",
+    }
+)
+
+
+def canonical_name(name: str, source: Optional[str] = None) -> str:
+    """``name`` with its type written as ``TYPE_ALIASES`` says: "Orzhov
+    Lifedrain" -> "Orzhov Lifegain", "Lifedrain" -> "Lifegain". Only a whole
+    type is aliased ("Lifedrain Bats" stays); the colour word is kept as
+    written (``split_name``, ``source`` as there). A name whose type has no
+    alias comes back unchanged, spaces and all."""
+    colour, kind = split_name(name, source)
+    target = TYPE_ALIASES.get(kind.casefold()) if kind else None
+    if target is None:
+        return name
+    return f"{colour} {target}" if colour else target
+
+
 def group_of(name: Optional[str], source: Optional[str] = None) -> str:
     """The archetype a name is grouped under: its type ("Orzhov Lifegain" ->
     "Lifegain"), except for the six ``ROLE_TYPES``, which keep their colours,
@@ -536,7 +563,7 @@ def _rule(value: Any, where: str) -> Rule:
         for i, group in enumerate(_list(raw.get("two", []), f"{where}.two"))
     )
     rule = Rule(
-        name=_text(raw.get("name"), f"{where}.name", MAX_NAME),
+        name=canonical_name(_text(raw.get("name"), f"{where}.name", MAX_NAME), "rule"),
         color=_flag(raw.get("color", False), f"{where}.color"),
         own=_flag(raw.get("own", False), f"{where}.own"),
         all=_card_set(raw.get("all", []), f"{where}.all"),
@@ -610,7 +637,7 @@ def _deck(value: Any, where: str) -> LadderDeck:
             )
         cards[name] = number
     return LadderDeck(
-        name=_text(raw.get("name"), f"{where}.name", MAX_NAME),
+        name=canonical_name(_text(raw.get("name"), f"{where}.name", MAX_NAME), "list"),
         played=played,
         colours=_colours(raw.get("colors"), f"{where}.colors"),
         plain=_flag(raw.get("plain", False), f"{where}.plain"),

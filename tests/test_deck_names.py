@@ -901,3 +901,47 @@ def test_a_list_name_without_a_colour_word_gets_the_list_colours():
 def test_four_colours_read_4c_outside_the_lists():
     seen = ["no more lies", "memory deluge"] + FILLER
     assert match(F, "standard", seen, "WUBR", IN_P2) == Match("4c Control", "role", None)
+
+
+# --- type aliases: Lifedrain is Lifegain --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name, source, expected",
+    [
+        ("Orzhov Lifedrain", None, "Orzhov Lifegain"),
+        ("Abzan lifedrain", None, "Abzan Lifegain"),
+        ("Mono White Lifedrain", None, "Mono White Lifegain"),
+        ("Lifedrain", None, "Lifegain"),
+        ("Dune Lifedrain", "list", "Dune Lifegain"),
+        # Only a whole type is aliased, and other names come back unchanged.
+        ("Orzhov Lifedrain Bats", None, "Orzhov Lifedrain Bats"),
+        ("Orzhov Lifegain", None, "Orzhov Lifegain"),
+        ("Izzet  Prowess", None, "Izzet  Prowess"),
+        ("", None, ""),
+    ],
+)
+def test_canonical_name(name, source, expected):
+    assert deck_names.canonical_name(name, source) == expected
+
+
+def test_every_alias_targets_a_type_without_an_alias():
+    for key, target in deck_names.TYPE_ALIASES.items():
+        assert key == key.casefold()
+        assert target.casefold() not in deck_names.TYPE_ALIASES
+
+
+def test_the_file_reader_writes_list_and_rule_names_under_their_one_type():
+    def edit(d):
+        decks = d["formats"]["standard"]["periods"][1]["decks"]
+        decks.insert(0, _ladder("Orzhov Lifedrain", "WB", 99999, {"ethereal armor": 1.0}))
+        d["formats"]["standard"]["rules"][0].update(color=False, name="Lifedrain")
+
+    f = _variant(edit)
+    period = f.formats["standard"].periods[1]
+    assert period.decks[0].name == "Orzhov Lifegain"
+    assert f.formats["standard"].rules[0].name == "Lifegain"
+    types = deck_names.deck_types(f, "standard")
+    assert "Lifegain" in types
+    assert not any(kind.casefold() == "lifedrain" for kind in types)
+    assert match(f, "standard", RULE_CARDS, "W", None) == Match("Mono-White Lifegain", "rule", None)
