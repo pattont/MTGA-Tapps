@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'rea
 import {
   fetchMatchupDetail,
   MatchupNotFoundError,
+  snapshotQueryString,
   type MatchupDeckInfo,
   type MatchupDetail,
   type MatchupRecentGame,
@@ -9,7 +10,7 @@ import {
   type SnapshotFilters,
   type WinLoss,
 } from '../api';
-import { formatDateTime, outcomeLabel, outcomeShortLabel, outcomeTone } from '../format';
+import { formatDate, formatDateTime, outcomeLabel, outcomeShortLabel, outcomeTone } from '../format';
 import { LOW_SAMPLE, rateOf, type Rate } from '../matchups';
 import { SOURCE_LABELS } from '../opponentGrid';
 import { gameRouteHash } from '../routes';
@@ -34,12 +35,15 @@ export interface MatchupFocusProps {
 type LoadState =
   | { status: 'loading' }
   | { status: 'loaded'; detail: MatchupDetail }
-  | { status: 'error'; message: string };
+  | { status: 'error'; message: string }
+  /** No game in view against the deck: onClose was called; only the way back shows. */
+  | { status: 'closed' };
 
 /** An answer, kept with the request it answers, so a newer request reads as loading. */
 interface Answer {
   opponentDeck: string;
-  filters: SnapshotFilters;
+  /** The filters as a query string: equal filters in a new object are the same request. */
+  filtersKey: string;
   state: LoadState;
 }
 
@@ -52,19 +56,13 @@ interface OwnDeckLine {
 }
 
 const LOADING: LoadState = { status: 'loading' };
-const CARDS_WAIT_TEXT = 'Shown after 3 games against this deck.';
+/** The card list needs this many games against the deck (the endpoint's floor). */
+const CARDS_MIN_GAMES = 3;
+const CARDS_WAIT_TEXT = `Shown after ${CARDS_MIN_GAMES} games against this deck.`;
+const NO_CARDS_TEXT = 'No nonland cards seen yet.';
 
 function gamesText(games: number): string {
   return `${games} ${games === 1 ? 'game' : 'games'}`;
-}
-
-/** A date without its time, in the reader's locale ("11/23/26" in the US). */
-function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleDateString(undefined, { year: '2-digit', month: 'numeric', day: 'numeric' });
 }
 
 /** Repeats a printed rate in colour: green above 50%, red below, none while faint. */
@@ -176,7 +174,7 @@ function CardsPanel({ detail }: { detail: MatchupDetail }) {
         What they played against you
       </h4>
       {detail.cards.length === 0 ? (
-        <p className="empty-state">{CARDS_WAIT_TEXT}</p>
+        <p className="empty-state">{detail.games < CARDS_MIN_GAMES ? CARDS_WAIT_TEXT : NO_CARDS_TEXT}</p>
       ) : (
         <ol className="matchup-focus-cards" aria-labelledby={headingId}>
           {detail.cards.map((card) => (
@@ -252,6 +250,9 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
   const [answer, setAnswer] = useState<Answer | null>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const close = useEffectEvent(() => onClose());
+  const filtersKey = snapshotQueryString(filters);
+  // Reads the newest filters; the effect below reruns only when their key changes.
+  const request = useEffectEvent((signal: AbortSignal) => fetchMatchupDetail(opponentDeck, filters, signal));
 
   // The grid control that opened this view is gone; keep keyboard focus in the view.
   useEffect(() => {
@@ -260,8 +261,8 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
 
   useEffect(() => {
     const controller = new AbortController();
-    const settle = (state: LoadState) => setAnswer({ opponentDeck, filters, state });
-    fetchMatchupDetail(opponentDeck, filters, controller.signal).then(
+    const settle = (state: LoadState) => setAnswer({ opponentDeck, filtersKey, state });
+    request(controller.signal).then(
       (detail) => {
         if (!controller.signal.aborted) {
           settle({ status: 'loaded', detail });
@@ -272,6 +273,7 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
           return;
         }
         if (error instanceof MatchupNotFoundError) {
+          settle({ status: 'closed' });
           close();
           return;
         }
@@ -279,9 +281,10 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
       },
     );
     return () => controller.abort();
-  }, [opponentDeck, filters]);
+  }, [opponentDeck, filtersKey]);
 
-  const state = answer && answer.opponentDeck === opponentDeck && answer.filters === filters ? answer.state : LOADING;
+  const state =
+    answer && answer.opponentDeck === opponentDeck && answer.filtersKey === filtersKey ? answer.state : LOADING;
   const detail = state.status === 'loaded' ? state.detail : null;
   const shownInfo = info?.opponent_deck === opponentDeck ? info : undefined;
   const colors = detail ? detail.colors : shownInfo?.colors;
@@ -304,31 +307,33 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
         </span>
       </div>
 
-      <div className="matchup-focus-header">
-        <div className="matchup-focus-identity">
-          {colors ? <ColorPips colors={colors} size={18} /> : null}
-          <h3 className="matchup-focus-name">{opponentDeck}</h3>
-          <p className="matchup-focus-meta">
-            {sourceLabel ? (
-              <span className={source === 'list' ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
-                {sourceLabel}
-              </span>
-            ) : null}
-            {detail?.last_faced ? <span>Last faced {formatDate(detail.last_faced)}</span> : null}
-          </p>
-        </div>
-        {detail && overall ? (
-          <div className="matchup-focus-summary">
-            <span className={`matchup-focus-rate${rateTone(overall)}`}>
-              <RateCell rate={overall} />
-            </span>
-            <span className="matchup-focus-total">
-              {detail.wins}–{detail.losses} in {gamesText(detail.games)}
-            </span>
-            <RecordBar wins={detail.wins} losses={detail.losses} className="matchup-focus-bar" />
+      {state.status === 'closed' ? null : (
+        <div className="matchup-focus-header">
+          <div className="matchup-focus-identity">
+            {colors ? <ColorPips colors={colors} size={18} /> : null}
+            <h3 className="matchup-focus-name">{opponentDeck}</h3>
+            <p className="matchup-focus-meta">
+              {sourceLabel ? (
+                <span className={source === 'list' ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
+                  {sourceLabel}
+                </span>
+              ) : null}
+              {detail?.last_faced ? <span>Last faced {formatDate(detail.last_faced)}</span> : null}
+            </p>
           </div>
-        ) : null}
-      </div>
+          {detail && overall ? (
+            <div className="matchup-focus-summary">
+              <span className={`matchup-focus-rate${rateTone(overall)}`}>
+                <RateCell rate={overall} />
+              </span>
+              <span className="matchup-focus-total">
+                {detail.wins}–{detail.losses} in {gamesText(detail.games)}
+              </span>
+              <RecordBar wins={detail.wins} losses={detail.losses} className="matchup-focus-bar" />
+            </div>
+          ) : null}
+        </div>
+      )}
 
       {state.status === 'loading' ? (
         <p className="matchup-focus-status" role="status">

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDetail, MatchupRow, SnapshotFilters } from '../api';
 import { fetchMatchupDetail, MatchupNotFoundError } from '../api';
-import { formatDateTime } from '../format';
+import { formatDate, formatDateTime } from '../format';
 import { MatchupFocus } from './MatchupFocus';
 
 vi.mock('../api', async (importOriginal) => {
@@ -151,12 +151,7 @@ describe('MatchupFocus', () => {
     const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
     expect(within(header).getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
     expect(within(header).getByText('Meta list')).toBeInTheDocument();
-    const lastFaced = new Date('2026-11-23T20:15:00').toLocaleDateString(undefined, {
-      year: '2-digit',
-      month: 'numeric',
-      day: 'numeric',
-    });
-    expect(within(header).getByText(`Last faced ${lastFaced}`)).toBeInTheDocument();
+    expect(within(header).getByText(`Last faced ${formatDate('2026-11-23T20:15:00')}`)).toBeInTheDocument();
     expect(within(header).getByText('45%')).toBeInTheDocument();
     expect(within(header).getByText('25–31 in 56 games')).toBeInTheDocument();
   });
@@ -232,6 +227,12 @@ describe('MatchupFocus', () => {
     expect(screen.queryByRole('list', { name: 'What they played against you' })).toBeNull();
   });
 
+  it('says when a deck faced 3 times or more showed no nonland cards', async () => {
+    await renderLoaded(detail({ games: 3, wins: 2, losses: 1, cards: [] }));
+    expect(screen.getByText('No nonland cards seen yet.')).toBeInTheDocument();
+    expect(screen.queryByText('Shown after 3 games against this deck.')).toBeNull();
+  });
+
   it('links each latest game to its game page', async () => {
     await renderLoaded();
     const list = screen.getByRole('list', { name: 'Latest games' });
@@ -281,6 +282,41 @@ describe('MatchupFocus', () => {
     const { onClose } = renderFocus();
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows only the way back after a 404 while the parent keeps it mounted', async () => {
+    const user = userEvent.setup();
+    fetchDetail.mockRejectedValue(new MatchupNotFoundError('Lifegain'));
+    const { onClose } = renderFocus();
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Lifegain' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All opponent decks' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it('closes once when new filters leave the deck with no games', async () => {
+    const calls = deferCalls();
+    const onClose = vi.fn();
+    const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" filters={{}} onClose={onClose} />);
+    await act(async () => calls[0].resolve(detail()));
+    rerender(<MatchupFocus opponentDeck="Lifegain" filters={{ days: 1 }} onClose={onClose} />);
+    expect(fetchDetail).toHaveBeenCalledTimes(2);
+    await act(async () => calls[1].reject(new MatchupNotFoundError('Lifegain')));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('neither refetches nor blanks the view for equal filters in a new object', async () => {
+    fetchDetail.mockResolvedValue(detail());
+    const onClose = vi.fn();
+    const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" filters={{ deck: 'Golgari Annex' }} onClose={onClose} />);
+    await screen.findByText('25–31 in 56 games');
+    rerender(<MatchupFocus opponentDeck="Lifegain" filters={{ deck: 'Golgari Annex' }} onClose={onClose} />);
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
+    expect(fetchDetail).toHaveBeenCalledTimes(1);
   });
 
   it('aborts the earlier request and never shows its late answer when the deck changes', async () => {

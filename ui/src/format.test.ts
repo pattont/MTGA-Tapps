@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatHoursMinutes, formatTimeAgo } from './format';
+import { formatDate, formatDateTime, formatHoursMinutes, formatTimeAgo } from './format';
 
 describe('formatTimeAgo', () => {
   const now = new Date(2026, 10, 4, 9, 30);
@@ -27,5 +27,18 @@ describe('formatHoursMinutes', () => {
     expect(formatHoursMinutes(3 * 3600 + 20 * 60)).toBe('3h 20m');
     expect(formatHoursMinutes(2 * 3600 + 4 * 60)).toBe('2h 04m');
     expect(formatHoursMinutes(null)).toBe('—');
+  });
+});
+
+describe('formatDate', () => {
+  it('reads like formatDateTime without the time', () => {
+    const stamp = new Date(2026, 10, 23, 20, 15).toISOString();
+    const date = formatDate(stamp);
+    expect(date).toBe(new Date(2026, 10, 23).toLocaleDateString(undefined, { year: '2-digit', month: 'numeric', day: 'numeric' }));
+    expect(formatDateTime(stamp).startsWith(date)).toBe(true);
+  });
+
+  it('returns unreadable values as they are', () => {
+    expect(formatDate('not a date')).toBe('not a date');
   });
 });

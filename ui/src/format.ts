@@ -24,6 +24,15 @@ export function formatDateTime(value: string): string {
   return formatted.replace(/\s([AaPp])\.?\s?[Mm]\.?$/, (_, letter: string) => `${letter.toUpperCase()}M`);
 }
 
+/** formatDateTime's date without the time: "11/23/26" in the US, "23/11/26" day-first. */
+export function formatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleDateString(undefined, { year: '2-digit', month: 'numeric', day: 'numeric' });
+}
+
 /** A local calendar day ("2026-11-17") with its weekday: "Tue 11/17/26" in the US. */
 export function formatDay(day: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
