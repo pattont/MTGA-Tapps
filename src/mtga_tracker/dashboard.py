@@ -1697,16 +1697,20 @@ def _opponent_color_tallies(
     player_join = (
         "LEFT JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'" if group_sql else ""
     )
-    games_sql = f"""
+    stored_row = f"gd.game_id = g.id AND gd.rules_version = {int(game_derived.RULES_VERSION)}"
+    unstored = f" AND NOT EXISTS (SELECT 1 FROM {game_derived.TABLE} gd WHERE {stored_row})"
+
+    def games_sql(only_unstored: bool) -> str:
+        # One f-string pass only: a brace in a group expression stays as written.
+        return f"""
         SELECT g.id, g.outcome, m.format{extra}
         FROM games g
         CROSS JOIN matches m ON m.id = g.match_id
         CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
         {player_join}
-        WHERE {{where}}{{unstored}}
+        WHERE {where}{unstored if only_unstored else ""}
         """
-    stored_row = f"gd.game_id = g.id AND gd.rules_version = {int(game_derived.RULES_VERSION)}"
-    unstored = f" AND NOT EXISTS (SELECT 1 FROM {game_derived.TABLE} gd WHERE {stored_row})"
+
     group_by = ", ".join(str(number) for number in range(1, 5 + len(group_sql)))
     tallies: Dict[Tuple[Any, ...], int] = {}
     games: Optional[List[Any]] = None
@@ -1726,9 +1730,7 @@ def _opponent_color_tallies(
                 """,
                 params,
             ).fetchall()
-            games = conn.execute(
-                games_sql.format(where=where, unstored=unstored), params
-            ).fetchall()
+            games = conn.execute(games_sql(True), params).fetchall()
             for raw_format, letters, commander_letters, outcome, *rest in counted:
                 key = (raw_format, str(letters), str(commander_letters), outcome, *rest[:-1])
                 tallies[key] = int(rest[-1])
@@ -1737,7 +1739,7 @@ def _opponent_color_tallies(
         tallies, games = {}, None
     if games is None:
         try:
-            games = conn.execute(games_sql.format(where=where, unstored=""), params).fetchall()
+            games = conn.execute(games_sql(False), params).fetchall()
         except sqlite3.OperationalError:
             return None
     opp_letters = _opponent_letters(conn, (row[0] for row in games))
@@ -5758,6 +5760,210 @@ def opponent_detail(
     }
 
 
+#: The focus view's card list: at most this many cards, and only for an
+#: opponent deck faced at least this often.
+_MATCHUP_CARDS_MAX = 12
+_MATCHUP_CARDS_MIN_GAMES = 3
+#: Its latest games.
+_MATCHUP_RECENT_GAMES = 8
+#: Its wins and losses on the play and on the draw.
+_MATCHUP_PLAY_DRAW = ("play_wins", "play_losses", "draw_wins", "draw_losses")
+
+
+def matchup_detail(
+    db_path: Path = DEFAULT_DB_PATH,
+    opponent_deck: str = "",
+    deck: Optional[str] = None,
+    fmt: Optional[str] = None,
+    days: Optional[int] = None,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+) -> Dict[str, Any]:
+    """One opponent deck name of the Matchups rows, over the same games
+    (``_matchup_rows``: constructed pools only, Bo3 halves by game number):
+    its record, play/draw split, the nonland cards it played against you in
+    the most games and its latest games. ``colors`` and ``source`` follow
+    ``_matchup_deck_info``.
+
+    Raises ``LookupError`` for an empty name or a name with no such games.
+    """
+    db_path = Path(db_path).expanduser()
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Dashboard database not found: {db_path}")
+    name = str(opponent_deck or "")
+    if not name.strip():
+        raise LookupError("Opponent deck name is required")
+    where, filter_params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
+    db_uri = db_path.resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(db_uri, uri=True) as conn:
+        conn.execute("PRAGMA query_only = ON")
+        has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
+        # The name test joins the filter: SQLite reads the filtered games once.
+        named_where = f"{where} AND {deck_names_games.shown_name_sql('po', has_columns)} = ?"
+        params = [*filter_params, name]
+        rows = conn.execute(
+            f"""
+            SELECT
+              m.format,
+              COALESCE(m.best_of, 1),
+              COUNT(*),
+              SUM(g.outcome = 'win'),
+              SUM(g.outcome = 'loss'),
+              SUM(g.outcome = 'win' AND g.game_number = 1),
+              SUM(g.outcome = 'loss' AND g.game_number = 1),
+              SUM(g.outcome = 'win' AND g.game_number > 1),
+              SUM(g.outcome = 'loss' AND g.game_number > 1),
+              SUM(g.outcome = 'win' AND pp.went_first = 1),
+              SUM(g.outcome = 'loss' AND pp.went_first = 1),
+              SUM(g.outcome = 'win' AND pp.went_first = 0),
+              SUM(g.outcome = 'loss' AND pp.went_first = 0),
+              MAX(g.started_at)
+            FROM games g
+            CROSS JOIN matches m ON m.id = g.match_id
+            CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
+            CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+            WHERE {named_where}
+            GROUP BY m.format, COALESCE(m.best_of, 1)
+            """,
+            params,
+        ).fetchall()
+        constructed: Dict[Any, bool] = {}
+        for raw_format, *_counts in rows:
+            if raw_format not in constructed:
+                pool = deck_pool(raw_format)
+                constructed[raw_format] = pool is not None and pool != "brawl"
+        keys = _MATCHUP_TOTALS + _MATCHUP_BO3_SPLIT + _MATCHUP_PLAY_DRAW
+        totals = dict.fromkeys(keys, 0)
+        last_faced: Optional[str] = None
+        for raw_format, best_of, *counts, newest in rows:
+            if not constructed[raw_format]:
+                continue
+            bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
+            for key, count in zip(keys, counts):
+                # As in _matchup_rows: the game 1 / later split is Bo3's alone.
+                if bo3 or key not in _MATCHUP_BO3_SPLIT:
+                    totals[key] += int(count or 0)
+            if newest is not None and (last_faced is None or str(newest) > last_faced):
+                last_faced = str(newest)
+        if not totals["games"]:
+            raise LookupError(f"No recorded games against opponent deck: {name}")
+        info = _matchup_deck_info(conn, named_where, params)
+        cards = (
+            _matchup_cards(conn, named_where, params, constructed)
+            if totals["games"] >= _MATCHUP_CARDS_MIN_GAMES
+            else []
+        )
+        recent = _matchup_recent(conn, named_where, params, constructed)
+    colors, source = (info[0]["colors"], info[0]["source"]) if info else ("", None)
+    return {
+        "opponent_deck": name,
+        "colors": colors,
+        "source": source,
+        "games": totals["games"],
+        "wins": totals["wins"],
+        "losses": totals["losses"],
+        "win_rate": _win_rate(totals["wins"], totals["losses"]),
+        "last_faced": last_faced,
+        "play": {"wins": totals["play_wins"], "losses": totals["play_losses"]},
+        "draw": {"wins": totals["draw_wins"], "losses": totals["draw_losses"]},
+        "g1": {"wins": totals["g1_wins"], "losses": totals["g1_losses"]},
+        "later": {"wins": totals["later_wins"], "losses": totals["later_losses"]},
+        "cards": cards,
+        "recent": recent,
+    }
+
+
+def _matchup_cards(
+    conn: sqlite3.Connection, where: str, params: List[Any], constructed: Dict[Any, bool]
+) -> List[Dict[str, Any]]:
+    """The opponent's nonland cards played in the most of ``where``'s games
+    whose format ``constructed`` marks true, then by name. A card's names
+    ("Opt", "Opt (Instant)") are one card, and a game holding both counts once:
+    each name brings the rowids of its games, and the sets are joined."""
+    rows = conn.execute(
+        f"""
+        SELECT m.format, s.display_name, s.type_category, GROUP_CONCAT(DISTINCT g.rowid)
+        FROM games g
+        CROSS JOIN matches m ON m.id = g.match_id
+        CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+        CROSS JOIN game_card_summary s ON s.participant_id = po.id AND s.game_id = g.id
+        WHERE {where}
+          AND s.played_count > 0
+          AND COALESCE(s.type_category, 'Other') != 'Land'
+          AND s.display_name NOT LIKE '%(Land)'
+        GROUP BY m.format, s.display_name, s.type_category
+        """,
+        params,
+    ).fetchall()
+    merged: Dict[str, Dict[str, Any]] = {}
+    for raw_format, display_name, type_category, game_rowids in rows:
+        if not constructed.get(raw_format) or not display_name:
+            continue
+        card_name = _clean_card_name(display_name) or display_name
+        card = merged.setdefault(card_name, {"type_category": None, "games": set()})
+        card["games"].update(str(game_rowids or "").split(","))
+        # A known type outranks "Other", which outranks none.
+        if type_category and (card["type_category"] in (None, "Other")):
+            card["type_category"] = type_category
+    ranked = sorted(
+        merged.items(), key=lambda item: (-len(item[1]["games"]), item[0].casefold(), item[0])
+    )
+    return [
+        {
+            "display_name": card_name,
+            "type_category": card["type_category"],
+            "games": len(card["games"]),
+        }
+        for card_name, card in ranked[:_MATCHUP_CARDS_MAX]
+    ]
+
+
+def _matchup_recent(
+    conn: sqlite3.Connection, where: str, params: List[Any], constructed: Dict[Any, bool]
+) -> List[Dict[str, Any]]:
+    """The newest of ``where``'s games whose format ``constructed`` marks
+    true. The rows come newest first and stop being read once enough are kept."""
+    cursor = conn.execute(
+        f"""
+        SELECT
+          g.id,
+          g.started_at,
+          COALESCE(pp.deck_name, '(unknown)'),
+          g.outcome,
+          pp.went_first,
+          m.format,
+          COALESCE(m.best_of, 1)
+        FROM games g
+        CROSS JOIN matches m ON m.id = g.match_id
+        CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
+        CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+        WHERE {where}
+        ORDER BY g.started_at DESC, g.id DESC
+        """,
+        params,
+    )
+    recent: List[Dict[str, Any]] = []
+    try:
+        for game_id, started_at, deck_name, outcome, went_first, raw_format, best_of in cursor:
+            if not constructed.get(raw_format):
+                continue
+            recent.append(
+                {
+                    "game_id": game_id,
+                    "started_at": started_at,
+                    "deck_name": deck_name,
+                    "outcome": outcome,
+                    "went_first": went_first,
+                    "format_label": format_label(raw_format, default_best_of=int(best_of)),
+                }
+            )
+            if len(recent) >= _MATCHUP_RECENT_GAMES:
+                break
+    finally:
+        cursor.close()
+    return recent
+
+
 def _card_multiplicity(conn: sqlite3.Connection, variants: List[str]) -> Dict[str, Any]:
     """Repeat-draw analysis for one card across the player's games.
 
@@ -8586,6 +8792,59 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
             except Exception as exc:
+                _send_bytes(
+                    self,
+                    500,
+                    str(exc).encode("utf-8"),
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            _send_bytes(
+                self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
+            return
+        if request_path == "/api/matchup":
+            query = parse_qs(parsed.query)
+            opponent_deck = query.get("opponent_deck", [None])[0]
+            if not opponent_deck:
+                _send_bytes(
+                    self,
+                    400,
+                    b"Missing required query parameter: opponent_deck",
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            common = _parse_common_filters(query)
+            db_path = self.db_path
+            try:
+                body = cached_response(
+                    db_path,
+                    request_path,
+                    parsed.query,
+                    lambda: render_snapshot_json(
+                        matchup_detail(
+                            db_path,
+                            opponent_deck,
+                            deck=common["deck"],
+                            fmt=common["fmt"],
+                            days=common["days"],
+                            since=common["since"],
+                            until=common["until"],
+                        )
+                    ),
+                )
+            except (FileNotFoundError, LookupError) as exc:
+                _send_bytes(
+                    self,
+                    404,
+                    str(exc).encode("utf-8"),
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            except Exception as exc:  # noqa: BLE001
                 _send_bytes(
                     self,
                     500,

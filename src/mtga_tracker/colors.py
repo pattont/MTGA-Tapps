@@ -140,11 +140,12 @@ def colors_from_label(label: Optional[str]) -> Optional[str]:
 
 
 #: A deck name's leading word, lowercased, -> the colours it states: the
-#: labels ``color_combo_label`` gives one to three colours and the named
-#: four-colour combinations, and "5c".
+#: labels ``color_combo_label`` gives one to three colours, and "5c". The
+#: four-colour names (Dune, Glint, Ink, Witch, Yore) are left out: they are
+#: ordinary first words of deck names ("Dune Chanter Ramp").
 _NAME_COLORS: Dict[str, str] = {
     **{f"mono-{name.lower()}": letter for letter, name in COLOR_NAMES.items()},
-    **{name.lower(): letters for letters, name in COMBO_NAMES.items()},
+    **{name.lower(): letters for letters, name in COMBO_NAMES.items() if len(letters) <= 3},
     "5c": WUBRG_ORDER,
 }
 

@@ -86,6 +86,13 @@ def test_color_identity_index_reads_arena_card_database(tmp_path, monkeypatch):
         ("4c Legends", ""),
         ("Redirect Burn", ""),
         ("Monolith Ramp", ""),
+        # Four-colour names are ordinary first words of deck names.
+        ("Dune Chanter Ramp", ""),
+        ("Witch's Oven Sacrifice", ""),
+        ("Witch Enchantments", ""),
+        ("Glint Hawk Affinity", ""),
+        ("Ink Treader", ""),
+        ("Yore Tellers", ""),
         ("", ""),
         (None, ""),
     ],

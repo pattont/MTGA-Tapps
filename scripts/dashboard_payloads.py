@@ -15,9 +15,9 @@ two dumps. The check that a performance change kept every page's numbers.
 ``dump`` calls the same functions the HTTP handler calls (no server, no
 response cache) for a fixed set of requests derived from the database itself:
 the Overview under several filters, All Games, the most-played decks, games
-spread across the history, opponents and cards. Each payload is written as
-one JSON file, with the cold time and size of every request printed and saved
-as ``timings.json``. Use a copy of the database (``build_scaled_db.py`` or
+spread across the history, opponents, opponent decks and cards. Each payload
+is written as one JSON file, with the cold time and size of every request
+printed and saved as ``timings.json``. Use a copy of the database (``build_scaled_db.py`` or
 SQLite's ``.backup``), never the live file's path. Day-window filters ("last
 7 days") count back from the newest game in the copy, not from the clock, so
 two dumps of one copy agree whenever they are made.
@@ -71,6 +71,7 @@ TIMED_GROUPS = (
     "deck",
     "game",
     "opponent",
+    "matchup",
     "card",
     "card-days-30",
     "card-deck",
@@ -147,6 +148,15 @@ def build_requests(
             season = conn.execute("SELECT MAX(season_ordinal) FROM rank_snapshots").fetchone()[0]
         except sqlite3.Error:
             season = None
+        # Opponent deck names as the Matchups rows name them, most faced first;
+        # none from a checkout without the focus view.
+        faced: Dict[str, int] = {}
+        if hasattr(dashboard, "matchup_detail"):
+            for row in dashboard._matchup_rows(conn, "1 = 1", []):
+                if row["opponent_deck"] is not None:
+                    name = str(row["opponent_deck"])
+                    faced[name] = faced.get(name, 0) + int(row["games"])
+        opponent_decks = sorted(faced, key=lambda name: (-faced[name], name))[:sample]
     finally:
         conn.close()
 
@@ -191,6 +201,10 @@ def build_requests(
     for name in opponents:
         requests.append(
             (f"opponent.{_slug(name)}", lambda name=name: d.opponent_detail(db_path, name))
+        )
+    for name in opponent_decks:
+        requests.append(
+            (f"matchup.{_slug(name)}", lambda name=name: d.matchup_detail(db_path, name))
         )
     for name in cards:
         requests.append((f"card.{_slug(name)}", lambda name=name: d.card_detail(db_path, name)))

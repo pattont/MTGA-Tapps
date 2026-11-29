@@ -10,6 +10,7 @@ import pytest
 
 from mtga_tracker import dashboard, game_derived
 from mtga_tracker.analytics import AnalyticsStore
+from mtga_tracker.colors import normalize_colors
 from mtga_tracker.dashboard import (
     _send_bytes,
     _timeline_text_segments,
@@ -5306,3 +5307,276 @@ def test_the_overview_tallies_opponent_colours_twice(tmp_path, monkeypatch):
 
     assert len(calls) == 2
     assert calls[0] == (dashboard._PLAYER_DECK_SQL,)
+
+
+def test_opponent_color_tallies_take_braces_in_a_group_expression(tmp_path):
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("b1", "Ladder", "win", "Boros Mouse", "Mono-Red Aggro", "list", None, "R"),
+            ("b2", "Ladder", "loss", "Boros Mouse", "Mono-Red Aggro", "list", None, "R"),
+        ],
+    )
+    expected = {("Ladder", "R", "win", "{x}"): 1, ("Ladder", "R", "loss", "{x}"): 1}
+
+    def tallies():
+        conn = _read_only(db_path)
+        try:
+            counted = dashboard._opponent_color_tallies(conn, "1 = 1", [], ("'{x}'",))
+        finally:
+            conn.close()
+        # Computed and stored letters are spelt differently ("RC", "CR").
+        return {
+            (fmt, normalize_colors(letters), outcome, *groups): count
+            for (fmt, letters, _commander, outcome, *groups), count in counted.items()
+        }
+
+    # Every game computed, then every game counted from its stored row.
+    assert tallies() == expected
+    game_derived.run_backfill(db_path, pause=0)
+    assert tallies() == expected
+
+
+def _matchup_sums(rows, opponent_deck):
+    """The focus view's totals from the Matchups rows of one opponent deck."""
+    rows = [row for row in rows if row["opponent_deck"] == opponent_deck]
+    return {
+        "games": sum(row["games"] for row in rows),
+        "wins": sum(row["wins"] for row in rows),
+        "losses": sum(row["losses"] for row in rows),
+        "g1": {
+            "wins": sum(row["g1_wins"] for row in rows),
+            "losses": sum(row["g1_losses"] for row in rows),
+        },
+        "later": {
+            "wins": sum(row["later_wins"] for row in rows),
+            "losses": sum(row["later_losses"] for row in rows),
+        },
+    }
+
+
+def _focus_totals(detail):
+    return {key: detail[key] for key in ("games", "wins", "losses", "g1", "later")}
+
+
+def test_matchup_detail_totals_equal_the_matchup_rows(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    checked = 0
+    for filters in ({}, {"deck": "Boros Mouse"}, {"deck": "Izzet Spells"}, {"since": "2026-06-05"}):
+        rows = dashboard_snapshot(db_path, **filters)["matchups"]
+        names = {row["opponent_deck"] for row in rows if row["opponent_deck"] is not None}
+        assert names
+        for name in names:
+            detail = dashboard.matchup_detail(db_path, name, **filters)
+            assert _focus_totals(detail) == _matchup_sums(rows, name), (filters, name)
+            expected_rate = dashboard._win_rate(detail["wins"], detail["losses"])
+            assert detail["win_rate"] == expected_rate
+            checked += 1
+    assert checked >= 6
+
+    detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+    assert _focus_totals(detail) == {
+        "games": 4,
+        "wins": 3,
+        "losses": 1,
+        "g1": {"wins": 0, "losses": 1},
+        "later": {"wins": 2, "losses": 0},
+    }
+    assert detail["win_rate"] == 75.0
+    assert detail["last_faced"] == "2026-06-05T00:30:00"
+    assert (detail["opponent_deck"], detail["colors"], detail["source"]) == (
+        "Mono-Red Aggro",
+        "R",
+        "list",
+    )
+
+
+def test_matchup_detail_splits_play_and_draw_by_went_first(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.executemany(
+            "update participants set went_first = ? where id = ?",
+            [(1, "p-a1"), (1, "p-m5-c"), (0, "p-m5-b"), (None, "p-m5-a")],
+        )
+
+    detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+
+    assert (detail["wins"], detail["losses"]) == (3, 1)
+    # m5-a, a win with no turn order, counts in neither.
+    assert detail["play"] == {"wins": 1, "losses": 1}
+    assert detail["draw"] == {"wins": 1, "losses": 0}
+
+
+def _opponent_cards(db_path, rows):
+    """(game, card name, type, times played) rows for the opponent of each game."""
+    with sqlite3.connect(db_path) as conn:
+        conn.executemany(
+            "insert into game_card_summary "
+            "(game_id, participant_id, display_name, type_category, played_count) "
+            "values (?, ?, ?, ?, ?)",
+            [(game, f"o-{game}", name, kind, played) for game, name, kind, played in rows],
+        )
+
+
+def test_matchup_detail_lists_nonland_cards_by_games_played(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    mono_red = ("a1", "m5-c", "m5-b", "m5-a")
+    rows = [
+        # Two names of one card, one game holding both: two games.
+        ("a1", "Opt", "Instant", 1),
+        ("a1", "Opt (Instant)", "Instant", 1),
+        ("m5-c", "Opt (Instant)", "Instant", 2),
+        # Lands, by type or by the name's suffix, and a card never played.
+        *((game, "Mountain", "Land", 2) for game in mono_red),
+        *((game, "Swiftwater Cliffs (Land)", None, 1) for game in mono_red),
+        *((game, "Shock", "Instant", 0) for game in mono_red),
+        *((game, "Monastery Swiftspear (Creature)", "Creature", 1) for game in mono_red[:3]),
+        # Thirteen cards of one game each: only the first ten by name fit.
+        *(("m5-b", f"Card {letter}", "Creature", 1) for letter in "MLKJIHGFEDCBA"),
+        # The same name's Brawl and draft games are not its games.
+        ("br", "Brawl Only Card", "Creature", 1),
+        ("dr", "Draft Only Card", "Creature", 1),
+        ("br", "Opt", "Instant", 1),
+        ("dr", "Opt", "Instant", 1),
+        # Another deck's cards.
+        ("a2", "Dimir Card", "Creature", 1),
+        ("i1", "Dimir Card", "Creature", 1),
+    ]
+    _opponent_cards(db_path, rows)
+
+    cards = dashboard.matchup_detail(db_path, "Mono-Red Aggro")["cards"]
+
+    assert cards == [
+        {"display_name": "Monastery Swiftspear", "type_category": "Creature", "games": 3},
+        {"display_name": "Opt", "type_category": "Instant", "games": 2},
+        *(
+            {"display_name": f"Card {letter}", "type_category": "Creature", "games": 1}
+            for letter in "ABCDEFGHIJ"
+        ),
+    ]
+    # Faced twice: too few games for the list.
+    assert dashboard.matchup_detail(db_path, "Dimir Midrange")["cards"] == []
+    # Three games under a filter are enough; two are not.
+    assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", deck="Boros Mouse")["cards"] == cards
+    assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-05")["cards"] == []
+
+
+def test_matchup_detail_recent_is_the_newest_eight(tmp_path):
+    outcomes = ["loss", "win"] * 5
+    games = [
+        (f"l{n}", "Ladder", outcome, "Boros Mouse", "Lifegain", "rule", None, "W")
+        for n, outcome in enumerate(outcomes)
+    ]
+    # Newer than all of them, but a Brawl game.
+    games.append(("br", "Play_Brawl_Historic", "win", "Boros Mouse", "Lifegain", "rule", None, "W"))
+    db_path = _named_opponents_db(tmp_path, games)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update participants set went_first = 1 where id = 'p-l9'")
+        conn.execute("update participants set deck_name = NULL where id = 'p-l8'")
+
+    detail = dashboard.matchup_detail(db_path, "Lifegain")
+
+    assert detail["games"] == 10
+    assert [game["game_id"] for game in detail["recent"]] == [f"l{n}" for n in range(9, 1, -1)]
+    assert detail["recent"][0] == {
+        "game_id": "l9",
+        "started_at": "2026-06-03T00:09:00",
+        "deck_name": "Boros Mouse",
+        "outcome": "win",
+        "went_first": 1,
+        "format_label": "Standard Best-of-1 (Ranked)",
+    }
+    assert detail["recent"][1]["deck_name"] == "(unknown)"
+    assert detail["recent"][1]["went_first"] is None
+    assert detail["last_faced"] == "2026-06-03T00:09:00"
+
+
+def test_matchup_detail_leaves_out_brawl_and_limited_games(tmp_path):
+    db_path = _matchup_db(tmp_path)
+
+    detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+
+    assert detail["games"] == 4
+    assert {game["game_id"] for game in detail["recent"]} == {"a1", "m5-c", "m5-b", "m5-a"}
+    # A name faced only in Brawl or limited has no games here.
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update participants set deck_match = 'Golgari Food' where id = 'o-br'")
+        conn.execute("update participants set deck_match = 'Selesnya Go Wide' where id = 'o-dr'")
+    for name in ("Golgari Food", "Selesnya Go Wide"):
+        with pytest.raises(LookupError):
+            dashboard.matchup_detail(db_path, name)
+
+
+def test_matchup_detail_without_the_deck_match_columns_uses_the_ai_name(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    _drop_deck_match_columns(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(f"drop table if exists {game_derived.TABLE}")
+
+    detail = dashboard.matchup_detail(db_path, "Red Burn")
+
+    assert _focus_totals(detail) == {
+        "games": 1,
+        "wins": 1,
+        "losses": 0,
+        "g1": {"wins": 0, "losses": 0},
+        "later": {"wins": 0, "losses": 0},
+    }
+    assert (detail["colors"], detail["source"]) == ("", "ai")
+    assert [game["game_id"] for game in detail["recent"]] == ["a1"]
+    assert dashboard.matchup_detail(db_path, "Dimir Midrange")["games"] == 1
+    with pytest.raises(LookupError):
+        dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+
+
+def test_matchup_detail_unknown_or_empty_name_raises_lookup_error(tmp_path):
+    db_path = _matchup_db(tmp_path)
+
+    for name in ("", "   ", None, "No Such Deck", "mono-red aggro"):
+        with pytest.raises(LookupError):
+            dashboard.matchup_detail(db_path, name)
+    # A filter that leaves none of its games.
+    with pytest.raises(LookupError):
+        dashboard.matchup_detail(db_path, "Dimir Midrange", since="2026-06-05")
+    with pytest.raises(FileNotFoundError):
+        dashboard.matchup_detail(tmp_path / "missing.sqlite3", "Mono-Red Aggro")
+
+
+def test_matchup_route_answers_an_awkward_name(tmp_path):
+    from urllib.parse import quote
+
+    awkward = 'R&D "Burn" / 100%? #1'
+    db_path = _matchup_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update participants set deck_match = ? where id = 'o-a3'", (awkward,))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    replies = []
+    thread.start()
+    try:
+        for path in (
+            f"/api/matchup?opponent_deck={quote(awkward, safe='')}&deck=Boros%20Mouse",
+            "/api/matchup",
+            "/api/matchup?opponent_deck=",
+            "/api/matchup?opponent_deck=No%20Such%20Deck",
+        ):
+            conn = HTTPConnection("127.0.0.1", server.server_address[1])
+            try:
+                conn.request("GET", path)
+                response = conn.getresponse()
+                reply = (response.status, response.getheader("Cache-Control"), response.read())
+                replies.append(reply)
+            finally:
+                conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    status, cache_control, body = replies[0]
+    assert (status, cache_control) == (200, "no-store")
+    payload = json.loads(body)
+    assert payload["opponent_deck"] == awkward
+    assert (payload["games"], payload["wins"]) == (1, 1)
+    assert payload["recent"][0]["game_id"] == "a3"
+    assert [reply[0] for reply in replies[1:]] == [400, 400, 404]

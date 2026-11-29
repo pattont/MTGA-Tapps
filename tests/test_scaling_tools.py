@@ -115,6 +115,14 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     long history holds more games than that. Same shape at a small scale: more
     games than the pinned limit, read through every page's endpoint."""
     source = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(source) as conn:
+        # A named opponent deck, for the Matchups focus view.
+        conn.execute("UPDATE participants SET deck_archetype = 'Red Burn' WHERE role = 'opponent'")
+        conn.execute(
+            "INSERT INTO game_card_summary "
+            "(game_id, participant_id, display_name, type_category, played_count) "
+            "VALUES ('game-1', 'opponent-1', 'Shock (Instant)', 'Instant', 1)"
+        )
     games_before = _counts(source)["games"]
     limit = 100
     factor = limit // games_before + 20
@@ -132,6 +140,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "deck": dashboard.deck_detail(db_path, "Boros Mouse"),
                     "game": dashboard.game_detail(db_path, "game-1"),
                     "opponents": dashboard.opponents_list(db_path),
+                    "matchup": dashboard.matchup_detail(db_path, "Red Burn"),
                     "search": dashboard.global_search(db_path, "Boros", 8),
                 },
                 sort_keys=True,
@@ -154,6 +163,8 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     # Slicing the id lists changes nothing in any payload.
     assert read_everything() == unlimited
     assert unlimited["games"]["total"] > limit
+    assert unlimited["matchup"]["games"] > limit
+    assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
 
 
 def test_in_chunks_puts_every_id_in_exactly_one_slice(monkeypatch):
