@@ -7,10 +7,12 @@ file is built by the maintainer once a week; trackers download it.
 
 Not done yet: the file is not published. Until the bucket below exists, every
 tracker uses the copy bundled with the app, and the daily download fails quietly.
-Nothing has been checked in a running app during real games yet: the Opponents
-section and the deck page's Matchups were checked with tests and in Chrome and
-Firefox on a copy of a real database, and the numbers below come from the
-builder's own checks and a read-only report on one history.
+Nothing has been checked in a running app during real games yet. The Opponents
+section and the deck page's Matchups were checked with tests and on a copy of a
+real database: the Overview section in headless Chrome (1440 px, both themes) and
+headless Firefox (1440×800), the deck page's Matchups in headless Chrome (1440
+and 1100 px, both themes). The numbers below come from the builder's own checks
+and a read-only report on one history.
 
 ## What you see
 
@@ -186,7 +188,7 @@ The records against each name are counted the same way everywhere:
 - by the shown name, over the page's filters;
 - **Not named** holds the games whose opponent has only a colour name. It always
   sorts last and does not open;
-- Game 1 and Games 2-3 count only Bo3 matches, by Arena's own game number, so a
+- Game 1 and Games 2–3 count only Bo3 matches, by Arena's own game number, so a
   filter that leaves out game 1 never makes game 2 the first;
 - win rates over fewer than five decided games are shown faint, in brackets;
 - constructed games only: Brawl (its matchups are the commander tables) and formats
@@ -217,12 +219,12 @@ nav entry:
 
 The chosen view is remembered in the browser. Clicking an opponent deck opens it in
 place of the tiles and views: its record, On the play and On the draw, Game 1 and
-Games 2-3 (with Bo3 games only), your decks against it, the 12 nonland cards that
+Games 2–3 (with Bo3 games only), your decks against it, the 12 nonland cards that
 deck played in the most games (from 3 games), and the last 8 games, each linking to
 its game page. The open deck is not part of the page's address.
 
 **On each deck page**, Matchups (after Formats) is a list of opponent decks with the
-same pips, tag and faced bar, the record with a win/loss bar, Game 1 and Games 2-3
+same pips, tag and faced bar, the record with a win/loss bar, Game 1 and Games 2–3
 columns when the rows hold Bo3 games, search and ten lines a page. A named deck opens
 the same view for this deck, without "your decks against it". Vs Opponent Colors
 follows Matchups.

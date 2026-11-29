@@ -233,6 +233,14 @@ describe('OpponentGrid', () => {
     expect((faced(NOT_NAMED).querySelector('.opponent-grid-bar-fill') as HTMLElement).style.width).toBe('100%');
   });
 
+  it('draws a full faced bar when the only row is Not named', () => {
+    const notNamed = gridRow(NOT_NAMED, cell(3, 3), {}, { key: 'not-named', notNamed: true, opensFocus: false });
+    renderGrid({ model: makeModel([notNamed]) });
+    const faced = bodyRows()[0].querySelector('.opponent-grid-faced') as HTMLElement;
+    expect(faced).toHaveTextContent('6');
+    expect((faced.querySelector('.opponent-grid-bar-fill') as HTMLElement).style.width).toBe('100%');
+  });
+
   it('shows only the filtered rows when rows is given', () => {
     renderGrid({ rows: [landfall] });
     expect(rowLabels()).toEqual(['Landfall']);

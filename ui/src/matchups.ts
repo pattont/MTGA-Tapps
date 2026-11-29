@@ -17,7 +17,6 @@ export interface MatchupGroup {
   games: number;
   wins: number;
   losses: number;
-  winRate: number | null;
   /** Bo3 matches only: game 1, and games 2-3. */
   g1: Rate;
   later: Rate;
@@ -90,7 +89,6 @@ export function groupMatchups(rows: MatchupRow[]): MatchupGroup[] {
       games: sum('games'),
       wins,
       losses,
-      winRate: rateOf(wins, losses).rate,
       g1: rateOf(sum('g1_wins'), sum('g1_losses')),
       later: rateOf(sum('later_wins'), sum('later_losses')),
     };

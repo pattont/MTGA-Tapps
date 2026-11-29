@@ -188,7 +188,8 @@ function RowLabel({
 }
 
 function FacedCell({ row, model }: { row: GridRow; model: OpponentGridModel }) {
-  const width = model.maxGames > 0 ? Math.min(100, (100 * row.games) / model.maxGames) : 0;
+  // Scaled to named rows; with none named, a row with games is full (as on the deck page).
+  const width = model.maxGames > 0 ? Math.min(100, (100 * row.games) / model.maxGames) : row.games > 0 ? 100 : 0;
   const share = model.totalGames > 0 ? ((100 * row.games) / model.totalGames).toFixed(1) : '0.0';
   return (
     <td className="opponent-grid-faced">

@@ -120,7 +120,7 @@ describe('MatchupsTable', () => {
       }),
       ...BO1_ROWS,
     ]);
-    expect(headers()).toEqual(['Opponent deck', 'Faced', 'Record', 'Win rate', 'Game 1', 'Games 2-3']);
+    expect(headers()).toEqual(['Opponent deck', 'Faced', 'Record', 'Win rate', 'Game 1', 'Games 2–3']);
     const auras = bodyRows().find((tr) => tr.textContent?.includes('Mono-White Auras'));
     expect(numbers(auras!)).toEqual(['11', '4–7', '36%', '40%', '33%']);
   });
@@ -217,6 +217,18 @@ describe('MatchupsTable', () => {
       target: { value: 'orzhov' },
     });
     expect(names()).toEqual(['Orzhov Sacrifice']);
+  });
+
+  it('leaves Not named out while searching, even when the text matches', () => {
+    renderTable(BO1_ROWS);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search opponent decks' }), {
+      target: { value: 'a' },
+    });
+    expect(names()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice']);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search opponent decks' }), {
+      target: { value: '' },
+    });
+    expect(names()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice', 'Not named']);
   });
 
   it('says so when a search matches no opponent deck', () => {

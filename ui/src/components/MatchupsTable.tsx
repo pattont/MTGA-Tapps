@@ -148,7 +148,7 @@ function makeColumns(bo3: boolean, maxGames: number, onOpen: OpenLine): Column<M
       },
       {
         key: 'later',
-        header: 'Games 2-3',
+        header: 'Games 2–3',
         numeric: true,
         render: (line) => <RateCell rate={line.later} />,
         sortValue: rateSort((line) => line.later),
@@ -201,7 +201,8 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
   const visibleLines = useMemo(
     () =>
       query
-        ? lines.filter((line) => (line.opponentDeck ?? NOT_NAMED).toLocaleLowerCase().includes(query))
+        ? // "Not named" is not a deck name, so a search leaves it out (as on the Overview).
+          lines.filter((line) => line.opponentDeck !== null && line.opponentDeck.toLocaleLowerCase().includes(query))
         : lines,
     [lines, query],
   );

@@ -243,8 +243,9 @@ Primary code paths:
   `tests/test_dashboard_side_by_side.py` holds the page to the in-line answer.
   Where a section only counts games, SQLite counts them: `_opponent_color_tallies` groups
   the stored colour letters (and takes a row per game only for games with no current
-  `game_derived` row; its `group_sql` adds keys, so the Overview's two passes, by the
-  player's deck and by opponent deck name, stay on the request's thread),
+  `game_derived` row; its `group_sql` adds keys. Because a pass can take a row per game,
+  the Overview's two passes, by the player's deck and by opponent deck name, stay on the
+  request's thread),
   `_brawl_summary` groups by format and outcome, and
   `_deck_land_profile` reads each game's stored summary in the same statement as the game.
   The trend's range (`trend_days` / `trend_games`) changes the `trend` rows and nothing
@@ -1295,7 +1296,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `matchups` rows), "What they played against you" ("N of M games") and "Latest games"
   linking to the game pages. Deck page: section `deck-matchups` after Formats,
   `components/MatchupsTable.tsx`, a list (pips, source tag, faced bar, win/loss bar beside
-  the record, Game 1 / Games 2-3 columns only when the rows hold Bo3 games, search, 10 rows
+  the record, Game 1 / Games 2–3 columns only when the rows hold Bo3 games, search, 10 rows
   a page) whose named decks open the same focus view with the deck in its filters and no
   "Your decks against it" table. `deck-opponent-colors` (Vs Opponent Colors) follows it on
   the page and in `deckNavItems`.

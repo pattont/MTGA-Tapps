@@ -265,7 +265,9 @@ describe('OpponentsSection', () => {
     expect(within(table).getByRole('columnheader', { name: /Boros Mouse/ })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
     expect(
-      screen.getByText('Inferred from the cards each opponent revealed; games with no colored card count as Unknown.'),
+      screen.getByText(
+        'Inferred from the cards each opponent revealed. Games where they showed only colorless cards count as Colorless; games where they showed none are left out.',
+      ),
     ).toBeInTheDocument();
   });
 

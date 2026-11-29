@@ -29,7 +29,7 @@ names, for free, and a table of their record against each deck.
 
   ```
   Matchups                                  [Search]
-  Opponent deck          Games   Record   Win rate   Game 1   Games 2-3
+  Opponent deck          Games   Record   Win rate   Game 1   Games 2–3
   Mono-Green Landfall      14     9-5       64%        -         -
   Mono-White Auras         11     4-7       36%       40%       33%
   Orzhov Sacrifice          3     2-1      (67%)       -         -
@@ -37,7 +37,7 @@ names, for free, and a table of their record against each deck.
   ```
 
   Win rates under five games are shown faint and in brackets. The Game 1 and
-  Games 2-3 columns appear only when the games in view include Bo3 matches. On the
+  Games 2–3 columns appear only when the games in view include Bo3 matches. On the
   Overview each row opens to the player's own decks against that deck.
 - **In Brawl**, a deck type beside the commander: "Mono-Red Aggro". It says what the
   deck does and in which colours; it is not a list match.
@@ -467,7 +467,7 @@ sidebar entry for it (no Matchups entry).
   - **People:** today's Most-faced opponents table with its All opponents link.
 - **Focus.** Clicking an opponent deck (its row, a tile, a cell) replaces the views
   with that deck, under a "← All opponent decks" link and a "vs <name> ✕" chip:
-  - its record, and tiles for On the play, On the draw, Game 1 and Games 2-3 (the last
+  - its record, and tiles for On the play, On the draw, Game 1 and Games 2–3 (the last
     two only with Bo3 games; under 5 games faint and bracketed);
   - **Your decks against it**, every column sortable;
   - **What they played against you**: the 12 nonland cards that deck played in the
@@ -602,7 +602,7 @@ Where the code differs from the design above:
 - **The download thread is the tracker's.** It starts after "Now ready to track"
   beside the history pass (`tracker_analytics._start_deck_name_work`), not from the
   launcher, so the console tracker downloads too.
-- **The Bo3 split uses the stored game number.** Game 1 and Games 2-3 count
+- **The Bo3 split uses the stored game number.** Game 1 and Games 2–3 count
   `games.game_number` (1, above 1) in best-of-three matches, so a filter that leaves
   out game 1 never makes game 2 the first. Low-sample win rates are under five
   decided games.
@@ -658,13 +658,14 @@ here:
   the exact name has no constructed games in view (a name of only spaces is a 404 too).
   It goes through the response cache like the other pages.
 - **The deck page's list** has 10 lines a page (the Overview grid 12) and keeps its Game
-  1 and Games 2-3 columns when the rows hold Bo3 games.
+  1 and Games 2–3 columns when the rows hold Bo3 games.
 - **Two colour tallies.** On the Overview `_opponent_color_tallies` runs twice, both on
   the request's thread: once grouped by the player's deck (feeding `opponent_colors`
   and `opponent_color_decks`) and once by name and source (`matchup_decks`). While
   stored `game_derived` rows are still being filled, the games without one are computed
-  in both passes. On a 37,856-game copy with stored rows current (best of 3) the
-  Overview built in 2.13 s, against 1.99 s before; `matchup_detail` took 0.14-0.16 s over
-  the whole history.
+  in both passes. With the two new lists the Overview's build is 7% slower: 1.99 s to
+  2.13 s for a direct, uncached build in a script on a 37,856-game copy with stored rows
+  current (best of 3). Compare that only with itself, not with the Scaling row's figure in
+  the plans index. `matchup_detail` took 0.14-0.16 s over the whole history.
 - **Narrow widths.** Below 700 px the grid's name tag drops under the name to keep the
   fixed column narrow; the focus view's two columns stack under 900 px of section width.

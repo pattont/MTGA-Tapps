@@ -30,7 +30,8 @@ const VIEWS: { id: OpponentsView; label: string }[] = [
 ];
 const DECK_ROW_NOUN = { one: 'opponent deck', many: 'opponent decks' };
 const COLOR_ROW_NOUN = { one: 'opponent color', many: 'opponent colors' };
-const COLORS_NOTE = 'Inferred from the cards each opponent revealed; games with no colored card count as Unknown.';
+const COLORS_NOTE =
+  'Inferred from the cards each opponent revealed. Games where they showed only colorless cards count as Colorless; games where they showed none are left out.';
 
 function readView(): OpponentsView {
   try {

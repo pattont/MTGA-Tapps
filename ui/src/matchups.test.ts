@@ -46,7 +46,6 @@ describe('groupMatchups', () => {
     expect(group.games).toBe(10);
     expect(group.wins).toBe(5);
     expect(group.losses).toBe(4);
-    expect(group.winRate).toBeCloseTo(55.556, 2);
     expect(group.g1).toEqual({ wins: 1, losses: 2, rate: (100 * 1) / 3 });
     expect(group.later).toEqual({ wins: 2, losses: 1, rate: (100 * 2) / 3 });
   });
@@ -64,10 +63,6 @@ describe('groupMatchups', () => {
     ]);
   });
 
-  it('gives a group with no decided games no win rate', () => {
-    const [group] = groupMatchups([row({ games: 2 })]);
-    expect(group.winRate).toBeNull();
-  });
 });
 
 describe('hasBo3', () => {
