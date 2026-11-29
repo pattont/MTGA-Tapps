@@ -46,7 +46,7 @@ export interface OpponentGridModel {
   columns: string[];
   rows: GridRow[];
   totalGames: number;
-  /** The most games of any row, for the faced bar. */
+  /** The most games of any named row, for the faced bar ("Not named" would flatten it). */
   maxGames: number;
 }
 
@@ -90,7 +90,7 @@ function finish(columns: string[], rows: GridRow[]): OpponentGridModel {
     columns,
     rows: sortGridRows(rows, DEFAULT_SORT),
     totalGames: rows.reduce((total, row) => total + row.games, 0),
-    maxGames: rows.reduce((most, row) => Math.max(most, row.games), 0),
+    maxGames: rows.reduce((most, row) => (row.notNamed ? most : Math.max(most, row.games)), 0),
   };
 }
 
@@ -149,10 +149,19 @@ export function buildColorGrid(
   const deckRows = (Array.isArray(byDeck) ? byDeck : []).filter((row) => labels.has(row.color_label));
   const columns = deckColumns(deckRows, maxColumns);
   const shown = new Set(columns);
+  const byLabel = new Map<string, OpponentColorDeckRow[]>();
+  for (const deckRow of deckRows) {
+    const group = byLabel.get(deckRow.color_label);
+    if (group) {
+      group.push(deckRow);
+    } else {
+      byLabel.set(deckRow.color_label, [deckRow]);
+    }
+  }
   const rows = totalRows.map((total): GridRow => {
     const cells: Record<string, GridCell> = {};
-    for (const deckRow of deckRows) {
-      if (deckRow.color_label === total.color_label && shown.has(deckRow.deck_name)) {
+    for (const deckRow of byLabel.get(total.color_label) ?? []) {
+      if (shown.has(deckRow.deck_name)) {
         const cell = cells[deckRow.deck_name];
         if (cell) {
           addTo(cell, deckRow);
@@ -270,6 +279,9 @@ export function matchupHighlights(model: OpponentGridModel): {
   const mostFaced = sortGridRows(open, DEFAULT_SORT)[0] ?? null;
   const qualifying = open.filter((row) => row.total.wins + row.total.losses >= HIGHLIGHT_MIN_GAMES);
   const best = [...qualifying].sort(byRate(1))[0] ?? null;
-  const toughest = qualifying.filter((row) => row !== best).sort(byRate(-1))[0] ?? null;
+  const lowest = qualifying.filter((row) => row !== best).sort(byRate(-1))[0] ?? null;
+  // Nothing is toughest when it does no worse than the best.
+  const rate = (row: GridRow) => rateOf(row.total.wins, row.total.losses).rate;
+  const toughest = lowest && best && rate(lowest) !== rate(best) ? lowest : null;
   return { mostFaced, best, toughest };
 }

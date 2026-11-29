@@ -174,6 +174,20 @@ describe('buildDeckGrid', () => {
     expect(buildDeckGrid(older, info)).toEqual(empty);
   });
 
+  it('scales the faced bar to the named rows, though "Not named" has the most games', () => {
+    const model = buildDeckGrid(
+      [
+        row({ deck_name: 'Boros Mouse', opponent_deck: null, games: 20, wins: 10, losses: 10 }),
+        row({ deck_name: 'Boros Mouse', opponent_deck: 'Lifegain', games: 6, wins: 3, losses: 3 }),
+        row({ deck_name: 'Boros Mouse', opponent_deck: 'Burn', games: 2, wins: 1, losses: 1 }),
+      ],
+      info,
+    );
+    expect(model.maxGames).toBe(6);
+    expect(model.totalGames).toBe(28);
+    expect(buildDeckGrid([row({ opponent_deck: null, games: 3, wins: 1 })]).maxGames).toBe(0);
+  });
+
   it('makes one column for one own deck', () => {
     const model = buildDeckGrid(
       [
@@ -439,13 +453,26 @@ describe('matchupHighlights', () => {
   it('breaks a tie in win rate towards more games', () => {
     const highlights = matchupHighlights(
       model([
+        gridRow({ label: 'Lifegain', total: cell(6, 2) }),
+        gridRow({ label: 'Burn', total: cell(9, 3) }),
+        gridRow({ label: 'Elves', total: cell(2, 6) }),
+        gridRow({ label: 'Mill', total: cell(3, 9) }),
+      ]),
+    );
+    expect(highlights.best?.label).toBe('Burn');
+    expect(highlights.toughest?.label).toBe('Mill');
+  });
+
+  it('has no toughest when every qualifying deck has the best one’s rate', () => {
+    const highlights = matchupHighlights(
+      model([
         gridRow({ label: 'Lifegain', total: cell(4, 4) }),
         gridRow({ label: 'Burn', total: cell(5, 5) }),
         gridRow({ label: 'Elves', total: cell(6, 6) }),
       ]),
     );
     expect(highlights.best?.label).toBe('Elves');
-    expect(highlights.toughest?.label).toBe('Burn');
+    expect(highlights.toughest).toBeNull();
   });
 
   it('gives best and no toughest for one qualifying row', () => {
