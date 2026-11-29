@@ -1934,6 +1934,383 @@ button.opponent-grid-tile:hover {
   }
 }
 
+/* --- Matchup focus: one opponent deck in place of the grid --- */
+
+.matchup-focus {
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.matchup-focus-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.matchup-focus-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.matchup-focus-back:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent-strong);
+}
+
+.matchup-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 2px 4px 2px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  color: var(--accent-strong);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.matchup-focus-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.matchup-focus-chip-clear {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.matchup-focus-chip-clear:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.matchup-focus-back:focus-visible,
+.matchup-focus-chip-clear:focus-visible,
+.matchup-focus-game:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.matchup-focus-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
+}
+
+.matchup-focus-identity {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.matchup-focus-name {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+.matchup-focus-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.matchup-focus-summary {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-focus-rate {
+  color: var(--text);
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.matchup-focus-rate .low-sample,
+.matchup-focus-tile-rate .low-sample {
+  font-weight: 500;
+}
+
+.matchup-focus-rate-win {
+  color: var(--success);
+}
+
+.matchup-focus-rate-loss {
+  color: var(--danger);
+}
+
+.matchup-focus-total {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Two classes: .win-rate-track comes later and would set its own width. */
+.matchup-focus .matchup-focus-bar {
+  width: 150px;
+}
+
+.matchup-focus-status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.matchup-focus-error {
+  color: var(--danger);
+}
+
+.matchup-focus-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.matchup-focus-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-focus-tile-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.matchup-focus-tile-play .matchup-focus-tile-label {
+  color: var(--on-play);
+}
+
+.matchup-focus-tile-draw .matchup-focus-tile-label {
+  color: var(--on-draw);
+}
+
+.matchup-focus-tile-rate {
+  color: var(--text);
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.matchup-focus-tile-record {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.matchup-focus-tile-empty {
+  color: var(--subtle);
+  font-size: 0.9rem;
+}
+
+.matchup-focus-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+@container (max-width: 900px) {
+  .matchup-focus-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.matchup-focus-side {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.matchup-focus-panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.matchup-focus-panel-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.matchup-focus-panel .empty-state {
+  margin: 0;
+}
+
+.matchup-focus-record {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.matchup-focus .matchup-focus-record-bar {
+  width: 72px;
+}
+
+.matchup-focus-cards,
+.matchup-focus-games {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matchup-focus-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  font-size: 0.88rem;
+}
+
+.matchup-focus-card-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.matchup-focus-card-name > a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matchup-focus-card-type {
+  color: var(--subtle);
+  font-size: 0.74rem;
+}
+
+.matchup-focus-card-count {
+  min-width: 12ch;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.matchup-focus-game {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.matchup-focus-game:hover {
+  background: var(--row-hover-bg);
+}
+
+.matchup-focus-outcome {
+  flex: none;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  font-weight: 800;
+}
+
+.matchup-focus-outcome.badge-win {
+  background: color-mix(in srgb, var(--success) 20%, transparent);
+}
+
+.matchup-focus-outcome.badge-loss {
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+.matchup-focus-outcome.badge-draw {
+  background: color-mix(in srgb, var(--tie) 20%, transparent);
+}
+
+.matchup-focus-game-deck {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.matchup-focus-turn-order {
+  flex: none;
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 0.68rem;
+}
+
+.matchup-focus-game-date {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .win-rate-track {
   display: block;
   width: 88px;

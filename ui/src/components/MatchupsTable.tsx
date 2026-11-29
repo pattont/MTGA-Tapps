@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { MatchupRow } from '../api';
-import { LOW_SAMPLE, groupMatchups, hasBo3, rateOf, usableMatchupRows, type Rate } from '../matchups';
+import { groupMatchups, hasBo3, rateOf, usableMatchupRows, type Rate } from '../matchups';
 import { DeckLink } from './DeckLink';
+import { RateCell } from './RateCell';
 import { SortableTable, type Column } from './SortableTable';
 
 const NOT_NAMED = 'Not named';
@@ -29,21 +30,6 @@ interface MatchupLine {
   g1: Rate;
   later: Rate;
   subRows?: MatchupLine[];
-}
-
-function RateCell({ rate }: { rate: Rate }) {
-  if (rate.rate === null) {
-    return <>—</>;
-  }
-  const text = `${Math.round(rate.rate)}%`;
-  if (rate.wins + rate.losses < LOW_SAMPLE) {
-    return (
-      <span className="low-sample" title={`Fewer than ${LOW_SAMPLE} games`}>
-        ({text})
-      </span>
-    );
-  }
-  return <>{text}</>;
 }
 
 function isNotNamed(line: MatchupLine): boolean {
