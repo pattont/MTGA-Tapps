@@ -167,8 +167,8 @@ Primary code paths:
 - `src/mtga_tracker/format_normalizer.py`: single source of truth for raw queue/format labels and best-of inference. Unknown identifiers with an `Event` token or a terminal YYYYMMDD date are generic events: preserve and humanize them instead of guessing a constructed or Brawl format.
   `deck_pool(raw_format)` maps a match to its deck-names pool (`standard` / `explorer` /
   `historic` / `timeless` / `alchemy` / `brawl`, events by the format word in their id) or
-  None (limited, Midweek Magic, Jump In!, Color Challenge, unknown); deck naming and
-  Matchups read nothing else.
+  None (limited, Midweek Magic, Jump In!, Color Challenge, unknown); deck naming and the
+  matchup reads (`_matchup_rows`, `_matchup_deck_info`, `matchup_detail`) read nothing else.
 - `src/mtga_tracker/removal_classifier.py`: text-based card-role classification (removal /
   board wipe / bounce / counter) from Arena rules text, cached per grpId. Roles feed the
   played/drawn interaction stats; behavioral stats (things actually destroyed, countered,
@@ -243,7 +243,9 @@ Primary code paths:
   `tests/test_dashboard_side_by_side.py` holds the page to the in-line answer.
   Where a section only counts games, SQLite counts them: `_opponent_color_tallies` groups
   the stored colour letters (and takes a row per game only for games with no current
-  `game_derived` row), `_brawl_summary` groups by format and outcome, and
+  `game_derived` row; its `group_sql` adds keys, so the Overview's two passes, by the
+  player's deck and by opponent deck name, stay on the request's thread),
+  `_brawl_summary` groups by format and outcome, and
   `_deck_land_profile` reads each game's stored summary in the same statement as the game.
   The trend's range (`trend_days` / `trend_games`) changes the `trend` rows and nothing
   else, so `snapshot_body` (what `/api/snapshot` serves) caches the Overview once per set of
@@ -1235,15 +1237,68 @@ Preserve these behaviors unless the user explicitly changes requirements:
   previous one ended starts a new one; counted in SQL with `LAG`). Its Play / Draw column
   (teal/purple counts of `went_first`) sits before Win Rate and sorts by the draw share.
   Habits' "Games Into the Day" (`_fatigue_rows`) numbers each game within its day.
-- Matchups (`dashboard._matchup_rows`, in the Overview snapshot and the deck payload as
-  `matchups`; UI `ui/src/matchups.ts` + `components/MatchupsTable.tsx`): one row per (own
-  deck, shown opponent deck by `shown_name_sql`), `opponent_deck` null = "Not named" (sorts
-  last). Brawl and formats with no `deck_pool` are left out. The Bo3 split (`g1_*`,
-  `later_*`) counts only best-of-three matches by the stored `games.game_number` (1 = game
-  1, above 1 = later), never by position in view. Overview section `#matchups` after Decks
-  (rows open to the player's decks); deck page section `deck-matchups` after Formats (not
-  expandable). Win rates under `LOW_SAMPLE` (5) decided games are faint, in brackets;
-  Game 1 / Games 2-3 columns show only when the rows hold Bo3 games.
+- Matchups and the Overview's Opponents section. The rows: `dashboard._matchup_rows`, in
+  the Overview snapshot and the deck payload as `matchups` (UI helpers `ui/src/matchups.ts`):
+  one row per (own deck, shown opponent deck by `shown_name_sql`), `opponent_deck` null =
+  "Not named" (sorts last in every view and never opens). Brawl and formats with no
+  `deck_pool` are left out. The Bo3 split (`g1_*`, `later_*`) counts only best-of-three
+  matches by the stored `games.game_number` (1 = game 1, above 1 = later), never by
+  position in view. Win rates under `LOW_SAMPLE` (5) decided games are faint, in brackets.
+  Both payloads also carry `matchup_decks` (`_matchup_deck_info`: `[{opponent_deck, colors,
+  source}]` for each named deck of the same games, by name). `colors` is what the name's
+  first word states (`colors.colors_in_name`: one to three colours as `color_combo_label`
+  names them, `Mono-X` or `Mono X`, or `5c`; the four-colour words Dune/Glint/Ink/Witch/Yore
+  start ordinary deck names and are never read as colours), else `_colors_seen`: each
+  colour seen in at least half of the name's games that showed any colour, else the single
+  most seen (a tie to the first in WUBRG), `C` only when nothing but colourless cards was
+  seen. `source` (`deck_names_games.shown_source_sql`: `list`/`rule`/`ai`/`role`/`makeup`)
+  is the one most of the name's games gave, a tie to the stronger (`_MATCHUP_SOURCES`). The
+  snapshot also carries `opponent_color_decks` (`_color_deck_rows`: `[{color_label, colors,
+  deck_name, games, wins, losses}]`, the `opponent_colors` counts split by the player's
+  deck). `opponent_colors` and `matchups` are unchanged; both grids are built in the browser
+  (`ui/src/opponentGrid.ts`). The Overview runs `_opponent_color_tallies` twice, both on the
+  request's thread: once grouped by `_PLAYER_DECK_SQL` (feeding `opponent_colors` and
+  `opponent_color_decks`) and once by shown name and source (`matchup_decks`); while
+  `game_derived` rows are still being filled, the games without one are computed in both.
+  Overview: one section `#opponents` directly after Decks with one nav entry (`nav.ts`;
+  there is no `#matchups` section or entry), `components/OpponentsSection.tsx`. On top the
+  Most faced, Best matchup and Toughest matchup tiles (`matchupHighlights`, over rows that
+  open; Best and Toughest need `HIGHLIGHT_MIN_GAMES` (8) decided games, and Toughest is left
+  out when its win rate equals Best's; a tile opens its deck). Then a Decks / Colors /
+  People switch kept in localStorage `tapps.overview.opponentsView` (default Decks). Decks
+  and Colors are `components/OpponentGrid.tsx`: a row per opponent deck (colour pips, the
+  name's source tag from `SOURCE_LABELS`: Meta list / Archetype / Deck type / Deck AI) or
+  per opponent colour combination (its label links to All Games for those colours; colour
+  rows never open); a Faced bar scaled to the most-faced named row ("Not named" would
+  flatten it) with the row's share of the games; "All your decks"; then the player's
+  `MAX_DECK_COLUMNS` (7) most played decks. A cell is win rate over W–L on a red-to-green
+  tint (`cellTint`, full strength at `GRID_FULL_TINT_GAMES`, 5 decided games); no games is
+  a dot. Every column sorts (default most faced; a deck's column by games with that deck),
+  the label column is sticky, 12 rows a page with full pagination, and under the table a
+  count line (named rows · games; "Not named" adds games, not rows), a 0–100% legend and a
+  note on the tint. Search (opponent deck name) is on Decks only. People is the Most-faced
+  opponents table and its All opponents link. Opening an opponent deck (its label, a cell
+  or a tile) shows `components/MatchupFocus.tsx` in place of the tiles and views (hidden,
+  not unmounted, so sort, page and search survive); the focused deck is not part of the
+  address, and the view closes when the filters leave the deck out or the read answers
+  404. The view reads `GET /api/matchup?opponent_deck=<name>` with the page's `deck`,
+  `format`, `days`, `since` and `until` (`dashboard.matchup_detail`, through
+  `cached_response`; read-only; 400 without `opponent_deck`, 404 when the exact name has
+  no constructed games in view). It reads the same games as `_matchup_rows` and returns
+  `opponent_deck`, `colors`/`source` (by `_matchup_deck_info`'s rule), `games`, `wins`,
+  `losses`, `win_rate`, `last_faced`, `play`/`draw` (`participants.went_first`),
+  `g1`/`later` (Bo3 only), `cards` (`_matchup_cards`: the `_MATCHUP_CARDS_MAX` (12) nonland
+  cards that deck played in the most games, a card's "(Type)" names counted once a game;
+  empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games) and `recent` (the newest
+  `_MATCHUP_RECENT_GAMES`, 8). The view shows the record, On the play / On the draw tiles,
+  Game 1 / Games 2–3 tiles only with Bo3 games, "Your decks against it" (sortable, from the
+  `matchups` rows), "What they played against you" ("N of M games") and "Latest games"
+  linking to the game pages. Deck page: section `deck-matchups` after Formats,
+  `components/MatchupsTable.tsx`, a list (pips, source tag, faced bar, win/loss bar beside
+  the record, Game 1 / Games 2-3 columns only when the rows hold Bo3 games, search, 10 rows
+  a page) whose named decks open the same focus view with the deck in its filters and no
+  "Your decks against it" table. `deck-opponent-colors` (Vs Opponent Colors) follows it on
+  the page and in `deckNavItems`.
 - Records count calendar days, never the tracker session: the Live Scoreboard, the
   overlay footer, the Stream Kit and the Overview's Days all mean every game that
   started since local midnight (`live_api._day_bounds` / `DAY_WHERE`, a range on
@@ -1374,8 +1429,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   seats (`_observe_player_mulligans`, `GameState.mulligan_count_by_seat`); the opponent's
   count persists to `participants.mulligans` and the game page shows "Mulligans (You / Opp)".
   The player's own count still comes from the mulligan-prompt tracking.
-- Opponents: `top_opponents`, `opponents_list`, and the opponent page count a Bo3 match once
-  (grouped by `match_id`, `SUM(mw > ml)`); the UI rolls Bo3 games into one expandable row.
+- Opponents: `top_opponents` (the Overview Opponents section's People view), `opponents_list`,
+  and the opponent page count a Bo3 match once (grouped by `match_id`, `SUM(mw > ml)`); the UI
+  rolls Bo3 games into one expandable row.
 - Constructed Ranked lifetime and season match stats include `Brawl_Ladder` (Competitive
   Brawl), because its rank changes are constructed rank snapshots. Unranked Brawl queues
   remain excluded; a Bo3 match still counts once.

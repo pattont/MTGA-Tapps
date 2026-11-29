@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Your opponent's deck gets a real name, for free, and a Matchups table shows your record against each deck.**
+**Your opponent's deck gets a real name, for free, and a new Opponents section shows your record against each deck, with each of yours.**
 
 ### Opponent deck names
 
@@ -11,9 +11,14 @@
 - **One name per match, kept.** A Best-of-3 gets one name from all its games, and a name is never swapped for a vaguer one later. Games you recorded before this version are named in the background after launch.
 - **Deck AI names still count.** A name from the meta decks or the rules comes first; your Deck AI name comes next, before a name made from the deck's colors and card types.
 
-### Matchups
+### Opponents and Matchups
 
-- **Your record against each opponent deck**, in a new **Matchups** table on the Overview (in the sidebar after Decks) and on every deck page. On the Overview each row opens to show your own decks against that deck. With Best-of-3 matches in view, **Game 1** and **Games 2-3** columns show how you do before and after sideboarding. Win rates from fewer than five decided games are shown faint, in brackets; opponents with only a color name count as **Not named**. Brawl and limited games are left out.
+- **One Opponents section on the Overview**, right after Decks, with one entry in the sidebar. It takes the place of the Opponents section further down the page. On top, **Most faced**, **Best matchup** and **Toughest matchup** tiles (Best and Toughest need 8 decided games). Below them, three views, and the section remembers which one you picked.
+- **Decks:** a row for each opponent deck, with its colors, where its name came from (**Meta list**, **Archetype**, **Deck type** or **Deck AI**) and a bar for how often you face it. The columns are all your decks together, then your seven most played decks. Each cell shows your win rate over your record, on a green or red tint that gets stronger as the games add up; under five decided games the rate is in brackets. Every column sorts, and you can search by opponent deck. Opponents with only a color name count as **Not named**, at the bottom. Brawl and limited games are left out.
+- **Colors:** the same grid by opponent color combination, so you can see which of your decks handles which colors. A color still opens All Games for those colors.
+- **People:** your most-faced opponents and the link to All Opponents.
+- **Click an opponent deck** (its name, a cell or a tile) to see your record against it, on the play and on the draw, **Game 1** and **Games 2–3** when you played Best-of-3 (before and after sideboarding), your decks against it, the cards that deck played against you in the most games (once you have faced it three times) and your last eight games against it, each opening its game.
+- **Deck pages get a Matchups list:** that deck's record against each opponent deck, with the same colors and bars, Game 1 and Games 2–3 columns when Best-of-3 matches are in view, and the same view when you click a deck. **Vs Opponent Colors** now sits right after it.
 
 ### Settings
 

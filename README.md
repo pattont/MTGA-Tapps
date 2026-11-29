@@ -92,13 +92,16 @@ feature existed.
 
 **Opponent intelligence.** Revealed cards identify the opponent's colors, named
 with community archetype names (Dimir, Jeskai, Mono-Red…), tracked across your
-history so you can see which matchups actually beat you. An Opponents section
-shows your most-faced opponents and your record by opponent color combination,
-and the **All Opponents** page lists everyone you've ever been paired against
-(a Bo3 counts once) with a per-opponent page behind each name. With no key and
-no account, the opponent's deck gets a name from the current meta decks — "Mono-Green
-Landfall" instead of "Mono-Green" — and a **Matchups** table shows your record
-against each deck; see [Opponent deck names](#opponent-deck-names-and-matchups).
+history so you can see which matchups actually beat you. With no key and no
+account, the opponent's deck gets a name from the current meta decks — "Mono-Green
+Landfall" instead of "Mono-Green". The Overview's **Opponents** section, right
+after Decks, shows your record against each opponent deck with each of your decks,
+the same by opponent color combination, and your most-faced opponents; click an
+opponent deck for your record on the play and on the draw, the cards it played
+against you and your latest games against it. Each deck page has a **Matchups**
+list for that deck; see [Opponent deck names](#opponent-deck-names-and-matchups).
+The **All Opponents** page lists everyone you've ever been paired against (a Bo3
+counts once) with a per-opponent page behind each name.
 Optionally, bring your own AI key (OpenAI, Anthropic, Google, or xAI) and the
 tracker names the opponent's archetype — "Jeskai Control", "Gruul Aggro" — after
 each game.
@@ -568,10 +571,32 @@ opponent panel, the Stream Kit opponent widget and replays. In Brawl the command
 A Bo3 match gets one name, games recorded before this feature are named in the
 background, and a name, once given, is never swapped for a vaguer one.
 
-**Matchups**, on the Overview and on every deck page, is your record against each
-opponent deck, with game 1 and games 2–3 split out when Bo3 matches are in view.
-Games where the opponent only has a color name count as **Not named**. Brawl and
-limited games are left out.
+The Overview's **Opponents** section, right after Decks, starts with three tiles:
+the opponent deck you face most, your best matchup and your toughest (those two
+need 8 decided games). Below them, pick one of three views; the section remembers
+your choice:
+
+- **Decks**: a row for each opponent deck, with its colors, where its name came
+  from (Meta list, Archetype, Deck type or Deck AI) and a bar for how often you
+  face it. The columns are all your decks together, then your seven most played
+  decks. Each cell is your win rate over your record, on a green or red tint that
+  gets stronger as games add up; under five decided games the rate is in brackets.
+  Every column sorts, and you can search by opponent deck.
+- **Colors**: the same grid by opponent color combination. A color opens All Games
+  for those colors.
+- **People**: your most-faced opponents, with a link to All Opponents.
+
+Click an opponent deck (its name, a cell or a tile) to see your record against it,
+on the play and on the draw, in game 1 and games 2–3 when you played Bo3, your decks
+against it, the cards that deck played against you in the most games (from three
+games) and your last eight games against it.
+
+Each deck page has a **Matchups** list: that deck's record against each opponent
+deck, with game 1 and games 2–3 split out when Bo3 matches are in view, and the same
+view when you click a deck. **Vs Opponent Colors** follows it.
+
+Games where the opponent only has a color name count as **Not named** and sit at the
+bottom. Brawl and limited games are left out; the page's filters apply.
 
 The names come from one file that the tracker downloads from
 `decks.tappstracker.com` at most once a day; the app also ships a copy, so it
@@ -748,9 +773,9 @@ passed for that run.
 
 | Route | What you get |
 | --- | --- |
-| `#/` | Overview: metrics, best deck, trends, ranked progress, recent games, decks, Brawl, opponents |
+| `#/` | Overview: metrics, best deck, trends, ranked progress, recent games, decks, opponents, Brawl |
 | `#/live` | Live Scoreboard: the current game, today's record and games, play-by-play |
-| `#/deck/<name>` | Deck drill-down: cards, mulligans, versions, land stats, streaks, vs-colors, commanders |
+| `#/deck/<name>` | Deck drill-down: cards, mulligans, versions, land stats, streaks, matchups, vs-colors, commanders |
 | `#/game/<id>` | Game detail: draw quality, life chart, hands, timeline, notes |
 | `#/card/<name>` | Card drill-down: by-deck performance, repeat draws, opener impact |
 | `#/games` | Every tracked game with deck picker, format pills, and period filter |
@@ -767,7 +792,7 @@ passed for that run.
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
 `/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/opponents`,
-`/api/opponent`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
+`/api/opponent`, `/api/matchup`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
 actions save game notes/tags
 (`/api/game/annotation`) and settings (`/api/settings/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
@@ -870,7 +895,7 @@ guidance lives.
 - [Card database discovery](docs/MTGA_INSTALL_DISCOVERY.md) — resolution and troubleshooting
 - [Replay data contract](docs/REPLAY_FORMAT.md) — capture, stream and playback fields
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
-- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, Matchups and the weekly file
+- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Opponents section, Matchups and the weekly file
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 
 ## License

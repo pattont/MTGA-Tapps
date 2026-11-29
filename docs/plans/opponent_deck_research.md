@@ -2,10 +2,12 @@
 
 **Status (2026-11-27): built, needs a live check.** The design below was built as
 the [implementation plan](opponent_deck_names_plan.md) describes; where the build
-differs, see "As built" at the end. Current behaviour, the bucket setup (section 2a)
-and the builder's use are in the [deck names guide](../DECK_NAMES.md). Left: publish
-the file from the bucket (until then trackers use the bundled copy), a live check
-during real games on macOS and Windows 11, and a browser layout check. The matcher's
+differs, see "As built" at the end. Section 8a, the Opponents section, was built on
+2026-11-28 from [its own plan](opponents_section_plan.md). Current behaviour, the
+bucket setup (section 2a) and the builder's use are in the
+[deck names guide](../DECK_NAMES.md). Left: publish the file from the bucket (until
+then trackers use the bundled copy), a live check during real games on macOS and
+Windows 11, and a browser layout check of the Deck naming card. The matcher's
 numbers below were measured with a throwaway script against one real history.
 
 ## Why
@@ -421,7 +423,7 @@ the cards seen change.
   decks.
 - Columns sort; default is most games first. Paged like the Decks table.
 
-### 8a. The Opponents section (decided 2026-11-28, not built yet)
+### 8a. The Opponents section (decided and built 2026-11-28)
 
 Replaces the Overview's Matchups section from section 8 and its separate Opponents
 section. The query in section 8 stays.
@@ -628,3 +630,41 @@ Where the code differs from the design above:
   (Standard, Alchemy), 90% (Explorer, Timeless) and 87% (Historic). On one history
   (268 Standard games since 2026-09-29) 43% were named by lists (75% in ranked, 34% in
   unranked Play) and 71% in all.
+
+Section 8a, built 2026-11-28 ([plan](opponents_section_plan.md)), differs from its text
+here:
+
+- **No Toughest at the Best rate.** The Toughest matchup tile is left out when its win
+  rate equals Best's. The tiles read only decks that open, so "Not named" is never Most
+  faced.
+- **Colours from the name.** A name states its colours only in its first word: a one-,
+  two- or three-colour name ("Azorius", "Mono-Red", "Mono Red") or "5c". The
+  four-colour words (Dune, Glint, Ink, Witch, Yore) are not read as colours: they start
+  ordinary deck names ("Dune Chanter Ramp"). For colours seen, a tie for most seen goes
+  to the first in WUBRG, and the colours are "C" only when nothing but colourless cards
+  was seen. The name's tag is
+  the source most of its games gave, a tie to the stronger.
+- **The count line.** Under each grid a line counts its named rows and its games
+  ("Not named" adds games, not a row), beside a 0-100% legend and a note on the tint and brackets.
+- **The Faced bar** is scaled to the most-faced named deck ("Not named" would flatten
+  every other bar), and the grid prints each row's share of the games beside it.
+- **Search** is on the Decks view only; colour rows never open.
+- **The focus view** hides the tiles and views without unmounting them, so the grid
+  keeps its sort, page and search. It closes when the filters leave its deck out or the
+  read answers 404. Under 3 games the card list says when it will show; from 3 games
+  with no nonland card played it says none were seen. A card's names ("Opt",
+  "Opt (Instant)") count once a game.
+- **The endpoint.** `GET /api/matchup` answers 400 without `opponent_deck` and 404 when
+  the exact name has no constructed games in view (a name of only spaces is a 404 too).
+  It goes through the response cache like the other pages.
+- **The deck page's list** has 10 lines a page (the Overview grid 12) and keeps its Game
+  1 and Games 2-3 columns when the rows hold Bo3 games.
+- **Two colour tallies.** On the Overview `_opponent_color_tallies` runs twice, both on
+  the request's thread: once grouped by the player's deck (feeding `opponent_colors`
+  and `opponent_color_decks`) and once by name and source (`matchup_decks`). While
+  stored `game_derived` rows are still being filled, the games without one are computed
+  in both passes. On a 37,856-game copy with stored rows current (best of 3) the
+  Overview built in 2.13 s, against 1.99 s before; `matchup_detail` took 0.14-0.16 s over
+  the whole history.
+- **Narrow widths.** Below 700 px the grid's name tag drops under the name to keep the
+  fixed column narrow; the focus view's two columns stack under 900 px of section width.

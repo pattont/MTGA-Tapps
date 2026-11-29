@@ -7,8 +7,9 @@ file is built by the maintainer once a week; trackers download it.
 
 Not done yet: the file is not published. Until the bucket below exists, every
 tracker uses the copy bundled with the app, and the daily download fails quietly.
-Nothing has been checked in a running app yet: the Matchups layout was checked in
-Chrome and Firefox against made-up data, and the numbers below come from the
+Nothing has been checked in a running app during real games yet: the Opponents
+section and the deck page's Matchups were checked with tests and in Chrome and
+Firefox on a copy of a real database, and the numbers below come from the
 builder's own checks and a read-only report on one history.
 
 ## What you see
@@ -25,7 +26,7 @@ builder's own checks and a read-only report on one history.
 - **Stream Kit**: the `opponent` widget's deck name.
 - **Brawl**: the commander stays the deck's name, and the deck type sits beside it
   ("Commander · Mono-Red Aggro"). Brawl gets no list or rule names.
-- **Matchups**: a table on the Overview and on each deck page (below).
+- **Opponents** on the Overview and **Matchups** on each deck page (below).
 - **Settings → Features → Deck naming**: a switch for the daily download, on by
   default, with the date of the file in use and its sources.
 
@@ -85,8 +86,8 @@ used by every page:
 3. a `role` or `makeup` name;
 4. the colour name.
 
-Fixed names come first so a deck reads the same in every game and the Matchups table
-adds up. During a game the live pages try the commander (Brawl), then a list or rule
+Fixed names come first so a deck reads the same in every game and the matchup
+records add up. During a game the live pages try the commander (Brawl), then a list or rule
 name, then the guess from your own Deck AI-named history, then a role or makeup
 name, then the colours. Live naming uses the current game's cards only; the stored
 name uses every game of the match.
@@ -178,23 +179,56 @@ A reset empties the columns with the games; backups carry them with `participant
 The dashboard reads them only when they exist (it never migrates) and its cache
 follows the stored names.
 
-## The Matchups table
+## The Opponents section and Matchups
 
-On the Overview (its own nav entry, after Decks) and on each deck page (after
-Formats):
+The records against each name are counted the same way everywhere:
 
-- one line per opponent deck, by the shown name, with games, record and win rate;
-- **Not named** holds the games whose opponent has only a colour name, and always
-  sorts last;
-- **Game 1** and **Games 2-3** columns appear when the games in view include Bo3
-  matches. They use Arena's own game number, so a filter that leaves out game 1 never
-  makes game 2 the first;
+- by the shown name, over the page's filters;
+- **Not named** holds the games whose opponent has only a colour name. It always
+  sorts last and does not open;
+- Game 1 and Games 2-3 count only Bo3 matches, by Arena's own game number, so a
+  filter that leaves out game 1 never makes game 2 the first;
 - win rates over fewer than five decided games are shown faint, in brackets;
 - constructed games only: Brawl (its matchups are the commander tables) and formats
-  without a pool are left out;
-- the page's filters apply. On the Overview each line opens to your own decks against
-  that deck. Search, sorting by any column (most games first by default) and ten lines
-  a page, like the Decks table.
+  without a pool are left out.
+
+Each name also gets colour pips and a tag for where it came from (**Meta list** for
+`list`, **Archetype** for `rule`, **Deck type** for `role` and `makeup`, **Deck AI**).
+The colours are the ones the name states when its first word is a one-, two- or
+three-colour name ("Azorius Control", "Mono-Red Aggro") or "5c"; four-colour words
+are not read, since they start ordinary deck names ("Dune Chanter Ramp"). Otherwise
+they are each colour seen in at least half of that name's games that showed any
+colour, or the single most seen. The tag is the source most of its games gave.
+
+**On the Overview**, the Opponents section sits directly after Decks, with its own
+nav entry:
+
+- tiles for the opponent deck faced most, the best matchup and the toughest (those
+  two need 8 decided games; the toughest is left out when its rate equals the
+  best's);
+- **Decks**: a grid with a row per opponent deck (pips, tag, and a bar for how often
+  it is faced, scaled to the most-faced named deck) and columns for all your decks
+  and your seven most played decks. A cell is the win rate over W-L on a red-to-green
+  tint that reaches full strength at five decided games. Every column sorts (most
+  faced first by default), you can search, and 12 rows a page;
+- **Colors**: the same grid by opponent colour combination; a colour links to All
+  Games for those colours;
+- **People**: the most-faced opponents and the All opponents link.
+
+The chosen view is remembered in the browser. Clicking an opponent deck opens it in
+place of the tiles and views: its record, On the play and On the draw, Game 1 and
+Games 2-3 (with Bo3 games only), your decks against it, the 12 nonland cards that
+deck played in the most games (from 3 games), and the last 8 games, each linking to
+its game page. The open deck is not part of the page's address.
+
+**On each deck page**, Matchups (after Formats) is a list of opponent decks with the
+same pips, tag and faced bar, the record with a win/loss bar, Game 1 and Games 2-3
+columns when the rows hold Bo3 games, search and ten lines a page. A named deck opens
+the same view for this deck, without "your decks against it". Vs Opponent Colors
+follows Matchups.
+
+The open deck is read from `GET /api/matchup?opponent_deck=<name>` with the page's
+filters. The rest comes with the page.
 
 ## Maintaining the file
 
