@@ -420,11 +420,16 @@ def test_matchup_payloads_report_user_and_renamed_sources(tmp_path):
     assert "Dimir Midrange" not in info
 
     detail = dashboard.matchup_detail(db_path, ["Orzhov Lifegain", "Izzet Mice"])
-    assert detail["names"] == [
+    assert [{"name": entry["name"], "games": entry["games"]} for entry in detail["names"]] == [
         {"name": "Orzhov Lifegain", "games": 2},
         {"name": "Izzet Mice", "games": 1},
     ]
     assert detail["source"] == "renamed"
+    # Each name carries what its Rename button needs.
+    assert [(entry["source"], entry["type"]) for entry in detail["names"]] == [
+        ("renamed", "Lifegain"),
+        ("user", "Mice"),
+    ]
     with pytest.raises(LookupError):
         dashboard.matchup_detail(db_path, "Dimir Midrange")
 

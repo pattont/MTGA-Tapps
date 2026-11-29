@@ -5468,6 +5468,11 @@ def _matchup_sums(rows, opponent_deck):
     }
 
 
+def _name_games(detail):
+    """The names of a matchup detail with their games alone."""
+    return [{"name": entry["name"], "games": entry["games"]} for entry in detail["names"]]
+
+
 def _focus_totals(detail):
     return {key: detail[key] for key in ("games", "wins", "losses", "g1", "later")}
 
@@ -5660,7 +5665,7 @@ def test_matchup_detail_of_several_names_sums_them_and_lists_them(tmp_path):
     assert _focus_totals(both) == sums
     # The first name asked for; the names found, most games first.
     assert both["opponent_deck"] == "Dimir Midrange"
-    assert both["names"] == [
+    assert _name_games(both) == [
         {"name": "Mono-Red Aggro", "games": one["games"]},
         {"name": "Dimir Midrange", "games": other["games"]},
     ]
@@ -5673,11 +5678,14 @@ def test_matchup_detail_of_several_names_sums_them_and_lists_them(tmp_path):
 def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
     db_path = _matchup_db(tmp_path)
     detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
-    assert detail["names"] == [{"name": "Mono-Red Aggro", "games": 4}]
+    assert detail["names"] == [
+        {"name": "Mono-Red Aggro", "games": 4, "colors": "R", "source": "list", "type": "Aggro"}
+    ]
     assert dashboard.matchup_detail(db_path, ["Mono-Red Aggro"]) == detail
     assert dashboard.matchup_detail(db_path, ["Mono-Red Aggro", "Mono-Red Aggro"]) == detail
     assert list(detail) == [
         "opponent_deck",
+        "group",
         "colors",
         "source",
         "games",
@@ -5692,11 +5700,140 @@ def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
         "cards",
         "recent",
         "names",
+        "decks",
     ]
+    assert detail["group"] is None
     with pytest.raises(LookupError):
         dashboard.matchup_detail(db_path, [])
     with pytest.raises(LookupError):
         dashboard.matchup_detail(db_path, ["", "  "])
+
+
+def _lifegain_db(tmp_path):
+    """Three Lifegain names (one written in another case), an Aggro name and
+    a Brawl Lifegain game, against two of your decks."""
+    games = [
+        ("l1", "Ladder", "win", "Boros Mouse", "Orzhov Lifegain", "rule", None, "WB"),
+        ("l2", "Ladder", "loss", "Boros Mouse", "Orzhov Lifegain", "rule", None, "WB"),
+        ("l3", "Ladder", "win", "Izzet Spells", "Orzhov Lifegain", "rule", None, "WB"),
+        ("l4", "Ladder", "win", "Boros Mouse", "Mono-White Lifegain", "rule", None, "W"),
+        ("l5", "Historic_Ladder", "loss", "Izzet Spells", "Selesnya lifegain", "rule", None, "GW"),
+        ("r1", "Ladder", "loss", "Boros Mouse", "Mono-Red Aggro", "list", None, "R"),
+        ("br", "Play_Brawl_Historic", "win", "Boros Mouse", "Azorius Lifegain", "rule", None, "WU"),
+    ]
+    return _named_opponents_db(tmp_path, games)
+
+
+def _without_request_keys(detail):
+    return {key: value for key, value in detail.items() if key not in ("opponent_deck", "group")}
+
+
+def test_matchup_detail_of_a_group_is_the_detail_of_its_names(tmp_path):
+    db_path = _lifegain_db(tmp_path)
+    info = _matchup_decks(db_path)
+    names = [entry["opponent_deck"] for entry in info if entry["group"].casefold() == "lifegain"]
+    assert names == ["Mono-White Lifegain", "Orzhov Lifegain", "Selesnya lifegain"]
+
+    detail = dashboard.matchup_detail(db_path, group="lifegain")
+
+    # The group as the data spells it (the most-faced name's), and its names'
+    # detail, the Brawl game and the Aggro name left out.
+    assert (detail["opponent_deck"], detail["group"]) == ("Lifegain", "Lifegain")
+    assert _without_request_keys(detail) == _without_request_keys(
+        dashboard.matchup_detail(db_path, names)
+    )
+    assert detail["games"] == 5
+    assert [entry["name"] for entry in detail["names"]] == [
+        "Orzhov Lifegain",
+        "Mono-White Lifegain",
+        "Selesnya lifegain",
+    ]
+    # A group is asked for by its name alone: names beside it are not read.
+    assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", group=" Lifegain ") == detail
+    # The filters choose the names: under Boros Mouse, only two have games.
+    narrowed = dashboard.matchup_detail(db_path, group="Lifegain", deck="Boros Mouse")
+    assert [entry["name"] for entry in narrowed["names"]] == [
+        "Orzhov Lifegain",
+        "Mono-White Lifegain",
+    ]
+    assert narrowed["games"] == 3
+
+
+def test_matchup_detail_of_a_group_with_no_names_in_view_raises_lookup_error(tmp_path):
+    db_path = _lifegain_db(tmp_path)
+    for group in ("Tokens", "Orzhov", "Azorius Lifegain"):
+        with pytest.raises(LookupError):
+            dashboard.matchup_detail(db_path, group=group)
+    with pytest.raises(LookupError):
+        dashboard.matchup_detail(db_path, group="Lifegain", since="2027-01-01")
+    # An empty group is no group: the name is required again.
+    with pytest.raises(LookupError):
+        dashboard.matchup_detail(db_path, group="  ")
+
+
+def test_matchup_detail_decks_are_the_matchup_rows_by_your_deck(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    for filters in ({}, {"deck": "Boros Mouse"}, {"since": "2026-06-05"}):
+        rows = dashboard_snapshot(db_path, **filters)["matchups"]
+        for name in {row["opponent_deck"] for row in rows if row["opponent_deck"] is not None}:
+            expected = sorted(
+                (
+                    {
+                        "deck_name": row["deck_name"],
+                        "games": row["games"],
+                        "wins": row["wins"],
+                        "losses": row["losses"],
+                        "win_rate": row["win_rate"],
+                    }
+                    for row in rows
+                    if row["opponent_deck"] == name
+                ),
+                key=lambda row: (-row["games"], row["deck_name"].casefold()),
+            )
+            assert dashboard.matchup_detail(db_path, name, **filters)["decks"] == expected
+
+
+def test_matchup_detail_reads_the_names_a_slice_at_a_time(tmp_path, monkeypatch):
+    db_path = _lifegain_db(tmp_path)
+    _opponent_cards(
+        db_path,
+        [
+            *((game, "Sheltered by Ghosts", "Enchantment", 1) for game in ("l1", "l3", "l4", "l5")),
+            ("l2", "Lightning Helix", "Instant", 1),
+        ],
+    )
+    whole = dashboard.matchup_detail(db_path, group="Lifegain")
+    by_name = dashboard.matchup_detail(db_path, ["Orzhov Lifegain", "Mono-White Lifegain"])
+    monkeypatch.setattr(dashboard, "_SQL_IN_CHUNK", 1)
+    assert dashboard.matchup_detail(db_path, group="Lifegain") == whole
+    assert dashboard.matchup_detail(db_path, ["Orzhov Lifegain", "Mono-White Lifegain"]) == by_name
+    # A card's games across two slices count once each.
+    assert {
+        "display_name": "Sheltered by Ghosts",
+        "type_category": "Enchantment",
+        "games": 4,
+    } in whole["cards"]
+    assert [game["game_id"] for game in whole["recent"]] == ["l5", "l4", "l3", "l2", "l1"]
+
+
+def test_matchup_route_takes_a_group(tmp_path):
+    db_path = _lifegain_db(tmp_path)
+    replies = _get_all(
+        db_path,
+        [
+            "/api/matchup?group=Lifegain&deck=Boros%20Mouse",
+            "/api/matchup?group=",
+            "/api/matchup?group=%20",
+            "/api/matchup?group=Tokens",
+            "/api/matchup?group=Lifegain&since=2027-01-01",
+        ],
+    )
+    status, cache_control, body = replies[0]
+    assert (status, cache_control) == (200, "no-store")
+    assert json.loads(body) == dashboard.matchup_detail(
+        db_path, group="Lifegain", deck="Boros Mouse"
+    )
+    assert [reply[0] for reply in replies[1:]] == [400, 400, 404, 404]
 
 
 def test_matchup_detail_unknown_or_empty_name_raises_lookup_error(tmp_path):
@@ -5797,7 +5934,7 @@ def test_matchup_route_takes_opponent_deck_more_than_once(tmp_path):
     assert status == 200
     payload = json.loads(body)
     assert payload["opponent_deck"] == "Mono-Red Aggro"
-    assert payload["names"] == [
+    assert _name_games(payload) == [
         {"name": "Mono-Red Aggro", "games": 4},
         {"name": awkward, "games": 1},
     ]
