@@ -105,6 +105,12 @@ def load_replay_rows(conn: sqlite3.Connection, game_id: str) -> Optional[Dict[st
                 participant_ids,
             )
         )
+    # The player's rename rules, only when there are any (the stream header
+    # shows the opponent's deck by them; a fixture without the key has none).
+    if _table_exists(conn, "deck_name_renames"):
+        rules = _rows(conn.execute("SELECT from_name, to_name FROM deck_name_renames"))
+        if rules:
+            rows["deck_name_renames"] = rules
     rows["game_events"] = _rows(
         conn.execute(
             "SELECT * FROM game_events WHERE game_id = ? ORDER BY event_time, id", (game_id,)

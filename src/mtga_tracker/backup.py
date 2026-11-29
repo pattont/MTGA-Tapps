@@ -893,6 +893,8 @@ def restore_backup(
 MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "sqlite_sequence", "cards", "managed_deck_transfers", "maintenance_state",
                      # Derived per game from this database's own cards table; recomputed for merged games.
                      "game_derived",
+                     # Rules, not game rows: merged by name below (the local rule wins).
+                     "deck_name_renames",
                      "managed_decks", "managed_deck_revisions", "managed_deck_cards", "managed_deck_bindings", "managed_deck_collections"}
 
 
@@ -997,6 +999,9 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         merged_sessions = [str(r[0]) for r in conn.execute("SELECT id FROM temp.new_sessions")]
         repair_swapped_log_dates(conn, session_ids=merged_sessions)
         counts.update(merge_library(conn))
+        from .deck_name_edits import merge_rules
+
+        counts["deck_name_renames"] = merge_rules(conn, "src")
         # Merged rows are older than every startup watermark: the next launch
         # must run its repair passes over everything once more.
         if conn.execute(

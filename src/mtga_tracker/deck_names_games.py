@@ -14,9 +14,10 @@ saved, inside its own write transaction. Nothing here commits: the caller owns
 the transaction. It only reads and updates rows that exist, so it is safe for a
 match whose later games are still being played.
 
-A stored name is never replaced by a weaker one (list > rule > role > makeup >
-none): when the new result ranks below the best already stored on the match,
-that one is kept and written to every game of the match.
+A stored name is never replaced by a weaker one (user > list > rule > role >
+makeup > none): when the new result ranks below the best already stored on the
+match, that one is kept and written to every game of the match. A ``user``
+name (the player's, ``deck_name_edits``) therefore survives every pass.
 
 Older games are named by ``fill_history`` on a daemon thread
 (``start_history``, after "Now ready to track"); a new deck-names file names
@@ -55,8 +56,9 @@ _LAND_SUFFIX_RE = re.compile(r"\(\s*land\s*\)\s*$", re.IGNORECASE)
 #: patterns each).
 _NAME_CHUNK = 200
 #: How a source ranks: a stored name is only replaced by an equal or better one.
-#: NULL (never tried) and any unknown value rank lowest.
-_SOURCE_RANK = {"list": 4, "rule": 3, "role": 2, "makeup": 1, NOTHING_FOUND: 0}
+#: NULL (never tried) and any unknown value rank lowest. A name the player set
+#: (``user``) outranks every name the matcher gives, so it is never replaced.
+_SOURCE_RANK = {"user": 5, "list": 4, "rule": 3, "role": 2, "makeup": 1, NOTHING_FOUND: 0}
 #: Matches named per transaction by the history pass and the re-match. The
 #: game-end save waits on ``WRITE_LOCK`` while a batch holds it: about 0.8 ms
 #: a match on a warm 1,300-game copy (a 200-match batch held it 150-170 ms;
@@ -95,19 +97,81 @@ def columns_ready(conn: sqlite3.Connection) -> bool:
 _FIXED_SOURCES = ("list", "rule")
 _LOOSE_SOURCES = ("role", "makeup")
 AI_SOURCE = "ai"
+#: A name the player set for one match (``deck_name_edits``): shown before every
+#: other, never replaced by the matcher or a pass, never renamed.
+USER_SOURCE = "user"
+#: The source of a shown name that a rename rule gave.
+RENAMED_SOURCE = "renamed"
+#: The player's rename rules (migration 41): every shown name other than a
+#: ``user`` one whose text matches a ``from_name`` (without regard to ASCII
+#: case, as SQLite's NOCASE compares) is shown as its ``to_name``.
+RENAMES_TABLE = "deck_name_renames"
+
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def fold(name: str) -> str:
+    """``name`` as a rename rule's key: ASCII letters lower-cased and nothing
+    else changed, exactly as SQLite's NOCASE compares, so the Python and SQL
+    rules always pick the same rule."""
+    return str(name).translate(_ASCII_LOWER)
+
+
+def renames(conn: sqlite3.Connection) -> Dict[str, str]:
+    """The rename rules, ``fold(from_name)`` to ``to_name``; ``{}`` without the
+    table (a database the tracker has not opened since the update) or when it
+    cannot be read. Read once per request."""
+    try:
+        rows = conn.execute(f"SELECT from_name, to_name FROM {RENAMES_TABLE}").fetchall()
+    except sqlite3.Error:
+        return {}
+    return {fold(from_name): str(to_name) for from_name, to_name in rows if from_name and to_name}
+
+
+def name_sql_flags(conn: sqlite3.Connection) -> Tuple[bool, bool]:
+    """``(has_columns, has_renames)`` for ``shown_name_sql``: whether the
+    deck-match columns exist, and whether any rename rule does (with none the
+    SQL never reads the rules table)."""
+    return columns_ready(conn), bool(renames(conn))
+
+
+def renamed(name: Optional[str], rules: Optional[Dict[str, str]]) -> Optional[str]:
+    """The name a rule shows ``name`` as, or None when no rule matches."""
+    if not rules or not _has_text(name):
+        return None
+    return rules.get(fold(str(name)))
 
 
 def shown_name(
-    deck_match: Optional[str], deck_match_source: Optional[str], deck_archetype: Optional[str]
+    deck_match: Optional[str],
+    deck_match_source: Optional[str],
+    deck_archetype: Optional[str],
+    renames: Optional[Dict[str, str]] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """The opponent deck name every reader shows, with where it came from.
 
-    A ``list`` or ``rule`` name first, then the AI name (source ``ai``), then a
-    ``role`` or ``makeup`` name; ``(None, None)`` when there is none, and the
-    reader shows the colour name. An empty name is no name, and so is a matched
-    name whose source is ``none``, NULL or unknown. ``shown_name_sql`` is the
-    same rule in SQL.
+    A name the player set (source ``user``) first. Then a ``list`` or ``rule``
+    name, then the AI name (source ``ai``), then a ``role`` or ``makeup`` name;
+    ``(None, None)`` when there is none, and the reader shows the colour name.
+    An empty name is no name, and so is a matched name whose source is
+    ``none``, NULL or unknown. A name other than a ``user`` one that matches a
+    rule of ``renames`` (``deck_names_games.renames``) is shown as the rule's
+    name, with source ``renamed``. ``shown_name_sql`` is the same rule in SQL.
     """
+    if deck_match_source == USER_SOURCE and _has_text(deck_match):
+        return deck_match, USER_SOURCE
+    name, source = automatic_name(deck_match, deck_match_source, deck_archetype)
+    target = renamed(name, renames)
+    if target is not None:
+        return target, RENAMED_SOURCE
+    return name, source
+
+
+def automatic_name(
+    deck_match: Optional[str], deck_match_source: Optional[str], deck_archetype: Optional[str]
+) -> Tuple[Optional[str], Optional[str]]:
+    """``shown_name`` without the player's names and rules: the name the
+    tracker gave (what a rule renames, and what "Renamed from" names)."""
     matched = deck_match if _has_text(deck_match) else None
     if matched is not None and deck_match_source in _FIXED_SOURCES:
         return matched, deck_match_source
@@ -118,22 +182,51 @@ def shown_name(
     return None, None
 
 
-def shown_name_sql(alias: str, has_columns: bool) -> str:
+def shown_name_sql(alias: str, has_columns: bool, has_renames: bool = False) -> str:
     """``shown_name``'s name as one SQL expression over the participants row
     ``alias``, NULL when there is none; usable in SELECT and GROUP BY. Without
-    the deck-match columns (``columns_ready`` false) it is the AI name."""
+    the deck-match columns (``columns_ready`` false) it is the AI name. Only
+    with ``has_renames`` does it read the rules table (one indexed lookup a
+    row)."""
+    automatic = automatic_name_sql(alias, has_columns)
+    if not has_renames:
+        return _with_user(alias, has_columns, f"{alias}.deck_match", automatic)
+    rule = f"(SELECT r.to_name FROM {RENAMES_TABLE} r WHERE r.from_name = ({automatic}))"
+    return _with_user(alias, has_columns, f"{alias}.deck_match", f"COALESCE({rule}, {automatic})")
+
+
+def shown_source_sql(alias: str, has_columns: bool, has_renames: bool = False) -> str:
+    """``shown_name``'s source as one SQL expression, beside ``shown_name_sql``:
+    ``'user'``, ``'renamed'``, ``'list'``, ``'rule'``, ``'ai'``, ``'role'``,
+    ``'makeup'``, or NULL when there is no name."""
+    automatic = _shown_case(alias, has_columns, f"{alias}.deck_match_source", f"'{AI_SOURCE}'")
+    if has_renames:
+        name = automatic_name_sql(alias, has_columns)
+        automatic = (
+            f"CASE WHEN EXISTS (SELECT 1 FROM {RENAMES_TABLE} r WHERE r.from_name = ({name})) "
+            f"THEN '{RENAMED_SOURCE}' ELSE {automatic} END"
+        )
+    return _with_user(alias, has_columns, f"'{USER_SOURCE}'", automatic)
+
+
+def automatic_name_sql(alias: str, has_columns: bool) -> str:
+    """``automatic_name``'s name as one SQL expression (the name a rule
+    matches), NULL when there is none."""
     return _shown_case(alias, has_columns, f"{alias}.deck_match", f"{alias}.deck_archetype")
 
 
-def shown_source_sql(alias: str, has_columns: bool) -> str:
-    """``shown_name``'s source as one SQL expression, beside ``shown_name_sql``:
-    ``'list'``, ``'rule'``, ``'ai'``, ``'role'``, ``'makeup'``, or NULL when
-    there is no name."""
-    return _shown_case(alias, has_columns, f"{alias}.deck_match_source", f"'{AI_SOURCE}'")
+def _with_user(alias: str, has_columns: bool, user_value: str, otherwise: str) -> str:
+    """``otherwise``, after a name the player set (``user_value`` for it)."""
+    if not has_columns:
+        return otherwise
+    return (
+        f"CASE WHEN {alias}.deck_match_source = '{USER_SOURCE}' "
+        f"AND TRIM({alias}.deck_match) != '' THEN {user_value} ELSE {otherwise} END"
+    )
 
 
 def _shown_case(alias: str, has_columns: bool, matched_value: str, ai_value: str) -> str:
-    """``shown_name``'s rule as a CASE over the participants row ``alias``,
+    """``automatic_name``'s rule as a CASE over the participants row ``alias``,
     giving ``matched_value`` for a matched name and ``ai_value`` for the AI name."""
     has_ai = f"TRIM({alias}.deck_archetype) != ''"
     if not has_columns:
@@ -437,7 +530,9 @@ def rematch_current(
                 "JOIN matches m ON m.id = g.match_id "
                 "JOIN participants p ON p.game_id = g.id AND p.role = 'opponent' "
                 f"WHERE m.format IN ({placeholders}) GROUP BY g.match_id "
-                "HAVING MAX(p.deck_match_source IS NULL OR p.deck_match_source != 'list') = 1",
+                "HAVING MAX(p.deck_match_source IS NULL OR p.deck_match_source != 'list') = 1 "
+                # A name the player set is never named again.
+                "AND MAX(p.deck_match_source = 'user') IS NOT 1",
                 chunk,
             ):
                 started = _moment(game_start(first))

@@ -1549,9 +1549,9 @@ def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> Li
     never saved, never makes game 2 the first. A game without a number
     counts in neither half.
     """
-    has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
+    has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     deck_sql = "COALESCE(pp.deck_name, '(unknown)')"
-    opponent_sql = deck_names_games.shown_name_sql("po", has_columns)
+    opponent_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     rows = conn.execute(
         f"""
         SELECT
@@ -1610,7 +1610,15 @@ def _matchup_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> Li
 
 
 #: Where a shown name comes from, strongest first: a tie goes to the first.
-_MATCHUP_SOURCES = ("list", "rule", deck_names_games.AI_SOURCE, "role", "makeup")
+_MATCHUP_SOURCES = (
+    deck_names_games.USER_SOURCE,
+    deck_names_games.RENAMED_SOURCE,
+    "list",
+    "rule",
+    deck_names_games.AI_SOURCE,
+    "role",
+    "makeup",
+)
 
 
 def _matchup_deck_info(
@@ -1629,14 +1637,14 @@ def _matchup_deck_info(
     word and ``group`` the archetype it is grouped under (``deck_names.split_name``
     and ``group_of`` with that source); names whose groups differ only in case
     share one spelling, that of the name with the most games."""
-    has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
+    has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     tallies = _opponent_color_tallies(
         conn,
         where,
         params,
         (
-            deck_names_games.shown_name_sql("po", has_columns),
-            deck_names_games.shown_source_sql("po", has_columns),
+            deck_names_games.shown_name_sql("po", has_columns, has_renames),
+            deck_names_games.shown_source_sql("po", has_columns, has_renames),
         ),
     )
     if tallies is None:
@@ -4681,6 +4689,7 @@ RESET_TABLES = (
     "tracker_sessions",
     "maintenance_state",
     "game_derived",
+    "deck_name_renames",
 )
 
 #: Tables a reset leaves alone, on purpose. Every table in the schema is in
@@ -5124,11 +5133,13 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
 
         # The matched deck name, once the tracker has added its columns (the
         # dashboard never migrates).
+        has_deck_match = deck_names_games.columns_ready(conn)
         deck_match_select = (
             "deck_match, deck_match_source,"
-            if deck_names_games.columns_ready(conn)
+            if has_deck_match
             else "NULL AS deck_match, NULL AS deck_match_source,"
         )
+        name_rules = deck_names_games.renames(conn)
         participant_rows = _dict_rows(
             conn.execute(
                 f"""
@@ -5615,15 +5626,31 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     opponent_payload = dict(opponent or {})
     opponent_payload["colors"] = opponent_colors
     opponent_payload["color_label"] = color_combo_label(opponent_colors)
-    shown, shown_source = deck_names_games.shown_name(
+    stored = (
         opponent_payload.get("deck_match"),
         opponent_payload.get("deck_match_source"),
         opponent_payload.get("deck_archetype"),
     )
+    shown, shown_source = deck_names_games.shown_name(*stored, name_rules)
     # The name Opponent Deck Type shows, and where it came from ("colors":
-    # the colour label, None when no colour is known).
+    # the colour label, None when no colour is known; "user": the player's;
+    # "renamed": a rename rule's, with the automatic name it replaces).
     opponent_payload["deck_label"] = shown if shown is not None else opponent_payload["color_label"]
     opponent_payload["deck_label_source"] = shown_source or "colors"
+    opponent_payload["deck_label_renamed_from"] = (
+        deck_names_games.automatic_name(*stored)[0]
+        if shown_source == deck_names_games.RENAMED_SOURCE
+        else None
+    )
+    # The type the name editor starts from ("" for a colour name).
+    opponent_payload["deck_label_type"] = (
+        _split_deck_name(shown, shown_source)[1] if shown is not None else ""
+    )
+    # Change (one match): constructed games of a database with the columns.
+    pool = deck_pool(game.get("raw_format")) if game.get("raw_format") else None
+    opponent_payload["deck_name_editable"] = bool(
+        opponent and has_deck_match and pool is not None and pool != "brawl"
+    )
     opponent_payload.setdefault("deck_match", None)
     opponent_payload.setdefault("deck_match_source", None)
     return {
@@ -5830,9 +5857,9 @@ def matchup_detail(
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
-        has_columns = {"deck_match", "deck_match_source"} <= _table_columns(conn, "participants")
+        has_columns, has_renames = deck_names_games.name_sql_flags(conn)
         # The name test joins the filter: SQLite reads the filtered games once.
-        shown_sql = deck_names_games.shown_name_sql("po", has_columns)
+        shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
         if len(wanted) == 1:
             named_where = f"{where} AND {shown_sql} = ?"
         else:
@@ -7504,11 +7531,25 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
             deck_match = _FINGERPRINT_DECK_MATCH_SQL if deck_names_games.columns_ready(conn) else ""
             sql = _FINGERPRINT_SQL.format(event_log=newest_event, deck_match=deck_match)
             row = conn.execute(sql).fetchone()
+            renames = (
+                conn.execute(
+                    f"SELECT from_name, to_name FROM {deck_names_games.RENAMES_TABLE} "
+                    "ORDER BY rowid"
+                ).fetchall()
+                if deck_match and _table_exists(conn, deck_names_games.RENAMES_TABLE)
+                else []
+            )
         if row is None:
             return None
         values = tuple(row)
         if deck_match:
-            names = str(values[-1] or "").encode("utf-8", "surrogatepass")
+            text = str(values[-1] or "")
+            if renames:
+                # The player's rename rules (migration 41) go in the same
+                # digest: a rule made, changed or removed moves it, and with
+                # none the fingerprint is what it always was.
+                text += "\x1c" + "\x1f".join(f"{source}\x1e{target}" for source, target in renames)
+            names = text.encode("utf-8", "surrogatepass")
             values = values[:-1] + (hashlib.blake2b(names, digest_size=16).hexdigest(),)
         # The games a page hides follow Settings → Saved game modes.
         return values + (_hidden_mode_keys(),)
@@ -8298,6 +8339,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
+        if parsed.path in ("/api/game/deck-name", "/api/deck-renames", "/api/deck-renames/remove"):
+            # Opponent deck names the player sets. Same guard as the other
+            # writes: only the local dashboard, and JSON only.
+            from . import deck_name_edits
+
+            origin = urlparse(self.headers.get("Origin") or "")
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or content_type != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard to name decks."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65_536:
+                    raise ValueError("Invalid body size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Body must be a JSON object."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                handled = deck_name_edits.handle_post(parsed.path, payload, self.db_path)
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
+            status, body = handled or (404, {"error": "Unknown deck name action."})
+            # The write is committed: drop what was built before it.
+            clear_response_cache()
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
         if parsed.path != "/api/game/annotation":
             self.send_error(404)
             return
@@ -8853,6 +8942,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             _send_bytes(
                 self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
+            return
+        if request_path == "/api/deck-renames":
+            from . import deck_name_edits
+
+            try:
+                status, body_json = deck_name_edits.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, {"error": "Not found"})
+            except Exception as exc:  # noqa: BLE001
+                status, body_json = 500, {"error": f"{type(exc).__name__}: {exc}"}
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body_json).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
             )
             return
         if request_path == "/api/deck-types":

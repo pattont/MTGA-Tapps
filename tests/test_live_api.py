@@ -1612,6 +1612,48 @@ def test_live_names_the_deck_from_a_list_before_the_history_guess(tmp_path, deck
     assert opponent["record"] is None
 
 
+def test_live_names_follow_a_rename_rule_without_a_query_per_poll(tmp_path, deck_file):
+    from mtga_tracker import deck_name_edits
+
+    store = _named_store(tmp_path)
+    _label_history(store.connect(), "White Weenie", [name.split(" (")[0] for name in _AURAS])
+    _log_line(store, "x", live=_named_live(_AURAS + ["Plains (Land)"], "W"))
+    store.close()
+    db_path = tmp_path / "tracker.sqlite3"
+    now, opponent = _payloads(db_path)
+    assert now["deck_match"] == {"name": "Mono-White Auras", "source": "list"}
+    body, etag = live_api.overlay_response(db_path)
+
+    deck_name_edits.create_rename(db_path, "Mono-White Auras", "W", "Enchantress")
+    deck_name_edits.create_rename(db_path, "White Weenie", "W", "Weenie")
+
+    now = live_api.build_live_payload(db_path, include_events=False)["now"]
+    # The name follows the rule; the source stays the file's (pages order by it).
+    assert now["deck_match"] == {"name": "Mono-White Enchantress", "source": "list"}
+    assert now["archetype_guess"]["archetype"] == "Mono-White Weenie"
+    body, new_etag = live_api.overlay_response(db_path)
+    assert new_etag != etag
+    assert json.loads(body)["opponent"]["deck"]["label"] == "Mono-White Enchantress"
+
+    # Polls read the rules from memory.
+    calls = []
+    real = deck_name_edits.deck_names_games.renames
+    deck_name_edits.deck_names_games.renames = lambda conn: calls.append(1) or real(conn)
+    try:
+        for _ in range(3):
+            live_api.build_live_payload(db_path, include_events=False)
+            live_api.build_overlay_payload(db_path)
+    finally:
+        deck_name_edits.deck_names_games.renames = real
+    assert calls == []
+
+    deck_name_edits.remove_rename(db_path, "Mono-White Auras")
+    assert live_api.build_live_payload(db_path, include_events=False)["now"]["deck_match"] == {
+        "name": "Mono-White Auras",
+        "source": "list",
+    }
+
+
 def test_overlay_attaches_no_record_to_a_role_name_and_keeps_the_colours_one(
     tmp_path, deck_file, monkeypatch
 ):

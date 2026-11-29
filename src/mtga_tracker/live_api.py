@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import deck_names_file, deck_names_games
+from . import deck_name_edits, deck_names_file, deck_names_games
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool
@@ -993,9 +993,30 @@ def _name_live_cards(
     )
 
 
-def _deck_match_payload(result: Optional[Match]) -> Optional[Dict[str, str]]:
-    """`now.deck_match`: the name and its source, or None."""
-    return {"name": result.name, "source": result.source} if result else None
+def _deck_match_payload(
+    result: Optional[Match], rules: Optional[Dict[str, str]] = None
+) -> Optional[Dict[str, str]]:
+    """`now.deck_match`: the name and its source, or None. A rename rule on
+    the name (`rules`, `deck_names_games.renames`) gives its name; the source
+    stays the file's, which is what the pages order names by."""
+    if not result:
+        return None
+    return {"name": _live_name(result.name, rules), "source": result.source}
+
+
+def _live_name(name: str, rules: Optional[Dict[str, str]]) -> str:
+    """`name`, or the name a rename rule shows it as."""
+    return deck_names_games.renamed(name, rules) or name
+
+
+def _renamed_guess(
+    guess: Optional[Dict[str, Any]], rules: Optional[Dict[str, str]]
+) -> Optional[Dict[str, Any]]:
+    """The archetype guess with a rename rule on its name applied."""
+    if not guess or not rules:
+        return guess
+    target = deck_names_games.renamed(guess.get("archetype"), rules)
+    return {**guess, "archetype": target} if target is not None else guess
 
 
 def _latest_event_game_id(conn: sqlite3.Connection, session_id: Optional[str]) -> Optional[str]:
@@ -1203,8 +1224,16 @@ def build_live_payload(
         session_id = status.get("session_id") if status else None
         # The deck-names file's version too: a new file names the opponent
         # again without any commit.
+        # And the rename rules written here (a rule made elsewhere moves
+        # data_version).
         memo_key: Optional[Tuple[Any, ...]] = (
-            (data_version, state, now.strftime("%Y-%m-%d"), deck_names_file.version())
+            (
+                data_version,
+                state,
+                now.strftime("%Y-%m-%d"),
+                deck_names_file.version(),
+                deck_name_edits.renames_generation(),
+            )
             if data_version is not None
             else None
         )
@@ -1288,6 +1317,9 @@ def _live_body(
         }
         if not colors["player"] and not colors["opponent"]:
             colors = _seat_colors(conn, feed_game_id)
+        # The player's rename rules apply to the live names too (kept in
+        # memory: no query per poll).
+        rules = deck_name_edits.cached_renames(conn, db_uri) if status.get("in_game") else {}
         now_payload = {
             "player_colors": colors["player"],
             "opponent_colors": colors["opponent"],
@@ -1338,11 +1370,14 @@ def _live_body(
             ),
             "rank": _rank_context(conn, source.get("format"), _day_bounds(day)[0]),
             "archetype_guess": (
-                _archetype_guess(
-                    conn,
-                    status.get("opponent_cards"),
-                    feed_game_id,
-                    source.get("opponent_colors"),
+                _renamed_guess(
+                    _archetype_guess(
+                        conn,
+                        status.get("opponent_cards"),
+                        feed_game_id,
+                        source.get("opponent_colors"),
+                    ),
+                    rules,
                 )
                 if status.get("in_game")
                 else None
@@ -1358,7 +1393,8 @@ def _live_body(
                         _json_list(status.get("opponent_commanders")),
                         status.get("game_started_at"),
                         cache_scope=db_uri,
-                    )
+                    ),
+                    rules,
                 )
                 if status.get("in_game")
                 else None
@@ -1500,6 +1536,7 @@ def reset_poll_connections() -> None:
     _draw_luck_cache.clear()
     _color_records_cache.clear()
     _live_match_cache.clear()
+    deck_name_edits.note_renames_changed()
     with _live_payload_lock:
         _live_payload_cache.clear()
         _linkable_cards_cache.clear()
@@ -1568,6 +1605,7 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
         status.get("draw_quality") if status else None,
         _tracker_state(status, now),
         deck_names_file.version(),
+        deck_name_edits.renames_generation(),
     )
     monotonic = time.monotonic()
     cached = _overlay_response_cache.get(db_uri)
@@ -1657,12 +1695,13 @@ def _overlay_opponent(
         source.get("game_started_at"),
         cache_scope=cache_scope,
     )
+    rules = deck_name_edits.cached_renames(conn, cache_scope)
     deck: Dict[str, Any] = {"label": None, "source": "none", "matched_cards": None}
     record: Optional[Dict[str, int]] = None
     if commanders:
         deck = {"label": " + ".join(commanders), "source": "commander", "matched_cards": None}
         if named is not None and named.source in TYPE_NAME_SOURCES:
-            deck["type"] = named.name
+            deck["type"] = _live_name(named.name, rules)
         records = _commander_record(conn, source.get("opponent_commanders"), exclude)
         if records:
             record = {"wins": records[0]["wins"], "losses": records[0]["losses"]}
@@ -1678,10 +1717,14 @@ def _overlay_opponent(
         # A role or makeup name only where the history has no guess.
         by_file = fixed or (named if guess is None else None)
         if by_file is not None:
-            deck = {"label": by_file.name, "source": by_file.source, "matched_cards": None}
+            deck = {
+                "label": _live_name(by_file.name, rules),
+                "source": by_file.source,
+                "matched_cards": None,
+            }
         elif guess:
             deck = {
-                "label": guess["archetype"],
+                "label": _live_name(guess["archetype"], rules),
                 "source": "history",
                 "matched_cards": guess["matched_cards"],
             }

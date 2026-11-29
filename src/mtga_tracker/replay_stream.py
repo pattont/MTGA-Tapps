@@ -393,7 +393,7 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
     ``seats[*].colors`` is left empty for the producer to fill once it knows
     which cards each seat showed.
     """
-    from .deck_names_games import shown_name
+    from .deck_names_games import fold, shown_name
     from .format_normalizer import normalize_match_format
 
     game = (rows.get("games") or [{}])[0]
@@ -421,6 +421,11 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
         if name:
             commanders.setdefault(str(row.get("participant_id")), []).append(str(name))
 
+    rules = {
+        fold(row["from_name"]): str(row["to_name"])
+        for row in rows.get("deck_name_renames") or []
+        if row.get("from_name") and row.get("to_name")
+    }
     seats: Dict[str, Dict[str, Any]] = {}
     for role, seat in (("player", player_seat), ("opponent", opponent_seat)):
         row = next((p for p in participants if p.get("role") == role), {}) or {}
@@ -434,7 +439,10 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
                 row.get("deck_name")
                 if role == "player"
                 else shown_name(
-                    row.get("deck_match"), row.get("deck_match_source"), row.get("deck_archetype")
+                    row.get("deck_match"),
+                    row.get("deck_match_source"),
+                    row.get("deck_archetype"),
+                    rules,
                 )[0]
             ),
             "starting_life": _int_or_none(row.get("starting_life")) or 20,

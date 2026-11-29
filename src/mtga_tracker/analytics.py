@@ -600,6 +600,15 @@ class AnalyticsStore:
             CREATE INDEX IF NOT EXISTS idx_game_derived_game
             ON game_derived(game_id);
 
+            -- The player's opponent deck rename rules (deck_name_edits.py):
+            -- every shown name matching from_name (without regard to case)
+            -- reads to_name. Migration 41 adds it to an older database.
+            CREATE TABLE IF NOT EXISTS deck_name_renames (
+                from_name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                to_name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
             INSERT OR IGNORE INTO schema_migrations(version, applied_at)
             VALUES (1, datetime('now'));
             """
@@ -786,6 +795,7 @@ class AnalyticsStore:
             (38, AnalyticsStore._migrate_v38_prune_console_logs),
             (39, AnalyticsStore._migrate_v39_library_remaining),
             (40, AnalyticsStore._migrate_v40_deck_match),
+            (41, AnalyticsStore._migrate_v41_deck_name_renames),
         )
 
     @staticmethod
@@ -1385,6 +1395,20 @@ class AnalyticsStore:
         ):
             if column not in existing:
                 conn.execute(f"ALTER TABLE participants ADD COLUMN {column} {column_type}")
+
+    @staticmethod
+    def _migrate_v41_deck_name_renames(conn: sqlite3.Connection) -> None:
+        """Add the player's opponent deck rename rules (``deck_name_edits``):
+        a name shown everywhere as another. Empty until the player renames."""
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS deck_name_renames (
+                from_name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                to_name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
 
     @staticmethod
     def _migrate_v20_poison_stat(conn: sqlite3.Connection) -> None:

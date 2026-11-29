@@ -1055,6 +1055,10 @@ SHOWN = [
     (("", "list", "Dimir Midrange"), ("Dimir Midrange", "ai")),
     # A source this build does not know is not a name.
     (("Izzet Prowess", "guess", None), (None, None)),
+    # A name the player set comes before every other; an empty one is none.
+    (("Boros Mice", "user", "Boros Aggro"), ("Boros Mice", "user")),
+    (("", "user", "Boros Aggro"), ("Boros Aggro", "ai")),
+    ((" ", "user", None), (None, None)),
 ]
 
 
@@ -1125,6 +1129,65 @@ def test_shown_source_sql_agrees_with_shown_name():
             for row in stored
         ]
         assert [found[index] for index in range(len(stored))] == expected, has_columns
+
+
+def test_shown_name_and_its_sql_agree_with_user_names_and_rename_rules():
+    """Every stored combination, with and without rules: the Python rule and
+    both SQL expressions pick the same name and source."""
+    rules = {"Izzet Prowess": "Izzet Tempo", "dimir midrange": "Dimir Control", "X": "Y"}
+    stored = [
+        (match, source, archetype)
+        for match in (None, "", " ", "X", "x", "Izzet Prowess", "izzet prowess ")
+        for source in (None, "none", "list", "rule", "role", "makeup", "user", "odd")
+        for archetype in (None, "", " ", "AI", "Dimir Midrange")
+    ]
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE participants "
+        "(id INTEGER, deck_match TEXT, deck_match_source TEXT, deck_archetype TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE deck_name_renames "
+        "(from_name TEXT NOT NULL COLLATE NOCASE UNIQUE, to_name TEXT NOT NULL, created_at TEXT)"
+    )
+    conn.executemany("INSERT INTO deck_name_renames VALUES (?, ?, 'x')", list(rules.items()))
+    conn.executemany(
+        "INSERT INTO participants VALUES (?, ?, ?, ?)",
+        [(index, *row) for index, row in enumerate(stored)],
+    )
+    folded = deck_names_games.renames(conn)
+    assert folded == {deck_names_games.fold(key): value for key, value in rules.items()}
+    for has_columns in (True, False):
+        for has_renames in (True, False):
+            name_sql = deck_names_games.shown_name_sql("p", has_columns, has_renames)
+            source_sql = deck_names_games.shown_source_sql("p", has_columns, has_renames)
+            if not has_renames:
+                assert "deck_name_renames" not in name_sql + source_sql
+                assert name_sql == deck_names_games.shown_name_sql("p", has_columns)
+            found = {
+                row[0]: (row[1], row[2])
+                for row in conn.execute(
+                    f"SELECT p.id, {name_sql}, {source_sql} FROM participants p"
+                )
+            }
+            for index, row in enumerate(stored):
+                inputs = row if has_columns else (None, None, row[2])
+                expected = deck_names_games.shown_name(*inputs, folded if has_renames else None)
+                assert found[index] == expected, (row, has_columns, has_renames)
+    # Spot checks: a user name is never renamed, a rule matches in any case.
+    assert deck_names_games.shown_name("X", "user", None, folded) == ("X", "user")
+    assert deck_names_games.shown_name("x", "list", None, folded) == ("Y", "renamed")
+    assert deck_names_games.shown_name(None, "none", "Dimir Midrange", folded) == (
+        "Dimir Control",
+        "renamed",
+    )
+    # The automatic name is what "Renamed from" names.
+    assert deck_names_games.automatic_name("Boros Mice", "user", "AI") == ("AI", "ai")
+
+
+def test_renames_without_the_table_is_empty():
+    conn = sqlite3.connect(":memory:")
+    assert deck_names_games.renames(conn) == {}
 
 
 # --- one bad match never stops the pass ---------------------------------------
