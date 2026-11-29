@@ -112,6 +112,11 @@ def _in_chunks(values: Iterable[Any]) -> Iterator[Tuple[str, List[Any]]]:
         yield ",".join("?" * len(chunk)), chunk
 
 
+#: Opponents the Overview's People view holds, most faced first. The All
+#: Opponents page lists everyone.
+_TOP_OPPONENTS_LIMIT = 50
+
+
 #: With at least this many games recorded, a page runs its independent
 #: statements side by side (``_PageReads``). The whole history counts, not
 #: the games in view: a filtered Overview still reads every deck's cards.
@@ -3660,7 +3665,8 @@ def dashboard_snapshot(
         )
         # Match-level record: a Bo3 counts once (you faced them once), with
         # the match decided by its games — not three separate rows of record.
-        # Every opponent in view, most faced first: the People view pages them.
+        # The most faced opponents in view: the People view pages them, and the
+        # All Opponents page lists the rest.
         top_opponent_rows_read = reads.rows(
             f"""
                 SELECT
@@ -3685,6 +3691,7 @@ def dashboard_snapshot(
                 )
                 GROUP BY opponent_name
                 ORDER BY games DESC, opponent_name
+                LIMIT {_TOP_OPPONENTS_LIMIT}
                 """,
             params,
         )

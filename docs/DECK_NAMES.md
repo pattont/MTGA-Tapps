@@ -328,8 +328,8 @@ nav entry:
   faced first by default), you can search, and 12 rows a page;
 - **Colors**: the same grid by opponent colour combination; a colour links to All
   Games for those colours;
-- **People**: every opponent in view, most faced first, 15 a page with full pagination,
-  and the All opponents link.
+- **People**: the 50 most faced opponents in view, 15 a page with full pagination,
+  and the All opponents link for the rest.
 
 The chosen view is remembered in the browser. Clicking an opponent deck opens it in
 place of the tiles and views: its record, On the play and On the draw, Game 1 and

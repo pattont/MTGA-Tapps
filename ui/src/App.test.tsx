@@ -1768,7 +1768,7 @@ describe('App', () => {
     expect(within(table).getByText('41')).toBeInTheDocument();
   });
 
-  it('pages every opponent in the People view, 15 a page', async () => {
+  it('pages the People view 15 a page', async () => {
     const peopleSnapshot = {
       ...snapshot,
       top_opponents: Array.from({ length: 40 }, (_, index) => ({
@@ -1797,10 +1797,31 @@ describe('App', () => {
     await user.click(within(pagination).getByRole('button', { name: 'Last page' }));
     expect(within(table).getAllByRole('row')).toHaveLength(11);
     expect(within(table).getByText('Opponent 40')).toBeInTheDocument();
-    // Sorting covers every opponent, not only the page shown.
+    // Sorting covers every row, not only the page shown.
     await user.click(within(table).getByRole('button', { name: /Matches/ }));
     expect(within(pagination).getByText('Showing 1-15 of 40')).toBeInTheDocument();
     expect(within(table).getByText('Opponent 40')).toBeInTheDocument();
+  });
+
+  it('says when the People view holds only the most faced opponents', async () => {
+    const peopleSnapshot = {
+      ...snapshot,
+      top_opponents: Array.from({ length: 50 }, (_, index) => ({
+        opponent_name: `Opponent ${index + 1}`,
+        games: 60 - index,
+        wins: 1,
+        losses: 1,
+        win_rate: 50,
+        last_played: '2026-05-01T19:00:00',
+      })),
+      opponents_total: 1099,
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(peopleSnapshot), { status: 200 })));
+    const user = userEvent.setup();
+    render(<App />);
+    const opponentsSection = (await screen.findByRole('heading', { name: 'Opponents' })).closest('section') as HTMLElement;
+    await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
+    expect(within(opponentsSection).getByText('The 50 most faced of 1099 opponents')).toBeInTheDocument();
   });
 
   it('counts a short People list in its footer', async () => {

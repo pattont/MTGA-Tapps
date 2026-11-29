@@ -1352,8 +1352,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `tapps.overview.opponentsGrouping`, default Archetype, shared with the deck page) says
   Exact name; the switch is hidden and names stay exact when the payload has no `group`
   (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks only. People is the Most-faced
-  opponents table (`top_opponents`: every opponent in view, most faced first, no row cap;
-  15 a page with full pagination, `PEOPLE_PAGE_SIZE`) and its All opponents link. Opening an opponent deck (its label, a cell
+  opponents table (`top_opponents`: the 50 most faced opponents in view, `dashboard._TOP_OPPONENTS_LIMIT`;
+  15 a page with full pagination, `PEOPLE_PAGE_SIZE`, and "The 50 most faced of N opponents" under it) and its All opponents link. Opening an opponent deck (its label, a cell
   or a tile) shows `components/MatchupFocus.tsx` in place of the tiles and views (hidden,
   not unmounted, so sort, page and search survive); the focused deck is not part of the
   address, and the view closes when the filters leave the deck out or the read answers

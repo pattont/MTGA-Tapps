@@ -840,8 +840,15 @@ const recentColumns: Column<RecentGameWithDrawQuality>[] = [
   },
 ];
 
-/** Rows a page of the Opponents section's People view (every opponent in view, most faced first). */
+/** Rows a page of the Opponents section's People view (the 50 most faced opponents in view). */
 const PEOPLE_PAGE_SIZE = 15;
+
+/** The line under the People table: how many of the opponents faced it holds. */
+function peopleCountLine(shown: number, total: number | undefined): string | null {
+  const everyone = total ?? shown;
+  if (shown <= PEOPLE_PAGE_SIZE) return `Showing 1–${shown} of ${everyone} opponents`;
+  return everyone > shown ? `The ${shown} most faced of ${everyone} opponents` : null;
+}
 
 const topOpponentColumns: Column<TopOpponentRow>[] = [
   {
@@ -1789,12 +1796,8 @@ function Dashboard({
               rows={topOpponents}
             />
             <div className="opponents-tablefoot">
-              {/* Past one page the table's own pager says how many there are. */}
-              <span className="opponents-count">
-                {topOpponents.length <= PEOPLE_PAGE_SIZE
-                  ? `Showing 1–${topOpponents.length} of ${snapshot.opponents_total ?? topOpponents.length} opponents`
-                  : null}
-              </span>
+              {/* Past one page the table's own pager counts its rows; say when they are not everyone. */}
+              <span className="opponents-count">{peopleCountLine(topOpponents.length, snapshot.opponents_total)}</span>
               <a className="pill-link" href={OPPONENTS_ROUTE_HASH}>
                 All opponents →
               </a>

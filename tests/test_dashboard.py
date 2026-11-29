@@ -3793,13 +3793,14 @@ def test_opponents_count_bo3_matches_once(tmp_path):
     assert detail["games"][0]["match_losses"] == 1
 
 
-def test_top_opponents_lists_every_opponent_most_faced_first(tmp_path):
-    """The People view pages its rows, so the snapshot holds every opponent in
-    view (it once held only five), most faced first, then by name."""
+def test_top_opponents_lists_the_fifty_most_faced(tmp_path):
+    """The People view pages its rows, so the snapshot holds the 50 most faced
+    opponents in view (it once held only five), most faced first, then by name.
+    The count beside them is still every opponent."""
     db_path = tmp_path / "analytics.sqlite3"
     conn = sqlite3.connect(db_path)
     AnalyticsStore.ensure_schema(conn)
-    faced = {f"Opponent {chr(65 + i)}": 1 + (i % 3) for i in range(8)}
+    faced = {f"Opponent {i:02d}": 1 + (i % 3) for i in range(53)}
     with conn:
         conn.execute(
             "INSERT INTO tracker_sessions (id, started_at) VALUES ('s1', '2026-08-12T10:00:00')"
@@ -3808,6 +3809,7 @@ def test_top_opponents_lists_every_opponent_most_faced_first(tmp_path):
         for name, matches in faced.items():
             for _ in range(matches):
                 n += 1
+                stamp = f"{10 + n // 60:02d}:{n % 60:02d}"
                 conn.execute(
                     "INSERT INTO matches (id, session_id, format, best_of) "
                     "VALUES (?, 's1', 'Play', 1)",
@@ -3816,7 +3818,7 @@ def test_top_opponents_lists_every_opponent_most_faced_first(tmp_path):
                 conn.execute(
                     "INSERT INTO games (id, session_id, match_id, game_number, started_at, "
                     "ended_at, outcome) VALUES (?, 's1', ?, 1, ?, ?, 'win')",
-                    (f"g{n}", f"m{n}", f"2026-08-12T10:{n:02d}:00", f"2026-08-12T10:{n:02d}:30"),
+                    (f"g{n}", f"m{n}", f"2026-08-12T{stamp}:00", f"2026-08-12T{stamp}:30"),
                 )
                 conn.execute(
                     "INSERT INTO participants (id, game_id, role, display_name, deck_name) "
@@ -3832,8 +3834,8 @@ def test_top_opponents_lists_every_opponent_most_faced_first(tmp_path):
 
     snapshot = dashboard_snapshot(db_path)
     rows = [(row["opponent_name"], row["games"]) for row in snapshot["top_opponents"]]
-    assert rows == sorted(faced.items(), key=lambda item: (-item[1], item[0]))
-    assert len(rows) == snapshot["opponents_total"] == 8
+    assert rows == sorted(faced.items(), key=lambda item: (-item[1], item[0]))[:50]
+    assert snapshot["opponents_total"] == 53
 
 
 def test_game_detail_expected_lands_borrow_nearest_decklist(tmp_path):
