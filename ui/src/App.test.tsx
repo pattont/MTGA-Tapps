@@ -2333,7 +2333,7 @@ describe('App', () => {
       render(<App />);
 
       expect(await screen.findByRole('heading', { level: 2, name: 'Lifegain' })).toBeInTheDocument();
-      expect(await screen.findByText('2–1 in 3 games')).toBeInTheDocument();
+      expect(await screen.findByText('2–1 in 3 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
       const urls = fetchMock.mock.calls.map((call) => String(call[0]));
       expect(urls).toContain('/api/matchup?group=Lifegain&deck=Boros+Mouse&days=30');
       expect(urls.some((url) => url.startsWith('/api/snapshot'))).toBe(false);

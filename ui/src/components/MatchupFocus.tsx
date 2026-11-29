@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
 import {
   fetchMatchupDetail,
@@ -14,7 +14,7 @@ import {
 } from '../api';
 import { formatDate, formatDateTime, outcomeLabel, outcomeShortLabel, outcomeTone } from '../format';
 import { LOW_SAMPLE, rateOf, type Rate } from '../matchups';
-import { SOURCE_LABELS } from '../opponentGrid';
+import { cellTint, SOURCE_LABELS } from '../opponentGrid';
 import { gameRouteHash } from '../routes';
 import { Badge } from './Badge';
 import { CardLink } from './CardLink';
@@ -127,38 +127,17 @@ function NamesPanel({
 /** The unranked side's label: every queue but a ranked one, events included. */
 const UNRANKED_LABEL = 'Unranked';
 
-function SplitTile({
-  label,
-  record,
-  tone,
-  small = false,
-}: {
-  label: string;
-  /** A record with `games` and none of them shows a dash over "No games", so tiles in a row stay aligned. */
-  record: WinLoss | GameRecord;
-  tone?: 'play' | 'draw';
-  small?: boolean;
-}) {
+/** On the play / On the draw in the header, left of the overall rate. */
+function HeaderStat({ label, record, tone }: { label: string; record: WinLoss; tone: 'play' | 'draw' }) {
   const rate = rateOf(record.wins, record.losses);
-  const classes = ['matchup-focus-tile'];
-  if (tone) classes.push(`matchup-focus-tile-${tone}`);
-  if (small) classes.push('matchup-focus-tile-small');
-  const noGames = 'games' in record && record.games === 0;
   return (
-    <div className={classes.join(' ')}>
+    <div className={`matchup-focus-headstat matchup-focus-headstat-${tone}`}>
       <span className="matchup-focus-tile-label">{label}</span>
-      {noGames ? (
-        <>
-          <span className="matchup-focus-tile-rate matchup-focus-tile-dash" aria-hidden="true">
-            —
-          </span>
-          <span className="matchup-focus-tile-empty">No games</span>
-        </>
-      ) : rate.rate === null ? (
+      {rate.rate === null ? (
         <span className="matchup-focus-tile-empty">No games</span>
       ) : (
         <>
-          <span className={`matchup-focus-tile-rate${rateTone(rate)}`}>
+          <span className={`matchup-focus-headstat-rate${rateTone(rate)}`}>
             <RateCell rate={rate} />
           </span>
           <span className="matchup-focus-tile-record">
@@ -178,62 +157,125 @@ function matchText(matches: { matches: number; wins: number; losses: number }): 
     : `${matches.wins}–${matches.losses} in ${matches.matches} matches`;
 }
 
-/** Best-of-3 as one group: its games' rate and record, its match record, then games 1, 2 and 3. */
-function Bo3Box({ detail }: { detail: MatchupDetail }) {
-  const headingId = useId();
-  const bo3 = detail.bo3 as GameRecord;
-  const rate = rateOf(bo3.wins, bo3.losses);
-  const empty = { games: 0, wins: 0, losses: 0 };
+/**
+ * A record card's figures: its label, the rate (bracketed under five decided
+ * games, at a smaller size, not faint), "W–L in N games" and the win/loss bar.
+ * No games: a dash over "No games", and no bar.
+ */
+function CardSummary({ label, labelId, record, extra }: { label: string; labelId?: string; record: GameRecord; extra?: string }) {
+  const rate = rateOf(record.wins, record.losses);
   return (
-    <section className="matchup-focus-bo3" aria-labelledby={headingId}>
-      <div className="matchup-focus-bo3-head">
-        <span id={headingId} className="matchup-focus-tile-label">
-          Best-of-3
+    <div className="matchup-card-summary">
+      <span id={labelId} className="matchup-focus-tile-label">
+        {label}
+      </span>
+      {record.games === 0 ? (
+        <>
+          <span className="matchup-card-rate matchup-card-dash" aria-hidden="true">
+            —
+          </span>
+          <span className="matchup-focus-tile-empty">No games</span>
+        </>
+      ) : (
+        <>
+          <span className={`matchup-card-rate${rateTone(rate)}`}>
+            <RateCell rate={rate} />
+          </span>
+          <span className="matchup-card-record">
+            {record.wins}–{record.losses} in {gamesText(record.games)}
+            {extra ? <span className="matchup-card-extra">{extra}</span> : null}
+          </span>
+          <RecordBar wins={record.wins} losses={record.losses} className="matchup-card-bar" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function RecordCard({ label, record }: { label: string; record: GameRecord }) {
+  return (
+    <div className="matchup-card">
+      <CardSummary label={label} record={record} />
+    </div>
+  );
+}
+
+/** One Bo3 game number: its record first, the rate under it, tinted as the Opponents grid tints a cell. */
+function GameCell({ label, record }: { label: string; record: GameRecord }) {
+  if (record.games === 0) {
+    return (
+      <div className="matchup-game-cell matchup-game-cell-empty" title="No games">
+        <span className="matchup-game-cell-label">{label}</span>
+        <span className="matchup-game-cell-record" aria-hidden="true">
+          —
         </span>
-        <span className={`matchup-focus-tile-rate${rateTone(rate)}`}>
-          {rate.rate === null ? '—' : <RateCell rate={rate} />}
-        </span>
-        <span className="matchup-focus-tile-record">
-          {bo3.wins}–{bo3.losses} in {gamesText(bo3.games)}
-        </span>
-        {detail.bo3_matches && detail.bo3_matches.matches > 0 ? (
-          <span className="matchup-focus-tile-record matchup-focus-bo3-matches">{matchText(detail.bo3_matches)}</span>
-        ) : null}
+        <span className="visually-hidden">No games</span>
       </div>
-      <div className="matchup-focus-bo3-games" role="group" aria-label="Best-of-3 games by game number">
-        <SplitTile label="Game 1" record={detail.game1 ?? empty} small />
-        <SplitTile label="Game 2" record={detail.game2 ?? empty} small />
-        <SplitTile label="Game 3" record={detail.game3 ?? empty} small />
+    );
+  }
+  const tint = cellTint(record);
+  const classes = ['matchup-game-cell'];
+  if (tint.tone !== 'none') {
+    classes.push(`tint-${tint.tone}`);
+  }
+  const style = tint.tone === 'none' ? undefined : ({ '--tint-strength': String(tint.strength) } as CSSProperties);
+  return (
+    <div className={classes.join(' ')} style={style}>
+      <span className="matchup-game-cell-label">{label}</span>
+      <span className="matchup-game-cell-record">
+        {record.wins}–{record.losses}
+      </span>
+      <span className="matchup-game-cell-rate">
+        <RateCell rate={rateOf(record.wins, record.losses)} />
+      </span>
+    </div>
+  );
+}
+
+/** Best-of-3: its games' figures and match record, and games 1, 2 and 3 on the same card's right. */
+function Bo3Card({ detail }: { detail: MatchupDetail }) {
+  const headingId = useId();
+  const empty = { games: 0, wins: 0, losses: 0 };
+  const matches = detail.bo3_matches && detail.bo3_matches.matches > 0 ? matchText(detail.bo3_matches) : undefined;
+  return (
+    <section className="matchup-card matchup-card-bo3" aria-labelledby={headingId}>
+      {/* The card is the container its body asks about, to drop the games under the summary. */}
+      <div className="matchup-card-bo3-body">
+        <CardSummary label="Best-of-3" labelId={headingId} record={detail.bo3 as GameRecord} extra={matches} />
+        <div className="matchup-game-strip" role="group" aria-label="Best-of-3 games by game number">
+          <GameCell label="Game 1" record={detail.game1 ?? empty} />
+          <GameCell label="Game 2" record={detail.game2 ?? empty} />
+          <GameCell label="Game 3" record={detail.game3 ?? empty} />
+        </div>
       </div>
     </section>
   );
 }
 
 /**
- * The record strip: On the play / On the draw / Ranked / Unranked, then
- * Best-of-1 beside the Best-of-3 group, that row only with Bo3 games in view
- * (and Best-of-3 alone, full width, without Bo1 games).
+ * The record cards under the header, a 2×2 block: Ranked and Unranked, then
+ * Best-of-1 and Best-of-3, that row only with Bo3 games in view (and
+ * Best-of-3 alone, full width, without Bo1 games).
  */
 function RecordStrip({ detail }: { detail: MatchupDetail }) {
   const queues = detail.ranked && detail.unranked;
   const bo3 = detail.bo3 && detail.bo3.games > 0;
   const bo1 = detail.bo1 && detail.bo1.games > 0;
+  if (!queues && !bo3) {
+    return null;
+  }
   return (
     <div className="matchup-focus-strip">
-      <div className="matchup-focus-tiles">
-        <SplitTile label="On the play" record={detail.play} tone="play" />
-        <SplitTile label="On the draw" record={detail.draw} tone="draw" />
-        {queues ? (
-          <>
-            <SplitTile label="Ranked" record={detail.ranked as GameRecord} />
-            <SplitTile label={UNRANKED_LABEL} record={detail.unranked as GameRecord} />
-          </>
-        ) : null}
-      </div>
+      {queues ? (
+        <div className="matchup-card-row">
+          <RecordCard label="Ranked" record={detail.ranked as GameRecord} />
+          <RecordCard label={UNRANKED_LABEL} record={detail.unranked as GameRecord} />
+        </div>
+      ) : null}
       {bo3 ? (
-        <div className={bo1 ? 'matchup-focus-formats' : 'matchup-focus-formats matchup-focus-formats-bo3-only'}>
-          {bo1 ? <SplitTile label="Best-of-1" record={detail.bo1 as GameRecord} /> : null}
-          <Bo3Box detail={detail} />
+        <div className={bo1 ? 'matchup-card-row matchup-focus-formats' : 'matchup-card-row matchup-focus-formats matchup-focus-formats-bo3-only'}>
+          {bo1 ? <RecordCard label="Best-of-1" record={detail.bo1 as GameRecord} /> : null}
+          <Bo3Card detail={detail} />
         </div>
       ) : null}
     </div>
@@ -485,6 +527,12 @@ export function MatchupFocus({
               {detail?.last_faced ? <span>Last faced {formatDate(detail.last_faced)}</span> : null}
             </p>
           </div>
+          {detail ? (
+            <div className="matchup-focus-headstats">
+              <HeaderStat label="On the play" record={detail.play} tone="play" />
+              <HeaderStat label="On the draw" record={detail.draw} tone="draw" />
+            </div>
+          ) : null}
           {detail && overall ? (
             <div className="matchup-focus-summary">
               <span className={`matchup-focus-rate${rateTone(overall)}`}>

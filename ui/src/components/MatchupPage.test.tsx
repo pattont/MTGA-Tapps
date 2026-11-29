@@ -81,7 +81,7 @@ describe('MatchupPage', () => {
   it('reads the deck cold from its address and scrolls to the top', async () => {
     fetchDetail.mockResolvedValue(detail());
     open(matchupRouteHash('Mono-Red Aggro', { filters: { format: 'Ladder', days: 30 } }));
-    expect(await screen.findByText('3–1 in 4 games')).toBeInTheDocument();
+    expect(await screen.findByText('3–1 in 4 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
     expect(fetchDetail.mock.calls[0][0]).toBe('Mono-Red Aggro');
     expect(fetchDetail.mock.calls[0][1]).toEqual({ format: 'Ladder', days: 30 });
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
@@ -156,7 +156,7 @@ describe('MatchupPage', () => {
   it('offers no Rename for an older tracker that sends no types', async () => {
     fetchDetail.mockResolvedValue(detail({ names: [{ name: 'Mono-Red Aggro', games: 4 }] }));
     open(matchupRouteHash('Mono-Red Aggro'));
-    await screen.findByText('3–1 in 4 games');
+    await screen.findByText('3–1 in 4 games', { selector: '.matchup-focus-total' });
     expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
   });
 });

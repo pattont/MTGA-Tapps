@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDetail, MatchupName, MatchupOwnDeck, SnapshotFilters } from '../api';
 import { fetchMatchupDetail, MatchupNotFoundError } from '../api';
 import { formatDate, formatDateTime } from '../format';
+import { cellTint } from '../opponentGrid';
 import { MatchupFocus } from './MatchupFocus';
 
 vi.mock('../api', async (importOriginal) => {
@@ -115,10 +116,25 @@ async function renderLoaded(body: MatchupDetail = detail(), props: Partial<Param
   return rendered;
 }
 
+/** A header stat (On the play / On the draw) or a record card, by its label. */
 function tile(label: string): HTMLElement {
   const heading = screen.getByText(label, { selector: '.matchup-focus-tile-label' });
-  return heading.closest('.matchup-focus-tile') as HTMLElement;
+  return heading.closest('.matchup-focus-headstat, .matchup-card') as HTMLElement;
 }
+
+/** A Bo3 game cell, by its label. */
+function gameCell(label: string): HTMLElement {
+  return screen.getByText(label, { selector: '.matchup-game-cell-label' }).closest('.matchup-game-cell') as HTMLElement;
+}
+
+const BO3_MIXED: Partial<MatchupDetail> = {
+  bo1: { games: 53, wins: 24, losses: 29 },
+  bo3: { games: 3, wins: 1, losses: 2 },
+  bo3_matches: { matches: 1, wins: 0, losses: 1 },
+  game1: { games: 1, wins: 1, losses: 0 },
+  game2: { games: 1, wins: 0, losses: 1 },
+  game3: { games: 1, wins: 0, losses: 1 },
+};
 
 beforeEach(() => {
   fetchDetail.mockReset();
@@ -164,41 +180,61 @@ describe('MatchupFocus', () => {
     expect(within(header).getByText('Meta list')).toBeInTheDocument();
     expect(within(header).getByText(`Last faced ${formatDate('2026-11-23T20:15:00')}`)).toBeInTheDocument();
     expect(within(header).getByText('45%')).toBeInTheDocument();
-    expect(within(header).getByText('25–31 in 56 games')).toBeInTheDocument();
+    expect(within(header).getByText('25–31 in 56 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
   });
 
-  it('shows play and draw, then Ranked and Unranked, in the first row', async () => {
-    await renderLoaded(
-      detail({
-        play: { wins: 12, losses: 20 },
-        draw: { wins: 0, losses: 0 },
-        ranked: { games: 40, wins: 20, losses: 20 },
-        unranked: { games: 16, wins: 5, losses: 11 },
-      }),
-    );
-    const row = document.querySelector('.matchup-focus-tiles') as HTMLElement;
-    expect([...row.querySelectorAll('.matchup-focus-tile-label')].map((label) => label.textContent)).toEqual([
-      'On the play',
-      'On the draw',
-      'Ranked',
-      'Unranked',
-    ]);
+  it('puts On the play and On the draw in the header, left of the overall rate, and not in the cards', async () => {
+    await renderLoaded(detail({ play: { wins: 12, losses: 20 }, draw: { wins: 0, losses: 0 } }));
+    const header = document.querySelector('.matchup-focus-header') as HTMLElement;
+    const stats = within(header).getAllByText(/^On the (play|draw)$/);
+    expect(stats.map((label) => label.textContent)).toEqual(['On the play', 'On the draw']);
+    // Before the overall rate in reading order.
+    const summary = header.querySelector('.matchup-focus-summary') as HTMLElement;
+    expect(stats[1].compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(tile('On the play')).getByText('38%')).toBeInTheDocument();
     expect(within(tile('On the play')).getByText('12–20')).toBeInTheDocument();
-    // Play and draw keep their old empty text.
+    expect(tile('On the play')).toHaveClass('matchup-focus-headstat-play');
+    // Their old empty text, no dash.
     expect(within(tile('On the draw')).getByText('No games')).toBeInTheDocument();
     expect(within(tile('On the draw')).queryByText('—')).toBeNull();
-    expect(within(tile('Ranked')).getByText('50%')).toBeInTheDocument();
-    expect(within(tile('Ranked')).getByText('20–20')).toBeInTheDocument();
-    expect(within(tile('Unranked')).getByText('31%')).toBeInTheDocument();
-    expect(within(tile('Unranked')).getByText('5–11')).toBeInTheDocument();
+    const strip = document.querySelector('.matchup-focus-strip') as HTMLElement;
+    expect(within(strip).queryByText(/^On the/)).toBeNull();
   });
 
-  it('shows both queue tiles when every game is on one side, the other with a dash and No games', async () => {
+  it('lays the cards out two by two: Ranked, Unranked, then Best-of-1, Best-of-3', async () => {
+    await renderLoaded(detail({ ...BO3_MIXED, ranked: { games: 40, wins: 20, losses: 20 }, unranked: { games: 16, wins: 5, losses: 11 } }));
+    const rows = [...document.querySelectorAll('.matchup-focus-strip > .matchup-card-row')];
+    expect(rows).toHaveLength(2);
+    const labels = rows.map((row) =>
+      [...row.children].map((card) => card.querySelector('.matchup-card-summary .matchup-focus-tile-label')?.textContent),
+    );
+    expect(labels).toEqual([
+      ['Ranked', 'Unranked'],
+      ['Best-of-1', 'Best-of-3'],
+    ]);
+    expect(within(tile('Ranked')).getByText('50%')).toBeInTheDocument();
+    expect(tile('Ranked')).toHaveTextContent('20–20 in 40 games');
+    expect(tile('Unranked')).toHaveTextContent('31%5–11 in 16 games');
+    expect(tile('Best-of-1')).toHaveTextContent('45%24–29 in 53 games');
+    // Every card with games carries the win/loss bar.
+    for (const label of ['Ranked', 'Unranked', 'Best-of-1', 'Best-of-3']) {
+      expect(tile(label).querySelector('.win-rate-track.matchup-card-bar')).not.toBeNull();
+    }
+  });
+
+  it('shows a bracketed rate in a card at the normal colour, not the faint style', async () => {
+    await renderLoaded(detail({ ...BO3_MIXED }));
+    const rate = within(tile('Best-of-3')).getByText('(33%)');
+    expect(rate).toHaveClass('low-sample');
+    expect(rate.closest('.matchup-card-rate')).not.toBeNull();
+  });
+
+  it('shows both queue cards when every game is on one side, the other with a dash, No games and no bar', async () => {
     await renderLoaded(detail());
     expect(within(tile('Ranked')).getByText('45%')).toBeInTheDocument();
     expect(within(tile('Unranked')).getByText('—')).toBeInTheDocument();
     expect(within(tile('Unranked')).getByText('No games')).toBeInTheDocument();
+    expect(tile('Unranked').querySelector('.win-rate-track')).toBeNull();
   });
 
   it('shows no Best-of-1 / Best-of-3 row when every game is Bo1', async () => {
@@ -209,33 +245,71 @@ describe('MatchupFocus', () => {
     expect(document.querySelector('.matchup-focus-formats')).toBeNull();
   });
 
-  it('shows Best-of-1 beside the Best-of-3 group, games 1 to 3 inside the group', async () => {
-    await renderLoaded(
-      detail({
-        bo1: { games: 53, wins: 24, losses: 29 },
-        bo3: { games: 3, wins: 1, losses: 2 },
-        bo3_matches: { matches: 1, wins: 0, losses: 1 },
-        game1: { games: 1, wins: 1, losses: 0 },
-        game2: { games: 1, wins: 0, losses: 1 },
-        game3: { games: 1, wins: 0, losses: 1 },
-      }),
-    );
+  it('puts games 1 to 3 inside the Best-of-3 card, each with its record first, then the rate', async () => {
+    await renderLoaded(detail({ ...BO3_MIXED }));
     const formats = document.querySelector('.matchup-focus-formats') as HTMLElement;
     expect(formats).not.toHaveClass('matchup-focus-formats-bo3-only');
-    expect(within(formats).getByText('Best-of-1').closest('.matchup-focus-tile')).toHaveTextContent('45%24–29');
-    const group = screen.getByRole('region', { name: 'Best-of-3' });
-    expect(group).toHaveTextContent('(33%)');
-    expect(group).toHaveTextContent('1–2 in 3 games');
-    expect(group).toHaveTextContent('0–1 in matches');
-    const games = within(group).getByRole('group', { name: 'Best-of-3 games by game number' });
-    expect(within(games).getAllByText(/^Game \d$/).map((label) => label.textContent)).toEqual(['Game 1', 'Game 2', 'Game 3']);
-    // The game tiles belong to the group, not beside Best-of-1.
-    expect(within(games).getByText('Game 1').closest('.matchup-focus-tile')).toHaveClass('matchup-focus-tile-small');
-    expect(within(tile('Game 1')).getByText('(100%)')).toHaveClass('low-sample');
-    expect(within(tile('Game 3')).getByText('0–1')).toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Best-of-3' });
+    expect(card).toHaveClass('matchup-card');
+    expect(card).toHaveTextContent('1–2 in 3 games');
+    expect(card).toHaveTextContent('0–1 in matches');
+    const games = within(card).getByRole('group', { name: 'Best-of-3 games by game number' });
+    expect([...games.querySelectorAll('.matchup-game-cell-label')].map((label) => label.textContent)).toEqual([
+      'Game 1',
+      'Game 2',
+      'Game 3',
+    ]);
+    // In the card's body beside its summary, not in a row of their own.
+    expect(games.parentElement).toHaveClass('matchup-card-bo3-body');
+    const first = gameCell('Game 1');
+    expect(first.querySelector('.matchup-game-cell-record')).toHaveTextContent('1–0');
+    expect(first.querySelector('.matchup-game-cell-rate')).toHaveTextContent('(100%)');
+    expect([...first.children].map((child) => child.className)).toEqual([
+      'matchup-game-cell-label',
+      'matchup-game-cell-record',
+      'matchup-game-cell-rate',
+    ]);
   });
 
-  it('shows the Best-of-3 group alone, full width, when every game is Bo3', async () => {
+  it('tints each game cell by its record with the Opponents grid tint', async () => {
+    await renderLoaded(
+      detail({
+        ...BO3_MIXED,
+        game1: { games: 6, wins: 5, losses: 1 },
+        game2: { games: 1, wins: 0, losses: 1 },
+        game3: { games: 2, wins: 1, losses: 1 },
+      }),
+    );
+    expect(gameCell('Game 1')).toHaveClass('tint-win');
+    expect(gameCell('Game 2')).toHaveClass('tint-loss');
+    expect(gameCell('Game 3')).toHaveClass('tint-even');
+    // Strength as the grid works it out: full at five decided games, faint over one.
+    const strength = (label: string) => Number(gameCell(label).style.getPropertyValue('--tint-strength'));
+    expect(strength('Game 1')).toBeCloseTo(cellTint({ games: 6, wins: 5, losses: 1 }).strength);
+    expect(strength('Game 2')).toBeCloseTo(cellTint({ games: 1, wins: 0, losses: 1 }).strength);
+  });
+
+  it('shows an empty game cell as its label and a dim dash, No games only as its name', async () => {
+    await renderLoaded(
+      detail({
+        bo1: { games: 55, wins: 25, losses: 30 },
+        bo3: { games: 1, wins: 0, losses: 1 },
+        bo3_matches: { matches: 1, wins: 0, losses: 1 },
+        game1: { games: 1, wins: 0, losses: 1 },
+      }),
+    );
+    for (const label of ['Game 2', 'Game 3']) {
+      const cell = gameCell(label);
+      expect(cell).toHaveClass('matchup-game-cell-empty');
+      expect(cell).not.toHaveClass('tint-loss');
+      expect(cell).toHaveAttribute('title', 'No games');
+      expect(within(cell).getByText('—')).toHaveAttribute('aria-hidden', 'true');
+      expect(within(cell).getByText('No games')).toHaveClass('visually-hidden');
+    }
+    expect(screen.getByRole('region', { name: 'Best-of-3' })).toHaveTextContent('0–1 in matches');
+  });
+
+  it('shows the Best-of-3 card alone, full width, when every game is Bo3', async () => {
     await renderLoaded(
       detail({
         bo1: { games: 0, wins: 0, losses: 0 },
@@ -246,26 +320,14 @@ describe('MatchupFocus', () => {
         game3: { games: 8, wins: 3, losses: 5 },
       }),
     );
-    expect(document.querySelector('.matchup-focus-formats')).toHaveClass('matchup-focus-formats-bo3-only');
+    const formats = document.querySelector('.matchup-focus-formats') as HTMLElement;
+    expect(formats).toHaveClass('matchup-focus-formats-bo3-only');
+    expect(formats.children).toHaveLength(1);
     expect(screen.queryByText('Best-of-1')).toBeNull();
+    // The game strip stays in the card.
+    expect(within(screen.getByRole('region', { name: 'Best-of-3' })).getByRole('group', { name: 'Best-of-3 games by game number' })).toBeInTheDocument();
     // Two matches left level count as matches, neither side's.
     expect(screen.getByRole('region', { name: 'Best-of-3' })).toHaveTextContent('10–12 in 24 matches');
-  });
-
-  it('keeps a dash in Game 2 and Game 3 with no such games, so the three stay aligned', async () => {
-    await renderLoaded(
-      detail({
-        bo1: { games: 55, wins: 25, losses: 30 },
-        bo3: { games: 1, wins: 0, losses: 1 },
-        bo3_matches: { matches: 1, wins: 0, losses: 1 },
-        game1: { games: 1, wins: 0, losses: 1 },
-      }),
-    );
-    for (const label of ['Game 2', 'Game 3']) {
-      expect(within(tile(label)).getByText('—')).toBeInTheDocument();
-      expect(within(tile(label)).getByText('No games')).toBeInTheDocument();
-    }
-    expect(screen.getByRole('region', { name: 'Best-of-3' })).toHaveTextContent('0–1 in matches');
   });
 
   it('shows only play and draw for an older tracker without the splits', async () => {
@@ -276,6 +338,7 @@ describe('MatchupFocus', () => {
     await renderLoaded(old);
     expect(screen.queryByText('Ranked')).toBeNull();
     expect(screen.queryByText('Best-of-3')).toBeNull();
+    expect(document.querySelector('.matchup-focus-strip')).toBeNull();
     expect(tile('On the play')).toBeInTheDocument();
   });
 
@@ -370,7 +433,7 @@ describe('MatchupFocus', () => {
     expect(screen.queryByText('Loading…')).toBeNull();
     expect(screen.getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
     expect(screen.getByText('Meta list')).toBeInTheDocument();
-    expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
+    expect(screen.getByText('25–31 in 56 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
   });
 
   it('shows a failure and keeps the way back', async () => {
@@ -416,10 +479,10 @@ describe('MatchupFocus', () => {
   it('neither refetches nor blanks the view for equal filters in a new object', async () => {
     fetchDetail.mockResolvedValue(detail());
     const { rerender } = render(focusElement({ filters: { deck: 'Golgari Annex' } }));
-    await screen.findByText('25–31 in 56 games');
+    await screen.findByText('25–31 in 56 games', { selector: '.matchup-focus-total' });
     rerender(focusElement({ filters: { deck: 'Golgari Annex' } }));
     expect(screen.queryByText('Loading…')).toBeNull();
-    expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
+    expect(screen.getByText('25–31 in 56 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
     expect(fetchDetail).toHaveBeenCalledTimes(1);
   });
 
@@ -429,10 +492,10 @@ describe('MatchupFocus', () => {
     await act(async () => calls[0].resolve(detail()));
     rerender(focusElement({ reloadKey: 1 }));
     expect(fetchDetail).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('25–31 in 56 games')).toBeInTheDocument();
+    expect(screen.getByText('25–31 in 56 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
     expect(screen.queryByText('Loading…')).toBeNull();
     await act(async () => calls[1].resolve(detail({ games: 57, wins: 26 })));
-    expect(screen.getByText('26–31 in 57 games')).toBeInTheDocument();
+    expect(screen.getByText('26–31 in 57 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
   });
 
   it('aborts the earlier request and never shows its late answer when the deck changes', async () => {
@@ -449,8 +512,8 @@ describe('MatchupFocus', () => {
     await act(async () => calls[1].resolve(detail({ opponent_deck: 'Landfall', games: 9, wins: 4, losses: 5 })));
     await act(async () => calls[0].resolve(detail()));
     expect(screen.getByRole('heading', { name: 'Landfall' })).toBeInTheDocument();
-    expect(screen.getByText('4–5 in 9 games')).toBeInTheDocument();
-    expect(screen.queryByText('25–31 in 56 games')).toBeNull();
+    expect(screen.getByText('4–5 in 9 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
+    expect(screen.queryByText('25–31 in 56 games', { selector: '.matchup-focus-total' })).toBeNull();
   });
 
   it('aborts the earlier request when the filters change', async () => {
@@ -467,7 +530,7 @@ describe('MatchupFocus', () => {
     await act(async () => calls[1].resolve(detail({ games: 3, wins: 2, losses: 1 })));
     // A late 404 for the old filters must not empty the newer view.
     await act(async () => calls[0].reject(new MatchupNotFoundError('Lifegain')));
-    expect(screen.getByText('2–1 in 3 games')).toBeInTheDocument();
+    expect(screen.getByText('2–1 in 3 games', { selector: '.matchup-focus-total' })).toBeInTheDocument();
     expect(onNotFound).not.toHaveBeenCalled();
   });
 

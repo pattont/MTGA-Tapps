@@ -1802,15 +1802,18 @@ a.opponent-grid-open.opponent-grid-label-link:focus-visible {
   color: var(--subtle);
 }
 
-.opponent-grid-cell.tint-win {
+.opponent-grid-cell.tint-win,
+.matchup-game-cell.tint-win {
   --tint-tone: var(--success);
 }
 
-.opponent-grid-cell.tint-loss {
+.opponent-grid-cell.tint-loss,
+.matchup-game-cell.tint-loss {
   --tint-tone: var(--danger);
 }
 
-.opponent-grid-cell.tint-even {
+.opponent-grid-cell.tint-even,
+.matchup-game-cell.tint-even {
   --tint-tone: var(--subtle);
 }
 
@@ -1831,7 +1834,10 @@ a.opponent-grid-open.opponent-grid-label-link:focus-visible {
 
 .tint-win .opponent-grid-tile,
 .tint-loss .opponent-grid-tile,
-.tint-even .opponent-grid-tile {
+.tint-even .opponent-grid-tile,
+.matchup-game-cell.tint-win,
+.matchup-game-cell.tint-loss,
+.matchup-game-cell.tint-even {
   background: color-mix(in srgb, var(--tint-tone) calc(var(--tint-strength) * 100%), var(--panel));
 }
 
@@ -1948,11 +1954,13 @@ a.opponent-grid-tile:hover {
   outline-offset: 2px;
 }
 
+/* Name left; On the play / On the draw, a rule, then the overall rate at the right.
+   Narrower, the two stats drop under the name; narrower still, everything stacks. */
 .matchup-focus-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "identity stats summary";
+  align-items: center;
   gap: 12px 24px;
   padding: 14px 16px;
   border: 1px solid var(--border);
@@ -1961,6 +1969,7 @@ a.opponent-grid-tile:hover {
 }
 
 .matchup-focus-identity {
+  grid-area: identity;
   display: grid;
   justify-items: start;
   gap: 4px;
@@ -2028,19 +2037,21 @@ a.opponent-grid-tile:hover {
 .matchup-focus-names-item {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   min-width: 0;
   max-width: 100%;
   padding: 4px 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 14px;
   background: var(--panel-strong);
   font-size: 0.86rem;
 }
 
+/* Whole words in a narrow page: the pill wraps its parts instead of the name its letters. */
 .matchup-focus-names-name {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   color: var(--text);
   font-weight: 600;
 }
@@ -2062,7 +2073,83 @@ a.opponent-grid-tile:hover {
   font-size: 0.85rem;
 }
 
+.matchup-focus-headstats {
+  grid-area: stats;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px 28px;
+  padding-right: 24px;
+  border-right: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-focus-headstat {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 76px;
+}
+
+.matchup-focus-headstat-play .matchup-focus-tile-label {
+  color: var(--on-play);
+}
+
+.matchup-focus-headstat-draw .matchup-focus-tile-label {
+  color: var(--on-draw);
+}
+
+.matchup-focus-headstat-rate {
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.matchup-focus-headstat-rate .low-sample {
+  font-weight: 500;
+}
+
+@container (max-width: 820px) {
+  .matchup-focus-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "identity summary"
+      "stats stats";
+  }
+
+  .matchup-focus-headstats {
+    justify-self: start;
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+
+@container (max-width: 480px) {
+  .matchup-focus-header {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "identity"
+      "stats"
+      "summary";
+  }
+
+  .matchup-focus-header .matchup-focus-summary {
+    justify-items: start;
+  }
+
+  .matchup-focus-headstats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-self: stretch;
+    gap: 4px 12px;
+  }
+
+  .matchup-focus-headstat {
+    min-width: 0;
+  }
+}
+
 .matchup-focus-summary {
+  grid-area: summary;
   display: grid;
   justify-items: end;
   gap: 4px;
@@ -2076,8 +2163,7 @@ a.opponent-grid-tile:hover {
   line-height: 1;
 }
 
-.matchup-focus-rate .low-sample,
-.matchup-focus-tile-rate .low-sample {
+.matchup-focus-rate .low-sample {
   font-weight: 500;
 }
 
@@ -2096,7 +2182,7 @@ a.opponent-grid-tile:hover {
 
 /* Two classes: .win-rate-track comes later and would set its own width. */
 .matchup-focus .matchup-focus-bar {
-  width: 150px;
+  width: min(150px, 100%);
 }
 
 .matchup-focus-status {
@@ -2108,44 +2194,13 @@ a.opponent-grid-tile:hover {
   color: var(--danger);
 }
 
-/* Four tiles a row, two by two where the page's columns stack, so none is left alone. */
-.matchup-focus-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.matchup-focus-tile {
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  font-variant-numeric: tabular-nums;
-}
-
+/* Labels and empty text shared by the header stats and the record cards. */
 .matchup-focus-tile-label {
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-}
-
-.matchup-focus-tile-play .matchup-focus-tile-label {
-  color: var(--on-play);
-}
-
-.matchup-focus-tile-draw .matchup-focus-tile-label {
-  color: var(--on-draw);
-}
-
-.matchup-focus-tile-rate {
-  color: var(--text);
-  font-size: 1.3rem;
-  font-weight: 700;
 }
 
 .matchup-focus-tile-record {
@@ -2158,20 +2213,15 @@ a.opponent-grid-tile:hover {
   font-size: 0.9rem;
 }
 
-/* No games on a side that has a count (Unranked, Game 3): a dash where the rate goes. */
-.matchup-focus-tile-rate.matchup-focus-tile-dash {
-  color: var(--subtle);
-}
-
-/* The record strip: play/draw/queues, then Best-of-1 beside the Best-of-3 group. */
+/* The record cards: Ranked / Unranked, then Best-of-1 / Best-of-3, a 2×2 block. */
 .matchup-focus-strip {
   display: grid;
   gap: 10px;
 }
 
-.matchup-focus-formats {
+.matchup-card-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: 10px;
 }
@@ -2180,57 +2230,161 @@ a.opponent-grid-tile:hover {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* One labelled group: its own frame and tint, the game tiles nested inside. */
-.matchup-focus-bo3 {
-  display: grid;
-  align-content: start;
-  gap: 8px;
+.matchup-card {
   min-width: 0;
-  padding: 10px 12px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
+  background: var(--panel);
   font-variant-numeric: tabular-nums;
 }
 
-.matchup-focus-bo3-head {
+.matchup-card-summary {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+}
+
+.matchup-card-rate {
+  color: var(--text);
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* Under five decided games: bracketed, smaller, in the normal text colour, not faint. */
+.matchup-card-rate .low-sample {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.matchup-card-rate.matchup-focus-rate-win .low-sample {
+  color: var(--success);
+}
+
+.matchup-card-rate.matchup-focus-rate-loss .low-sample {
+  color: var(--danger);
+}
+
+.matchup-card-dash {
+  color: var(--subtle);
+}
+
+.matchup-card-record {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
+  gap: 0 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
-.matchup-focus-bo3-head .matchup-focus-tile-label {
-  flex-basis: 100%;
+.matchup-card-extra {
+  color: var(--text);
 }
 
-.matchup-focus-bo3-games {
+/* Two classes: .win-rate-track comes later and would set its own width. */
+.matchup-focus .matchup-card-bar {
+  width: min(100%, 220px);
+  margin-top: 5px;
+}
+
+/* Best-of-3: the summary, a thin rule, then games 1, 2 and 3 on the same row. */
+.matchup-card-bo3 {
+  container-type: inline-size;
+}
+
+.matchup-card-bo3-body {
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(196px, 330px);
+  align-items: stretch;
+  gap: 12px 16px;
+}
+
+.matchup-game-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
 }
 
-.matchup-focus-tile-small {
-  padding: 6px 10px;
+.matchup-game-cell {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 6px;
+  background: var(--panel-strong);
+  text-align: center;
 }
 
-.matchup-focus-tile-small .matchup-focus-tile-rate {
+.matchup-game-cell-label {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.matchup-game-cell-record {
+  color: var(--text);
   font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
-@container (max-width: 640px) {
-  .matchup-focus-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.matchup-game-cell-rate {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+/* The tint is faint over a game or two (full at five decided games, as in the
+   grid), so the edge carries its colour at full strength. */
+.matchup-game-cell.tint-win,
+.matchup-game-cell.tint-loss {
+  box-shadow: inset 0 3px 0 var(--tint-tone);
+}
+
+.matchup-game-cell-empty {
+  background: transparent;
+  border: 1px dashed var(--border);
+}
+
+.matchup-game-cell-empty .matchup-game-cell-record {
+  color: var(--subtle);
+  font-weight: 500;
+}
+
+/* The game strip drops under the summary when it no longer fits beside it. */
+@container (max-width: 340px) {
+  .matchup-card-bo3-body {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .matchup-focus-formats {
+  .matchup-game-strip {
+    padding-top: 10px;
+    padding-left: 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+/* Too narrow for three cells side by side (a phone-width page): one under another. */
+@container (max-width: 260px) {
+  .matchup-game-strip {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@container (max-width: 320px) {
-  .matchup-focus-tiles,
-  .matchup-focus-bo3-games {
+/* One column where the page's two-column panels stack (.matchup-focus-columns). */
+@container (max-width: 900px) {
+  .matchup-card-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }
