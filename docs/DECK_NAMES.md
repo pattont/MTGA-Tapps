@@ -238,8 +238,10 @@ one over 30 characters or one with a character that does not print is refused.
   `{game_id, reset: true}`: 400 for bad colours or type and for Brawl or Limited games,
   404 for an unknown game, 409 on a database the tracker has not opened since the
   update.
-- **Rename (a name, everywhere).** In the Opponents focus view: beside the name when
-  its row holds one name, beside each entry of "Names in this group" otherwise. It is a
+- **Rename (a name, everywhere).** In the focus view of the Overview's Opponents
+  section and of the deck page's Matchups list: beside the name when its row holds one
+  name, beside each entry of "Names in this group" otherwise; never beside a name you
+  set yourself (source `user`), which a rule does not rename. It is a
   standing rule, not a rewrite: wherever a stored name other than one you set matches
   the rule's old name (without regard to case), it is shown as the new name with source
   `renamed`, so new games follow it and removing it shows the automatic names again.

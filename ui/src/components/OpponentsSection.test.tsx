@@ -552,6 +552,16 @@ describe('OpponentsSection', () => {
       expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
     });
 
+    it('offers no Rename beside a name the player set', async () => {
+      const user = userEvent.setup();
+      const info = GROUPED_INFO.map((item) => (item.opponent_deck === 'Azorius Control' ? { ...item, source: 'user' } : item));
+      render(<OpponentsSection {...props({ matchups: GROUPED, matchupDecks: info })} onDeckRenamed={vi.fn()} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Azorius Control');
+      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
+    });
+
     it('offers no Rename without onDeckRenamed', async () => {
       const user = userEvent.setup();
       render(<OpponentsSection {...grouped()} />);

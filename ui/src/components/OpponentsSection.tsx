@@ -249,6 +249,11 @@ export function OpponentsSection({
     }
     return function renameAction(name: string, games: number) {
       const item = matchupDecks?.find((entry) => entry.opponent_deck === name);
+      // A rule never renames a name the player set (source "user"): Change it on
+      // the game page instead.
+      if (item?.source === 'user') {
+        return null;
+      }
       return (
         <RenameDeckButton
           name={name}

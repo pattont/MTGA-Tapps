@@ -1637,6 +1637,35 @@ def test_colour_word_pass_rewrites_a_named_four_colour_word_outside_the_lists(tm
     store.close()
 
 
+def test_colour_word_pass_keeps_a_rule_name_that_starts_with_a_four_colour_word(tmp_path):
+    # "Dune" is WBRG's label. "Dune Energy" is what an earlier matcher wrote
+    # for the coloured rule "Energy"; "Dune Chanter Ramp" is no rule of the
+    # file plus a colour word, so it is a name that starts with that word.
+    store, conn = _store(tmp_path)
+    conn.executemany(
+        "INSERT INTO cards (name, primary_type, color_identity, mana_value, first_seen_at) "
+        "VALUES (?, ?, ?, ?, '2026-11-01T00:00:00')",
+        [
+            ("Plain Spell", "Instant", "W", 1.0),
+            ("Black Spell", "Instant", "B", 1.0),
+            ("Red Spell", "Instant", "R", 1.0),
+            ("Green Spell", "Instant", "G", 1.0),
+        ],
+    )
+    cards = ["Plain Spell", "Black Spell", "Red Spell", "Green Spell"]
+    _match(conn, "M1", "Ladder")
+    _game(conn, "g1", "M1", "2026-11-20T12:00:00", cards)
+    _stored(conn, "g1", "Dune Energy", "rule")
+    _match(conn, "M2", "Ladder")
+    _game(conn, "g2", "M2", "2026-11-20T13:00:00", cards)
+    _stored(conn, "g2", "Dune Chanter Ramp", "rule")
+    conn.commit()
+
+    assert deck_names_colour_words.add_colour_words(conn, _deck_file()) == 2
+    assert _names(conn) == {"g1-o": "4c Energy", "g2-o": "4c Dune Chanter Ramp"}
+    store.close()
+
+
 def test_colour_word_pass_needs_the_columns(tmp_path):
     conn = sqlite3.connect(tmp_path / "old.sqlite3")
     AnalyticsStore.ensure_schema(conn)

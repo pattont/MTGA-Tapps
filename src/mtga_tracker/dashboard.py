@@ -1621,6 +1621,11 @@ _MATCHUP_SOURCES = (
 )
 
 
+#: Colour words that state no colour: a name starting with one ("Colorless
+#: Eldrazi", which the player can set) shows the colourless pip, whatever was seen.
+_COLOURLESS_WORDS = frozenset(("colorless", "no-color"))
+
+
 def _matchup_deck_info(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> List[Dict[str, Any]]:
@@ -1628,7 +1633,8 @@ def _matchup_deck_info(
     same constructed games as ``_matchup_rows``) with its colours and where
     the name came from, sorted by name.
 
-    The colours are those the name states (``colors_in_name``); otherwise
+    The colours are those the name states (``colors_in_name``; "C" for a
+    "Colorless" or "No-Color" name); otherwise
     each colour seen in at least half of the name's games that showed any
     colour, or the single most seen when none reaches half (a tie goes to the
     first in WUBRG), and "C" only when nothing but colourless cards was seen.
@@ -1674,7 +1680,11 @@ def _matchup_deck_info(
             deck["sources"],
             key=lambda source: (-deck["sources"][source], rank.get(source, len(rank))),
         )
-        colors = colors_in_name(name) or _colors_seen(deck["letters"], deck["coloured"])
+        colour, _kind = _split_deck_name(name, source)
+        if colour is not None and colour.casefold() in _COLOURLESS_WORDS:
+            colors = "C"
+        else:
+            colors = colors_in_name(name) or _colors_seen(deck["letters"], deck["coloured"])
         result.append(
             {
                 "opponent_deck": name,

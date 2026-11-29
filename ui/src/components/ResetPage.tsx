@@ -12,6 +12,7 @@ const DELETED = [
   'Your notes and tags on games',
   'Rank history',
   "Live Scoreboard's log of past games",
+  'Opponent deck names you set and your renames (Settings → Deck naming)',
 ];
 
 const KEPT = [

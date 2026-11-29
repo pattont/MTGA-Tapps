@@ -5080,6 +5080,26 @@ def test_matchup_deck_info_takes_colours_from_the_name_first(tmp_path):
     assert _matchup_decks(db_path) == [_deck_info("Azorius Control", "WU", "list")]
 
 
+def test_matchup_deck_info_shows_a_colorless_name_as_colorless(tmp_path):
+    # A name the player sets as "Colorless <type>" states no colour to
+    # ``colors_in_name``; its pips must not be the colours seen.
+    db_path = _named_opponents_db(
+        tmp_path,
+        [
+            ("c1", "Ladder", "win", "Boros Mouse", "Colorless Eldrazi", "user", None, "RG"),
+            ("c2", "Ladder", "loss", "Boros Mouse", "No-Color Artifacts", "rule", None, "U"),
+            ("f1", "Ladder", "win", "Boros Mouse", "4c Legends", "user", None, "WUBR"),
+        ],
+    )
+
+    assert _matchup_decks(db_path) == [
+        # A four-colour name keeps the colours seen: the name holds no letters.
+        _deck_info("4c Legends", "WUBR", "user"),
+        _deck_info("Colorless Eldrazi", "C", "user"),
+        _deck_info("No-Color Artifacts", "C", "rule"),
+    ]
+
+
 def test_matchup_deck_info_falls_back_to_colours_seen_in_half_the_games(tmp_path):
     lifegain = [
         (f"l{n}", "Ladder", "win", "Boros Mouse", "Lifegain", "rule", None, colours)

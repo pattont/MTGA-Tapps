@@ -30,6 +30,9 @@ describe('ResetPage', () => {
     render(<ResetPage />);
     const deleted = screen.getByRole('heading', { name: 'What gets deleted' }).parentElement!;
     expect(within(deleted).getByText(/Turn timings and game replays/)).toBeInTheDocument();
+    expect(
+      within(deleted).getByText(/Opponent deck names you set and your renames/),
+    ).toBeInTheDocument();
     const kept = screen.getByRole('heading', { name: 'What stays' }).parentElement!;
     expect(within(kept).getByText(/Deck Manager's saved decks/)).toBeInTheDocument();
     expect(within(kept).getByText(/A reset never touches Arena/)).toBeInTheDocument();

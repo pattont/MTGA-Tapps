@@ -798,7 +798,8 @@ here:
 - **Change** answers 400 for a Brawl or Limited game and 404 for an unknown game or one
   with no opponent row. The button sits under the card's source lines, and the editor
   opens as a full-width card under the game page's other cards.
-- **Rename** shows only when the payload has groups (a tracker with this build). Its
+- **Rename** shows only when the payload has groups (a tracker with this build), and
+  never beside a name whose source is `user` (a rule does not rename it). Its
   type suggestions are those of the page's Format filter, else Standard's. After a
   rename the page reads its data again and opens the row holding the new name.
 - **Live names** follow the rules but keep the file's source, which the scoreboard, the
@@ -808,5 +809,3 @@ here:
 - **Cost.** With no rules the SQL never mentions the rules table and the fingerprint is
   unchanged. With rules, each opponent row costs one indexed lookup where the shown name
   is read; that was not timed on a scaled database.
-- **Not done in this build.** The Reset page's list of what a reset deletes does not
-  name the rename rules, although a reset empties them.

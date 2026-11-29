@@ -425,7 +425,9 @@ Primary code paths:
   source (the pages order names by it), read from `deck_name_edits.cached_renames`
   (no query per poll; a rule made through this dashboard shows at once, one from
   another process within `RENAMES_MEMO_SECONDS`, 60), and both memo keys carry
-  `renames_generation()`.
+  `renames_generation()`. The overlay's `opponent.record` is null beside a
+  `list`/`rule`/`role`/`makeup` name (the overlay's `opponentRecord` drops one too), as
+  the Stream Kit and Live Scoreboard show none.
 - `src/mtga_tracker/deck_name_edits.py`: opponent deck names the player sets. Change
   (one match): `set_game_name` / `reset_game_name` (`POST /api/game/deck-name`
   `{game_id, colors, type}` or `{game_id, reset: true}`), the name on every opponent
@@ -445,9 +447,7 @@ Primary code paths:
   takes only local-origin JSON (403 otherwise) and clears the response cache. A
   backup merge calls `merge_rules` (the local rule wins). `GET /api/deck-types?format=`
   (`dashboard.py`, no database) gives the editor `deck_types` for the format's pool:
-  `[]` for none, the six roles without a file. The overlay's `opponent.record` is null beside a
-  `list`/`rule`/`role`/`makeup` name (the overlay's `opponentRecord` drops one too), as
-  the Stream Kit and Live Scoreboard show none.
+  `[]` for none, the six roles without a file.
 - `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's weekly
   builder of `deck_names.json` (untapped.gg ladder lists through the Deck Finder's
   `UntappedScraper`, paced a second apart; MTGOFormatData's zip; `deck_rules/`). Never
@@ -1302,7 +1302,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   source}]` for each named deck of the same games, by name). `colors` is what the name's
   first word states (`colors.colors_in_name`: one to three colours as `color_combo_label`
   names them, `Mono-X` or `Mono X`, or `5c`; the four-colour words Dune/Glint/Ink/Witch/Yore
-  start ordinary deck names and are never read as colours), else `_colors_seen`: each
+  start ordinary deck names and are never read as colours; `C` for a name that starts
+  `Colorless` or `No-Color`), else `_colors_seen`: each
   colour seen in at least half of the name's games that showed any colour, else the single
   most seen (a tie to the first in WUBRG), `C` only when nothing but colourless cards was
   seen. `source` (`deck_names_games.shown_source_sql`:
@@ -1745,8 +1746,10 @@ Important tables:
   history at every launch (`turn_time_recovery` by `games.rowid`, `event_reassignment` by
   `game_events.id`; `deck_names_rematch` holds the `built` date of the deck-names file the
   last completed re-match used; `deck_names_colour_words` the highest opponent
-  `participants.rowid` the colour-word pass covered), stored as `"<pass version>:<watermark>"`. A pass resumes from its watermark
-  while its `*_PASS_VERSION` constant in `tracker_analytics.py` is unchanged; bump that constant
+  `participants.rowid` the colour-word pass covered), stored as `"<pass version>:<watermark>"`.
+  A pass resumes from its watermark while its version constant is unchanged (the
+  `*_PASS_VERSION` constants in `tracker_analytics.py`; `REMATCH_STATE_VERSION` in
+  `deck_names_games.py`; `STATE_VERSION` in `deck_names_colour_words.py`); bump that constant
   when a fix must look at every row once more (a numbered migration also works). Backup merges
   clear the table (`merge_snapshot_into`), a reset empties it (`RESET_TABLES`), restore carries it
   with the data, and `db_audit --repair` ignores it. New whole-history startup passes should use

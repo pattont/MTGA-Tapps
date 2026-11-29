@@ -154,7 +154,9 @@ def _with_colour_word(
     deck_file: Optional[DeckFile],
 ) -> Optional[str]:
     """The name with the match's colour word in front, or None when no colour
-    is known. A leading named four-colour word our matcher wrote becomes "4c"."""
+    is known. A leading named four-colour word our matcher wrote becomes "4c":
+    any on a role or makeup name, and on a rule name only where an earlier
+    matcher could have put it there (``_coloured_rule_name``)."""
     opponents = [
         str(found[0])
         for found in conn.execute(
@@ -172,12 +174,34 @@ def _with_colour_word(
     words = name.split()
     head = words[0].casefold()
     if head in deck_names.LIST_ONLY_COLOUR_WORDS and len(words) > 1:
-        ours = source in _ROLE_SOURCES or head == (color_combo_label(colours) or "").casefold()
+        rest = " ".join(words[1:])
+        ours = source in _ROLE_SOURCES or (
+            head == (color_combo_label(colours) or "").casefold()
+            and _coloured_rule_name(deck_file, pool, name, rest)
+        )
         if ours:
             return " ".join(["4c", *words[1:]])
     if not colours:
         return None
     return f"{deck_names.colour_word(colours)} {name}"
+
+
+def _coloured_rule_name(
+    deck_file: Optional[DeckFile], pool: Optional[str], name: str, rest: str
+) -> bool:
+    """Whether an earlier matcher could have written the rule name ``name`` as a
+    four-colour word in front of ``rest``: the pool has a rule called ``rest``
+    that takes colours (``Rule.color``) and none called ``name`` itself ("Dune
+    Chanter Ramp" is a rule's own name, not "Dune" + "Chanter Ramp"). Without
+    the file's rules for the pool this cannot be told, and the word is taken as
+    the matcher's, as the colours match."""
+    fmt = deck_file.formats.get(pool) if deck_file is not None and pool else None
+    if fmt is None or not fmt.rules:
+        return True
+    names = {rule.name.casefold() for rule in fmt.rules}
+    if name.casefold() in names:
+        return False
+    return any(rule.color and rule.name.casefold() == rest.casefold() for rule in fmt.rules)
 
 
 def _list_colours(

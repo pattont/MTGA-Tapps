@@ -580,8 +580,9 @@ def launch_work(
     conn: sqlite3.Connection, deck_file: Optional[DeckFile], stop: threading.Event
 ) -> None:
     """The launch's work, one pass after the other on one thread: ``fill_history``,
-    the one-time colour-word pass (``deck_names_colour_words``), then the re-match when the file in use is newer (``built``) than the one the
-    last completed re-match used, so a newer bundled file names the open period
+    the one-time colour-word pass (``deck_names_colour_words``), then the re-match
+    when the file in use is newer (``built``) than the one the last completed
+    re-match used, so a newer bundled file names the open period
     again as a download does. With nothing recorded (the first launch with deck
     names) the history pass has just named every match with this file, so the
     file is recorded with no re-match."""

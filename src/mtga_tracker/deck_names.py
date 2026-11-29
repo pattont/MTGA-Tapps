@@ -68,6 +68,10 @@ class DeckFileError(ValueError):
 @dataclass(frozen=True)
 class Rule:
     name: str
+    #: Whether earlier matchers put the colours in front of this rule's name.
+    #: ``match`` no longer reads it (every name now gets a colour word); the
+    #: one-time colour-word pass does, to tell a name an earlier matcher
+    #: coloured from one that starts with a colour word of its own.
     color: bool
     own: bool
     all: FrozenSet[str]

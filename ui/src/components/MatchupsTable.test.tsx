@@ -427,5 +427,20 @@ describe('MatchupsTable', () => {
       expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
       expect(focusProps.last?.names).toContain('Dimir Lifegain');
     });
+
+    it('offers no Rename beside a name the player set', async () => {
+      const user = userEvent.setup();
+      render(
+        <MatchupsTable
+          rows={GROUPED_ROWS}
+          info={GROUPED_INFO.map((item) => (item.opponent_deck === 'Dimir Control' ? { ...item, source: 'user' } : item))}
+          filters={FILTERS}
+          onDeckRenamed={vi.fn()}
+        />,
+      );
+      await user.click(screen.getByRole('button', { name: 'Dimir Control' }));
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Dimir Control');
+      expect(screen.queryByRole('button', { name: /^Rename/ })).toBeNull();
+    });
   });
 });
