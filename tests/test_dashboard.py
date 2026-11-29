@@ -5474,7 +5474,15 @@ def _name_games(detail):
 
 
 def _focus_totals(detail):
-    return {key: detail[key] for key in ("games", "wins", "losses", "g1", "later")}
+    """The detail's totals and its Bo3 halves (game 1, games 2 and 3), as the
+    Matchups rows split them."""
+    return {
+        **{key: detail[key] for key in ("games", "wins", "losses")},
+        "g1": {key: detail["game1"][key] for key in ("wins", "losses")},
+        "later": {
+            key: detail["game2"][key] + detail["game3"][key] for key in ("wins", "losses")
+        },
+    }
 
 
 def test_matchup_detail_totals_equal_the_matchup_rows(tmp_path):
@@ -5695,8 +5703,14 @@ def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
         "last_faced",
         "play",
         "draw",
-        "g1",
-        "later",
+        "ranked",
+        "unranked",
+        "bo1",
+        "bo3",
+        "game1",
+        "game2",
+        "game3",
+        "bo3_matches",
         "cards",
         "recent",
         "names",
@@ -5834,6 +5848,167 @@ def test_matchup_route_takes_a_group(tmp_path):
         db_path, group="Lifegain", deck="Boros Mouse"
     )
     assert [reply[0] for reply in replies[1:]] == [400, 400, 404, 404]
+
+
+def _split_db(tmp_path, games):
+    """Games against named opponents with their matches spelt out. Each game is
+    (id, match id, format, best of, game number, outcome, opponent deck name);
+    games of one match id share its format and best-of."""
+    db_path = tmp_path / "splits.sqlite3"
+    with sqlite3.connect(db_path) as conn:
+        AnalyticsStore.ensure_schema(conn)
+        conn.execute(
+            "insert into tracker_sessions (id, started_at) values ('s', '2026-06-03T00:00:00')"
+        )
+        seen = set()
+        for number, (game_id, match_id, fmt, best_of, game_number, outcome, name) in enumerate(
+            games
+        ):
+            if match_id not in seen:
+                seen.add(match_id)
+                conn.execute(
+                    "insert into matches (id, session_id, format, queue, event_name, best_of) "
+                    "values (?, 's', ?, ?, ?, ?)",
+                    (match_id, fmt, fmt, fmt, best_of),
+                )
+            conn.execute(
+                "insert into games (id, session_id, match_id, game_number, started_at, outcome) "
+                "values (?, 's', ?, ?, ?, ?)",
+                (game_id, match_id, game_number, f"2026-06-03T00:{number:02d}:00", outcome),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, deck_name) "
+                "values (?, ?, 1, 'player', 'Tapps', 'Boros Mouse')",
+                (f"p-{game_id}", game_id),
+            )
+            conn.execute(
+                "insert into participants (id, game_id, seat_id, role, display_name, "
+                "deck_match, deck_match_source) values (?, ?, 2, 'opponent', 'Opponent', ?, 'rule')",
+                (f"o-{game_id}", game_id, name),
+            )
+    return db_path
+
+
+def _record(games, wins, losses):
+    return {"games": games, "wins": wins, "losses": losses}
+
+
+_NO_GAMES = {"games": 0, "wins": 0, "losses": 0}
+
+
+def test_matchup_detail_splits_ranked_and_unranked_queues(tmp_path):
+    db_path = _split_db(
+        tmp_path,
+        [
+            ("r1", "m-r1", "Ladder", 1, 1, "win", "Orzhov Lifegain"),
+            ("r2", "m-r2", "Historic_Ladder", 1, 1, "loss", "Orzhov Lifegain"),
+            ("u1", "m-u1", "Play", 1, 1, "win", "Orzhov Lifegain"),
+            ("u2", "m-u2", "Play", 1, 1, "loss", "Orzhov Lifegain"),
+            ("u3", "m-u3", "Historic_Play", 1, 1, "loss", "Orzhov Lifegain"),
+            ("u4", "m-u4", "Play", 1, 1, "draw", "Orzhov Lifegain"),
+        ],
+    )
+    for fmt in ("Ladder", "Historic_Ladder"):
+        assert dashboard._is_constructed_ranked_format(fmt)
+    for fmt in ("Play", "Historic_Play"):
+        assert not dashboard._is_constructed_ranked_format(fmt)
+
+    detail = dashboard.matchup_detail(db_path, "Orzhov Lifegain")
+
+    assert detail["ranked"] == _record(2, 1, 1)
+    # A draw is a game, neither a win nor a loss.
+    assert detail["unranked"] == _record(4, 1, 2)
+    # Every game here is Bo1.
+    assert detail["bo1"] == _record(6, 2, 3)
+    for split in ("bo3", "game1", "game2", "game3"):
+        assert detail[split] == _NO_GAMES
+    assert detail["bo3_matches"] == {"matches": 0, "wins": 0, "losses": 0}
+    # One side only: the other side is there, with no games.
+    only_ranked = dashboard.matchup_detail(db_path, "Orzhov Lifegain", fmt="Ladder")
+    assert only_ranked["ranked"] == _record(1, 1, 0)
+    assert only_ranked["unranked"] == _NO_GAMES
+
+
+def test_matchup_detail_splits_bo3_games_by_game_number_and_counts_matches_once(tmp_path):
+    db_path = _split_db(
+        tmp_path,
+        [
+            # Won 2-1 over three games.
+            ("a1", "m-a", "Traditional_Ladder", 3, 1, "loss", "Mono-Red Aggro"),
+            ("a2", "m-a", "Traditional_Ladder", 3, 2, "win", "Mono-Red Aggro"),
+            ("a3", "m-a", "Traditional_Ladder", 3, 3, "win", "Mono-Red Aggro"),
+            # Lost 0-2.
+            ("b1", "m-b", "Constructed_BestOf3", 3, 1, "loss", "Mono-Red Aggro"),
+            ("b2", "m-b", "Constructed_BestOf3", 3, 2, "loss", "Mono-Red Aggro"),
+            # Won 2-0.
+            ("c1", "m-c", "Traditional_Ladder", 3, 1, "win", "Mono-Red Aggro"),
+            ("c2", "m-c", "Traditional_Ladder", 3, 2, "win", "Mono-Red Aggro"),
+            # Left at 1-1: a match, neither won nor lost.
+            ("d1", "m-d", "Traditional_Ladder", 3, 1, "win", "Mono-Red Aggro"),
+            ("d2", "m-d", "Traditional_Ladder", 3, 2, "loss", "Mono-Red Aggro"),
+        ],
+    )
+
+    detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+
+    assert detail["bo1"] == _NO_GAMES
+    assert detail["bo3"] == _record(9, 5, 4)
+    assert detail["game1"] == _record(4, 2, 2)
+    assert detail["game2"] == _record(4, 2, 2)
+    assert detail["game3"] == _record(1, 1, 0)
+    assert detail["bo3_matches"] == {"matches": 4, "wins": 2, "losses": 1}
+    assert detail["ranked"] == _record(7, 5, 2)
+    assert detail["unranked"] == _record(2, 0, 2)
+    # A filter that keeps one game of a match counts the match by that game.
+    since = dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-03T00:02:00")
+    assert since["bo3_matches"]["matches"] == 4
+
+
+def test_matchup_detail_splits_a_mixed_history(tmp_path):
+    db_path = _matchup_db(tmp_path)
+
+    detail = dashboard.matchup_detail(db_path, "Mono-Red Aggro")
+
+    # a1 (Bo1, won) and a Bo3 match lost in game 1, then won in games 2 and 3.
+    assert detail["bo1"] == _record(1, 1, 0)
+    assert detail["bo3"] == _record(3, 2, 1)
+    assert (detail["game1"], detail["game2"], detail["game3"]) == (
+        _record(1, 0, 1),
+        _record(1, 1, 0),
+        _record(1, 1, 0),
+    )
+    assert detail["bo3_matches"] == {"matches": 1, "wins": 1, "losses": 0}
+    # Ladder and Traditional_Ladder are both ranked; the Brawl and draft games are not counted.
+    assert detail["ranked"] == _record(4, 3, 1)
+    assert detail["unranked"] == _NO_GAMES
+    for split in ("ranked", "unranked"):
+        assert detail[split]["games"] <= detail["games"]
+    assert detail["ranked"]["games"] + detail["unranked"]["games"] == detail["games"]
+    assert detail["bo1"]["games"] + detail["bo3"]["games"] == detail["games"]
+
+
+def test_matchup_detail_counts_a_match_spanning_two_names_once(tmp_path, monkeypatch):
+    # Without the deck-name columns a game is named by its own Deck AI reply,
+    # so one match can carry two names of a group, here in two slices.
+    db_path = _split_db(
+        tmp_path,
+        [
+            ("a1", "m-a", "Traditional_Ladder", 3, 1, "win", "Orzhov Lifegain"),
+            ("a2", "m-a", "Traditional_Ladder", 3, 2, "loss", "Mono-White Lifegain"),
+            ("a3", "m-a", "Traditional_Ladder", 3, 3, "win", "Orzhov Lifegain"),
+            ("b1", "m-b", "Ladder", 1, 1, "loss", "Mono-White Lifegain"),
+        ],
+    )
+    whole = dashboard.matchup_detail(db_path, group="Lifegain")
+    assert whole["bo3_matches"] == {"matches": 1, "wins": 1, "losses": 0}
+    monkeypatch.setattr(dashboard, "_SQL_IN_CHUNK", 1)
+    sliced = dashboard.matchup_detail(db_path, group="Lifegain")
+    assert sliced == whole
+    assert sliced["bo3"] == _record(3, 2, 1)
+    assert sliced["bo1"] == _record(1, 0, 1)
+    assert _without_request_keys(sliced) == _without_request_keys(
+        dashboard.matchup_detail(db_path, [entry["name"] for entry in sliced["names"]])
+    )
 
 
 def test_matchup_detail_unknown_or_empty_name_raises_lookup_error(tmp_path):

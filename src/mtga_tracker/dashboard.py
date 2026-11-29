@@ -5834,6 +5834,10 @@ _MATCHUP_CARDS_MIN_GAMES = 3
 _MATCHUP_RECENT_GAMES = 8
 #: Its wins and losses on the play and on the draw.
 _MATCHUP_PLAY_DRAW = ("play_wins", "play_losses", "draw_wins", "draw_losses")
+#: Its Bo3 games by Arena's game number (``games.game_number``): 1, 2 and 3.
+_MATCHUP_GAME_NUMBERS = (1, 2, 3)
+#: The detail's record splits, each games / wins / losses.
+_MATCHUP_DETAIL_SPLITS = ("ranked", "unranked", "bo1", "bo3", "game1", "game2", "game3")
 
 
 def matchup_detail(
@@ -5866,6 +5870,12 @@ def matchup_detail(
 
     ``decks`` is your record with each of your decks against it
     (``_matchup_rows``' own-deck name), most games first, then by name.
+
+    Record splits, each ``{games, wins, losses}``: ``ranked`` (a queue whose
+    label says "(Ranked)", ``_is_constructed_ranked_format``) and ``unranked``
+    (every other queue and event); ``bo1`` and ``bo3`` by the match's best-of;
+    ``game1`` / ``game2`` / ``game3``, Bo3 games by ``games.game_number``; and
+    ``bo3_matches`` (``_matchup_bo3_matches``), each Bo3 match counted once.
 
     The names go to SQLite a slice at a time (``_in_chunks``); each game has
     one shown name, so the slices' counts add up to one statement's.
@@ -5924,10 +5934,15 @@ def matchup_detail(
                       COUNT(*),
                       SUM(g.outcome = 'win'),
                       SUM(g.outcome = 'loss'),
+                      SUM(g.game_number = 1),
                       SUM(g.outcome = 'win' AND g.game_number = 1),
                       SUM(g.outcome = 'loss' AND g.game_number = 1),
-                      SUM(g.outcome = 'win' AND g.game_number > 1),
-                      SUM(g.outcome = 'loss' AND g.game_number > 1),
+                      SUM(g.game_number = 2),
+                      SUM(g.outcome = 'win' AND g.game_number = 2),
+                      SUM(g.outcome = 'loss' AND g.game_number = 2),
+                      SUM(g.game_number = 3),
+                      SUM(g.outcome = 'win' AND g.game_number = 3),
+                      SUM(g.outcome = 'loss' AND g.game_number = 3),
                       SUM(g.outcome = 'win' AND pp.went_first = 1),
                       SUM(g.outcome = 'loss' AND pp.went_first = 1),
                       SUM(g.outcome = 'win' AND pp.went_first = 0),
@@ -5948,23 +5963,43 @@ def matchup_detail(
             if raw_format not in constructed:
                 pool = deck_pool(raw_format)
                 constructed[raw_format] = pool is not None and pool != "brawl"
-        keys = _MATCHUP_TOTALS + _MATCHUP_BO3_SPLIT + _MATCHUP_PLAY_DRAW
-        totals = dict.fromkeys(keys, 0)
+        totals = dict.fromkeys(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, 0)
+        splits = {split: dict.fromkeys(_MATCHUP_TOTALS, 0) for split in _MATCHUP_DETAIL_SPLITS}
+        ranked_formats: Dict[Any, bool] = {}
         per_name: Dict[str, int] = {}
         per_deck: Dict[str, Dict[str, int]] = {}
         last_faced: Optional[str] = None
         for shown, own_deck, raw_format, best_of, *counts, newest in rows:
             if not constructed[raw_format]:
                 continue
+            game_counts = [int(count or 0) for count in counts[:3]]
+            by_number = [
+                [int(count or 0) for count in counts[3 + 3 * index : 6 + 3 * index]]
+                for index in range(len(_MATCHUP_GAME_NUMBERS))
+            ]
+            play_draw = [int(count or 0) for count in counts[12:16]]
+            for key, count in zip(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, game_counts + play_draw):
+                totals[key] += count
             bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
-            for key, count in zip(keys, counts):
-                # As in _matchup_rows: the game 1 / later split is Bo3's alone.
-                if bo3 or key not in _MATCHUP_BO3_SPLIT:
-                    totals[key] += int(count or 0)
-            per_name[shown] = per_name.get(shown, 0) + int(counts[0] or 0)
+            if raw_format not in ranked_formats:
+                # The rule of the Constructed Ranked stats and the deck page's splits.
+                ranked_formats[raw_format] = _is_constructed_ranked_format(raw_format)
+            targets = [
+                "ranked" if ranked_formats[raw_format] else "unranked",
+                "bo3" if bo3 else "bo1",
+            ]
+            for split in targets:
+                for key, count in zip(_MATCHUP_TOTALS, game_counts):
+                    splits[split][key] += count
+            if bo3:
+                # As in _matchup_rows: game numbers split Bo3 matches alone.
+                for number, number_counts in zip(_MATCHUP_GAME_NUMBERS, by_number):
+                    for key, count in zip(_MATCHUP_TOTALS, number_counts):
+                        splits[f"game{number}"][key] += count
+            per_name[shown] = per_name.get(shown, 0) + game_counts[0]
             own = per_deck.setdefault(own_deck, dict.fromkeys(_MATCHUP_TOTALS, 0))
-            for key, count in zip(_MATCHUP_TOTALS, counts):
-                own[key] += int(count or 0)
+            for key, count in zip(_MATCHUP_TOTALS, game_counts):
+                own[key] += count
             if newest is not None and (last_faced is None or str(newest) > last_faced):
                 last_faced = str(newest)
         if not totals["games"]:
@@ -5980,6 +6015,7 @@ def matchup_detail(
             else []
         )
         recent = _matchup_recent(conn, scopes, constructed)
+        bo3_matches = _matchup_bo3_matches(conn, scopes, constructed)
     order = {found: number for number, found in enumerate(wanted)}
     by_name = {entry["opponent_deck"]: entry for entry in info}
     # Each name's colours, source and type as the Matchups rows give them, for
@@ -6022,12 +6058,59 @@ def matchup_detail(
         "last_faced": last_faced,
         "play": {"wins": totals["play_wins"], "losses": totals["play_losses"]},
         "draw": {"wins": totals["draw_wins"], "losses": totals["draw_losses"]},
-        "g1": {"wins": totals["g1_wins"], "losses": totals["g1_losses"]},
-        "later": {"wins": totals["later_wins"], "losses": totals["later_losses"]},
+        **{split: splits[split] for split in _MATCHUP_DETAIL_SPLITS},
+        "bo3_matches": bo3_matches,
         "cards": cards,
         "recent": recent,
         "names": names,
         "decks": decks,
+    }
+
+
+def _matchup_bo3_matches(
+    conn: sqlite3.Connection,
+    scopes: Sequence[Tuple[str, List[Any]]],
+    constructed: Dict[Any, bool],
+) -> Dict[str, int]:
+    """The Bo3 matches among the games of every ``(where, params)`` scope, each
+    counted once (as the Opponents tables do): ``matches``, and ``wins`` /
+    ``losses`` by which side won more of its games in view; a match level in
+    view (1-1, an unfinished one) counts only in ``matches``.
+
+    A match's games normally share one shown name, but a database without the
+    deck-name columns names each game by its own Deck AI reply, so a match can
+    span two names, and two slices of a group. Its games are added up by match
+    id across the slices before it is counted, so it is never counted twice."""
+    by_match: Dict[Any, List[int]] = {}
+    for where, params in scopes:
+        rows = conn.execute(
+            f"""
+            SELECT
+              g.match_id,
+              m.format,
+              COALESCE(m.best_of, 1),
+              SUM(g.outcome = 'win'),
+              SUM(g.outcome = 'loss')
+            FROM games g
+            CROSS JOIN matches m ON m.id = g.match_id
+            CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+            WHERE {where}
+            GROUP BY g.match_id, m.format, COALESCE(m.best_of, 1)
+            """,
+            params,
+        ).fetchall()
+        for match_id, raw_format, best_of, wins, losses in rows:
+            if not constructed.get(raw_format):
+                continue
+            if normalize_match_format(raw_format, default_best_of=int(best_of)).best_of != 3:
+                continue
+            tally = by_match.setdefault(match_id, [0, 0])
+            tally[0] += int(wins or 0)
+            tally[1] += int(losses or 0)
+    return {
+        "matches": len(by_match),
+        "wins": sum(1 for wins, losses in by_match.values() if wins > losses),
+        "losses": sum(1 for wins, losses in by_match.values() if losses > wins),
     }
 
 
