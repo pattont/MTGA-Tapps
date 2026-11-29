@@ -30,6 +30,7 @@ const VIEWS: { id: OpponentsView; label: string }[] = [
 ];
 const DECK_ROW_NOUN = { one: 'opponent deck', many: 'opponent decks' };
 const COLOR_ROW_NOUN = { one: 'opponent color', many: 'opponent colors' };
+const COLORS_NOTE = 'Inferred from the cards each opponent revealed; games with no colored card count as Unknown.';
 
 function readView(): OpponentsView {
   try {
@@ -97,7 +98,9 @@ function HighlightTile({
     <button
       className={classes.join(' ')}
       type="button"
-      aria-label={`${label}: ${row.label}, ${rate ? `${rate.text.replace(/[()]/g, '')} win rate, ` : ''}${record}`}
+      aria-label={`${label}: ${row.label}, ${
+        rate ? `${rate.text.replace(/[()]/g, '')} win rate, ${rate.low ? 'small sample, ' : ''}` : ''
+      }${record}`}
       onClick={() => onOpen(row)}
     >
       <span className="opponents-section-tile-label">{label}</span>
@@ -134,8 +137,9 @@ export function OpponentsSection({
   const [view, setView] = useState<OpponentsView>(readView);
   const [search, setSearch] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
-  // What opened the focus view, to give keyboard focus back on close.
+  // What opened the focus view, to give keyboard focus back on an explicit close.
   const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef(false);
 
   const deckModel = useMemo(() => buildDeckGrid(matchups, matchupDecks), [matchups, matchupDecks]);
   const colorModel = useMemo(
@@ -144,8 +148,12 @@ export function OpponentsSection({
   );
   const highlights = useMemo(() => matchupHighlights(deckModel), [deckModel]);
   const query = search.trim().toLocaleLowerCase();
+  // "Not named" is not a deck name, so a search leaves it out.
   const deckRows = useMemo(
-    () => (query ? deckModel.rows.filter((row) => row.label.toLocaleLowerCase().includes(query)) : deckModel.rows),
+    () =>
+      query
+        ? deckModel.rows.filter((row) => !row.notNamed && row.label.toLocaleLowerCase().includes(query))
+        : deckModel.rows,
     [deckModel, query],
   );
 
@@ -162,11 +170,15 @@ export function OpponentsSection({
   );
   const focusInfo = focusName === null ? undefined : matchupDecks?.find((item) => item.opponent_deck === focusName);
 
+  // Only a close (the back link, the chip, a 404) gives focus back; a filter
+  // change that drops the deck leaves keyboard focus alone.
   useEffect(() => {
     if (focused === null && openerRef.current) {
       const opener = openerRef.current;
+      const returnFocus = returnFocusRef.current;
       openerRef.current = null;
-      if (opener.isConnected) {
+      returnFocusRef.current = false;
+      if (returnFocus && opener.isConnected) {
         opener.focus({ preventScroll: true });
       }
     }
@@ -177,7 +189,13 @@ export function OpponentsSection({
       return;
     }
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    returnFocusRef.current = false;
     setFocused(row.key);
+  }
+
+  function closeFocus() {
+    returnFocusRef.current = true;
+    setFocused(null);
   }
 
   function changeView(next: OpponentsView) {
@@ -204,7 +222,7 @@ export function OpponentsSection({
             info={focusInfo}
             ownDecks={ownDecks}
             filters={filters}
-            onClose={() => setFocused(null)}
+            onClose={closeFocus}
           />
         </div>
       ) : null}
@@ -235,6 +253,7 @@ export function OpponentsSection({
             />
           ) : null}
         </div>
+        {view === 'colors' ? <p className="opponents-section-note">{COLORS_NOTE}</p> : null}
         {view === 'decks' ? (
           <OpponentGrid
             key="decks"

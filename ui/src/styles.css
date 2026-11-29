@@ -1765,13 +1765,17 @@ button.opponent-grid-label-link:focus-visible {
 .opponent-grid th.opponent-grid-deck-head {
   min-width: 72px;
   max-width: 120px;
+  padding-inline: 4px;
   text-align: center;
   vertical-align: bottom;
   white-space: normal;
 }
 
+/* The sort arrow sits under the name, so the name keeps the column's width. */
 .opponent-grid-deck-head .table-sort {
+  flex-direction: column;
   justify-content: center;
+  gap: 0;
   text-align: center;
 }
 
@@ -2197,7 +2201,17 @@ button.opponent-grid-tile:hover {
 }
 
 .matchup-focus .matchup-focus-record-bar {
-  width: 72px;
+  width: clamp(32px, 7cqi, 72px);
+}
+
+/* A side box: the table fits its panel (no 620 px floor) and the deck name
+   wraps; the panel's .table-wrap still scrolls if it ever cannot fit. */
+.matchup-focus-panel table {
+  min-width: 0;
+}
+
+.matchup-focus-panel td:first-child {
+  overflow-wrap: anywhere;
 }
 
 .matchup-focus-cards,
@@ -2480,6 +2494,12 @@ button.opponent-grid-tile:hover {
 
 .opponents-section-toolbar input[type='search']:focus {
   border-color: var(--accent);
+}
+
+.opponents-section-note {
+  margin: 0 16px 2px;
+  color: var(--muted);
+  font-size: 0.78rem;
 }
 
 /* --- Deck page Matchups: the grid's row label and faced bar, one deck's list --- */

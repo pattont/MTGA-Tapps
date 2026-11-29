@@ -159,7 +159,6 @@ function OwnDecksPanel({ opponentDeck, rows }: { opponentDeck: string; rows: Mat
         getRowKey={(line) => line.deckName}
         initialSort={{ key: 'games', direction: 'desc' }}
         pageSize={10}
-        paginationControls="full"
         rows={lines}
       />
     </section>

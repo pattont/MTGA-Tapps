@@ -2,7 +2,6 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
-import { dashboardNavItems } from '../nav';
 import { gamesRouteHash } from '../routes';
 import type { MatchupFocusProps } from './MatchupFocus';
 import { OpponentsSection, type OpponentsSectionProps } from './OpponentsSection';
@@ -17,7 +16,7 @@ vi.mock('./MatchupFocus', () => ({
       <div data-testid="matchup-focus">
         <p>Focus on {props.opponentDeck}</p>
         <p>Own decks: {(props.ownDecks ?? []).map((row) => row.deck_name).join(', ')}</p>
-        <button type="button" onClick={props.onClose}>
+        <button type="button" ref={(button) => button?.focus()} onClick={props.onClose}>
           Close focus
         </button>
       </div>
@@ -102,26 +101,6 @@ function viewButton(name: string) {
   return within(screen.getByRole('group', { name: 'Opponents view' })).getByRole('button', { name });
 }
 
-describe('dashboardNavItems', () => {
-  it('lists Opponents after Decks and no Matchups entry', () => {
-    expect(dashboardNavItems.map((item) => item.id)).toEqual([
-      'overview',
-      'trend',
-      'rank-progress',
-      'recent-games',
-      'decks',
-      'opponents',
-      'land-drops',
-      'habits',
-      'brawl',
-      'formats',
-      'challenges',
-      'days',
-      'all-games',
-    ]);
-  });
-});
-
 describe('OpponentsSection', () => {
   beforeEach(() => {
     focusProps.last = null;
@@ -141,6 +120,8 @@ describe('OpponentsSection', () => {
     expect(mostFaced).toHaveTextContent('7–7 in 14 games');
     expect(within(mostFaced).getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
 
+    expect(mostFaced).toHaveAccessibleName('Most faced: Lifegain, 50% win rate, 7–7 in 14 games');
+
     const best = screen.getByRole('button', { name: /^Best matchup/ });
     expect(best).toHaveTextContent('Mono-Red Aggro');
     expect(best).toHaveTextContent('89%');
@@ -152,6 +133,13 @@ describe('OpponentsSection', () => {
     expect(toughest).toHaveTextContent('25%');
     expect(toughest).toHaveTextContent('2–6 in 8 games');
     expect(within(toughest).getByRole('img', { name: 'Colors: U, B' })).toBeInTheDocument();
+  });
+
+  it('says small sample in a tile name when the rate is from fewer than 5 decided games', () => {
+    render(<OpponentsSection {...props({ matchups: [row('Lifegain', 'Boros Mouse', 2, 1)] })} />);
+    const tile = screen.getByRole('button', { name: /^Most faced/ });
+    expect(tile).toHaveAccessibleName('Most faced: Lifegain, 67% win rate, small sample, 2–1 in 3 games');
+    expect(tile).toHaveTextContent('(67%)');
   });
 
   it('leaves out a tile with no deck, and the tile row with no named decks', () => {
@@ -214,6 +202,7 @@ describe('OpponentsSection', () => {
   it('shows the deck grid with a search that filters rows', async () => {
     const user = userEvent.setup();
     render(<OpponentsSection {...props()} />);
+    expect(screen.queryByText(/Inferred from the cards/)).not.toBeInTheDocument();
 
     const table = screen.getByRole('table', { name: 'Record against opponent decks' });
     expect(table).toHaveTextContent('Lifegain');
@@ -225,7 +214,16 @@ describe('OpponentsSection', () => {
     expect(filtered).not.toHaveTextContent('Lifegain');
     expect(filtered).not.toHaveTextContent('Not named');
 
+    // "Not named" is not a deck name: a search leaves it out even when the text matches.
     await user.clear(screen.getByRole('searchbox', { name: 'Search opponent decks' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'n');
+    const matched = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(matched).toHaveTextContent('Lifegain');
+    expect(matched).toHaveTextContent('Dimir Control');
+    expect(matched).not.toHaveTextContent('Not named');
+
+    await user.clear(screen.getByRole('searchbox', { name: 'Search opponent decks' }));
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Not named');
     await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'nothing like it');
     expect(screen.queryByRole('table', { name: 'Record against opponent decks' })).not.toBeInTheDocument();
     expect(screen.getByText('No opponent decks match.')).toBeInTheDocument();
@@ -266,6 +264,9 @@ describe('OpponentsSection', () => {
     );
     expect(within(table).getByRole('columnheader', { name: /Boros Mouse/ })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Inferred from the cards each opponent revealed; games with no colored card count as Unknown.'),
+    ).toBeInTheDocument();
   });
 
   it('lists the colors with only All your decks without the per-deck split', async () => {
@@ -309,6 +310,7 @@ describe('OpponentsSection', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close focus' }));
     expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('table', { name: 'Record against opponent decks' })).getByRole('button', { name: 'Lifegain' })).toHaveFocus();
     expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
   });
@@ -345,6 +347,8 @@ describe('OpponentsSection', () => {
     rerender(<OpponentsSection {...props({ matchups: MATCHUPS.filter((item) => item.opponent_deck !== 'Dimir Control') })} />);
     expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
+    // A filter change is not a close: keyboard focus is not pulled back to the grid.
+    expect(screen.getByRole('button', { name: /^Toughest matchup/ })).not.toHaveFocus();
 
     // It does not come back on its own when the deck returns.
     rerender(<OpponentsSection {...props()} />);

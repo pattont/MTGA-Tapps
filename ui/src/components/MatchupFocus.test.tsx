@@ -126,6 +126,17 @@ afterEach(() => {
 });
 
 describe('MatchupFocus', () => {
+  it('pages your decks with the simple pager, as befits a side box', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => ownRow(`Deck ${String(index + 1).padStart(2, '0')}`, 1, 0));
+    await renderLoaded(detail(), { ownDecks: many });
+
+    const pager = screen.getByRole('navigation', { name: 'Your decks against Lifegain pagination' });
+    expect(within(pager).getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(within(pager).getByRole('button', { name: 'Next page' })).toBeInTheDocument();
+    expect(within(pager).queryByRole('button', { name: 'First page' })).not.toBeInTheDocument();
+    expect(within(pager).queryByRole('button', { name: 'Page 2' })).not.toBeInTheDocument();
+  });
+
   it('goes back through the back link and the chip', async () => {
     const user = userEvent.setup();
     const { onClose } = await renderLoaded();
