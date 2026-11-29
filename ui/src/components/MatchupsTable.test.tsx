@@ -1,7 +1,25 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { MatchupRow } from '../api';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MatchupDeckInfo, MatchupRow, SnapshotFilters } from '../api';
+import type { MatchupFocusProps } from './MatchupFocus';
 import { MatchupsTable } from './MatchupsTable';
+
+const focusProps = vi.hoisted(() => ({ last: null as MatchupFocusProps | null }));
+
+// The focus view fetches; here it only has to show what it was given.
+vi.mock('./MatchupFocus', () => ({
+  MatchupFocus: (props: MatchupFocusProps) => {
+    focusProps.last = props;
+    return (
+      <div data-testid="matchup-focus">
+        <p>Focus on {props.opponentDeck}</p>
+        <button type="button" onClick={props.onClose}>
+          Close focus
+        </button>
+      </div>
+    );
+  },
+}));
 
 function row(overrides: Partial<MatchupRow>): MatchupRow {
   return {
@@ -25,6 +43,17 @@ const BO1_ROWS: MatchupRow[] = [
   row({ opponent_deck: null, games: 41, wins: 22, losses: 19, win_rate: 53.7 }),
 ];
 
+const INFO: MatchupDeckInfo[] = [
+  { opponent_deck: 'Mono-Green Landfall', colors: 'G', source: 'list' },
+  { opponent_deck: 'Orzhov Sacrifice', colors: 'WB', source: 'ai' },
+];
+
+const FILTERS: SnapshotFilters = { days: 30, deck: 'Boros Mouse' };
+
+function renderTable(rows: MatchupRow[]) {
+  return render(<MatchupsTable rows={rows} info={INFO} filters={FILTERS} />);
+}
+
 function headers(): string[] {
   return screen.getAllByRole('columnheader').map((cell) => cell.textContent?.replace(/[↑↓↕]/g, '').trim() ?? '');
 }
@@ -34,66 +63,121 @@ function bodyRows(): HTMLElement[] {
   return within(table).getAllByRole('row').slice(1);
 }
 
-function firstCells(): string[] {
-  return bodyRows().map((tr) => within(tr).getAllByRole('cell')[0].textContent ?? '');
+function cellsOf(tr: HTMLElement): HTMLElement[] {
+  return within(tr).getAllByRole('cell');
+}
+
+/** The opponent deck name on each row, without its name tag. */
+function names(): string[] {
+  return bodyRows().map((tr) => cellsOf(tr)[0].querySelector('.opponent-grid-label-text')?.textContent ?? '');
+}
+
+/** Every cell's text after the label (faced count, record, rates). */
+function numbers(tr: HTMLElement): string[] {
+  return cellsOf(tr)
+    .slice(1)
+    .map((cell) => cell.textContent ?? '');
+}
+
+function barWidth(cell: HTMLElement, selector: string): string {
+  return (cell.querySelector(selector) as HTMLElement | null)?.style.width ?? '';
 }
 
 describe('MatchupsTable', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    focusProps.last = null;
   });
 
   it('shows the empty state with no rows', () => {
-    render(<MatchupsTable rows={[]} expandable />);
+    renderTable([]);
     expect(screen.getByText('No constructed games in view.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('shows the empty state when every row is in an older shape', () => {
     const old = { deck_name: 'Boros Mouse', opponent_archetype: 'Aggro', games: 3, wins: 1, losses: 2 };
-    render(<MatchupsTable rows={[old as unknown as MatchupRow]} expandable />);
+    renderTable([old as unknown as MatchupRow]);
     expect(screen.getByText('No constructed games in view.')).toBeInTheDocument();
   });
 
   it('leaves out the Bo3 columns when no game was Bo3', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
-    expect(headers()).toEqual(['Opponent deck', 'Games', 'Record', 'Win rate']);
+    renderTable(BO1_ROWS);
+    expect(headers()).toEqual(['Opponent deck', 'Faced', 'Record', 'Win rate']);
   });
 
   it('shows the Bo3 columns when any game was Bo3', () => {
-    render(
-      <MatchupsTable
-        rows={[
-          row({
-            opponent_deck: 'Mono-White Auras',
-            games: 11,
-            wins: 4,
-            losses: 7,
-            g1_wins: 2,
-            g1_losses: 3,
-            later_wins: 2,
-            later_losses: 4,
-          }),
-          ...BO1_ROWS,
-        ]}
-        expandable={false}
-      />,
-    );
-    expect(headers()).toEqual(['Opponent deck', 'Games', 'Record', 'Win rate', 'Game 1', 'Games 2-3']);
+    renderTable([
+      row({
+        opponent_deck: 'Mono-White Auras',
+        games: 11,
+        wins: 4,
+        losses: 7,
+        g1_wins: 2,
+        g1_losses: 3,
+        later_wins: 2,
+        later_losses: 4,
+      }),
+      ...BO1_ROWS,
+    ]);
+    expect(headers()).toEqual(['Opponent deck', 'Faced', 'Record', 'Win rate', 'Game 1', 'Games 2-3']);
     const auras = bodyRows().find((tr) => tr.textContent?.includes('Mono-White Auras'));
-    const cells = within(auras!).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells).toEqual(['Mono-White Auras', '11', '4–7', '36%', '40%', '33%']);
+    expect(numbers(auras!)).toEqual(['11', '4–7', '36%', '40%', '33%']);
+  });
+
+  it('shows pips and the name tag from info on each named row', () => {
+    renderTable(BO1_ROWS);
+    const [landfall, orzhov, notNamed] = bodyRows().map((tr) => cellsOf(tr)[0]);
+    expect(landfall.querySelector('.color-pips')).not.toBeNull();
+    expect(within(landfall).getByText('Meta list')).toHaveClass('opponent-grid-source', 'opponent-grid-source-list');
+    expect(orzhov.querySelector('.color-pips')).not.toBeNull();
+    expect(within(orzhov).getByText('Deck AI')).toHaveClass('opponent-grid-source');
+    expect(within(orzhov).getByText('Deck AI')).not.toHaveClass('opponent-grid-source-list');
+    expect(notNamed.querySelector('.color-pips')).toBeNull();
+    expect(notNamed.querySelector('.opponent-grid-source')).toBeNull();
+  });
+
+  it('shows no pips or tag for a deck missing from info', () => {
+    render(<MatchupsTable rows={BO1_ROWS} filters={FILTERS} />);
+    expect(document.querySelector('.color-pips')).toBeNull();
+    expect(document.querySelector('.opponent-grid-source')).toBeNull();
+    expect(names()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice', 'Not named']);
+  });
+
+  it('draws a faced bar beside the count, scaled to the most played named deck', () => {
+    renderTable(BO1_ROWS);
+    const faced = bodyRows().map((tr) => cellsOf(tr)[1]);
+    expect(faced.map((cell) => cell.textContent)).toEqual(['14', '3', '41']);
+    expect(barWidth(faced[0], '.opponent-grid-bar-fill')).toBe('100%');
+    expect(barWidth(faced[1], '.opponent-grid-bar-fill')).toBe(`${(100 * 3) / 14}%`);
+    // "Not named" has more games than any deck; its bar stops at full.
+    expect(barWidth(faced[2], '.opponent-grid-bar-fill')).toBe('100%');
+    expect(faced[0].querySelector('.opponent-grid-bar')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('draws a win/loss bar beside the record', () => {
+    renderTable(BO1_ROWS);
+    const record = cellsOf(bodyRows()[0])[2];
+    expect(record).toHaveTextContent('9–5');
+    expect(record.querySelector('.win-rate-track')).toHaveAttribute('aria-hidden', 'true');
+    expect(barWidth(record, '.win-rate-fill')).toBe(`${(100 * 9) / 14}%`);
+  });
+
+  it('draws no win/loss bar without decided games', () => {
+    renderTable([row({ games: 1 })]);
+    const record = cellsOf(bodyRows()[0])[2];
+    expect(record).toHaveTextContent('0–0');
+    expect(record.querySelector('.win-rate-track')).toBeNull();
   });
 
   it('orders by games, prints records and rates, and keeps Not named last', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
-    expect(firstCells()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice', 'Not named']);
-    const cells = within(bodyRows()[0]).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells).toEqual(['Mono-Green Landfall', '14', '9–5', '64%']);
+    renderTable(BO1_ROWS);
+    expect(names()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice', 'Not named']);
+    expect(numbers(bodyRows()[0])).toEqual(['14', '9–5', '64%']);
   });
 
   it('brackets a rate over fewer than five decided games and marks it faint', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
+    renderTable(BO1_ROWS);
     const rate = screen.getByText('(67%)');
     expect(rate).toHaveClass('low-sample');
     expect(rate).toHaveAttribute('title', 'Fewer than 5 games');
@@ -101,41 +185,35 @@ describe('MatchupsTable', () => {
   });
 
   it('shows a dash for a rate with no decided games', () => {
-    render(<MatchupsTable rows={[row({ games: 1 })]} expandable={false} />);
-    const cells = within(bodyRows()[0]).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells).toEqual(['Mono-Green Landfall', '1', '0–0', '—']);
+    renderTable([row({ games: 1 })]);
+    expect(numbers(bodyRows()[0])).toEqual(['1', '0–0', '—']);
   });
 
   it('keeps Not named and undecided groups last when sorting by win rate', () => {
-    render(
-      <MatchupsTable
-        rows={[...BO1_ROWS, row({ opponent_deck: 'Azorius Control', games: 2 })]}
-        expandable={false}
-      />,
-    );
+    renderTable([...BO1_ROWS, row({ opponent_deck: 'Azorius Control', games: 2 })]);
     const winRate = screen.getByRole('button', { name: /Win rate/ });
     fireEvent.click(winRate);
-    expect(firstCells()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice', 'Azorius Control', 'Not named']);
+    expect(names()).toEqual(['Mono-Green Landfall', 'Orzhov Sacrifice', 'Azorius Control', 'Not named']);
     fireEvent.click(winRate);
-    expect(firstCells()).toEqual(['Orzhov Sacrifice', 'Mono-Green Landfall', 'Azorius Control', 'Not named']);
+    expect(names()).toEqual(['Orzhov Sacrifice', 'Mono-Green Landfall', 'Azorius Control', 'Not named']);
   });
 
   it('keeps Not named last when sorting by games ascending', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
-    fireEvent.click(screen.getByRole('button', { name: /Games/ }));
-    expect(firstCells()).toEqual(['Orzhov Sacrifice', 'Mono-Green Landfall', 'Not named']);
+    renderTable(BO1_ROWS);
+    fireEvent.click(screen.getByRole('button', { name: /Faced/ }));
+    expect(names()).toEqual(['Orzhov Sacrifice', 'Mono-Green Landfall', 'Not named']);
   });
 
   it('searches the opponent deck names', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
+    renderTable(BO1_ROWS);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search opponent decks' }), {
       target: { value: 'orzhov' },
     });
-    expect(firstCells()).toEqual(['Orzhov Sacrifice']);
+    expect(names()).toEqual(['Orzhov Sacrifice']);
   });
 
   it('says so when a search matches no opponent deck', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
+    renderTable(BO1_ROWS);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search opponent decks' }), {
       target: { value: 'no such deck' },
     });
@@ -145,75 +223,54 @@ describe('MatchupsTable', () => {
     expect(screen.getByRole('searchbox', { name: 'Search opponent decks' })).toHaveValue('no such deck');
   });
 
-  it('sums a group of several decks on its top line, and names its expander', () => {
-    render(
-      <MatchupsTable
-        rows={[
-          row({ deck_name: 'Boros Mouse', games: 4, wins: 3, losses: 1 }),
-          row({ deck_name: 'Dimir Tempo', games: 10, wins: 6, losses: 4 }),
-        ]}
-        expandable
-      />,
-    );
-    expect(within(bodyRows()[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-      'Mono-Green Landfall',
-      '14',
-      '9–5',
-      '64%',
-    ]);
-    const open = within(bodyRows()[0]).getByRole('button', { name: 'Show your decks' });
-    fireEvent.click(open);
-    expect(within(bodyRows()[0]).getByRole('button', { name: 'Hide your decks' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-  });
-
-  it('pages ten groups at a time', () => {
+  it('pages ten opponent decks at a time', () => {
     const many = Array.from({ length: 12 }, (_, index) =>
       row({ opponent_deck: `Deck ${index + 1}`, games: 20 - index, wins: 1, losses: 1 }),
     );
-    render(<MatchupsTable rows={many} expandable={false} />);
+    renderTable(many);
     expect(bodyRows()).toHaveLength(10);
   });
 
-  it('opens a group to its own decks, most games first, when expandable', () => {
-    render(
-      <MatchupsTable
-        rows={[
-          row({ deck_name: 'Boros Mouse', games: 4, wins: 3, losses: 1 }),
-          row({ deck_name: 'Dimir Tempo', games: 10, wins: 6, losses: 4 }),
-          row({ deck_name: 'Dimir Tempo', opponent_deck: null, games: 5, wins: 2, losses: 3 }),
-        ]}
-        expandable
-      />,
-    );
-    expect(bodyRows()).toHaveLength(2);
-    expect(within(bodyRows()[0]).getAllByRole('cell')[0].textContent).toBe('Mono-Green Landfall');
-    fireEvent.click(within(bodyRows()[0]).getByRole('button', { expanded: false }));
-    const rows = bodyRows();
-    expect(rows).toHaveLength(4);
-    expect(rows[1]).toHaveClass('table-subrow');
-    expect(within(rows[1]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-      'Dimir Tempo',
-      '10',
-      '6–4',
-      '60%',
-    ]);
-    expect(within(rows[2]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-      'Boros Mouse',
-      '4',
-      '3–1',
-      '(75%)',
-    ]);
-    expect(within(rows[1]).getByRole('link', { name: 'Dimir Tempo' })).toHaveAttribute(
-      'href',
-      expect.stringContaining('Dimir'),
-    );
+  it('has no expanders', () => {
+    renderTable(BO1_ROWS);
+    expect(screen.queryByRole('button', { expanded: false })).not.toBeInTheDocument();
   });
 
-  it('has no expanders on the deck page', () => {
-    render(<MatchupsTable rows={BO1_ROWS} expandable={false} />);
-    expect(screen.queryByRole('button', { expanded: false })).not.toBeInTheDocument();
+  it('opens a named deck in the focus view with the filters and no own decks', () => {
+    renderTable(BO1_ROWS);
+    fireEvent.click(screen.getByRole('button', { name: 'Mono-Green Landfall' }));
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Mono-Green Landfall');
+    expect(focusProps.last?.filters).toEqual(FILTERS);
+    expect(focusProps.last?.info).toEqual(INFO[0]);
+    expect(focusProps.last?.ownDecks).toBeUndefined();
+    // The table and its search give way to the focus view.
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
+  });
+
+  it('gives Not named no button', () => {
+    renderTable(BO1_ROWS);
+    const notNamed = cellsOf(bodyRows()[2])[0];
+    expect(within(notNamed).queryByRole('button')).toBeNull();
+    expect(notNamed).toHaveTextContent('Not named');
+  });
+
+  it('returns to the table, with its sort, when the focus view closes', () => {
+    renderTable(BO1_ROWS);
+    fireEvent.click(screen.getByRole('button', { name: /Faced/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Orzhov Sacrifice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close focus' }));
+    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+    expect(names()).toEqual(['Orzhov Sacrifice', 'Mono-Green Landfall', 'Not named']);
+    expect(screen.getByRole('button', { name: 'Orzhov Sacrifice' })).toHaveFocus();
+  });
+
+  it('goes back to the table when the focused deck leaves the rows', () => {
+    const { rerender } = renderTable(BO1_ROWS);
+    fireEvent.click(screen.getByRole('button', { name: 'Orzhov Sacrifice' }));
+    expect(screen.getByTestId('matchup-focus')).toBeInTheDocument();
+    rerender(<MatchupsTable rows={[BO1_ROWS[0], BO1_ROWS[2]]} info={INFO} filters={FILTERS} />);
+    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+    expect(names()).toEqual(['Mono-Green Landfall', 'Not named']);
   });
 });

@@ -57,11 +57,11 @@ export const deckNavItems: AppNavItem[] = [
   { id: 'deck-interaction', label: 'Combat & Resources' },
   { id: 'deck-formats', label: 'Formats' },
   { id: 'deck-matchups', label: 'Matchups' },
+  { id: 'deck-opponent-colors', label: 'Vs Colors' },
   { id: 'deck-trend', label: 'Win Rate Trend' },
   { id: 'deck-cards', label: 'Deck List & Card Performance' },
   { id: 'deck-mulligans', label: 'Mulligans' },
   { id: 'deck-lands', label: 'Land Statistics' },
-  { id: 'deck-opponent-colors', label: 'Vs Colors' },
   { id: 'deck-versions', label: 'Decklist Changes' },
   { id: 'deck-games', label: 'Recent Games' },
 ];

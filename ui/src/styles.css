@@ -2482,6 +2482,34 @@ button.opponent-grid-tile:hover {
   border-color: var(--accent);
 }
 
+/* --- Deck page Matchups: the grid's row label and faced bar, one deck's list --- */
+
+.deck-matchups-focus {
+  padding: 12px 16px 16px;
+}
+
+.deck-matchups .opponent-grid-label-inner {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.deck-matchups-not-named .opponent-grid-label-inner {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.deck-matchups-record {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-matchups-record .win-rate-track {
+  width: 72px;
+}
+
 .win-rate-track {
   display: block;
   width: 88px;

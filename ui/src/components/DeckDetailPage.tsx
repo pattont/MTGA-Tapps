@@ -1268,7 +1268,74 @@ export function DeckDetailPage({
         title="Matchups"
         description="This deck's record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a color name count as Not named."
       >
-        <MatchupsTable rows={detail.matchups ?? []} expandable={false} />
+        <MatchupsTable
+          rows={detail.matchups ?? []}
+          info={detail.matchup_decks}
+          filters={{ ...filters, deck: deckName }}
+        />
+      </Section>
+
+      <Section
+        id="deck-opponent-colors"
+        title="Vs Opponent Colors"
+        description="This deck's record against each opponent color combination, inferred from every card they revealed."
+      >
+        {bestVsColor && worstVsColor ? (
+          <div className="vs-color-highlights">
+            <div className="vs-color-card vs-color-card-best">
+              <span className="vs-color-card-label">Best Against</span>
+              <span className="vs-color-card-value">
+                <ColorPips colors={bestVsColor.colors} />
+                <span className="vs-color-card-rate">{bestVsColor.win_rate}%</span>
+              </span>
+              <span className="vs-color-card-detail">
+                {bestVsColor.color_label} · {bestVsColor.wins}-{bestVsColor.losses} in{' '}
+                {bestVsColor.games} games
+              </span>
+            </div>
+            <div className="vs-color-card vs-color-card-worst">
+              <span className="vs-color-card-label">Worst Against</span>
+              <span className="vs-color-card-value">
+                <ColorPips colors={worstVsColor.colors} />
+                <span className="vs-color-card-rate">{worstVsColor.win_rate}%</span>
+              </span>
+              <span className="vs-color-card-detail">
+                {worstVsColor.color_label} · {worstVsColor.wins}-{worstVsColor.losses} in{' '}
+                {worstVsColor.games} games
+              </span>
+            </div>
+          </div>
+        ) : null}
+        <SortableTable
+          caption="Record by opponent color combination"
+          columns={deckOpponentColorColumns}
+          getRowKey={(row) => row.color_label}
+          initialSort={{ key: 'games', direction: 'desc' }}
+          pageSize={10}
+          paginationKey={deckName}
+          rows={detail.opponent_colors ?? []}
+        />
+        {(detail.faced_commanders ?? []).length > 0 ? (
+          <>
+            <div className="section-heading">
+              <div>
+                <h3>Opponent Commanders</h3>
+                <p className="section-description">
+                  The commanders this deck has been paired against, and its record vs each.
+                </p>
+              </div>
+            </div>
+            <SortableTable
+              caption="Record against opponent commanders with this deck"
+              columns={deckFacedCommanderColumns}
+              getRowKey={(row) => row.commander}
+              initialSort={{ key: 'games', direction: 'desc' }}
+              pageSize={10}
+              paginationKey={`${deckName}-commanders`}
+              rows={detail.faced_commanders ?? []}
+            />
+          </>
+        ) : null}
       </Section>
 
       <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">
@@ -1410,69 +1477,6 @@ export function DeckDetailPage({
           </>
         ) : null}
         <ManaReadinessTable caption="Deck land availability" rows={detail.mana_readiness ?? []} />
-      </Section>
-
-      <Section
-        id="deck-opponent-colors"
-        title="Vs Opponent Colors"
-        description="This deck's record against each opponent color combination, inferred from every card they revealed."
-      >
-        {bestVsColor && worstVsColor ? (
-          <div className="vs-color-highlights">
-            <div className="vs-color-card vs-color-card-best">
-              <span className="vs-color-card-label">Best Against</span>
-              <span className="vs-color-card-value">
-                <ColorPips colors={bestVsColor.colors} />
-                <span className="vs-color-card-rate">{bestVsColor.win_rate}%</span>
-              </span>
-              <span className="vs-color-card-detail">
-                {bestVsColor.color_label} · {bestVsColor.wins}-{bestVsColor.losses} in{' '}
-                {bestVsColor.games} games
-              </span>
-            </div>
-            <div className="vs-color-card vs-color-card-worst">
-              <span className="vs-color-card-label">Worst Against</span>
-              <span className="vs-color-card-value">
-                <ColorPips colors={worstVsColor.colors} />
-                <span className="vs-color-card-rate">{worstVsColor.win_rate}%</span>
-              </span>
-              <span className="vs-color-card-detail">
-                {worstVsColor.color_label} · {worstVsColor.wins}-{worstVsColor.losses} in{' '}
-                {worstVsColor.games} games
-              </span>
-            </div>
-          </div>
-        ) : null}
-        <SortableTable
-          caption="Record by opponent color combination"
-          columns={deckOpponentColorColumns}
-          getRowKey={(row) => row.color_label}
-          initialSort={{ key: 'games', direction: 'desc' }}
-          pageSize={10}
-          paginationKey={deckName}
-          rows={detail.opponent_colors ?? []}
-        />
-        {(detail.faced_commanders ?? []).length > 0 ? (
-          <>
-            <div className="section-heading">
-              <div>
-                <h3>Opponent Commanders</h3>
-                <p className="section-description">
-                  The commanders this deck has been paired against, and its record vs each.
-                </p>
-              </div>
-            </div>
-            <SortableTable
-              caption="Record against opponent commanders with this deck"
-              columns={deckFacedCommanderColumns}
-              getRowKey={(row) => row.commander}
-              initialSort={{ key: 'games', direction: 'desc' }}
-              pageSize={10}
-              paginationKey={`${deckName}-commanders`}
-              rows={detail.faced_commanders ?? []}
-            />
-          </>
-        ) : null}
       </Section>
 
       <Section
