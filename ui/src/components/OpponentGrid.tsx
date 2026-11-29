@@ -1,0 +1,328 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import { LOW_SAMPLE } from '../matchups';
+import {
+  cellRate,
+  cellTint,
+  SOURCE_LABELS,
+  sortGridRows,
+  type GridCell,
+  type GridRow,
+  type GridSort,
+  type GridSortKey,
+  type OpponentGridModel,
+} from '../opponentGrid';
+import { ColorPips } from './ColorPips';
+import { TablePagination } from './TablePagination';
+
+export interface OpponentGridProps {
+  /** Visually hidden table caption. */
+  caption: string;
+  /** "Opponent deck" / "Opponent colors". */
+  rowHeader: string;
+  model: OpponentGridModel;
+  /** Filtered rows; defaults to model.rows. */
+  rows?: GridRow[];
+  pageSize?: number;
+  /** Resets to page 1 when it changes. */
+  paginationKey?: string;
+  /** Rows with opensFocus become buttons. */
+  onOpen?: (row: GridRow) => void;
+  /** Colors: link to All Games. */
+  labelHref?: (row: GridRow) => string | undefined;
+  emptyText: string;
+}
+
+const DEFAULT_SORT: GridSort = { key: 'games', direction: 'desc' };
+const ALL_DECKS = 'All your decks';
+
+function gamesText(games: number): string {
+  return `${games} ${games === 1 ? 'game' : 'games'}`;
+}
+
+function cellTitle(row: GridRow, deck: string, cell: GridCell | undefined): string {
+  if (!cell || cell.games <= 0) {
+    return `${row.label} vs ${deck}: no games`;
+  }
+  return `${row.label} vs ${deck}: ${cell.wins}–${cell.losses} in ${gamesText(cell.games)}`;
+}
+
+function SortHeader({
+  label,
+  sortKey,
+  sort,
+  className,
+  onSort,
+  children,
+}: {
+  label: string;
+  sortKey: GridSortKey;
+  sort: GridSort;
+  className?: string;
+  onSort: (key: GridSortKey) => void;
+  children?: ReactNode;
+}) {
+  const active = sort.key === sortKey;
+  const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none';
+  return (
+    <th scope="col" aria-sort={ariaSort} className={className}>
+      <button
+        className={active ? 'table-sort table-sort-active' : 'table-sort'}
+        type="button"
+        title={children ? label : undefined}
+        onClick={() => onSort(sortKey)}
+      >
+        {children ?? label}
+        <span className="table-sort-icon" aria-hidden="true">
+          {active ? (sort.direction === 'asc' ? '↑' : '↓') : '↕'}
+        </span>
+      </button>
+    </th>
+  );
+}
+
+function RateCellView({
+  row,
+  deck,
+  cell,
+  className,
+  onOpen,
+}: {
+  row: GridRow;
+  deck: string;
+  cell: GridCell | undefined;
+  className?: string;
+  onOpen?: (row: GridRow) => void;
+}) {
+  const title = cellTitle(row, deck, cell);
+  const classes = ['opponent-grid-cell', className];
+  if (!cell || cell.games <= 0) {
+    classes.push('opponent-grid-cell-empty');
+    return (
+      <td className={classes.filter(Boolean).join(' ')} title={title}>
+        <span aria-hidden="true">·</span>
+        <span className="visually-hidden">No games</span>
+      </td>
+    );
+  }
+  const tint = cellTint(cell);
+  if (tint.tone !== 'none') {
+    classes.push(`tint-${tint.tone}`);
+  }
+  const style = tint.tone === 'none' ? undefined : ({ '--tint-strength': String(tint.strength) } as CSSProperties);
+  const rate = cellRate(cell);
+  const content = (
+    <>
+      <span className={rate?.low ? 'opponent-grid-rate low-sample' : 'opponent-grid-rate'}>{rate ? rate.text : '—'}</span>
+      <span className="opponent-grid-record">
+        {cell.wins}–{cell.losses}
+      </span>
+    </>
+  );
+  return (
+    <td className={classes.filter(Boolean).join(' ')} style={style} title={title}>
+      {onOpen && row.opensFocus ? (
+        <button
+          className="opponent-grid-tile opponent-grid-open"
+          type="button"
+          aria-label={`${title}${rate ? `, ${rate.text.replace(/[()]/g, '')} win rate` : ''}`}
+          onClick={() => onOpen(row)}
+        >
+          {content}
+        </button>
+      ) : (
+        <span className="opponent-grid-tile">{content}</span>
+      )}
+    </td>
+  );
+}
+
+function RowLabel({
+  row,
+  onOpen,
+  labelHref,
+}: {
+  row: GridRow;
+  onOpen?: (row: GridRow) => void;
+  labelHref?: (row: GridRow) => string | undefined;
+}) {
+  const text = <span className="opponent-grid-label-text">{row.label}</span>;
+  const href = labelHref?.(row);
+  let label: ReactNode;
+  if (onOpen && row.opensFocus) {
+    label = (
+      <button className="opponent-grid-label-link opponent-grid-open" type="button" title={row.label} onClick={() => onOpen(row)}>
+        {text}
+      </button>
+    );
+  } else if (href) {
+    label = (
+      <a className="opponent-grid-label-link table-link" href={href} title={row.label}>
+        {text}
+      </a>
+    );
+  } else {
+    label = (
+      <span className="opponent-grid-label-plain" title={row.label}>
+        {text}
+      </span>
+    );
+  }
+  const source = row.source ? SOURCE_LABELS[row.source] : undefined;
+  return (
+    <th scope="row" className="opponent-grid-label">
+      <span className="opponent-grid-label-inner">
+        {row.colors ? <ColorPips colors={row.colors} size={14} /> : null}
+        {label}
+        {source ? (
+          <span className={row.source === 'list' ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
+            {source}
+          </span>
+        ) : null}
+      </span>
+    </th>
+  );
+}
+
+function FacedCell({ row, model }: { row: GridRow; model: OpponentGridModel }) {
+  const width = model.maxGames > 0 ? Math.min(100, (100 * row.games) / model.maxGames) : 0;
+  const share = model.totalGames > 0 ? ((100 * row.games) / model.totalGames).toFixed(1) : '0.0';
+  return (
+    <td className="opponent-grid-faced">
+      <span className="opponent-grid-faced-inner">
+        <span className="opponent-grid-bar" aria-hidden="true">
+          <span className="opponent-grid-bar-fill" style={{ width: `${width}%` }} />
+        </span>
+        <span className="opponent-grid-faced-count">{row.games}</span>
+        <span className="opponent-grid-faced-share">{share}%</span>
+      </span>
+    </td>
+  );
+}
+
+/** Rows' noun for the count line: "opponent decks", "opponent colors". */
+function rowNoun(rowHeader: string, count: number): string {
+  const noun = rowHeader.toLowerCase();
+  return count === 1 || noun.endsWith('s') ? noun : `${noun}s`;
+}
+
+/**
+ * Opponent decks (or colour combinations) down the side; Faced, All your decks
+ * and your most played decks across the top. Each cell is a win rate over
+ * W–L on a red-to-green tint that grows stronger with more games.
+ */
+export function OpponentGrid({
+  caption,
+  rowHeader,
+  model,
+  rows,
+  pageSize = 12,
+  paginationKey = '',
+  onOpen,
+  labelHref,
+  emptyText,
+}: OpponentGridProps) {
+  const shownRows = rows ?? model.rows;
+  const [requestedSort, setRequestedSort] = useState<GridSort>(DEFAULT_SORT);
+  const [pagination, setPagination] = useState({ key: paginationKey, page: 1 });
+  // A deck column that left (filters changed) falls back to the default sort.
+  const sort =
+    requestedSort.key.startsWith('deck:') && !model.columns.includes(requestedSort.key.slice('deck:'.length))
+      ? DEFAULT_SORT
+      : requestedSort;
+  const sortedRows = useMemo(() => sortGridRows(shownRows, sort), [shownRows, sort]);
+
+  const pageCount = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  const requestedPage = pagination.key === paginationKey ? pagination.page : 1;
+  const activePage = Math.min(requestedPage, pageCount);
+  const pageStart = (activePage - 1) * pageSize;
+  const visibleRows = sortedRows.slice(pageStart, pageStart + pageSize);
+  const isPaginated = sortedRows.length > pageSize;
+
+  if (shownRows.length === 0) {
+    return <p className="empty-state">{emptyText}</p>;
+  }
+
+  function changeSort(key: GridSortKey) {
+    setPagination({ key: paginationKey, page: 1 });
+    if (key === sort.key) {
+      setRequestedSort({ key, direction: sort.direction === 'asc' ? 'desc' : 'asc' });
+    } else {
+      // Names read A–Z first; numbers biggest first.
+      setRequestedSort({ key, direction: key === 'label' ? 'asc' : 'desc' });
+    }
+  }
+
+  function changePage(page: number) {
+    setPagination({ key: paginationKey, page: Math.min(Math.max(page, 1), pageCount) });
+  }
+
+  const shownGames = shownRows.reduce((total, row) => total + row.games, 0);
+
+  return (
+    <div className="opponent-grid table-container">
+      <div className="opponent-grid-scroll" role="region" aria-label={caption} tabIndex={0}>
+        <table>
+          <caption>{caption}</caption>
+          <thead>
+            <tr>
+              <SortHeader label={rowHeader} sortKey="label" sort={sort} className="opponent-grid-label-head" onSort={changeSort} />
+              <SortHeader label="Faced" sortKey="games" sort={sort} className="opponent-grid-faced-head" onSort={changeSort} />
+              <SortHeader label={ALL_DECKS} sortKey="total" sort={sort} className="opponent-grid-deck-head opponent-grid-total" onSort={changeSort}>
+                <span className="opponent-grid-deck-name">{ALL_DECKS}</span>
+              </SortHeader>
+              {model.columns.map((deck) => (
+                <SortHeader
+                  key={deck}
+                  label={deck}
+                  sortKey={`deck:${deck}`}
+                  sort={sort}
+                  className="opponent-grid-deck-head"
+                  onSort={changeSort}
+                >
+                  <span className="opponent-grid-deck-name">{deck}</span>
+                </SortHeader>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visibleRows.map((row) => (
+              <tr key={row.key} className={row.notNamed ? 'opponent-grid-not-named' : undefined}>
+                <RowLabel row={row} onOpen={onOpen} labelHref={labelHref} />
+                <FacedCell row={row} model={model} />
+                <RateCellView row={row} deck={ALL_DECKS} cell={row.total} className="opponent-grid-total" onOpen={onOpen} />
+                {model.columns.map((deck) => (
+                  <RateCellView key={deck} row={row} deck={deck} cell={row.cells[deck]} onOpen={onOpen} />
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {isPaginated ? (
+        <TablePagination
+          caption={caption}
+          currentPage={activePage}
+          pageCount={pageCount}
+          pageSize={pageSize}
+          totalRows={sortedRows.length}
+          fullControls
+          onPageChange={changePage}
+        />
+      ) : null}
+      <div className="opponent-grid-key">
+        <p className="opponent-grid-count">
+          {shownRows.length} {rowNoun(rowHeader, shownRows.length)} · {gamesText(shownGames)}
+        </p>
+        <p className="opponent-grid-legend" aria-hidden="true">
+          <span>0%</span>
+          <span className="opponent-grid-legend-scale" />
+          <span>100%</span>
+        </p>
+        <p className="opponent-grid-note">
+          Color gets stronger with more games; under {LOW_SAMPLE} the rate is in brackets.
+        </p>
+      </div>
+    </div>
+  );
+}

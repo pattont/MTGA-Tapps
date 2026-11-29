@@ -1608,6 +1608,332 @@ th.center .table-sort {
   color: var(--subtle);
 }
 
+/* --- Opponents grid: opponent decks (or colors) down the side, your decks across --- */
+
+.opponent-grid-scroll {
+  width: 100%;
+  overflow-x: auto;
+  padding: 4px 10px 8px;
+}
+
+.opponent-grid-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.opponent-grid thead tr {
+  --grid-row-bg: var(--thead-bg);
+}
+
+.opponent-grid tbody tr:nth-child(n) {
+  --grid-row-bg: transparent;
+  background: transparent;
+}
+
+.opponent-grid tbody tr:nth-child(n):hover {
+  --grid-row-bg: var(--row-hover-bg);
+  background: var(--row-hover-bg);
+}
+
+/* The label column stays put when the grid scrolls sideways. */
+.opponent-grid .opponent-grid-label,
+.opponent-grid .opponent-grid-label-head {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(var(--grid-row-bg), var(--grid-row-bg)), var(--panel);
+}
+
+.opponent-grid .opponent-grid-label {
+  min-width: 180px;
+  padding: 4px 10px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.opponent-grid-not-named .opponent-grid-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.opponent-grid-label-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.opponent-grid-label-inner .color-pips {
+  flex: none;
+}
+
+.opponent-grid-label-link,
+.opponent-grid-label-plain {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 260px;
+}
+
+button.opponent-grid-label-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.opponent-grid-label-link:hover,
+button.opponent-grid-label-link:focus-visible {
+  color: var(--accent-strong);
+}
+
+.opponent-grid-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opponent-grid-source {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--subtle);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.opponent-grid-source-list {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent-strong);
+}
+
+.opponent-grid th.opponent-grid-faced-head,
+.opponent-grid td.opponent-grid-faced {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.opponent-grid-faced-head .table-sort {
+  justify-content: flex-end;
+}
+
+.opponent-grid-faced-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.opponent-grid-bar {
+  display: block;
+  width: 64px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--panel-strong);
+}
+
+.opponent-grid-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.opponent-grid-faced-count {
+  min-width: 2.5ch;
+  font-weight: 600;
+  text-align: right;
+}
+
+.opponent-grid-faced-share {
+  min-width: 4.5ch;
+  color: var(--subtle);
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+.opponent-grid th.opponent-grid-deck-head {
+  min-width: 72px;
+  max-width: 120px;
+  text-align: center;
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.opponent-grid-deck-head .table-sort {
+  justify-content: center;
+  text-align: center;
+}
+
+/* A long deck name stops at three lines; the button's title holds it whole. */
+.opponent-grid-deck-name {
+  display: -webkit-box;
+  max-width: 110px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.opponent-grid .opponent-grid-total {
+  border-right: 1px solid var(--border);
+}
+
+.opponent-grid td.opponent-grid-cell {
+  min-width: 72px;
+  padding: 3px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.opponent-grid-cell-empty {
+  color: var(--subtle);
+}
+
+.opponent-grid-cell.tint-win {
+  --tint-tone: var(--success);
+}
+
+.opponent-grid-cell.tint-loss {
+  --tint-tone: var(--danger);
+}
+
+.opponent-grid-cell.tint-even {
+  --tint-tone: var(--subtle);
+}
+
+.opponent-grid-tile {
+  display: grid;
+  width: 100%;
+  min-height: 42px;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.tint-win .opponent-grid-tile,
+.tint-loss .opponent-grid-tile,
+.tint-even .opponent-grid-tile {
+  background: color-mix(in srgb, var(--tint-tone) calc(var(--tint-strength) * 100%), var(--panel));
+}
+
+button.opponent-grid-tile {
+  cursor: pointer;
+}
+
+button.opponent-grid-tile:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.opponent-grid-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.opponent-grid-rate {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.opponent-grid-rate.low-sample {
+  font-weight: 500;
+}
+
+.opponent-grid-record {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.opponent-grid-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 6px 12px 10px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.opponent-grid-key p {
+  margin: 0;
+}
+
+.opponent-grid-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--subtle);
+}
+
+.opponent-grid-legend-scale {
+  width: 96px;
+  height: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--danger) 55%, var(--panel)),
+    color-mix(in srgb, var(--subtle) 8%, var(--panel)),
+    color-mix(in srgb, var(--success) 55%, var(--panel))
+  );
+}
+
+.opponent-grid-note {
+  color: var(--subtle);
+}
+
+@media (max-width: 700px) {
+  .opponent-grid .opponent-grid-label {
+    min-width: 140px;
+  }
+
+  /* The name tag drops under the name so the fixed column stays narrow. */
+  .opponent-grid-label-inner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start;
+    gap: 2px 6px;
+    max-width: 170px;
+  }
+
+  .opponent-grid-label-inner .color-pips {
+    grid-column: 1;
+  }
+
+  .opponent-grid-label-link,
+  .opponent-grid-label-plain {
+    grid-column: 2;
+  }
+
+  .opponent-grid-source {
+    grid-column: 1 / -1;
+  }
+
+  .opponent-grid-label-link,
+  .opponent-grid-label-plain {
+    max-width: 150px;
+  }
+}
+
 .win-rate-track {
   display: block;
   width: 88px;
