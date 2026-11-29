@@ -808,4 +808,15 @@ here:
   within 60 seconds (`deck_name_edits.RENAMES_MEMO_SECONDS`). Replays apply the rules too.
 - **Cost.** With no rules the SQL never mentions the rules table and the fingerprint is
   unchanged. With rules, each opponent row costs one indexed lookup where the shown name
-  is read; that was not timed on a scaled database.
+  is read. Timed 2026-11-29 on a 13,520-game copy (`build_scaled_db.py --factor 10`),
+  each build cold in a fresh process, three runs: the Overview (`snapshot_body`) took
+  0.54-0.57 s with no rules and 0.55-0.56 s with 10 rules covering the ten most common
+  names (2,700 of 13,520 opponent rows); `matchup_detail` for the most-faced deck
+  0.050-0.054 s and 0.058-0.061 s. Nothing was changed for it.
+- **Lifedrain is Lifegain.** `deck_names.TYPE_ALIASES` names types that are another
+  type under another name; list and rule names are read through it, Deck AI's replies
+  are stored through it, and a launch pass (`deck_names_aliases`) writes over the names
+  stored before it, in every period (the re-match on a newer file reaches only the open
+  period, and the bundled file's "Orzhov Lifedrain" lists were in an ended one). The
+  bundled file is unchanged: it is read through the alias. Names the player set are
+  never touched.

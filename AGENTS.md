@@ -382,6 +382,16 @@ Primary code paths:
   names stored before that once, from `launch_work` after the history pass
   (`maintenance_state` `deck_names_colour_words`, by opponent `participants.rowid`,
   batches under `WRITE_LOCK`), reading only the matcher's sources.
+  `TYPE_ALIASES` names types that are another type under another name (Lifedrain is
+  Lifegain; one line each) and `canonical_name` writes a name's type under its one name
+  (whole types only). `parse_file` reads every list and rule name through it (so no file,
+  bundled or downloaded, offers the old type), the builder's `ladder_decks` merges such
+  lists, and `deck_llm.identify_deck` stores its reply through it.
+  `deck_names_aliases.apply_type_aliases` writes over stored matcher and Deck AI names in
+  every period, never `user` ones, and moves rename rules on them (`launch_work`, before
+  the colour-word pass; `maintenance_state` `deck_names_type_aliases` by opponent
+  `participants.rowid`, at a version worked out from the table, so an added alias reads
+  every row again).
   `deck_names_file.py` picks the file in use (the valid one with the newer `built` of
   `<data dir>/deck_names/deck_names.json` and the bundled
   `assets/deck_names.json`; `current()`, `version()` for memo keys, `status()`) and runs
@@ -1342,7 +1352,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `tapps.overview.opponentsGrouping`, default Archetype, shared with the deck page) says
   Exact name; the switch is hidden and names stay exact when the payload has no `group`
   (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks only. People is the Most-faced
-  opponents table and its All opponents link. Opening an opponent deck (its label, a cell
+  opponents table (`top_opponents`: every opponent in view, most faced first, no row cap;
+  15 a page with full pagination, `PEOPLE_PAGE_SIZE`) and its All opponents link. Opening an opponent deck (its label, a cell
   or a tile) shows `components/MatchupFocus.tsx` in place of the tiles and views (hidden,
   not unmounted, so sort, page and search survive); the focused deck is not part of the
   address, and the view closes when the filters leave the deck out or the read answers
@@ -1745,11 +1756,13 @@ Important tables:
 - `maintenance_state`: watermarks for startup repair passes that would otherwise re-check all
   history at every launch (`turn_time_recovery` by `games.rowid`, `event_reassignment` by
   `game_events.id`; `deck_names_rematch` holds the `built` date of the deck-names file the
-  last completed re-match used; `deck_names_colour_words` the highest opponent
-  `participants.rowid` the colour-word pass covered), stored as `"<pass version>:<watermark>"`.
+  last completed re-match used; `deck_names_colour_words` and `deck_names_type_aliases`
+  the highest opponent `participants.rowid` the colour-word and type-alias passes covered),
+  stored as `"<pass version>:<watermark>"`.
   A pass resumes from its watermark while its version constant is unchanged (the
   `*_PASS_VERSION` constants in `tracker_analytics.py`; `REMATCH_STATE_VERSION` in
-  `deck_names_games.py`; `STATE_VERSION` in `deck_names_colour_words.py`); bump that constant
+  `deck_names_games.py`; `STATE_VERSION` in `deck_names_colour_words.py`; the type-alias
+  pass's version is a checksum of `deck_names.TYPE_ALIASES`); bump that constant
   when a fix must look at every row once more (a numbered migration also works). Backup merges
   clear the table (`merge_snapshot_into`), a reset empties it (`RESET_TABLES`), restore carries it
   with the data, and `db_audit --repair` ignores it. New whole-history startup passes should use

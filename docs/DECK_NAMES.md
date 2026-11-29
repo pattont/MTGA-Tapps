@@ -84,6 +84,22 @@ corrected once by a background pass after launch (`deck_names_colour_words`, wat
 `deck_names_colour_words` in `maintenance_state`), which reads only the matcher's own
 names, never Deck AI's or yours.
 
+**One name for a type.** Some types are another type under another name: Lifedrain is
+Lifegain. `deck_names.TYPE_ALIASES` lists them (a type, without regard to case, and
+the type it becomes; one line each), and `deck_names.canonical_name` writes a name's
+type under its one name ("Orzhov Lifedrain" reads "Orzhov Lifegain"; only a whole type
+is aliased, and the colour word stays as written). The file's list and rule names are
+read through it, whatever file is in use, so the matcher, the format's types and Deck
+AI's vocabulary never offer the old type, and the builder merges the two names' lists
+into one deck. Deck AI's replies are stored through it too. Names stored before an
+alias existed, in every period, are written over once by a background pass after
+launch (`deck_names_aliases.apply_type_aliases`, before the colour-word pass; watermark
+`deck_names_type_aliases`, by opponent `participants.rowid`, at a version worked out
+from the table, so adding an alias reads every row once more): the matcher's names and
+Deck AI's names, never names you set. A rename rule on an old name moves to the new
+name; when a rule on the new name already exists it wins, and a rule that would now
+rename a name onto itself goes.
+
 **Brawl** uses steps 3 and 4 only, with the colour identity of the opponent's
 commanders as the colours (the cards seen when no commander is recorded).
 
@@ -258,7 +274,10 @@ one over 30 characters or one with a character that does not print is refused.
 The three writes take only JSON from the local dashboard, like the other POSTs, and
 hold `game_derived.WRITE_LOCK`. The rules live in `deck_name_renames` (migration 41:
 `from_name` unique without regard to case, `to_name`, `created_at`). With no rules,
-every query and payload is what it was. Backups carry the table; a merge adds the
+every query and payload is what it was. With rules, each opponent row costs one indexed
+lookup where the shown name is read; on a 13,520-game copy with 10 rules covering the
+most common names (a fifth of the games) the Overview built in the same time as with
+none (0.55 s) and `matchup_detail` took 0.06 s instead of 0.05 s. Backups carry the table; a merge adds the
 backup's rules by `from_name`, the local rule winning, and Reset tracker data empties it.
 
 ## The Opponents section and Matchups
@@ -309,7 +328,8 @@ nav entry:
   faced first by default), you can search, and 12 rows a page;
 - **Colors**: the same grid by opponent colour combination; a colour links to All
   Games for those colours;
-- **People**: the most-faced opponents and the All opponents link.
+- **People**: every opponent in view, most faced first, 15 a page with full pagination,
+  and the All opponents link.
 
 The chosen view is remembered in the browser. Clicking an opponent deck opens it in
 place of the tiles and views: its record, On the play and On the draw, Game 1 and
@@ -556,7 +576,10 @@ Both live in `deck_rules/` and take effect at the next build.
 - **An alias**: `deck_rules/aliases.json` maps a ladder name to the name it should
   become, so two names for one deck end up as one entry:
   `{"Orzhov Aristocrats": "Orzhov Sacrifice"}`. Aliases apply to ladder names only,
-  not to rule names or Deck AI names.
+  not to rule names or Deck AI names. A type that is another type under another name
+  (Lifedrain for Lifegain) goes in `deck_names.TYPE_ALIASES` instead: it covers every
+  colour combination, every source and the names already stored, and needs no new
+  build (see "One name for a type").
 
 Then run the report script against a history before and after, and check that only
 the names you meant changed.

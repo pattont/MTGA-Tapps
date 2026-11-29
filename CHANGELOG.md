@@ -11,6 +11,7 @@
 - **One name per match, kept.** A Best-of-3 gets one name from all its games, and a name is never swapped for a vaguer one later. Games you recorded before this version are named in the background after launch.
 - **Deck AI names still count.** A name from the meta decks or the rules comes first; your Deck AI name comes next, before a name made from the deck's colors and card types.
 - **Every name is colors plus a type**, such as "Mono-Red Aggro", "Azorius Flash" or "Orzhov Lifegain". A deck type that comes without colors, such as "Lifegain", gets the colors of the cards your opponent showed in front of it.
+- **One name for one kind of deck.** "Lifedrain" decks are Lifegain decks, so "Orzhov Lifedrain" now reads "Orzhov Lifegain" everywhere, including games already named, and Lifedrain is no longer offered as a deck type.
 - **Deck AI picks from the format's deck types.** It is asked for a color word and one of the types the format's meta decks go by (or Aggro, Midrange, Control, Ramp, Combo or Tempo), so its names line up with the others instead of inventing a new one for each game. Still one request per game; names it already gave are not changed.
 
 ### Fix a name
@@ -25,7 +26,7 @@
 - **Decks:** a row for each opponent deck, with its colors, where its name came from (**Meta list**, **Archetype**, **Deck type**, **Deck AI**, **Yours** or **Renamed**) and a bar for how often you face it. The columns are all your decks together, then your seven most played decks. Each cell shows your win rate over your record, on a green or red tint that gets stronger as the games add up; under five decided games the rate is in brackets. Every column sorts, and you can search by opponent deck. Opponents with only a color name count as **Not named**, at the bottom. Brawl and limited games are left out.
 - **Decks of one archetype share a row.** "Mono-White Lifegain" and "Orzhov Lifegain" are both **Lifegain**, while Aggro, Midrange, Control, Ramp, Combo and Tempo keep their colors ("Azorius Control" stays apart from "Dimir Control"). **Group: Archetype | Exact name** beside the search box shows every name on its own row instead, and the choice is remembered. Clicking a group shows all of its games, with the **Names in this group** and how many games each has. The deck page's Matchups list groups the same way.
 - **Colors:** the same grid by opponent color combination, so you can see which of your decks handles which colors. A color still opens All Games for those colors.
-- **People:** your most-faced opponents and the link to All Opponents.
+- **People:** every opponent you faced, most faced first, 15 to a page, and the link to All Opponents.
 - **Click an opponent deck** (its name, a cell or a tile) to see your record against it, on the play and on the draw, **Game 1** and **Games 2–3** when you played Best-of-3 (before and after sideboarding), your decks against it, the cards that deck played against you in the most games (once you have faced it three times) and your last eight games against it, each opening its game.
 - **Deck pages get a Matchups list:** that deck's record against each opponent deck, with the same colors and bars, Game 1 and Games 2–3 columns when Best-of-3 matches are in view, and the same view when you click a deck. **Vs Opponent Colors** now sits right after it.
 
