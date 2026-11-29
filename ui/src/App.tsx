@@ -32,13 +32,12 @@ import { CardDetailPage } from './components/CardDetailPage';
 import { ColorPips } from './components/ColorPips';
 import { makeCommanderColumns } from './commanderColumns';
 import { commanderArtUrl } from './commanderArt';
-import { makeOpponentColorColumns } from './opponentColorColumns';
 import { DeckDetailPage } from './components/DeckDetailPage';
 import { DeckLink } from './components/DeckLink';
 import { DeckVisual } from './components/DeckVisual';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
-import { MatchupsTable } from './components/MatchupsTable';
+import { OpponentsSection } from './components/OpponentsSection';
 import { GameDetailPage } from './components/GameDetailPage';
 import { ChallengesPage } from './components/ChallengesPage';
 import { GamesPage } from './components/GamesPage';
@@ -699,10 +698,6 @@ const openerLandColumns: Column<OpenerLandRow>[] = [
     numeric: true,
   },
 ];
-
-const homeOpponentColorColumns = makeOpponentColorColumns((row) =>
-  gamesRouteHash({ colors: row.colors }),
-);
 
 const yourCommanderColumns = makeCommanderColumns('Your Commander');
 const facedCommanderColumns = makeCommanderColumns('Opponent Commander');
@@ -1764,13 +1759,34 @@ function Dashboard({
         />
       </Section>
 
-      <Section
-        id="matchups"
-        title="Matchups"
-        description="Your record against each opponent deck, named from the cards they played. Constructed games only; opponents with only a color name count as Not named. Open a row to see your decks against it."
-      >
-        <MatchupsTable rows={snapshot.matchups ?? []} expandable />
-      </Section>
+      <OpponentsSection
+        matchups={snapshot.matchups}
+        matchupDecks={snapshot.matchup_decks}
+        opponentColors={snapshot.opponent_colors}
+        opponentColorDecks={snapshot.opponent_color_decks}
+        filters={filters}
+        people={
+          <>
+            <SortableTable
+              caption="Most-faced opponents"
+              columns={topOpponentColumns}
+              getRowKey={(row) => row.opponent_name}
+              initialSort={{ key: 'games', direction: 'desc' }}
+              pageSize={5}
+              rows={snapshot.top_opponents ?? []}
+            />
+            <div className="opponents-tablefoot">
+              <span className="opponents-count">
+                Showing 1–{Math.min(5, (snapshot.top_opponents ?? []).length)} of{' '}
+                {snapshot.opponents_total ?? (snapshot.top_opponents ?? []).length} opponents
+              </span>
+              <a className="pill-link" href={OPPONENTS_ROUTE_HASH}>
+                All opponents →
+              </a>
+            </div>
+          </>
+        }
+      />
 
       <Section
         id="land-drops"
@@ -1967,47 +1983,6 @@ function Dashboard({
             />
           </>
         )}
-      </Section>
-
-      <Section
-        id="opponents"
-        title="Opponents"
-        description="The people you've faced most, and your record by opponent color combination."
-      >
-        <SortableTable
-          caption="Most-faced opponents"
-          columns={topOpponentColumns}
-          getRowKey={(row) => row.opponent_name}
-          initialSort={{ key: 'games', direction: 'desc' }}
-          pageSize={5}
-          rows={snapshot.top_opponents ?? []}
-        />
-        <div className="opponents-tablefoot">
-          <span className="opponents-count">
-            Showing 1–{Math.min(5, (snapshot.top_opponents ?? []).length)} of{' '}
-            {snapshot.opponents_total ?? (snapshot.top_opponents ?? []).length} opponents
-          </span>
-          <a className="pill-link" href={OPPONENTS_ROUTE_HASH}>
-            All opponents →
-          </a>
-        </div>
-        <div className="section-heading">
-          <div>
-            <h3>Opponent Color Meta</h3>
-            <p className="section-description">
-              Your record by opponent color combination, inferred from every card each opponent
-              revealed. Games with no identified colored cards show as Unknown.
-            </p>
-          </div>
-        </div>
-        <SortableTable
-          caption="Record by opponent color combination"
-          columns={homeOpponentColorColumns}
-          getRowKey={(row) => row.color_label}
-          initialSort={{ key: 'games', direction: 'desc' }}
-          pageSize={10}
-          rows={snapshot.opponent_colors ?? []}
-        />
       </Section>
 
       <Section

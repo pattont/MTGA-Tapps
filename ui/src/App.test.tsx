@@ -721,22 +721,28 @@ describe('App', () => {
       'rank-progress',
       'recent-games',
       'decks',
-      'matchups',
+      'opponents',
       'land-drops',
       'habits',
       'brawl',
-      'opponents',
       'formats',
       'days',
     ]);
+    const opponentsSection = document.getElementById('opponents') as HTMLElement;
+    expect(within(opponentsSection).getByRole('heading', { name: 'Opponents' })).toBeInTheDocument();
+    expect(within(opponentsSection).getByRole('button', { name: 'Decks' })).toHaveAttribute('aria-pressed', 'true');
     expect(
-      within(document.getElementById('matchups') as HTMLElement).getByRole('table', {
-        name: 'Record against opponent decks',
-      }),
+      within(opponentsSection).getByRole('table', { name: 'Record against opponent decks' }),
     ).toHaveTextContent('Dimir Midrange');
+    expect(within(opponentsSection).getByRole('button', { name: /^Most faced: Dimir Midrange/ })).toBeInTheDocument();
+    expect(within(dashboardNav).getByRole('link', { name: 'Opponents' })).toHaveAttribute('href', '#opponents');
+    expect(within(dashboardNav).queryByRole('link', { name: 'Matchups' })).not.toBeInTheDocument();
     // The app spells it "color" in what it shows.
-    expect(document.getElementById('matchups')).toHaveTextContent('opponents with only a color name');
-    expect(document.getElementById('matchups')?.textContent).not.toMatch(/colour/i);
+    expect(opponentsSection).toHaveTextContent('by color and by player');
+    expect(opponentsSection.textContent).not.toMatch(/colour/i);
+    await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
+    expect(within(opponentsSection).getByRole('link', { name: 'All opponents →' })).toHaveAttribute('href', '#/opponents');
+    expect(localStorage.setItem).toHaveBeenCalledWith('tapps.overview.opponentsView', 'people');
     const overviewSection = document.getElementById('overview');
     expect(overviewSection).not.toBeNull();
     expect(within(overviewSection as HTMLElement).getByRole('table', { name: 'Play and draw performance' })).toBeInTheDocument();

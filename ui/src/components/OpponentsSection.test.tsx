@@ -1,0 +1,362 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
+import { dashboardNavItems } from '../nav';
+import { gamesRouteHash } from '../routes';
+import type { MatchupFocusProps } from './MatchupFocus';
+import { OpponentsSection, type OpponentsSectionProps } from './OpponentsSection';
+
+const focusProps = vi.hoisted(() => ({ last: null as MatchupFocusProps | null }));
+
+// The focus view fetches; here it only has to show what it was given.
+vi.mock('./MatchupFocus', () => ({
+  MatchupFocus: (props: MatchupFocusProps) => {
+    focusProps.last = props;
+    return (
+      <div data-testid="matchup-focus">
+        <p>Focus on {props.opponentDeck}</p>
+        <p>Own decks: {(props.ownDecks ?? []).map((row) => row.deck_name).join(', ')}</p>
+        <button type="button" onClick={props.onClose}>
+          Close focus
+        </button>
+      </div>
+    );
+  },
+}));
+
+const VIEW_KEY = 'tapps.overview.opponentsView';
+
+function row(opponentDeck: string | null, deckName: string, wins: number, losses: number, games = wins + losses): MatchupRow {
+  return {
+    deck_name: deckName,
+    opponent_deck: opponentDeck,
+    games,
+    wins,
+    losses,
+    win_rate: wins + losses ? (100 * wins) / (wins + losses) : null,
+    g1_wins: 0,
+    g1_losses: 0,
+    later_wins: 0,
+    later_losses: 0,
+  };
+}
+
+const MATCHUPS: MatchupRow[] = [
+  row('Lifegain', 'Boros Mouse', 6, 4),
+  row('Lifegain', 'Golgari Annex', 1, 3),
+  row('Mono-Red Aggro', 'Boros Mouse', 8, 1),
+  row('Dimir Control', 'Golgari Annex', 2, 6),
+  row(null, 'Boros Mouse', 10, 10),
+];
+
+const DECK_INFO: MatchupDeckInfo[] = [
+  { opponent_deck: 'Lifegain', colors: 'W', source: 'list' },
+  { opponent_deck: 'Mono-Red Aggro', colors: 'R', source: 'rule' },
+  { opponent_deck: 'Dimir Control', colors: 'UB', source: 'ai' },
+];
+
+const COLORS: OpponentColorRow[] = [
+  { color_label: 'Azorius', colors: 'WU', games: 5, wins: 3, losses: 2, win_rate: 60, pct_of_games: 62.5 },
+  { color_label: 'Mono-Red', colors: 'R', games: 3, wins: 1, losses: 2, win_rate: 33.3, pct_of_games: 37.5 },
+];
+
+const COLOR_DECKS: OpponentColorDeckRow[] = [
+  { color_label: 'Azorius', colors: 'WU', deck_name: 'Boros Mouse', games: 5, wins: 3, losses: 2 },
+  { color_label: 'Mono-Red', colors: 'R', deck_name: 'Golgari Annex', games: 3, wins: 1, losses: 2 },
+];
+
+const FILTERS: SnapshotFilters = { days: 30 };
+
+function props(overrides: Partial<OpponentsSectionProps> = {}): OpponentsSectionProps {
+  return {
+    matchups: MATCHUPS,
+    matchupDecks: DECK_INFO,
+    opponentColors: COLORS,
+    opponentColorDecks: COLOR_DECKS,
+    people: <p>Most-faced people table</p>,
+    filters: FILTERS,
+    ...overrides,
+  };
+}
+
+function stubStorage(stored: string | null, { throws = false } = {}) {
+  const storage = {
+    getItem: vi.fn((key: string) => {
+      if (throws) {
+        throw new Error('blocked');
+      }
+      return key === VIEW_KEY ? stored : null;
+    }),
+    setItem: vi.fn(() => {
+      if (throws) {
+        throw new Error('blocked');
+      }
+    }),
+  };
+  vi.stubGlobal('localStorage', storage);
+  return storage;
+}
+
+function viewButton(name: string) {
+  return within(screen.getByRole('group', { name: 'Opponents view' })).getByRole('button', { name });
+}
+
+describe('dashboardNavItems', () => {
+  it('lists Opponents after Decks and no Matchups entry', () => {
+    expect(dashboardNavItems.map((item) => item.id)).toEqual([
+      'overview',
+      'trend',
+      'rank-progress',
+      'recent-games',
+      'decks',
+      'opponents',
+      'land-drops',
+      'habits',
+      'brawl',
+      'formats',
+      'challenges',
+      'days',
+      'all-games',
+    ]);
+  });
+});
+
+describe('OpponentsSection', () => {
+  beforeEach(() => {
+    focusProps.last = null;
+    stubStorage(null);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the Most faced, Best matchup and Toughest matchup tiles', () => {
+    render(<OpponentsSection {...props()} />);
+
+    const mostFaced = screen.getByRole('button', { name: /^Most faced/ });
+    expect(mostFaced).toHaveTextContent('Lifegain');
+    expect(mostFaced).toHaveTextContent('50%');
+    expect(mostFaced).toHaveTextContent('7–7 in 14 games');
+    expect(within(mostFaced).getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
+
+    const best = screen.getByRole('button', { name: /^Best matchup/ });
+    expect(best).toHaveTextContent('Mono-Red Aggro');
+    expect(best).toHaveTextContent('89%');
+    expect(best).toHaveTextContent('8–1 in 9 games');
+    expect(within(best).getByRole('img', { name: 'Colors: R' })).toBeInTheDocument();
+
+    const toughest = screen.getByRole('button', { name: /^Toughest matchup/ });
+    expect(toughest).toHaveTextContent('Dimir Control');
+    expect(toughest).toHaveTextContent('25%');
+    expect(toughest).toHaveTextContent('2–6 in 8 games');
+    expect(within(toughest).getByRole('img', { name: 'Colors: U, B' })).toBeInTheDocument();
+  });
+
+  it('leaves out a tile with no deck, and the tile row with no named decks', () => {
+    const { rerender } = render(
+      <OpponentsSection {...props({ matchups: [row('Lifegain', 'Boros Mouse', 2, 1), row(null, 'Boros Mouse', 1, 1)] })} />,
+    );
+    expect(screen.getByRole('button', { name: /^Most faced/ })).toHaveTextContent('Lifegain');
+    expect(screen.queryByRole('button', { name: /^Best matchup/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Toughest matchup/ })).not.toBeInTheDocument();
+
+    rerender(<OpponentsSection {...props({ matchups: [row(null, 'Boros Mouse', 1, 1)] })} />);
+    expect(screen.queryByRole('button', { name: /^Most faced/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.opponents-section-tiles')).toBeNull();
+    // "Not named" alone still makes a grid.
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Not named');
+  });
+
+  it('switches views with a segmented control and remembers the choice', async () => {
+    const storage = stubStorage(null);
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+
+    expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'true');
+    expect(viewButton('Colors')).toHaveAttribute('aria-pressed', 'false');
+    expect(viewButton('People')).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(viewButton('Colors'));
+    expect(viewButton('Colors')).toHaveAttribute('aria-pressed', 'true');
+    expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'false');
+    expect(storage.setItem).toHaveBeenCalledWith(VIEW_KEY, 'colors');
+    expect(screen.getByRole('table', { name: 'Record by opponent color combination' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Record against opponent decks' })).not.toBeInTheDocument();
+  });
+
+  it('reads the stored view', () => {
+    stubStorage('people');
+    render(<OpponentsSection {...props()} />);
+    expect(viewButton('People')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
+  });
+
+  it('falls back to Decks for an unknown stored view', () => {
+    stubStorage('grid');
+    render(<OpponentsSection {...props()} />);
+    expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
+  });
+
+  it('falls back to Decks when storage throws, and still switches views', async () => {
+    stubStorage('colors', { throws: true });
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+    expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(viewButton('People'));
+    expect(viewButton('People')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
+  });
+
+  it('shows the deck grid with a search that filters rows', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(table).toHaveTextContent('Lifegain');
+    expect(table).toHaveTextContent('Dimir Control');
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'dimir');
+    const filtered = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(filtered).toHaveTextContent('Dimir Control');
+    expect(filtered).not.toHaveTextContent('Lifegain');
+    expect(filtered).not.toHaveTextContent('Not named');
+
+    await user.clear(screen.getByRole('searchbox', { name: 'Search opponent decks' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'nothing like it');
+    expect(screen.queryByRole('table', { name: 'Record against opponent decks' })).not.toBeInTheDocument();
+    expect(screen.getByText('No opponent decks match.')).toBeInTheDocument();
+  });
+
+  it('goes back to the first page when the search changes', async () => {
+    const many = Array.from({ length: 15 }, (_, index) =>
+      row(`Deck ${String(index + 1).padStart(2, '0')}`, 'Boros Mouse', 30 - index, 0),
+    );
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ matchups: many, matchupDecks: [] })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Deck 13');
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'deck');
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(table).toHaveTextContent('Deck 01');
+    expect(table).not.toHaveTextContent('Deck 13');
+  });
+
+  it('says so when no constructed games are in view, with no tiles', () => {
+    render(<OpponentsSection {...props({ matchups: [] })} />);
+    expect(screen.getByText('No constructed games in view.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Most faced/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.opponents-section-tiles')).toBeNull();
+  });
+
+  it('shows the color grid with each color linking to its games', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+    await user.click(viewButton('Colors'));
+
+    const table = screen.getByRole('table', { name: 'Record by opponent color combination' });
+    expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute(
+      'href',
+      gamesRouteHash({ colors: 'WU' }),
+    );
+    expect(within(table).getByRole('columnheader', { name: /Boros Mouse/ })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
+  });
+
+  it('lists the colors with only All your decks without the per-deck split', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ opponentColorDecks: undefined })} />);
+    await user.click(viewButton('Colors'));
+
+    const table = screen.getByRole('table', { name: 'Record by opponent color combination' });
+    expect(table).toHaveTextContent('Azorius');
+    expect(table).toHaveTextContent('Mono-Red');
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      expect.stringContaining('Opponent colors'),
+      expect.stringContaining('Faced'),
+      expect.stringContaining('All your decks'),
+    ]);
+  });
+
+  it('shows the people node in the People view', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+    expect(screen.queryByText('Most-faced people table')).not.toBeInTheDocument();
+    await user.click(viewButton('People'));
+    expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
+  });
+
+  it('opens a deck from its row label in place of the tiles and views', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
+
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Own decks: Boros Mouse, Golgari Annex');
+    expect(focusProps.last?.ownDecks).toEqual([MATCHUPS[0], MATCHUPS[1]]);
+    expect(focusProps.last?.info).toEqual(DECK_INFO[0]);
+    expect(focusProps.last?.filters).toBe(FILTERS);
+    expect(screen.queryByRole('group', { name: 'Opponents view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Record against opponent decks' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Most faced/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Close focus' }));
+    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+    expect(viewButton('Decks')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
+  });
+
+  it('opens a deck from a cell', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+
+    await user.click(screen.getByRole('button', { name: /^Dimir Control vs Golgari Annex/ }));
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Dimir Control');
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Own decks: Golgari Annex');
+  });
+
+  it('opens a deck from a tile and closes back to the view it came from', async () => {
+    stubStorage('people');
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props()} />);
+
+    await user.click(screen.getByRole('button', { name: /^Best matchup/ }));
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Mono-Red Aggro');
+    expect(screen.getByText('Most-faced people table')).not.toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Close focus' }));
+    expect(viewButton('People')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
+  });
+
+  it('shows the grid again when the focused deck leaves the rows', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<OpponentsSection {...props()} />);
+    await user.click(screen.getByRole('button', { name: /^Toughest matchup/ }));
+    expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Dimir Control');
+
+    rerender(<OpponentsSection {...props({ matchups: MATCHUPS.filter((item) => item.opponent_deck !== 'Dimir Control') })} />);
+    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeInTheDocument();
+
+    // It does not come back on its own when the deck returns.
+    rerender(<OpponentsSection {...props()} />);
+    expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
+  });
+
+  it('renders the grid with no pips and no name tag without matchupDecks', () => {
+    render(<OpponentsSection {...props({ matchupDecks: undefined })} />);
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(table).toHaveTextContent('Lifegain');
+    expect(within(table).queryAllByRole('img', { name: /^Colors:/ })).toHaveLength(0);
+    expect(table).not.toHaveTextContent('Meta list');
+    expect(table).not.toHaveTextContent('Deck AI');
+  });
+});
