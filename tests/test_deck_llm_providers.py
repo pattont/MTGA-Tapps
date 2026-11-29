@@ -22,6 +22,10 @@ def deck_ai_settings(monkeypatch, tmp_path):
         "CHATGPT_API_KEY",
         "OPENAI_API_KEY",
         "DECK_LLM_GROK_MODEL",
+        "DECK_LLM_OLLAMA_URL",
+        "DECK_LLM_LMSTUDIO_URL",
+        "DECK_LLM_OLLAMA_MODEL",
+        "OLLAMA_API_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
     deck_llm._settings_cache = None
@@ -51,7 +55,14 @@ def _capture_urlopen(monkeypatch, replies):
 
     def fake_urlopen(req, timeout=None):
         body = json.loads(req.data.decode()) if req.data else None
-        calls.append({"url": req.full_url, "headers": dict(req.header_items()), "body": body})
+        calls.append(
+            {
+                "url": req.full_url,
+                "headers": dict(req.header_items()),
+                "body": body,
+                "timeout": timeout,
+            }
+        )
         for prefix, reply in replies.items():
             if req.full_url.startswith(prefix):
                 if isinstance(reply, Exception):
@@ -69,6 +80,8 @@ def test_provider_labels_and_order():
         ("claude", "Anthropic (Claude)"),
         ("gemini", "Google (Gemini)"),
         ("grok", "xAI (Grok)"),
+        ("ollama", "Ollama (local)"),
+        ("lmstudio", "LM Studio (local)"),
     ]
     assert all(p.models_url.startswith("https://") for p in deck_llm.PROVIDERS)
     assert deck_llm.provider_label("grok") == "xAI (Grok)"
@@ -236,6 +249,9 @@ def test_defaults_are_current_and_old_stored_defaults_follow_them(deck_ai_settin
         "claude": "claude-haiku-5-5",
         "gemini": "gemini-3.5-flash-lite",
         "grok": "grok-4.20-0309-non-reasoning",
+        # No model is right for every computer: the user picks one they downloaded.
+        "ollama": "",
+        "lmstudio": "",
     }
     # Earlier versions saved the default explicitly; those copies now mean
     # "use the default", while a real choice is kept.
@@ -252,7 +268,14 @@ def test_defaults_are_current_and_old_stored_defaults_follow_them(deck_ai_settin
     assert deck_llm._get_model("openai") == "gpt-6-luna"
     assert deck_llm._get_model("grok") == "grok-4.7"
     payload = {p["key"]: p["model"] for p in settings_api._deck_ai_payload()["providers"]}
-    assert payload == {"openai": "", "claude": "", "gemini": "", "grok": "grok-4.7"}
+    assert payload == {
+        "openai": "",
+        "claude": "",
+        "gemini": "",
+        "grok": "grok-4.7",
+        "ollama": "",
+        "lmstudio": "",
+    }
 
 
 def test_saving_a_blank_model_stores_blank(deck_ai_settings):
@@ -317,3 +340,191 @@ def test_identify_deck_trusts_names_when_a_card_color_is_unknown(monkeypatch):
     assert deck_llm.identify_deck(names, GAME_COLORS) == "Selesnya Enchantments"
     # No colors at all: nothing to check against.
     assert deck_llm.identify_deck(list(GAME_COLORS)) == "Selesnya Enchantments"
+
+
+# ---------------------------------------------------------------------------
+# Local models (Ollama, LM Studio): OpenAI-style servers on the user's machine.
+
+LOCAL_REPLY = {"choices": [{"message": {"content": "Izzet Control"}, "finish_reason": "stop"}]}
+CARDS = ["Opt", "Lightning Bolt", "Counterspell"]
+
+
+def test_local_providers_need_no_key_and_have_default_addresses():
+    local = {p.key: p for p in deck_llm.PROVIDERS if p.local}
+    assert set(local) == {"ollama", "lmstudio"}
+    assert local["ollama"].default_url == "http://localhost:11434/v1"
+    assert local["lmstudio"].default_url == "http://localhost:1234/v1"
+    assert not any(p.local for p in deck_llm.PROVIDERS if p.key in ("openai", "grok"))
+    assert deck_llm._get_provider_alias("LM Studio") == "lmstudio"
+
+
+def test_local_completion_goes_to_the_server_without_a_key(deck_ai_settings, monkeypatch):
+    calls = _capture_urlopen(
+        monkeypatch, {"http://localhost:11434/v1/chat/completions": LOCAL_REPLY}
+    )
+    deck_ai_settings(
+        {
+            "DECK_LLM_ENABLED": True,
+            "DECK_LLM_PROVIDER": "ollama",
+            "DECK_LLM_OLLAMA_MODEL": "llama3.1:8b",
+        }
+    )
+    assert deck_llm.identify_deck(CARDS) == "Izzet Control"
+    assert len(calls) == 1  # one request per game, no model-list lookup
+    call = calls[0]
+    assert "Authorization" not in call["headers"]
+    assert call["body"]["model"] == "llama3.1:8b"
+    # Local servers all honor max_tokens; not every one knows max_completion_tokens.
+    assert call["body"]["max_tokens"] == 1024
+    assert "max_completion_tokens" not in call["body"]
+    assert "reasoning_effort" not in call["body"]
+    # Loading a model into memory the first time takes a while.
+    assert call["timeout"] >= 120
+
+
+def test_local_server_address_and_optional_key(deck_ai_settings, monkeypatch):
+    calls = _capture_urlopen(
+        monkeypatch, {"http://192.168.1.20:1234/v1/chat/completions": LOCAL_REPLY}
+    )
+    deck_ai_settings(
+        {
+            "DECK_LLM_ENABLED": True,
+            "DECK_LLM_PROVIDER": "lmstudio",
+            "DECK_LLM_LMSTUDIO_URL": "192.168.1.20:1234",
+            "DECK_LLM_LMSTUDIO_MODEL": "qwen3-8b",
+            "LMSTUDIO_API_KEY": "lm-token",
+        }
+    )
+    assert deck_llm.identify_deck(CARDS) == "Izzet Control"
+    assert calls[0]["headers"]["Authorization"] == "Bearer lm-token"
+
+
+@pytest.mark.parametrize(
+    "typed, expected",
+    [
+        ("", "http://localhost:11434/v1"),
+        ("localhost:11434", "http://localhost:11434/v1"),
+        ("http://127.0.0.1:11434/", "http://127.0.0.1:11434/v1"),
+        ("http://box.local:1234/v1/", "http://box.local:1234/v1"),
+        ("https://llm.example.com/openai/v1", "https://llm.example.com/openai/v1"),
+    ],
+)
+def test_local_addresses_are_normalized(typed, expected):
+    assert deck_llm.normalize_local_url(typed, "http://localhost:11434/v1") == expected
+
+
+@pytest.mark.parametrize("typed", ["ftp://localhost:1234", "http://", "http://bad host:1/"])
+def test_bad_local_addresses_are_refused(typed):
+    with pytest.raises(ValueError):
+        deck_llm.normalize_local_url(typed, "http://localhost:11434/v1")
+
+
+def test_local_without_a_model_sends_nothing(deck_ai_settings, monkeypatch):
+    calls = _capture_urlopen(monkeypatch, {})
+    deck_ai_settings({"DECK_LLM_ENABLED": True, "DECK_LLM_PROVIDER": "ollama"})
+    assert deck_llm.identify_deck(CARDS) is None
+    assert calls == []
+    assert "model" in (deck_llm.last_error() or "")
+    status = deck_llm.diagnose()
+    assert status["has_api_key"] is True  # none needed
+    assert status["missing"] == "model"
+
+
+def test_diagnose_names_what_is_missing(deck_ai_settings):
+    deck_ai_settings({"DECK_LLM_ENABLED": True, "DECK_LLM_PROVIDER": "grok"})
+    assert deck_llm.diagnose()["missing"] == "API key"
+    deck_ai_settings({"DECK_LLM_ENABLED": True, "DECK_LLM_PROVIDER": "grok", "GROK_API_KEY": "k"})
+    assert deck_llm.diagnose()["missing"] is None
+    deck_ai_settings(
+        {
+            "DECK_LLM_ENABLED": True,
+            "DECK_LLM_PROVIDER": "ollama",
+            "DECK_LLM_OLLAMA_MODEL": "gemma3:12b",
+        }
+    )
+    assert deck_llm.diagnose()["missing"] is None
+
+
+@pytest.mark.parametrize(
+    "reply, expected",
+    [
+        ("<think>Opt and Bolt are blue and red.</think>\n\nIzzet Tempo", "Izzet Tempo"),
+        ("<think>\nstill thinking when the tokens ran out", None),
+        ("Izzet Tempo", "Izzet Tempo"),
+    ],
+)
+def test_thinking_blocks_are_not_the_label(reply, expected):
+    assert deck_llm._parse_reply(reply) == expected
+
+
+def test_list_local_models_needs_no_key_and_keeps_server_order(deck_ai_settings, monkeypatch):
+    deck_ai_settings({})
+    calls = _capture_urlopen(
+        monkeypatch,
+        {
+            "http://localhost:11434/v1/models": {
+                "data": [
+                    {"id": "qwen3:8b", "created": 1},
+                    {"id": "nomic-embed-text:latest", "created": 3},
+                    {"id": "llama3.1:8b", "created": 2},
+                ]
+            },
+            "http://10.0.0.9:11434/v1/models": {"data": [{"id": "gemma3:12b"}]},
+        },
+    )
+    assert [m["id"] for m in deck_llm.list_models("ollama")] == ["qwen3:8b", "llama3.1:8b"]
+    assert "Authorization" not in calls[0]["headers"]
+    # The Settings page may ask with an address it has not saved yet.
+    models = deck_llm.list_models("ollama", base_url="10.0.0.9:11434")
+    assert models == [{"id": "gemma3:12b", "label": "gemma3:12b"}]
+
+
+def test_unreachable_local_server_says_so(deck_ai_settings, monkeypatch):
+    deck_ai_settings({})
+    refused = urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+    _capture_urlopen(monkeypatch, {"http://localhost:1234/": refused})
+    with pytest.raises(deck_llm.ModelListError, match=r"LM Studio .*localhost:1234/v1.*running"):
+        deck_llm.list_models("lmstudio")
+
+
+def test_settings_api_carries_local_addresses(deck_ai_settings, monkeypatch):
+    deck_ai_settings({"DECK_LLM_OLLAMA_URL": "http://10.0.0.9:11434/v1"})
+    payload = settings_api._deck_ai_payload()
+    ollama = next(p for p in payload["providers"] if p["key"] == "ollama")
+    assert ollama["local"] is True
+    assert ollama["base_url"] == "http://10.0.0.9:11434/v1"
+    assert ollama["default_base_url"] == "http://localhost:11434/v1"
+    grok = next(p for p in payload["providers"] if p["key"] == "grok")
+    assert grok["local"] is False and grok["base_url"] == ""
+
+    status, _body = settings_api.handle_post(
+        "/api/settings/deck-ai",
+        {
+            "enabled": True,
+            "provider": "lmstudio",
+            "keys": {},
+            "models": {"lmstudio": "qwen3-8b"},
+            "urls": {"lmstudio": "localhost:1235", "ollama": ""},
+        },
+    )
+    assert status == 200
+    stored = deck_llm.load_settings()
+    assert stored["DECK_LLM_LMSTUDIO_URL"] == "http://localhost:1235/v1"
+    # Blank on the selected... or any provider means its default address.
+    assert stored["DECK_LLM_OLLAMA_URL"] == ""
+    assert deck_llm.local_url("ollama") == "http://localhost:11434/v1"
+
+    status, body = settings_api.handle_post(
+        "/api/settings/deck-ai",
+        {"enabled": True, "provider": "ollama", "urls": {"ollama": "ftp://nope"}},
+    )
+    assert status == 400 and "address" in body["error"]
+
+    calls = _capture_urlopen(
+        monkeypatch, {"http://localhost:9999/v1/models": {"data": [{"id": "m"}]}}
+    )
+    status, body = settings_api.handle_post(
+        "/api/settings/deck-ai/models", {"provider": "ollama", "base_url": "localhost:9999"}
+    )
+    assert status == 200 and body["models"] == [{"id": "m", "label": "m"}]
+    assert calls[0]["url"] == "http://localhost:9999/v1/models"

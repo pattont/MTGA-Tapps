@@ -4378,6 +4378,7 @@ span.sidebar-update-mini {
   font-size: 0.9rem;
 }
 
+/* Also the local-model notice's "Use Ollama" (LocalModelNotice.tsx). */
 .restore-defaults-button {
   padding: 10px 20px;
   border: 1px solid color-mix(in srgb, var(--accent-strong) 60%, var(--border));
@@ -5967,6 +5968,48 @@ tr.deck-change-row-out .card-link {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
+}
+
+/* A button inside a hint that reads as a link ("What to expect from a local model"). */
+.settings-inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.settings-inline-link:hover,
+.settings-inline-link:focus-visible {
+  color: var(--text);
+}
+
+/* The Deck AI local-model notice: wider than a confirmation, a short list. */
+.local-model-modal {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.local-model-points {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.local-model-points strong {
+  color: var(--text);
+}
+
+.local-model-plus::marker,
+.local-model-plus strong {
+  color: var(--success);
 }
 
 /* Buttons that are really links (e.g. "Open Database Health"). */

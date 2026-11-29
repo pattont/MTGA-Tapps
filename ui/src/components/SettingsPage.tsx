@@ -33,6 +33,8 @@ import {
 } from '../api';
 import { formatDateTime } from '../format';
 import { FeatureSwitch } from './FeatureSwitch';
+import { LocalModelNotice } from './LocalModelNotice';
+import { localServerName } from '../deckAiLocal';
 import { RestoreDefaults } from './RestoreDefaults';
 import { SavedGameModes } from './SavedGameModes';
 import { savedModeCount } from '../savedGameModes';
@@ -120,6 +122,14 @@ function deckAiProvider(deckAi: DeckAiSettings): DeckAiProviderSettings | undefi
   return deckAi.providers.find((entry) => entry.key === deckAi.provider);
 }
 
+/** What keeps Deck AI from running: a hosted provider's key, or a local one's model. */
+function deckAiMissing(deckAi: DeckAiSettings): 'No API key' | 'No model' | null {
+  const provider = deckAiProvider(deckAi);
+  if (!provider) return 'No API key';
+  if (provider.local) return provider.model.trim() ? null : 'No model';
+  return provider.api_key.trim() ? null : 'No API key';
+}
+
 function TrackerOverview({ info, deckAi }: { info: TrackerInfoSettings; deckAi: DeckAiSettings | null }) {
   const shownVersion = screenshotVersion();
   const status = screenshotUpdateStatus(useSharedUpdateStatus().status, shownVersion);
@@ -135,7 +145,8 @@ function TrackerOverview({ info, deckAi }: { info: TrackerInfoSettings; deckAi: 
         ? `${displayVersion(latest)} available`
         : undefined;
   const provider = deckAi ? deckAiProvider(deckAi) : undefined;
-  const deckAiOn = Boolean(deckAi?.enabled && provider?.api_key.trim());
+  const missing = deckAi ? deckAiMissing(deckAi) : null;
+  const deckAiOn = Boolean(deckAi?.enabled && !missing);
 
   return (
     <>
@@ -162,8 +173,12 @@ function TrackerOverview({ info, deckAi }: { info: TrackerInfoSettings; deckAi: 
         <MetricCard
           icon={<Bot />}
           label="Deck AI"
-          value={!deckAi ? '—' : deckAiOn ? 'On' : deckAi.enabled ? 'No API key' : 'Off'}
-          detail={deckAi?.enabled && provider ? `${provider.label} · ${provider.model || provider.default_model}` : undefined}
+          value={!deckAi ? '—' : deckAiOn ? 'On' : deckAi.enabled ? missing : 'Off'}
+          detail={
+            deckAi?.enabled && provider
+              ? `${provider.label} · ${provider.model || provider.default_model || 'no model chosen'}`
+              : undefined
+          }
         />
       </div>
       <dl className="settings-info settings-paths">
@@ -239,14 +254,15 @@ function UpdatesBadge({ settings }: { settings: UpdateSettings }) {
   return <StatusBadge tone="off">Manual install</StatusBadge>;
 }
 
-/** The Deck AI switch, and a warning beside it when it is on without a key. */
+/** The Deck AI switch, and a warning beside it when it is on without a key
+ * (or, for a local model, without a model chosen). */
 function deckAiBadge(deckAi: DeckAiSettings | null, busy: boolean, onChange: (next: boolean) => void) {
   if (!deckAi) return undefined;
-  const noKey = deckAi.enabled && !deckAiProvider(deckAi)?.api_key.trim();
+  const missing = deckAi.enabled ? deckAiMissing(deckAi) : null;
   return (
     <>
       <FeatureSwitch busy={busy} checked={deckAi.enabled} label="Deck AI" onChange={onChange} />
-      {noKey ? <StatusBadge tone="warn">No API key</StatusBadge> : null}
+      {missing ? <StatusBadge tone="warn">{missing}</StatusBadge> : null}
     </>
   );
 }
@@ -1283,8 +1299,8 @@ function BuyOnPaperDetails({ settings, error }: { settings: BuyOnPaperSettings; 
 
 interface ModelList {
   status: 'loading' | 'ready' | 'error';
-  /** The key the list was loaded with. */
-  key: string;
+  /** What the list was loaded with: the key, and a local server's address. */
+  source: string;
   models: DeckAiModel[];
   error?: string;
 }
@@ -1306,30 +1322,51 @@ function DeckAiForm({
   const [models, setModels] = useState<Record<string, string>>(() =>
     Object.fromEntries(initial.providers.map((entry) => [entry.key, entry.model])),
   );
+  // Local servers' addresses; "" is the provider's default address.
+  const [urls, setUrls] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initial.providers.filter((entry) => entry.local).map((entry) => [entry.key, entry.base_url ?? ''])),
+  );
   const [showKey, setShowKey] = useState(false);
   const [status, setStatus] = useState<SaveStatus>('idle');
+  // The local-model notice: when picking a local provider (confirm), or read again.
+  const [notice, setNotice] = useState<{ provider: string; confirm: boolean } | null>(null);
+  const providerInfo = (target: string) => initial.providers.find((entry) => entry.key === target);
+  /** A local server's address as typed, or its default. */
+  const addressOf = (target: string) => {
+    const info = providerInfo(target);
+    return info?.local ? (urls[target] ?? '').trim() || (info.default_base_url ?? '') : '';
+  };
+  /** A hosted provider lists models for a key; a local one needs none. */
+  const canList = (target: string) => Boolean(providerInfo(target)?.local || (keys[target] ?? '').trim());
+  const sourceOf = (target: string) => `${addressOf(target)}|${(keys[target] ?? '').trim()}`;
   // The saved provider's list starts loading as the form opens.
-  const [modelLists, setModelLists] = useState<Record<string, ModelList>>(() => {
-    const savedKey = (keys[initial.provider] ?? '').trim();
-    return savedKey ? { [initial.provider]: { status: 'loading', key: savedKey, models: [] } } : {};
-  });
+  const [modelLists, setModelLists] = useState<Record<string, ModelList>>(() =>
+    canList(initial.provider) ? { [initial.provider]: { status: 'loading', source: sourceOf(initial.provider), models: [] } } : {},
+  );
   const latestRequest = useRef<Record<string, number>>({});
 
-  const active = initial.providers.find((entry) => entry.key === provider) ?? initial.providers[0];
+  const active = providerInfo(provider) ?? initial.providers[0];
+  const isLocal = Boolean(active?.local);
+  const serverName = active ? localServerName(active.label) : '';
   const list = modelLists[provider];
   const key = (keys[provider] ?? '').trim();
   const model = models[provider] ?? '';
 
-  function requestModels(target: string, apiKey: string) {
+  function requestModels(target: string, apiKey: string, baseUrl: string) {
     const request = (latestRequest.current[target] ?? 0) + 1;
     latestRequest.current[target] = request;
-    fetchDeckAiModels(target, apiKey)
+    const source = `${baseUrl}|${apiKey}`;
+    fetchDeckAiModels(target, apiKey, baseUrl)
       .then((loaded) => {
         if (latestRequest.current[target] !== request) return;
         setModelLists((current) => ({
           ...current,
-          [target]: { status: 'ready', key: apiKey, models: loaded },
+          [target]: { status: 'ready', source, models: loaded },
         }));
+        // A local server has no default model: start from its first one.
+        if (providerInfo(target)?.local && loaded.length > 0) {
+          setModels((current) => ((current[target] ?? '').trim() ? current : { ...current, [target]: loaded[0].id }));
+        }
       })
       .catch((reason: unknown) => {
         if (latestRequest.current[target] !== request) return;
@@ -1337,7 +1374,7 @@ function DeckAiForm({
           ...current,
           [target]: {
             status: 'error',
-            key: apiKey,
+            source,
             models: [],
             error: reason instanceof Error ? reason.message : String(reason),
           },
@@ -1345,44 +1382,52 @@ function DeckAiForm({
       });
   }
 
-  function loadModels(target: string, apiKey: string) {
+  function loadModels(target: string) {
+    const apiKey = (keys[target] ?? '').trim();
+    const baseUrl = addressOf(target);
     setModelLists((current) => ({
       ...current,
-      [target]: { status: 'loading', key: apiKey, models: current[target]?.models ?? [] },
+      [target]: { status: 'loading', source: `${baseUrl}|${apiKey}`, models: current[target]?.models ?? [] },
     }));
-    requestModels(target, apiKey);
+    requestModels(target, apiKey, baseUrl);
   }
 
   useEffect(() => {
-    const saved = initial.providers.find((entry) => entry.key === initial.provider);
-    const savedKey = (saved?.api_key ?? '').trim();
-    if (savedKey) {
-      requestModels(initial.provider, savedKey);
+    if (canList(initial.provider)) {
+      requestModels(initial.provider, (keys[initial.provider] ?? '').trim(), addressOf(initial.provider));
     }
     // Once, for the saved provider; the state above already says loading.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A provider with a key loads its list the first time it is picked; a key
-  // typed in later loads it when the field loses focus.
+  // A provider loads its list the first time it is picked (a hosted one only
+  // with a key); a key or address typed in later loads it when the field
+  // loses focus. A local provider asks first, with what to expect.
   function changeProvider(next: string) {
+    if (providerInfo(next)?.local) {
+      setNotice({ provider: next, confirm: true });
+      return;
+    }
+    switchTo(next);
+  }
+
+  function switchTo(next: string) {
     setProvider(next);
-    const nextKey = (keys[next] ?? '').trim();
-    if (nextKey && !modelLists[next]) {
-      loadModels(next, nextKey);
+    if (canList(next) && !modelLists[next]) {
+      loadModels(next);
     }
   }
 
-  function keyCommitted() {
-    if (key && list?.key !== key) {
-      loadModels(provider, key);
+  function fieldCommitted() {
+    if (canList(provider) && list?.source !== sourceOf(provider)) {
+      loadModels(provider);
     }
   }
 
   async function save() {
     setStatus('saving');
     try {
-      await saveDeckAiSettings({ enabled, provider, keys, models });
+      await saveDeckAiSettings({ enabled, provider, keys, models, urls });
       onSaved?.({
         enabled,
         provider,
@@ -1390,6 +1435,7 @@ function DeckAiForm({
           ...entry,
           api_key: keys[entry.key] ?? '',
           model: models[entry.key] ?? '',
+          ...(entry.local ? { base_url: urls[entry.key] ?? '' } : {}),
         })),
       });
       setStatus('saved');
@@ -1403,6 +1449,14 @@ function DeckAiForm({
     setModels((current) => ({ ...current, [provider]: value }));
   const showList = list !== undefined && list.models.length > 0 && list.status !== 'error';
   const listed = new Set(list?.models.map((entry) => entry.id) ?? []);
+  const modelPage = active?.models_url ? (
+    <a href={active.models_url} rel="noreferrer" target="_blank">
+      {isLocal ? `${serverName}'s model library` : `${active.label}'s model page`}
+    </a>
+  ) : (
+    "the provider's model page"
+  );
+  const noticeProvider = notice ? providerInfo(notice.provider) : undefined;
 
   return (
     <div className="settings-form">
@@ -1417,16 +1471,32 @@ function DeckAiForm({
         </select>
       </label>
 
+      {isLocal ? (
+        <label className="settings-field">
+          <span>Server address</span>
+          <input
+            autoComplete="off"
+            inputMode="url"
+            placeholder={active?.default_base_url ?? ''}
+            spellCheck={false}
+            type="text"
+            value={urls[provider] ?? ''}
+            onBlur={fieldCommitted}
+            onChange={(event) => setUrls((current) => ({ ...current, [provider]: event.target.value }))}
+          />
+        </label>
+      ) : null}
+
       <label className="settings-field">
-        <span>API key</span>
+        <span>{isLocal ? 'API key (optional)' : 'API key'}</span>
         <div className="settings-key-row">
           <input
             autoComplete="off"
-            placeholder="API key"
+            placeholder={isLocal ? 'Only if the server asks for one' : 'API key'}
             spellCheck={false}
             type={showKey ? 'text' : 'password'}
             value={keys[provider] ?? ''}
-            onBlur={keyCommitted}
+            onBlur={fieldCommitted}
             onChange={(event) =>
               setKeys((current) => ({ ...current, [provider]: event.target.value }))
             }
@@ -1446,7 +1516,11 @@ function DeckAiForm({
         <div className="settings-key-row">
           {showList ? (
             <select value={model} onChange={(event) => setModel(event.target.value)}>
-              <option value="">Default ({active?.default_model})</option>
+              {isLocal ? (
+                model ? null : <option value="">Choose a model…</option>
+              ) : (
+                <option value="">Default ({active?.default_model})</option>
+              )}
               {model && !listed.has(model) ? (
                 <option value={model}>{model} (not in your list)</option>
               ) : null}
@@ -1458,7 +1532,7 @@ function DeckAiForm({
             </select>
           ) : (
             <input
-              placeholder={active?.default_model ?? ''}
+              placeholder={isLocal ? `A model downloaded in ${serverName}` : (active?.default_model ?? '')}
               spellCheck={false}
               type="text"
               value={model}
@@ -1467,38 +1541,59 @@ function DeckAiForm({
           )}
           <button
             className="quick-filter"
-            disabled={!key || list?.status === 'loading'}
+            disabled={!canList(provider) || list?.status === 'loading'}
             type="button"
-            onClick={() => loadModels(provider, key)}
+            onClick={() => loadModels(provider)}
           >
             {list?.status === 'loading' ? 'Loading…' : showList ? 'Refresh' : 'Load models'}
           </button>
         </div>
       </label>
-      <p className="settings-hint" role="status">
-        {list?.status === 'error'
-          ? `${list.error} Type a model name instead, or `
-          : list?.status === 'ready' && list.models.length === 0
-            ? `${active?.label} listed no models for this key. Type a model name, or `
-            : showList
-              ? `Models your key can use, from ${active?.label}. Compare them on `
-              : key
-                ? 'Leave blank for the default. Compare models on '
-                : 'Enter an API key to choose from your models, or compare them on '}
-        {active?.models_url ? (
-          <a href={active.models_url} rel="noreferrer" target="_blank">
-            {active.label}'s model page
-          </a>
-        ) : (
-          "the provider's model page"
-        )}
-        .
-      </p>
-      <p className="settings-hint">
-        One small request after each game, in the background, carrying only the names of the cards
-        your opponent revealed (at least three) — never your deck, account or log. The key is kept
-        in settings.json and goes nowhere else.
-      </p>
+      {isLocal ? (
+        <p className="settings-hint" role="status">
+          {list?.status === 'error'
+            ? `${list.error} Or type the name of a model you downloaded. Find models in `
+            : list?.status === 'ready' && list.models.length === 0
+              ? `${serverName} has no models yet. Download one from `
+              : showList
+                ? `Models downloaded in ${serverName}. Get more from `
+                : `Start ${serverName}, then load its models. Find models in `}
+          {modelPage}.
+        </p>
+      ) : (
+        <p className="settings-hint" role="status">
+          {list?.status === 'error'
+            ? `${list.error} Type a model name instead, or `
+            : list?.status === 'ready' && list.models.length === 0
+              ? `${active?.label} listed no models for this key. Type a model name, or `
+              : showList
+                ? `Models your key can use, from ${active?.label}. Compare them on `
+                : key
+                  ? 'Leave blank for the default. Compare models on '
+                  : 'Enter an API key to choose from your models, or compare them on '}
+          {modelPage}.
+        </p>
+      )}
+      {isLocal ? (
+        <p className="settings-hint">
+          One small request after each game, in the background, to {serverName} at {addressOf(provider)}, carrying
+          only the names of the cards your opponent revealed (at least three) — never your deck, account or log.
+          Nothing leaves this computer unless that address is another one.{' '}
+          <button
+            className="settings-inline-link"
+            type="button"
+            onClick={() => setNotice({ provider, confirm: false })}
+          >
+            What to expect from a local model
+          </button>
+        </p>
+      ) : (
+        <p className="settings-hint">
+          One small request after each game, in the background, carrying only the names of the cards
+          your opponent revealed (at least three) — never your deck, account or log. The key is kept
+          in settings.json and goes nowhere else.
+        </p>
+      )}
 
       <div>
         <button
@@ -1510,6 +1605,17 @@ function DeckAiForm({
           {saveLabel(status, 'Save Deck AI Settings')}
         </button>
       </div>
+      {notice && noticeProvider ? (
+        <LocalModelNotice
+          confirmLabel={notice.confirm ? `Use ${localServerName(noticeProvider.label)}` : undefined}
+          label={noticeProvider.label}
+          onCancel={() => setNotice(null)}
+          onConfirm={() => {
+            setNotice(null);
+            switchTo(notice.provider);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

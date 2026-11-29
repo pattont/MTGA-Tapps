@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DeckAiProviderSettings } from '../api';
 import { updateStatus } from '../test/updateFixtures';
 import type { UpdateStatus } from '../updateStatus';
 import { SettingsPage } from './SettingsPage';
@@ -14,11 +15,14 @@ function stubSettings({
   collectionExport = true,
   updates = {},
   status = 'up_to_date',
+  localProvider = false,
 }: {
   games?: number | null;
   collectionExport?: boolean;
   updates?: Record<string, unknown>;
   status?: 'up_to_date' | 'idle';
+  /** Also offer Ollama, as the tracker does. */
+  localProvider?: boolean;
 } = {}) {
   const state = {
     buyOnPaper: { enabled: true, cache_bytes: 0 },
@@ -36,9 +40,31 @@ function stubSettings({
     deckAi: {
       enabled: true,
       provider: 'anthropic',
-      providers: [{ key: 'anthropic', label: 'Anthropic (Claude)', api_key: 'sk-test', model: '', default_model: 'claude-haiku' }],
+      providers: [
+        { key: 'anthropic', label: 'Anthropic (Claude)', api_key: 'sk-test', model: '', default_model: 'claude-haiku' },
+        ...(localProvider
+          ? [
+              {
+                key: 'ollama',
+                label: 'Ollama (local)',
+                api_key: '',
+                model: '',
+                default_model: '',
+                models_url: 'https://ollama.com/search',
+                local: true,
+                base_url: '',
+                default_base_url: 'http://localhost:11434/v1',
+              },
+            ]
+          : []),
+      ] as DeckAiProviderSettings[],
     },
     deckAiSaves: [] as unknown[],
+    modelRequests: [] as Record<string, string>[],
+    localModels: [
+      { id: 'qwen3:8b', label: 'qwen3:8b' },
+      { id: 'llama3.1:8b', label: 'llama3.1:8b' },
+    ],
     overlay: { enabled: false, available: true, running: false, binary: '/tmp/overlay', log: '/tmp/overlay.log', error: null } as Record<string, unknown>,
   };
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -56,6 +82,11 @@ function stubSettings({
         providers: state.deckAi.providers.map((entry) => ({ ...entry, api_key: body.keys[entry.key] ?? '' })),
       };
       return json({ deck_ai: state.deckAi });
+    }
+    if (init?.method === 'POST' && path === '/api/settings/deck-ai/models') {
+      const body = JSON.parse(String(init.body));
+      state.modelRequests.push(body);
+      return json({ provider: body.provider, models: body.provider === 'ollama' ? state.localModels : [] });
     }
     if (init?.method === 'POST' && path === '/api/settings/tracking') {
       const body = JSON.parse(String(init.body));
@@ -279,6 +310,64 @@ describe('Settings page layout', () => {
     const deckAi = sectionOf(await screen.findByRole('heading', { name: 'Deck AI' }));
     expect(within(deckAi).getByRole('switch', { name: 'Deck AI' })).toHaveAttribute('aria-checked', 'true');
     expect(within(deckAi).getByText('No API key', { selector: '.settings-badge' })).toBeInTheDocument();
+  });
+
+  it('asks before switching to a local model, then loads its models without a key', async () => {
+    const api = stubSettings({ localProvider: true });
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const deckAi = sectionOf(await screen.findByRole('heading', { name: 'Deck AI' }));
+    const picker = within(deckAi).getByRole('combobox', { name: 'Provider' });
+
+    await user.selectOptions(picker, 'ollama');
+    const notice = screen.getByRole('dialog', { name: 'Using Ollama on this computer' });
+    expect(within(notice).getByText(/Rougher labels/)).toBeInTheDocument();
+    expect(within(notice).getByText(/Speed\./)).toBeInTheDocument();
+    await user.click(within(notice).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(picker).toHaveValue('anthropic');
+    expect(within(deckAi).queryByText('Server address')).toBeNull();
+
+    await user.selectOptions(picker, 'ollama');
+    await user.click(screen.getByRole('button', { name: 'Use Ollama' }));
+    expect(picker).toHaveValue('ollama');
+    expect(within(deckAi).getByPlaceholderText('http://localhost:11434/v1')).toBeInTheDocument();
+    expect(within(deckAi).getByText('API key (optional)')).toBeInTheDocument();
+
+    // No key needed: the list loads at once, from the default address, and
+    // the first model the server lists is chosen.
+    const modelPicker = await within(deckAi).findByRole('combobox', { name: /^Model/ });
+    expect(api.state.modelRequests.at(-1)).toEqual({ provider: 'ollama', api_key: '', base_url: 'http://localhost:11434/v1' });
+    expect(modelPicker).toHaveValue('qwen3:8b');
+    expect(within(deckAi).getByText(/Models downloaded in Ollama/)).toBeInTheDocument();
+
+    await user.type(within(deckAi).getByPlaceholderText('http://localhost:11434/v1'), 'localhost:11500');
+    await user.tab();
+    await waitFor(() => expect(api.state.modelRequests.at(-1)?.base_url).toBe('localhost:11500'));
+
+    await user.click(within(deckAi).getByRole('button', { name: /Save Deck AI/ }));
+    expect(api.state.deckAiSaves.at(-1)).toMatchObject({
+      provider: 'ollama',
+      models: { ollama: 'qwen3:8b' },
+      urls: { ollama: 'localhost:11500' },
+    });
+  });
+
+  it('reopens the local-model notice from the form, and flags a local provider with no model', async () => {
+    const api = stubSettings({ localProvider: true });
+    api.state.deckAi.provider = 'ollama';
+    api.state.localModels = [];
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const deckAi = sectionOf(await screen.findByRole('heading', { name: 'Deck AI' }));
+    expect(within(deckAi).getByText('No model', { selector: '.settings-badge' })).toBeInTheDocument();
+    expect(await within(deckAi).findByText(/Ollama has no models yet/)).toBeInTheDocument();
+
+    await user.click(within(deckAi).getByRole('button', { name: 'What to expect from a local model' }));
+    const notice = screen.getByRole('dialog', { name: 'Using Ollama on this computer' });
+    expect(within(notice).queryByRole('button', { name: 'Use Ollama' })).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('lists every saved game mode with Direct Challenge on, and saves one switch at a time', async () => {

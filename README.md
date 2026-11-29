@@ -96,7 +96,8 @@ history so you can see which matchups actually beat you. An Opponents section
 shows your most-faced opponents and your record by opponent color combination,
 and the **All Opponents** page lists everyone you've ever been paired against
 (a Bo3 counts once) with a per-opponent page behind each name. Optionally,
-bring your own AI key (OpenAI, Anthropic, Google, or xAI) and the tracker names the
+bring your own AI key (OpenAI, Anthropic, Google, or xAI), or run a model on your
+own computer with Ollama or LM Studio, and the tracker names the
 opponent's actual archetype — "Jeskai Control", "Gruul Aggro" — after each
 game.
 
@@ -580,6 +581,35 @@ provider's model page for comparing them, and you can type a model name
 instead. The choice is saved to `settings.json` at the top level of the project
 folder (installed builds keep it in the app data folder), and your key is only
 ever sent to the provider you chose. Without a key the feature simply stays off.
+
+### A model on your own computer (Ollama or LM Studio)
+
+Pick **Ollama (local)** or **LM Studio (local)** as the provider to run the
+identification on your own machine: no key, no bill, and the card names never
+leave the computer. A dialog first explains what to expect, since a small local
+model is not a hosted one:
+
+- **It has to be running.** Start Ollama, or LM Studio with its local server on,
+  and download a model. While it isn't running, games are saved as usual and the
+  opponent's deck keeps its colour name.
+- **Rougher labels.** Small models know fewer Arena decks and newer cards. A
+  general chat model of about 7–14B parameters works best, and a label naming a
+  colour the opponent never showed is thrown away, as for every provider.
+- **Speed and memory.** The request runs after each game on the same computer as
+  Arena. With Apple silicon or a graphics card an 8B model answers in a few
+  seconds; without one it can take 30 seconds or more and keep the computer busy
+  while the next game loads. An 8B model needs about 5–6 GB of free memory. The
+  tracker waits up to three minutes, since a model loads on its first request.
+- **Skip "thinking" models**, which take many times longer for one short answer
+  (their reasoning is stripped from the label if they write it out).
+
+The **Server address** defaults to `http://localhost:11434/v1` (Ollama) or
+`http://localhost:1234/v1` (LM Studio); point it at another computer on your
+network to use that one's GPU, or at any other OpenAI-compatible server. **Load
+models** lists what the server has downloaded and picks the first one; there is
+no default model, because none suits every computer. The optional API key is only
+for a server that asks for one. `python3 scripts/test_deck_ai.py` runs your
+recent games through the chosen model and prints how long each answer took.
 
 ## Quick start
 

@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QTabWidget,
     QVBoxLayout,
@@ -30,6 +31,25 @@ from . import deck_llm
 _PROVIDERS = tuple(
     (p.key, p.label, p.api_key_setting, p.model_setting, p.default_model)
     for p in deck_llm.PROVIDERS
+)
+
+#: Shown when a local provider is picked. The dashboard's Settings page has
+#: the same points (LocalModelNotice in SettingsPage.tsx): change both.
+_LOCAL_MODEL_NOTICE = (
+    "{name} must be running, with a model downloaded, whenever you play. If it "
+    "is not, games are saved as usual and the opponent's deck keeps its colour name.\n\n"
+    "Small models know fewer Arena decks and newer cards than the hosted "
+    "providers, so expect rougher labels. A general chat model of about 7–14B "
+    "parameters works best; a label naming a colour the opponent never showed "
+    "is thrown away.\n\n"
+    "It runs after each game on the same computer as Arena. With Apple silicon "
+    "or a graphics card an 8B model answers in a few seconds; without one it can "
+    "take 30 seconds or more and keep the computer busy while the next game "
+    "loads. An 8B model needs about 5–6 GB of free memory, and the first game "
+    "after the model starts is the slowest. Avoid “thinking” models: they "
+    "take many times longer for one short answer.\n\n"
+    "Nothing leaves this computer, and nothing costs money. This dialog sets "
+    "the default address; change it on the dashboard's Settings page."
 )
 
 #: (config key, tab label) for the Deck Finder creator lists.
@@ -113,9 +133,10 @@ class DeckAISettingsDialog(QDialog):
         layout.addLayout(form)
 
         note = QLabel(
-            "OpenAI, Anthropic, Google, and xAI keys are supported. The key is "
-            "stored in settings.json (top level of the tracker folder, next "
-            "to config.py) and is only ever sent to the provider you choose."
+            "OpenAI, Anthropic, Google, and xAI keys are supported, or a model "
+            "on this computer through Ollama or LM Studio (no key needed). The "
+            "key is stored in settings.json (top level of the tracker folder, "
+            "next to config.py) and is only ever sent to the provider you choose."
         )
         note.setWordWrap(True)
         note.setStyleSheet("color: gray; font-size: 11px;")
@@ -145,10 +166,15 @@ class DeckAISettingsDialog(QDialog):
         self.provider_combo.currentIndexChanged.connect(self._provider_changed)
 
     def _load_provider_fields(self, index: int) -> None:
-        internal, _label, _key_name, _model_name, default_model = _PROVIDERS[index]
+        internal, label, _key_name, _model_name, default_model = _PROVIDERS[index]
+        info = deck_llm.get_provider_info(internal)
+        local = bool(info and info.local)
         self.key_edit.setText(self._keys.get(internal, ""))
+        self.key_edit.setPlaceholderText("Not needed" if local else "API key")
         self.model_edit.setText(self._models.get(internal, ""))
-        self.model_edit.setPlaceholderText(default_model)
+        self.model_edit.setPlaceholderText(
+            f"A model downloaded in {label.replace(' (local)', '')}" if local else default_model
+        )
 
     def _stash_current_fields(self) -> None:
         self._keys[self._showing] = self.key_edit.text().strip()
@@ -156,7 +182,14 @@ class DeckAISettingsDialog(QDialog):
 
     def _provider_changed(self, index: int) -> None:
         self._stash_current_fields()
-        self._showing = _PROVIDERS[index][0]
+        internal, label = _PROVIDERS[index][0], _PROVIDERS[index][1]
+        info = deck_llm.get_provider_info(internal)
+        if info is not None and info.local:
+            name = label.replace(" (local)", "")
+            QMessageBox.information(
+                self, f"Using {name} on this computer", _LOCAL_MODEL_NOTICE.format(name=name)
+            )
+        self._showing = internal
         self._load_provider_fields(index)
 
     # ------------------------------------------------------------------

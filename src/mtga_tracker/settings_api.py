@@ -9,9 +9,9 @@ Endpoints (all under /api/settings):
 - POST /api/settings/startup   -> save login and automatic-browser preferences
 - POST /api/settings/updates   -> save update preferences (partial booleans:
                                   check, auto_download, auto_install)
-- POST /api/settings/deck-ai   -> save AI provider/keys/models
-- POST /api/settings/deck-ai/models -> {provider, api_key?} list the models
-                                  that key can use (asks the provider)
+- POST /api/settings/deck-ai   -> save AI provider/keys/models/local addresses
+- POST /api/settings/deck-ai/models -> {provider, api_key?, base_url?} list the
+                                  models that key (or local server) can use
 - POST /api/settings/deck-finder -> save the creator lists
 - POST /api/settings/overlay   -> {enabled} start/stop the in-game overlay,
                                   {panels: "both"|"deck"|"opponent"} which panels
@@ -49,6 +49,10 @@ def _deck_ai_payload() -> Dict[str, Any]:
                 "model": deck_llm.stored_model(info.key),
                 "default_model": info.default_model,
                 "models_url": info.models_url,
+                # Ollama / LM Studio: no key needed, an address instead.
+                "local": info.local,
+                "base_url": deck_llm.stored_local_url(info.key),
+                "default_base_url": info.default_url,
             }
         )
     return {
@@ -66,6 +70,7 @@ def _save_deck_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError(f"Unknown AI provider: {provider!r}")
     keys = payload.get("keys") if isinstance(payload.get("keys"), dict) else {}
     models = payload.get("models") if isinstance(payload.get("models"), dict) else {}
+    urls = payload.get("urls") if isinstance(payload.get("urls"), dict) else {}
 
     values: Dict[str, Any] = {
         "DECK_LLM_ENABLED": bool(payload.get("enabled")),
@@ -88,6 +93,14 @@ def _save_deck_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
                 values[key_name] = key_value
             if model_value:
                 values[model_name] = model_value
+        if info.local and internal in urls:
+            # Blank (or the default itself) stores "" so it follows the default.
+            typed = str(urls.get(internal) or "").strip()
+            try:
+                address = deck_llm.normalize_local_url(typed, info.default_url)
+            except ValueError as exc:
+                raise ValueError(f"{info.label} server address: {exc}") from exc
+            values[info.url_setting] = "" if address == info.default_url else address
     deck_llm.save_settings(values)
     return _deck_ai_payload()
 
@@ -99,7 +112,8 @@ def _list_deck_ai_models(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     provider = str(payload.get("provider") or "").strip().lower()
     api_key = str(payload.get("api_key") or "").strip() or None
-    return {"provider": provider, "models": deck_llm.list_models(provider, api_key)}
+    base_url = str(payload.get("base_url") or "").strip() or None
+    return {"provider": provider, "models": deck_llm.list_models(provider, api_key, base_url)}
 
 
 def _tilde(value: Any) -> Optional[str]:
@@ -126,8 +140,9 @@ def _deck_ai_summary() -> str:
     if not status.get("enabled"):
         return "disabled"
     provider_label = deck_llm.provider_label(str(status.get("provider") or ""))
-    if not status.get("has_api_key"):
-        return f"enabled — {provider_label} (no API key set)"
+    missing = status.get("missing")
+    if missing:
+        return f"enabled — {provider_label} (no {missing} set)"
     return f"enabled — {provider_label} ({status.get('model') or '?'})"
 
 

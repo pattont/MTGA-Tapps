@@ -327,10 +327,21 @@ Primary code paths:
   (Mono-X, guilds, shards/wedges, 4c names, 5c). The UI mirrors this in `ui/src/colorCombos.ts`.
 - `src/mtga_tracker/payload_codec.py` / `payload_dump.py`: zlib codec for the raw payload
   archive and the CLI to print archived payloads as readable JSON.
-- `src/mtga_tracker/deck_llm.py`: opt-in AI opponent-deck identification (OpenAI/Claude/Gemini/Grok).
+- `src/mtga_tracker/deck_llm.py`: opt-in AI opponent-deck identification (OpenAI/Claude/Gemini/Grok,
+  or a local Ollama / LM Studio server).
   `PROVIDERS` is the one provider list (labels, setting names, default models, model-page
   links); the Settings page, Qt dialog and console lines read it. Grok uses xAI's
-  OpenAI-style chat completions through the same code path as OpenAI. `list_models` fills
+  OpenAI-style chat completions through the same code path as OpenAI, and so do the
+  `local` providers (`ollama`, `lmstudio`): no key required (an optional one is sent only
+  when set, and never read from the environment), a base address setting
+  (`DECK_LLM_<X>_URL`; `normalize_local_url` adds `http://` and `/v1`, blank = the
+  default), no default model (nothing is sent until one is chosen), `max_tokens` instead
+  of `max_completion_tokens`, no `reasoning_effort`, and a 180 s timeout (a model loads on
+  its first request). `_parse_reply` strips `<think>` blocks. `diagnose()["missing"]`
+  (`"API key"`, `"model"` or None) is what every "not configured" message reads. Picking a
+  local provider on the Settings page first shows `LocalModelNotice.tsx` (running,
+  accuracy, speed, memory, thinking models); the Qt dialog has the same text
+  (`_LOCAL_MODEL_NOTICE`): change both. `list_models` fills
   the Settings model dropdown (`POST /api/settings/deck-ai/models`, free list calls made
   only when the Settings page asks, never by the tracker).
   Config resolution order: `settings.json` ("deck_ai" section) → `config.py` → env. One cheap
@@ -544,7 +555,7 @@ Primary code paths:
   (`settings_api._restore_defaults`, local origin and JSON only). It puts startup,
   update preferences, saved game modes, the overlay, Buy on Paper and the Deck AI switch
   back to their defaults, step by step (a failing step is listed in `errors`, the rest still
-  run), and keeps Deck AI keys/provider/models, Deck Finder creators, the backup folder and
+  run), and keeps Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder and
   Stream Kit choices. Change a default and keep the dialog's lists in step. The page then reads
   the settings again and rebuilds every card above Defaults from them (`cardsKey`).
   Two-column groups drop to one under 940px of group width (container queries).

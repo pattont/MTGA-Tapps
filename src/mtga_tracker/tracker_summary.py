@@ -290,10 +290,17 @@ class TrackerSummaryMixin:
         per game.
         """
         diagnostics = deck_llm_diagnose()
-        if not diagnostics.get("has_api_key"):
+        missing = diagnostics.get("missing")
+        if missing:
             from .deck_llm import get_provider_info
 
             info = get_provider_info(diagnostics.get("provider") or "gemini")
+            if missing == "model":
+                setting = info.model_setting if info else "the model"
+                self._print_line(
+                    f"   Opponent deck: (AI: no model chosen — set {setting} in Settings)"
+                )
+                return
             key_name = info.api_key_setting if info else "GEMINI_API_KEY"
             self._print_line(
                 f"   Opponent deck: (AI: no API key — set {key_name} in Settings or config.py)"

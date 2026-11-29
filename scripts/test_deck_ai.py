@@ -3,7 +3,8 @@
 
 Uses the provider and API key exactly as the tracker does (settings.json,
 then config.py, then env) and prints the single best archetype guess per
-game. One API call per game.
+game, with how long the reply took (useful for sizing a local Ollama or
+LM Studio model). One API call per game.
 
     python3 scripts/test_deck_ai.py           # last 5 games
     python3 scripts/test_deck_ai.py --games 10
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -47,8 +49,9 @@ def main() -> int:
         f"Provider: {status['provider']} | model: {status['model']} | "
         f"enabled: {status['enabled']} | key: {status['has_api_key']} | "
         f"settings.json: {status['settings_file']}"
+        + (f" | server: {status['base_url']}" if status.get("base_url") else "")
     )
-    if not (status["enabled"] and status["has_api_key"]):
+    if not status["enabled"] or status.get("missing"):
         print("Deck AI is not configured — use the Settings menu or config.py")
         return 1
 
@@ -85,7 +88,9 @@ def main() -> int:
             print("  (too few cards seen to guess)")
             continue
         known = {name: value for name, value in colors.items() if value is not None}
+        began = time.monotonic()
         raw = _complete_raw(_build_prompt(cards, known))
+        print(f"  ({time.monotonic() - began:.1f} s)")
         guess = _parse_reply(raw)
         if guess and not fits_seen_colors(guess, colors):
             print(f"  (dropped {guess!r}: names a color no card had)")
