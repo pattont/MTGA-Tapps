@@ -1396,13 +1396,20 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `recent` (the newest `_MATCHUP_RECENT_GAMES`, 8), `names` (`[{name, games, colors,
   source, type}]`, most games first) and `decks` (`[{deck_name, games, wins, losses,
   win_rate}]`, your decks against it by `_matchup_rows`' own-deck name, most games first).
-  The page shows "Names in this group" when `names` holds more than one, the record, then
-  the record strip (`RecordStrip`): On the play / On the draw / Ranked / Unranked tiles
-  (four a row, two by two under a 640 px container; a side with `games` 0 shows a dash
-  over "No games", play/draw keep their "No games"), then, only with Bo3 games, a
-  Best-of-1 tile beside the Best-of-3 group (`Bo3Box`, 1 : 3, its own frame; its rate and
-  record, "W–L in matches", and Game 1 / 2 / 3 tiles inside it, a game with none showing a
-  dash; alone and full width without Bo1 games; stacked under 640 px), "Your decks
+  The header card holds the name, then On the play / On the draw (`HeaderStat`, teal
+  `--on-play` / purple `--on-draw` labels, "No games" when empty) and, behind a thin rule,
+  the overall rate, record and bar; under an 820 px container the two stats drop under
+  the name, under 480 px everything stacks. "Names in this group" follows when `names`
+  holds more than one, then the record cards (`RecordStrip`), a 2×2 block of one layout
+  (`CardSummary`: label, rate, "W–L in N games", the `win-rate-track` bar; a bracketed
+  rate at the normal colour, smaller; `games` 0 shows a dash over "No games" and no bar):
+  Ranked | Unranked, then, only with Bo3 games, Best-of-1 | Best-of-3 (`Bo3Card`, alone and
+  full width without Bo1 games). Best-of-3 adds "W–L in matches" and, on its right behind a
+  thin rule, Game 1 / 2 / 3 cells (`GameCell`: record, rate under it, tinted with
+  `opponentGrid.cellTint` through the grid's `tint-*` CSS plus a top edge in the tone; an
+  empty game is a dim dash, "No games" only as its title and hidden text). Rows stack
+  under a 900 px container (as `.matchup-focus-columns` do), the game strip drops under
+  the summary in a card under 340 px, and stacks itself under 260 px. "Your decks
   against it" (sortable, from `decks`, left out when the filters name your deck), "What
   they played against you" ("N of M games") and "Latest games" linking to the game pages.
   Its Rename button (`DeckRenameDialog.tsx` `RenameDeckButton`, from each `names` entry's
