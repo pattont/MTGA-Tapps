@@ -4,6 +4,7 @@ import {
   fetchMatchupDetail,
   MatchupNotFoundError,
   snapshotQueryString,
+  type GameRecord,
   type MatchupDetail,
   type MatchupName,
   type MatchupOwnDeck,
@@ -123,12 +124,37 @@ function NamesPanel({
   );
 }
 
-function SplitTile({ label, record, tone }: { label: string; record: WinLoss; tone?: 'play' | 'draw' }) {
+/** The unranked side's label: every queue but a ranked one, events included. */
+const UNRANKED_LABEL = 'Unranked';
+
+function SplitTile({
+  label,
+  record,
+  tone,
+  small = false,
+}: {
+  label: string;
+  /** A record with `games` and none of them shows a dash over "No games", so tiles in a row stay aligned. */
+  record: WinLoss | GameRecord;
+  tone?: 'play' | 'draw';
+  small?: boolean;
+}) {
   const rate = rateOf(record.wins, record.losses);
+  const classes = ['matchup-focus-tile'];
+  if (tone) classes.push(`matchup-focus-tile-${tone}`);
+  if (small) classes.push('matchup-focus-tile-small');
+  const noGames = 'games' in record && record.games === 0;
   return (
-    <div className={tone ? `matchup-focus-tile matchup-focus-tile-${tone}` : 'matchup-focus-tile'}>
+    <div className={classes.join(' ')}>
       <span className="matchup-focus-tile-label">{label}</span>
-      {rate.rate === null ? (
+      {noGames ? (
+        <>
+          <span className="matchup-focus-tile-rate matchup-focus-tile-dash" aria-hidden="true">
+            —
+          </span>
+          <span className="matchup-focus-tile-empty">No games</span>
+        </>
+      ) : rate.rate === null ? (
         <span className="matchup-focus-tile-empty">No games</span>
       ) : (
         <>
@@ -140,6 +166,76 @@ function SplitTile({ label, record, tone }: { label: string; record: WinLoss; to
           </span>
         </>
       )}
+    </div>
+  );
+}
+
+function matchText(matches: { matches: number; wins: number; losses: number }): string {
+  const counted = matches.wins + matches.losses;
+  // A match level in view (1-1, unfinished) is a match but neither side's.
+  return counted === matches.matches
+    ? `${matches.wins}–${matches.losses} in matches`
+    : `${matches.wins}–${matches.losses} in ${matches.matches} matches`;
+}
+
+/** Best-of-3 as one group: its games' rate and record, its match record, then games 1, 2 and 3. */
+function Bo3Box({ detail }: { detail: MatchupDetail }) {
+  const headingId = useId();
+  const bo3 = detail.bo3 as GameRecord;
+  const rate = rateOf(bo3.wins, bo3.losses);
+  const empty = { games: 0, wins: 0, losses: 0 };
+  return (
+    <section className="matchup-focus-bo3" aria-labelledby={headingId}>
+      <div className="matchup-focus-bo3-head">
+        <span id={headingId} className="matchup-focus-tile-label">
+          Best-of-3
+        </span>
+        <span className={`matchup-focus-tile-rate${rateTone(rate)}`}>
+          {rate.rate === null ? '—' : <RateCell rate={rate} />}
+        </span>
+        <span className="matchup-focus-tile-record">
+          {bo3.wins}–{bo3.losses} in {gamesText(bo3.games)}
+        </span>
+        {detail.bo3_matches && detail.bo3_matches.matches > 0 ? (
+          <span className="matchup-focus-tile-record matchup-focus-bo3-matches">{matchText(detail.bo3_matches)}</span>
+        ) : null}
+      </div>
+      <div className="matchup-focus-bo3-games" role="group" aria-label="Best-of-3 games by game number">
+        <SplitTile label="Game 1" record={detail.game1 ?? empty} small />
+        <SplitTile label="Game 2" record={detail.game2 ?? empty} small />
+        <SplitTile label="Game 3" record={detail.game3 ?? empty} small />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The record strip: On the play / On the draw / Ranked / Unranked, then
+ * Best-of-1 beside the Best-of-3 group, that row only with Bo3 games in view
+ * (and Best-of-3 alone, full width, without Bo1 games).
+ */
+function RecordStrip({ detail }: { detail: MatchupDetail }) {
+  const queues = detail.ranked && detail.unranked;
+  const bo3 = detail.bo3 && detail.bo3.games > 0;
+  const bo1 = detail.bo1 && detail.bo1.games > 0;
+  return (
+    <div className="matchup-focus-strip">
+      <div className="matchup-focus-tiles">
+        <SplitTile label="On the play" record={detail.play} tone="play" />
+        <SplitTile label="On the draw" record={detail.draw} tone="draw" />
+        {queues ? (
+          <>
+            <SplitTile label="Ranked" record={detail.ranked as GameRecord} />
+            <SplitTile label={UNRANKED_LABEL} record={detail.unranked as GameRecord} />
+          </>
+        ) : null}
+      </div>
+      {bo3 ? (
+        <div className={bo1 ? 'matchup-focus-formats' : 'matchup-focus-formats matchup-focus-formats-bo3-only'}>
+          {bo1 ? <SplitTile label="Best-of-1" record={detail.bo1 as GameRecord} /> : null}
+          <Bo3Box detail={detail} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -357,7 +453,6 @@ export function MatchupFocus({
   const source = detail && !several ? detail.source : undefined;
   const sourceLabel = source ? SOURCE_LABELS[source] : undefined;
   const overall = detail ? rateOf(detail.wins, detail.losses) : null;
-  const hasBo3 = detail ? detail.g1.wins + detail.g1.losses + detail.later.wins + detail.later.losses > 0 : false;
   const ownDecks = showOwnDecks && detail && Array.isArray(detail.decks) ? detail.decks : null;
 
   return (
@@ -419,16 +514,7 @@ export function MatchupFocus({
       {detail ? (
         <>
           {several ? <NamesPanel names={found} renderNameAction={renderNameAction} /> : null}
-          <div className="matchup-focus-tiles">
-            <SplitTile label="On the play" record={detail.play} tone="play" />
-            <SplitTile label="On the draw" record={detail.draw} tone="draw" />
-            {hasBo3 ? (
-              <>
-                <SplitTile label="Game 1" record={detail.g1} />
-                <SplitTile label="Games 2–3" record={detail.later} />
-              </>
-            ) : null}
-          </div>
+          <RecordStrip detail={detail} />
           <div className="matchup-focus-columns">
             {ownDecks ? (
               <>

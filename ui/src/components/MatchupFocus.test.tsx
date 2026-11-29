@@ -25,8 +25,14 @@ function detail(overrides: Partial<MatchupDetail> = {}): MatchupDetail {
     last_faced: '2026-11-23T20:15:00',
     play: { wins: 12, losses: 20 },
     draw: { wins: 13, losses: 11 },
-    g1: { wins: 0, losses: 0 },
-    later: { wins: 0, losses: 0 },
+    ranked: { games: 56, wins: 25, losses: 31 },
+    unranked: { games: 0, wins: 0, losses: 0 },
+    bo1: { games: 56, wins: 25, losses: 31 },
+    bo3: { games: 0, wins: 0, losses: 0 },
+    game1: { games: 0, wins: 0, losses: 0 },
+    game2: { games: 0, wins: 0, losses: 0 },
+    game3: { games: 0, wins: 0, losses: 0 },
+    bo3_matches: { matches: 0, wins: 0, losses: 0 },
     cards: [
       { display_name: 'Hinterland Sanctifier', type_category: 'Creature', games: 44 },
       { display_name: "Ajani's Pridemate", type_category: 'Creature', games: 19 },
@@ -105,7 +111,7 @@ function nameAction() {
 async function renderLoaded(body: MatchupDetail = detail(), props: Partial<Parameters<typeof MatchupFocus>[0]> = {}) {
   fetchDetail.mockResolvedValue(body);
   const rendered = renderFocus(props);
-  await screen.findByText(/in 56 games|in \d+ games?$/);
+  await screen.findAllByText(/in 56 games|in \d+ games?$/);
   return rendered;
 }
 
@@ -161,20 +167,116 @@ describe('MatchupFocus', () => {
     expect(within(header).getByText('25–31 in 56 games')).toBeInTheDocument();
   });
 
-  it('always shows play and draw tiles and the Bo3 tiles only with Bo3 games', async () => {
-    const { unmount } = await renderLoaded(detail({ play: { wins: 12, losses: 20 }, draw: { wins: 0, losses: 0 } }));
+  it('shows play and draw, then Ranked and Unranked, in the first row', async () => {
+    await renderLoaded(
+      detail({
+        play: { wins: 12, losses: 20 },
+        draw: { wins: 0, losses: 0 },
+        ranked: { games: 40, wins: 20, losses: 20 },
+        unranked: { games: 16, wins: 5, losses: 11 },
+      }),
+    );
+    const row = document.querySelector('.matchup-focus-tiles') as HTMLElement;
+    expect([...row.querySelectorAll('.matchup-focus-tile-label')].map((label) => label.textContent)).toEqual([
+      'On the play',
+      'On the draw',
+      'Ranked',
+      'Unranked',
+    ]);
     expect(within(tile('On the play')).getByText('38%')).toBeInTheDocument();
     expect(within(tile('On the play')).getByText('12–20')).toBeInTheDocument();
+    // Play and draw keep their old empty text.
     expect(within(tile('On the draw')).getByText('No games')).toBeInTheDocument();
-    expect(screen.queryByText('Game 1')).toBeNull();
-    expect(screen.queryByText('Games 2–3')).toBeNull();
-    unmount();
+    expect(within(tile('On the draw')).queryByText('—')).toBeNull();
+    expect(within(tile('Ranked')).getByText('50%')).toBeInTheDocument();
+    expect(within(tile('Ranked')).getByText('20–20')).toBeInTheDocument();
+    expect(within(tile('Unranked')).getByText('31%')).toBeInTheDocument();
+    expect(within(tile('Unranked')).getByText('5–11')).toBeInTheDocument();
+  });
 
-    await renderLoaded(detail({ g1: { wins: 1, losses: 0 }, later: { wins: 0, losses: 0 } }));
-    const g1 = tile('Game 1');
-    expect(within(g1).getByText('(100%)')).toHaveClass('low-sample');
-    expect(within(g1).getByText('1–0')).toBeInTheDocument();
-    expect(within(tile('Games 2–3')).getByText('No games')).toBeInTheDocument();
+  it('shows both queue tiles when every game is on one side, the other with a dash and No games', async () => {
+    await renderLoaded(detail());
+    expect(within(tile('Ranked')).getByText('45%')).toBeInTheDocument();
+    expect(within(tile('Unranked')).getByText('—')).toBeInTheDocument();
+    expect(within(tile('Unranked')).getByText('No games')).toBeInTheDocument();
+  });
+
+  it('shows no Best-of-1 / Best-of-3 row when every game is Bo1', async () => {
+    await renderLoaded(detail());
+    expect(screen.queryByText('Best-of-1')).toBeNull();
+    expect(screen.queryByText('Best-of-3')).toBeNull();
+    expect(screen.queryByText('Game 1')).toBeNull();
+    expect(document.querySelector('.matchup-focus-formats')).toBeNull();
+  });
+
+  it('shows Best-of-1 beside the Best-of-3 group, games 1 to 3 inside the group', async () => {
+    await renderLoaded(
+      detail({
+        bo1: { games: 53, wins: 24, losses: 29 },
+        bo3: { games: 3, wins: 1, losses: 2 },
+        bo3_matches: { matches: 1, wins: 0, losses: 1 },
+        game1: { games: 1, wins: 1, losses: 0 },
+        game2: { games: 1, wins: 0, losses: 1 },
+        game3: { games: 1, wins: 0, losses: 1 },
+      }),
+    );
+    const formats = document.querySelector('.matchup-focus-formats') as HTMLElement;
+    expect(formats).not.toHaveClass('matchup-focus-formats-bo3-only');
+    expect(within(formats).getByText('Best-of-1').closest('.matchup-focus-tile')).toHaveTextContent('45%24–29');
+    const group = screen.getByRole('region', { name: 'Best-of-3' });
+    expect(group).toHaveTextContent('(33%)');
+    expect(group).toHaveTextContent('1–2 in 3 games');
+    expect(group).toHaveTextContent('0–1 in matches');
+    const games = within(group).getByRole('group', { name: 'Best-of-3 games by game number' });
+    expect(within(games).getAllByText(/^Game \d$/).map((label) => label.textContent)).toEqual(['Game 1', 'Game 2', 'Game 3']);
+    // The game tiles belong to the group, not beside Best-of-1.
+    expect(within(games).getByText('Game 1').closest('.matchup-focus-tile')).toHaveClass('matchup-focus-tile-small');
+    expect(within(tile('Game 1')).getByText('(100%)')).toHaveClass('low-sample');
+    expect(within(tile('Game 3')).getByText('0–1')).toBeInTheDocument();
+  });
+
+  it('shows the Best-of-3 group alone, full width, when every game is Bo3', async () => {
+    await renderLoaded(
+      detail({
+        bo1: { games: 0, wins: 0, losses: 0 },
+        bo3: { games: 56, wins: 25, losses: 31 },
+        bo3_matches: { matches: 24, wins: 10, losses: 12 },
+        game1: { games: 24, wins: 12, losses: 12 },
+        game2: { games: 24, wins: 10, losses: 14 },
+        game3: { games: 8, wins: 3, losses: 5 },
+      }),
+    );
+    expect(document.querySelector('.matchup-focus-formats')).toHaveClass('matchup-focus-formats-bo3-only');
+    expect(screen.queryByText('Best-of-1')).toBeNull();
+    // Two matches left level count as matches, neither side's.
+    expect(screen.getByRole('region', { name: 'Best-of-3' })).toHaveTextContent('10–12 in 24 matches');
+  });
+
+  it('keeps a dash in Game 2 and Game 3 with no such games, so the three stay aligned', async () => {
+    await renderLoaded(
+      detail({
+        bo1: { games: 55, wins: 25, losses: 30 },
+        bo3: { games: 1, wins: 0, losses: 1 },
+        bo3_matches: { matches: 1, wins: 0, losses: 1 },
+        game1: { games: 1, wins: 0, losses: 1 },
+      }),
+    );
+    for (const label of ['Game 2', 'Game 3']) {
+      expect(within(tile(label)).getByText('—')).toBeInTheDocument();
+      expect(within(tile(label)).getByText('No games')).toBeInTheDocument();
+    }
+    expect(screen.getByRole('region', { name: 'Best-of-3' })).toHaveTextContent('0–1 in matches');
+  });
+
+  it('shows only play and draw for an older tracker without the splits', async () => {
+    const old = detail();
+    for (const key of ['ranked', 'unranked', 'bo1', 'bo3', 'game1', 'game2', 'game3', 'bo3_matches'] as const) {
+      delete old[key];
+    }
+    await renderLoaded(old);
+    expect(screen.queryByText('Ranked')).toBeNull();
+    expect(screen.queryByText('Best-of-3')).toBeNull();
+    expect(tile('On the play')).toBeInTheDocument();
   });
 
   it('lists your decks against it, most games first, every column sorting', async () => {

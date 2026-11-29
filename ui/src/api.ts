@@ -278,6 +278,11 @@ export interface WinLoss {
   losses: number;
 }
 
+/** A record with its games: draws and unfinished games count in `games` only. */
+export interface GameRecord extends WinLoss {
+  games: number;
+}
+
 /** A nonland card the opponent deck played, and in how many of its games. */
 export interface MatchupCard {
   display_name: string;
@@ -326,9 +331,19 @@ export interface MatchupDetail {
   last_faced: string | null;
   play: WinLoss;
   draw: WinLoss;
-  /** Bo3 matches only: game 1, and games 2-3. */
-  g1: WinLoss;
-  later: WinLoss;
+  /** Ranked queues (the label says "(Ranked)") and every other queue or event.
+   * These splits are absent from an older tracker. */
+  ranked?: GameRecord;
+  unranked?: GameRecord;
+  /** Games in Best-of-1 and in Best-of-3 matches. */
+  bo1?: GameRecord;
+  bo3?: GameRecord;
+  /** Best-of-3 games by Arena's game number. */
+  game1?: GameRecord;
+  game2?: GameRecord;
+  game3?: GameRecord;
+  /** Best-of-3 matches, each once; a match level in view counts only in `matches`. */
+  bo3_matches?: { matches: number; wins: number; losses: number };
   /** Empty when the deck was faced fewer than 3 times. */
   cards: MatchupCard[];
   recent: MatchupRecentGame[];

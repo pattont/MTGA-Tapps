@@ -2108,9 +2108,10 @@ a.opponent-grid-tile:hover {
   color: var(--danger);
 }
 
+/* Four tiles a row, two by two where the page's columns stack, so none is left alone. */
 .matchup-focus-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -2155,6 +2156,83 @@ a.opponent-grid-tile:hover {
 .matchup-focus-tile-empty {
   color: var(--subtle);
   font-size: 0.9rem;
+}
+
+/* No games on a side that has a count (Unranked, Game 3): a dash where the rate goes. */
+.matchup-focus-tile-rate.matchup-focus-tile-dash {
+  color: var(--subtle);
+}
+
+/* The record strip: play/draw/queues, then Best-of-1 beside the Best-of-3 group. */
+.matchup-focus-strip {
+  display: grid;
+  gap: 10px;
+}
+
+.matchup-focus-formats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: stretch;
+  gap: 10px;
+}
+
+.matchup-focus-formats-bo3-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* One labelled group: its own frame and tint, the game tiles nested inside. */
+.matchup-focus-bo3 {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
+  font-variant-numeric: tabular-nums;
+}
+
+.matchup-focus-bo3-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.matchup-focus-bo3-head .matchup-focus-tile-label {
+  flex-basis: 100%;
+}
+
+.matchup-focus-bo3-games {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.matchup-focus-tile-small {
+  padding: 6px 10px;
+}
+
+.matchup-focus-tile-small .matchup-focus-tile-rate {
+  font-size: 1.05rem;
+}
+
+@container (max-width: 640px) {
+  .matchup-focus-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .matchup-focus-formats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 320px) {
+  .matchup-focus-tiles,
+  .matchup-focus-bo3-games {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .matchup-focus-columns {
