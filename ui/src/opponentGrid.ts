@@ -17,7 +17,147 @@ export const SOURCE_LABELS: Record<string, string> = {
   role: 'Deck type',
   makeup: 'Deck type',
   ai: 'Deck AI',
+  user: 'Yours',
+  renamed: 'Renamed',
 };
+
+/** Opponent decks one row per archetype, or one row per exact name. */
+export type OpponentGrouping = 'archetype' | 'exact';
+export const GROUPING_STORAGE_KEY = 'tapps.overview.opponentsGrouping';
+
+/** The remembered grouping; Archetype unless Exact name was chosen. */
+export function readGrouping(): OpponentGrouping {
+  try {
+    return localStorage.getItem(GROUPING_STORAGE_KEY) === 'exact' ? 'exact' : 'archetype';
+  } catch {
+    return 'archetype';
+  }
+}
+
+export function storeGrouping(grouping: OpponentGrouping): void {
+  try {
+    localStorage.setItem(GROUPING_STORAGE_KEY, grouping);
+  } catch {
+    // Persistence is best-effort only.
+  }
+}
+
+function groupText(item: MatchupDeckInfo | undefined): string {
+  return typeof item?.group === 'string' ? item.group.trim() : '';
+}
+
+/** Whether the payload names groups at all; an older tracker's does not. */
+export function hasGroups(info: readonly MatchupDeckInfo[] | null | undefined): boolean {
+  return Array.isArray(info) && info.some((item) => groupText(item) !== '');
+}
+
+/** The exact names one row holds, and what the row shows for them. */
+export interface NameGroup {
+  key: string;
+  label: string;
+  /** Most games first, ties by name. */
+  names: string[];
+  colors: string;
+  /** Shared by every name in the group; null when they differ or are unknown. */
+  source: string | null;
+  /** For the focus view: the name's own info for one name, the row's for several. */
+  info?: MatchupDeckInfo;
+}
+
+/**
+ * Each opponent deck name's row. Exact: one row per name. Archetype: one row
+ * per `group` (without regard to case), named by the group, or by the name
+ * when it is the only one; a name without a group is a group of its own.
+ */
+export function groupOpponentNames(
+  rows: readonly MatchupRow[],
+  info: readonly MatchupDeckInfo[] | null | undefined,
+  grouping: OpponentGrouping = 'exact',
+): Map<string, NameGroup> {
+  const infoByName = new Map((Array.isArray(info) ? info : []).map((item) => [item.opponent_deck, item]));
+  const games = new Map<string, number>();
+  for (const row of rows) {
+    if (row.opponent_deck !== null) {
+      games.set(row.opponent_deck, (games.get(row.opponent_deck) ?? 0) + row.games);
+    }
+  }
+  const byKey = new Map<string, string[]>();
+  for (const name of games.keys()) {
+    const key =
+      grouping === 'archetype' ? `\u0000group:${(groupText(infoByName.get(name)) || name).toLocaleLowerCase()}` : name;
+    const members = byKey.get(key);
+    if (members) {
+      members.push(name);
+    } else {
+      byKey.set(key, [name]);
+    }
+  }
+  const byName = new Map<string, NameGroup>();
+  for (const [key, members] of byKey) {
+    const names = [...members].sort(
+      (left, right) => (games.get(right) ?? 0) - (games.get(left) ?? 0) || left.localeCompare(right),
+    );
+    const first = infoByName.get(names[0]);
+    const sources = new Set(names.map((name) => infoByName.get(name)?.source || null));
+    const source = sources.size === 1 ? [...sources][0] : null;
+    const label = names.length === 1 ? names[0] : groupText(first) || names[0];
+    const colors = first?.colors ?? '';
+    const group: NameGroup = {
+      key,
+      label,
+      names,
+      colors,
+      source,
+      info: names.length === 1 ? first : { opponent_deck: label, colors, source: source ?? '' },
+    };
+    for (const name of names) {
+      byName.set(name, group);
+    }
+  }
+  return byName;
+}
+
+/** Whether a row matches the search: its label or any name in it. "Not named" never does. */
+export function matchesSearch(row: { label: string; names: readonly string[]; notNamed?: boolean }, query: string): boolean {
+  const text = query.trim().toLocaleLowerCase();
+  if (!text) {
+    return true;
+  }
+  if (row.notNamed) {
+    return false;
+  }
+  return [row.label, ...row.names].some((name) => name.toLocaleLowerCase().includes(text));
+}
+
+/** Your decks against the given names: the rows as they are for one name, summed per deck for several. */
+export function rowsAgainst(rows: readonly MatchupRow[], names: readonly string[]): MatchupRow[] {
+  const wanted = new Set(names);
+  const byDeck = new Map<string, MatchupRow>();
+  for (const row of rows) {
+    if (row.opponent_deck === null || !wanted.has(row.opponent_deck)) {
+      continue;
+    }
+    const existing = byDeck.get(row.deck_name);
+    if (!existing) {
+      byDeck.set(row.deck_name, row);
+      continue;
+    }
+    const wins = existing.wins + row.wins;
+    const losses = existing.losses + row.losses;
+    byDeck.set(row.deck_name, {
+      ...existing,
+      games: existing.games + row.games,
+      wins,
+      losses,
+      win_rate: wins + losses ? (100 * wins) / (wins + losses) : null,
+      g1_wins: existing.g1_wins + row.g1_wins,
+      g1_losses: existing.g1_losses + row.g1_losses,
+      later_wins: existing.later_wins + row.later_wins,
+      later_losses: existing.later_losses + row.later_losses,
+    });
+  }
+  return [...byDeck.values()];
+}
 
 export interface GridCell {
   games: number;
@@ -31,6 +171,9 @@ export interface GridRow {
   /** WUBRG letters; '' when unknown. */
   colors: string;
   source: string | null;
+  /** The exact opponent deck names the row holds, most games first; [] for
+   * "Not named" and colour rows. */
+  names: string[];
   /** Whether the row opens the focus view for its deck. */
   opensFocus: boolean;
   notNamed: boolean;
@@ -94,34 +237,42 @@ function finish(columns: string[], rows: GridRow[]): OpponentGridModel {
   };
 }
 
-/** Opponent decks down the side, your decks across the top. */
+export interface DeckGridOptions {
+  /** Exact names unless asked; a payload without `group` shows exact names either way. */
+  grouping?: OpponentGrouping;
+  maxColumns?: number;
+}
+
+/** Opponent decks (or their archetypes) down the side, your decks across the top. */
 export function buildDeckGrid(
   rows: MatchupRow[] | null | undefined,
   info?: MatchupDeckInfo[] | null,
-  maxColumns: number = MAX_DECK_COLUMNS,
+  { grouping = 'exact', maxColumns = MAX_DECK_COLUMNS }: DeckGridOptions = {},
 ): OpponentGridModel {
   const usable = usableMatchupRows(rows);
   const columns = deckColumns(usable, maxColumns);
   const shown = new Set(columns);
-  const infoByName = new Map((Array.isArray(info) ? info : []).map((item) => [item.opponent_deck, item]));
-  const byOpponent = new Map<string | null, GridRow>();
+  const groups = groupOpponentNames(usable, info, grouping);
+  const byOpponent = new Map<string, GridRow>();
   for (const row of usable) {
-    let gridRow = byOpponent.get(row.opponent_deck);
+    const group = row.opponent_deck === null ? undefined : groups.get(row.opponent_deck);
+    const key = group ? group.key : NOT_NAMED_KEY;
+    let gridRow = byOpponent.get(key);
     if (!gridRow) {
-      const notNamed = row.opponent_deck === null;
-      const details = notNamed ? undefined : infoByName.get(row.opponent_deck ?? '');
+      const notNamed = group === undefined;
       gridRow = {
-        key: row.opponent_deck ?? NOT_NAMED_KEY,
-        label: row.opponent_deck ?? NOT_NAMED,
-        colors: details?.colors ?? '',
-        source: details?.source ?? null,
+        key,
+        label: group ? group.label : NOT_NAMED,
+        colors: group ? group.colors : '',
+        source: group ? group.source : null,
+        names: group ? group.names : [],
         opensFocus: !notNamed,
         notNamed,
         games: 0,
         total: emptyCell(),
         cells: {},
       };
-      byOpponent.set(row.opponent_deck, gridRow);
+      byOpponent.set(key, gridRow);
     }
     const cell = asCell(row);
     addTo(gridRow.total, cell);
@@ -175,6 +326,7 @@ export function buildColorGrid(
       label: total.color_label,
       colors: total.colors,
       source: null,
+      names: [],
       opensFocus: false,
       notNamed: false,
       games: total.games,

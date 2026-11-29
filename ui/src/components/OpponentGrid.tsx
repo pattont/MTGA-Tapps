@@ -11,6 +11,7 @@ import {
   type GridSort,
   type GridSortKey,
   type OpponentGridModel,
+  type OpponentGrouping,
 } from '../opponentGrid';
 import { ColorPips } from './ColorPips';
 import { TablePagination } from './TablePagination';
@@ -36,6 +37,34 @@ export interface OpponentGridProps {
 }
 
 const DEFAULT_SORT: GridSort = { key: 'games', direction: 'desc' };
+const GROUPINGS: { id: OpponentGrouping; label: string }[] = [
+  { id: 'archetype', label: 'Archetype' },
+  { id: 'exact', label: 'Exact name' },
+];
+
+/** "Group: Archetype | Exact name", beside an opponent deck search box. */
+export function GroupingSwitch({
+  value,
+  onChange,
+}: {
+  value: OpponentGrouping;
+  onChange: (grouping: OpponentGrouping) => void;
+}) {
+  return (
+    <div className="opponents-grouping">
+      <span className="opponents-grouping-label" aria-hidden="true">
+        Group:
+      </span>
+      <div className="opponents-section-switch" role="group" aria-label="Group opponent decks">
+        {GROUPINGS.map((item) => (
+          <button key={item.id} type="button" aria-pressed={value === item.id} onClick={() => onChange(item.id)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 const ALL_DECKS = 'All your decks';
 
 function gamesText(games: number): string {

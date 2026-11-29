@@ -337,9 +337,9 @@ describe('MatchupFocus', () => {
     rerender(<MatchupFocus opponentDeck="Landfall" filters={FILTERS} onClose={onClose} />);
 
     expect(fetchDetail).toHaveBeenCalledTimes(2);
-    expect(fetchDetail.mock.calls[0][0]).toBe('Lifegain');
+    expect(fetchDetail.mock.calls[0][0]).toEqual(['Lifegain']);
     expect(fetchDetail.mock.calls[0][2]?.aborted).toBe(true);
-    expect(fetchDetail.mock.calls[1][0]).toBe('Landfall');
+    expect(fetchDetail.mock.calls[1][0]).toEqual(['Landfall']);
     expect(fetchDetail.mock.calls[1][2]?.aborted).toBe(false);
 
     await act(async () => calls[1].resolve(detail({ opponent_deck: 'Landfall', games: 9, wins: 4, losses: 5 })));
@@ -365,5 +365,81 @@ describe('MatchupFocus', () => {
     await act(async () => calls[0].reject(new MatchupNotFoundError('Lifegain')));
     expect(screen.getByText('2–1 in 3 games')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe('a group of names', () => {
+    const NAMES = ['Mono-White Lifegain', 'Orzhov Lifegain'];
+    const GROUP_INFO = { opponent_deck: 'Lifegain', colors: 'W', source: '' };
+    const groupDetail = () =>
+      detail({
+        opponent_deck: 'Mono-White Lifegain',
+        source: 'rule',
+        names: [
+          { name: 'Mono-White Lifegain', games: 40 },
+          { name: 'Orzhov Lifegain', games: 16 },
+        ],
+      });
+
+    it('requests every name of the group', async () => {
+      await renderLoaded(groupDetail(), { names: NAMES, info: GROUP_INFO });
+      expect(fetchDetail).toHaveBeenCalledTimes(1);
+      expect(fetchDetail.mock.calls[0][0]).toEqual(NAMES);
+      expect(fetchDetail.mock.calls[0][1]).toBe(FILTERS);
+    });
+
+    it('lists the names in the group with their games, under the group name', async () => {
+      await renderLoaded(groupDetail(), { names: NAMES, info: GROUP_INFO });
+      expect(screen.getByRole('heading', { name: 'Lifegain' })).toBeInTheDocument();
+      const list = screen.getByRole('list', { name: 'Names in this group' });
+      const items = within(list).getAllByRole('listitem');
+      expect(items.map((item) => item.textContent)).toEqual(['Mono-White Lifegain40 games', 'Orzhov Lifegain16 games']);
+      // Mixed sources: no name tag for the group.
+      const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
+      expect(within(header).queryByText('Archetype')).toBeNull();
+    });
+
+    it('puts the name action beside each listed name', async () => {
+      const action = vi.fn((name: string, games: number) => <button type="button">{`Rename ${name} (${games})`}</button>);
+      await renderLoaded(groupDetail(), { names: NAMES, info: GROUP_INFO, renderNameAction: action });
+      const list = screen.getByRole('list', { name: 'Names in this group' });
+      expect(within(list).getByRole('button', { name: 'Rename Mono-White Lifegain (40)' })).toBeInTheDocument();
+      expect(within(list).getByRole('button', { name: 'Rename Orzhov Lifegain (16)' })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Rename/ })).toHaveLength(2);
+    });
+
+    it('requests again when the names change', async () => {
+      fetchDetail.mockResolvedValue(groupDetail());
+      const onClose = vi.fn();
+      const { rerender } = render(<MatchupFocus opponentDeck="Lifegain" names={NAMES} filters={FILTERS} onClose={onClose} />);
+      rerender(<MatchupFocus opponentDeck="Lifegain" names={[...NAMES]} filters={FILTERS} onClose={onClose} />);
+      expect(fetchDetail).toHaveBeenCalledTimes(1);
+      rerender(<MatchupFocus opponentDeck="Lifegain" names={NAMES.slice(0, 1)} filters={FILTERS} onClose={onClose} />);
+      expect(fetchDetail).toHaveBeenCalledTimes(2);
+      expect(fetchDetail.mock.calls[1][0]).toEqual(['Mono-White Lifegain']);
+      await screen.findByText('25–31 in 56 games');
+    });
+  });
+
+  describe('one name', () => {
+    it('shows no names list, and puts the name action beside the name', async () => {
+      const action = vi.fn((name: string, games: number) => <button type="button">{`Rename ${name} (${games})`}</button>);
+      await renderLoaded(detail({ names: [{ name: 'Lifegain', games: 56 }] }), { renderNameAction: action });
+      expect(screen.queryByRole('list', { name: 'Names in this group' })).toBeNull();
+      const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
+      expect(within(header).getByRole('button', { name: 'Rename Lifegain (56)' })).toBeInTheDocument();
+      expect(action).toHaveBeenLastCalledWith('Lifegain', 56);
+    });
+
+    it('still offers the action with an older tracker that sends no names', async () => {
+      const action = vi.fn((name: string, games: number) => <button type="button">{`Rename ${name} (${games})`}</button>);
+      await renderLoaded(detail(), { renderNameAction: action });
+      expect(screen.getByRole('button', { name: 'Rename Lifegain (56)' })).toBeInTheDocument();
+    });
+
+    it('shows a user name tag as Yours', async () => {
+      await renderLoaded(detail({ source: 'user' }));
+      const header = screen.getByRole('heading', { name: 'Lifegain' }).closest('.matchup-focus-header') as HTMLElement;
+      expect(within(header).getByText('Yours')).toBeInTheDocument();
+    });
   });
 });

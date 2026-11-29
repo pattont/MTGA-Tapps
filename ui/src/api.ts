@@ -260,11 +260,17 @@ export interface MatchupRow {
 }
 
 /** One shown opponent deck name: its colours (WUBRG letters, '' when unknown)
- * and where the name came from ('list', 'rule', 'ai', 'role' or 'makeup'). */
+ * and where the name came from ('list', 'rule', 'ai', 'role', 'makeup', 'user'
+ * or 'renamed'). */
 export interface MatchupDeckInfo {
   opponent_deck: string;
   colors: string;
   source: string;
+  /** The name's type part ("Lifegain" in "Orzhov Lifegain"); absent from an older tracker. */
+  type?: string;
+  /** The archetype the grid groups it under: the type, or colours and type for the
+   * six roles ("Azorius Control"). Absent from an older tracker. */
+  group?: string;
 }
 
 export interface WinLoss {
@@ -306,6 +312,8 @@ export interface MatchupDetail {
   /** Empty when the deck was faced fewer than 3 times. */
   cards: MatchupCard[];
   recent: MatchupRecentGame[];
+  /** The names asked for that had games, most games first; absent from an older tracker. */
+  names?: { name: string; games: number }[];
 }
 
 export interface ManaReadinessRow {
@@ -1381,17 +1389,22 @@ export class MatchupNotFoundError extends Error {
   }
 }
 
+/** One opponent deck name, or every name of a group (`opponent_deck` repeated). */
 export async function fetchMatchupDetail(
-  opponentDeck: string,
+  names: string | string[],
   filters: SnapshotFilters = {},
   signal?: AbortSignal,
 ): Promise<MatchupDetail> {
-  const params = new URLSearchParams({ opponent_deck: opponentDeck });
+  const list = typeof names === 'string' ? [names] : names;
+  const params = new URLSearchParams();
+  for (const name of list) {
+    params.append('opponent_deck', name);
+  }
   appendDetailFilters(params, filters);
   const response = await fetch(`/api/matchup?${params.toString()}`, { signal });
   if (!response.ok) {
     if (response.status === 404) {
-      throw new MatchupNotFoundError(opponentDeck);
+      throw new MatchupNotFoundError(list[0] ?? '');
     }
     throw new Error(`Dashboard API returned ${response.status}`);
   }

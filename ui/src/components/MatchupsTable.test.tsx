@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, SnapshotFilters } from '../api';
 import type { MatchupFocusProps } from './MatchupFocus';
 import { MatchupsTable } from './MatchupsTable';
@@ -13,6 +13,7 @@ vi.mock('./MatchupFocus', () => ({
     return (
       <div data-testid="matchup-focus">
         <p>Focus on {props.opponentDeck}</p>
+        <p>Names: {(props.names ?? []).join(', ')}</p>
         <button type="button" onClick={props.onClose}>
           Close focus
         </button>
@@ -291,5 +292,93 @@ describe('MatchupsTable', () => {
     rerender(<MatchupsTable rows={[BO1_ROWS[0], BO1_ROWS[2]]} info={INFO} filters={FILTERS} />);
     expect(screen.queryByTestId('matchup-focus')).not.toBeInTheDocument();
     expect(names()).toEqual(['Mono-Green Landfall', 'Not named']);
+  });
+
+  describe('grouping by archetype', () => {
+    const GROUPING_KEY = 'tapps.overview.opponentsGrouping';
+    const GROUPED_ROWS: MatchupRow[] = [
+      row({ opponent_deck: 'Mono-White Lifegain', games: 5, wins: 3, losses: 2 }),
+      row({ opponent_deck: 'Orzhov Lifegain', games: 4, wins: 1, losses: 3 }),
+      row({ opponent_deck: 'Azorius Control', games: 6, wins: 2, losses: 4 }),
+      row({ opponent_deck: 'Dimir Control', games: 2, wins: 2, losses: 0 }),
+      row({ opponent_deck: null, games: 3, wins: 1, losses: 1 }),
+    ];
+    const GROUPED_INFO: MatchupDeckInfo[] = [
+      { opponent_deck: 'Mono-White Lifegain', colors: 'W', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+      { opponent_deck: 'Orzhov Lifegain', colors: 'WB', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+      { opponent_deck: 'Azorius Control', colors: 'WU', source: 'list', type: 'Control', group: 'Azorius Control' },
+      { opponent_deck: 'Dimir Control', colors: 'UB', source: 'ai', type: 'Control', group: 'Dimir Control' },
+    ];
+
+    function renderGrouped() {
+      return render(<MatchupsTable rows={GROUPED_ROWS} info={GROUPED_INFO} filters={FILTERS} />);
+    }
+
+    function groupingButton(name: string) {
+      return within(screen.getByRole('group', { name: 'Group opponent decks' })).getByRole('button', { name });
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      localStorage.clear();
+    });
+
+    it('lists one line per archetype, summed, and exact names from the switch', () => {
+      renderGrouped();
+      expect(names()).toEqual(['Lifegain', 'Azorius Control', 'Dimir Control', 'Not named']);
+      expect(numbers(bodyRows()[0])).toEqual(['9', '4–5', '44%']);
+      // Every name in the group shares its source, so the tag shows; the pips are the most faced name's.
+      expect(within(cellsOf(bodyRows()[0])[0]).getByText('Archetype')).toBeInTheDocument();
+      expect(within(cellsOf(bodyRows()[0])[0]).getByRole('img', { name: 'Colors: W' })).toBeInTheDocument();
+
+      fireEvent.click(groupingButton('Exact name'));
+      expect(names()).toEqual(['Azorius Control', 'Mono-White Lifegain', 'Orzhov Lifegain', 'Dimir Control', 'Not named']);
+      expect(localStorage.getItem(GROUPING_KEY)).toBe('exact');
+    });
+
+    it('shares the stored choice with the Overview', () => {
+      localStorage.setItem(GROUPING_KEY, 'exact');
+      renderGrouped();
+      expect(groupingButton('Exact name')).toHaveAttribute('aria-pressed', 'true');
+      expect(names()[0]).toBe('Azorius Control');
+      expect(names()).toContain('Orzhov Lifegain');
+    });
+
+    it('groups when storage throws', () => {
+      vi.stubGlobal('localStorage', {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+      });
+      renderGrouped();
+      expect(names()[0]).toBe('Lifegain');
+      fireEvent.click(groupingButton('Exact name'));
+      expect(names()[0]).toBe('Azorius Control');
+    });
+
+    it('has no switch when the payload names no groups', () => {
+      renderTable(BO1_ROWS);
+      expect(screen.queryByRole('group', { name: 'Group opponent decks' })).toBeNull();
+    });
+
+    it('finds a group by any name in it', () => {
+      renderGrouped();
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search opponent decks' }), { target: { value: 'orzhov' } });
+      expect(names()).toEqual(['Lifegain']);
+    });
+
+    it('opens a group in the focus view with every name in it', () => {
+      const action = vi.fn(() => null);
+      render(<MatchupsTable rows={GROUPED_ROWS} info={GROUPED_INFO} filters={FILTERS} renderNameAction={action} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Lifegain' }));
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
+      expect(focusProps.last?.names).toEqual(['Mono-White Lifegain', 'Orzhov Lifegain']);
+      expect(focusProps.last?.info).toEqual({ opponent_deck: 'Lifegain', colors: 'W', source: 'rule' });
+      expect(focusProps.last?.ownDecks).toBeUndefined();
+      expect(focusProps.last?.renderNameAction).toBe(action);
+    });
   });
 });

@@ -16,6 +16,7 @@ function gridRow(label: string, total: GridCell, cells: Record<string, GridCell>
     label,
     colors: '',
     source: null,
+    names: [label],
     opensFocus: true,
     notNamed: false,
     games: total.games,

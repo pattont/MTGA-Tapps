@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import {
   fetchMatchupDetail,
@@ -22,7 +23,10 @@ import { RateCell } from './RateCell';
 import { SortableTable, type Column } from './SortableTable';
 
 export interface MatchupFocusProps {
+  /** What the view is headed with: the name, or the group's name. */
   opponentDeck: string;
+  /** The exact names the view covers (a group's); defaults to opponentDeck alone. */
+  names?: string[];
   /** Pips and name tag before the request answers. */
   info?: MatchupDeckInfo;
   /** Omit on the deck page: no "Your decks against it" table. */
@@ -30,6 +34,8 @@ export interface MatchupFocusProps {
   /** The page's filters; the deck page adds its deck. */
   filters: SnapshotFilters;
   onClose: () => void;
+  /** Drawn beside the name (one name) or beside each of "Names in this group". */
+  renderNameAction?: (name: string, games: number) => ReactNode;
 }
 
 type LoadState =
@@ -41,7 +47,8 @@ type LoadState =
 
 /** An answer, kept with the request it answers, so a newer request reads as loading. */
 interface Answer {
-  opponentDeck: string;
+  /** The names asked for, joined. */
+  namesKey: string;
   /** The filters as a query string: equal filters in a new object are the same request. */
   filtersKey: string;
   state: LoadState;
@@ -83,6 +90,32 @@ function RecordBar({ wins, losses, className }: { wins: number; losses: number; 
     <span className={`win-rate-track ${className}`} aria-hidden="true">
       <span className="win-rate-fill" style={{ width: `${(100 * wins) / decided}%` }} />
     </span>
+  );
+}
+
+function NamesPanel({
+  names,
+  renderNameAction,
+}: {
+  names: { name: string; games: number }[];
+  renderNameAction?: (name: string, games: number) => ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <section className="matchup-focus-names" aria-labelledby={headingId}>
+      <h4 id={headingId} className="matchup-focus-panel-title">
+        Names in this group
+      </h4>
+      <ul className="matchup-focus-names-list" aria-labelledby={headingId}>
+        {names.map((entry) => (
+          <li key={entry.name} className="matchup-focus-names-item">
+            <span className="matchup-focus-names-name">{entry.name}</span>
+            <span className="matchup-focus-names-games">{gamesText(entry.games)}</span>
+            {renderNameAction ? renderNameAction(entry.name, entry.games) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -245,13 +278,23 @@ function LatestGamesPanel({ games }: { games: MatchupRecentGame[] }) {
  * One opponent deck in place of the grid: its record, play/draw and Bo3
  * splits, your decks against it, the cards it played and its latest games.
  */
-export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }: MatchupFocusProps) {
+export function MatchupFocus({
+  opponentDeck,
+  names,
+  info,
+  ownDecks,
+  filters,
+  onClose,
+  renderNameAction,
+}: MatchupFocusProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const close = useEffectEvent(() => onClose());
+  const asked = names && names.length > 0 ? names : [opponentDeck];
+  const namesKey = asked.join('\u0000');
   const filtersKey = snapshotQueryString(filters);
-  // Reads the newest filters; the effect below reruns only when their key changes.
-  const request = useEffectEvent((signal: AbortSignal) => fetchMatchupDetail(opponentDeck, filters, signal));
+  // Reads the newest names and filters; the effect below reruns only when their keys change.
+  const request = useEffectEvent((signal: AbortSignal) => fetchMatchupDetail(asked, filters, signal));
 
   // The grid control that opened this view is gone; keep keyboard focus in the view.
   useEffect(() => {
@@ -260,7 +303,7 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
 
   useEffect(() => {
     const controller = new AbortController();
-    const settle = (state: LoadState) => setAnswer({ opponentDeck, filtersKey, state });
+    const settle = (state: LoadState) => setAnswer({ namesKey, filtersKey, state });
     request(controller.signal).then(
       (detail) => {
         if (!controller.signal.aborted) {
@@ -280,14 +323,17 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
       },
     );
     return () => controller.abort();
-  }, [opponentDeck, filtersKey]);
+  }, [namesKey, filtersKey]);
 
-  const state =
-    answer && answer.opponentDeck === opponentDeck && answer.filtersKey === filtersKey ? answer.state : LOADING;
+  const state = answer && answer.namesKey === namesKey && answer.filtersKey === filtersKey ? answer.state : LOADING;
   const detail = state.status === 'loaded' ? state.detail : null;
   const shownInfo = info?.opponent_deck === opponentDeck ? info : undefined;
+  // An older tracker sends no names: the one name asked for, with every game.
+  const found = detail ? (Array.isArray(detail.names) ? detail.names : [{ name: asked[0], games: detail.games }]) : [];
+  const several = found.length > 1;
   const colors = detail ? detail.colors : shownInfo?.colors;
-  const source = detail ? detail.source : shownInfo?.source;
+  // The answer's source is its most played name's; a group shows the row's shared one.
+  const source = detail && !several ? detail.source : shownInfo?.source;
   const sourceLabel = source ? SOURCE_LABELS[source] : undefined;
   const overall = detail ? rateOf(detail.wins, detail.losses) : null;
   const hasBo3 = detail ? detail.g1.wins + detail.g1.losses + detail.later.wins + detail.later.losses > 0 : false;
@@ -310,7 +356,10 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
         <div className="matchup-focus-header">
           <div className="matchup-focus-identity">
             {colors ? <ColorPips colors={colors} size={18} /> : null}
-            <h3 className="matchup-focus-name">{opponentDeck}</h3>
+            <div className="matchup-focus-title">
+              <h3 className="matchup-focus-name">{opponentDeck}</h3>
+              {renderNameAction && found.length === 1 ? renderNameAction(found[0].name, found[0].games) : null}
+            </div>
             <p className="matchup-focus-meta">
               {sourceLabel ? (
                 <span className={source === 'list' ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
@@ -347,6 +396,7 @@ export function MatchupFocus({ opponentDeck, info, ownDecks, filters, onClose }:
 
       {detail ? (
         <>
+          {several ? <NamesPanel names={found} renderNameAction={renderNameAction} /> : null}
           <div className="matchup-focus-tiles">
             <SplitTile label="On the play" record={detail.play} tone="play" />
             <SplitTile label="On the draw" record={detail.draw} tone="draw" />

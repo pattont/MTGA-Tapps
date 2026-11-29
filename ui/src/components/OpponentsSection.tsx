@@ -2,11 +2,23 @@ import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
 import { LOW_SAMPLE, rateOf, usableMatchupRows } from '../matchups';
-import { buildColorGrid, buildDeckGrid, cellRate, matchupHighlights, type GridRow } from '../opponentGrid';
+import {
+  buildColorGrid,
+  buildDeckGrid,
+  cellRate,
+  hasGroups,
+  matchesSearch,
+  matchupHighlights,
+  readGrouping,
+  rowsAgainst,
+  storeGrouping,
+  type GridRow,
+  type OpponentGrouping,
+} from '../opponentGrid';
 import { gamesRouteHash } from '../routes';
 import { ColorPips } from './ColorPips';
-import { MatchupFocus } from './MatchupFocus';
-import { OpponentGrid } from './OpponentGrid';
+import { MatchupFocus, type MatchupFocusProps } from './MatchupFocus';
+import { GroupingSwitch, OpponentGrid } from './OpponentGrid';
 import { Section } from './Section';
 
 export interface OpponentsSectionProps {
@@ -18,6 +30,8 @@ export interface OpponentsSectionProps {
   people: ReactNode;
   /** The page's filters, passed on to the focus view as they are. */
   filters: SnapshotFilters;
+  /** Passed on to the focus view: drawn beside each opponent deck name it shows. */
+  renderNameAction?: MatchupFocusProps['renderNameAction'];
 }
 
 type OpponentsView = 'decks' | 'colors' | 'people';
@@ -134,27 +148,30 @@ export function OpponentsSection({
   opponentColorDecks,
   people,
   filters,
+  renderNameAction,
 }: OpponentsSectionProps) {
   const [view, setView] = useState<OpponentsView>(readView);
+  const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
   const [search, setSearch] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
   // What opened the focus view, to give keyboard focus back on an explicit close.
   const openerRef = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef(false);
 
-  const deckModel = useMemo(() => buildDeckGrid(matchups, matchupDecks), [matchups, matchupDecks]);
+  const deckModel = useMemo(
+    () => buildDeckGrid(matchups, matchupDecks, { grouping }),
+    [matchups, matchupDecks, grouping],
+  );
+  const grouped = useMemo(() => hasGroups(matchupDecks), [matchupDecks]);
   const colorModel = useMemo(
     () => buildColorGrid(opponentColors, opponentColorDecks),
     [opponentColors, opponentColorDecks],
   );
   const highlights = useMemo(() => matchupHighlights(deckModel), [deckModel]);
   const query = search.trim().toLocaleLowerCase();
-  // "Not named" is not a deck name, so a search leaves it out.
+  // A row matches by its label or any name in it; "Not named" is not a deck name.
   const deckRows = useMemo(
-    () =>
-      query
-        ? deckModel.rows.filter((row) => !row.notNamed && row.label.toLocaleLowerCase().includes(query))
-        : deckModel.rows,
+    () => (query ? deckModel.rows.filter((row) => matchesSearch(row, query)) : deckModel.rows),
     [deckModel, query],
   );
 
@@ -165,11 +182,20 @@ export function OpponentsSection({
     setFocused(null);
   }
   const focusName = focusRow?.label ?? null;
+  const focusNames = focusRow?.names;
   const ownDecks = useMemo(
-    () => (focusName === null ? [] : usableMatchupRows(matchups).filter((row) => row.opponent_deck === focusName)),
-    [matchups, focusName],
+    () => (focusNames === undefined ? [] : rowsAgainst(usableMatchupRows(matchups), focusNames)),
+    [matchups, focusNames],
   );
-  const focusInfo = focusName === null ? undefined : matchupDecks?.find((item) => item.opponent_deck === focusName);
+  const focusInfo = useMemo((): MatchupDeckInfo | undefined => {
+    if (!focusRow) {
+      return undefined;
+    }
+    if (focusRow.names.length === 1) {
+      return matchupDecks?.find((item) => item.opponent_deck === focusRow.names[0]);
+    }
+    return { opponent_deck: focusRow.label, colors: focusRow.colors, source: focusRow.source ?? '' };
+  }, [focusRow, matchupDecks]);
 
   // Only a close (the back link, the chip, a 404) gives focus back; a filter
   // change that drops the deck leaves keyboard focus alone.
@@ -204,6 +230,11 @@ export function OpponentsSection({
     storeView(next);
   }
 
+  function changeGrouping(next: OpponentGrouping) {
+    setGrouping(next);
+    storeGrouping(next);
+  }
+
   const tiles = [
     { label: 'Most faced', row: highlights.mostFaced, toned: false },
     { label: 'Best matchup', row: highlights.best, toned: true },
@@ -220,10 +251,12 @@ export function OpponentsSection({
         <div className="opponents-section-focus">
           <MatchupFocus
             opponentDeck={focusName}
+            names={focusNames}
             info={focusInfo}
             ownDecks={ownDecks}
             filters={filters}
             onClose={closeFocus}
+            renderNameAction={renderNameAction}
           />
         </div>
       ) : null}
@@ -253,6 +286,9 @@ export function OpponentsSection({
               onChange={(event) => setSearch(event.target.value)}
             />
           ) : null}
+          {view === 'decks' && deckModel.rows.length > 0 && grouped ? (
+            <GroupingSwitch value={grouping} onChange={changeGrouping} />
+          ) : null}
         </div>
         {view === 'colors' ? <p className="opponents-section-note">{COLORS_NOTE}</p> : null}
         {view === 'decks' ? (
@@ -262,7 +298,7 @@ export function OpponentsSection({
             rowHeader="Opponent deck"
             model={deckModel}
             rows={deckRows}
-            paginationKey={query}
+            paginationKey={`${grouping}\u0000${query}`}
             onOpen={openDeck}
             emptyText={deckModel.rows.length === 0 ? 'No constructed games in view.' : 'No opponent decks match.'}
             rowNoun={DECK_ROW_NOUN}

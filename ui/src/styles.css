@@ -2048,6 +2048,61 @@ button.opponent-grid-tile:hover {
   overflow-wrap: anywhere;
 }
 
+.matchup-focus-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.matchup-focus-names {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.matchup-focus-names .matchup-focus-panel-title {
+  margin-bottom: 6px;
+}
+
+.matchup-focus-names-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matchup-focus-names-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-strong);
+  font-size: 0.86rem;
+}
+
+.matchup-focus-names-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.matchup-focus-names-games {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .matchup-focus-meta {
   display: flex;
   flex-wrap: wrap;
@@ -2494,6 +2549,19 @@ button.opponent-grid-tile:hover {
 
 .opponents-section-toolbar input[type='search']:focus {
   border-color: var(--accent);
+}
+
+.opponents-grouping {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.opponents-grouping-label {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .opponents-section-note {

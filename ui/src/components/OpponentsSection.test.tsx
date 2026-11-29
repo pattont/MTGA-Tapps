@@ -15,6 +15,7 @@ vi.mock('./MatchupFocus', () => ({
     return (
       <div data-testid="matchup-focus">
         <p>Focus on {props.opponentDeck}</p>
+        <p>Names: {(props.names ?? []).join(', ')}</p>
         <p>Own decks: {(props.ownDecks ?? []).map((row) => row.deck_name).join(', ')}</p>
         <button type="button" ref={(button) => button?.focus()} onClick={props.onClose}>
           Close focus
@@ -25,6 +26,7 @@ vi.mock('./MatchupFocus', () => ({
 }));
 
 const VIEW_KEY = 'tapps.overview.opponentsView';
+const GROUPING_KEY = 'tapps.overview.opponentsGrouping';
 
 function row(opponentDeck: string | null, deckName: string, wins: number, losses: number, games = wins + losses): MatchupRow {
   return {
@@ -79,13 +81,13 @@ function props(overrides: Partial<OpponentsSectionProps> = {}): OpponentsSection
   };
 }
 
-function stubStorage(stored: string | null, { throws = false } = {}) {
+function stubStorage(stored: string | null, { throws = false, grouping = null as string | null } = {}) {
   const storage = {
     getItem: vi.fn((key: string) => {
       if (throws) {
         throw new Error('blocked');
       }
-      return key === VIEW_KEY ? stored : null;
+      return key === VIEW_KEY ? stored : key === GROUPING_KEY ? grouping : null;
     }),
     setItem: vi.fn(() => {
       if (throws) {
@@ -364,5 +366,122 @@ describe('OpponentsSection', () => {
     expect(within(table).queryAllByRole('img', { name: /^Colors:/ })).toHaveLength(0);
     expect(table).not.toHaveTextContent('Meta list');
     expect(table).not.toHaveTextContent('Deck AI');
+  });
+
+  describe('grouping by archetype', () => {
+    const GROUPED: MatchupRow[] = [
+      row('Mono-White Lifegain', 'Boros Mouse', 6, 4),
+      row('Orzhov Lifegain', 'Boros Mouse', 1, 3),
+      row('Orzhov Lifegain', 'Golgari Annex', 2, 0),
+      row('Azorius Control', 'Golgari Annex', 2, 6),
+      row('Dimir Control', 'Boros Mouse', 1, 1),
+      row(null, 'Boros Mouse', 10, 10),
+    ];
+    const GROUPED_INFO: MatchupDeckInfo[] = [
+      { opponent_deck: 'Mono-White Lifegain', colors: 'W', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+      { opponent_deck: 'Orzhov Lifegain', colors: 'WB', source: 'ai', type: 'Lifegain', group: 'Lifegain' },
+      { opponent_deck: 'Azorius Control', colors: 'WU', source: 'list', type: 'Control', group: 'Azorius Control' },
+      { opponent_deck: 'Dimir Control', colors: 'UB', source: 'rule', type: 'Control', group: 'Dimir Control' },
+    ];
+    const grouped = () => props({ matchups: GROUPED, matchupDecks: GROUPED_INFO });
+
+    function rowLabels(): string[] {
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      return within(table)
+        .getAllByRole('rowheader')
+        .map((cell) => cell.querySelector('.opponent-grid-label-text')?.textContent ?? '');
+    }
+
+    function groupingButton(name: string) {
+      return within(screen.getByRole('group', { name: 'Group opponent decks' })).getByRole('button', { name });
+    }
+
+    it('shows one row per archetype by default, and exact names from the switch', async () => {
+      const storage = stubStorage(null);
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      expect(rowLabels()).toEqual(['Lifegain', 'Azorius Control', 'Dimir Control', 'Not named']);
+      expect(groupingButton('Archetype')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('Group:')).toBeInTheDocument();
+
+      await user.click(groupingButton('Exact name'));
+      expect(rowLabels()).toEqual(['Mono-White Lifegain', 'Azorius Control', 'Orzhov Lifegain', 'Dimir Control', 'Not named']);
+      expect(groupingButton('Exact name')).toHaveAttribute('aria-pressed', 'true');
+      expect(storage.setItem).toHaveBeenCalledWith(GROUPING_KEY, 'exact');
+    });
+
+    it('reads the stored grouping', () => {
+      stubStorage(null, { grouping: 'exact' });
+      render(<OpponentsSection {...grouped()} />);
+      expect(groupingButton('Exact name')).toHaveAttribute('aria-pressed', 'true');
+      expect(rowLabels()[0]).toBe('Mono-White Lifegain');
+    });
+
+    it('groups when storage throws, and still switches', async () => {
+      stubStorage(null, { throws: true });
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      expect(rowLabels()[0]).toBe('Lifegain');
+      await user.click(groupingButton('Exact name'));
+      expect(rowLabels()[0]).toBe('Mono-White Lifegain');
+    });
+
+    it('has no switch when the payload names no groups', () => {
+      render(<OpponentsSection {...props()} />);
+      expect(screen.queryByRole('group', { name: 'Group opponent decks' })).toBeNull();
+    });
+
+    it('has no switch outside the Decks view', async () => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      await user.click(viewButton('Colors'));
+      expect(screen.queryByRole('group', { name: 'Group opponent decks' })).toBeNull();
+    });
+
+    it('finds a group by any name in it', async () => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'orzhov');
+      expect(rowLabels()).toEqual(['Lifegain']);
+    });
+
+    it('opens a group with every name in it and your decks summed over them', async () => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
+
+      expect(screen.getByTestId('matchup-focus')).toHaveTextContent('Focus on Lifegain');
+      expect(focusProps.last?.names).toEqual(['Mono-White Lifegain', 'Orzhov Lifegain']);
+      expect(focusProps.last?.info).toEqual({ opponent_deck: 'Lifegain', colors: 'W', source: '' });
+      expect(focusProps.last?.ownDecks).toEqual([
+        { ...GROUPED[0], games: 14, wins: 7, losses: 7, win_rate: 50 },
+        GROUPED[2],
+      ]);
+    });
+
+    it('opens a one-name group with that name and its own info', async () => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Azorius Control' }));
+      expect(focusProps.last?.names).toEqual(['Azorius Control']);
+      expect(focusProps.last?.info).toEqual(GROUPED_INFO[2]);
+    });
+
+    it('fills the tiles from the groups', () => {
+      render(<OpponentsSection {...grouped()} />);
+      expect(screen.getByRole('button', { name: /^Most faced/ })).toHaveTextContent('Lifegain');
+      expect(screen.getByRole('button', { name: /^Most faced/ })).toHaveTextContent('16 games');
+    });
+
+    it('passes the name action on to the focus view', async () => {
+      const action = vi.fn(() => null);
+      const user = userEvent.setup();
+      render(<OpponentsSection {...grouped()} renderNameAction={action} />);
+      const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+      await user.click(within(table).getByRole('button', { name: 'Lifegain' }));
+      expect(focusProps.last?.renderNameAction).toBe(action);
+    });
   });
 });

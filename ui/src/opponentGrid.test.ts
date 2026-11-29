@@ -12,13 +12,19 @@ import {
   HIGHLIGHT_MIN_GAMES,
   MAX_DECK_COLUMNS,
   NOT_NAMED,
+  GROUPING_STORAGE_KEY,
   SOURCE_LABELS,
   buildColorGrid,
   buildDeckGrid,
   cellRate,
   cellTint,
+  hasGroups,
+  matchesSearch,
   matchupHighlights,
+  readGrouping,
+  rowsAgainst,
   sortGridRows,
+  storeGrouping,
   type GridCell,
   type GridRow,
   type OpponentGridModel,
@@ -44,6 +50,7 @@ function gridRow(overrides: Partial<GridRow> & { label: string }): GridRow {
   const total = overrides.total ?? { games: 0, wins: 0, losses: 0 };
   return {
     key: overrides.label,
+    names: [overrides.label],
     colors: '',
     source: null,
     opensFocus: true,
@@ -75,6 +82,8 @@ describe('constants', () => {
       role: 'Deck type',
       makeup: 'Deck type',
       ai: 'Deck AI',
+      user: 'Yours',
+      renamed: 'Renamed',
     });
   });
 });
@@ -105,7 +114,7 @@ describe('buildDeckGrid', () => {
   });
 
   it('cuts the columns to maxColumns, and the total still sums every own deck', () => {
-    const model = buildDeckGrid(rows, info, 2);
+    const model = buildDeckGrid(rows, info, { maxColumns: 2 });
     expect(model.columns).toEqual(['Boros Mouse', 'Dimir Tempo']);
     const control = model.rows.find((item) => item.label === 'Azorius Control');
     expect(control?.total).toEqual({ games: 6, wins: 3, losses: 3 });
@@ -126,6 +135,7 @@ describe('buildDeckGrid', () => {
     expect(lifegain).toEqual({
       key: 'Lifegain',
       label: 'Lifegain',
+      names: ['Lifegain'],
       colors: 'W',
       source: 'rule',
       opensFocus: true,
@@ -492,6 +502,198 @@ describe('matchupHighlights', () => {
   });
 });
 
+describe('buildDeckGrid grouping', () => {
+  const rows = [
+    row({ deck_name: 'Boros Mouse', opponent_deck: 'Mono-White Lifegain', games: 4, wins: 3, losses: 1 }),
+    row({ deck_name: 'Dimir Tempo', opponent_deck: 'Mono-White Lifegain', games: 2, wins: 0, losses: 2 }),
+    row({ deck_name: 'Boros Mouse', opponent_deck: 'Orzhov Lifegain', games: 3, wins: 1, losses: 2 }),
+    row({ deck_name: 'Dimir Tempo', opponent_deck: 'Azorius Control', games: 5, wins: 2, losses: 3 }),
+    row({ deck_name: 'Dimir Tempo', opponent_deck: 'Dimir Control', games: 2, wins: 2, losses: 0 }),
+    row({ deck_name: 'Boros Mouse', opponent_deck: null, games: 3, wins: 1, losses: 1 }),
+  ];
+  const info: MatchupDeckInfo[] = [
+    { opponent_deck: 'Mono-White Lifegain', colors: 'W', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+    { opponent_deck: 'Orzhov Lifegain', colors: 'WB', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+    { opponent_deck: 'Azorius Control', colors: 'WU', source: 'list', type: 'Control', group: 'Azorius Control' },
+    { opponent_deck: 'Dimir Control', colors: 'UB', source: 'ai', type: 'Control', group: 'Dimir Control' },
+  ];
+
+  it('merges names of one archetype into a row and keeps role types apart by colour', () => {
+    const model = buildDeckGrid(rows, info, { grouping: 'archetype' });
+    expect(labels(model.rows)).toEqual(['Lifegain', 'Azorius Control', 'Dimir Control', NOT_NAMED]);
+    const lifegain = model.rows[0];
+    expect(lifegain.names).toEqual(['Mono-White Lifegain', 'Orzhov Lifegain']);
+    expect(lifegain.games).toBe(9);
+    expect(lifegain.total).toEqual({ games: 9, wins: 4, losses: 5 });
+    expect(lifegain.cells).toEqual({
+      'Boros Mouse': { games: 7, wins: 4, losses: 3 },
+      'Dimir Tempo': { games: 2, wins: 0, losses: 2 },
+    });
+    // The pips are the most-faced name's; every name shares the source.
+    expect(lifegain.colors).toBe('W');
+    expect(lifegain.source).toBe('rule');
+    expect(lifegain.opensFocus).toBe(true);
+    expect(model.totalGames).toBe(19);
+    expect(model.maxGames).toBe(9);
+  });
+
+  it('labels a group of one name with that name', () => {
+    const model = buildDeckGrid(rows, info, { grouping: 'archetype' });
+    const control = model.rows.find((item) => item.label === 'Azorius Control');
+    expect(control?.names).toEqual(['Azorius Control']);
+    expect(control?.source).toBe('list');
+    const single = buildDeckGrid([rows[2]], info, { grouping: 'archetype' });
+    expect(labels(single.rows)).toEqual(['Orzhov Lifegain']);
+    expect(single.rows[0].colors).toBe('WB');
+  });
+
+  it('shows no source when the names in a group differ in source', () => {
+    const mixed = info.map((item) => (item.opponent_deck === 'Orzhov Lifegain' ? { ...item, source: 'ai' } : item));
+    const lifegain = buildDeckGrid(rows, mixed, { grouping: 'archetype' }).rows[0];
+    expect(lifegain.label).toBe('Lifegain');
+    expect(lifegain.source).toBeNull();
+  });
+
+  it('puts groups differing only in case in one row', () => {
+    const cased = [
+      ...info,
+      { opponent_deck: 'mono-black lifegain', colors: 'B', source: 'user', type: 'lifegain', group: 'lifegain' },
+    ];
+    const model = buildDeckGrid(
+      [...rows, row({ deck_name: 'Boros Mouse', opponent_deck: 'mono-black lifegain', games: 1, wins: 1 })],
+      cased,
+      { grouping: 'archetype' },
+    );
+    const lifegain = model.rows[0];
+    expect(lifegain.label).toBe('Lifegain');
+    expect(lifegain.names).toEqual(['Mono-White Lifegain', 'Orzhov Lifegain', 'mono-black lifegain']);
+    expect(lifegain.games).toBe(10);
+  });
+
+  it('shows exact names when asked, and by default', () => {
+    for (const model of [buildDeckGrid(rows, info, { grouping: 'exact' }), buildDeckGrid(rows, info)]) {
+      expect(labels(model.rows)).toEqual([
+        'Mono-White Lifegain',
+        'Azorius Control',
+        'Orzhov Lifegain',
+        'Dimir Control',
+        NOT_NAMED,
+      ]);
+      expect(model.rows[0].names).toEqual(['Mono-White Lifegain']);
+      expect(model.rows[0].key).toBe('Mono-White Lifegain');
+    }
+  });
+
+  it('falls back to exact names for a payload without group', () => {
+    const older = info.map(({ opponent_deck, colors, source }) => ({ opponent_deck, colors, source }));
+    const model = buildDeckGrid(rows, older, { grouping: 'archetype' });
+    expect(labels(model.rows)).toEqual([
+      'Mono-White Lifegain',
+      'Azorius Control',
+      'Orzhov Lifegain',
+      'Dimir Control',
+      NOT_NAMED,
+    ]);
+    expect(model.rows.find((item) => item.notNamed)?.names).toEqual([]);
+    expect(hasGroups(older)).toBe(false);
+    expect(hasGroups(info)).toBe(true);
+    expect(hasGroups(undefined)).toBe(false);
+    expect(hasGroups([{ opponent_deck: 'X', colors: '', source: 'ai', group: '  ' }])).toBe(false);
+  });
+
+  it('uses the groups for the tiles', () => {
+    const many = [
+      ...rows,
+      row({ deck_name: 'Boros Mouse', opponent_deck: 'Orzhov Lifegain', games: 6, wins: 1, losses: 5 }),
+    ];
+    const grouped = matchupHighlights(buildDeckGrid(many, info, { grouping: 'archetype' }));
+    expect(grouped.mostFaced?.label).toBe('Lifegain');
+    expect(grouped.mostFaced?.games).toBe(15);
+    const exact = matchupHighlights(buildDeckGrid(many, info, { grouping: 'exact' }));
+    expect(exact.mostFaced?.label).toBe('Orzhov Lifegain');
+  });
+
+  it('searches a row by its label or any name in it, never Not named', () => {
+    const model = buildDeckGrid(rows, info, { grouping: 'archetype' });
+    const [lifegain] = model.rows;
+    const notNamed = model.rows.find((item) => item.notNamed) as GridRow;
+    expect(matchesSearch(lifegain, 'lifegain')).toBe(true);
+    expect(matchesSearch(lifegain, 'orzhov')).toBe(true);
+    expect(matchesSearch(lifegain, 'mono-white')).toBe(true);
+    expect(matchesSearch(lifegain, 'control')).toBe(false);
+    expect(matchesSearch(lifegain, '')).toBe(true);
+    expect(matchesSearch(notNamed, 'not')).toBe(false);
+    expect(matchesSearch(notNamed, '')).toBe(true);
+  });
+});
+
+describe('rowsAgainst', () => {
+  const rows = [
+    row({ deck_name: 'Boros Mouse', opponent_deck: 'Mono-White Lifegain', games: 4, wins: 3, losses: 1 }),
+    row({ deck_name: 'Dimir Tempo', opponent_deck: 'Mono-White Lifegain', games: 2, wins: 0, losses: 2 }),
+    row({
+      deck_name: 'Boros Mouse',
+      opponent_deck: 'Orzhov Lifegain',
+      games: 3,
+      wins: 1,
+      losses: 1,
+      g1_wins: 1,
+      later_losses: 1,
+    }),
+    row({ deck_name: 'Boros Mouse', opponent_deck: 'Azorius Control', games: 5, wins: 2, losses: 3 }),
+  ];
+
+  it('keeps the rows as they are for one name', () => {
+    expect(rowsAgainst(rows, ['Mono-White Lifegain'])).toEqual([rows[0], rows[1]]);
+  });
+
+  it('sums each of your decks over every name', () => {
+    expect(rowsAgainst(rows, ['Mono-White Lifegain', 'Orzhov Lifegain'])).toEqual([
+      {
+        ...rows[0],
+        games: 7,
+        wins: 4,
+        losses: 2,
+        win_rate: (100 * 4) / 6,
+        g1_wins: 1,
+        later_losses: 1,
+      },
+      rows[1],
+    ]);
+    expect(rowsAgainst(rows, [])).toEqual([]);
+  });
+});
+
+describe('grouping storage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it('defaults to Archetype and remembers the choice', () => {
+    expect(GROUPING_STORAGE_KEY).toBe('tapps.overview.opponentsGrouping');
+    expect(readGrouping()).toBe('archetype');
+    storeGrouping('exact');
+    expect(localStorage.getItem(GROUPING_STORAGE_KEY)).toBe('exact');
+    expect(readGrouping()).toBe('exact');
+    localStorage.setItem(GROUPING_STORAGE_KEY, 'something else');
+    expect(readGrouping()).toBe('archetype');
+  });
+
+  it('falls back to Archetype when storage throws, and storing never throws', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(readGrouping()).toBe('archetype');
+    expect(() => storeGrouping('exact')).not.toThrow();
+  });
+});
+
 describe('fetchMatchupDetail', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -518,6 +720,20 @@ describe('fetchMatchupDetail', () => {
     expect(params.get('deck')).toBe('Boros & Co');
     expect(params.get('days')).toBe('30');
     expect(params.get('format')).toBe('Standard');
+  });
+
+  it('repeats opponent_deck for each name of a group', async () => {
+    const fetchSpy = stubFetch(new Response('{}', { status: 200 }));
+    await fetchMatchupDetail(['Mono-White Lifegain', 'R&D "Burn" #1'], { days: 7 });
+    const params = new URLSearchParams(String(fetchSpy.mock.calls[0][0]).split('?')[1]);
+    expect(params.getAll('opponent_deck')).toEqual(['Mono-White Lifegain', 'R&D "Burn" #1']);
+    expect(params.get('days')).toBe('7');
+  });
+
+  it('names the first name in a 404 for a group', async () => {
+    stubFetch(new Response('{}', { status: 404 }));
+    const failure = fetchMatchupDetail(['Orzhov Lifegain', 'Mono-White Lifegain']);
+    await expect(failure).rejects.toThrow('No games against Orzhov Lifegain in view.');
   });
 
   it('sends only the name without filters, and passes the signal', async () => {

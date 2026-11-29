@@ -1,9 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { MatchupDeckInfo, MatchupRow, SnapshotFilters } from '../api';
 import { groupMatchups, hasBo3, rateOf, usableMatchupRows, type Rate } from '../matchups';
-import { NOT_NAMED, SOURCE_LABELS } from '../opponentGrid';
+import {
+  groupOpponentNames,
+  hasGroups,
+  matchesSearch,
+  NOT_NAMED,
+  readGrouping,
+  SOURCE_LABELS,
+  storeGrouping,
+  type OpponentGrouping,
+} from '../opponentGrid';
 import { ColorPips } from './ColorPips';
-import { MatchupFocus } from './MatchupFocus';
+import { MatchupFocus, type MatchupFocusProps } from './MatchupFocus';
+import { GroupingSwitch } from './OpponentGrid';
 import { RateCell } from './RateCell';
 import { SortableTable, type Column } from './SortableTable';
 
@@ -16,13 +26,18 @@ interface MatchupsTableProps {
   info?: MatchupDeckInfo[];
   /** The page's filters, already carrying the deck; passed on to the focus view. */
   filters: SnapshotFilters;
+  /** Passed on to the focus view: drawn beside each opponent deck name it shows. */
+  renderNameAction?: MatchupFocusProps['renderNameAction'];
 }
 
-/** One table line: an opponent deck, summed over the rows. */
+/** One table line: an opponent deck (or its archetype), summed over the rows. */
 interface MatchupLine {
   key: string;
-  /** Null on the "Not named" line; every sort value is then null, so it sorts last. */
+  /** The line's label; null on the "Not named" line, whose sort values are then null, so it sorts last. */
   opponentDeck: string | null;
+  /** The exact names the line holds, most games first; [] for "Not named". */
+  names: string[];
+  /** Pips and name tag; for several names, the line's own (the shared source, or none). */
   info?: MatchupDeckInfo;
   games: number;
   wins: number;
@@ -162,28 +177,37 @@ function makeColumns(bo3: boolean, maxGames: number, onOpen: OpenLine): Column<M
  * One deck's record against each opponent deck name (constructed games only).
  * A named deck opens the focus view, scoped by the filters, in place of the list.
  */
-export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
+export function MatchupsTable({ rows, info, filters, renderNameAction }: MatchupsTableProps) {
+  const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
   const [search, setSearch] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
   // The name that opened the focus view, to give keyboard focus back on close.
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const usable = useMemo(() => usableMatchupRows(rows), [rows]);
+  const grouped = useMemo(() => hasGroups(info), [info]);
   const lines = useMemo(() => {
-    const infoByName = new Map((Array.isArray(info) ? info : []).map((item) => [item.opponent_deck, item]));
-    return groupMatchups(usable).map(
-      (group): MatchupLine => ({
+    const groups = groupOpponentNames(usable, info, grouping);
+    const byKey = new Map([...groups.values()].map((group) => [group.key, group]));
+    // Each row under its line's key, so groupMatchups sums every name of a group.
+    const keyed = usable.map((row) =>
+      row.opponent_deck === null ? row : { ...row, opponent_deck: groups.get(row.opponent_deck)?.key ?? row.opponent_deck },
+    );
+    return groupMatchups(keyed).map((group): MatchupLine => {
+      const names = group.opponentDeck === null ? undefined : byKey.get(group.opponentDeck);
+      return {
         key: group.opponentDeck ?? '\u0000not-named',
-        opponentDeck: group.opponentDeck,
-        info: group.opponentDeck === null ? undefined : infoByName.get(group.opponentDeck),
+        opponentDeck: names ? names.label : null,
+        names: names ? names.names : [],
+        info: names?.info,
         games: group.games,
         wins: group.wins,
         losses: group.losses,
         winRate: rateOf(group.wins, group.losses),
         g1: group.g1,
         later: group.later,
-      }),
-    );
-  }, [info, usable]);
+      };
+    });
+  }, [info, usable, grouping]);
   // The faced bar is scaled to named decks; "Not named" would flatten it.
   const maxGames = useMemo(
     () => lines.reduce((most, line) => (line.opponentDeck === null ? most : Math.max(most, line.games)), 0),
@@ -193,7 +217,7 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
     () =>
       makeColumns(hasBo3(usable), maxGames, (line, element) => {
         setOpener(element);
-        setFocused(line.opponentDeck);
+        setFocused(line.key);
       }),
     [usable, maxGames],
   );
@@ -201,13 +225,16 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
   const visibleLines = useMemo(
     () =>
       query
-        ? // "Not named" is not a deck name, so a search leaves it out (as on the Overview).
-          lines.filter((line) => line.opponentDeck !== null && line.opponentDeck.toLocaleLowerCase().includes(query))
+        ? // By the label or any name in the line; "Not named" is not a deck name (as on the Overview).
+          lines.filter((line) =>
+            matchesSearch({ label: line.opponentDeck ?? '', names: line.names, notNamed: line.opponentDeck === null }, query),
+          )
         : lines,
     [lines, query],
   );
 
-  const focusLine = focused === null ? null : (lines.find((line) => line.opponentDeck === focused) ?? null);
+  const focusLine =
+    focused === null ? null : (lines.find((line) => line.opponentDeck !== null && line.key === focused) ?? null);
   if (focused !== null && focusLine === null) {
     // The filters left that deck out: back to the list.
     setFocused(null);
@@ -229,9 +256,11 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
         <div className="opponents-section-focus">
           <MatchupFocus
             opponentDeck={focusLine.opponentDeck}
+            names={focusLine.names}
             info={focusLine.info}
             filters={filters}
             onClose={() => setFocused(null)}
+            renderNameAction={renderNameAction}
           />
         </div>
       ) : null}
@@ -246,6 +275,15 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search opponent decks"
             />
+            {grouped ? (
+              <GroupingSwitch
+                value={grouping}
+                onChange={(next) => {
+                  setGrouping(next);
+                  storeGrouping(next);
+                }}
+              />
+            ) : null}
           </div>
         </div>
         {visibleLines.length === 0 ? (
@@ -259,7 +297,7 @@ export function MatchupsTable({ rows, info, filters }: MatchupsTableProps) {
             initialSort={{ key: 'games', direction: 'desc' }}
             pageSize={10}
             paginationControls="full"
-            paginationKey={query}
+            paginationKey={`${grouping}\u0000${query}`}
             rows={visibleLines}
           />
         )}
