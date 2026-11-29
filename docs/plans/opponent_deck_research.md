@@ -508,21 +508,11 @@ untapped.gg, archetype rules from MTGOFormatData (MIT).
 
 ## Other sources
 
-**MTGA Assistant** (`mtgaassistant.net/Meta`), checked 2026-11-27. It lists about 200
-decks per queue with a share of its meta, for the same Arena queues, but names them by
-colours only ("Mono White", "Orzhov"), so its lists have to borrow a name from the
-ladder lists or the rules. On 185 of its Standard Bo1 lists (94% of its meta):
-
-- as whole decks, 48% take a ladder-list name and 19% more a rule name; a third get
-  no name;
-- 35% of the 263 measured games sit on one of its lists, nearly all of them games the
-  ladder lists already name. It added a name to 12 games (5%), 9 of the 130 games
-  (7%) inside its own 30-day window;
-- each list is a page of its own: about 200 requests per queue, against two per queue
-  for the ladder source.
-
-Left out of the first version for that gain. The file needs no change to take such
-lists later: a list that earns a name becomes one more weighted list under that name.
+A second source of Arena ladder lists was measured on 2026-11-27 and left out. It
+names decks by colours only, so its lists have to borrow a name from the ladder lists
+or the rules. On 263 measured games it added a name to 12 (5%), nearly all the others
+being games the ladder lists already name, and it costs about 200 requests per queue
+against two for the ladder source.
 
 ## Constraints
 
@@ -567,7 +557,7 @@ lists later: a list that earns a name becomes one more weighted list under that 
   that do not), and sideboard-aware Bo3 matching.
 - Skipping the AI call when a list already names the deck.
 - Filtering All Games by opponent deck.
-- More list sources (MTGA Assistant, above).
+- More list sources (see Other sources).
 
 ## As built
 
