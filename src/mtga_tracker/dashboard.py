@@ -2422,10 +2422,10 @@ def _mana_readiness_rows(
     return rows
 
 
-#: A deck's (or a split's) damage averages and profile use its games counted
-#: from DamageDealt alone (migration 42) once it has this many of them; until
-#: then its games counted the old way, with the old cut-offs. The two kinds of
-#: game are never averaged together.
+#: A deck's damage averages and profile use its games counted from
+#: DamageDealt alone (migration 42) once it has this many of them, or at least
+#: as many of them as old ones; otherwise its games counted the old way, with
+#: the old cut-offs. The two kinds of game are never averaged together.
 DAMAGE_NEW_MIN_GAMES = 5
 
 #: Profile cut-offs on damage dealt per one of the player's own turns:
@@ -2473,11 +2473,11 @@ def _damage_basis_sql(marker: str, damage_to_permanents: str) -> str:
 
 
 def _damage_basis_of(row: Dict[str, Any]) -> str:
-    """ "new" once a row has DAMAGE_NEW_MIN_GAMES games counted the new way
-    (or has no old ones), else "old"."""
+    """ "new" once a row has DAMAGE_NEW_MIN_GAMES games counted the new way,
+    or at least as many of them as old ones; else "old"."""
     new_games = int(row.get("new_damage_games") or 0)
     old_games = int(row.get("old_damage_games") or 0)
-    if new_games >= DAMAGE_NEW_MIN_GAMES or (new_games and not old_games):
+    if new_games >= DAMAGE_NEW_MIN_GAMES or (new_games and new_games >= old_games):
         return "new"
     return "old"
 
@@ -2637,7 +2637,7 @@ def _interaction_deck_profile(
     side's spells_countered (their spells that this side's counters stopped);
     opponent drawn columns stay NULL — their draws are hidden information.
     """
-    select_parts = ["COUNT(s.removal_played) AS games_tracked"]
+    select_parts = ["COUNT(s.removal_played) AS games_tracked", "COUNT(*) AS games"]
     # A column added by a migration the tracker has not run on this database
     # yet reads as NULL (a dash), never as an error.
     present = _table_columns(conn, "game_participant_stats")
@@ -2724,6 +2724,7 @@ def _interaction_deck_profile(
         "games_tracked": row["games_tracked"],
         "damage_basis": basis,
         "damage_games": int(row.get(f"{basis}_damage_games") or 0),
+        "games": int(row.get("games") or 0),
         "player": {key: row.get(f"p_{key}") for key in side_keys},
         "opponent": {key: row.get(f"o_{key}") for key in side_keys},
     }
@@ -2833,8 +2834,15 @@ def _combat_split_rows(
             params,
         )
     )
-    # Both rows on one basis, so wins and losses compare like with like.
-    basis = "new" if rows and all(_damage_basis_of(row) == "new" for row in rows) else "old"
+    # Both rows on the basis of their games together (the same games as the
+    # top-line figures), so wins and losses compare like with like; a row
+    # with no game of that kind shows dashes.
+    basis = _damage_basis_of(
+        {
+            "new_damage_games": sum(int(row.get("new_damage_games") or 0) for row in rows),
+            "old_damage_games": sum(int(row.get("old_damage_games") or 0) for row in rows),
+        }
+    )
     for row in rows:
         _pick_damage_basis(row, basis)
         row.pop("aggression_profile", None)

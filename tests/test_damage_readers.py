@@ -55,18 +55,31 @@ def _rows(conn):
     return {row["deck_name"]: row for row in dashboard._combat_deck_rows(conn, "1=1", [])}
 
 
-def test_a_deck_keeps_its_old_numbers_until_it_has_enough_new_games(tmp_path):
+def test_a_deck_keeps_its_old_numbers_while_old_games_outnumber_new_ones(tmp_path):
     _path, conn = _db(tmp_path)
-    for n in range(4):
+    for n in range(5):
         _game(conn, n, "Old Deck", new=False, dealt=32)  # 4 a turn, old way: Aggro
-    for n in range(4, 8):
+    for n in range(5, 9):
         _game(conn, n, "Old Deck", new=True, dealt=4)  # 0.5 a turn, new way
     row = _rows(conn)["Old Deck"]
     assert row["damage_basis"] == "old"
-    assert row["damage_games"] == 4
+    assert row["damage_games"] == 5
     assert row["avg_damage_dealt"] == 32
     assert row["avg_damage_to_permanents"] is None
     assert row["aggression_profile"] == "Aggro"
+
+
+def test_as_many_new_games_as_old_ones_switch_the_deck(tmp_path):
+    _path, conn = _db(tmp_path)
+    for n in range(2):
+        _game(conn, n, "Even Deck", new=False, dealt=32)
+    for n in range(2, 6):
+        _game(conn, n, "Even Deck", new=True, dealt=12)  # 1.5 a turn
+    row = _rows(conn)["Even Deck"]
+    assert row["damage_basis"] == "new"
+    assert row["damage_games"] == 4
+    assert row["games"] == 6
+    assert row["avg_damage_dealt"] == 12
 
 
 def test_five_new_games_switch_the_deck_to_new_numbers_and_cut_offs(tmp_path):
@@ -93,19 +106,19 @@ def test_a_deck_with_only_new_games_uses_them_however_few(tmp_path):
     assert row["aggression_profile"] == "Control"
 
 
-def test_wins_and_losses_are_split_on_one_basis(tmp_path):
+def test_wins_and_losses_use_the_basis_of_their_games_together(tmp_path):
     _path, conn = _db(tmp_path)
     for n in range(6):
         _game(conn, n, "Deck", new=True, dealt=10, outcome="win")
     for n in range(6, 9):
-        _game(conn, n, "Deck", new=True, dealt=4, outcome="loss")
-    for n in range(9, 12):
         _game(conn, n, "Deck", new=False, dealt=40, outcome="loss")
     split = {row["split"]: row for row in dashboard._combat_split_rows(conn, "1=1", [])}
-    # Losses have only 3 new games, so both rows use the old games.
-    assert split["Wins"]["damage_basis"] == split["Losses"]["damage_basis"] == "old"
-    assert split["Wins"]["avg_damage_dealt"] is None
-    assert split["Losses"]["avg_damage_dealt"] == 40
+    # 6 new games against 3 old ones: both rows count the new way, and the
+    # losses, all counted the old way, show dashes rather than old numbers.
+    assert split["Wins"]["damage_basis"] == split["Losses"]["damage_basis"] == "new"
+    assert split["Wins"]["avg_damage_dealt"] == 10
+    assert split["Losses"]["avg_damage_dealt"] is None
+    assert split["Losses"]["damage_games"] == 0
 
 
 def test_the_deck_page_profile_reads_one_basis_and_the_new_columns(tmp_path):
