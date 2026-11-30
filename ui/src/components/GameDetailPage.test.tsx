@@ -113,6 +113,37 @@ describe('OpponentDeckTypeCard', () => {
   });
 });
 
+describe('OpponentDeckTypeCard: the matchup link', () => {
+  it('links a name the matchup page counts to it, by the exact name', () => {
+    render(
+      <OpponentDeckTypeCard
+        opponent={opponent({
+          deck_label: "Rakdos / Kiki's Combo",
+          deck_label_source: 'rule',
+          matchup_name: "Rakdos / Kiki's Combo",
+        })}
+      />,
+    );
+    const link = screen.getByRole('link', { name: "Rakdos / Kiki's Combo" });
+    expect(link).toHaveAttribute('href', "#/matchup/Rakdos%20%2F%20Kiki's%20Combo");
+    expect(link).toHaveClass('deck-link');
+  });
+
+  it('leaves a name with no matchup behind it as plain text', () => {
+    // A colour label, a Brawl or limited game, an older tracker: no matchup_name.
+    for (const fields of [
+      { deck_label: 'Izzet', deck_label_source: 'colors' as const, matchup_name: null },
+      { deck_label: 'Mono-Red Aggro', deck_label_source: 'list' as const, matchup_name: null },
+      { deck_label: 'Mono-Red Aggro', deck_label_source: 'list' as const },
+    ]) {
+      const { unmount } = render(<OpponentDeckTypeCard opponent={opponent(fields)} />);
+      expect(screen.getByText(fields.deck_label)).toBeInTheDocument();
+      expect(screen.queryByRole('link')).toBeNull();
+      unmount();
+    }
+  });
+});
+
 describe('OpponentDeckTypeCard: Change', () => {
   function json(body: unknown, init: ResponseInit = {}) {
     return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });

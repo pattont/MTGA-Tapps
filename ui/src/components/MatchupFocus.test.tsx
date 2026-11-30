@@ -1,9 +1,10 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MatchupDetail, MatchupName, MatchupOwnDeck, SnapshotFilters } from '../api';
+import type { MatchupDetail, MatchupName, MatchupOwnDeck, MatchupRecentGame, SnapshotFilters } from '../api';
 import { fetchMatchupDetail, MatchupNotFoundError } from '../api';
 import { formatDate, formatDateTime } from '../format';
+import { makeRecentGameColumns } from '../recentGameColumns';
 import { cellTint } from '../opponentGrid';
 import { MatchupFocus } from './MatchupFocus';
 
@@ -39,33 +40,47 @@ function detail(overrides: Partial<MatchupDetail> = {}): MatchupDetail {
       { display_name: "Ajani's Pridemate", type_category: 'Creature', games: 19 },
     ],
     recent: [
-      {
-        game_id: 'game-1',
-        started_at: '2026-11-23T20:15:00',
-        deck_name: 'Golgari Annex',
-        outcome: 'win',
-        went_first: 1,
-        format_label: 'Standard Best-of-1 (Ranked)',
-      },
-      {
-        game_id: 'game-2',
-        started_at: '2026-11-22T19:00:00',
-        deck_name: 'Mono Black Skellies',
-        outcome: 'loss',
-        went_first: 0,
-        format_label: 'Standard Best-of-1 (Ranked)',
-      },
-      {
-        game_id: 'game-3',
-        started_at: '2026-11-21T18:00:00',
-        deck_name: 'Azorius Artifacts',
-        outcome: 'loss',
-        went_first: null,
-        format_label: 'Standard Best-of-1 (Ranked)',
-      },
+      latestGame('game-1', '2026-11-23T20:15:00', 'Golgari Annex', 'win', 1, { opponent_deck: 'Orzhov Lifegain', total_turns: 9 }),
+      latestGame('game-2', '2026-11-22T19:00:00', 'Mono Black Skellies', 'loss', 0, { opponent_deck: 'Mono-White Lifegain', total_turns: 12 }),
+      latestGame('game-3', '2026-11-21T18:00:00', 'Azorius Artifacts', 'loss', null, { opponent_deck: 'Orzhov Lifegain', total_turns: 7 }),
     ],
     decks: OWN_DECKS,
     ...overrides,
+  };
+}
+
+/** A latest game as the tracker sends it: an All Games row with the opponent's deck name. */
+function latestGame(
+  id: string,
+  startedAt: string,
+  deck: string,
+  outcome: string,
+  wentFirst: number | null,
+  extra: Partial<MatchupRecentGame> = {},
+): MatchupRecentGame {
+  return {
+    game_id: id,
+    match_id: `match-${id}`,
+    game_number: 1,
+    started_at: startedAt,
+    deck_name: deck,
+    format_label: 'Standard Best-of-1 (Ranked)',
+    best_of: 1,
+    outcome,
+    mulligans: 0,
+    went_first: wentFirst,
+    duration_seconds: 600,
+    total_turns: 9,
+    cards_seen: 16,
+    lands_seen: 7,
+    land_seen_pct: 43.75,
+    flood_reasons: [],
+    is_flood: false,
+    is_screw: false,
+    is_land_streak: false,
+    opp_colors: 'WB',
+    deck_colors: 'BG',
+    ...extra,
   };
 }
 
@@ -201,7 +216,7 @@ describe('MatchupFocus', () => {
     expect(within(strip).queryByText(/^On the/)).toBeNull();
   });
 
-  it('lays the cards out two by two: Ranked, Unranked, then Best-of-1, Best-of-3', async () => {
+  it('lays the cards out two by two: Ranked, Casual, then Best-of-1, Best-of-3', async () => {
     await renderLoaded(detail({ ...BO3_MIXED, ranked: { games: 40, wins: 20, losses: 20 }, unranked: { games: 16, wins: 5, losses: 11 } }));
     const rows = [...document.querySelectorAll('.matchup-focus-strip > .matchup-card-row')];
     expect(rows).toHaveLength(2);
@@ -209,15 +224,21 @@ describe('MatchupFocus', () => {
       [...row.children].map((card) => card.querySelector('.matchup-card-summary .matchup-focus-tile-label')?.textContent),
     );
     expect(labels).toEqual([
-      ['Ranked', 'Unranked'],
+      ['Ranked', 'Casual'],
       ['Best-of-1', 'Best-of-3'],
     ]);
     expect(within(tile('Ranked')).getByText('50%')).toBeInTheDocument();
     expect(tile('Ranked')).toHaveTextContent('20–20 in 40 games');
-    expect(tile('Unranked')).toHaveTextContent('31%5–11 in 16 games');
+    expect(tile('Casual')).toHaveTextContent('31%5–11 in 16 games');
+    // One word across the app (Deck Manager, the Stream Kit), with what it covers on hover.
+    expect(screen.getByText('Casual', { selector: '.matchup-focus-tile-label' })).toHaveAttribute(
+      'title',
+      'Casual (unranked queues and events)',
+    );
+    expect(screen.queryByText('Unranked')).toBeNull();
     expect(tile('Best-of-1')).toHaveTextContent('45%24–29 in 53 games');
     // Every card with games carries the win/loss bar.
-    for (const label of ['Ranked', 'Unranked', 'Best-of-1', 'Best-of-3']) {
+    for (const label of ['Ranked', 'Casual', 'Best-of-1', 'Best-of-3']) {
       expect(tile(label).querySelector('.win-rate-track.matchup-card-bar')).not.toBeNull();
     }
   });
@@ -232,9 +253,9 @@ describe('MatchupFocus', () => {
   it('shows both queue cards when every game is on one side, the other with a dash, No games and no bar', async () => {
     await renderLoaded(detail());
     expect(within(tile('Ranked')).getByText('45%')).toBeInTheDocument();
-    expect(within(tile('Unranked')).getByText('—')).toBeInTheDocument();
-    expect(within(tile('Unranked')).getByText('No games')).toBeInTheDocument();
-    expect(tile('Unranked').querySelector('.win-rate-track')).toBeNull();
+    expect(within(tile('Casual')).getByText('—')).toBeInTheDocument();
+    expect(within(tile('Casual')).getByText('No games')).toBeInTheDocument();
+    expect(tile('Casual').querySelector('.win-rate-track')).toBeNull();
   });
 
   it('shows no Best-of-1 / Best-of-3 row when every game is Bo1', async () => {
@@ -377,7 +398,9 @@ describe('MatchupFocus', () => {
   it('leaves out your decks when told to (the filters name your deck)', async () => {
     await renderLoaded(detail(), { showOwnDecks: false });
     expect(screen.queryByRole('heading', { name: 'Your decks against it' })).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Your decks against Lifegain' })).toBeNull();
+    // The cards then take their row alone.
+    expect(document.querySelector('.matchup-focus-columns')).toHaveClass('matchup-focus-columns-single');
   });
 
   it('lists what they played as N of M games', async () => {
@@ -403,24 +426,81 @@ describe('MatchupFocus', () => {
     expect(screen.queryByText('Shown after 3 games against this deck.')).toBeNull();
   });
 
-  it('links each latest game to its game page', async () => {
+  it('shows the latest games full width with the Recent Games columns, each game linking back here', async () => {
+    await renderLoaded(detail(), { selfHash: '#/matchup/Lifegain?days=30' });
+    const section = screen.getByRole('region', { name: 'Latest games' });
+    // A row of its own, not beside the cards.
+    expect(section.parentElement).toHaveClass('matchup-focus');
+    const table = within(section).getByRole('table', { name: 'Latest games against this opponent deck' });
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent?.replace(/[↕↑↓]/g, '').trim());
+    // The Overview's Recent Games columns, in their order; an exact name adds no deck column.
+    expect(headers).toEqual(
+      makeRecentGameColumns({ returnHash: '#x' }).map((column) => column.header),
+    );
+    expect(headers).not.toContain('Opp Deck');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    const first = within(rows[0]).getByRole('link', { name: formatDateTime('2026-11-23T20:15:00') });
+    expect(first).toHaveAttribute('href', `#/game/game-1?return=${encodeURIComponent('#/matchup/Lifegain?days=30')}`);
+    expect(rows[0]).toHaveTextContent('Golgari Annex');
+    expect(rows[0]).toHaveTextContent('Win');
+    expect(rows[0]).toHaveTextContent('7 (44%)');
+    expect(within(rows[0]).getByText('Play')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Draw')).toBeInTheDocument();
+    // 56 games in view, 3 shown.
+    expect(section).toHaveTextContent('Latest 3 of 56 games');
+  });
+
+  it('sorts the latest games by any column, one row a game', async () => {
+    const user = userEvent.setup();
     await renderLoaded();
-    const list = screen.getByRole('list', { name: 'Latest games' });
-    const links = within(list).getAllByRole('link');
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '#/game/game-1',
-      '#/game/game-2',
-      '#/game/game-3',
-    ]);
-    expect(links[0]).toHaveTextContent('W');
-    expect(within(links[0]).getByText('Win')).toBeInTheDocument();
-    expect(links[0]).toHaveTextContent('Golgari Annex');
-    expect(within(links[0]).getByText('Play')).toBeInTheDocument();
-    expect(links[0]).toHaveTextContent(formatDateTime('2026-11-23T20:15:00'));
-    expect(within(links[1]).getByText('Loss')).toBeInTheDocument();
-    expect(within(links[1]).getByText('Draw')).toBeInTheDocument();
-    expect(within(links[2]).queryByText('Play')).toBeNull();
-    expect(within(links[2]).queryByText('Draw')).toBeNull();
+    const table = screen.getByRole('table', { name: 'Latest games against this opponent deck' });
+    const decks = () =>
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[1].textContent);
+    expect(decks()).toEqual(['Golgari Annex', 'Mono Black Skellies', 'Azorius Artifacts']);
+    await user.click(within(table).getByRole('button', { name: /^Turns/ }));
+    const byTurns = decks();
+    // 7, 9 and 12 turns, one way or the other.
+    expect([byTurns, [...byTurns].reverse()]).toContainEqual(['Azorius Artifacts', 'Golgari Annex', 'Mono Black Skellies']);
+    await user.click(within(table).getByRole('button', { name: /^Turns/ }));
+    expect(decks()).toEqual([...byTurns].reverse());
+    expect(within(table).queryByRole('button', { expanded: false })).toBeNull();
+  });
+
+  it('names each game\'s opponent deck on a group page, and says nothing more when every game is shown', async () => {
+    await renderLoaded(detail({ games: 3, wins: 1, losses: 2 }), { group: true });
+    const table = screen.getByRole('table', { name: 'Latest games against this opponent deck' });
+    expect(within(table).getByRole('columnheader', { name: /Opp Deck/ })).toBeInTheDocument();
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Orzhov Lifegain');
+    expect(rows[1]).toHaveTextContent('Mono-White Lifegain');
+    expect(screen.queryByText(/^Latest \d+ of/)).toBeNull();
+  });
+
+  it('draws the most played card behind the header, and nothing without it', async () => {
+    const { unmount } = await renderLoaded(
+      detail({
+        art: {
+          card_name: 'Hinterland Sanctifier',
+          image_url: 'https://api.scryfall.com/cards/arena/1234?format=image&version=art_crop',
+        },
+      }),
+    );
+    const header = document.querySelector('.matchup-focus-header') as HTMLElement;
+    expect(header).toHaveClass('matchup-focus-header-art');
+    const art = within(header).getByRole('img', { name: /^Art of Hinterland Sanctifier/ });
+    expect(art).toHaveClass('best-deck-art');
+    expect(art.style.backgroundImage).toContain('cards/arena/1234');
+    unmount();
+
+    await renderLoaded(detail({ art: null }));
+    expect(document.querySelector('.matchup-focus-header')).not.toHaveClass('matchup-focus-header-art');
+    expect(document.querySelector('.matchup-focus-art')).toBeNull();
   });
 
   it('shows the name and a loading line until the answer comes', async () => {

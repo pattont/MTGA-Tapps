@@ -290,13 +290,16 @@ export interface MatchupCard {
   games: number;
 }
 
-export interface MatchupRecentGame {
-  game_id: string;
-  started_at: string | null;
-  deck_name: string | null;
-  outcome: string | null;
-  went_first: number | null;
-  format_label: string | null;
+/** One of the matchup's latest games: an All Games row, with the opponent's shown deck name. */
+export interface MatchupRecentGame extends AllGamesRow {
+  opponent_deck?: string | null;
+}
+
+/** The art behind the matchup page's header: the card the deck played against you most. */
+export interface MatchupArt {
+  card_name: string;
+  image_url: string;
+  image_fallback_url?: string | null;
 }
 
 /** One of your decks against the opponent deck of a `/api/matchup` answer. */
@@ -346,6 +349,9 @@ export interface MatchupDetail {
   bo3_matches?: { matches: number; wins: number; losses: number };
   /** Empty when the deck was faced fewer than 3 times. */
   cards: MatchupCard[];
+  /** The first card's art; null without cards, absent from an older tracker. */
+  art?: MatchupArt | null;
+  /** The newest games in view (30 at most), newest first. */
   recent: MatchupRecentGame[];
   /** The names asked for that had games, most games first; absent from an older tracker. */
   names?: MatchupName[];
@@ -909,6 +915,9 @@ export interface GameParticipant {
   deck_label_type?: string;
   /** Whether the player can change this match's name (constructed, a database with the columns). */
   deck_name_editable?: boolean;
+  /** The name the matchup page counts this game under (constructed, with a shown deck
+   * name); null for Brawl, limited and a colour label, absent from an older tracker. */
+  matchup_name?: string | null;
   went_first?: number | null;
   mulligans?: number | null;
   opening_hand_size?: number | null;

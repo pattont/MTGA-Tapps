@@ -1949,11 +1949,6 @@ a.opponent-grid-tile:hover {
   min-width: 0;
 }
 
-.matchup-focus-game:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 /* Name left; On the play / On the draw, a rule, then the overall rate at the right.
    Narrower, the two stats drop under the name; narrower still, everything stacks. */
 .matchup-focus-header {
@@ -1966,6 +1961,31 @@ a.opponent-grid-tile:hover {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
+}
+
+/* The most played card's art behind the header (Best Deck's .best-deck-art),
+   dimmer and fading out before the figures, which sit above it. */
+.matchup-focus-header-art {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.matchup-focus-header-art > :not(.matchup-focus-art) {
+  position: relative;
+  z-index: 1;
+}
+
+.best-deck-art.matchup-focus-art {
+  width: min(55%, 620px);
+  background-position: center 25%;
+  opacity: 0.26;
+  mask-image: linear-gradient(to right, transparent, black 70%);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 70%);
+}
+
+:root[data-theme="light"] .best-deck-art.matchup-focus-art {
+  opacity: 0.18;
 }
 
 .matchup-focus-identity {
@@ -2121,6 +2141,15 @@ a.opponent-grid-tile:hover {
     justify-self: start;
     padding-right: 0;
     border-right: 0;
+  }
+
+  /* The header grows taller here: keep the art fainter behind the rate. */
+  .best-deck-art.matchup-focus-art {
+    opacity: 0.16;
+  }
+
+  :root[data-theme="light"] .best-deck-art.matchup-focus-art {
+    opacity: 0.12;
   }
 }
 
@@ -2402,6 +2431,56 @@ a.opponent-grid-tile:hover {
   }
 }
 
+/* Without your decks the cards take the row: two columns of cards when it is wide. */
+.matchup-focus-columns-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 901px) {
+  .matchup-focus-columns-single .matchup-focus-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+  }
+}
+
+.matchup-focus-latest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.matchup-focus-latest-count {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+/* Recent Games' columns in a panel a little narrower than its section, plus a
+   group's Opp Deck column: headers wrap and cells pad as the Overview's panels
+   do (.overview-panel), so the table fits the page instead of scrolling. */
+.matchup-focus-latest thead th {
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.matchup-focus-latest th,
+.matchup-focus-latest td {
+  padding-inline: 6px;
+}
+
+/* A badge ("Mana Screw") stays on one line, as in Recent Games. */
+.matchup-focus-latest .badge {
+  white-space: nowrap;
+}
+
+.matchup-focus-latest .recent-opp-deck {
+  display: block;
+  min-width: 7.5em;
+  max-width: 11em;
+}
+
 .matchup-focus-side {
   display: grid;
   gap: 12px;
@@ -2450,8 +2529,7 @@ a.opponent-grid-tile:hover {
   overflow-wrap: anywhere;
 }
 
-.matchup-focus-cards,
-.matchup-focus-games {
+.matchup-focus-cards {
   display: grid;
   gap: 4px;
   margin: 0;
@@ -2494,70 +2572,6 @@ a.opponent-grid-tile:hover {
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
-  white-space: nowrap;
-}
-
-.matchup-focus-game {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  color: var(--text);
-  text-decoration: none;
-}
-
-.matchup-focus-game:hover {
-  background: var(--row-hover-bg);
-}
-
-.matchup-focus-outcome {
-  flex: none;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--muted) 18%, transparent);
-  font-weight: 800;
-}
-
-.matchup-focus-outcome.badge-win {
-  background: color-mix(in srgb, var(--success) 20%, transparent);
-}
-
-.matchup-focus-outcome.badge-loss {
-  background: color-mix(in srgb, var(--danger) 20%, transparent);
-}
-
-.matchup-focus-outcome.badge-draw {
-  background: color-mix(in srgb, var(--tie) 20%, transparent);
-}
-
-.matchup-focus-game-deck {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.matchup-focus-turn-order {
-  flex: none;
-  min-height: 0;
-  padding: 0 6px;
-  font-size: 0.68rem;
-}
-
-.matchup-focus-game-date {
-  flex: none;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

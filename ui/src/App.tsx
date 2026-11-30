@@ -13,21 +13,17 @@ import {
   type OpenerLandRow,
   type OutcomeReasonRow,
   type ScheduleRow,
-  type DrawQualityRow,
   type MatchLevelSummary,
   type MomentumRow,
   type TopOpponentRow,
-  type RecentGameRow,
   type DayRow,
   type SnapshotFilters,
 } from './api';
 import { ON_THE_DRAW, ON_THE_PLAY, withPlayDrawShare, type PlayDrawShareRow } from './playDrawShare';
 import { lazy, Suspense } from 'react';
 import { Badge } from './components/Badge';
-import { DrawStatusBadge } from './components/DrawStatusBadge';
-import { drawStatusSortValue } from './drawStatus';
 import { ReplayListPage } from './components/ReplayListPage';
-import { ReplayLink } from './components/ReplayLink';
+import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentGameColumns';
 import { CardDetailPage } from './components/CardDetailPage';
 import { ColorPips } from './components/ColorPips';
 import { makeCommanderColumns } from './commanderColumns';
@@ -63,7 +59,7 @@ import { Section } from './components/Section';
 import { ManaReadinessTable } from './components/ManaReadinessTable';
 import { bestDeckMetric, formatPercent, metricCards } from './dashboardData';
 import type { MetricDefinition } from './dashboardData';
-import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber, formatTimeAgo, outcomeLabel, outcomeTone, shortFormatLabel } from './format';
+import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber, formatTimeAgo } from './format';
 import { auditNavItems, resetNavItems,
   challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, matchupNavItems, opponentNavItems,
   opponentsNavItems, liveNavItems, replayNavItems, settingsNavItems, streamKitNavItems } from './nav';
@@ -73,7 +69,6 @@ import { RouteFiltersContext } from './routeFilters';
 import {
   dashboardRouteHash,
   deckRouteHashWithFilters,
-  gameRouteHash,
   gamesRouteHash,
   parseOpponentsRoute,
   OPPONENTS_ROUTE_HASH,
@@ -105,25 +100,6 @@ type LoadState =
   | { status: 'loading' }
   | { status: 'loaded'; snapshot: DashboardSnapshot; lastUpdated: string; refreshError?: string }
   | { status: 'error'; message: string };
-
-type RecentGameWithDrawQuality = RecentGameRow &
-  Pick<DrawQualityRow, 'cards_seen' | 'lands_seen' | 'land_seen_pct'> & {
-    /** True for a synthetic Bo3 match rollup row. */
-    match_row?: boolean;
-    /** "Game N" label on the per-game sub-rows of a match rollup. */
-    game_label?: string;
-    /** The games of a Bo3 match, nested under its rollup row. */
-    sub_games?: RecentGameWithDrawQuality[];
-  };
-
-/** Time of day only — the match rollup row already shows the date. */
-function formatTimeOnly(value: string): string {
-  const stamp = new Date(value);
-  if (Number.isNaN(stamp.getTime())) {
-    return formatDateTime(value);
-  }
-  return stamp.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
 
 /** WUBRG-ordered union of opponent color strings ("C" only when everything
     seen was colorless — it's noise next to real colors). */
@@ -197,16 +173,6 @@ function groupRecentGames(rows: RecentGameWithDrawQuality[]): RecentGameWithDraw
 
 const SNAPSHOT_REFRESH_MS = 20_000;
 const DASHBOARD_TITLE = 'Performance Overview';
-
-function formatLandsSeen(
-  landsSeen: number | null | undefined,
-  landSeenPct: number | null | undefined,
-): string {
-  const count = formatNumber(landsSeen);
-  return landSeenPct === null || landSeenPct === undefined
-    ? count
-    : `${count} (${Math.ceil(landSeenPct)}%)`;
-}
 
 function readInitialTheme(): ThemeName {
   try {
@@ -727,121 +693,7 @@ function toughestOpponentCommander(rows: CommanderRow[]): CommanderRow | null {
   )[0];
 }
 
-const recentColumns: Column<RecentGameWithDrawQuality>[] = [
-  {
-    key: 'started_at',
-    header: 'Started',
-    render: (row) =>
-      row.game_label ? (
-        <a className="subrow-link" href={gameRouteHash(row.game_id, '#recent-games')}>
-          <span className="subrow-game-label">{row.game_label}</span>
-          <span className="subrow-time">{formatTimeOnly(row.started_at)}</span>
-        </a>
-      ) : (
-        <a href={gameRouteHash(row.game_id, '#recent-games')}>{formatDateTime(row.started_at)}</a>
-      ),
-    sortValue: (row) => row.started_at,
-  },
-  {
-    key: 'deck_name',
-    header: 'Deck',
-    render: (row) => (row.game_label ? null : <DeckLink deckName={row.deck_name} />),
-    sortValue: (row) => row.deck_name,
-  },
-  {
-    key: 'deck_colors',
-    header: 'Colors',
-    render: (row) =>
-      row.game_label || !row.deck_colors ? null : <ColorPips colors={row.deck_colors} />,
-    sortValue: (row) => row.deck_colors ?? '',
-  },
-  {
-    key: 'format_label',
-    header: 'Format',
-    render: (row) =>
-      row.game_label
-        ? null
-        : row.match_row
-          ? `${shortFormatLabel(row.format_label)} · ${row.sub_games?.length ?? 0} game${
-              (row.sub_games?.length ?? 0) === 1 ? '' : 's'
-            }`
-          : shortFormatLabel(row.format_label),
-    sortValue: (row) => row.format_label,
-  },
-  {
-    key: 'outcome',
-    header: 'Outcome',
-    render: (row) => <Badge tone={outcomeTone(row.outcome)}>{outcomeLabel(row.outcome)}</Badge>,
-    sortValue: (row) => row.outcome,
-    center: true,
-  },
-  {
-    key: 'opp_colors',
-    header: 'Opp',
-    render: (row) => (row.game_label ? null : <ColorPips colors={row.opp_colors} />),
-    sortValue: (row) => row.opp_colors ?? '',
-  },
-  {
-    key: 'is_flood',
-    header: 'Draw Status',
-    render: (row) => <DrawStatusBadge row={row} />,
-    sortValue: drawStatusSortValue,
-    center: true,
-  },
-  {
-    key: 'went_first',
-    header: 'Play/Draw',
-    render: (row) =>
-      row.went_first == null ? null : (
-        <Badge tone={row.went_first ? 'play' : 'drawside'}>{row.went_first ? 'Play' : 'Draw'}</Badge>
-      ),
-    sortValue: (row) => row.went_first ?? -1,
-    center: true,
-  },
-  {
-    key: 'cards_seen',
-    header: 'Cards Seen',
-    render: (row) => formatNumber(row.cards_seen),
-    sortValue: (row) => row.cards_seen,
-    numeric: true,
-  },
-  {
-    key: 'lands_seen',
-    header: 'Lands Seen',
-    render: (row) => formatLandsSeen(row.lands_seen, row.land_seen_pct),
-    sortValue: (row) => row.lands_seen,
-    numeric: true,
-  },
-  {
-    key: 'total_turns',
-    header: 'Turns',
-    render: (row) => formatNumber(row.total_turns),
-    sortValue: (row) => row.total_turns,
-    numeric: true,
-  },
-  {
-    key: 'duration_seconds',
-    header: 'Game Time',
-    render: (row) => formatDuration(row.duration_seconds),
-    sortValue: (row) => row.duration_seconds,
-    numeric: true,
-  },
-  {
-    key: 'replay',
-    header: '',
-    sortable: false,
-    // Bo3 rollups have no single game to watch; each nested game row has one.
-    render: (row) =>
-      row.match_row ? null : (
-        <ReplayLink
-          availability={row.replay}
-          gameId={row.game_id}
-          returnHash="#recent-games"
-          variant="icon"
-        />
-      ),
-  },
-];
+const recentColumns = makeRecentGameColumns({ returnHash: '#recent-games' });
 
 /** Rows a page of the Opponents section's People view (the 50 most faced opponents in view). */
 const PEOPLE_PAGE_SIZE = 15;

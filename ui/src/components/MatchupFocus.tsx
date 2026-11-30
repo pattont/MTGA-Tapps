@@ -12,11 +12,10 @@ import {
   type SnapshotFilters,
   type WinLoss,
 } from '../api';
-import { formatDate, formatDateTime, outcomeLabel, outcomeShortLabel, outcomeTone } from '../format';
+import { formatDate } from '../format';
 import { LOW_SAMPLE, rateOf, type Rate } from '../matchups';
 import { cellTint, SOURCE_LABELS } from '../opponentGrid';
-import { gameRouteHash } from '../routes';
-import { Badge } from './Badge';
+import { makeRecentGameColumns } from '../recentGameColumns';
 import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 import { DeckLink } from './DeckLink';
@@ -41,6 +40,8 @@ export interface MatchupFocusProps {
   /** Where the header's back link goes. */
   backHref: string;
   backLabel?: string;
+  /** This page's own address: a latest game's page and replay come back to it. */
+  selfHash?: string;
 }
 
 type LoadState =
@@ -124,8 +125,10 @@ function NamesPanel({
   );
 }
 
-/** The unranked side's label: every queue but a ranked one, events included. */
-const UNRANKED_LABEL = 'Unranked';
+/** Every queue but a ranked one, events included: "Casual", as Deck Manager's
+ * record table and the Stream Kit deck stats call it (the API key stays `unranked`). */
+const CASUAL_LABEL = 'Casual';
+const CASUAL_TITLE = 'Casual (unranked queues and events)';
 
 /** On the play / On the draw in the header, left of the overall rate. */
 function HeaderStat({ label, record, tone }: { label: string; record: WinLoss; tone: 'play' | 'draw' }) {
@@ -162,11 +165,24 @@ function matchText(matches: { matches: number; wins: number; losses: number }): 
  * games, at a smaller size, not faint), "W–L in N games" and the win/loss bar.
  * No games: a dash over "No games", and no bar.
  */
-function CardSummary({ label, labelId, record, extra }: { label: string; labelId?: string; record: GameRecord; extra?: string }) {
+function CardSummary({
+  label,
+  labelId,
+  record,
+  extra,
+  title,
+}: {
+  label: string;
+  labelId?: string;
+  record: GameRecord;
+  extra?: string;
+  /** A tooltip on the label. */
+  title?: string;
+}) {
   const rate = rateOf(record.wins, record.losses);
   return (
     <div className="matchup-card-summary">
-      <span id={labelId} className="matchup-focus-tile-label">
+      <span id={labelId} className="matchup-focus-tile-label" title={title}>
         {label}
       </span>
       {record.games === 0 ? (
@@ -192,10 +208,10 @@ function CardSummary({ label, labelId, record, extra }: { label: string; labelId
   );
 }
 
-function RecordCard({ label, record }: { label: string; record: GameRecord }) {
+function RecordCard({ label, record, title }: { label: string; record: GameRecord; title?: string }) {
   return (
     <div className="matchup-card">
-      <CardSummary label={label} record={record} />
+      <CardSummary label={label} record={record} title={title} />
     </div>
   );
 }
@@ -253,7 +269,7 @@ function Bo3Card({ detail }: { detail: MatchupDetail }) {
 }
 
 /**
- * The record cards under the header, a 2×2 block: Ranked and Unranked, then
+ * The record cards under the header, a 2×2 block: Ranked and Casual, then
  * Best-of-1 and Best-of-3, that row only with Bo3 games in view (and
  * Best-of-3 alone, full width, without Bo1 games).
  */
@@ -269,7 +285,7 @@ function RecordStrip({ detail }: { detail: MatchupDetail }) {
       {queues ? (
         <div className="matchup-card-row">
           <RecordCard label="Ranked" record={detail.ranked as GameRecord} />
-          <RecordCard label={UNRANKED_LABEL} record={detail.unranked as GameRecord} />
+          <RecordCard label={CASUAL_LABEL} title={CASUAL_TITLE} record={detail.unranked as GameRecord} />
         </div>
       ) : null}
       {bo3 ? (
@@ -374,44 +390,50 @@ function CardsPanel({ detail }: { detail: MatchupDetail }) {
   );
 }
 
-function TurnOrderBadge({ wentFirst }: { wentFirst: number | null }) {
-  if (wentFirst !== 0 && wentFirst !== 1) {
-    return null;
-  }
-  const onPlay = wentFirst === 1;
-  return (
-    <Badge tone={onPlay ? 'play' : 'drawside'} className="matchup-focus-turn-order" title={onPlay ? 'On the play' : 'On the draw'}>
-      <span aria-hidden="true">{onPlay ? 'Play' : 'Draw'}</span>
-      <span className="visually-hidden">{onPlay ? 'On the play' : 'On the draw'}</span>
-    </Badge>
-  );
-}
+/** Sort memory for the latest games table, shared by every matchup page (SortableTable keys it by caption). */
+const LATEST_CAPTION = 'Latest games against this opponent deck';
 
-function LatestGamesPanel({ games }: { games: MatchupRecentGame[] }) {
+/**
+ * The newest games in view as the Overview's Recent Games shows them (its
+ * columns, from ``makeRecentGameColumns``), one row a game so every column
+ * sorts; an archetype group's adds each game's opponent deck name.
+ */
+function LatestGamesPanel({
+  games,
+  total,
+  group,
+  returnHash,
+}: {
+  games: MatchupRecentGame[];
+  total: number;
+  group: boolean;
+  returnHash: string;
+}) {
   const headingId = useId();
+  const columns = useMemo(() => makeRecentGameColumns({ returnHash, opponentDeck: group }), [returnHash, group]);
   if (games.length === 0) {
     return null;
   }
   return (
-    <section className="matchup-focus-panel" aria-labelledby={headingId}>
-      <h4 id={headingId} className="matchup-focus-panel-title">
-        Latest games
-      </h4>
-      <ol className="matchup-focus-games" aria-labelledby={headingId}>
-        {games.map((game) => (
-          <li key={game.game_id}>
-            <a className="matchup-focus-game" href={gameRouteHash(game.game_id)}>
-              <Badge tone={outcomeTone(game.outcome)} className="matchup-focus-outcome" title={outcomeLabel(game.outcome)}>
-                <span aria-hidden="true">{outcomeShortLabel(game.outcome)}</span>
-                <span className="visually-hidden">{outcomeLabel(game.outcome)}</span>
-              </Badge>
-              <span className="matchup-focus-game-deck">{game.deck_name ?? 'Unknown deck'}</span>
-              <TurnOrderBadge wentFirst={game.went_first} />
-              {game.started_at ? <span className="matchup-focus-game-date">{formatDateTime(game.started_at)}</span> : null}
-            </a>
-          </li>
-        ))}
-      </ol>
+    <section className="matchup-focus-panel matchup-focus-latest" id="matchup-games" aria-labelledby={headingId}>
+      <div className="matchup-focus-latest-head">
+        <h4 id={headingId} className="matchup-focus-panel-title">
+          Latest games
+        </h4>
+        {total > games.length ? (
+          <span className="matchup-focus-latest-count">
+            Latest {games.length} of {gamesText(total)}
+          </span>
+        ) : null}
+      </div>
+      <SortableTable
+        caption={LATEST_CAPTION}
+        columns={columns}
+        getRowKey={(row) => row.game_id}
+        initialSort={{ key: 'started_at', direction: 'desc' }}
+        pageSize={15}
+        rows={games}
+      />
     </section>
   );
 }
@@ -438,6 +460,7 @@ export function MatchupFocus({
   onNotFound,
   backHref,
   backLabel = '← Back to Opponents',
+  selfHash = backHref,
 }: MatchupFocusProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const notFound = useEffectEvent(() => onNotFound?.());
@@ -482,6 +505,7 @@ export function MatchupFocus({
   // While a reload (after a rename) is under way, the last answer stays on screen.
   const shown = state.status === 'loading' && answer?.state.status === 'loaded' && answer.filtersKey === filtersKey ? answer.state : state;
   const detail = shown.status === 'loaded' ? shown.detail : null;
+  const art = detail?.art?.image_url ? detail.art : null;
   const heading = opponentDeck.trim() ? opponentDeck : 'Opponent deck';
   // An older tracker sends no names: the one name asked for, with every game.
   const found: MatchupName[] = detail
@@ -503,7 +527,17 @@ export function MatchupFocus({
         <a className="back-link" href={backHref}>
           {backLabel}
         </a>
-        <div className="matchup-focus-header">
+        <div className={art ? 'matchup-focus-header matchup-focus-header-art' : 'matchup-focus-header'}>
+          {art ? (
+            // Best Deck's art layer (.best-deck-art): the card behind the header,
+            // faded under the figures. A failed load leaves the plain header.
+            <div
+              className="best-deck-art matchup-focus-art"
+              style={{ backgroundImage: `url(${art.image_url})` }}
+              role="img"
+              aria-label={`Art of ${art.card_name}, the card this deck played against you most`}
+            />
+          ) : null}
           <div className="matchup-focus-identity">
             <div className="matchup-focus-title">
               <p className="detail-eyebrow">{group ? 'Opponent archetype' : 'Opponent deck'}</p>
@@ -563,22 +597,13 @@ export function MatchupFocus({
         <>
           {several ? <NamesPanel names={found} renderNameAction={renderNameAction} /> : null}
           <RecordStrip detail={detail} />
-          <div className="matchup-focus-columns">
-            {ownDecks ? (
-              <>
-                <OwnDecksPanel opponentDeck={heading} rows={ownDecks} />
-                <div className="matchup-focus-side">
-                  <CardsPanel detail={detail} />
-                  <LatestGamesPanel games={detail.recent} />
-                </div>
-              </>
-            ) : (
-              <>
-                <CardsPanel detail={detail} />
-                <LatestGamesPanel games={detail.recent} />
-              </>
-            )}
+          {/* Your decks beside the cards; without your decks (the filters name
+              yours) the cards take the row, in two columns when it is wide. */}
+          <div className={ownDecks ? 'matchup-focus-columns' : 'matchup-focus-columns matchup-focus-columns-single'}>
+            {ownDecks ? <OwnDecksPanel opponentDeck={heading} rows={ownDecks} /> : null}
+            <CardsPanel detail={detail} />
           </div>
+          <LatestGamesPanel games={detail.recent} total={detail.games} group={group} returnHash={selfHash} />
         </>
       ) : null}
     </div>

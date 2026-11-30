@@ -31,7 +31,7 @@ import { DeckNameEditor } from './DeckNameEditor';
 import { pageTitle } from '../branding';
 import { formatPercent } from '../dashboardData';
 import { boFormatLabel, formatDateTime, formatDuration, formatNumber, formatTurnDuration, outcomeLabel, outcomeTone } from '../format';
-import { gameRouteHash, replayRouteHash } from '../routes';
+import { gameRouteHash, matchupRouteHash, replayRouteHash } from '../routes';
 import { replayState } from '../replayAvailability';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { DeckLink } from './DeckLink';
@@ -355,13 +355,22 @@ export function OpponentDeckTypeCard({
   // A blank Deck AI name is no name.
   const archetype = opponent.deck_archetype?.trim() ? opponent.deck_archetype : null;
   const label = opponent.deck_label !== undefined ? opponent.deck_label : (archetype ?? opponent.color_label);
+  // A game the matchup page counts links to it, by the exact name.
+  const matchupName = opponent.matchup_name?.trim() ? opponent.matchup_name : null;
+  const name = matchupName ? (
+    <a className="deck-link" href={matchupRouteHash(matchupName)} title={`Your record against ${matchupName}`}>
+      {label ?? matchupName}
+    </a>
+  ) : (
+    label
+  );
   const value = opponent.colors ? (
     <span className="color-combo" title={opponent.color_label ?? undefined}>
       <ColorPips colors={opponent.colors} size={20} />
-      {label}
+      {name}
     </span>
   ) : (
-    (label ?? 'Unknown')
+    (name ?? 'Unknown')
   );
   const renamedFrom = opponent.deck_label_renamed_from?.trim() ? opponent.deck_label_renamed_from : null;
   const sourceLine =

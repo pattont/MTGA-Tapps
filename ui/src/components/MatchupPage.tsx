@@ -77,6 +77,7 @@ export function MatchupPage({ route }: { route: MatchupRoute }) {
       reloadKey={reloadKey}
       onNotFound={onNotFound}
       backHref={BACK_HASH}
+      selfHash={matchupRouteHash(name, { group, filters })}
     />
   );
 }
