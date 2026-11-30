@@ -23,7 +23,7 @@ import { ON_THE_DRAW, ON_THE_PLAY, withPlayDrawShare, type PlayDrawShareRow } fr
 import { lazy, Suspense } from 'react';
 import { Badge } from './components/Badge';
 import { OldDamageValue } from './components/OldDamageCount';
-import { damageBasisOf, OLD_DAMAGE_LABEL, OLD_DAMAGE_TOOLTIP, type DamageBasis } from './damageCount';
+import { damageBasisOf, damageTitle, OLD_DAMAGE_LABEL, type DamageBasis } from './damageCount';
 import { ReplayListPage } from './components/ReplayListPage';
 import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentGameColumns';
 import { CardDetailPage } from './components/CardDetailPage';
@@ -375,21 +375,31 @@ function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean) {
 /** A damage average: plain on the new basis; on the old one marked "old count"
     (the first column) or carrying the explanation as its tooltip. */
 function damageCell(
-  row: { damage_basis?: DamageBasis },
+  row: { damage_basis?: DamageBasis; damage_games?: number; games?: number },
   value: number | null | undefined,
   marked = true,
 ): ReactNode {
   if (value === null || value === undefined) return '—';
-  if (damageBasisOf(row) === 'new') return formatNumber(value);
-  return marked ? <OldDamageValue value={formatNumber(value)} /> : <span title={OLD_DAMAGE_TOOLTIP}>{formatNumber(value)}</span>;
+  const title = damageTitle(row, row.games);
+  if (damageBasisOf(row) === 'new' || !marked) {
+    return title ? <span title={title}>{formatNumber(value)}</span> : formatNumber(value);
+  }
+  return <OldDamageValue value={formatNumber(value)} title={title} />;
 }
 
-function profileTitle(row: { damage_per_turn?: number | null; damage_basis?: DamageBasis; damage_games?: number }): string | undefined {
+function profileTitle(row: {
+  damage_per_turn?: number | null;
+  damage_basis?: DamageBasis;
+  damage_games?: number;
+  games?: number;
+}): string | undefined {
   if (!row.damage_per_turn) return undefined;
-  const pace = `${row.damage_per_turn} damage per turn`;
-  return damageBasisOf(row) === 'new'
-    ? `${pace} to the opponent, over ${row.damage_games ?? 0} games`
-    : `${pace}, ${OLD_DAMAGE_LABEL.toLowerCase()} (${row.damage_games ?? 0} games). ${OLD_DAMAGE_TOOLTIP}`;
+  const pace =
+    damageBasisOf(row) === 'new'
+      ? `${row.damage_per_turn} damage per turn to the opponent`
+      : `${row.damage_per_turn} damage per turn, ${OLD_DAMAGE_LABEL.toLowerCase()}`;
+  const detail = damageTitle(row, row.games);
+  return detail ? `${pace}. ${detail}` : pace;
 }
 
 const deckColumns: Column<DeckWithCombatRow>[] = [

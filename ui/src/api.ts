@@ -824,6 +824,8 @@ export interface DeckInteractionProfile {
   /** Which games the damage columns average (see CombatDeckRow). */
   damage_basis?: DamageBasis;
   damage_games?: number;
+  /** Every game in view, for "from N of M games". */
+  games?: number;
   player: DeckInteractionSide;
   opponent: DeckInteractionSide;
 }

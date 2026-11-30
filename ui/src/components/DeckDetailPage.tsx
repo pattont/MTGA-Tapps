@@ -72,7 +72,7 @@ import { ManaReadinessTable } from './ManaReadinessTable';
 import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
 import { OldDamageNote } from './OldDamageCount';
-import { damageBasisOf, OLD_DAMAGE_LABEL, OLD_DAMAGE_TOOLTIP } from '../damageCount';
+import { damageBasisOf, damageCoverage, damageTitle, OLD_DAMAGE_LABEL } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
 import { TrendChart } from './TrendChart';
 import { TypeChip } from './TypeChip';
@@ -615,6 +615,15 @@ function landsLabel(label: string, pct: number | null | undefined): string {
   return pct == null ? label : `${label} (${pct}%)`;
 }
 
+/** Life rows that average one kind of game only. */
+const DAMAGE_KEYS = new Set<keyof DeckInteractionSide>([
+  'damage_dealt',
+  'damage_to_permanents',
+  'damage_taken',
+  'self_damage',
+  'life_paid',
+]);
+
 /** The Profile card's line: which games the damage pace comes from. */
 function profileDetail(row: CombatDeckRow): string | undefined {
   if (!row.aggression_profile) return undefined;
@@ -879,6 +888,11 @@ export function DeckDetailPage({
 
   const interaction = detail.interaction_profile ?? null;
   const interactionBasis = damageBasisOf(interaction);
+  // The damage rows of the Life group say how many games they average when
+  // that is fewer than the deck's games in view.
+  const interactionDamageTitle = damageCoverage(interaction?.damage_games, interaction?.games);
+  const withDamageTitle = (key: keyof DeckInteractionSide, cell: ReactNode): ReactNode =>
+    interactionDamageTitle && DAMAGE_KEYS.has(key) ? <span title={interactionDamageTitle}>{cell}</span> : cell;
   /** Average cell: folds the drawn average into the played cell like the
       game page ("1.2 (2.3 drawn)"); opponent drawn averages are always
       null (hidden information) so their cells stay plain. */
@@ -1163,8 +1177,11 @@ export function DeckDetailPage({
                   icon={<Gauge />}
                   label="Profile"
                   value={
-                    damageBasisOf(detail.combat_profile) === 'old' && detail.combat_profile.aggression_profile ? (
-                      <span title={OLD_DAMAGE_TOOLTIP}>{detail.combat_profile.aggression_profile}</span>
+                    detail.combat_profile.aggression_profile &&
+                    damageTitle(detail.combat_profile, detail.combat_profile.games) ? (
+                      <span title={damageTitle(detail.combat_profile, detail.combat_profile.games)}>
+                        {detail.combat_profile.aggression_profile}
+                      </span>
                     ) : (
                       (detail.combat_profile.aggression_profile ?? '—')
                     )
@@ -1268,9 +1285,9 @@ export function DeckDetailPage({
                 rows: [
                   ...group.rows.map(([label, key, drawnKey]): [string, ReactNode, ReactNode] => [
                     label,
-                    interactionCell(interaction.player, key, drawnKey),
+                    withDamageTitle(key, interactionCell(interaction.player, key, drawnKey)),
                     // Opponent draws are hidden information — no drawn suffix.
-                    interactionCell(interaction.opponent, key),
+                    withDamageTitle(key, interactionCell(interaction.opponent, key)),
                   ]),
                   ...(group.title === 'Cards' ? playedManaRows : []),
                 ],

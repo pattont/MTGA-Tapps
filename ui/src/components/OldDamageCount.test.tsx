@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameDetail, GameParticipantStatsRow } from '../api';
-import { damageBasisOf, isNewDamageCount, OLD_DAMAGE_TOOLTIP } from '../damageCount';
+import { damageBasisOf, damageCoverage, damageTitle, isNewDamageCount, OLD_DAMAGE_TOOLTIP } from '../damageCount';
 import { GameDetailPage } from './GameDetailPage';
 
 function stats(role: string, fields: Partial<GameParticipantStatsRow>): GameParticipantStatsRow {
@@ -79,6 +79,16 @@ describe('damage counted the new way or the old way', () => {
     expect(isNewDamageCount({})).toBe(false);
     expect(damageBasisOf({ damage_basis: 'new' })).toBe('new');
     expect(damageBasisOf({})).toBe('old');
+  });
+
+  it('says how many games an average covers when fewer than the row shows, in one wording', () => {
+    expect(damageCoverage(4, 6)).toBe('Damage figures from 4 of 6 games');
+    expect(damageCoverage(6, 6)).toBeNull();
+    expect(damageTitle({ damage_basis: 'new', damage_games: 6 }, 6)).toBeUndefined();
+    expect(damageTitle({ damage_basis: 'new', damage_games: 4 }, 6)).toBe('Damage figures from 4 of 6 games');
+    expect(damageTitle({ damage_basis: 'old', damage_games: 2 }, 6)).toBe(
+      `Damage figures from 2 of 6 games. ${OLD_DAMAGE_TOOLTIP}`,
+    );
   });
 
   it('shows a new game’s damage to permanents and life paid, and no note', async () => {

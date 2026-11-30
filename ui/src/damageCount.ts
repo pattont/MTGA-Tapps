@@ -28,3 +28,20 @@ export function isNewDamageCount(stats: { damage_to_permanents?: number | null }
 export function damageBasisOf(row: { damage_basis?: DamageBasis } | null | undefined): DamageBasis {
   return row?.damage_basis === 'new' ? 'new' : 'old';
 }
+
+/** "Damage figures from N of M games" when a damage average covers fewer games than the row shows. */
+export function damageCoverage(damageGames: number | null | undefined, games: number | null | undefined): string | null {
+  if (damageGames === null || damageGames === undefined || !games || damageGames >= games) return null;
+  return `Damage figures from ${damageGames} of ${games} games`;
+}
+
+/** The tooltip of a damage average: how many games it covers, then the old-count note when it is old. */
+export function damageTitle(
+  row: { damage_basis?: DamageBasis; damage_games?: number } | null | undefined,
+  games: number | null | undefined,
+): string | undefined {
+  const parts = [damageCoverage(row?.damage_games, games)];
+  if (damageBasisOf(row) === 'old') parts.push(OLD_DAMAGE_TOOLTIP);
+  const title = parts.filter(Boolean).join('. ');
+  return title || undefined;
+}
