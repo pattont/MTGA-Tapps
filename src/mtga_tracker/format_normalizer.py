@@ -214,19 +214,23 @@ def _normalize_match_format_inner(
             best_of=1,
             is_midweek=True,
         )
+    # Arena's Traditional limited queues (TradDraft_*, Trad_Sealed_*) are
+    # best-of-three, like Traditional cube drafts below.
     if normalized.startswith(("premierdraft", "quickdraft", "traddraft", "traditionaldraft")):
+        traditional = normalized.startswith(("traddraft", "traditionaldraft"))
         return NormalizedFormat(
             raw=raw,
             label=friendly_limited_label(raw),
             family="draft",
-            best_of=1,
+            best_of=3 if traditional else 1,
         )
     if normalized.startswith(("sealed", "tradsealed", "traditionalsealed")):
+        traditional = normalized.startswith(("tradsealed", "traditionalsealed"))
         return NormalizedFormat(
             raw=raw,
             label=friendly_limited_label(raw),
             family="sealed",
-            best_of=1,
+            best_of=3 if traditional else 1,
         )
     if normalized.startswith(("cubedraft", "tradcubedraft", "traditionalcubedraft")):
         traditional = normalized.startswith(("tradcubedraft", "traditionalcubedraft"))

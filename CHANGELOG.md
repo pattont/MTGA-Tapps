@@ -40,9 +40,21 @@
 - **Export video** in the dialog opens the game's replay in a new tab with the video export already open at the right speed. The replay's video export gains a **Hide opponent's name** box (ticked when it comes from Share), which writes "Opponent" wherever their name would appear in the video.
 - **Exported videos are named after both decks and the date** ("gearwright-artifacts-vs-temur-battlecrier-2026-10-27.mp4") instead of the opponent's name, the PDF the same way, and the video's ending card now ends with a small **Tapps Tracker · tappstracker.com** line.
 
+### Damage counted correctly
+
+- **Damage dealt is now damage to your opponent, counted once.** A combat hit was usually counted twice, damage to creatures and planeswalkers counted as damage dealt, and life you paid (a shock land, "pay 2 life") counted as damage you dealt yourself, so Damage dealt was often far more than the life your opponent lost. The tracker now counts damage only from Arena's own damage events.
+- **New figures on Game Detail and the deck page:** **Damage to creatures & planeswalkers** and **Life paid** (life lost to your own cards without damage). Damage taken is the damage your opponent dealt you; drains ("each opponent loses 1 life") show in Life lost, not as damage.
+- **Your recent games are recounted.** Games recorded since the replay update (October 2026) are counted again from what they stored, for you and your opponent. Life paid shows a dash on a recounted game where the tracker never stored which card caused a loss (shock lands it can still tell). Older games keep their numbers and say **Old count**, with the details when you point at it.
+- **Decks are profiled on the new numbers.** A deck's damage averages and its Aggro / Midrange / Control profile use its newly counted games once it has five of them, or as many as its older ones, with cut-offs set for the new number so decks keep the profile they had; until then they use its older games, marked **Old count**. The two kinds are never averaged together, and pointing at an average tells you when it covers only some of the deck's games.
+- The end-of-game console summary lists the new figures.
+
 ### Settings
 
 - **A Deck naming card** under Features, on by default. The names come from one file the tracker downloads from `decks.tappstracker.com` at most once a day, and a copy ships with the app, so naming works offline and before the first download. Nothing about your games is sent. Switching it off stops the download; naming goes on with the file you have. Restore defaults switches it back on. The file is built from untapped.gg ladder data and MTGOFormatData's archetype rules (MIT).
+
+### Fixes
+
+- Traditional Draft and Traditional Sealed matches are recorded as best-of-three. They were labelled best-of-one.
 
 ## 0.7.8
 
@@ -99,14 +111,6 @@
 ### Game Detail
 
 - **Deck size and how many cards were left in each library.** Combat & Resources → Cards has two new rows for you and your opponent: **Deck size** (your opponent's counted from Arena's opening hand and library, so you can spot a 61-card or 80-card deck, and shown for past games too) and **Library left at the end**, from Arena's own count of each library. A game that ended right after a mill too big for Arena to log in full shows a dash rather than a number that might be wrong, and so do games recorded before this version. The deck page shows the average library left.
-
-### Damage counted correctly
-
-- **Damage dealt is now damage to your opponent, counted once.** A combat hit was usually counted twice, damage to creatures and planeswalkers counted as damage dealt, and life you paid (a shock land, "pay 2 life") counted as damage you dealt yourself, so Damage dealt was often far more than the life your opponent lost. The tracker now counts damage only from Arena's own damage events.
-- **New figures on Game Detail and the deck page:** **Damage to creatures & planeswalkers** and **Life paid** (life lost to your own cards without damage). Damage taken is the damage your opponent dealt you; drains ("each opponent loses 1 life") show in Life lost, not as damage.
-- **Your recent games are recounted.** Games recorded since the replay update (October 2026) are counted again from what they stored, for you and your opponent. Life paid shows a dash on a recounted game where the tracker never stored which card caused a loss (shock lands it can still tell). Older games keep their numbers and say **Old count**, with the details when you point at it.
-- **Decks are profiled on the new numbers.** A deck's damage averages and its Aggro / Midrange / Control profile use its newly counted games once it has five of them, or as many as its older ones, with cut-offs set for the new number so decks keep the profile they had; until then they use its older games, marked **Old count**. The two kinds are never averaged together, and pointing at an average tells you when it covers only some of the deck's games.
-- The end-of-game console summary lists the new figures.
 
 ### Faster with a long history
 

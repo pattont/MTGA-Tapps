@@ -751,3 +751,18 @@ def test_is_direct_challenge_format_matches_every_variant():
         assert is_direct_challenge_format(value)
     for value in (None, "", "Play", "Ladder", "Play_Brawl_Historic", "Jump_In_MSH"):
         assert not is_direct_challenge_format(value)
+
+
+def test_traditional_limited_queues_are_best_of_three():
+    # Arena's Traditional draft and sealed are best-of-three matches; the
+    # other limited queues are single games.
+    for raw, label, family in [
+        ("TradDraft_MSH_20260623", "Traditional Draft - MSH", "draft"),
+        ("TraditionalDraft_MSH_20260623", "Traditional Draft - MSH", "draft"),
+        ("Trad_Sealed_MSH_20260623", "Traditional Sealed - MSH", "sealed"),
+        ("TraditionalSealed_MSH_20260623", "Traditional Sealed - MSH", "sealed"),
+    ]:
+        normalized = normalize_match_format(raw)
+        assert (normalized.label, normalized.family, normalized.best_of) == (label, family, 3)
+    for raw in ("PremierDraft_MSH_20260623", "QuickDraft_MSH_20260623", "Sealed_MSH_20260623"):
+        assert normalize_match_format(raw).best_of == 1
