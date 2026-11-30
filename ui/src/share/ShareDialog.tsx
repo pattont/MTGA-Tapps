@@ -5,8 +5,8 @@
  * Lazy-loaded by the game page, so none of this is in the main bundle.
  */
 import { Check, Copy, Download, FileText } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ReplayUnavailableError, fetchReplay, type GameDetail } from '../api';
+import { use, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ReplayUnavailableError, fetchReplay, type GameDetail, type GameShare } from '../api';
 import { DeckModal } from '../components/DeckModal';
 import { FeatureSwitch } from '../components/FeatureSwitch';
 import { outcomeTone } from '../format';
@@ -16,7 +16,7 @@ import { exportFileName } from '../replay/export/videoPlan';
 import { loadPrefs } from '../replay/prefs';
 import { shareFileBase } from './fileName';
 import { downloadGameReport } from './pdfLoader';
-import { SharePdfPreview, type PdfPreviewLife } from './SharePdfPreview';
+import { SharePdfPreview, type PdfPreviewFacts, type PdfPreviewLife } from './SharePdfPreview';
 import { handCardKind, mentionsName, shareGameFromDetail } from './shareGame';
 import { loadSharePref, saveSharePref } from './sharePrefs';
 import { ShareVideoBlock, type ShareVideo } from './ShareVideoBlock';
@@ -139,25 +139,43 @@ function FieldWarning({ id, text }: { id: string; text: string }) {
 
 export default function ShareDialog({
   detail,
+  share,
   returnHash,
   returnFocus,
   onClose,
 }: {
   detail: GameDetail;
+  /**
+   * The game's share extras (`/api/game/share`), started when Share was
+   * clicked; null when they could not be read. The dialog waits for them
+   * (inside the page's Suspense) so its text starts from the reason as
+   * stored, as the report says it.
+   */
+  share: Promise<GameShare | null>;
   /** The game page's address, for the replay's back link. */
   returnHash: string;
   returnFocus: HTMLElement | null;
   onClose: () => void;
 }) {
-  // Read once: the page refreshes its payload while the dialog is open.
-  const [game] = useState(() => shareGameFromDetail(detail));
+  const stored = use(share);
+  // Read once: the page refreshes its payload while the dialog is open. The
+  // game page merges older "conceded/disconnected" reasons into "conceded";
+  // shared text says the reason as stored, like the report.
+  const [game] = useState(() => {
+    const base = shareGameFromDetail(detail);
+    return stored ? { ...base, outcomeReason: stored.outcome_reason?.trim() || null } : base;
+  });
   const [extras] = useState(() => ({
-    life: (detail.life_curve ?? [])
-      .filter((point) => point.turn_number !== null)
-      .map((point): PdfPreviewLife => ({ turn: point.turn_number ?? 0, you: point.player_life, them: point.opponent_life })),
-    hand: [...(detail.opening_hand ?? [])]
-      .sort((a, b) => a.hand_position - b.hand_position)
-      .map((card) => handCardKind(card.type_category)),
+    pdf: {
+      life: (detail.life_curve ?? [])
+        .filter((point) => point.turn_number !== null)
+        .map((point): PdfPreviewLife => ({ turn: point.turn_number ?? 0, you: point.player_life, them: point.opponent_life })),
+      hand: [...(detail.opening_hand ?? [])]
+        .sort((a, b) => a.hand_position - b.hand_position)
+        .map((card) => handCardKind(card.type_category)),
+      hasTurns: (detail.timeline ?? []).length > 0,
+      hasDraws: (detail.draw_quality?.total_draws ?? 0) > 0,
+    } satisfies PdfPreviewFacts,
     replayUnavailable: replayState(detail.game.replay) === 'unavailable' ? (detail.game.replay?.reason ?? null) : undefined,
   }));
   const summary = useMemo(() => shareSummary(game), [game]);
@@ -516,7 +534,11 @@ export default function ShareDialog({
 
         <section className="share-panel share-panel-fill" id="share-panel-pdf" role="tabpanel" aria-labelledby="share-tab-pdf" hidden={tab !== 'pdf'}>
           <div className="share-pdf-row">
-            <p>Two pages: the result and both decks, opening hand, life by turn, the game&apos;s stats, draw quality and your notes.</p>
+            <p>
+              The result and both decks, opening hand, life by turn, the game&apos;s numbers and draw status
+              {game.note ? ' and your notes' : ''}
+              {extras.pdf.hasTurns ? ', then every turn of the game.' : '.'}
+            </p>
             <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF theme">
               {(['light', 'dark'] as const).map((theme) => (
                 <button key={theme} type="button" aria-pressed={pdfTheme === theme} onClick={() => setPdfTheme(theme)}>
@@ -535,7 +557,7 @@ export default function ShareDialog({
             </p>
           ) : null}
           <div className="share-grow share-pdf-preview">
-            <SharePdfPreview theme={pdfTheme} game={game} life={extras.life} hand={extras.hand} />
+            <SharePdfPreview theme={pdfTheme} game={game} facts={extras.pdf} hideName={hideName} />
           </div>
         </section>
       </div>

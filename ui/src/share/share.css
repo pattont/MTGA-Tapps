@@ -718,14 +718,19 @@
   background: var(--surface);
 }
 
-/* The two pages: each page keeps a US Letter shape and scales its contents
-   with its own width (cqi), so the drawing holds at any size. */
+/* The report's pages, drawn: each keeps a US Letter shape and scales its
+   contents with its own width (cqi). Colours are the report's palette
+   (share/pdf/theme.ts), set inline by SharePdfPreview as --pg-* variables. */
 .share-pdf-pages {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.share-pdf-pages.share-pdf-one {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .share-pdf-pages figure {
@@ -750,21 +755,8 @@
 }
 
 .share-pdf-page {
-  --pg-bg: #171d23;
-  --pg-panel: #1f2730;
-  --pg-line: #303a45;
-  --pg-text: #edf2f7;
-  --pg-muted: #9aa7b5;
-  --pg-bar: color-mix(in srgb, var(--pg-muted) 32%, transparent);
-  --pg-gold: #f0c66c;
-  --pg-win: #7bd88f;
-  --pg-loss: #f28b82;
-  --pg-draw: #d48fe8;
-  --pg-you: #5fd4c4;
-  --pg-them: #f28b82;
-  --pg-play: #5fd4c4;
-  --pg-draw-side: #b79df7;
   container-type: inline-size;
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2.1cqi;
@@ -772,7 +764,7 @@
   width: min(100cqw, calc(100cqh * 8.5 / 11));
   aspect-ratio: 8.5 / 11;
   overflow: hidden;
-  padding: 4.6cqi 5.2cqi 4.2cqi;
+  padding: 4.6cqi 5.9cqi 4.2cqi;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--pg-bg);
@@ -783,24 +775,23 @@
 }
 
 .share-pdf-light .share-pdf-page {
-  --pg-bg: #ffffff;
-  --pg-panel: #f3f5f8;
-  --pg-line: #d5dce5;
-  --pg-text: #1a2230;
-  --pg-muted: #5c6b80;
-  --pg-gold: #a0600a;
-  --pg-win: #0d8040;
-  --pg-loss: #d3222a;
-  --pg-draw: #9333b8;
-  --pg-you: #0b7d6e;
-  --pg-them: #d3222a;
-  --pg-play: #0b7d6e;
-  --pg-draw-side: #6b46c1;
   box-shadow: 0 10px 28px rgb(15 23 42 / 18%);
 }
 
 .share-pdf-page > * {
+  position: relative;
   flex: 0 0 auto;
+}
+
+/* The dark report's card-art band behind the header. */
+.share-pdf-page > .share-pdf-hero {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 30cqi;
+  background:
+    radial-gradient(60% 120% at 18% 10%, color-mix(in srgb, #4f8fd8 34%, transparent), transparent 70%),
+    radial-gradient(55% 120% at 85% 0%, color-mix(in srgb, #e0603f 30%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--pg-hero), var(--pg-bg));
 }
 
 .share-pdf-head {
@@ -809,12 +800,18 @@
   justify-content: space-between;
   gap: 3cqi;
   padding-bottom: 2.4cqi;
+}
+
+.share-pdf-light .share-pdf-head {
   border-bottom: 0.3cqi solid var(--pg-line);
 }
 
 .share-pdf-brand {
   display: block;
-  color: var(--pg-gold);
+  background: linear-gradient(180deg, var(--pg-wordmark-1), var(--pg-wordmark-2) 55%, var(--pg-wordmark-3));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   font-size: 4.4cqi;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -836,17 +833,19 @@
   display: grid;
   justify-items: end;
   gap: 0.4cqi;
-  color: var(--pg-muted);
+  color: var(--pg-subtle);
   font-size: 2.3cqi;
+}
+
+.share-pdf-head-right > span:first-child {
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
+  font-weight: 700;
 }
 
 .share-pdf-head-right b {
   color: var(--pg-text);
   font-size: 3cqi;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .share-pdf-result {
@@ -858,20 +857,35 @@
 .share-pdf-badge {
   display: grid;
   flex: 0 0 auto;
-  place-items: center;
-  width: 15cqi;
-  height: 13cqi;
-  border: 0.4cqi solid currentColor;
+  align-content: center;
+  justify-items: center;
+  gap: 0.6cqi;
+  width: 21cqi;
+  min-height: 15cqi;
+  padding: 1.4cqi;
+  box-sizing: border-box;
+  border: 0.35cqi solid var(--pg-border);
   border-radius: 1.6cqi;
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  font-size: 4.8cqi;
+  background: var(--pg-surface);
+  text-align: center;
+}
+
+.share-pdf-badge b {
+  font-size: 5.6cqi;
   font-weight: 900;
+  line-height: 1;
   text-transform: uppercase;
 }
 
-.share-pdf-win { color: var(--pg-win); }
-.share-pdf-loss { color: var(--pg-loss); }
-.share-pdf-draw { color: var(--pg-draw); }
+.share-pdf-badge small {
+  font-size: 1.7cqi;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.share-pdf-badge-win { border-color: var(--pg-win-border); background: var(--pg-win-bg); color: var(--pg-win); }
+.share-pdf-badge-loss { border-color: var(--pg-loss-border); background: var(--pg-loss-bg); color: var(--pg-loss); }
+.share-pdf-badge-other { color: var(--pg-muted); }
 
 .share-pdf-title {
   display: grid;
@@ -881,7 +895,7 @@
 
 .share-pdf-title b {
   overflow: hidden;
-  color: var(--pg-gold);
+  color: var(--pg-title);
   font-size: 5cqi;
   line-height: 1.15;
   text-overflow: ellipsis;
@@ -890,31 +904,42 @@
 
 .share-pdf-title > span {
   overflow: hidden;
-  color: var(--pg-muted);
+  color: var(--pg-text);
   font-size: 3.1cqi;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.share-pdf-title em {
+  color: var(--pg-subtle);
+  font-size: 2.3cqi;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
 .share-pdf-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 1.2cqi;
   margin-top: 0.4cqi;
 }
 
 .share-pdf-chips i {
   padding: 0.3cqi 1.6cqi;
-  border: 0.3cqi solid var(--pg-line);
+  border: 0.3cqi solid transparent;
   border-radius: 99px;
-  color: var(--pg-text);
   font-size: 2.3cqi;
   font-style: normal;
   font-weight: 650;
 }
 
-.share-pdf-chips .share-pdf-side-play { color: var(--pg-play); border-color: color-mix(in srgb, var(--pg-play) 50%, var(--pg-line)); }
-.share-pdf-chips .share-pdf-side-draw { color: var(--pg-draw-side); border-color: color-mix(in srgb, var(--pg-draw-side) 50%, var(--pg-line)); }
+.share-pdf-chips .share-pdf-chip-plain { padding-left: 0; color: var(--pg-muted); }
+.share-pdf-chips .share-pdf-chip-plain:first-child { color: var(--pg-text); font-weight: 750; }
+.share-pdf-chips .share-pdf-side-play { border-color: color-mix(in srgb, var(--pg-play) 55%, transparent); background: var(--pg-play-bg); color: var(--pg-play); }
+.share-pdf-chips .share-pdf-side-draw { border-color: color-mix(in srgb, var(--pg-on-draw) 55%, transparent); background: var(--pg-on-draw-bg); color: var(--pg-on-draw); }
 
 .share-pdf-label {
   display: block;
@@ -923,24 +948,30 @@
   font-weight: 750;
 }
 
+.share-pdf-label-gold {
+  color: var(--pg-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 2.2cqi;
+}
+
 .share-pdf-hand {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 1.2cqi;
   margin-top: -0.8cqi;
-  padding: 0 3cqi;
 }
 
 .share-pdf-hand i {
   --tint: #8a919c;
   aspect-ratio: 63 / 88;
-  border: 0.3cqi solid color-mix(in srgb, var(--tint) 60%, var(--pg-line));
+  border: 0.45cqi solid #15171a;
   border-radius: 0.9cqi;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--tint) 42%, var(--pg-panel)) 0 15%, transparent 15%),
-    linear-gradient(180deg, transparent 20%, color-mix(in srgb, var(--tint) 30%, var(--pg-panel)) 20% 55%, transparent 55%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tint) 42%, var(--pg-placeholder)) 0 15%, transparent 15%),
+    linear-gradient(180deg, transparent 20%, color-mix(in srgb, var(--tint) 34%, var(--pg-placeholder)) 20% 55%, transparent 55%),
     linear-gradient(180deg, transparent 64%, color-mix(in srgb, var(--pg-muted) 30%, transparent) 64% 68%, transparent 68% 74%, color-mix(in srgb, var(--pg-muted) 30%, transparent) 74% 78%, transparent 78%),
-    var(--pg-panel);
+    var(--pg-placeholder);
 }
 
 .share-pdf-hand .share-pdf-card-land { --tint: #a88c5c; }
@@ -949,8 +980,12 @@
 
 .share-pdf-split {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: 1.4fr 1fr;
   gap: 2.4cqi;
+}
+
+.share-pdf-split.share-pdf-split-one {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .share-pdf-box {
@@ -958,8 +993,9 @@
   align-content: start;
   gap: 1.2cqi;
   padding: 1.8cqi 2cqi;
-  border: 0.3cqi solid var(--pg-line);
+  border: 0.3cqi solid var(--pg-border);
   border-radius: 1.4cqi;
+  background: var(--pg-panel);
 }
 
 .share-pdf-chart {
@@ -969,7 +1005,7 @@
 }
 
 .share-pdf-grid {
-  stroke: var(--pg-line);
+  stroke: var(--pg-chart-grid);
   stroke-width: 0.5;
   vector-effect: non-scaling-stroke;
 }
@@ -981,8 +1017,8 @@
   vector-effect: non-scaling-stroke;
 }
 
-.share-pdf-line-you { stroke: var(--pg-you); }
-.share-pdf-line-them { stroke: var(--pg-them); stroke-dasharray: 3 2; }
+.share-pdf-line-you { stroke: var(--pg-chart-you); }
+.share-pdf-line-them { stroke: var(--pg-chart-them); stroke-dasharray: 3 2; }
 
 .share-pdf-stat {
   display: grid;
@@ -996,11 +1032,12 @@
 .share-pdf-stat i,
 .share-pdf-tiles i,
 .share-pdf-notes i,
-.share-pdf-turn i {
+.share-pdf-cell i,
+.share-pdf-final i {
   display: block;
   height: 1.5cqi;
   border-radius: 99px;
-  background: var(--pg-bar);
+  background: color-mix(in srgb, var(--pg-muted) 32%, transparent);
 }
 
 .share-pdf-stat b {
@@ -1019,8 +1056,9 @@
   display: grid;
   gap: 1.1cqi;
   padding: 1.6cqi 1.8cqi;
-  border: 0.3cqi solid var(--pg-line);
+  border: 0.3cqi solid var(--pg-border);
   border-radius: 1.2cqi;
+  background: var(--pg-panel);
 }
 
 .share-pdf-tiles b {
@@ -1034,31 +1072,50 @@
   display: grid;
   gap: 1.2cqi;
   padding: 1.8cqi 2cqi;
-  border: 0.3cqi solid color-mix(in srgb, var(--pg-gold) 45%, var(--pg-line));
+  border: 0.3cqi solid var(--pg-border);
+  border-left: 0.7cqi solid var(--pg-accent);
   border-radius: 1.4cqi;
-  background: color-mix(in srgb, var(--pg-gold) 7%, transparent);
+  background: var(--pg-note);
 }
 
 .share-pdf-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 1.4cqi;
   margin-top: auto;
   padding: 1.6cqi 2.2cqi;
-  border: 0.3cqi solid var(--pg-line);
+  border: 0.3cqi solid var(--pg-border);
   border-radius: 1.4cqi;
-  background: var(--pg-panel);
+  background: var(--pg-footer);
+}
+
+.share-pdf-foot .share-pdf-pips {
+  margin: 0;
+}
+
+.share-pdf-foot .share-pdf-pips i {
+  width: 1.9cqi;
+  height: 1.9cqi;
 }
 
 .share-pdf-foot .share-pdf-brand {
-  font-size: 3cqi;
+  font-size: 2.6cqi;
+}
+
+.share-pdf-foot-line {
+  flex: 0 0 18%;
+  height: 1.2cqi;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--pg-muted) 30%, transparent);
 }
 
 .share-pdf-domain {
+  margin-left: auto;
   padding: 0.4cqi 2cqi;
+  border: 0.3cqi solid var(--pg-link-border);
   border-radius: 99px;
-  background: var(--pg-gold);
-  color: var(--pg-bg);
+  background: var(--pg-link-bg);
+  color: var(--pg-link-text);
   font-size: 2.2cqi;
   font-weight: 800;
 }
@@ -1070,59 +1127,79 @@
 
 .share-pdf-turns {
   display: grid;
-  gap: 0;
   margin-top: -0.8cqi;
+  border: 0.3cqi solid var(--pg-border);
+  border-radius: 1.2cqi;
+  overflow: hidden;
 }
 
 .share-pdf-turn {
   display: grid;
-  grid-template-columns: 4cqi minmax(0, 1fr) 12cqi;
+  grid-template-columns: 6cqi minmax(0, 1fr) minmax(0, 1fr) 12cqi;
   align-items: center;
-  gap: 2cqi;
-  padding: 1.15cqi 1.4cqi;
-  border-bottom: 0.2cqi solid var(--pg-line);
+  gap: 1.6cqi;
+  padding: 1.05cqi 1.4cqi;
+  border-top: 0.2cqi solid var(--pg-line);
 }
 
 .share-pdf-turn b {
-  color: var(--pg-muted);
+  color: var(--pg-text);
   font-size: 2.4cqi;
   font-variant-numeric: tabular-nums;
 }
 
 .share-pdf-turn em {
   color: var(--pg-muted);
-  font-size: 2.3cqi;
+  font-size: 2.2cqi;
   font-style: normal;
-  font-weight: 650;
+  font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.share-pdf-turn-you {
-  box-shadow: inset 0.6cqi 0 0 var(--pg-you);
+.share-pdf-turn-head {
+  border-top: 0;
+  background: var(--pg-surface);
 }
 
-.share-pdf-turn-you i {
-  background: color-mix(in srgb, var(--pg-you) 40%, transparent);
+.share-pdf-turn-head b {
+  color: var(--pg-subtle);
+  font-size: 1.9cqi;
+  text-transform: uppercase;
 }
 
-.share-pdf-turn-them {
-  box-shadow: inset 0.6cqi 0 0 var(--pg-them);
+.share-pdf-turn-head em {
+  overflow: hidden;
+  font-size: 2cqi;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.share-pdf-turn-them i {
-  margin-left: auto;
-  background: color-mix(in srgb, var(--pg-them) 34%, transparent);
+.share-pdf-turn-head em:last-child { text-align: right; }
+.share-pdf-turn-head .share-pdf-you { color: var(--pg-you); }
+.share-pdf-turn-head .share-pdf-them { color: var(--pg-them); }
+
+.share-pdf-turn-you .share-pdf-cell:nth-child(2) { background: var(--pg-you-tint); }
+.share-pdf-turn-them .share-pdf-cell:nth-child(3) { background: var(--pg-them-tint); }
+
+.share-pdf-cell {
+  display: block;
+  padding: 0.6cqi;
+  border-radius: 0.6cqi;
 }
+
+.share-pdf-turn-you .share-pdf-cell i { background: color-mix(in srgb, var(--pg-you) 45%, transparent); }
+.share-pdf-turn-them .share-pdf-cell i { background: color-mix(in srgb, var(--pg-them) 40%, transparent); }
 
 .share-pdf-final {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 2.4cqi;
   padding: 2.2cqi 2.6cqi;
-  border: 0.3cqi solid currentColor;
+  border: 0.3cqi solid var(--pg-border);
   border-radius: 1.4cqi;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: var(--pg-surface);
   font-size: 3.4cqi;
 }
 
@@ -1131,10 +1208,15 @@
 }
 
 .share-pdf-final span {
-  color: var(--pg-text);
+  margin-left: auto;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+
+.share-pdf-final-win { border-color: var(--pg-win-border); background: var(--pg-win-bg); }
+.share-pdf-final-win b { color: var(--pg-win); }
+.share-pdf-final-loss { border-color: var(--pg-loss-border); background: var(--pg-loss-bg); }
+.share-pdf-final-loss b { color: var(--pg-loss); }
 
 /* Phones: the dialog fills the screen and the tab body scrolls. */
 @media (max-width: 560px) {

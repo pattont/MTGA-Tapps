@@ -1,17 +1,23 @@
 /**
- * Downloads a game's two-page PDF report. The report generator lives in
- * `share/pdf/` and is loaded only when a report is asked for; until it is
- * part of the build this rejects with a plain message the dialog shows.
+ * Downloads a game's PDF report. The report maker (`share/pdf/`, with
+ * @react-pdf/renderer and its fonts) is its own chunk, loaded here the first
+ * time Download PDF is clicked: never with the dialog or the game page.
  */
 export interface GameReportOptions {
   theme: 'light' | 'dark';
   hideOpponentName: boolean;
 }
 
-export const PDF_NOT_AVAILABLE = 'The PDF report is not available yet.';
+export const PDF_NOT_LOADED = 'Could not load the PDF maker. Reload the page and try again.';
 
+/** Rejects with an Error whose message the dialog shows as it is. */
 export async function downloadGameReport(gameId: string, options: GameReportOptions): Promise<void> {
-  void gameId;
-  void options;
-  throw new Error(PDF_NOT_AVAILABLE);
+  let report: typeof import('./pdf');
+  try {
+    report = await import('./pdf');
+  } catch (error) {
+    // A stale page after an update, or the dashboard gone.
+    throw new Error(PDF_NOT_LOADED, { cause: error });
+  }
+  await report.downloadGameReport(gameId, options);
 }

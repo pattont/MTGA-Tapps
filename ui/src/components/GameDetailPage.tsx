@@ -17,6 +17,8 @@ import {
 import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
+  fetchGameShare,
+  type GameShare,
   type DeckChangeCard,
   type GameDetail,
   type GameDrawnCardRow,
@@ -67,6 +69,11 @@ type LoadState =
 
 // The Share dialog (and the replay maths it uses) loads only when it opens.
 const ShareDialog = lazy(() => import('../share/ShareDialog'));
+
+/** The dialog's extras; a failure leaves the dialog to the page's own payload. */
+function shareExtrasOf(gameId: string): Promise<GameShare | null> {
+  return fetchGameShare(gameId).catch(() => null);
+}
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
@@ -435,7 +442,8 @@ export function GameDetailPage({
   const [, setAnnotationLoaded] = useState(false);
   // The note as last saved here: the payload catches up on its next refresh.
   const [savedNote, setSavedNote] = useState<string | null>(null);
-  const [shareOpen, setShareOpen] = useState(openShare);
+  // The share extras are asked for as the dialog opens (an event, or ?share=1), never while rendering it.
+  const [shareExtras, setShareExtras] = useState<Promise<GameShare | null> | null>(() => (openShare ? shareExtrasOf(gameId) : null));
   const [shareOpener, setShareOpener] = useState<HTMLElement | null>(null);
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
@@ -977,7 +985,7 @@ export function GameDetailPage({
           aria-haspopup="dialog"
           onClick={(event) => {
             setShareOpener(event.currentTarget);
-            setShareOpen(true);
+            setShareExtras(shareExtrasOf(gameId));
           }}
         >
           <Share2 aria-hidden="true" />
@@ -990,13 +998,14 @@ export function GameDetailPage({
           variant="button"
         />
       </div>
-      {shareOpen ? (
+      {shareExtras ? (
         <Suspense fallback={null}>
           <ShareDialog
+            share={shareExtras}
             detail={savedNote === null ? detail : { ...detail, annotation: { game_id: gameId, tags: [], ...detail.annotation, note: savedNote } }}
             returnHash={currentGameHash}
             returnFocus={shareOpener}
-            onClose={() => setShareOpen(false)}
+            onClose={() => setShareExtras(null)}
           />
         </Suspense>
       ) : null}

@@ -1,11 +1,16 @@
 /**
- * A drawing of the PDF report's two pages, in the chosen theme, with this
- * game's result, decks and life totals. An illustration of the layout, not
- * the report itself: the text bars stand in for its tables.
+ * A drawing of the PDF report's pages in the chosen theme, with this game's
+ * result, decks and life totals. An illustration of the layout, not the
+ * report itself: bars stand in for its tables and text. It shows only the
+ * sections the report will have for this game, in the report's own colours
+ * (`share/pdf/theme.ts`).
  */
+import type { CSSProperties } from 'react';
 import { PRODUCT_DOMAIN, PRODUCT_NAME } from '../branding';
 import { formatDate } from '../format';
 import { cleanDeckName } from './deckName';
+import { endReason } from './endReason';
+import { MANA_BG, THEMES } from './pdf/theme';
 import { formatInfo, sideText, type HandCardKind, type ShareGame } from './shareGame';
 
 export interface PdfPreviewLife {
@@ -14,27 +19,86 @@ export interface PdfPreviewLife {
   them: number;
 }
 
-const PIP_COLORS: Record<string, string> = { W: '#f3e7bf', U: '#4f8fd8', B: '#6f6475', R: '#e0603f', G: '#3f9b62' };
+export interface PdfPreviewFacts {
+  life: PdfPreviewLife[];
+  /** The kept hand's cards in order; empty when the game has none (the report leaves the section out). */
+  hand: HandCardKind[];
+  /** Whether the report has its turn-by-turn pages (the game has a timeline). */
+  hasTurns: boolean;
+  /** Whether the report has its draw tiles (the game has draws). */
+  hasDraws: boolean;
+}
 
+/** The report's palette as CSS variables, so the drawing can never drift from it. */
+function palette(theme: 'light' | 'dark'): CSSProperties {
+  const t = THEMES[theme];
+  const vars: Record<string, string> = {
+    '--pg-bg': t.bg,
+    '--pg-panel': t.panel,
+    '--pg-surface': t.surface,
+    '--pg-footer': t.footer,
+    '--pg-text': t.text,
+    '--pg-muted': t.muted,
+    '--pg-subtle': t.subtle,
+    '--pg-border': t.border,
+    '--pg-line': t.rowLine,
+    '--pg-accent': t.accent,
+    '--pg-title': theme === 'dark' ? t.accentStrong : t.text,
+    '--pg-win': t.success,
+    '--pg-win-bg': t.successBg,
+    '--pg-win-border': t.successBorder,
+    '--pg-loss': t.danger,
+    '--pg-loss-bg': t.dangerBg,
+    '--pg-loss-border': t.dangerBorder,
+    '--pg-play': t.onPlay,
+    '--pg-play-bg': t.onPlayBg,
+    '--pg-on-draw': t.onDraw,
+    '--pg-on-draw-bg': t.onDrawBg,
+    '--pg-you': t.you,
+    '--pg-them': t.opp,
+    '--pg-you-tint': t.youTint,
+    '--pg-them-tint': t.oppTint,
+    '--pg-note': t.noteBg,
+    '--pg-chart-you': t.chartYou,
+    '--pg-chart-them': t.chartOpp,
+    '--pg-chart-grid': t.chartGrid,
+    '--pg-chart-band': t.chartBand,
+    '--pg-wordmark-1': t.wordmark[0],
+    '--pg-wordmark-2': t.wordmark[1],
+    '--pg-wordmark-3': t.wordmark[2],
+    '--pg-link-text': t.linkText,
+    '--pg-link-bg': t.linkBg,
+    '--pg-link-border': t.linkBorder,
+    '--pg-placeholder': t.placeholder,
+    '--pg-hero': t.heroBase,
+  };
+  return vars as CSSProperties;
+}
 
-/** Widths for the text bars: steady from game to game, varied from row to row. */
+/** Widths for the stand-in text: steady from game to game, varied from row to row. */
 const bar = (seed: number, min = 30, span = 55) => `${min + ((seed * 37) % span)}%`;
 
-function Header({ game, page }: { game: ShareGame; page: 1 | 2 }) {
+function Pips() {
+  return (
+    <span className="share-pdf-pips" aria-hidden="true">
+      {'wubrg'.split('').map((c) => (
+        <i key={c} style={{ background: MANA_BG[c] }} />
+      ))}
+    </span>
+  );
+}
+
+function Header({ game, page }: { game: ShareGame; page: number }) {
   return (
     <div className="share-pdf-head">
       <div>
         <span className="share-pdf-brand">{PRODUCT_NAME}</span>
-        <span className="share-pdf-pips" aria-hidden="true">
-          {'WUBRG'.split('').map((c) => (
-            <i key={c} style={{ background: PIP_COLORS[c] }} />
-          ))}
-        </span>
+        <Pips />
       </div>
       <div className="share-pdf-head-right">
         <span>Game report</span>
         <b>{game.startedAt ? formatDate(game.startedAt) : ''}</b>
-        <span>Page {page} of 2</span>
+        <span>Page {page}</span>
       </div>
     </div>
   );
@@ -43,13 +107,16 @@ function Header({ game, page }: { game: ShareGame; page: 1 | 2 }) {
 function Footer() {
   return (
     <div className="share-pdf-foot">
+      <Pips />
       <span className="share-pdf-brand">{PRODUCT_NAME}</span>
+      <i className="share-pdf-foot-line" />
       <span className="share-pdf-domain">{PRODUCT_DOMAIN}</span>
     </div>
   );
 }
 
-function LifeChart({ life, start }: { life: PdfPreviewLife[]; start: number }) {
+function LifeChart({ life }: { life: PdfPreviewLife[] }) {
+  const start = life[0] ? Math.max(life[0].you, life[0].them) : 20;
   const points = life.length ? life : [{ turn: 0, you: start, them: start }];
   const lastTurn = Math.max(1, ...points.map((p) => p.turn));
   const values = points.flatMap((p) => [p.you, p.them]);
@@ -57,14 +124,21 @@ function LifeChart({ life, start }: { life: PdfPreviewLife[]; start: number }) {
   const bottom = Math.min(0, ...values);
   const x = (turn: number) => (turn / lastTurn) * 100;
   const y = (value: number) => 4 + ((top - value) / Math.max(1, top - bottom)) * 52;
-  const line = (pick: (p: PdfPreviewLife) => number) => points.map((p) => `${x(p.turn).toFixed(1)},${y(pick(p)).toFixed(1)}`).join(' ');
+  // Life holds until it changes: steps, as the report draws them.
+  const steps = (pick: (p: PdfPreviewLife) => number) =>
+    points
+      .map((p, i) => {
+        const here = `${x(p.turn).toFixed(1)},${y(pick(p)).toFixed(1)}`;
+        return i === 0 ? here : `${x(p.turn).toFixed(1)},${y(pick(points[i - 1])).toFixed(1)} ${here}`;
+      })
+      .join(' ');
   return (
     <svg className="share-pdf-chart" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
       {[0, 1, 2, 3].map((i) => (
         <line key={i} x1="0" x2="100" y1={4 + i * 17.3} y2={4 + i * 17.3} className="share-pdf-grid" />
       ))}
-      <polyline points={line((p) => p.them)} className="share-pdf-line-them" />
-      <polyline points={line((p) => p.you)} className="share-pdf-line-you" />
+      <polyline points={steps((p) => p.them)} className="share-pdf-line-them" />
+      <polyline points={steps((p) => p.you)} className="share-pdf-line-you" />
     </svg>
   );
 }
@@ -72,55 +146,88 @@ function LifeChart({ life, start }: { life: PdfPreviewLife[]; start: number }) {
 export function SharePdfPreview({
   theme,
   game,
-  life,
-  hand,
+  facts,
+  hideName,
 }: {
   theme: 'light' | 'dark';
   game: ShareGame;
-  life: PdfPreviewLife[];
-  /** The kept hand's cards in order; seven blanks when unknown. */
-  hand: HandCardKind[];
+  facts: PdfPreviewFacts;
+  hideName: boolean;
 }) {
-  const tone = game.outcome === 'win' ? 'win' : game.outcome === 'loss' ? 'loss' : 'draw';
-  const result = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: '?' }[game.outcome];
-  const format = formatInfo(game.formatLabel).short;
+  const tone = game.outcome === 'win' ? 'win' : game.outcome === 'loss' ? 'loss' : 'other';
+  const word = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: 'Unknown' }[game.outcome];
+  const reason =
+    game.outcome === 'unknown' ? 'Result not recorded' : (endReason(game.outcomeReason, game.outcome)?.text ?? null);
+  const format = [formatInfo(game.formatLabel).short, game.matchGame].filter(Boolean).join(' · ');
   const side = sideText(game);
-  const start = life[0] ? Math.max(life[0].you, life[0].them) : 20;
-  const cards: Array<HandCardKind | null> = hand.length ? hand.slice(0, 7) : Array.from({ length: 7 }, () => null);
+  const opponent = hideName ? 'Opponent' : (game.opponentName ?? 'Opponent');
+  const theirDeck = game.theirDeck ? cleanDeckName(game.theirDeck) : null;
+  const pages = facts.hasTurns ? 2 : 1;
+  const length = [
+    game.durationSeconds ? `${Math.max(1, Math.round(game.durationSeconds / 60))} min` : null,
+    game.turns ? `${game.turns} turns` : null,
+  ].filter(Boolean);
   const rows = Math.max(6, Math.min(14, game.turns ?? 10));
-  const lifeAt = new Map(life.map((p) => [p.turn, p]));
-  const lifeText = (n: number | null) => (n === null ? '—' : String(n));
+  const lifeAt = new Map(facts.life.map((p) => [p.turn, p]));
+  const life = (n: number | null) => (n === null ? '—' : String(n));
+  const ending = (
+    <div className={`share-pdf-final share-pdf-final-${tone}`}>
+      <b>{{ win: 'Victory', loss: 'Defeat', draw: 'Draw', unknown: 'Game over' }[game.outcome]}</b>
+      <i style={{ width: '34%' }} />
+      <span>
+        {life(game.yourLife)} – {life(game.theirLife)}
+      </span>
+    </div>
+  );
   return (
-    <div className={`share-pdf-pages share-pdf-${theme}`} aria-label={`Preview of the ${theme} report`} role="img">
+    <div
+      className={`share-pdf-pages share-pdf-${theme}${pages === 1 ? ' share-pdf-one' : ''}`}
+      style={palette(theme)}
+      aria-label={`Preview of the ${theme} report`}
+      role="img"
+    >
       <figure>
         <div className="share-pdf-sheet">
           <div className="share-pdf-page">
+            {theme === 'dark' ? <span className="share-pdf-hero" aria-hidden="true" /> : null}
             <Header game={game} page={1} />
             <div className="share-pdf-result">
-              <span className={`share-pdf-badge share-pdf-${tone}`}>{result}</span>
+              <span className={`share-pdf-badge share-pdf-badge-${tone}`}>
+                <b>{word}</b>
+                {reason ? <small>{reason}</small> : null}
+              </span>
               <div className="share-pdf-title">
-                <b>{cleanDeckName(game.yourDeck) || 'Your deck'}</b>
-                <span>vs {game.theirDeck ? cleanDeckName(game.theirDeck) : 'Unknown deck'}</span>
+                <b>{cleanDeckName(game.yourDeck) || 'Unknown deck'}</b>
+                <span>
+                  <em>vs</em> {opponent}
+                  {theirDeck ? ` · ${theirDeck}` : ''}
+                </span>
                 <span className="share-pdf-chips">
-                  <i>{format}</i>
+                  <i className="share-pdf-chip-plain">{format}</i>
                   {side ? <i className={game.wentFirst ? 'share-pdf-side-play' : 'share-pdf-side-draw'}>{side[0].toUpperCase() + side.slice(1)}</i> : null}
-                  {game.turns !== null ? <i>{game.turns} turns</i> : null}
+                  {length.length ? <i className="share-pdf-chip-plain">{length.join(' · ')}</i> : null}
                 </span>
               </div>
             </div>
-            <span className="share-pdf-label">Opening hand</span>
-            <div className="share-pdf-hand">
-              {cards.map((kind, i) => (
-                <i key={i} className={kind ? `share-pdf-card-${kind}` : undefined} />
-              ))}
-            </div>
-            <div className="share-pdf-split">
-              <div className="share-pdf-box">
-                <span className="share-pdf-label">Life by turn</span>
-                <LifeChart life={life} start={start} />
-              </div>
+            {facts.hand.length ? (
+              <>
+                <span className="share-pdf-label">Opening hand</span>
+                <div className="share-pdf-hand">
+                  {facts.hand.slice(0, 7).map((kind, i) => (
+                    <i key={i} className={`share-pdf-card-${kind}`} />
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <div className={`share-pdf-split${facts.hasTurns ? '' : ' share-pdf-split-one'}`}>
+              {facts.hasTurns ? (
+                <div className="share-pdf-box">
+                  <span className="share-pdf-label">Life totals by turn</span>
+                  <LifeChart life={facts.life} />
+                </div>
+              ) : null}
               <div className="share-pdf-box share-pdf-stats">
-                <span className="share-pdf-label">This game</span>
+                <span className="share-pdf-label share-pdf-label-gold">This game</span>
                 {Array.from({ length: 7 }, (_, i) => (
                   <span key={i} className="share-pdf-stat">
                     <i style={{ width: bar(i + 1) }} />
@@ -130,60 +237,63 @@ export function SharePdfPreview({
                 ))}
               </div>
             </div>
-            <div className="share-pdf-tiles">
-              {[0, 1, 2, 3].map((i) => (
-                <span key={i}>
-                  <i style={{ width: bar(i + 3, 40, 40) }} />
-                  <b />
-                </span>
-              ))}
-            </div>
-            <div className="share-pdf-notes">
-              <span className="share-pdf-label">Notes</span>
-              {game.note ? (
-                <>
-                  <i style={{ width: '92%' }} />
-                  <i style={{ width: '64%' }} />
-                </>
-              ) : (
-                <i style={{ width: '38%' }} />
-              )}
-            </div>
+            {facts.hasDraws ? (
+              <div className="share-pdf-tiles">
+                {[0, 1, 2, 3].map((i) => (
+                  <span key={i}>
+                    <i style={{ width: bar(i + 3, 40, 40) }} />
+                    <b />
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {game.note ? (
+              <div className="share-pdf-notes">
+                <span className="share-pdf-label">Notes</span>
+                <i style={{ width: '92%' }} />
+                <i style={{ width: '64%' }} />
+              </div>
+            ) : null}
+            {facts.hasTurns ? null : ending}
             <Footer />
           </div>
         </div>
         <figcaption>Page 1</figcaption>
       </figure>
-      <figure>
-        <div className="share-pdf-sheet">
-          <div className="share-pdf-page">
-            <Header game={game} page={2} />
-            <span className="share-pdf-heading">Turn by turn</span>
-            <div className="share-pdf-turns">
-              {Array.from({ length: rows }, (_, i) => {
-                const turn = i + 1;
-                const point = lifeAt.get(turn);
-                const mine = game.wentFirst === null ? i % 2 === 0 : game.wentFirst === (i % 2 === 0);
-                return (
-                  <span key={turn} className={`share-pdf-turn ${mine ? 'share-pdf-turn-you' : 'share-pdf-turn-them'}`}>
-                    <b>{turn}</b>
-                    <i style={{ width: bar(turn, 22, 50) }} />
-                    <em>{point ? `${point.you} · ${point.them}` : ''}</em>
-                  </span>
-                );
-              })}
+      {facts.hasTurns ? (
+        <figure>
+          <div className="share-pdf-sheet">
+            <div className="share-pdf-page">
+              <Header game={game} page={2} />
+              <span className="share-pdf-heading">Turn by Turn</span>
+              <div className="share-pdf-turns">
+                <span className="share-pdf-turn share-pdf-turn-head">
+                  <b>Turn</b>
+                  <em className="share-pdf-you">You</em>
+                  <em className="share-pdf-them">{opponent}</em>
+                  <em>Life</em>
+                </span>
+                {Array.from({ length: rows }, (_, i) => {
+                  const turn = i + 1;
+                  const point = lifeAt.get(turn);
+                  const mine = game.wentFirst === null ? i % 2 === 0 : game.wentFirst === (i % 2 === 0);
+                  return (
+                    <span key={turn} className={`share-pdf-turn ${mine ? 'share-pdf-turn-you' : 'share-pdf-turn-them'}`}>
+                      <b>{turn}</b>
+                      <span className="share-pdf-cell">{mine ? <i style={{ width: bar(turn, 30, 55) }} /> : null}</span>
+                      <span className="share-pdf-cell">{mine ? null : <i style={{ width: bar(turn + 3, 30, 55) }} />}</span>
+                      <em>{point ? `${point.you} · ${point.them}` : ''}</em>
+                    </span>
+                  );
+                })}
+              </div>
+              {ending}
+              <Footer />
             </div>
-            <div className={`share-pdf-final share-pdf-${tone}`}>
-              <b>{game.outcome === 'win' ? 'Victory' : game.outcome === 'loss' ? 'Defeat' : game.outcome === 'draw' ? 'Draw' : 'Game over'}</b>
-              <span>
-                {lifeText(game.yourLife)} – {lifeText(game.theirLife)}
-              </span>
-            </div>
-            <Footer />
           </div>
-        </div>
-        <figcaption>Page 2</figcaption>
-      </figure>
+          <figcaption>Turn by turn</figcaption>
+        </figure>
+      ) : null}
     </div>
   );
 }
