@@ -7610,7 +7610,7 @@ _RESPONSE_CACHE_TTL_SECONDS = 60.0
 _RESPONSE_CACHE_TTL_PER_BUILD_SECOND = 30.0
 _RESPONSE_CACHE_TTL_MAX_SECONDS = 600.0
 #: Endpoints whose payload includes rows of the event log.
-_EVENT_LOG_PATHS = frozenset({"/api/game"})
+_EVENT_LOG_PATHS = frozenset({"/api/game", "/api/game/share"})
 _RESPONSE_CACHE_MAX_ENTRIES = 64
 #: All bodies together. All Games is 22 MB at 38,000 games: a count alone
 #: would let a few filters of it hold hundreds of megabytes.
@@ -8723,6 +8723,31 @@ class DashboardHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _send_game_share(self, parsed: Any) -> None:
+        """GET /api/game/share?id=<game_id>: the game report's extras (``game_share.py``)."""
+        from .game_share import game_share
+
+        no_store = {"Cache-Control": "no-store"}
+        text_type = "text/plain; charset=utf-8"
+        game_id = parse_qs(parsed.query).get("id", [None])[0]
+        if not game_id:
+            _send_bytes(self, 400, b"Missing required query parameter: id", text_type, no_store)
+            return
+        try:
+            body = cached_response(
+                self.db_path,
+                "/api/game/share",
+                parsed.query,
+                lambda: render_snapshot_json(game_share(self.db_path, game_id)),
+            )
+        except (FileNotFoundError, LookupError) as exc:
+            _send_bytes(self, 404, str(exc).encode("utf-8"), text_type, no_store)
+            return
+        except Exception as exc:  # noqa: BLE001 - report, never crash the server
+            _send_bytes(self, 500, str(exc).encode("utf-8"), text_type, no_store)
+            return
+        _send_bytes(self, 200, body, "application/json; charset=utf-8", no_store)
+
     def _send_replay(self, parsed: Any) -> None:
         """GET /api/replay?id=<game_id>: the replay stream (docs/REPLAY_FORMAT.md §2)."""
         from .replay_builder import replay_for_game
@@ -9083,6 +9108,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             _send_bytes(
                 self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
             )
+            return
+        if request_path == "/api/game/share":
+            self._send_game_share(parsed)
             return
         if request_path == "/api/replay":
             self._send_replay(parsed)

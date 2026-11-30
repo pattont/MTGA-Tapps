@@ -1,0 +1,304 @@
+import { describe, expect, it } from 'vitest';
+import { describeEnding, reasonText } from './ending';
+import { buildReportModel } from './model';
+import { cleanCardName, printable, printableName, queueText, reportFileName } from './text';
+import { baseDetail, baseShare, longGame, row } from './testGames';
+import { biggestHit, buildTurns } from './turns';
+
+const light = { theme: 'light' as const, hideOpponentName: false };
+
+describe('report file name', () => {
+  it('is your deck vs their deck and the day, lower case, tags in parentheses dropped', () => {
+    expect(reportFileName('Mono Blue Eluge (Reddit)', 'Mono-Red Burn', '2026-08-12T23:22:08')).toBe(
+      'mono-blue-eluge-vs-mono-red-burn-2026-08-12.pdf',
+    );
+    expect(reportFileName('Izzet Spells (2) (X)', 'Dimir', '2026-01-02T00:00:00')).toBe('izzet-spells-vs-dimir-2026-01-02.pdf');
+    expect(reportFileName("Lórien's  Elves!!", null, '2026-01-02')).toBe('lorien-s-elves-vs-opponent-2026-01-02.pdf');
+    expect(reportFileName(null, '', '')).toBe('my-deck-vs-opponent.pdf');
+  });
+
+  it('never carries the opponent player name', () => {
+    const model = buildReportModel(baseDetail(), baseShare(), light);
+    expect(model.fileName).toBe('izzet-spells-vs-mono-green-stompy-2026-08-12.pdf');
+    const detail = baseDetail();
+    detail.opponent.deck_label = null;
+    detail.opponent.deck_archetype = null;
+    expect(buildReportModel(detail, baseShare(), light).fileName).toBe('izzet-spells-vs-mono-green-2026-08-12.pdf');
+    detail.opponent.color_label = null;
+    detail.opponent.colors = '';
+    const bare = buildReportModel(detail, baseShare(), light);
+    expect(bare.fileName).toBe('izzet-spells-vs-opponent-2026-08-12.pdf');
+    expect(bare.oppDeck).toBeNull();
+  });
+});
+
+describe('text the fonts can draw', () => {
+  it('keeps Latin text and drops what the font cannot draw', () => {
+    expect(printable('Jötun Grunt — 2 − 1 · ok')).toBe('Jötun Grunt — 2 − 1 · ok');
+    expect(printable('🔥 Burn 🔥')).toBe('Burn');
+    expect(printableName('山田太郎', 'Opponent')).toBe('Opponent');
+    expect(printableName('Ana 🙂', 'Opponent')).toBe('Ana');
+  });
+
+  it('words queues the way the dashboard does, Casual for unranked', () => {
+    expect(queueText('Standard Best-of-1 (Unranked)')).toBe('Standard BO1 · Casual');
+    expect(queueText('Standard Best-of-3 (Ranked)')).toBe('Standard BO3 · Ranked');
+    expect(queueText('Premier Draft - MSH')).toBe('Premier Draft - MSH');
+    expect(queueText('Brawl (Ranked)')).toBe('Brawl · Ranked');
+  });
+
+  it('strips the console type suffix from card names', () => {
+    expect(cleanCardName('Opt (Instant)')).toBe('Opt');
+    expect(cleanCardName('Eluge, the Shoreless Sea (Creature 7/7)')).toBe('Eluge, the Shoreless Sea');
+    expect(cleanCardName('Construct (6/6)')).toBe('Construct (6/6)');
+  });
+});
+
+describe('how it ended', () => {
+  const base = { turn: 12, totalTurns: 12, durationSeconds: 540, yourLife: 7, theirLife: 0 };
+
+  it.each([
+    ['win', 'Opponent reached 0 life', 'Victory', 'Opponent reached 0 life on turn 12.', 'WIN', 'Opponent reached 0 life'],
+    ['loss', 'You reached 0 life', 'Defeat', 'You reached 0 life on turn 12.', 'LOSS', 'You reached 0 life'],
+    ['win', 'Opponent conceded', 'Victory', 'Opponent conceded on turn 12.', 'WIN', 'Opponent conceded'],
+    ['loss', 'You conceded', 'Defeat', 'You conceded on turn 12.', 'LOSS', 'You conceded'],
+    ['win', 'Opponent conceded/disconnected', 'Victory', 'Opponent conceded or disconnected on turn 12.', 'WIN', 'Opponent conceded or disconnected'],
+    ['loss', 'You conceded/left the game', 'Defeat', 'You conceded or left the game on turn 12.', 'LOSS', 'You conceded or left the game'],
+    ['loss', 'You got decked (drew from an empty library)', 'Defeat', 'You drew from an empty library on turn 12.', 'LOSS', 'You drew from an empty library'],
+    ['loss', 'You lost to DrawFromEmptyLib', 'Defeat', 'You drew from an empty library on turn 12.', 'LOSS', 'You drew from an empty library'],
+    ['win', 'Opponent got poisoned (10 counters)', 'Victory', 'Opponent got 10 poison counters on turn 12.', 'WIN', 'Opponent got 10 poison counters'],
+    ['win', 'Opponent timed out', 'Victory', 'Opponent timed out on turn 12.', 'WIN', 'Opponent timed out'],
+    ['loss', 'ResultReason_Timeout', 'Defeat', 'You timed out on turn 12.', 'LOSS', 'You timed out'],
+    ['draw', 'Match ended in a draw', 'Draw', 'The game ended in a draw on turn 12.', 'DRAW', null],
+    ['draw', 'Match ended in a forced draw', 'Draw', 'The game ended in a forced draw on turn 12.', 'DRAW', 'Forced draw'],
+    ['unknown', 'Winning seat: 3', 'Game over', 'The game ended on turn 12; the result was not recorded.', 'UNKNOWN', 'Result not recorded'],
+    [null, null, 'Game over', 'The game ended on turn 12; the result was not recorded.', 'UNKNOWN', 'Result not recorded'],
+    ['win', 'Arena reported a win', 'Victory', 'The game ended on turn 12.', 'WIN', null],
+  ])('%s / %s', (outcome, reason, headline, sentence, tileWord, tileLine) => {
+    const ending = describeEnding({ ...base, outcome, reason });
+    expect(ending.headline).toBe(headline);
+    expect(ending.sentence).toBe(sentence);
+    expect(ending.tileWord).toBe(tileWord);
+    expect(ending.tileLine).toBe(tileLine);
+    expect(ending.facts).toEqual(['12 turns', '9 min']);
+  });
+
+  it('leaves the turn out when it is not known', () => {
+    expect(describeEnding({ ...base, turn: null, totalTurns: null, outcome: 'win', reason: 'Opponent conceded' }).sentence).toBe(
+      'Opponent conceded.',
+    );
+    expect(reasonText('unknown', 'win')).toBeNull();
+  });
+});
+
+describe('turn by turn', () => {
+  const turns = () => buildTurns({ timeline: baseDetail().timeline, turns: baseDetail().turns, startingLife: [20, 20] });
+
+  it('puts lands, spells, attacks and counts on the side that made them', () => {
+    const rows = turns();
+    expect(rows.map((r) => r.turn)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(rows[0].active).toBe('player');
+    expect(rows[0].player.items).toEqual([
+      { kind: 'land', name: 'Island' },
+      { kind: 'cast', name: 'Opt', pt: null, targets: [], countered: false },
+    ]);
+    expect(rows[0].player.scries).toEqual([1]);
+    expect(rows[1].opponent.items[1]).toEqual({ kind: 'cast', name: 'Llanowar Elves', pt: '1/1', targets: [], countered: false });
+    expect(rows[2].player.items[1]).toMatchObject({ name: 'Lightning Strike', targets: ['Llanowar Elves'] });
+    expect(rows[2].player.discards).toBe(1);
+    expect(rows[2].player.draws).toBe(1);
+    // Garruk was countered; the counterspell targeted it.
+    expect(rows[3].opponent.items[0]).toMatchObject({ name: 'Garruk, Primal Hunter', countered: true });
+    expect(rows[3].player.items[0]).toMatchObject({ name: 'Spell Pierce', targets: ['Garruk, Primal Hunter'], countered: false });
+    expect(rows[3].opponent.items[1]).toEqual({ kind: 'attack', attackers: [{ name: 'Grizzly Bears', pt: '2/2' }] });
+    // Two attack lines in one turn are one attack.
+    expect(rows[4].player.items).toEqual([
+      {
+        kind: 'attack',
+        attackers: [
+          { name: 'Crackling Drake, Storm Herald', pt: '3/4' },
+          { name: 'Sprite Dragon', pt: '5/5' },
+        ],
+      },
+    ]);
+    expect(rows[5].opponent.milled).toEqual(['Forest']);
+    expect(rows[5].player.items[0]).toMatchObject({ name: 'Lightning Strike', targets: ['opponent'] });
+  });
+
+  it('reads life from the life columns, never from the text', () => {
+    const rows = turns();
+    expect(rows.map((r) => r.life)).toEqual([[20, 20], [20, 20], [20, 20], [14, 20], [14, 12], [14, 0]]);
+    expect(rows[3].change).toEqual([-6, 0]);
+    expect(rows[5].change).toEqual([0, -12]);
+  });
+
+  it('prefers the replay fields of recorded games', () => {
+    const timeline = [
+      row(3, 'zone', 'player', '[1:00] You: [Opt] left somehow', [20, 20]),
+      row(3, 'cast', 'opponent', '[1:01] Opponent: cast [Shock (Instant)] -> [ID 391]', [20, 20]),
+    ];
+    const facts = {
+      [String(timeline[0].id)]: { reason: 'mill', name: 'Opt' },
+      [String(timeline[1].id)]: { name: 'Shock', target_roles: ['player' as const] },
+    };
+    const [rowThree] = buildTurns({ timeline, facts, startingLife: [20, 20] });
+    expect(rowThree.player.milled).toEqual(['Opt']);
+    expect(rowThree.opponent.items[0]).toMatchObject({ name: 'Shock', targets: ['player'] });
+  });
+
+  it('trusts live turn timings, then the printed header, then estimated timings', () => {
+    const timeline = [row(1, 'turn', null, 'Turn 1 - YOUR TURN', [20, 20]), row(2, 'turn', null, "Turn 2 - OPPONENT'S TURN", [20, 20])];
+    const estimated = [1, 2].map((turn) => ({
+      turn_number: turn,
+      seat_id: 1,
+      role: (turn === 1 ? 'opponent' : 'player') as 'player' | 'opponent',
+      started_at: null,
+      ended_at: null,
+      duration_seconds: 4,
+      timing_source: 'estimated_header_events',
+    }));
+    const rows = buildTurns({ timeline, turns: estimated, startingLife: [20, 20] });
+    expect(rows.map((r) => r.active)).toEqual(['player', 'opponent']);
+    const live = estimated.map((r) => ({ ...r, timing_source: 'live' }));
+    expect(buildTurns({ timeline, turns: live, startingLife: [20, 20] }).map((r) => r.active)).toEqual(['opponent', 'player']);
+  });
+
+  it('leaves out a target known only by its object id', () => {
+    const [rowOne] = buildTurns({
+      timeline: [row(1, 'cast', 'player', '[0:01] You: cast [Shock (Instant)] -> [ID: 204], [opponent]', [20, 20])],
+      startingLife: [20, 20],
+    });
+    expect(rowOne.player.items[0]).toMatchObject({ name: 'Shock', targets: ['opponent'] });
+  });
+
+  it('says nothing for a line it does not recognise', () => {
+    const rows = buildTurns({
+      timeline: [row(1, 'zone', 'player', '[0:01] You: something new happened to [Opt]', [20, 20])],
+      startingLife: [20, 20],
+    });
+    expect(rows[0].player).toEqual({ items: [], draws: 0, discards: 0, milled: [], found: [], scries: [] });
+  });
+
+  it('finds the biggest single hit and the source the line names', () => {
+    expect(biggestHit(baseDetail().timeline, 20)).toEqual({ amount: 12, turn: 6, source: 'Lightning Strike' });
+    expect(biggestHit([], 20)).toBeNull();
+  });
+});
+
+describe('report model', () => {
+  it('shapes the header, the hand, the numbers and the notes', () => {
+    const m = buildReportModel(baseDetail(), baseShare(), light);
+    expect(m.dateText).toBe('Wed, Aug 12, 2026 · 9:05 PM');
+    expect(m.myDeck).toBe('Izzet Spells (2)');
+    expect(m.myColors).toBe('UR');
+    expect(m.opponentName).toBe('Quillfeather');
+    expect(m.oppDeck).toBe('Mono-Green Stompy');
+    expect(m.oppDeckNote).toBe('Named by Deck AI');
+    expect(m.formatText).toBe('Standard BO1 · Casual');
+    expect(m.turnOrder).toBe('play');
+    expect(m.lengthText).toBe('10 min · 6 turns');
+    expect(m.hand).toEqual({ cards: ['Opt', 'Island', 'Mountain', 'Lightning Strike', 'Spell Pierce', 'Steam Vents', 'Opt'], label: 'Kept 7 · No mulligan' });
+    expect(m.images).toEqual({
+      cards: ['Opt', 'Island', 'Mountain', 'Lightning Strike', 'Spell Pierce', 'Steam Vents'],
+      art: ['Lightning Strike', 'Garruk, Primal Hunter'],
+    });
+    expect(m.compare).toContainEqual(['Mulligans', '0', '1']);
+    // Life lost, never damage_dealt (40 in this fixture).
+    expect(m.compare).toContainEqual(['Life lost', '6', '20']);
+    expect(m.compare).not.toContainEqual(expect.arrayContaining(['40']));
+    expect(m.compare).toContainEqual(['Avg turn', '1m 07s', '50 sec']);
+    expect(m.tiles).toEqual([
+      { label: 'Total Cards Seen', value: '11', extra: null },
+      { label: 'Lands Seen (36%)', value: '4', extra: 'expected 4.4' },
+      { label: 'Draw Status', value: 'Normal', extra: null },
+      { label: 'Biggest Hit', value: '12', extra: 'Lightning Strike, turn 6' },
+    ]);
+    expect(m.note).toEqual({ paragraphs: ['Kept a two-lander.', 'Topdecked the burn spell.'], tags: ['close'] });
+    expect(m.lifePoints?.[0]).toEqual([20, 20]);
+    expect(m.ending).toMatchObject({ result: 'win', sentence: 'Opponent reached 0 life on turn 6.', yourLife: 14, theirLife: 0 });
+    expect(m.title).toBe('Game report – Izzet Spells (2) vs Quillfeather');
+    expect(m.cardMana['Kitchen Finks']).toBe('{1}{G/W}{G/W}');
+  });
+
+  it('hides the opponent name everywhere, the note and the title included', () => {
+    const detail = baseDetail();
+    detail.annotation = { game_id: 'game-a', note: 'quillfeather punted. Quillfeathers is a different word.', tags: ['vs Quillfeather'] };
+    const m = buildReportModel(detail, baseShare(), { theme: 'dark', hideOpponentName: true });
+    expect(m.opponentName).toBe('Opponent');
+    expect(m.title).toBe('Game report – Izzet Spells (2) vs Opponent');
+    expect(m.note).toEqual({ paragraphs: ['Opponent punted. Quillfeathers is a different word.'], tags: ['vs Opponent'] });
+    expect(JSON.stringify(m)).not.toMatch(/Quillfeather\b/);
+  });
+
+  it('says the stored reason, not the merged one', () => {
+    const detail = baseDetail();
+    detail.game.outcome_reason = 'Opponent conceded';
+    const m = buildReportModel(detail, { ...baseShare(), outcome_reason: 'Opponent conceded/disconnected' }, light);
+    expect(m.ending.tileLine).toBe('Opponent conceded or disconnected');
+  });
+
+  it('handles a mulligan, no opening hand and no note', () => {
+    const detail = baseDetail();
+    detail.player.mulligans = 1;
+    detail.opening_hand = detail.opening_hand.slice(0, 6);
+    expect(buildReportModel(detail, baseShare(), light).hand?.label).toBe('Kept 6 · 1 mulligan');
+    detail.opening_hand = [];
+    detail.annotation = { game_id: 'game-a', note: '  ', tags: [] };
+    const m = buildReportModel(detail, baseShare(), light);
+    expect(m.hand).toBeNull();
+    expect(m.note).toBeNull();
+    expect(m.images.cards).toEqual([]);
+  });
+
+  it('leaves the turn sections out of a game with no timeline', () => {
+    const detail = baseDetail();
+    detail.timeline = [];
+    const m = buildReportModel(detail, { ...baseShare(), ended_turn: null }, light);
+    expect(m.turns).toEqual([]);
+    expect(m.lifePoints).toBeNull();
+    expect(m.tiles.map((t) => t.label)).toEqual(['Total Cards Seen', 'Lands Seen (36%)', 'Draw Status', 'Longest Land Streak']);
+    expect(m.ending.sentence).toBe('Opponent reached 0 life on turn 6.');
+  });
+
+  it('names a Bo3 game in its match', () => {
+    const detail = baseDetail();
+    detail.game.best_of = 3;
+    detail.game.game_number = 2;
+    detail.game.format_label = 'Standard Best-of-3 (Ranked)';
+    detail.match_games = [1, 2, 3].map((n) => ({ game_id: `g${n}`, game_number: n, outcome: 'win', started_at: null, duration_seconds: 1, total_turns: 1 }));
+    expect(buildReportModel(detail, baseShare(), light).formatText).toBe('Standard BO3 · Ranked · Game 2 of 3');
+    detail.match_games = [];
+    expect(buildReportModel(detail, baseShare(), light).formatText).toBe('Standard BO3 · Ranked · Game 2');
+  });
+
+  it('shows Brawl commanders and starts the life chart at 25', () => {
+    const { detail, share } = longGame(30);
+    const m = buildReportModel(detail, share, light);
+    expect(m.myCommanders).toEqual(['Niv-Mizzet, Parun']);
+    expect(m.oppCommanders).toEqual(['Ezuri, Renegade Leader']);
+    expect(m.startingLife).toEqual([25, 25]);
+    expect(m.lifePoints?.[0]).toEqual([25, 25]);
+    expect(m.formatText).toBe('Brawl');
+    expect(m.turns).toHaveLength(30);
+    expect(m.ending).toMatchObject({ result: 'loss', sentence: 'You conceded on turn 30.' });
+  });
+
+  it('keeps a limited event label and an opponent known only by colour', () => {
+    const detail = baseDetail();
+    detail.game.format_label = 'Premier Draft - MSH';
+    detail.opponent.deck_label = 'Mono-Green';
+    detail.opponent.deck_label_source = 'colors';
+    detail.opponent.deck_archetype = null;
+    const m = buildReportModel(detail, baseShare(), light);
+    expect(m.formatText).toBe('Premier Draft - MSH');
+    expect(m.oppDeck).toBe('Mono-Green');
+    expect(m.oppDeckNote).toBeNull();
+  });
+
+  it('says an unknown result as unknown', () => {
+    const detail = baseDetail();
+    detail.game.outcome = null;
+    const m = buildReportModel(detail, { ...baseShare(), outcome_reason: 'Life totals: You 3 - 4 Opponent' }, light);
+    expect(m.ending).toMatchObject({ result: 'unknown', headline: 'Game over', tileWord: 'UNKNOWN' });
+  });
+});
