@@ -5668,6 +5668,12 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     opponent_payload["deck_name_editable"] = bool(
         opponent and has_deck_match and pool is not None and pool != "brawl"
     )
+    # The name the matchup page finds this game under (``matchup_detail``: a
+    # constructed pool, Brawl left out, and a shown name, never the colour
+    # label); None when the game has no matchup page.
+    opponent_payload["matchup_name"] = (
+        shown if opponent and shown is not None and pool is not None and pool != "brawl" else None
+    )
     opponent_payload.setdefault("deck_match", None)
     opponent_payload.setdefault("deck_match_source", None)
     return {
@@ -5830,8 +5836,8 @@ def opponent_detail(
 #: opponent deck faced at least this often.
 _MATCHUP_CARDS_MAX = 12
 _MATCHUP_CARDS_MIN_GAMES = 3
-#: Its latest games.
-_MATCHUP_RECENT_GAMES = 8
+#: Its latest games, as many as the Overview's Recent Games picks (``_NEWEST_GAMES_CTE``).
+_MATCHUP_RECENT_GAMES = 30
 #: Its wins and losses on the play and on the draw.
 _MATCHUP_PLAY_DRAW = ("play_wins", "play_losses", "draw_wins", "draw_losses")
 #: Its Bo3 games by Arena's game number (``games.game_number``): 1, 2 and 3.
@@ -6014,7 +6020,8 @@ def matchup_detail(
             if totals["games"] >= _MATCHUP_CARDS_MIN_GAMES
             else []
         )
-        recent = _matchup_recent(conn, scopes, constructed)
+        recent = _matchup_recent(conn, scopes, constructed, shown_sql)
+        art = _matchup_art(conn, cards[0]["display_name"]) if cards else None
         bo3_matches = _matchup_bo3_matches(conn, scopes, constructed)
     order = {found: number for number, found in enumerate(wanted)}
     by_name = {entry["opponent_deck"]: entry for entry in info}
@@ -6061,6 +6068,7 @@ def matchup_detail(
         **{split: splits[split] for split in _MATCHUP_DETAIL_SPLITS},
         "bo3_matches": bo3_matches,
         "cards": cards,
+        "art": art,
         "recent": recent,
         "names": names,
         "decks": decks,
@@ -6167,54 +6175,54 @@ def _matchup_recent(
     conn: sqlite3.Connection,
     scopes: Sequence[Tuple[str, List[Any]]],
     constructed: Dict[Any, bool],
+    shown_sql: str,
 ) -> List[Dict[str, Any]]:
-    """The newest of the games of every ``(where, params)`` scope whose
-    format ``constructed`` marks true. Each scope's rows come newest first and
-    stop being read once enough are kept; several scopes' are then merged in
-    the same order (a game with no start time last, as SQLite sorts NULL)."""
-    recent: List[Dict[str, Any]] = []
+    """The newest ``_MATCHUP_RECENT_GAMES`` of the games of every ``(where,
+    params)`` scope whose format ``constructed`` marks true, as All Games rows
+    (``_GAME_LIST_COLUMNS``, ``_finish_game_list_rows``) with the opponent's
+    shown name as ``opponent_deck``.
+
+    The games are picked first, as ``_NEWEST_GAMES_CTE`` does (the constructed
+    formats are a short list of format names, never one parameter per game),
+    and only then read their per-game columns. Several scopes' picks are
+    merged in the same order (a game with no start time last, as SQLite sorts
+    NULL) and cut again before the rows are completed."""
+    formats = [raw_format for raw_format, keep in constructed.items() if keep]
+    if not formats:
+        return []
+    format_marks = ", ".join("?" for _ in formats)
+    rows: List[Dict[str, Any]] = []
     for where, params in scopes:
-        cursor = conn.execute(
-            f"""
-            SELECT
-              g.id,
-              g.started_at,
-              COALESCE(pp.deck_name, '(unknown)'),
-              g.outcome,
-              pp.went_first,
-              m.format,
-              COALESCE(m.best_of, 1)
-            FROM games g
-            CROSS JOIN matches m ON m.id = g.match_id
-            CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
-            CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
-            WHERE {where}
-            ORDER BY g.started_at DESC, g.id DESC
-            """,
-            params,
-        )
-        kept = 0
-        try:
-            for game_id, started_at, deck_name, outcome, went_first, raw_format, best_of in cursor:
-                if not constructed.get(raw_format):
-                    continue
-                recent.append(
-                    {
-                        "game_id": game_id,
-                        "started_at": started_at,
-                        "deck_name": deck_name,
-                        "outcome": outcome,
-                        "went_first": went_first,
-                        "format_label": format_label(raw_format, default_best_of=int(best_of)),
-                    }
+        rows.extend(
+            _dict_rows(
+                conn.execute(
+                    f"""
+                    WITH newest AS (
+                      SELECT g.id AS game_id, p.id AS participant_id
+                      FROM games g
+                      CROSS JOIN matches m ON m.id = g.match_id
+                      CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+                      CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+                      WHERE {where} AND m.format IN ({format_marks})
+                      ORDER BY g.started_at DESC, g.id DESC
+                      LIMIT {int(_MATCHUP_RECENT_GAMES)}
+                    )
+                    SELECT
+                      {_GAME_LIST_COLUMNS},
+                      {shown_sql} AS opponent_deck
+                    FROM newest n
+                    CROSS JOIN games g ON g.id = n.game_id
+                    CROSS JOIN matches m ON m.id = g.match_id
+                    CROSS JOIN participants p ON p.id = n.participant_id
+                    CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+                    ORDER BY g.started_at DESC, g.id DESC
+                    """,
+                    [*params, *formats],
                 )
-                kept += 1
-                if kept >= _MATCHUP_RECENT_GAMES:
-                    break
-        finally:
-            cursor.close()
+            )
+        )
     if len(scopes) > 1:
-        recent.sort(
+        rows.sort(
             key=lambda game: (
                 game["started_at"] is not None,
                 str(game["started_at"] or ""),
@@ -6222,7 +6230,41 @@ def _matchup_recent(
             ),
             reverse=True,
         )
-    return recent[:_MATCHUP_RECENT_GAMES]
+        rows = rows[:_MATCHUP_RECENT_GAMES]
+    _finish_game_list_rows(conn, rows)
+    return rows
+
+
+def _matchup_art(conn: sqlite3.Connection, card_name: str) -> Optional[Dict[str, Any]]:
+    """The art behind the matchup page's header: the card the opponent deck
+    played against you in the most games (the first of ``_matchup_cards``,
+    which holds no lands, so never a basic land), by Arena id where the card
+    is known, else by name, as the Overview's Best Deck art is
+    (``_card_image_url``)."""
+    if not card_name:
+        return None
+    row = None
+    if _table_exists(conn, "cards"):
+        row = conn.execute(
+            f"""
+            SELECT c.name, c.arena_id
+            FROM game_card_summary s
+            JOIN cards c ON c.id = s.card_id
+            WHERE {_card_name_clause("s", [card_name])}
+            LIMIT 1
+            """,
+            _card_name_params([card_name]),
+        ).fetchone()
+    arena_id = row[1] if row else None
+    image_url = _card_image_url(arena_id, card_name)
+    if image_url is None:
+        return None
+    fallback_url = _card_image_url(None, card_name) if arena_id else None
+    return {
+        "card_name": card_name,
+        "image_url": image_url,
+        "image_fallback_url": fallback_url if fallback_url != image_url else None,
+    }
 
 
 def _card_multiplicity(conn: sqlite3.Connection, variants: List[str]) -> Dict[str, Any]:
@@ -6785,7 +6827,24 @@ def all_games(
             conn.execute(
                 f"""
                 SELECT
-                  g.id AS game_id,
+                  {_GAME_LIST_COLUMNS}
+                FROM games g
+                JOIN matches m ON m.id = g.match_id
+                JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+                WHERE {where}
+                ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
+                """,
+                params,
+            )
+        )
+        _finish_game_list_rows(conn, rows)
+    return {"games": rows, "total": len(rows)}
+
+
+#: The columns of a game list row (All Games, the matchup page's latest games),
+#: for a statement that names the game ``g``, its match ``m`` and the player's
+#: participant ``p``. ``_finish_game_list_rows`` completes each row.
+_GAME_LIST_COLUMNS = """g.id AS game_id,
                   g.match_id,
                   g.game_number,
                   g.started_at,
@@ -6810,30 +6869,28 @@ def all_games(
                   (
                     SELECT SUM(g2.outcome = 'loss') FROM games g2
                     WHERE g2.match_id = g.match_id
-                  ) AS match_losses
-                FROM games g
-                JOIN matches m ON m.id = g.match_id
-                JOIN participants p ON p.game_id = g.id AND p.role = 'player'
-                WHERE {where}
-                ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
-                """,
-                params,
-            )
-        )
-        opp_letters = _opponent_letters(conn, (row.get("game_id") for row in rows))
-        for row in rows:
-            revealed, commander = opp_letters.get(str(row.get("game_id")), ("", ""))
-            row["opp_color_letters"] = revealed
-            row["opp_commander_letters"] = commander
-        summaries, _computed = _draw_summary_batch(
-            conn,
-            [(row["player_participant_id"], row.get("deck_size")) for row in rows],
-        )
-        game_deck_colors = _participant_deck_color_map(
-            conn, (row.get("player_participant_id") for row in rows)
-        )
-        deck_color_map = _deck_color_map(conn, _decks_without_game_colors(rows, game_deck_colors))
-        _attach_replay_availability(conn, rows)
+                  ) AS match_losses"""
+
+
+def _finish_game_list_rows(conn: sqlite3.Connection, rows: List[Dict[str, Any]]) -> None:
+    """Complete rows of ``_GAME_LIST_COLUMNS`` in place, set-based over the
+    whole list: opponent colours (``_opponent_letters``), draw status and
+    cards / lands seen (``_draw_summary_batch``), deck colours, replay
+    availability and the format label."""
+    opp_letters = _opponent_letters(conn, (row.get("game_id") for row in rows))
+    for row in rows:
+        revealed, commander = opp_letters.get(str(row.get("game_id")), ("", ""))
+        row["opp_color_letters"] = revealed
+        row["opp_commander_letters"] = commander
+    summaries, _computed = _draw_summary_batch(
+        conn,
+        [(row["player_participant_id"], row.get("deck_size")) for row in rows],
+    )
+    game_deck_colors = _participant_deck_color_map(
+        conn, (row.get("player_participant_id") for row in rows)
+    )
+    deck_color_map = _deck_color_map(conn, _decks_without_game_colors(rows, game_deck_colors))
+    _attach_replay_availability(conn, rows)
 
     no_draws = game_derived.draw_summary(draw_quality_metrics([], [], 0, 60))
     for row in rows:
@@ -6865,7 +6922,6 @@ def all_games(
             row["opponent_commander_colors"] = normalize_colors(
                 str(row.get("opponent_commander_colors") or "")
             )
-    return {"games": rows, "total": len(rows)}
 
 
 def challenges(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:

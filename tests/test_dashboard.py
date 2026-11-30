@@ -5587,34 +5587,106 @@ def test_matchup_detail_lists_nonland_cards_by_games_played(tmp_path):
     assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-05")["cards"] == []
 
 
-def test_matchup_detail_recent_is_the_newest_eight(tmp_path):
-    outcomes = ["loss", "win"] * 5
+def test_matchup_detail_recent_is_the_newest_thirty_as_all_games_rows(tmp_path):
+    outcomes = ["loss", "win"] * 17
     games = [
-        (f"l{n}", "Ladder", outcome, "Boros Mouse", "Lifegain", "rule", None, "W")
+        (f"l{n:02d}", "Ladder", outcome, "Boros Mouse", "Lifegain", "rule", None, "W")
         for n, outcome in enumerate(outcomes)
     ]
     # Newer than all of them, but a Brawl game.
     games.append(("br", "Play_Brawl_Historic", "win", "Boros Mouse", "Lifegain", "rule", None, "W"))
     db_path = _named_opponents_db(tmp_path, games)
     with sqlite3.connect(db_path) as conn:
-        conn.execute("update participants set went_first = 1 where id = 'p-l9'")
-        conn.execute("update participants set deck_name = NULL where id = 'p-l8'")
+        conn.execute("update participants set went_first = 1 where id = 'p-l33'")
+        conn.execute("update participants set deck_name = NULL where id = 'p-l32'")
 
     detail = dashboard.matchup_detail(db_path, "Lifegain")
 
-    assert detail["games"] == 10
-    assert [game["game_id"] for game in detail["recent"]] == [f"l{n}" for n in range(9, 1, -1)]
-    assert detail["recent"][0] == {
-        "game_id": "l9",
-        "started_at": "2026-06-03T00:09:00",
-        "deck_name": "Boros Mouse",
-        "outcome": "win",
-        "went_first": 1,
-        "format_label": "Standard Best-of-1 (Ranked)",
-    }
+    assert detail["games"] == 34
+    assert [game["game_id"] for game in detail["recent"]] == [f"l{n:02d}" for n in range(33, 3, -1)]
+    # Each row is the All Games row of that game, with the opponent's shown name.
+    every_game = {row["game_id"]: row for row in dashboard.all_games(db_path)["games"]}
+    for row in detail["recent"]:
+        assert {key: value for key, value in row.items() if key != "opponent_deck"} == (
+            every_game[row["game_id"]]
+        )
+        assert row["opponent_deck"] == "Lifegain"
+    newest = detail["recent"][0]
+    assert (newest["outcome"], newest["went_first"], newest["deck_name"]) == (
+        "win",
+        1,
+        "Boros Mouse",
+    )
+    assert newest["format_label"] == "Standard Best-of-1 (Ranked)"
+    assert newest["opp_colors"] == "W"
+    assert {"is_flood", "is_screw", "cards_seen", "lands_seen", "replay"} <= set(newest)
     assert detail["recent"][1]["deck_name"] == "(unknown)"
-    assert detail["recent"][1]["went_first"] is None
-    assert detail["last_faced"] == "2026-06-03T00:09:00"
+    assert detail["last_faced"] == detail["recent"][0]["started_at"]
+
+
+def test_matchup_detail_recent_rows_of_a_group_name_each_game(tmp_path, monkeypatch):
+    db_path = _lifegain_db(tmp_path)
+    whole = dashboard.matchup_detail(db_path, group="Lifegain")
+    assert [(row["game_id"], row["opponent_deck"]) for row in whole["recent"]] == [
+        ("l5", "Selesnya lifegain"),
+        ("l4", "Mono-White Lifegain"),
+        ("l3", "Orzhov Lifegain"),
+        ("l2", "Orzhov Lifegain"),
+        ("l1", "Orzhov Lifegain"),
+    ]
+    # Read a name at a time, the merged rows are the same.
+    monkeypatch.setattr(dashboard, "_SQL_IN_CHUNK", 1)
+    monkeypatch.setattr(dashboard, "_MATCHUP_RECENT_GAMES", 3)
+    sliced = dashboard.matchup_detail(db_path, group="Lifegain")
+    assert sliced["recent"] == whole["recent"][:3]
+
+
+def test_matchup_detail_art_is_the_most_played_card(tmp_path):
+    db_path = _lifegain_db(tmp_path)
+    # Under three games there is no card list, so no art.
+    assert dashboard.matchup_detail(db_path, "Selesnya lifegain")["art"] is None
+    with sqlite3.connect(db_path) as conn:
+        cursor = conn.execute(
+            "insert into cards (name, arena_id, primary_type, color_identity, first_seen_at) "
+            "values ('Ajani''s Pridemate', 91234, 'Creature', 'W', '2026-06-03T00:00:00')"
+        )
+        card_id = cursor.lastrowid
+    _opponent_cards(
+        db_path,
+        [
+            *((game, "Plains", "Land", 1) for game in ("l1", "l2", "l3", "l4", "l5")),
+            ("l1", "Sheltered by Ghosts", "Enchantment", 1),
+            ("l4", "Sheltered by Ghosts", "Enchantment", 1),
+        ],
+    )
+    with sqlite3.connect(db_path) as conn:
+        conn.executemany(
+            "insert into game_card_summary "
+            "(game_id, participant_id, card_id, display_name, type_category, played_count) "
+            "values (?, ?, ?, 'Ajani''s Pridemate (Creature)', 'Creature', 1)",
+            # Every game, as many as the colour test cards: first by name.
+            [(game, f"o-{game}", card_id) for game in ("l1", "l2", "l3", "l4", "l5")],
+        )
+
+    detail = dashboard.matchup_detail(db_path, group="Lifegain")
+
+    # The Plains of every game is never the art: the list holds no lands.
+    assert detail["cards"][0]["display_name"] == "Ajani's Pridemate"
+    assert detail["art"] == {
+        "card_name": "Ajani's Pridemate",
+        "image_url": "https://api.scryfall.com/cards/arena/91234?format=image&version=art_crop",
+        "image_fallback_url": (
+            "https://api.scryfall.com/cards/named?fuzzy=Ajani%27s%20Pridemate"
+            "&format=image&version=art_crop"
+        ),
+    }
+    # A card the cards table does not know goes by name.
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("delete from cards where id = ?", (card_id,))
+    dashboard.clear_response_cache()
+    art = dashboard.matchup_detail(db_path, group="Lifegain")["art"]
+    assert art["image_url"].startswith("https://api.scryfall.com/cards/named?fuzzy=Ajani")
+    assert art["image_fallback_url"] is None
 
 
 def test_matchup_detail_leaves_out_brawl_and_limited_games(tmp_path):
@@ -5712,6 +5784,7 @@ def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
         "game3",
         "bo3_matches",
         "cards",
+        "art",
         "recent",
         "names",
         "decks",

@@ -623,3 +623,44 @@ def test_compose_and_clean_agree_with_the_backend_colour_words():
     assert deck_name_edits.clean_colors(["U", "r"]) == "UR"
     assert deck_name_edits.clean_type("  Big   Red  ") == "Big Red"
     assert deck_names.compose_name("WUBRG", "Legends") == "5c Legends"
+
+
+def test_the_game_payload_names_the_matchup_page_that_counts_it(tmp_path):
+    """``matchup_name`` is the name ``matchup_detail`` finds the game under:
+    a constructed game with a shown name. Brawl, limited and a colour label
+    have none, and every named one opens the matchup with that game in it."""
+    db_path = _matchup_db(tmp_path)
+
+    def matchup_name(game_id):
+        return dashboard.game_detail(db_path, game_id)["opponent"]["matchup_name"]
+
+    assert matchup_name("a1") == "Mono-Red Aggro"  # a list name
+    assert matchup_name("a2") == "Dimir Midrange"  # Deck AI's name
+    assert matchup_name("a3") == "Izzet Prowess"  # a role name
+    assert matchup_name("a4") is None  # only a colour label
+    for game_id in ("br", "dr"):  # Brawl, limited: the matchup page leaves them out
+        assert matchup_name(game_id) is None
+    for game_id in ("a1", "a2", "a3", "m5-a", "i1"):
+        name = matchup_name(game_id)
+        detail = dashboard.matchup_detail(db_path, name)
+        assert game_id in {row["game_id"] for row in detail["recent"]}
+
+    # A rename moves it with the matchup; a name the player sets is the name.
+    _post(db_path, "/api/deck-renames", {"from": "Mono-Red Aggro", "colors": "R", "type": "Burn"})
+    assert matchup_name("a1") == "Mono-Red Burn"
+    _post(db_path, "/api/game/deck-name", {"game_id": "a3", "colors": "UR", "type": "Mice"})
+    assert matchup_name("a3") == "Izzet Mice"
+    assert "a3" in {
+        row["game_id"] for row in dashboard.matchup_detail(db_path, "Izzet Mice")["recent"]
+    }
+
+
+def test_the_game_payload_names_the_matchup_without_the_deck_name_columns(tmp_path):
+    db_path = _matchup_db(tmp_path)
+    _without_columns(db_path)
+    # Deck AI's name is the shown name there, and the matchup page finds it.
+    opponent = dashboard.game_detail(db_path, "a1")["opponent"]
+    assert opponent["matchup_name"] == "Red Burn"
+    assert "a1" in {
+        row["game_id"] for row in dashboard.matchup_detail(db_path, "Red Burn")["recent"]
+    }
