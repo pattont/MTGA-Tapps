@@ -320,6 +320,8 @@ class AnalyticsStore:
                 noncreatures_bounced INTEGER,
                 poison_added INTEGER,
                 library_remaining INTEGER,
+                damage_to_permanents INTEGER,
+                life_paid INTEGER,
                 counters_drawn INTEGER,
                 counters_played INTEGER,
                 spells_countered INTEGER,
@@ -796,6 +798,7 @@ class AnalyticsStore:
             (39, AnalyticsStore._migrate_v39_library_remaining),
             (40, AnalyticsStore._migrate_v40_deck_match),
             (41, AnalyticsStore._migrate_v41_deck_name_renames),
+            (42, AnalyticsStore._migrate_v42_damage_from_annotations),
         )
 
     @staticmethod
@@ -1411,6 +1414,62 @@ class AnalyticsStore:
         )
 
     @staticmethod
+    def _migrate_v42_damage_from_annotations(conn: sqlite3.Connection) -> None:
+        """Damage counted only from DamageDealt (``damage_recount``).
+
+        Adds ``damage_to_permanents`` and ``life_paid`` (NULL = the game was
+        counted the old way, when damage dealt included damage to permanents
+        and could count a combat hit twice), then recounts every game recorded
+        with replay rows and rewrites its damage figures, both seats. Older
+        games keep their numbers.
+        """
+        from .damage_recount import apply_recount, recount_games
+
+        existing = {
+            str(row[1]) for row in conn.execute("PRAGMA table_info(game_participant_stats)")
+        }
+        for column in ("damage_to_permanents", "life_paid"):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE game_participant_stats ADD COLUMN {column} INTEGER")
+        events = {str(row[1]) for row in conn.execute("PRAGMA table_info(game_events)")}
+        games = {str(row[1]) for row in conn.execute("PRAGMA table_info(games)")}
+        if not {"payload_json", "controller_seat", "event_subtype"} <= events or (
+            "replay_version" not in games
+        ):
+            return
+        figures, skipped = recount_games(conn)
+        written = apply_recount(conn, figures)
+        conn.execute(
+            """
+            UPDATE session_participant_stats
+            SET damage_dealt = (
+                    SELECT COALESCE(SUM(s.damage_dealt), 0)
+                    FROM game_participant_stats s
+                    JOIN participants p ON p.id = s.participant_id
+                    JOIN games g ON g.id = s.game_id
+                    WHERE g.session_id = session_participant_stats.session_id
+                      AND p.role = session_participant_stats.role
+                ),
+                damage_taken = (
+                    SELECT COALESCE(SUM(s.damage_taken), 0)
+                    FROM game_participant_stats s
+                    JOIN participants p ON p.id = s.participant_id
+                    JOIN games g ON g.id = s.game_id
+                    WHERE g.session_id = session_participant_stats.session_id
+                      AND p.role = session_participant_stats.role
+                )
+            WHERE session_id IN (
+                SELECT DISTINCT session_id FROM games WHERE replay_version IS NOT NULL
+            )
+            """
+        )
+        if written or skipped:
+            print(
+                f"💢 Recounted the damage of {written // 2} recorded game(s) from their "
+                f"replay rows; {len(skipped)} left as they were."
+            )
+
+    @staticmethod
     def _migrate_v20_poison_stat(conn: sqlite3.Connection) -> None:
         """Add the poison_added column (nullable — not reconstructable)."""
         existing = {
@@ -1503,38 +1562,46 @@ class AnalyticsStore:
         """Independent local deck library; never linked to tracked-game retention."""
         # Individual statements, not executescript: executescript commits
         # first, which would break the per-migration transaction.
-        conn.execute("""
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS managed_decks (
                 id TEXT PRIMARY KEY, account_key TEXT, name TEXT NOT NULL,
                 format_name TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
                 tags_json TEXT NOT NULL DEFAULT '[]', current_revision_id TEXT NOT NULL,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL, trashed_at TEXT
             )
-        """)
-        conn.execute("""
+        """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS managed_deck_revisions (
                 id TEXT PRIMARY KEY, deck_id TEXT NOT NULL REFERENCES managed_decks(id),
                 parent_revision_id TEXT, content_hash TEXT NOT NULL, payload_json TEXT NOT NULL,
                 source TEXT NOT NULL, completeness TEXT NOT NULL, created_at TEXT NOT NULL,
                 UNIQUE(deck_id, content_hash)
             )
-        """)
-        conn.execute("""
+        """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS managed_deck_cards (
                 revision_id TEXT NOT NULL REFERENCES managed_deck_revisions(id),
                 position INTEGER NOT NULL, section TEXT NOT NULL, quantity INTEGER NOT NULL,
                 name TEXT NOT NULL, arena_id INTEGER, set_code TEXT, collector_number TEXT,
                 PRIMARY KEY(revision_id, position)
             )
-        """)
-        conn.execute("""
+        """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS managed_deck_bindings (
                 account_key TEXT NOT NULL, arena_deck_id TEXT NOT NULL,
                 deck_id TEXT NOT NULL REFERENCES managed_decks(id),
                 observed_at TEXT NOT NULL, presence TEXT NOT NULL DEFAULT 'unknown',
                 PRIMARY KEY(account_key, arena_deck_id)
             )
-        """)
+        """
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS managed_deck_revisions_deck "
             "ON managed_deck_revisions(deck_id)"
@@ -1543,7 +1610,8 @@ class AnalyticsStore:
     @staticmethod
     def _migrate_v34_native_deck_transfers(conn: sqlite3.Connection) -> None:
         """Durable native intents survive process/request interruptions."""
-        conn.execute("""
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS managed_deck_transfers (
                 id TEXT PRIMARY KEY, account_key TEXT NOT NULL, deck_id TEXT NOT NULL,
                 revision_id TEXT NOT NULL, arena_deck_id TEXT NOT NULL,
@@ -1551,7 +1619,8 @@ class AnalyticsStore:
                 phase TEXT NOT NULL, baseline_ids_json TEXT NOT NULL,
                 error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )
-        """)
+        """
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS managed_deck_transfers_pending "
             "ON managed_deck_transfers(phase, account_key)"
@@ -1564,15 +1633,20 @@ class AnalyticsStore:
 
     @staticmethod
     def _migrate_v35_deck_collections(conn: sqlite3.Connection) -> None:
-        conn.execute("CREATE TABLE IF NOT EXISTS managed_deck_collections ("
-                     "id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE,"
-                     "created_at TEXT NOT NULL,updated_at TEXT NOT NULL)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS managed_deck_collections ("
+            "id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE,"
+            "created_at TEXT NOT NULL,updated_at TEXT NOT NULL)"
+        )
         columns = {row[1] for row in conn.execute("PRAGMA table_info(managed_decks)")}
         if "collection_id" not in columns:
-            conn.execute("ALTER TABLE managed_decks ADD COLUMN collection_id TEXT "
-                         "REFERENCES managed_deck_collections(id)")
-        conn.execute("CREATE INDEX IF NOT EXISTS managed_decks_collection "
-                     "ON managed_decks(collection_id)")
+            conn.execute(
+                "ALTER TABLE managed_decks ADD COLUMN collection_id TEXT "
+                "REFERENCES managed_deck_collections(id)"
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS managed_decks_collection " "ON managed_decks(collection_id)"
+        )
 
     @staticmethod
     def _migrate_v36_backfill_revealed_card_counts(conn: sqlite3.Connection) -> None:
