@@ -3,7 +3,8 @@
  * (`ui/src/replay/gameEnd.ts`): Victory, Defeat, Draw or Game over, then the
  * reason and the turn, then final life, turns and length.
  */
-import { endReasonLabel, type GameEndResult } from '../../replay/gameEnd';
+import type { GameEndResult } from '../../replay/gameEnd';
+import { endReason } from '../endReason';
 
 export type ReportResult = GameEndResult;
 
@@ -28,26 +29,11 @@ export function reportResult(outcome: string | null | undefined): ReportResult {
 
 /**
  * The stored reason as a sentence fragment, or null when there is nothing to
- * say. The tracker stores sentences ("Opponent reached 0 life"); older games
- * stored a concession or a disconnect as one reason, said here as stored.
- * Diagnostic reasons of an unknown result ("Winning seat: 3", "Life totals:
- * ...") and "Arena reported a win" say nothing the headline does not.
+ * say: the wording every shared text uses (`share/endReason`), so the report
+ * and the post say the same thing.
  */
 export function reasonText(stored: string | null | undefined, result: ReportResult): string | null {
-  const reason = String(stored ?? '').trim();
-  if (!reason || reason.toLowerCase() === 'unknown') return null;
-  const subject = /^(You|Opponent)\b/.exec(reason)?.[1];
-  if (/^(You|Opponent) conceded\/disconnected$/.test(reason)) return `${subject} conceded or disconnected`;
-  if (/^(You|Opponent) conceded\/left the game$/.test(reason)) return `${subject} conceded or left the game`;
-  if (/^(You|Opponent) got decked\b/.test(reason) || /^(You|Opponent) lost to DrawFromEmptyLib/i.test(reason)) {
-    return `${subject} drew from an empty library`;
-  }
-  if (/^(You|Opponent) got poisoned\b/.test(reason)) return `${subject} got 10 poison counters`;
-  if (/^Match ended in a forced draw$/i.test(reason)) return 'The game ended in a forced draw';
-  if (/^Match ended in a draw$/i.test(reason)) return 'The game ended in a draw';
-  if (/^(Winning seat|Life totals):/i.test(reason) || /^Arena reported a (win|loss)$/i.test(reason)) return null;
-  if (result === 'unknown' && !subject) return null;
-  return endReasonLabel(reason, result);
+  return endReason(stored, result)?.text ?? null;
 }
 
 export interface ReportEnding {

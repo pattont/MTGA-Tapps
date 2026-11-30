@@ -1365,6 +1365,33 @@ export async function fetchGameDetail(gameId: string, signal?: AbortSignal): Pro
   return response.json() as Promise<GameDetail>;
 }
 
+/**
+ * `GET /api/game/share` (`src/mtga_tracker/game_share.py`): what sharing a
+ * game needs beyond its page: the reason exactly as stored, the turn it
+ * ended, your deck's colours, card image addresses and replay facts (typed
+ * by the PDF report, `F`).
+ */
+export interface GameShare<F = unknown> {
+  game_id: string;
+  player_deck_colors: string | null;
+  ended_turn: number | null;
+  outcome_reason: string | null;
+  cards: Record<string, { image_url: string | null; art_url: string | null; print: string | null }>;
+  art: { player: string | null; opponent: string | null };
+  facts: Record<string, F>;
+}
+
+/** Thrown by fetchGameShare for a game the tracker has no record of. */
+export class GameNotFoundError extends Error {}
+
+export async function fetchGameShare<F = unknown>(gameId: string, signal?: AbortSignal): Promise<GameShare<F>> {
+  const params = new URLSearchParams({ id: gameId });
+  const response = await fetch(`/api/game/share?${params.toString()}`, { signal });
+  if (response.status === 404) throw new GameNotFoundError(`No recorded game for id: ${gameId}`);
+  if (!response.ok) throw new Error(`Dashboard API returned ${response.status}`);
+  return response.json() as Promise<GameShare<F>>;
+}
+
 /** Thrown by fetchReplay when the game exists but has nothing to replay. */
 export class ReplayUnavailableError extends Error {
   readonly reason: string | null;

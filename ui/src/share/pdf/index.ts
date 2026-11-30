@@ -11,7 +11,7 @@
  * download. Nothing about the game leaves the machine: the only outside
  * requests are Scryfall's card images.
  */
-import { fetchGameDetail } from '../../api';
+import { GameNotFoundError, fetchGameDetail, fetchGameShare } from '../../api';
 import { FONT_URLS } from './fontUrls';
 import { loadReportImages } from './images';
 import { buildReportModel, type GameShare } from './model';
@@ -20,13 +20,6 @@ import { renderReportBlob } from './render';
 export interface GameReportOptions {
   theme: 'light' | 'dark';
   hideOpponentName: boolean;
-}
-
-async function fetchGameShare(gameId: string): Promise<GameShare> {
-  const response = await fetch(`/api/game/share?${new URLSearchParams({ id: gameId }).toString()}`);
-  if (response.status === 404) throw new Error('This game is not in the tracker’s history.');
-  if (!response.ok) throw new Error(`The dashboard could not read this game (error ${response.status}).`);
-  return (await response.json()) as GameShare;
 }
 
 function startDownload(blob: Blob, fileName: string): void {
@@ -50,10 +43,12 @@ export async function downloadGameReport(gameId: string, options: GameReportOpti
   let detail;
   let share: GameShare;
   try {
-    [detail, share] = await Promise.all([fetchGameDetail(gameId), fetchGameShare(gameId)]);
+    [detail, share] = await Promise.all([fetchGameDetail(gameId), fetchGameShare<GameShare['facts'][string]>(gameId)]);
   } catch (error) {
-    if (error instanceof Error && /not in the tracker|could not read/.test(error.message)) throw error;
-    if (error instanceof Error && /^No recorded game/.test(error.message)) {
+    if (error instanceof Error && /^Dashboard API returned (\d+)/.test(error.message)) {
+      throw new Error(`The dashboard could not read this game (error ${/(\d+)/.exec(error.message)?.[1]}).`, { cause: error });
+    }
+    if (error instanceof GameNotFoundError || (error instanceof Error && /^No recorded game/.test(error.message))) {
       throw new Error('This game is not in the tracker’s history.', { cause: error });
     }
     throw new Error('Could not reach the tracker’s dashboard to read this game.', { cause: error });

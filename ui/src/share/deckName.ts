@@ -1,13 +1,17 @@
-/** Deck names as they read in shared text. */
+/** Deck names as they read in anything shared (posts, the report, file names). */
 
 /**
- * The name without trailing tags in parentheses: "Kanister Artifacts (X)" →
- * "Kanister Artifacts", "Boros Dragons v2 (X) (2)" → "Boros Dragons v2". A
- * name that is nothing but a tag is kept.
+ * The name without every trailing tag in parentheses: "Kanister Artifacts
+ * (X)" → "Kanister Artifacts", "Izzet Spells (2) (X)" → "Izzet Spells".
+ * May leave nothing ("(X)" → "").
  */
+export function withoutTags(name: string | null | undefined): string {
+  let out = String(name ?? '').trim();
+  while (/\s*\([^()]*\)\s*$/u.test(out)) out = out.replace(/\s*\([^()]*\)\s*$/u, '').trim();
+  return out;
+}
+
+/** The name to show: without its trailing tags, or as it is when it is nothing but a tag. */
 export function cleanDeckName(name: string | null | undefined): string {
-  const raw = String(name ?? '').trim();
-  let out = raw;
-  for (let i = 0; i < 3; i += 1) out = out.replace(/\s*\([^()]*\)\s*$/, '').trim();
-  return out || raw;
+  return withoutTags(name) || String(name ?? '').trim();
 }

@@ -2,6 +2,8 @@
  * Text helpers for the game report: what the embedded fonts can draw, the
  * file name, and the queue label.
  */
+import { shareFileBase } from '../fileName';
+import { formatInfo } from '../shareGame';
 
 /**
  * Code points the embedded Inter files (the Latin subset) draw, as ranges.
@@ -42,44 +44,21 @@ export function printableName(text: string | null | undefined, fallback: string)
 }
 
 /**
- * One part of the report's file name: lower case, accents dropped, any run
- * of other characters as one hyphen, trailing tags in parentheses ("(2)",
- * "(X)", "(Reddit)") dropped.
- *
- * Kept private to the report on purpose: the Share dialog's
- * `ui/src/share/fileName.ts` (`shareFileBase`) writes the same rule, and the
- * merge points this module at it.
+ * `<your deck>-vs-<their deck>-<date>.pdf`: the Share dialog's rule
+ * (`share/fileName.shareFileBase`), so a game's video and report share one
+ * name. Never the opponent's player name.
  */
-function fileSlug(text: string | null | undefined): string {
-  let value = String(text ?? '').trim();
-  while (/\s*\([^()]*\)\s*$/u.test(value)) value = value.replace(/\s*\([^()]*\)\s*$/u, '');
-  return value
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-/** `<your deck>-vs-<their deck>-<date>.pdf`; never the opponent's player name. */
 export function reportFileName(yourDeck: string | null | undefined, theirDeck: string | null | undefined, dateIso: string): string {
-  const yours = fileSlug(yourDeck) || 'my-deck';
-  const theirs = fileSlug(theirDeck) || 'opponent';
-  const day = /^\d{4}-\d{2}-\d{2}/.exec(dateIso)?.[0];
-  return `${yours}-vs-${theirs}${day ? `-${day}` : ''}.pdf`;
+  return `${shareFileBase(yourDeck, theirDeck, dateIso)}.pdf`;
 }
 
 /**
- * The queue as the dashboard words it, shorter: "Standard Best-of-1
- * (Unranked)" → "Standard BO1 · Casual"; "(Ranked)" → "· Ranked". Labels
- * without a best-of ("Premier Draft - MSH", "Brawl") stay as they are.
+ * The queue as the Share dialog's summary says it (`share/shareGame.formatInfo`):
+ * "Standard Best-of-1 (Unranked)" → "Standard BO1 · Casual", "Premier Draft -
+ * MSH" → "Premier Draft · MSH".
  */
 export function queueText(label: string | null | undefined): string {
-  const text = String(label ?? '').trim();
-  return text
-    .replace(/Best-of-(\d)/, 'BO$1')
-    .replace(/\s*\(Unranked\)$/, ' · Casual')
-    .replace(/\s*\(Ranked\)$/, ' · Ranked');
+  return formatInfo(label).short;
 }
 
 /** "2 mulligans", "1 mulligan", "No mulligan". */

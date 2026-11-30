@@ -36,6 +36,7 @@ const BASE: ShareGame = {
   yourLowestLife: 1,
   note: '',
   hasReplay: true,
+  matchGame: null,
 };
 
 const game = (changes: Partial<ShareGame>): ShareGame => ({ ...BASE, ...changes });
@@ -57,7 +58,7 @@ const GAMES: Record<string, ShareGame> = {
   leftWin: game({ outcomeReason: 'Opponent conceded/disconnected', yourLife: 18, theirLife: 4, yourLowestLife: 18 }),
   draw: game({ outcome: 'draw', outcomeReason: null, yourLife: 0, theirLife: 0 }),
   unknown: game({ outcome: 'unknown', outcomeReason: null, turns: null, durationSeconds: null, wentFirst: null, mulligans: null, yourLife: null, theirLife: null, yourLowestLife: null }),
-  casualBo3: game({ formatLabel: 'Standard Best-of-3 (Unranked)', yourLife: 7, yourLowestLife: 7 }),
+  casualBo3: game({ formatLabel: 'Standard Best-of-3 (Unranked)', yourLife: 7, yourLowestLife: 7, matchGame: 'Game 2 of 3' }),
   sealed: game({ formatLabel: 'Sealed - TRK', yourDeck: 'Sealed Deck', theirDeck: 'Selesnya', yourLife: 20, theirLife: -5, yourLowestLife: 20, turns: 17 }),
   brawl: game({ formatLabel: 'Brawl', yourDeck: 'Bella Tokens', theirDeck: null, yourLife: 25, theirLife: 0, yourLowestLife: 18 }),
   rankedBrawl: game({ formatLabel: 'Brawl (Ranked)', yourDeck: null, theirDeck: 'Mono-Red' }),
@@ -112,7 +113,7 @@ describe('share text privacy', () => {
   });
 
   it('takes names out of your note: yours always, theirs while hidden', () => {
-    expect(shareableNote(GAMES.note, true)).toBe('my opponent played around everything; me missed lethal on turn 9 <again>.');
+    expect(shareableNote(GAMES.note, true)).toBe('My opponent played around everything; me missed lethal on turn 9 <again>.');
     expect(shareableNote(GAMES.note, false)).toContain(OPPONENT);
     expect(shareableNote(GAMES.note, false)).not.toMatch(/brightmoor/i);
   });
@@ -155,8 +156,9 @@ describe('share text rules', () => {
         expect(text).not.toMatch(/went first|on play\b|on draw\b/i);
       }
     }
-    expect(suggestions(GAMES.casualBo3, true).at(-1)?.text).toContain('in Casual Standard Bo3');
-    expect(youtubeTitle(GAMES.casualBo3, true)).toContain('| MTG Arena Standard Casual Bo3');
+    expect(suggestions(GAMES.casualBo3, true).at(-1)?.text).toContain('in Casual Standard BO3, game 2 of 3:');
+    expect(youtubeTitle(GAMES.casualBo3, true)).toContain('| MTG Arena Standard Casual BO3');
+    expect(shareSummary(GAMES.casualBo3).format).toBe('Standard BO3 · Casual · Game 2 of 3');
     expect(suggestions(GAMES.overkill, true).at(-1)?.text).toContain(', on the play.');
     expect(suggestions(BASE, true).at(-1)?.text).toContain(', on the draw,');
   });
@@ -169,15 +171,26 @@ describe('share text rules', () => {
   it('is true to the game: no claim the data does not hold', () => {
     // Unknown result, turns, life and turn order: nothing invented.
     const unknown = applicableSuggestions(GAMES.unknown, true).map((s) => s.text);
-    expect(unknown).toEqual(['Played Kanister Artifacts vs Temur Battlecrier in Ranked Standard.', "Kanister Artifacts vs Temur Battlecrier. Here's the whole game."]);
+    expect(unknown).toEqual([
+      'Played Kanister Artifacts vs Temur Battlecrier in Ranked Standard. The result was not recorded.',
+      "Kanister Artifacts vs Temur Battlecrier. Here's the whole game.",
+    ]);
+    expect(shareSummary(GAMES.unknown).result).toBe('Result not recorded');
     for (const text of [...unknown, youtubeDescription(GAMES.unknown, true)]) expect(text).not.toMatch(/\bnull\b|undefined|NaN/);
     // A draw is a draw.
     for (const text of everything(GAMES.draw, true)) expect(text).not.toMatch(/\b(Won|Lost)\b/);
-    // Left the game is not "conceded"; a timed-out win says so.
-    expect(suggestions(GAMES.leftWin, true).at(-1)?.text).toContain('They left the game at 4 life; I was on 18.');
+    // The tracker's older combined reasons are said as stored, "conceded or ...", like the report.
+    expect(suggestions(GAMES.leftWin, true).at(-1)?.text).toContain('They conceded or disconnected at 4 life; I was on 18.');
+    expect(youtubeDescription(GAMES.longLoss, true)).toContain('I conceded or left the game.');
     expect(suggestions(GAMES.onTime, true).map((s) => s.tag)).toContain('On time');
     expect(suggestions(GAMES.fast, true)[0].text).toBe('Over on turn 5, in about a minute: Kanister Artifacts vs Temur Battlecrier, and they conceded.');
-    expect(youtubeDescription(GAMES.decked, true)).toContain('Lost to an empty library.');
+    expect(youtubeDescription(GAMES.decked, true)).toContain('I drew from an empty library.');
+    expect(suggestions(GAMES.poisoned, true)[0].text).toBe(
+      'Poisoned out on turn 11: I got 10 poison counters from Temur Battlecrier. Lost with Kanister Artifacts, still at 6 life.',
+    );
+    expect(suggestions(GAMES.onTime, true).find((s) => s.tag === 'On time')?.text).toBe(
+      'Win on turn 9: they timed out at 1 life. Kanister Artifacts vs Temur Battlecrier.',
+    );
   });
 
   it('names limited pools by event and set, and handles Brawl', () => {
@@ -242,8 +255,8 @@ describe('share game facts', () => {
   });
 
   it('reads formats', () => {
-    expect(formatInfo('Standard Best-of-1 (Ranked)')).toMatchObject({ short: 'Standard Bo1 · Ranked', phrase: 'Ranked Standard' });
-    expect(formatInfo('Standard Best-of-1 (Unranked)')).toMatchObject({ short: 'Standard Bo1 · Casual', phrase: 'Casual Standard' });
+    expect(formatInfo('Standard Best-of-1 (Ranked)')).toMatchObject({ short: 'Standard BO1 · Ranked', phrase: 'Ranked Standard' });
+    expect(formatInfo('Standard Best-of-1 (Unranked)')).toMatchObject({ short: 'Standard BO1 · Casual', phrase: 'Casual Standard' });
     expect(formatInfo('Premier Draft - MSH')).toMatchObject({ short: 'Premier Draft · MSH', limited: { kind: 'Premier Draft', set: 'MSH' } });
     expect(formatInfo('Qualifier Play In Bo1 Timeless')).toMatchObject({ short: 'Qualifier Play In Bo1 Timeless', limited: null });
   });

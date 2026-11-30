@@ -3,24 +3,19 @@
  * game payload (`/api/game`) and the report's extras (`/api/game/share`).
  * Pure: no React, no fetching. A section the data cannot support is left out.
  */
-import type { CardManaMap, GameDetail } from '../../api';
+import type { CardManaMap, GameDetail, GameShare as ApiGameShare } from '../../api';
 import { normalizeColors } from '../../colorCombos';
 import { formatTurnDuration } from '../../format';
+import { cleanDeckName } from '../deckName';
+import { scrubNames } from '../names';
+import { matchGameText, opponentDeckName } from '../shareGame';
 import { describeEnding, type ReportEnding } from './ending';
 import { printable, printableName, mulliganText, queueText, reportFileName } from './text';
 import { biggestHit, buildTurns, lifeSeries, type EventFact, type TurnRow } from './turns';
 import type { ReportThemeName } from './theme';
 
-/** `GET /api/game/share` (`src/mtga_tracker/game_share.py`). */
-export interface GameShare {
-  game_id: string;
-  player_deck_colors: string | null;
-  ended_turn: number | null;
-  outcome_reason: string | null;
-  cards: Record<string, { image_url: string | null; art_url: string | null; print: string | null }>;
-  art: { player: string | null; opponent: string | null };
-  facts: Record<string, EventFact>;
-}
+/** `GET /api/game/share` with the report's replay facts. */
+export type GameShare = ApiGameShare<EventFact>;
 
 export interface ReportOptions {
   theme: ReportThemeName;
@@ -91,17 +86,15 @@ function plural(value: number, word: string): string {
   return `${value} ${word}${value === 1 ? '' : 's'}`;
 }
 
-/** The opponent's player name out of a note the player wrote, for a report that hides it. */
-function withoutName(text: string, name: string | null | undefined): string {
-  const clean = String(name ?? '').trim();
-  if (clean.length < 3) return text;
-  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu'), 'Opponent');
-}
-
+/** The note and tags, with names out the way every shared text takes them (`share/names`). */
 function noteOf(detail: GameDetail, hideName: boolean): ReportModel['note'] {
   const raw = String(detail.annotation?.note ?? '');
-  const scrub = (text: string) => printable(hideName ? withoutName(text, detail.opponent.display_name) : text);
+  const rules = {
+    opponentName: detail.opponent.display_name,
+    playerName: detail.player.display_name,
+    hideOpponentName: hideName,
+  };
+  const scrub = (text: string) => printable(scrubNames(text, rules));
   const paragraphs = raw
     .replace(/\r\n?/g, '\n')
     .split(/\n\s*\n/)
@@ -170,13 +163,6 @@ function compareRows(detail: GameDetail): [string, string, string][] {
   return out;
 }
 
-function matchText(detail: GameDetail): string | null {
-  const number = detail.game.game_number;
-  if ((detail.game.best_of ?? 1) < 2 || !number) return null;
-  const games = detail.match_games?.length ?? 0;
-  return games >= number ? `Game ${number} of ${games}` : `Game ${number}`;
-}
-
 function cardManaOf(map: CardManaMap | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, entry] of Object.entries(map ?? {})) {
@@ -203,11 +189,10 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
     theirLife: opponent.ending_life ?? finalTurns?.[1],
   });
 
-  const myDeck = printableName(player.deck_name, 'Unknown deck');
-  const colorName = opponent.color_label ?? null;
-  const shownName = opponent.deck_label ?? opponent.deck_archetype ?? null;
-  const oppDeckRaw = shownName || colorName;
-  const oppDeck = oppDeckRaw ? printableName(oppDeckRaw, '') || null : null;
+  // Deck names as every shared text shows them: without their trailing tags.
+  const myDeck = printableName(cleanDeckName(player.deck_name), 'Unknown deck');
+  const oppDeckRaw = opponentDeckName(detail);
+  const oppDeck = oppDeckRaw ? printableName(cleanDeckName(oppDeckRaw), '') || null : null;
   const source = opponent.deck_label ? opponent.deck_label_source : opponent.deck_archetype ? 'ai' : null;
 
   const handCards = detail.opening_hand.map((card) => card.display_name).filter(Boolean);
@@ -220,7 +205,7 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
     : null;
 
   const parts = [queueText(game.format_label)];
-  const match = matchText(detail);
+  const match = matchGameText(detail);
   if (match) parts.push(match);
   const length: string[] = [];
   if (typeof game.duration_seconds === 'number' && game.duration_seconds > 0) {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { describeEnding, reasonText } from './ending';
 import { buildReportModel } from './model';
+import { shareFileBase } from '../fileName';
+import { shareGameFromDetail } from '../shareGame';
+import { shareableNote } from '../templates';
 import { cleanCardName, printable, printableName, queueText, reportFileName } from './text';
 import { baseDetail, baseShare, longGame, row } from './testGames';
 import { biggestHit, buildTurns } from './turns';
@@ -15,6 +18,16 @@ describe('report file name', () => {
     expect(reportFileName('Izzet Spells (2) (X)', 'Dimir', '2026-01-02T00:00:00')).toBe('izzet-spells-vs-dimir-2026-01-02.pdf');
     expect(reportFileName("Lórien's  Elves!!", null, '2026-01-02')).toBe('lorien-s-elves-vs-opponent-2026-01-02.pdf');
     expect(reportFileName(null, '', '')).toBe('my-deck-vs-opponent.pdf');
+  });
+
+  it('is the exported video’s name with .pdf: one rule for both files', () => {
+    for (const [yours, theirs, date] of [
+      ['Kanister Artifacts (X)', 'Temur Battlecrier', '2026-10-27T23:52:40'],
+      ['Izzet Spells (2) (X)', null, '2026-01-02'],
+      ["Lórien's  Elves!!", '(X)', ''],
+    ] as const) {
+      expect(reportFileName(yours, theirs, date)).toBe(`${shareFileBase(yours, theirs, date)}.pdf`);
+    }
   });
 
   it('never carries the opponent player name', () => {
@@ -40,10 +53,11 @@ describe('text the fonts can draw', () => {
     expect(printableName('Ana 🙂', 'Opponent')).toBe('Ana');
   });
 
-  it('words queues the way the dashboard does, Casual for unranked', () => {
+  it('words queues the way the Share dialog does, Casual for unranked', () => {
     expect(queueText('Standard Best-of-1 (Unranked)')).toBe('Standard BO1 · Casual');
     expect(queueText('Standard Best-of-3 (Ranked)')).toBe('Standard BO3 · Ranked');
-    expect(queueText('Premier Draft - MSH')).toBe('Premier Draft - MSH');
+    expect(queueText('Premier Draft - MSH')).toBe('Premier Draft · MSH');
+    expect(queueText('Brawl')).toBe('Brawl');
     expect(queueText('Brawl (Ranked)')).toBe('Brawl · Ranked');
   });
 
@@ -189,7 +203,8 @@ describe('report model', () => {
   it('shapes the header, the hand, the numbers and the notes', () => {
     const m = buildReportModel(baseDetail(), baseShare(), light);
     expect(m.dateText).toBe('Wed, Aug 12, 2026 · 9:05 PM');
-    expect(m.myDeck).toBe('Izzet Spells (2)');
+    // Trailing tags dropped, as in the post: "Izzet Spells (2)" reads "Izzet Spells".
+    expect(m.myDeck).toBe('Izzet Spells');
     expect(m.myColors).toBe('UR');
     expect(m.opponentName).toBe('Quillfeather');
     expect(m.oppDeck).toBe('Mono-Green Stompy');
@@ -216,18 +231,33 @@ describe('report model', () => {
     expect(m.note).toEqual({ paragraphs: ['Kept a two-lander.', 'Topdecked the burn spell.'], tags: ['close'] });
     expect(m.lifePoints?.[0]).toEqual([20, 20]);
     expect(m.ending).toMatchObject({ result: 'win', sentence: 'Opponent reached 0 life on turn 6.', yourLife: 14, theirLife: 0 });
-    expect(m.title).toBe('Game report – Izzet Spells (2) vs Quillfeather');
+    expect(m.title).toBe('Game report – Izzet Spells vs Quillfeather');
+    expect(m.fileName).toBe('izzet-spells-vs-mono-green-stompy-2026-08-12.pdf');
     expect(m.cardMana['Kitchen Finks']).toBe('{1}{G/W}{G/W}');
   });
 
   it('hides the opponent name everywhere, the note and the title included', () => {
     const detail = baseDetail();
-    detail.annotation = { game_id: 'game-a', note: 'quillfeather punted. Quillfeathers is a different word.', tags: ['vs Quillfeather'] };
+    detail.annotation = { game_id: 'game-a', note: 'quillfeather punted. Then Quillfeather\'s deck flooded.', tags: ['vs Quillfeather'] };
     const m = buildReportModel(detail, baseShare(), { theme: 'dark', hideOpponentName: true });
     expect(m.opponentName).toBe('Opponent');
-    expect(m.title).toBe('Game report – Izzet Spells (2) vs Opponent');
-    expect(m.note).toEqual({ paragraphs: ['Opponent punted. Quillfeathers is a different word.'], tags: ['vs Opponent'] });
-    expect(JSON.stringify(m)).not.toMatch(/Quillfeather\b/);
+    expect(m.title).toBe('Game report – Izzet Spells vs Opponent');
+    // The note and tags follow the post's rule (share/names): "my opponent", "My" opening a sentence.
+    expect(m.note).toEqual({ paragraphs: ['My opponent punted. Then my opponent\'s deck flooded.'], tags: ['vs my opponent'] });
+    expect(JSON.stringify(m)).not.toMatch(/quillfeather/i);
+  });
+
+  it('takes the names out of the note exactly as the X post does', () => {
+    const detail = baseDetail();
+    const note = 'Quillfeather topdecked the out. Tapps Tracker caught my misclick.';
+    detail.annotation = { game_id: 'game-a', note, tags: [] };
+    detail.player.display_name = 'Tapps';
+    const m = buildReportModel(detail, baseShare(), { theme: 'light', hideOpponentName: true });
+    const post = shareableNote({ ...shareGameFromDetail(detail), note }, true);
+    expect(m.note?.paragraphs).toEqual([post]);
+    expect(post).toBe('My opponent topdecked the out. Tapps Tracker caught my misclick.');
+    // Shown when you allow it.
+    expect(buildReportModel(detail, baseShare(), light).note?.paragraphs[0]).toContain('Quillfeather topdecked');
   });
 
   it('says the stored reason, not the merged one', () => {
@@ -290,7 +320,7 @@ describe('report model', () => {
     detail.opponent.deck_label_source = 'colors';
     detail.opponent.deck_archetype = null;
     const m = buildReportModel(detail, baseShare(), light);
-    expect(m.formatText).toBe('Premier Draft - MSH');
+    expect(m.formatText).toBe('Premier Draft · MSH');
     expect(m.oppDeck).toBe('Mono-Green');
     expect(m.oppDeckNote).toBeNull();
   });

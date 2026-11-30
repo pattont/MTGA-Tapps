@@ -11,9 +11,6 @@ import { cleanDeckName } from './deckName';
 
 export type ShareOutcome = 'win' | 'loss' | 'draw' | 'unknown';
 
-/** How the game ended, from Arena's result text. */
-export type EndingKind = 'conceded' | 'left' | 'timeout' | 'poison' | 'decked' | 'life' | 'other';
-
 export interface ShareGame {
   gameId: string;
   outcome: ShareOutcome;
@@ -37,6 +34,8 @@ export interface ShareGame {
   note: string;
   /** Whether the game has a replay, so a video of it can be posted. */
   hasReplay: boolean;
+  /** A Bo3 game's place in its match: "Game 2 of 3", "Game 2"; null for Bo1. */
+  matchGame: string | null;
 }
 
 function text(value: string | null | undefined): string | null {
@@ -53,14 +52,29 @@ function outcomeOf(value: string | null | undefined): ShareOutcome {
   return value === 'win' || value === 'loss' || value === 'draw' ? value : 'unknown';
 }
 
+/**
+ * The opponent's deck as the game page names it (the shown name, else Deck
+ * AI's), else its colours' name; null when nothing is known. The report and
+ * the posts both name it this way.
+ */
+export function opponentDeckName(detail: Pick<GameDetail, 'opponent'>): string | null {
+  const { opponent } = detail;
+  const shown = opponent.deck_label !== undefined ? text(opponent.deck_label) : text(opponent.deck_archetype);
+  return shown ?? text(opponent.color_label) ?? colorComboLabel(opponent.colors);
+}
+
+/** A Bo3 game's place in its match, as the report and the dialog both say it: "Game 2 of 3", or "Game 2". */
+export function matchGameText(detail: Pick<GameDetail, 'game' | 'match_games'>): string | null {
+  const number = detail.game.game_number;
+  if ((detail.game.best_of ?? 1) < 2 || !number) return null;
+  const games = detail.match_games?.length ?? 0;
+  return games >= number ? `Game ${number} of ${games}` : `Game ${number}`;
+}
+
 export function shareGameFromDetail(detail: GameDetail): ShareGame {
   const { game, player, opponent } = detail;
-  const shown = opponent.deck_label !== undefined ? text(opponent.deck_label) : text(opponent.deck_archetype);
   const theirDeck =
-    shown ??
-    text(opponent.color_label) ??
-    colorComboLabel(opponent.colors) ??
-    text(opponent.commanders?.map((commander) => commander.card_name).join(' & '));
+    opponentDeckName(detail) ?? text(opponent.commanders?.map((commander) => commander.card_name).join(' & '));
   const lives = (detail.life_curve ?? []).map((point) => point.player_life).filter((life) => Number.isFinite(life));
   const yourLife = player.ending_life ?? null;
   if (yourLife !== null) lives.push(yourLife);
@@ -83,15 +97,16 @@ export function shareGameFromDetail(detail: GameDetail): ShareGame {
     yourLowestLife: lives.length ? Math.min(...lives) : null,
     note: String(detail.annotation?.note ?? '').trim(),
     hasReplay: replayState(game.replay) !== 'unavailable',
+    matchGame: matchGameText(detail),
   };
 }
 
 export interface FormatInfo {
-  /** For the dialog's one-line summary: "Standard Bo1 · Ranked", "Sealed · TRK". */
+  /** For the dialog's summary and the report's header: "Standard BO1 · Ranked", "Sealed · TRK". */
   short: string;
-  /** Inside a sentence: "Ranked Standard", "Casual Standard Bo3", "TRK Sealed". */
+  /** Inside a sentence: "Ranked Standard", "Casual Standard BO3", "TRK Sealed". */
   phrase: string;
-  /** In a video title: "Standard Ranked", "Standard Casual Bo3". */
+  /** In a video title: "Standard Ranked", "Standard Casual BO3". */
   title: string;
   /** Limited events ("Premier Draft - MSH"): the event and its set. */
   limited: { kind: string; set: string } | null;
@@ -110,9 +125,10 @@ export function formatInfo(label: string | null | undefined): FormatInfo {
   if (bestOf) {
     const [, base, games, queue] = bestOf;
     const word = queueWord(queue);
-    const bo3 = games === '3' ? ' Bo3' : '';
+    // BO1 / BO3, the way the dashboard writes them (format.boFormatLabel).
+    const bo3 = games === '3' ? ' BO3' : '';
     return {
-      short: `${base} Bo${games}${word ? ` · ${word}` : ''}`,
+      short: `${base} BO${games}${word ? ` · ${word}` : ''}`,
       phrase: `${word ? `${word} ` : ''}${base}${bo3}`,
       title: `${base}${word ? ` ${word}` : ''}${bo3}`,
       limited: null,
@@ -150,16 +166,6 @@ export function sideText(game: ShareGame): string | null {
   return (game.wentFirst ? ON_THE_PLAY : ON_THE_DRAW).toLowerCase();
 }
 
-export function endingKind(reason: string | null): EndingKind {
-  const value = String(reason ?? '').toLowerCase();
-  if (/conceded\/|left the game|disconnect/.test(value)) return 'left';
-  if (value.includes('conceded')) return 'conceded';
-  if (value.includes('timed out')) return 'timeout';
-  if (value.includes('poison')) return 'poison';
-  if (value.includes('emptylib') || value.includes('empty library')) return 'decked';
-  if (value.includes('0 life')) return 'life';
-  return 'other';
-}
 
 /** True when `name` appears in `value`, ignoring case. */
 export function mentionsName(value: string, name: string | null | undefined): boolean {

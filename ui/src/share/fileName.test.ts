@@ -9,7 +9,9 @@ describe('share file names', () => {
     );
   });
 
-  it('drops trailing deck tags and folds every other run of characters into one hyphen', () => {
+  it('drops every trailing deck tag, removes accents and folds every other run of characters into one hyphen', () => {
+    expect(shareFileBase('Izzet Spells (2) (X) (Reddit) (v4)', 'Dimir', '2026-01-02T00:00:00')).toBe('izzet-spells-vs-dimir-2026-01-02');
+    expect(shareFileBase("Lórien's  Elves!!", null, '2026-01-02')).toBe('lorien-s-elves-vs-opponent-2026-01-02');
     expect(shareFileBase('Boros Dragons v2 (X) (2)', 'Mono-Green Landfall', '2026-11-09')).toBe(
       'boros-dragons-v2-vs-mono-green-landfall-2026-11-09',
     );
@@ -19,7 +21,8 @@ describe('share file names', () => {
   it('falls back to "my-deck" and "opponent", and leaves out a missing date', () => {
     expect(shareFileBase(null, null, '')).toBe('my-deck-vs-opponent');
     expect(shareFileBase('', 'Temur', 'not a date')).toBe('my-deck-vs-temur');
-    expect(shareFileBase('🔥🔥', '(X)', '2026-10-27')).toBe('my-deck-vs-x-2026-10-27');
+    // A name that is only tags leaves nothing to name the file by.
+    expect(shareFileBase('🔥🔥', '(X)', '2026-10-27')).toBe('my-deck-vs-opponent-2026-10-27');
   });
 
   it('caps each deck part and never ends a part with a hyphen', () => {

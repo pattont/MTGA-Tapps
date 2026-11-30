@@ -6,16 +6,9 @@
  */
 import { PRODUCT_NAME, PRODUCT_URL } from '../branding';
 import { cleanDeckName } from './deckName';
-import {
-  endingKind,
-  formatInfo,
-  isGenericLimitedDeck,
-  sideText,
-  yourDeckLabel,
-  type EndingKind,
-  type ShareGame,
-  type ShareOutcome,
-} from './shareGame';
+import { endReason, firstPerson, type EndKind, type EndReason } from './endReason';
+import { scrubNames } from './names';
+import { formatInfo, isGenericLimitedDeck, sideText, yourDeckLabel, type ShareGame, type ShareOutcome } from './shareGame';
 
 export const HASHTAG = '#MTGArena';
 export const YOUTUBE_TITLE_LIMIT = 100;
@@ -51,38 +44,25 @@ interface Facts {
   length: string | null;
   minutes: number | null;
   seconds: number | null;
-  ending: EndingKind;
+  /** How it ended, as stored and worded for everything shared (share/endReason). */
+  reason: EndReason | null;
+  kind: EndKind | null;
+  /** The reason in your words when it fits the result: "They conceded", "I timed out". */
+  mine: string | null;
   note: string;
   hasReplay: boolean;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Every use of `name`, ignoring case, replaced by `by`: inside a longer word
- * too, so no form of the name gets through.
- */
-function replaceName(value: string, name: string | null, by: string): string {
-  const needle = name?.trim();
-  if (!needle) return value;
-  const pattern = new RegExp(escapeRegExp(needle), 'gi');
-  // The product's own name is never someone's name, whatever a player calls themselves.
-  return value
-    .split(PRODUCT_NAME)
-    .map((part) => part.replace(pattern, by))
-    .join(PRODUCT_NAME);
-}
-
 /**
  * Your note as it may be shared: your own name never, the opponent's only
- * when it is not hidden.
+ * when it is not hidden (share/names, the PDF report's rule too).
  */
 export function shareableNote(game: ShareGame, hideName: boolean): string {
-  let note = game.note.trim();
-  if (hideName) note = replaceName(note, game.opponentName, 'my opponent');
-  return replaceName(note, game.playerName, 'me').trim();
+  return scrubNames(game.note.trim(), {
+    opponentName: game.opponentName,
+    playerName: game.playerName,
+    hideOpponentName: hideName,
+  }).trim();
 }
 
 function facts(game: ShareGame, hideName: boolean): Facts {
@@ -94,6 +74,8 @@ function facts(game: ShareGame, hideName: boolean): Facts {
   const mulligans = game.mulligans ?? 0;
   const seconds = game.durationSeconds;
   const minutes = seconds === null ? null : Math.max(1, Math.round(seconds / 60));
+  const reason = endReason(game.outcomeReason, game.outcome);
+  const match = game.matchGame ? `, ${game.matchGame.toLowerCase()}` : '';
   return {
     outcome: game.outcome,
     win: game.outcome === 'win',
@@ -104,7 +86,7 @@ function facts(game: ShareGame, hideName: boolean): Facts {
     oppDeck,
     name,
     fmtTitle: fmt.title,
-    inFmt: generic || !fmt.phrase ? '' : ` in ${fmt.phrase}`,
+    inFmt: `${generic || !fmt.phrase ? '' : ` in ${fmt.phrase}`}${match}`,
     generic,
     turns: game.turns,
     pl: game.yourLife,
@@ -122,7 +104,9 @@ function facts(game: ShareGame, hideName: boolean): Facts {
     length: seconds === null ? null : seconds < 90 ? 'about a minute' : `${minutes} minutes`,
     minutes,
     seconds,
-    ending: endingKind(game.outcomeReason),
+    reason,
+    kind: reason?.kind ?? null,
+    mine: firstPerson(reason, game.outcome),
     note: shareableNote(game, hideName),
     hasReplay: game.hasReplay,
   };
@@ -149,23 +133,20 @@ function finalLife(f: Facts): string {
 
 /** The last sentence of a recap: how the game ended. */
 function how(f: Facts): string {
-  const both = known(f.pl) && known(f.ol);
-  if (f.win) {
-    if (f.ending === 'conceded') return both ? `They conceded at ${f.ol} life; I was on ${f.pl}.` : 'They conceded.';
-    if (f.ending === 'left') return both ? `They left the game at ${f.ol} life; I was on ${f.pl}.` : 'They left the game.';
-    if (f.ending === 'timeout') return both ? `They timed out at ${f.ol} life; I was on ${f.pl}.` : 'They timed out.';
-    if (f.ending === 'poison') return 'Won by poison counters.';
-    if (f.ending === 'decked') return 'They drew from an empty library.';
+  if (f.mine && (f.win || f.loss)) {
+    if (f.kind === 'conceded' || f.kind === 'left' || f.kind === 'timeout') {
+      if (!known(f.pl) || !known(f.ol)) return `${f.mine}.`;
+      return f.win ? `${f.mine} at ${f.ol} life; I was on ${f.pl}.` : `${f.mine} at ${f.pl} life; they were on ${f.ol}.`;
+    }
+    if (f.kind !== 'life') return `${f.mine}.`;
   }
-  if (f.loss) {
-    if (f.ending === 'conceded') return both ? `I conceded at ${f.pl} life; they were on ${f.ol}.` : 'I conceded.';
-    if (f.ending === 'left') return both ? `I left the game at ${f.pl} life; they were on ${f.ol}.` : 'I left the game.';
-    if (f.ending === 'timeout') return both ? `I ran out of time at ${f.pl} life; they were on ${f.ol}.` : 'I ran out of time.';
-    if (f.ending === 'poison') return 'Lost to poison counters.';
-    if (f.ending === 'decked') return 'Lost to an empty library.';
-  }
+  if (f.outcome === 'draw' && /forced/.test(f.reason?.text ?? '')) return `${f.reason?.text}.`;
+  if (f.outcome === 'unknown') return 'The result was not recorded.';
   return finalLife(f);
 }
+
+/** "they conceded" inside a sentence ("I" stays "I"). */
+const lower = (s: string) => (s.startsWith('I ') ? s : s[0].toLowerCase() + s.slice(1));
 
 type Template = [tag: string, applies: (f: Facts) => boolean, build: (f: Facts) => string];
 
@@ -193,15 +174,15 @@ const TEMPLATES: Template[] = [
   ],
   [
     'On time',
-    (f) => f.win && f.ending === 'timeout',
+    (f) => f.win && f.kind === 'timeout' && f.mine !== null,
     (f) =>
-      `${known(f.turns) ? `Win on turn ${f.turns}` : 'Win'}: the opponent's clock ran out${known(f.ol) ? ` with them at ${f.ol} life` : ''}. ${f.deck} vs ${f.opp}.`,
+      `${known(f.turns) ? `Win on turn ${f.turns}` : 'Win'}: ${lower(f.mine ?? '')}${known(f.ol) ? ` at ${f.ol} life` : ''}. ${f.deck} vs ${f.opp}.`,
   ],
   [
     'Poisoned',
-    (f) => f.loss && f.ending === 'poison',
+    (f) => f.loss && f.kind === 'poison' && f.mine !== null,
     (f) =>
-      `Poisoned out${known(f.turns) ? ` on turn ${f.turns}` : ''}: ten counters from ${f.opp}. Lost with ${f.deck}${known(f.pl) ? `, still at ${f.pl} life` : ''}.`,
+      `Poisoned out${known(f.turns) ? ` on turn ${f.turns}` : ''}: ${lower(f.mine ?? '')} from ${f.opp}. Lost with ${f.deck}${known(f.pl) ? `, still at ${f.pl} life` : ''}.`,
   ],
   [
     'So close',
@@ -212,15 +193,7 @@ const TEMPLATES: Template[] = [
     'Fast',
     (f) => f.win && known(f.turns) && f.turns <= 7,
     (f) => {
-      const clause = {
-        conceded: ', and they conceded',
-        left: ', and they left the game',
-        timeout: ', and their clock ran out',
-        poison: ', by poison counters',
-        decked: ', and they decked out',
-        life: ', and they hit 0 life',
-        other: '',
-      }[f.ending];
+      const clause = f.mine && f.kind !== 'other' ? `, and ${lower(f.mine)}` : '';
       return `Over on turn ${f.turns}${f.length ? `, in ${f.length}` : ''}: ${f.deck} vs ${f.opp}${clause}.`;
     },
   ],
@@ -232,15 +205,11 @@ const TEMPLATES: Template[] = [
       if (f.win) return `${grind}: ${f.deck} vs ${f.opp}, and I won it${known(f.pl) ? ` at ${f.pl} life` : ''}.`;
       const at = known(f.pl) ? ` at ${f.pl} life` : '';
       const lost =
-        f.ending === 'conceded'
-          ? `I conceded${at}`
-          : f.ending === 'left'
-            ? `I left the game${at}`
-            : f.ending === 'poison'
-              ? 'Poisoned out'
-              : f.ending === 'decked'
-                ? 'Decked out'
-                : `Lost it${at}`;
+        f.mine && (f.kind === 'conceded' || f.kind === 'left' || f.kind === 'timeout')
+          ? `${f.mine}${at}`
+          : f.mine && (f.kind === 'poison' || f.kind === 'decked')
+            ? f.mine
+            : `Lost it${at}`;
       return `${grind} against ${f.opp}. ${lost} with ${f.deck}.`;
     },
   ],
@@ -293,8 +262,8 @@ function headline(f: Facts): string {
   if (f.win && f.pl === 1) return 'won at 1 life';
   if (f.win && known(f.pl) && f.pl > 1 && f.pl <= 5) return `won at ${f.pl} life`;
   if (f.win && known(f.ol) && f.ol <= -5) return `took them to ${f.ol}`;
-  if (f.win && f.ending === 'timeout') return 'won on time';
-  if (f.loss && f.ending === 'poison') return 'poisoned out';
+  if (f.win && f.kind === 'timeout') return 'won on time';
+  if (f.loss && f.kind === 'poison') return 'poisoned out';
   if (f.loss && known(f.ol) && f.ol >= 1 && f.ol <= 5) return `lost with them on ${f.ol}`;
   if (!known(f.turns)) return f.win ? 'win' : f.loss ? 'loss' : f.outcome === 'draw' ? 'draw' : 'full game';
   if (f.win && f.turns <= 7) return `over on turn ${f.turns}`;
@@ -320,11 +289,14 @@ export const YOUTUBE_BRAND_LINE = `Tracked with ${PRODUCT_NAME} · ${PRODUCT_URL
 /** The YouTube description: what happened, your note, then the product line and the hashtag. */
 export function youtubeDescription(game: ShareGame, hideName: boolean): string {
   const f = facts(game, hideName);
-  const ending = f.win
-    ? { conceded: ' They conceded.', left: ' They left the game.', timeout: ' They ran out of time.', poison: ' Won by poison counters.', decked: ' They drew from an empty library.', life: '', other: '' }[f.ending]
-    : f.loss
-      ? { conceded: ' I conceded.', left: ' I left the game.', timeout: ' I ran out of time.', poison: ' Ended by poison counters.', decked: ' Lost to an empty library.', life: '', other: '' }[f.ending]
-      : '';
+  const ending =
+    f.mine && (f.win || f.loss) && f.kind !== 'life'
+      ? ` ${f.mine}.`
+      : f.outcome === 'draw' && /forced/.test(f.reason?.text ?? '')
+        ? ` ${f.reason?.text}.`
+        : f.outcome === 'unknown'
+          ? ' The result was not recorded.'
+          : '';
   const length = known(f.turns) ? (f.length ? `${turnsText(f.turns)} in ${f.length}.` : `${turnsText(f.turns)}.`) : f.length ? `${f.length[0].toUpperCase()}${f.length.slice(1)}.` : '';
   const second = [length, finalLife(f)].filter(Boolean).join(' ') + ending;
   const lines = [caps(`${played(f)} vs ${f.opp}${f.inFmt}${tail(f)}.`)];
@@ -335,13 +307,14 @@ export function youtubeDescription(game: ShareGame, hideName: boolean): string {
 
 /** The dialog's one-line summary, in parts: result, decks, format, turns. */
 export function shareSummary(game: ShareGame): { result: string; decks: string; format: string; turns: string | null } {
-  const result = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: 'Result unknown' }[game.outcome];
+  // The report's result tile says the same: WIN, LOSS, DRAW, or "Result not recorded".
+  const result = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: 'Result not recorded' }[game.outcome];
   const yours = cleanDeckName(game.yourDeck) || 'Unknown deck';
   const theirs = game.theirDeck ? cleanDeckName(game.theirDeck) : 'Unknown deck';
   return {
     result,
     decks: `${yours} vs ${theirs}`,
-    format: formatInfo(game.formatLabel).short,
+    format: [formatInfo(game.formatLabel).short, game.matchGame].filter(Boolean).join(' · '),
     turns: known(game.turns) ? turnsText(game.turns) : null,
   };
 }
