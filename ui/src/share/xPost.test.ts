@@ -16,6 +16,20 @@ describe('X post length', () => {
     expect(xLength('tappstracker.com')).toBe(23);
     expect(xLength(X_BRAND_LINE)).toBe('Tracked with @tappstracker · '.length + 23);
   });
+
+  it('counts any http(s) link as 23 whatever its ending, without the punctuation after it', () => {
+    expect(xLength('https://example.de/abcdefghijklmnopqrstuvwxyz0123456789')).toBe(23);
+    expect(xLength('https://bsky.app/profile/x')).toBe(23);
+    expect(xLength('(see https://youtu.be/abc).')).toBe('(see '.length + 23 + ').'.length);
+    expect(xLength('https://youtu.be/abc, then')).toBe(23 + ', then'.length);
+  });
+
+  it('counts a bare domain on a known ending as a link, country suffix included, and nothing else', () => {
+    expect(xLength('see example.co.uk')).toBe('see '.length + 23);
+    expect(xLength('foo.io')).toBe(23);
+    expect(xLength('Mono-Red.Aggro')).toBe(14);
+    expect(xLength('Final life: 3.5')).toBe(15);
+  });
 });
 
 describe('X post lines', () => {

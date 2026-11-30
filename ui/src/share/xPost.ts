@@ -3,7 +3,9 @@
  * text (a YouTube link, the product line, the hashtag) and the composer link.
  */
 import { PRODUCT_DOMAIN, X_HANDLE } from '../branding';
-import { HASHTAG } from './templates';
+import { findLinks } from './links';
+
+export const HASHTAG = '#MTGArena';
 
 /** X's limit for a post without a subscription. */
 export const X_POST_LIMIT = 280;
@@ -21,8 +23,6 @@ export function xIntentUrl(text: string): string {
   return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}`;
 }
 
-// What X turns into a link: a URL, or a bare domain on a common top-level domain.
-const URL_RE = /\b(?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|net|org|gg|tv|io|be|co|ly|me|app|dev|gl)\b(?:\/[^\s]*)?/gi;
 // Code points X counts once; everything else (CJK, most symbols, emoji) counts twice.
 const NARROW: ReadonlyArray<[number, number]> = [
   [0, 4351],
@@ -39,13 +39,18 @@ function graphemes(value: string): string[] {
   return Array.from(value);
 }
 
-/** X's weighted length: most text 1, CJK and emoji 2, any link 23. */
+/** X's weighted length: most text 1, CJK and emoji 2, any link 23 (share/links). */
 export function xLength(text: string): number {
+  const source = text.normalize('NFC');
   let n = 0;
-  const rest = text.normalize('NFC').replace(URL_RE, () => {
+  let rest = '';
+  let at = 0;
+  for (const link of findLinks(source)) {
+    rest += source.slice(at, link.start);
     n += X_LINK_WEIGHT;
-    return '';
-  });
+    at = link.end;
+  }
+  rest += source.slice(at);
   for (const cluster of graphemes(rest)) {
     if (/\p{Extended_Pictographic}/u.test(cluster)) {
       n += 2;
