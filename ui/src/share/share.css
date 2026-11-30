@@ -1203,6 +1203,11 @@
   font-size: 3.4cqi;
 }
 
+.share-pdf-turn-note {
+  color: var(--pg-muted);
+  font-size: 2.3cqi;
+}
+
 .share-pdf-final b {
   font-weight: 850;
 }

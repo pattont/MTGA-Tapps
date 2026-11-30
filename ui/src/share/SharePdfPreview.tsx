@@ -12,7 +12,7 @@ import { cleanDeckName } from './deckName';
 import { endReason } from './endReason';
 import { num } from './pdf/layout';
 import { MANA_BG, THEMES } from './pdf/theme';
-import { formatInfo, sideText, type HandCardKind, type ShareGame } from './shareGame';
+import { formatInfo, shownOpponentDeck, sideText, type HandCardKind, type ShareGame } from './shareGame';
 
 export interface PdfPreviewLife {
   turn: number;
@@ -24,8 +24,14 @@ export interface PdfPreviewFacts {
   life: PdfPreviewLife[];
   /** The kept hand's cards in order; empty when the game has none (the report leaves the section out). */
   hand: HandCardKind[];
-  /** Whether the report has its turn-by-turn pages (the game has a timeline). */
+  /** Whether the report has its turn-by-turn pages (a timeline that belongs to this game). */
   hasTurns: boolean;
+  /** Rows the turn table has: the game's turns, or the log's when it stops early. */
+  turnRows: number | null;
+  /** The turn the log stops at, when it stops before the game ended (the report says so). */
+  logStopsAt: number | null;
+  /** The log runs past the game's turns: the report has no turn table and says so. */
+  logRunsPast: boolean;
   /** Whether the report has its draw tiles (the game has draws). */
   hasDraws: boolean;
 }
@@ -162,13 +168,14 @@ export function SharePdfPreview({
   const format = [formatInfo(game.formatLabel).short, game.matchGame].filter(Boolean).join(' · ');
   const side = sideText(game);
   const opponent = hideName ? 'Opponent' : (game.opponentName ?? 'Opponent');
-  const theirDeck = game.theirDeck ? cleanDeckName(game.theirDeck) : null;
+  const shownDeck = shownOpponentDeck(game.theirDeck, game.theirColors, game.opponentName, hideName);
+  const theirDeck = shownDeck ? cleanDeckName(shownDeck) : null;
   const pages = facts.hasTurns ? 2 : 1;
   const length = [
     game.durationSeconds ? `${Math.max(1, Math.round(game.durationSeconds / 60))} min` : null,
     game.turns ? `${game.turns} turns` : null,
   ].filter(Boolean);
-  const rows = Math.max(6, Math.min(14, game.turns ?? 10));
+  const rows = Math.max(1, Math.min(14, facts.turnRows ?? 10));
   const lifeAt = new Map(facts.life.map((p) => [p.turn, p]));
   const life = (n: number | null) => (n === null ? '—' : num(n));
   const ending = (
@@ -256,6 +263,9 @@ export function SharePdfPreview({
               </div>
             ) : null}
             {facts.hasTurns ? null : ending}
+            {facts.logRunsPast ? (
+              <span className="share-pdf-turn-note">Turn by turn is not available for this game.</span>
+            ) : null}
             <Footer />
           </div>
         </div>
@@ -289,6 +299,7 @@ export function SharePdfPreview({
                 })}
               </div>
               {ending}
+              {facts.logStopsAt ? <span className="share-pdf-turn-note">The log for this game stops at turn {facts.logStopsAt}.</span> : null}
               <Footer />
             </div>
           </div>

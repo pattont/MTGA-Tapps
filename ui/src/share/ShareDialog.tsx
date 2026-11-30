@@ -12,12 +12,11 @@ import { FeatureSwitch } from '../components/FeatureSwitch';
 import { outcomeTone } from '../format';
 import { replayState } from '../replayAvailability';
 import { replayRouteHash } from '../routes';
-import { exportFileName } from '../replay/export/videoPlan';
 import { loadPrefs } from '../replay/prefs';
-import { shareFileBase } from './fileName';
+import { gameFileBase } from './fileName';
 import { downloadGameReport } from './pdfLoader';
 import { SharePdfPreview, type PdfPreviewFacts, type PdfPreviewLife } from './SharePdfPreview';
-import { handCardKind, mentionsName, shareGameFromDetail } from './shareGame';
+import { fileFactsOf, handCardKind, mentionsName, shareGameFromDetail, turnFacts } from './shareGame';
 import { loadSharePref, saveSharePref } from './sharePrefs';
 import { ShareVideoBlock, type ShareVideo } from './ShareVideoBlock';
 import {
@@ -143,8 +142,11 @@ export default function ShareDialog({
   returnHash,
   returnFocus,
   onClose,
+  onReady,
 }: {
   detail: GameDetail;
+  /** Called once the dialog is on screen (the page's Share button stops showing it is busy). */
+  onReady?: () => void;
   /**
    * The game's share extras (`/api/game/share`), started when Share was
    * clicked; null when they could not be read. The dialog waits for them
@@ -165,7 +167,11 @@ export default function ShareDialog({
     const base = shareGameFromDetail(detail);
     return stored ? { ...base, outcomeReason: stored.outcome_reason?.trim() || null } : base;
   });
-  const [extras] = useState(() => ({
+  const [extras] = useState(() => {
+    const turnsOf = turnFacts(detail);
+    return {
+    turnsOf,
+    fileFacts: fileFactsOf(detail),
     pdf: {
       life: (detail.life_curve ?? [])
         .filter((point) => point.turn_number !== null)
@@ -173,15 +179,23 @@ export default function ShareDialog({
       hand: [...(detail.opening_hand ?? [])]
         .sort((a, b) => a.hand_position - b.hand_position)
         .map((card) => handCardKind(card.type_category)),
-      hasTurns: (detail.timeline ?? []).length > 0,
+      // The report leaves out a turn table that runs past the game's turns (another game's events).
+      hasTurns: (detail.timeline ?? []).length > 0 && !turnsOf.logRunsPast,
+      turnRows: turnsOf.agree ? turnsOf.turns : turnsOf.logTurn,
+      logStopsAt: turnsOf.logStopsEarly ? turnsOf.logTurn : null,
+      logRunsPast: turnsOf.logRunsPast,
       hasDraws: (detail.draw_quality?.total_draws ?? 0) > 0,
     } satisfies PdfPreviewFacts,
     replayUnavailable: replayState(detail.game.replay) === 'unavailable' ? (detail.game.replay?.reason ?? null) : undefined,
-  }));
-  const summary = useMemo(() => shareSummary(game), [game]);
+    };
+  });
+  useEffect(() => {
+    onReady?.();
+  }, [onReady]);
 
   const [tab, setTab] = useState<Tab>('x');
   const [hideName, setHideName] = useState(true);
+  const summary = useMemo(() => shareSummary(game, hideName), [game, hideName]);
 
   // X
   const [brandLine, setBrandLine] = useState(() => loadSharePref('brandLine'));
@@ -232,7 +246,7 @@ export default function ShareDialog({
           setVideo({ status: 'none', reason: null });
           return;
         }
-        setVideo({ status: 'ready', lengths: videoLengths(stream.events, pacing), fileName: exportFileName(stream) });
+        setVideo({ status: 'ready', lengths: videoLengths(stream.events, pacing) });
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
@@ -242,8 +256,11 @@ export default function ShareDialog({
     );
     return () => controller.abort();
   }, [fetchVideo, game.gameId, pacing]);
-  const fileName = `${shareFileBase(game.yourDeck, game.theirDeck, game.startedAt)}.mp4`;
-  const exportHref = (speed: 1 | 2 | 4) => replayRouteHash(game.gameId, { exportSpeed: speed, returnHash });
+  // One base name for the video and the report; the export it opens is handed the same base and the switch.
+  const fileBase = gameFileBase(extras.fileFacts, hideName);
+  const fileName = `${fileBase}.mp4`;
+  const exportHref = (speed: 1 | 2 | 4) =>
+    replayRouteHash(game.gameId, { exportSpeed: speed, exportHide: hideName, exportName: fileBase, returnHash });
   const pacingLabel = pacing === 'realtime' ? 'real time' : 'paced';
 
   function selectTab(next: Tab, focus = false) {
@@ -334,7 +351,8 @@ export default function ShareDialog({
   }
 
   const ytTitleCount = Array.from(ytTitle).length;
-  const ytDescCount = Array.from(ytDesc).length;
+  // YouTube counts a description in UTF-8 bytes.
+  const ytDescCount = new TextEncoder().encode(ytDesc).length;
   const ytTitleWarning = /[<>]/.test(ytTitle)
     ? "YouTube doesn't allow < or > in a title."
     : ytTitleCount > YOUTUBE_TITLE_LIMIT
@@ -343,14 +361,14 @@ export default function ShareDialog({
   const ytDescWarning = /[<>]/.test(ytDesc)
     ? "YouTube doesn't allow < or > in a description."
     : ytDescCount > YOUTUBE_DESCRIPTION_LIMIT
-      ? `YouTube descriptions stop at ${YOUTUBE_DESCRIPTION_LIMIT.toLocaleString('en-US')} characters.`
+      ? `YouTube descriptions stop at ${YOUTUBE_DESCRIPTION_LIMIT.toLocaleString('en-US')} bytes (accents, emoji and other scripts take more than one).`
       : '';
 
   const privacyNote = hideName
-    ? 'everywhere you share: post, YouTube and PDF'
+    ? 'everywhere you share: post, YouTube, PDF and video'
     : game.opponentName
-      ? `“${game.opponentName}” can appear in the post, on YouTube and in the PDF`
-      : 'their name can appear in the post, on YouTube and in the PDF';
+      ? `“${game.opponentName}” can appear in the post, on YouTube, in the PDF and in the video`
+      : 'their name can appear in the post, on YouTube, in the PDF and in the video';
 
   const subtitle: ReactNode = (
     <p className="share-summary">
@@ -387,10 +405,16 @@ export default function ShareDialog({
     <DeckModal title="Share this game" subtitle={subtitle} busy={false} onClose={onClose} returnFocus={returnFocus} className="share-modal">
       <div className="share-privacy">
         <div className="share-privacy-text">
-          <b>Hide opponent&apos;s name</b>
+          <b id="share-hide-name-label">Hide opponent&apos;s name</b>
           <small>{privacyNote}</small>
         </div>
-        <FeatureSwitch label="Hide opponent's name" checked={hideName} busy={false} onChange={onHideName} />
+        <FeatureSwitch
+          label="Hide opponent's name"
+          labelledBy="share-hide-name-label"
+          checked={hideName}
+          busy={pdfBusy}
+          onChange={onHideName}
+        />
       </div>
 
       <div className="share-tabs" role="tablist" aria-label="Share to" onKeyDown={onTabKey}>
@@ -428,7 +452,7 @@ export default function ShareDialog({
           <div className="share-post share-grow">
             <div className="share-field-head">
               <h4 id="share-post-label">Post</h4>
-              <span className="share-field-right" aria-live="polite">
+              <span className="share-field-right">
                 <Counter count={xCount} limit={X_POST_LIMIT} ring />
               </span>
             </div>
@@ -462,8 +486,8 @@ export default function ShareDialog({
             />
             <div className="share-x-row">
               <div className="share-x-options">
-                <FeatureSwitch label="Product line" checked={brandLine} busy={false} onChange={(on) => setPostOption('brandLine', on)} text="@tappstracker line" />
-                <FeatureSwitch label="#MTGArena hashtag" checked={hashtag} busy={false} onChange={(on) => setPostOption('hashtag', on)} text="#MTGArena" />
+                <FeatureSwitch label="@tappstracker line" checked={brandLine} busy={false} onChange={(on) => setPostOption('brandLine', on)} text="@tappstracker line" />
+                <FeatureSwitch label="#MTGArena" checked={hashtag} busy={false} onChange={(on) => setPostOption('hashtag', on)} text="#MTGArena" />
               </div>
               <div className="share-x-buttons">
                 <CopyButton copied={copied === 'x'} label="Copy text" onClick={() => copy('x', xText, xTextRef.current)} />
@@ -475,7 +499,8 @@ export default function ShareDialog({
             </div>
             <FieldWarning
               id="share-x-over"
-              text={xCount > X_POST_LIMIT ? `${xCount - X_POST_LIMIT} characters over X's limit: X opens, but asks you to shorten it before posting.` : ''}
+              // The same words for as long as it is over, so it is announced once, not on every key.
+              text={xCount > X_POST_LIMIT ? "Over X's 280-character limit: X opens, but asks you to shorten it before posting." : ''}
             />
           </div>
         </section>
@@ -541,7 +566,7 @@ export default function ShareDialog({
             </p>
             <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF theme">
               {(['light', 'dark'] as const).map((theme) => (
-                <button key={theme} type="button" aria-pressed={pdfTheme === theme} onClick={() => setPdfTheme(theme)}>
+                <button key={theme} type="button" aria-pressed={pdfTheme === theme} disabled={pdfBusy} onClick={() => setPdfTheme(theme)}>
                   {theme === 'light' ? 'Light' : 'Dark'}
                 </button>
               ))}

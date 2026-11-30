@@ -2088,6 +2088,18 @@ describe('App', () => {
 
     window.location.hash = gameRouteHash('game-1', '#overview', undefined, { share: true });
     render(<App />);
+    const opened = await screen.findByRole('dialog', { name: 'Share this game' });
+    // Used once: the address drops ?share=1, so a reload opens the page as usual.
+    expect(window.location.hash).toBe('#/game/game-1?return=%23overview');
+    fireEvent.click(within(opened).getByRole('button', { name: 'Close dialog' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Share this game' })).not.toBeInTheDocument());
+    // Arriving at ?share=1 again from the same game page opens it.
+    // The dialog waits for its extras with use(): let them settle inside act.
+    await act(async () => {
+      window.location.hash = '#/game/game-1?return=%23overview&share=1';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     expect(await screen.findByRole('dialog', { name: 'Share this game' })).toBeInTheDocument();
   });
 

@@ -9879,6 +9879,30 @@ a.sidebar-deck-finder {
   height: 15px;
 }
 
+.game-share-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid color-mix(in srgb, var(--accent-strong) 30%, transparent);
+  border-top-color: var(--accent-strong);
+  border-radius: 50%;
+  animation: game-share-spin 0.8s linear infinite;
+}
+
+@keyframes game-share-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-share-spinner { animation-duration: 2.4s; }
+}
+
+.game-share-error {
+  margin: -4px 0 10px;
+  color: var(--danger);
+  font-size: 0.84rem;
+  text-align: right;
+}
+
 /* ---- Settings → Updates ---- */
 .update-status-row {
   display: flex;

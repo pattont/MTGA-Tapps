@@ -11,7 +11,7 @@ import { X_VIDEO_HELP_URL, X_VIDEO_LIMIT_SECONDS } from './xPost';
 
 export type ShareVideo =
   | { status: 'loading' }
-  | { status: 'ready'; lengths: VideoLengths; fileName: string }
+  | { status: 'ready'; lengths: VideoLengths }
   | { status: 'none'; reason: string | null }
   | { status: 'error'; message: string };
 
@@ -69,7 +69,7 @@ function XMeter({ lengths }: { lengths: VideoLengths }) {
               </span>
               <span className="share-meter-value">
                 {formatClock(seconds)}
-                <small>{over ? 'too long' : 'fits'}</small>
+                <small>{lengths.truncated.includes(speed) ? 'cut at 20:00' : over ? 'too long' : 'fits'}</small>
               </span>
             </div>
           );
@@ -118,7 +118,9 @@ export function ShareVideoBlock({
   }
   const lengths = video.status === 'ready' ? video.lengths : null;
   const speed: ShareSpeed = mode === 'youtube' ? 1 : (lengths ? suggestedSpeed(lengths) : null) ?? 1;
-  const basics = `Whole game from turn 1 · ${pacingLabel} · 30 fps`;
+  // The 20-minute cap can cut the video short at the speed it is exported at: say so there.
+  const cut = lengths?.truncated.includes(speed) ?? false;
+  const basics = `${cut ? `First 20 minutes from turn 1 at ${speed}×` : 'Whole game from turn 1'} · ${pacingLabel} · 30 fps`;
   const sub =
     mode === 'youtube'
       ? `${lengths ? formatClock(lengths[1]) : '…'} · ${basics} · 1× speed`
@@ -130,7 +132,7 @@ export function ShareVideoBlock({
           <Video />
         </span>
         <div className="share-video-file">
-          <code>{video.status === 'ready' ? video.fileName : fileName}</code>
+          <code>{fileName}</code>
           <small>{sub}</small>
         </div>
         <a

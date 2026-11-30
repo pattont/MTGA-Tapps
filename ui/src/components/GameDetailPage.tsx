@@ -14,7 +14,7 @@ import {
   Target,
   Timer,
 } from 'lucide-react';
-import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
   fetchGameShare,
@@ -34,10 +34,11 @@ import { DeckNameEditor } from './DeckNameEditor';
 import { pageTitle } from '../branding';
 import { formatPercent } from '../dashboardData';
 import { boFormatLabel, formatDateTime, formatDuration, formatNumber, formatTurnDuration, outcomeLabel, outcomeTone } from '../format';
-import { gameRouteHash, matchupRouteHash, replayRouteHash } from '../routes';
+import { gameRouteHash, matchupRouteHash, parseGameRoute, replayRouteHash } from '../routes';
 import { replayState } from '../replayAvailability';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { DeckLink } from './DeckLink';
+import { ShareErrorBoundary } from './ShareErrorBoundary';
 import { ReplayLink } from './ReplayLink';
 import { ManaCost } from './ManaCost';
 import { Badge } from './Badge';
@@ -70,9 +71,30 @@ type LoadState =
 // The Share dialog (and the replay maths it uses) loads only when it opens.
 const ShareDialog = lazy(() => import('../share/ShareDialog'));
 
-/** The dialog's extras; a failure leaves the dialog to the page's own payload. */
+/** How long the dialog waits for its extras before opening with what the page already knows. */
+export const SHARE_EXTRAS_TIMEOUT_MS = 4000;
+
+/** The dialog's extras; a failure or a slow answer leaves the dialog to the page's own payload. */
 function shareExtrasOf(gameId: string): Promise<GameShare | null> {
-  return fetchGameShare(gameId).catch(() => null);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), SHARE_EXTRAS_TIMEOUT_MS);
+  return fetchGameShare(gameId, controller.signal)
+    .catch(() => null)
+    .finally(() => window.clearTimeout(timer));
+}
+
+/** The address without `?share=1`, once the dialog it asked for is open (as the replay drops `?export=`). */
+function dropShareParam(): void {
+  const [path, query = ''] = window.location.hash.split('?');
+  const params = new URLSearchParams(query);
+  if (!params.has('share')) return;
+  params.delete('share');
+  const rest = params.toString();
+  try {
+    window.history.replaceState(window.history.state, '', `${path}${rest ? `?${rest}` : ''}`);
+  } catch {
+    // History unavailable: a reload opens the dialog again, which is harmless.
+  }
 }
 
 function isAbortError(error: unknown): boolean {
@@ -445,6 +467,31 @@ export function GameDetailPage({
   // The share extras are asked for as the dialog opens (an event, or ?share=1), never while rendering it.
   const [shareExtras, setShareExtras] = useState<Promise<GameShare | null> | null>(() => (openShare ? shareExtrasOf(gameId) : null));
   const [shareOpener, setShareOpener] = useState<HTMLElement | null>(null);
+  // Busy from the click until the dialog is on screen (its chunk and extras load first).
+  const [shareReady, setShareReady] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
+  const [shareAttempt, setShareAttempt] = useState(0);
+  const markShareReady = useCallback(() => setShareReady(true), []);
+  const openShareDialog = (opener: HTMLElement | null) => {
+    setShareOpener(opener);
+    setShareFailed(false);
+    setShareReady(false);
+    setShareAttempt((n) => n + 1);
+    setShareExtras(shareExtrasOf(gameId));
+    dropShareParam();
+  };
+  // `?share=1` on arrival is consumed at once; arriving at it again from this page opens the dialog.
+  useEffect(() => {
+    if (openShare) dropShareParam();
+    const onHash = () => {
+      const route = parseGameRoute(window.location.hash);
+      if (route?.share && route.id === gameId) openShareDialog(null);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+    // openShareDialog only sets state and reads gameId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameId]);
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
   const [drawTurnPageState, setDrawTurnPageState] = useState({ gameId, page: 0 });
@@ -983,12 +1030,10 @@ export function GameDetailPage({
           type="button"
           className="deck-export-button game-share-button"
           aria-haspopup="dialog"
-          onClick={(event) => {
-            setShareOpener(event.currentTarget);
-            setShareExtras(shareExtrasOf(gameId));
-          }}
+          aria-busy={shareExtras !== null && !shareReady}
+          onClick={(event) => openShareDialog(event.currentTarget)}
         >
-          <Share2 aria-hidden="true" />
+          {shareExtras !== null && !shareReady ? <span className="game-share-spinner" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
           Share
         </button>
         <ReplayLink
@@ -998,9 +1043,22 @@ export function GameDetailPage({
           variant="button"
         />
       </div>
+      {shareFailed ? (
+        <p className="game-share-error" role="alert">
+          Couldn&apos;t open Share. Reload the page and try again.
+        </p>
+      ) : null}
       {shareExtras ? (
+        <ShareErrorBoundary
+          key={shareAttempt}
+          onError={() => {
+            setShareFailed(true);
+            setShareExtras(null);
+          }}
+        >
         <Suspense fallback={null}>
           <ShareDialog
+            onReady={markShareReady}
             share={shareExtras}
             detail={savedNote === null ? detail : { ...detail, annotation: { game_id: gameId, tags: [], ...detail.annotation, note: savedNote } }}
             returnHash={currentGameHash}
@@ -1008,6 +1066,7 @@ export function GameDetailPage({
             onClose={() => setShareExtras(null)}
           />
         </Suspense>
+        </ShareErrorBoundary>
       ) : null}
 
       {(detail.player.commanders?.length ?? 0) > 0 || (detail.opponent.commanders?.length ?? 0) > 0 ? (
