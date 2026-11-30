@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 
 interface MetricCardProps {
   label: string;
+  /** A small control on the label's line (it costs the card no height). */
+  labelAction?: ReactNode;
   value: ReactNode;
   /** Small muted line(s) under the value. */
   detail?: ReactNode;
@@ -21,7 +23,7 @@ const toneClass: Record<string, string> = {
   loss: 'metric-card metric-card-loss',
 };
 
-export function MetricCard({ label, value, detail, href, tone = 'default', icon, artUrl }: MetricCardProps) {
+export function MetricCard({ label, labelAction, value, detail, href, tone = 'default', icon, artUrl }: MetricCardProps) {
   const base = toneClass[tone] ?? 'metric-card';
   const className = artUrl ? `${base} metric-card-with-art` : base;
   return (
@@ -33,7 +35,14 @@ export function MetricCard({ label, value, detail, href, tone = 'default', icon,
           style={{ backgroundImage: `url(${artUrl})` }}
         />
       ) : null}
-      <span>{label}</span>
+      {labelAction ? (
+        <span className="metric-card-label-with-action">
+          {label}
+          {labelAction}
+        </span>
+      ) : (
+        <span>{label}</span>
+      )}
       {icon ? (
         <span className="metric-card-icon" aria-hidden="true">
           {icon}

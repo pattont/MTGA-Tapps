@@ -300,7 +300,7 @@ function calculateLowLandDrought(
   return { draws: longest, lands: landsAtLongest };
 }
 
-/** The small line under Opponent Deck Type saying where its name came from. */
+/** Where the Opponent Deck Type name came from: the hover note on the name. */
 const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
   list: 'Matches current meta decks',
   rule: 'From its signature cards',
@@ -314,8 +314,8 @@ const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
  * Deck AI name, else the colour label), where it came from, and the Deck AI
  * name when it differs. The pips still show every colour actually seen. An
  * older server sends no ``deck_label``: the AI name, else the colour label.
- * With ``onChanged``, a game the server says can be edited gets a Change
- * button that opens the name editor in the card. */
+ * With ``onChanged``, a game the server says can be edited gets a pencil
+ * beside the label that opens the name editor in the card. */
 export function OpponentDeckTypeCard({
   opponent,
   gameId,
@@ -390,21 +390,6 @@ export function OpponentDeckTypeCard({
   const label = opponent.deck_label !== undefined ? opponent.deck_label : (archetype ?? opponent.color_label);
   // A game the matchup page counts links to it, by the exact name.
   const matchupName = opponent.matchup_name?.trim() ? opponent.matchup_name : null;
-  const name = matchupName ? (
-    <a className="deck-link" href={matchupRouteHash(matchupName)} title={`Your record against ${matchupName}`}>
-      {label ?? matchupName}
-    </a>
-  ) : (
-    label
-  );
-  const value = opponent.colors ? (
-    <span className="color-combo" title={opponent.color_label ?? undefined}>
-      <ColorPips colors={opponent.colors} size={20} />
-      {name}
-    </span>
-  ) : (
-    (name ?? 'Unknown')
-  );
   const renamedFrom = opponent.deck_label_renamed_from?.trim() ? opponent.deck_label_renamed_from : null;
   const sourceLine =
     opponent.deck_label_source === 'renamed'
@@ -415,27 +400,47 @@ export function OpponentDeckTypeCard({
         ? DECK_LABEL_SOURCE_LINES[opponent.deck_label_source]
         : undefined;
   const aiName = archetype && archetype !== label ? archetype : null;
+  // Where the name came from is a hover note (and read out), not a line of
+  // the card: the card stays as short as the ones beside it.
+  const hint = [sourceLine, aiName ? `Deck AI: ${aiName}` : null].filter(Boolean).join(' · ');
+  const name = matchupName ? (
+    <a
+      className="deck-link"
+      href={matchupRouteHash(matchupName)}
+      title={`${hint ? `${hint}. ` : ''}Your record against ${matchupName}`}
+    >
+      {label ?? matchupName}
+    </a>
+  ) : (
+    label
+  );
+  const shown = opponent.colors ? (
+    <span className="color-combo" title={[opponent.color_label, hint].filter(Boolean).join(' · ') || undefined}>
+      <ColorPips colors={opponent.colors} size={20} />
+      {name}
+    </span>
+  ) : (
+    <span title={hint || undefined}>{name ?? 'Unknown'}</span>
+  );
+  const value = (
+    <>
+      {shown}
+      {sourceLine ? <span className="visually-hidden">{sourceLine}</span> : null}
+      {aiName ? <span className="visually-hidden">Deck AI: {aiName}</span> : null}
+    </>
+  );
   const change = editable ? (
     <button
       type="button"
-      className="deck-name-change"
+      className="deck-name-change deck-name-change-icon"
       aria-label="Change the opponent deck name"
       title="Change the opponent deck name for this match"
       onClick={() => setEditing(true)}
     >
-      <span aria-hidden="true">✎</span> Change
+      <span aria-hidden="true">✎</span>
     </button>
   ) : null;
-  const detail =
-    sourceLine || aiName || change ? (
-      <>
-        {sourceLine ? <span>{sourceLine}</span> : null}
-        {sourceLine && aiName ? <br /> : null}
-        {aiName ? <span>Deck AI: {aiName}</span> : null}
-        {change}
-      </>
-    ) : undefined;
-  return <MetricCard icon={<Shield />} label="Opponent Deck Type" value={value} detail={detail} />;
+  return <MetricCard icon={<Shield />} label="Opponent Deck Type" labelAction={change} value={value} />;
 }
 
 function formatWholePercent(value: number | null | undefined): string {

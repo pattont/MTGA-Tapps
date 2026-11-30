@@ -41,6 +41,31 @@ describe('OpponentDeckTypeCard', () => {
     }
   });
 
+  it('keeps where the name came from off the card face: a hover note, still read out', () => {
+    const { container } = render(
+      <OpponentDeckTypeCard
+        opponent={opponent({
+          deck_label: 'Izzet Prowess',
+          deck_label_source: 'rule',
+          deck_archetype: 'Izzet Tempo',
+          matchup_name: 'Izzet Prowess',
+        })}
+      />,
+    );
+    // No detail line under the name: the card is its label and its name.
+    expect(container.querySelector('.metric-card-detail')).toBeNull();
+    expect(screen.getByText('From its signature cards')).toHaveClass('visually-hidden');
+    expect(screen.getByText('Deck AI: Izzet Tempo')).toHaveClass('visually-hidden');
+    expect(container.querySelector('.color-combo')).toHaveAttribute(
+      'title',
+      'Izzet · From its signature cards · Deck AI: Izzet Tempo',
+    );
+    expect(screen.getByRole('link', { name: 'Izzet Prowess' })).toHaveAttribute(
+      'title',
+      'From its signature cards · Deck AI: Izzet Tempo. Your record against Izzet Prowess',
+    );
+  });
+
   it('adds the Deck AI name only when it differs from the label', () => {
     const { unmount } = render(
       <OpponentDeckTypeCard
@@ -202,6 +227,10 @@ describe('OpponentDeckTypeCard: Change', () => {
 
     render(<OpponentDeckTypeCard opponent={editable()} gameId="g1" onChanged={onChanged} />);
     expect(screen.getByRole('button', { name: 'Change the opponent deck name' })).toBeInTheDocument();
+    // The pencil sits on the label's line, so it adds no row to the card.
+    expect(screen.getByRole('button', { name: 'Change the opponent deck name' }).parentElement).toHaveClass(
+      'metric-card-label-with-action',
+    );
   });
 
   it('opens the editor from the name shown, with the format’s types, and saves the match', async () => {

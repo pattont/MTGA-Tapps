@@ -10759,9 +10759,20 @@ select:not([multiple]):not([size]) {
   border-color: var(--accent);
 }
 
-.metric-card-detail .deck-name-change {
+/* The pencil beside a card's label (Game Detail's Opponent Deck Type). */
+.metric-card > .metric-card-label-with-action {
   display: flex;
-  margin-top: 6px;
+  align-items: center;
+  gap: 6px;
+}
+
+.deck-name-change-icon {
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1;
 }
 
 .matchup-focus-names-item .deck-name-change {
