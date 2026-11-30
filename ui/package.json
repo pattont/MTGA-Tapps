@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@floating-ui/react": "^0.27.20",
+    "@react-pdf/renderer": "4.9.2",
     "@react-three/fiber": "^9.8.1",
     "lucide-react": "^1.26.0",
     "mana-font": "^1.18.0",
