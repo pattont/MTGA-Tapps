@@ -1331,7 +1331,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   Overview: one section `#opponents` directly after Decks with one nav entry (`nav.ts`;
   there is no `#matchups` section or entry), `components/OpponentsSection.tsx`. On top the
   Most faced, Best matchup and Toughest matchup tiles (`matchupHighlights`, over rows that
-  open; Best and Toughest need `HIGHLIGHT_MIN_GAMES` (8) decided games, and Toughest is left
+  open; Best and Toughest need `HIGHLIGHT_MIN_GAMES` (8) decided games, `DECK_HIGHLIGHT_MIN_GAMES`
+  (5) on a deck page, and Toughest is left
   out when its win rate equals Best's; a tile opens its deck). Then a Decks / Colors /
   People switch kept in localStorage `tapps.overview.opponentsView` (default Decks). Decks
   and Colors are `components/OpponentGrid.tsx`: a row per opponent deck (colour pips, the

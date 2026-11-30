@@ -8,6 +8,8 @@ export const GRID_FULL_TINT_GAMES = 5;
 export const MAX_DECK_COLUMNS = 7;
 /** Best and Toughest matchup need this many decided games (the Best Deck floor). */
 export const HIGHLIGHT_MIN_GAMES = 8;
+/** The deck page's floor for the same tiles: one deck meets each opponent far less often. */
+export const DECK_HIGHLIGHT_MIN_GAMES = LOW_SAMPLE;
 export const NOT_NAMED = 'Not named';
 const NOT_NAMED_KEY = '\u0000not-named';
 
@@ -488,14 +490,17 @@ function byRate(direction: 1 | -1) {
 }
 
 /** The Most faced, Best matchup and Toughest matchup tiles, from rows that open. */
-export function matchupHighlights(model: OpponentGridModel): {
+export function matchupHighlights(
+  model: OpponentGridModel,
+  minGames: number = HIGHLIGHT_MIN_GAMES,
+): {
   mostFaced: GridRow | null;
   best: GridRow | null;
   toughest: GridRow | null;
 } {
   const open = model.rows.filter((row) => row.opensFocus);
   const mostFaced = sortGridRows(open, DEFAULT_SORT)[0] ?? null;
-  const qualifying = open.filter((row) => row.total.wins + row.total.losses >= HIGHLIGHT_MIN_GAMES);
+  const qualifying = open.filter((row) => row.total.wins + row.total.losses >= minGames);
   const best = [...qualifying].sort(byRate(1))[0] ?? null;
   const lowest = qualifying.filter((row) => row !== best).sort(byRate(-1))[0] ?? null;
   // Nothing is toughest when it does no worse than the best.

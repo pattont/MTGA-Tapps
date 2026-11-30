@@ -10,6 +10,7 @@ import {
   gridRowHref,
   hasGroups,
   matchesSearch,
+  DECK_HIGHLIGHT_MIN_GAMES,
   matchupHighlights,
   readGrouping,
   storeGrouping,
@@ -223,7 +224,10 @@ export function OpponentsSection({
     () => (single ? buildColorGrid(opponentColors, undefined, 0) : buildColorGrid(opponentColors, opponentColorDecks)),
     [single, opponentColors, opponentColorDecks],
   );
-  const highlights = useMemo(() => matchupHighlights(deckModel), [deckModel]);
+  const highlights = useMemo(
+    () => matchupHighlights(deckModel, single ? DECK_HIGHLIGHT_MIN_GAMES : undefined),
+    [deckModel, single],
+  );
   const query = search.trim().toLocaleLowerCase();
   // A row matches by its label or any name in it; "Not named" is not a deck name.
   const deckRows = useMemo(

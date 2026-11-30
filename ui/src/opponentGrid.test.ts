@@ -9,6 +9,7 @@ import {
 } from './api';
 import {
   GRID_FULL_TINT_GAMES,
+  DECK_HIGHLIGHT_MIN_GAMES,
   HIGHLIGHT_MIN_GAMES,
   MAX_DECK_COLUMNS,
   NOT_NAMED,
@@ -445,6 +446,19 @@ describe('matchupHighlights', () => {
       model([gridRow({ label: 'Lifegain', total: cell(1, 1, 3) }), gridRow({ label: 'Burn', total: cell(1, 1, 4) })]),
     );
     expect(highlights.mostFaced?.label).toBe('Burn');
+  });
+
+  it('takes a lower floor for the deck page', () => {
+    expect(DECK_HIGHLIGHT_MIN_GAMES).toBe(5);
+    const rows = model([
+      gridRow({ label: 'Auras', total: cell(7, 0) }),
+      gridRow({ label: 'Landfall', total: cell(3, 2) }),
+      gridRow({ label: 'Doomsday', total: cell(0, 2) }),
+    ]);
+    expect(matchupHighlights(rows).best).toBeNull();
+    const deck = matchupHighlights(rows, DECK_HIGHLIGHT_MIN_GAMES);
+    expect(deck.best?.label).toBe('Auras');
+    expect(deck.toughest?.label).toBe('Landfall');
   });
 
   it('needs eight decided games for best and toughest', () => {

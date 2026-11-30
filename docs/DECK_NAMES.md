@@ -320,7 +320,7 @@ group", each with its games. Its address names only the group
 nav entry:
 
 - tiles for the opponent deck faced most, the best matchup and the toughest (those
-  two need 8 decided games; the toughest is left out when its rate equals the
+  two need 8 decided games, 5 on a deck page; the toughest is left out when its rate equals the
   best's);
 - **Decks**: a grid with a row per opponent deck (pips, tag, and a bar for how often
   it is faced, scaled to the most-faced named deck) and columns for all your decks
