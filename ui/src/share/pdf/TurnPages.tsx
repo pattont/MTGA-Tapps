@@ -52,11 +52,13 @@ function Item({ t, m, item }: { t: ReportTheme; m: ReportModel; item: TurnItem }
   }
   const targets = item.targets.map((value) => target(m, value));
   const at = targets.length ? (item.targets.every((v) => v === 'player' || v === 'opponent') ? 'at' : 'on') : null;
-  // One Text with spans, so a long target wraps inside the cell.
+  // One Text with spans, so a long target wraps inside the cell. A play with a
+  // target takes its own line and its text the room the cost leaves: measured
+  // against the whole cell, yoga let "on <target>" run into the next column.
   return (
-    <View style={{ ...box, maxWidth: '100%' }}>
+    <View style={{ ...box, ...(at ? { width: '100%' } : { maxWidth: '100%' }) }}>
       <ManaCost cost={m.cardMana[item.name]} size={8.5} />
-      <Text style={{ fontSize: 8.5, flexShrink: 1 }}>
+      <Text style={{ fontSize: 8.5, flexShrink: 1, ...(at ? { flexGrow: 1, flexBasis: 0 } : {}) }}>
         <Text
           style={{
             fontWeight: 600,
