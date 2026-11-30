@@ -1,0 +1,1175 @@
+/* Share this game (share/ShareDialog). Loaded with the dialog's own chunk.
+   One fixed size for every tab; the tab body scrolls inside it when the
+   window is short. Colours are the dashboard's tokens; X and YouTube keep
+   their own button colours. */
+
+.share-modal {
+  --share-x: #1d9bf0;
+  --share-youtube: #ff3d3d;
+  --share-pad: 22px;
+}
+
+:root[data-theme='light'] .share-modal {
+  --share-x: #0f6fbd;
+  --share-youtube: #d90a0a;
+}
+
+.deck-manager-modal.share-modal {
+  width: min(700px, calc(100% - 32px));
+  height: min(764px, calc(100dvh - 24px));
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.share-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.share-modal .deck-manager-modal-heading {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  margin: 0;
+  padding: 18px var(--share-pad) 12px;
+}
+
+.share-summary {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.share-sep {
+  margin: 0 6px;
+  color: var(--subtle);
+}
+
+.share-result {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.share-result-win { color: var(--success); }
+.share-result-loss { color: var(--danger); }
+.share-result-draw { color: var(--tie); }
+
+/* Hide opponent's name: a Saved game modes tile. */
+.share-privacy {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 var(--share-pad);
+  padding: 9px 12px 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-strong);
+}
+
+.share-privacy-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.share-privacy-text b {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.share-privacy-text small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.share-privacy .settings-switch {
+  flex: none;
+}
+
+/* Tabs: the dashboard's pressed-button look, as one strip. */
+.share-tabs {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px var(--share-pad) 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.share-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.share-tab svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+}
+
+.share-tab:hover {
+  color: var(--text);
+  background: var(--hover-tint);
+}
+
+.share-tab[aria-selected='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent-strong);
+}
+
+.share-tab:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.share-panels {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.share-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 14px var(--share-pad) 18px;
+}
+
+.share-panel[hidden] {
+  display: none;
+}
+
+/* Each tab fills the fixed height: the post, the description and the pages take what is left. */
+.share-panel-fill {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.share-panel-fill > * {
+  flex: 0 0 auto;
+}
+
+.share-panel-fill > .share-grow {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Fields */
+.share-field-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin: 0 0 6px;
+}
+
+.share-field-head h4,
+.share-field-head label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.share-field-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.share-modal .share-input,
+.share-modal .share-area {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.share-modal .share-input {
+  height: 36px;
+  padding: 0 11px;
+}
+
+.share-modal .share-area {
+  padding: 8px 11px;
+  resize: none;
+}
+
+.share-modal .share-input:focus,
+.share-modal .share-area:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.share-modal .share-input::placeholder {
+  color: var(--subtle);
+}
+
+.share-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share-count svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+}
+
+.share-count-track { stroke: var(--border); }
+.share-count-ring { stroke: var(--share-x); }
+.share-count.is-warn .share-count-ring { stroke: var(--accent); }
+.share-count.is-over .share-count-ring { stroke: var(--danger); }
+
+.share-count.is-over {
+  color: var(--danger);
+  font-weight: 750;
+}
+
+.share-warn {
+  margin: 6px 0 0;
+  color: var(--danger);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.share-copy svg {
+  width: 14px;
+  height: 14px;
+}
+
+.share-copy.share-copy-small {
+  min-height: 28px;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 0.76rem;
+}
+
+.share-copy.share-copy-small svg {
+  width: 12px;
+  height: 12px;
+}
+
+.share-copy.is-copied {
+  border-color: color-mix(in srgb, var(--success) 50%, var(--border));
+  color: var(--success);
+}
+
+/* The video block: same parts on X and YouTube. */
+.share-video {
+  padding: 12px 14px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.share-video-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.share-video-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--replay) 18%, transparent);
+  color: var(--replay);
+}
+
+.share-video-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.share-video-none .share-video-icon {
+  background: var(--panel-strong);
+  color: var(--subtle);
+}
+
+.share-video-file {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.share-video-file code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.share-video-file strong {
+  font-size: 0.86rem;
+}
+
+.share-video-file small {
+  color: var(--subtle);
+  font-size: 0.76rem;
+}
+
+.share-export {
+  gap: 8px;
+}
+
+.share-export svg {
+  width: 14px;
+  height: 14px;
+}
+
+.share-export-narrow {
+  color: var(--subtle);
+  font-size: 0.76rem;
+}
+
+/* Length at 1x, 2x and 4x against X's limit, with the limit as a dashed line. */
+.share-meter {
+  --lbl: 96px;
+  --val: 86px;
+  --gap: 10px;
+  position: relative;
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 15px;
+}
+
+.share-meter-row {
+  display: grid;
+  grid-template-columns: var(--lbl) minmax(0, 1fr) var(--val);
+  align-items: center;
+  gap: var(--gap);
+  font-size: 0.76rem;
+}
+
+.share-meter-label {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.share-meter-label b {
+  color: var(--text);
+}
+
+.share-meter-label em {
+  color: var(--accent-strong);
+  font-style: normal;
+  font-weight: 750;
+}
+
+.share-meter-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.share-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--success);
+}
+
+.share-meter-row.is-over .share-meter-fill {
+  background: linear-gradient(90deg, var(--success) 0 var(--share-cut), var(--danger) var(--share-cut) 100%);
+}
+
+.share-meter-row.is-suggested .share-meter-bar {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.share-meter-value {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share-meter-value small {
+  margin-left: 5px;
+  color: var(--success);
+  font-size: 0.68rem;
+  font-weight: 650;
+}
+
+.share-meter-row.is-over .share-meter-value small {
+  color: var(--danger);
+}
+
+.share-meter-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--lbl) + var(--gap) + (100% - var(--lbl) - var(--val) - 2 * var(--gap)) * var(--share-limit));
+  border-left: 1.5px dashed color-mix(in srgb, var(--text) 50%, transparent);
+  pointer-events: none;
+}
+
+.share-meter-limit span {
+  position: absolute;
+  top: -2px;
+  left: 4px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.share-video-note,
+.share-video-wait {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.share-video-note a {
+  color: inherit;
+}
+
+.share-video-note a:hover {
+  color: var(--text);
+}
+
+/* Keeps the tab from jumping when the lengths arrive. */
+.share-video-wait {
+  display: flex;
+  align-items: center;
+  min-height: 92px;
+  margin-top: 10px;
+  padding: 0 0 0 2px;
+  color: var(--subtle);
+}
+
+.share-link-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.share-link-field label {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.share-modal .share-link-field .share-input {
+  height: 32px;
+  font-size: 0.8rem;
+}
+
+/* X */
+.share-picks {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.share-pick {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.share-pick:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.share-pick[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--card-accent-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.share-pick:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.share-pick-tag {
+  color: var(--accent-strong);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.share-pick-text {
+  overflow: hidden;
+  font-size: 0.83rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-modal .share-x-text {
+  flex: 1 1 auto;
+  min-height: 122px;
+}
+
+.share-x-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 10px;
+}
+
+.share-x-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.share-x-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.share-open-x,
+.share-open-youtube {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 750;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.share-open-x {
+  border: 1px solid var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.share-open-x svg {
+  width: 13px;
+  height: 13px;
+}
+
+.share-open-x:hover {
+  background: color-mix(in srgb, var(--text) 85%, var(--bg));
+}
+
+.share-open-youtube {
+  border: 1px solid var(--share-youtube);
+  background: var(--share-youtube);
+  color: #ffffff;
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 0.85rem;
+}
+
+.share-open-youtube svg {
+  width: 16px;
+  height: 16px;
+}
+
+.share-open-youtube svg rect {
+  opacity: 0.28;
+}
+
+.share-open-youtube:hover {
+  background: color-mix(in srgb, var(--share-youtube) 85%, #000000);
+}
+
+.share-open-x:focus-visible,
+.share-open-youtube:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* YouTube */
+.share-modal .share-yt-desc {
+  flex: 1 1 auto;
+  min-height: 120px;
+}
+
+.share-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.share-go p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.share-go strong {
+  color: var(--text);
+}
+
+/* PDF */
+.share-pdf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.share-pdf-row p {
+  flex: 1 1 240px;
+  margin: 0 auto 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.share-pdf-theme button {
+  min-height: 34px;
+}
+
+.share-pdf-download {
+  min-height: 36px;
+}
+
+.share-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--accent-strong) 30%, transparent);
+  border-top-color: var(--accent-strong);
+  border-radius: 50%;
+  animation: share-spin 0.8s linear infinite;
+}
+
+@keyframes share-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-spinner { animation-duration: 2.4s; }
+}
+
+.share-pdf-preview {
+  min-height: 280px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+/* The two pages: each page keeps a US Letter shape and scales its contents
+   with its own width (cqi), so the drawing holds at any size. */
+.share-pdf-pages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.share-pdf-pages figure {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 7px;
+  min-height: 0;
+  margin: 0;
+}
+
+.share-pdf-pages figcaption {
+  color: var(--subtle);
+  font-size: 0.74rem;
+  text-align: center;
+}
+
+.share-pdf-sheet {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+
+.share-pdf-page {
+  --pg-bg: #171d23;
+  --pg-panel: #1f2730;
+  --pg-line: #303a45;
+  --pg-text: #edf2f7;
+  --pg-muted: #9aa7b5;
+  --pg-bar: color-mix(in srgb, var(--pg-muted) 32%, transparent);
+  --pg-gold: #f0c66c;
+  --pg-win: #7bd88f;
+  --pg-loss: #f28b82;
+  --pg-draw: #d48fe8;
+  --pg-you: #5fd4c4;
+  --pg-them: #f28b82;
+  --pg-play: #5fd4c4;
+  --pg-draw-side: #b79df7;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 2.1cqi;
+  box-sizing: border-box;
+  width: min(100cqw, calc(100cqh * 8.5 / 11));
+  aspect-ratio: 8.5 / 11;
+  overflow: hidden;
+  padding: 4.6cqi 5.2cqi 4.2cqi;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--pg-bg);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 30%);
+  color: var(--pg-text);
+  font-size: 2.9cqi;
+  line-height: 1.3;
+}
+
+.share-pdf-light .share-pdf-page {
+  --pg-bg: #ffffff;
+  --pg-panel: #f3f5f8;
+  --pg-line: #d5dce5;
+  --pg-text: #1a2230;
+  --pg-muted: #5c6b80;
+  --pg-gold: #a0600a;
+  --pg-win: #0d8040;
+  --pg-loss: #d3222a;
+  --pg-draw: #9333b8;
+  --pg-you: #0b7d6e;
+  --pg-them: #d3222a;
+  --pg-play: #0b7d6e;
+  --pg-draw-side: #6b46c1;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 18%);
+}
+
+.share-pdf-page > * {
+  flex: 0 0 auto;
+}
+
+.share-pdf-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 3cqi;
+  padding-bottom: 2.4cqi;
+  border-bottom: 0.3cqi solid var(--pg-line);
+}
+
+.share-pdf-brand {
+  display: block;
+  color: var(--pg-gold);
+  font-size: 4.4cqi;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.share-pdf-pips {
+  display: flex;
+  gap: 0.9cqi;
+  margin-top: 1.1cqi;
+}
+
+.share-pdf-pips i {
+  width: 2.6cqi;
+  height: 2.6cqi;
+  border-radius: 50%;
+}
+
+.share-pdf-head-right {
+  display: grid;
+  justify-items: end;
+  gap: 0.4cqi;
+  color: var(--pg-muted);
+  font-size: 2.3cqi;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.share-pdf-head-right b {
+  color: var(--pg-text);
+  font-size: 3cqi;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.share-pdf-result {
+  display: flex;
+  align-items: center;
+  gap: 3.4cqi;
+}
+
+.share-pdf-badge {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 15cqi;
+  height: 13cqi;
+  border: 0.4cqi solid currentColor;
+  border-radius: 1.6cqi;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 4.8cqi;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.share-pdf-win { color: var(--pg-win); }
+.share-pdf-loss { color: var(--pg-loss); }
+.share-pdf-draw { color: var(--pg-draw); }
+
+.share-pdf-title {
+  display: grid;
+  gap: 0.8cqi;
+  min-width: 0;
+}
+
+.share-pdf-title b {
+  overflow: hidden;
+  color: var(--pg-gold);
+  font-size: 5cqi;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-pdf-title > span {
+  overflow: hidden;
+  color: var(--pg-muted);
+  font-size: 3.1cqi;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-pdf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2cqi;
+  margin-top: 0.4cqi;
+}
+
+.share-pdf-chips i {
+  padding: 0.3cqi 1.6cqi;
+  border: 0.3cqi solid var(--pg-line);
+  border-radius: 99px;
+  color: var(--pg-text);
+  font-size: 2.3cqi;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.share-pdf-chips .share-pdf-side-play { color: var(--pg-play); border-color: color-mix(in srgb, var(--pg-play) 50%, var(--pg-line)); }
+.share-pdf-chips .share-pdf-side-draw { color: var(--pg-draw-side); border-color: color-mix(in srgb, var(--pg-draw-side) 50%, var(--pg-line)); }
+
+.share-pdf-label {
+  display: block;
+  color: var(--pg-text);
+  font-size: 2.6cqi;
+  font-weight: 750;
+}
+
+.share-pdf-hand {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1.2cqi;
+  margin-top: -0.8cqi;
+  padding: 0 3cqi;
+}
+
+.share-pdf-hand i {
+  --tint: #8a919c;
+  aspect-ratio: 63 / 88;
+  border: 0.3cqi solid color-mix(in srgb, var(--tint) 60%, var(--pg-line));
+  border-radius: 0.9cqi;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--tint) 42%, var(--pg-panel)) 0 15%, transparent 15%),
+    linear-gradient(180deg, transparent 20%, color-mix(in srgb, var(--tint) 30%, var(--pg-panel)) 20% 55%, transparent 55%),
+    linear-gradient(180deg, transparent 64%, color-mix(in srgb, var(--pg-muted) 30%, transparent) 64% 68%, transparent 68% 74%, color-mix(in srgb, var(--pg-muted) 30%, transparent) 74% 78%, transparent 78%),
+    var(--pg-panel);
+}
+
+.share-pdf-hand .share-pdf-card-land { --tint: #a88c5c; }
+.share-pdf-hand .share-pdf-card-creature { --tint: #d39a44; }
+.share-pdf-hand .share-pdf-card-spell { --tint: #6f8fc4; }
+
+.share-pdf-split {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 2.4cqi;
+}
+
+.share-pdf-box {
+  display: grid;
+  align-content: start;
+  gap: 1.2cqi;
+  padding: 1.8cqi 2cqi;
+  border: 0.3cqi solid var(--pg-line);
+  border-radius: 1.4cqi;
+}
+
+.share-pdf-chart {
+  width: 100%;
+  height: 16cqi;
+  overflow: visible;
+}
+
+.share-pdf-grid {
+  stroke: var(--pg-line);
+  stroke-width: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.share-pdf-chart polyline {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.share-pdf-line-you { stroke: var(--pg-you); }
+.share-pdf-line-them { stroke: var(--pg-them); stroke-dasharray: 3 2; }
+
+.share-pdf-stat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4cqi 4cqi;
+  align-items: center;
+  gap: 1.4cqi;
+  padding-bottom: 0.7cqi;
+  border-bottom: 0.2cqi solid var(--pg-line);
+}
+
+.share-pdf-stat i,
+.share-pdf-tiles i,
+.share-pdf-notes i,
+.share-pdf-turn i {
+  display: block;
+  height: 1.5cqi;
+  border-radius: 99px;
+  background: var(--pg-bar);
+}
+
+.share-pdf-stat b {
+  height: 1.5cqi;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--pg-text) 45%, transparent);
+}
+
+.share-pdf-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.6cqi;
+}
+
+.share-pdf-tiles span {
+  display: grid;
+  gap: 1.1cqi;
+  padding: 1.6cqi 1.8cqi;
+  border: 0.3cqi solid var(--pg-line);
+  border-radius: 1.2cqi;
+}
+
+.share-pdf-tiles b {
+  width: 45%;
+  height: 3cqi;
+  border-radius: 0.6cqi;
+  background: color-mix(in srgb, var(--pg-text) 55%, transparent);
+}
+
+.share-pdf-notes {
+  display: grid;
+  gap: 1.2cqi;
+  padding: 1.8cqi 2cqi;
+  border: 0.3cqi solid color-mix(in srgb, var(--pg-gold) 45%, var(--pg-line));
+  border-radius: 1.4cqi;
+  background: color-mix(in srgb, var(--pg-gold) 7%, transparent);
+}
+
+.share-pdf-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding: 1.6cqi 2.2cqi;
+  border: 0.3cqi solid var(--pg-line);
+  border-radius: 1.4cqi;
+  background: var(--pg-panel);
+}
+
+.share-pdf-foot .share-pdf-brand {
+  font-size: 3cqi;
+}
+
+.share-pdf-domain {
+  padding: 0.4cqi 2cqi;
+  border-radius: 99px;
+  background: var(--pg-gold);
+  color: var(--pg-bg);
+  font-size: 2.2cqi;
+  font-weight: 800;
+}
+
+.share-pdf-heading {
+  font-size: 4cqi;
+  font-weight: 800;
+}
+
+.share-pdf-turns {
+  display: grid;
+  gap: 0;
+  margin-top: -0.8cqi;
+}
+
+.share-pdf-turn {
+  display: grid;
+  grid-template-columns: 4cqi minmax(0, 1fr) 12cqi;
+  align-items: center;
+  gap: 2cqi;
+  padding: 1.15cqi 1.4cqi;
+  border-bottom: 0.2cqi solid var(--pg-line);
+}
+
+.share-pdf-turn b {
+  color: var(--pg-muted);
+  font-size: 2.4cqi;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-pdf-turn em {
+  color: var(--pg-muted);
+  font-size: 2.3cqi;
+  font-style: normal;
+  font-weight: 650;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-pdf-turn-you {
+  box-shadow: inset 0.6cqi 0 0 var(--pg-you);
+}
+
+.share-pdf-turn-you i {
+  background: color-mix(in srgb, var(--pg-you) 40%, transparent);
+}
+
+.share-pdf-turn-them {
+  box-shadow: inset 0.6cqi 0 0 var(--pg-them);
+}
+
+.share-pdf-turn-them i {
+  margin-left: auto;
+  background: color-mix(in srgb, var(--pg-them) 34%, transparent);
+}
+
+.share-pdf-final {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2.2cqi 2.6cqi;
+  border: 0.3cqi solid currentColor;
+  border-radius: 1.4cqi;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 3.4cqi;
+}
+
+.share-pdf-final b {
+  font-weight: 850;
+}
+
+.share-pdf-final span {
+  color: var(--pg-text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Phones: the dialog fills the screen and the tab body scrolls. */
+@media (max-width: 560px) {
+  .share-modal { --share-pad: 14px; }
+
+  .deck-manager-modal.share-modal {
+    width: calc(100% - 16px);
+    height: calc(100dvh - 16px);
+  }
+
+  .share-modal .deck-manager-modal-heading { padding: 14px var(--share-pad) 10px; }
+  .share-tabs { margin-top: 10px; }
+  .share-panel { padding-top: 12px; padding-bottom: 14px; }
+  .share-pick { grid-template-columns: 1fr; gap: 2px; }
+
+  .share-pick-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+
+  .share-x-buttons { width: 100%; margin-left: 0; }
+  .share-x-buttons > * { flex: 1 1 0; }
+  .share-meter { --lbl: 84px; --val: 44px; --gap: 6px; }
+  .share-meter-value small { display: none; }
+  .share-meter-row.is-over .share-meter-value { color: var(--danger); }
+  .share-link-field { flex-wrap: wrap; gap: 6px; }
+  .share-go .share-open-youtube { width: 100%; }
+  .share-video-icon { display: none; }
+  /* The pages stack at the panel's width; the tab scrolls to the second. */
+  .share-pdf-pages { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .share-pdf-sheet { container-type: inline-size; }
+  .share-pdf-page { width: 100cqw; }
+  .share-pdf-preview { padding: 12px; }
+  .share-modal .share-yt-desc { min-height: 210px; }
+  .share-modal .share-x-text { min-height: 170px; }
+  .share-pdf-row .share-pdf-download { flex: 1 1 auto; justify-content: center; }
+}

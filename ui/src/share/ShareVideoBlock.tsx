@@ -1,0 +1,162 @@
+/**
+ * The video part of the X and YouTube tabs: the export's file name and
+ * length, and the link that opens this game's replay with Export video open.
+ * On X it also measures the video against X's 2:20 limit.
+ */
+import { Download, Video } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { formatClock } from '../replay/logText';
+import { SHARE_SPEEDS, suggestedSpeed, type ShareSpeed, type VideoLengths } from './videoLengths';
+import { X_VIDEO_HELP_URL, X_VIDEO_LIMIT_SECONDS } from './xPost';
+
+export type ShareVideo =
+  | { status: 'loading' }
+  | { status: 'ready'; lengths: VideoLengths; fileName: string }
+  | { status: 'none'; reason: string | null }
+  | { status: 'error'; message: string };
+
+const LIMIT_TEXT = formatClock(X_VIDEO_LIMIT_SECONDS);
+
+function LimitLink() {
+  return (
+    <a href={X_VIDEO_HELP_URL} target="_blank" rel="noopener noreferrer" title="X Help Center: videos up to 2 minutes 20 seconds without a subscription">
+      {LIMIT_TEXT} limit
+    </a>
+  );
+}
+
+function XMeter({ lengths }: { lengths: VideoLengths }) {
+  const best = suggestedSpeed(lengths);
+  // The scale leaves room past the limit so its line never sits at the end.
+  const scale = Math.max(lengths[1], X_VIDEO_LIMIT_SECONDS * 1.25);
+  const pct = (seconds: number) => `${Math.min(100, (seconds / scale) * 100).toFixed(2)}%`;
+  const limitAt = (X_VIDEO_LIMIT_SECONDS / scale).toFixed(4);
+  let note: ReactNode;
+  if (lengths[1] <= X_VIDEO_LIMIT_SECONDS) {
+    note = (
+      <>
+        Fits X&apos;s <LimitLink /> at 1×.
+      </>
+    );
+  } else if (best) {
+    note = (
+      <>
+        Too long for X&apos;s <LimitLink /> at 1×: export at {best}×, or post it on YouTube and paste the link here.
+      </>
+    );
+  } else {
+    note = (
+      <>
+        Too long for X&apos;s <LimitLink /> even at 4×: post it on YouTube and paste the link here.
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="share-meter" style={{ ['--share-limit' as string]: limitAt }}>
+        {SHARE_SPEEDS.map((speed) => {
+          const seconds = lengths[speed];
+          const over = seconds > X_VIDEO_LIMIT_SECONDS;
+          const suggested = best === speed;
+          const cut = `${((X_VIDEO_LIMIT_SECONDS / Math.max(seconds, 1)) * 100).toFixed(1)}%`;
+          return (
+            <div key={speed} className={['share-meter-row', over ? 'is-over' : '', suggested ? 'is-suggested' : ''].filter(Boolean).join(' ')}>
+              <span className="share-meter-label">
+                <b>{speed}×</b> {suggested ? <em>suggested</em> : speed === 1 ? 'default' : null}
+              </span>
+              <span className="share-meter-bar" aria-hidden="true">
+                <span className="share-meter-fill" style={{ width: pct(seconds), ['--share-cut' as string]: cut }} />
+              </span>
+              <span className="share-meter-value">
+                {formatClock(seconds)}
+                <small>{over ? 'too long' : 'fits'}</small>
+              </span>
+            </div>
+          );
+        })}
+        <span className="share-meter-limit" aria-hidden="true">
+          <span>X limit {LIMIT_TEXT}</span>
+        </span>
+      </div>
+      <p className="share-video-note">{note}</p>
+    </>
+  );
+}
+
+export function ShareVideoBlock({
+  mode,
+  video,
+  fileName,
+  pacingLabel,
+  exportHref,
+  children,
+}: {
+  mode: 'x' | 'youtube';
+  video: ShareVideo;
+  fileName: string;
+  /** "paced" or "real time": the export dialog's pacing. */
+  pacingLabel: string;
+  exportHref: (speed: ShareSpeed) => string;
+  /** Under the block's own parts (the X tab's YouTube link field). */
+  children?: ReactNode;
+}) {
+  if (video.status === 'none') {
+    return (
+      <div className="share-video share-video-none">
+        <div className="share-video-top">
+          <span className="share-video-icon" aria-hidden="true">
+            <Video />
+          </span>
+          <div className="share-video-file">
+            <strong>No video for this game</strong>
+            <small>{video.reason ? `It has no replay to export: ${video.reason}.` : 'It has no replay to export.'}</small>
+          </div>
+        </div>
+        {children}
+      </div>
+    );
+  }
+  const lengths = video.status === 'ready' ? video.lengths : null;
+  const speed: ShareSpeed = mode === 'youtube' ? 1 : (lengths ? suggestedSpeed(lengths) : null) ?? 1;
+  const basics = `Whole game from turn 1 · ${pacingLabel} · 30 fps`;
+  const sub =
+    mode === 'youtube'
+      ? `${lengths ? formatClock(lengths[1]) : '…'} · ${basics} · 1× speed`
+      : basics;
+  return (
+    <div className="share-video">
+      <div className="share-video-top">
+        <span className="share-video-icon" aria-hidden="true">
+          <Video />
+        </span>
+        <div className="share-video-file">
+          <code>{video.status === 'ready' ? video.fileName : fileName}</code>
+          <small>{sub}</small>
+        </div>
+        <a
+          className="replay-link replay-link-button share-export replay-wide-only"
+          href={exportHref(speed)}
+          target="_blank"
+          rel="noopener"
+          title={`Opens this game's replay in a new tab with Export video set to ${speed}×`}
+        >
+          <Download aria-hidden="true" />
+          <span>Export video</span>
+        </a>
+        <span className="replay-narrow-only share-export-narrow">Export needs a window 900 px wide</span>
+      </div>
+      {mode === 'x' ? (
+        lengths ? (
+          <XMeter lengths={lengths} />
+        ) : (
+          <p className="share-video-wait" role="status">
+            {video.status === 'error' ? `Couldn't measure the video: ${video.message}` : 'Measuring the video…'}
+          </p>
+        )
+      ) : video.status === 'error' ? (
+        <p className="share-video-note">Couldn&apos;t measure the video: {video.message}</p>
+      ) : null}
+      {children}
+    </div>
+  );
+}

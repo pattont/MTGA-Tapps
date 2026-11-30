@@ -9,11 +9,12 @@ import {
   Play,
   RefreshCw,
   Repeat,
+  Share2,
   Shield,
   Target,
   Timer,
 } from 'lucide-react';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
   type DeckChangeCard,
@@ -63,6 +64,9 @@ type LoadState =
   | { status: 'loading' }
   | { status: 'loaded'; detail: GameDetail; refreshError?: string }
   | { status: 'error'; message: string };
+
+// The Share dialog (and the replay maths it uses) loads only when it opens.
+const ShareDialog = lazy(() => import('../share/ShareDialog'));
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
@@ -413,10 +417,13 @@ export function GameDetailPage({
   gameId,
   backHref = '#overview',
   focusId,
+  openShare = false,
 }: {
   gameId: string;
   backHref?: string;
   focusId?: 'game-timeline' | null;
+  /** `?share=1`: open with the Share dialog showing. */
+  openShare?: boolean;
 }) {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   // Bumped after the opponent deck name is changed: the game is fetched again.
@@ -426,6 +433,10 @@ export function GameDetailPage({
   const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [noteError, setNoteError] = useState<string | null>(null);
   const [, setAnnotationLoaded] = useState(false);
+  // The note as last saved here: the payload catches up on its next refresh.
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(openShare);
+  const [shareOpener, setShareOpener] = useState<HTMLElement | null>(null);
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
   const [drawTurnPageState, setDrawTurnPageState] = useState({ gameId, page: 0 });
@@ -812,6 +823,7 @@ export function GameDetailPage({
         .filter(Boolean);
       const saved = await saveGameAnnotation(gameId, noteDraft.trim(), tags);
       setNoteDraft(saved.note);
+      setSavedNote(saved.note);
       setTagsDraft(saved.tags.join(', '));
       setNoteStatus('saved');
       setNoteError(null);
@@ -958,7 +970,19 @@ export function GameDetailPage({
         </div>
       </div>
 
-      <div className="game-detail-actions replay-wide-only" role="group" aria-label="Game actions">
+      <div className="game-detail-actions" role="group" aria-label="Game actions">
+        <button
+          type="button"
+          className="deck-export-button game-share-button"
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            setShareOpener(event.currentTarget);
+            setShareOpen(true);
+          }}
+        >
+          <Share2 aria-hidden="true" />
+          Share
+        </button>
         <ReplayLink
           availability={detail.game.replay}
           gameId={detail.game.game_id}
@@ -966,6 +990,16 @@ export function GameDetailPage({
           variant="button"
         />
       </div>
+      {shareOpen ? (
+        <Suspense fallback={null}>
+          <ShareDialog
+            detail={savedNote === null ? detail : { ...detail, annotation: { game_id: gameId, tags: [], ...detail.annotation, note: savedNote } }}
+            returnHash={currentGameHash}
+            returnFocus={shareOpener}
+            onClose={() => setShareOpen(false)}
+          />
+        </Suspense>
+      ) : null}
 
       {(detail.player.commanders?.length ?? 0) > 0 || (detail.opponent.commanders?.length ?? 0) > 0 ? (
         <CommanderVersus

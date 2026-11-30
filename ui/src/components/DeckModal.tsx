@@ -6,8 +6,10 @@ import { X } from 'lucide-react';
  * with its close button or Esc, never from a click outside it: a stray click
  * on the page behind shouldn't throw away what you were looking at.
  */
-export function DeckModal({ title, busy, onClose, returnFocus, headerActions, wide = false, className, children }: {
+export function DeckModal({ title, subtitle, busy, onClose, returnFocus, headerActions, wide = false, className, children }: {
   title: string; busy: boolean; onClose: () => void; returnFocus: HTMLElement | null; headerActions?: ReactNode; wide?: boolean;
+  /** A line under the title (the Share dialog's game summary). */
+  subtitle?: ReactNode;
   /** Extra class on the dialog, for a modal with its own sizing. */
   className?: string;
   children: ReactNode;
@@ -43,7 +45,14 @@ export function DeckModal({ title, busy, onClose, returnFocus, headerActions, wi
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
     >
       <div className="deck-manager-modal-heading">
-        <h3 id={titleId} tabIndex={-1} autoFocus>{title}</h3>
+        {subtitle ? (
+          <div className="deck-manager-modal-titles">
+            <h3 id={titleId} tabIndex={-1} autoFocus>{title}</h3>
+            {subtitle}
+          </div>
+        ) : (
+          <h3 id={titleId} tabIndex={-1} autoFocus>{title}</h3>
+        )}
         <div className="deck-manager-heading-actions">
           {headerActions}
           <button type="button" className="deck-manager-close" aria-label="Close dialog" disabled={busy} onClick={onClose}>

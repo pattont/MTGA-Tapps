@@ -9198,6 +9198,7 @@ a.sidebar-deck-finder {
 .deck-manager-modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .deck-manager-modal-heading h3 { min-width: 0; font-size: 1.25rem; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
 .deck-manager-modal-heading h3:focus { outline: none; }
+.deck-manager-modal-titles { display: grid; gap: 2px; min-width: 0; }
 .deck-manager-heading-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
 .deck-manager-heading-actions .deck-manager-copy { background: #f4c95d; border-color: #f4c95d; color: #241c07; font-weight: 700; }
 .deck-manager-heading-actions .deck-manager-copy:hover:not(:disabled), .deck-manager-heading-actions .deck-manager-copy:focus-visible { background: #ffda79; border-color: #ffda79; }
@@ -9858,15 +9859,24 @@ a.sidebar-deck-finder {
   }
 }
 
-/* Game Detail: right-aligned page actions (Watch replay) under the header,
-   above the commander tiles and BO3 strip, matching the Deck page's Copy Arena
-   Deck slot. The row is `replay-wide-only` too, so it adds no space below
-   tablet width. */
+/* Game Detail: right-aligned page actions (Share, Watch replay) under the
+   header, above the commander tiles and BO3 strip, matching the Deck page's
+   Copy Arena Deck slot. Below tablet width Watch replay hides and Share stays. */
 .game-detail-actions {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
   margin-bottom: 10px;
+}
+
+.game-detail-actions .game-share-button {
+  min-height: 34px;
+  padding: 0 14px;
+}
+
+.game-detail-actions .game-share-button svg {
+  width: 15px;
+  height: 15px;
 }
 
 /* ---- Settings → Updates ---- */

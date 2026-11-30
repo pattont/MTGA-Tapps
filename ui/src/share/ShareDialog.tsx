@@ -1,0 +1,544 @@
+/**
+ * "Share this game": a post for X, a title and description for YouTube, and
+ * the PDF report, each from the game's own data. Nothing is sent anywhere:
+ * the links open X's composer and YouTube's upload page for you to finish.
+ * Lazy-loaded by the game page, so none of this is in the main bundle.
+ */
+import { Check, Copy, Download, FileText } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ReplayUnavailableError, fetchReplay, type GameDetail } from '../api';
+import { DeckModal } from '../components/DeckModal';
+import { FeatureSwitch } from '../components/FeatureSwitch';
+import { outcomeTone } from '../format';
+import { replayState } from '../replayAvailability';
+import { replayRouteHash } from '../routes';
+import { exportFileName } from '../replay/export/videoPlan';
+import { loadPrefs } from '../replay/prefs';
+import { shareFileBase } from './fileName';
+import { downloadGameReport } from './pdfLoader';
+import { SharePdfPreview, type PdfPreviewLife } from './SharePdfPreview';
+import { handCardKind, mentionsName, shareGameFromDetail } from './shareGame';
+import { loadSharePref, saveSharePref } from './sharePrefs';
+import { ShareVideoBlock, type ShareVideo } from './ShareVideoBlock';
+import {
+  YOUTUBE_DESCRIPTION_LIMIT,
+  YOUTUBE_TITLE_LIMIT,
+  shareSummary,
+  suggestions,
+  youtubeDescription,
+  youtubeTitle,
+} from './templates';
+import { videoLengths } from './videoLengths';
+import {
+  X_POST_LIMIT,
+  YOUTUBE_UPLOAD_URL,
+  composePost,
+  postCore,
+  validLink,
+  xIntentUrl,
+  xLength,
+  type PostOptions,
+} from './xPost';
+import './share.css';
+
+type Tab = 'x' | 'youtube' | 'pdf';
+const TABS: readonly Tab[] = ['x', 'youtube', 'pdf'];
+
+const X_PATH =
+  'M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z';
+
+function XGlyph({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path d={X_PATH} fill="currentColor" />
+    </svg>
+  );
+}
+
+function YouTubeGlyph({ play = 'var(--panel)' }: { play?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="1.5" y="4.5" width="21" height="15" rx="4.5" fill="currentColor" />
+      <path d="m10 9 5 3-5 3z" fill={play} />
+    </svg>
+  );
+}
+
+/** A count against a limit, with X's ring when `ring` is set. */
+function Counter({ count, limit, ring = false }: { count: number; limit: number; ring?: boolean }) {
+  const over = count > limit;
+  const warn = !over && count > limit - 20;
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  return (
+    <span className={['share-count', over ? 'is-over' : '', warn ? 'is-warn' : ''].filter(Boolean).join(' ')}>
+      {ring ? (
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <circle className="share-count-track" cx="10" cy="10" r="8" fill="none" strokeWidth="2.5" />
+          <circle
+            className="share-count-ring"
+            cx="10"
+            cy="10"
+            r="8"
+            fill="none"
+            strokeWidth="2.5"
+            strokeDasharray="50.27"
+            strokeDashoffset={50.27 * (1 - Math.min(1, count / limit))}
+          />
+        </svg>
+      ) : null}
+      <span>
+        {fmt(count)} / {fmt(limit)}
+      </span>
+    </span>
+  );
+}
+
+function useCopied(): [string | null, (key: string, text: string, field?: HTMLInputElement | HTMLTextAreaElement | null) => void] {
+  const [copied, setCopied] = useState<string | null>(null);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  const copy = (key: string, text: string, field?: HTMLInputElement | HTMLTextAreaElement | null) => {
+    const done = () => {
+      setCopied(key);
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(null), 1600);
+    };
+    const fallback = () => {
+      if (!field) return;
+      field.select();
+      try {
+        if (document.execCommand('copy')) done();
+      } catch {
+        // Nothing more to try: the text is selected for a manual copy.
+      }
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  };
+  return [copied, copy];
+}
+
+function CopyButton({ copied, label, onClick, small = false }: { copied: boolean; label: string; onClick: () => void; small?: boolean }) {
+  return (
+    <button type="button" className={['deck-neutral-button', 'share-copy', small ? 'share-copy-small' : '', copied ? 'is-copied' : ''].filter(Boolean).join(' ')} onClick={onClick}>
+      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      <span aria-live="polite">{copied ? 'Copied' : label}</span>
+    </button>
+  );
+}
+
+function FieldWarning({ id, text }: { id: string; text: string }) {
+  return text ? (
+    <p className="share-warn" id={id} role="alert">
+      {text}
+    </p>
+  ) : null;
+}
+
+export default function ShareDialog({
+  detail,
+  returnHash,
+  returnFocus,
+  onClose,
+}: {
+  detail: GameDetail;
+  /** The game page's address, for the replay's back link. */
+  returnHash: string;
+  returnFocus: HTMLElement | null;
+  onClose: () => void;
+}) {
+  // Read once: the page refreshes its payload while the dialog is open.
+  const [game] = useState(() => shareGameFromDetail(detail));
+  const [extras] = useState(() => ({
+    life: (detail.life_curve ?? [])
+      .filter((point) => point.turn_number !== null)
+      .map((point): PdfPreviewLife => ({ turn: point.turn_number ?? 0, you: point.player_life, them: point.opponent_life })),
+    hand: [...(detail.opening_hand ?? [])]
+      .sort((a, b) => a.hand_position - b.hand_position)
+      .map((card) => handCardKind(card.type_category)),
+    replayUnavailable: replayState(detail.game.replay) === 'unavailable' ? (detail.game.replay?.reason ?? null) : undefined,
+  }));
+  const summary = useMemo(() => shareSummary(game), [game]);
+
+  const [tab, setTab] = useState<Tab>('x');
+  const [hideName, setHideName] = useState(true);
+
+  // X
+  const [brandLine, setBrandLine] = useState(() => loadSharePref('brandLine'));
+  const [hashtag, setHashtag] = useState(() => loadSharePref('hashtag'));
+  const [link, setLink] = useState('');
+  const [linkInput, setLinkInput] = useState('');
+  const list = useMemo(() => suggestions(game, hideName), [game, hideName]);
+  const [pick, setPick] = useState(0);
+  const options: PostOptions = { link, brandLine, hashtag };
+  const [xText, setXText] = useState(() => composePost(suggestions(game, true)[0]?.text ?? '', options));
+  const xTextRef = useRef<HTMLTextAreaElement>(null);
+  const pickRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const xCount = xLength(xText);
+
+  // YouTube
+  const [ytTitle, setYtTitle] = useState(() => youtubeTitle(game, true));
+  const [ytDesc, setYtDesc] = useState(() => youtubeDescription(game, true));
+  const ytTitleRef = useRef<HTMLInputElement>(null);
+  const ytDescRef = useRef<HTMLTextAreaElement>(null);
+  const [copied, copy] = useCopied();
+
+  // PDF
+  const [pdfTheme, setPdfTheme] = useState<'light' | 'dark'>('dark');
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // The video's length: the replay is fetched once a video tab is open.
+  const [pacing] = useState(() => loadPrefs().pacing);
+  const [video, setVideo] = useState<ShareVideo>(() =>
+    extras.replayUnavailable !== undefined ? { status: 'none', reason: extras.replayUnavailable } : { status: 'loading' },
+  );
+  const fetchVideo = tab !== 'pdf' && video.status === 'loading';
+  useEffect(() => {
+    if (!fetchVideo) return;
+    // Left for the PDF tab (or closed) before it arrived: asked again on the next video tab.
+    const controller = new AbortController();
+    fetchReplay(game.gameId, controller.signal).then(
+      (stream) => {
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(stream?.events) || !stream.events.length) {
+          setVideo({ status: 'none', reason: null });
+          return;
+        }
+        setVideo({ status: 'ready', lengths: videoLengths(stream.events, pacing), fileName: exportFileName(stream) });
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ReplayUnavailableError) setVideo({ status: 'none', reason: error.reason });
+        else setVideo({ status: 'error', message: error instanceof Error ? error.message : String(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [fetchVideo, game.gameId, pacing]);
+  const fileName = `${shareFileBase(game.yourDeck, game.theirDeck, game.startedAt)}.mp4`;
+  const exportHref = (speed: 1 | 2 | 4) => replayRouteHash(game.gameId, { exportSpeed: speed, returnHash });
+  const pacingLabel = pacing === 'realtime' ? 'real time' : 'paced';
+
+  function selectTab(next: Tab, focus = false) {
+    setTab(next);
+    if (focus) document.getElementById(`share-tab-${next}`)?.focus();
+  }
+
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    const i = TABS.indexOf(tab);
+    const next =
+      event.key === 'ArrowRight'
+        ? TABS[(i + 1) % TABS.length]
+        : event.key === 'ArrowLeft'
+          ? TABS[(i + TABS.length - 1) % TABS.length]
+          : event.key === 'Home'
+            ? TABS[0]
+            : event.key === 'End'
+              ? TABS[TABS.length - 1]
+              : null;
+    if (next) {
+      event.preventDefault();
+      selectTab(next, true);
+    }
+  }
+
+  function choose(index: number, nextList = list, opts = options) {
+    setPick(index);
+    setXText(composePost(nextList[index]?.text ?? '', opts));
+  }
+
+  function onPickKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
+    const next = (Math.max(0, pick) + step + list.length) % list.length;
+    choose(next);
+    pickRefs.current[next]?.focus();
+  }
+
+  function onXText(value: string) {
+    setXText(value);
+    if (pick >= 0 && postCore(value, link) !== list[pick]?.text) setPick(-1);
+  }
+
+  function setPostOption(name: 'brandLine' | 'hashtag', on: boolean) {
+    const next = { ...options, [name]: on };
+    if (name === 'brandLine') setBrandLine(on);
+    else setHashtag(on);
+    saveSharePref(name, on);
+    setXText(composePost(postCore(xText, link), next));
+  }
+
+  function onLink(value: string) {
+    setLinkInput(value);
+    const next = validLink(value);
+    if (next === link) return;
+    const core = postCore(xText, link);
+    setLink(next);
+    setXText(composePost(core, { ...options, link: next }));
+  }
+
+  function onHideName(next: boolean) {
+    setHideName(next);
+    const nextList = suggestions(game, next);
+    const core = postCore(xText, link);
+    const untouched = pick >= 0 && core === list[pick]?.text;
+    if (untouched) choose(pick, nextList);
+    else if (next && mentionsName(core, game.opponentName)) choose(0, nextList);
+    // A title or description you haven't changed follows the switch; one that names them goes back to ours.
+    const leaks = (value: string) => next && mentionsName(value, game.opponentName);
+    if (ytTitle === youtubeTitle(game, hideName) || leaks(ytTitle)) setYtTitle(youtubeTitle(game, next));
+    if (ytDesc === youtubeDescription(game, hideName) || leaks(ytDesc)) setYtDesc(youtubeDescription(game, next));
+  }
+
+  function downloadPdf() {
+    setPdfBusy(true);
+    setPdfError(null);
+    downloadGameReport(game.gameId, { theme: pdfTheme, hideOpponentName: hideName }).then(
+      () => {
+        if (mounted.current) setPdfBusy(false);
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setPdfBusy(false);
+        setPdfError(error instanceof Error ? error.message : String(error));
+      },
+    );
+  }
+
+  const ytTitleCount = Array.from(ytTitle).length;
+  const ytDescCount = Array.from(ytDesc).length;
+  const ytTitleWarning = /[<>]/.test(ytTitle)
+    ? "YouTube doesn't allow < or > in a title."
+    : ytTitleCount > YOUTUBE_TITLE_LIMIT
+      ? `YouTube titles stop at ${YOUTUBE_TITLE_LIMIT} characters.`
+      : '';
+  const ytDescWarning = /[<>]/.test(ytDesc)
+    ? "YouTube doesn't allow < or > in a description."
+    : ytDescCount > YOUTUBE_DESCRIPTION_LIMIT
+      ? `YouTube descriptions stop at ${YOUTUBE_DESCRIPTION_LIMIT.toLocaleString('en-US')} characters.`
+      : '';
+
+  const privacyNote = hideName
+    ? 'everywhere you share: post, YouTube and PDF'
+    : game.opponentName
+      ? `“${game.opponentName}” can appear in the post, on YouTube and in the PDF`
+      : 'their name can appear in the post, on YouTube and in the PDF';
+
+  const subtitle: ReactNode = (
+    <p className="share-summary">
+      <span className={`share-result share-result-${outcomeTone(game.outcome)}`}>{summary.result}</span>
+      <span className="share-sep" aria-hidden="true">·</span>
+      <span>{summary.decks}</span>
+      {summary.format ? (
+        <>
+          <span className="share-sep" aria-hidden="true">·</span>
+          <span>{summary.format}</span>
+        </>
+      ) : null}
+      {summary.turns ? (
+        <>
+          <span className="share-sep" aria-hidden="true">·</span>
+          <span>{summary.turns}</span>
+        </>
+      ) : null}
+    </p>
+  );
+
+  const tabProps = (id: Tab) => ({
+    id: `share-tab-${id}`,
+    role: 'tab' as const,
+    type: 'button' as const,
+    'aria-selected': tab === id,
+    'aria-controls': `share-panel-${id}`,
+    tabIndex: tab === id ? 0 : -1,
+    className: 'share-tab',
+    onClick: () => setTab(id),
+  });
+
+  return (
+    <DeckModal title="Share this game" subtitle={subtitle} busy={false} onClose={onClose} returnFocus={returnFocus} className="share-modal">
+      <div className="share-privacy">
+        <div className="share-privacy-text">
+          <b>Hide opponent&apos;s name</b>
+          <small>{privacyNote}</small>
+        </div>
+        <FeatureSwitch label="Hide opponent's name" checked={hideName} busy={false} onChange={onHideName} />
+      </div>
+
+      <div className="share-tabs" role="tablist" aria-label="Share to" onKeyDown={onTabKey}>
+        <button {...tabProps('x')} aria-label="X" title="X">
+          <XGlyph className="share-tab-x" />
+        </button>
+        <button {...tabProps('youtube')}>
+          <YouTubeGlyph />
+          YouTube
+        </button>
+        <button {...tabProps('pdf')}>
+          <FileText aria-hidden="true" />
+          PDF
+        </button>
+      </div>
+
+      <div className="share-panels">
+        <section className="share-panel share-panel-fill" id="share-panel-x" role="tabpanel" aria-labelledby="share-tab-x" hidden={tab !== 'x'}>
+          <ShareVideoBlock mode="x" video={video} fileName={fileName} pacingLabel={pacingLabel} exportHref={exportHref}>
+            <div className="share-link-field">
+              <label htmlFor="share-youtube-link">YouTube link</label>
+              <input
+                id="share-youtube-link"
+                className="share-input"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                placeholder="Optional · adds it to the post"
+                title="Adds the link to the post; X counts any link as 23 characters"
+                value={linkInput}
+                onChange={(event) => onLink(event.target.value)}
+              />
+            </div>
+          </ShareVideoBlock>
+          <div className="share-post share-grow">
+            <div className="share-field-head">
+              <h4 id="share-post-label">Post</h4>
+              <span className="share-field-right" aria-live="polite">
+                <Counter count={xCount} limit={X_POST_LIMIT} ring />
+              </span>
+            </div>
+            <div className="share-picks" role="radiogroup" aria-label="Suggested posts" onKeyDown={onPickKey}>
+              {list.map((item, index) => (
+                <button
+                  key={item.tag}
+                  ref={(node) => {
+                    pickRefs.current[index] = node;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={index === pick}
+                  tabIndex={index === Math.max(0, pick) ? 0 : -1}
+                  className="share-pick"
+                  title={item.text}
+                  onClick={() => choose(index)}
+                >
+                  <span className="share-pick-tag">{item.tag}</span>
+                  <span className="share-pick-text">{item.text.replace(/\n+/g, ' ')}</span>
+                </button>
+              ))}
+            </div>
+            <textarea
+              ref={xTextRef}
+              className="share-area share-x-text"
+              aria-labelledby="share-post-label"
+              aria-describedby={xCount > X_POST_LIMIT ? 'share-x-over' : undefined}
+              value={xText}
+              onChange={(event) => onXText(event.target.value)}
+            />
+            <div className="share-x-row">
+              <div className="share-x-options">
+                <FeatureSwitch label="Product line" checked={brandLine} busy={false} onChange={(on) => setPostOption('brandLine', on)} text="@tappstracker line" />
+                <FeatureSwitch label="#MTGArena hashtag" checked={hashtag} busy={false} onChange={(on) => setPostOption('hashtag', on)} text="#MTGArena" />
+              </div>
+              <div className="share-x-buttons">
+                <CopyButton copied={copied === 'x'} label="Copy text" onClick={() => copy('x', xText, xTextRef.current)} />
+                <a className="share-open-x" href={xIntentUrl(xText)} target="_blank" rel="noopener noreferrer">
+                  <XGlyph />
+                  <span>Open X</span>
+                </a>
+              </div>
+            </div>
+            <FieldWarning
+              id="share-x-over"
+              text={xCount > X_POST_LIMIT ? `${xCount - X_POST_LIMIT} characters over X's limit: X opens, but asks you to shorten it before posting.` : ''}
+            />
+          </div>
+        </section>
+
+        <section className="share-panel share-panel-fill" id="share-panel-youtube" role="tabpanel" aria-labelledby="share-tab-youtube" hidden={tab !== 'youtube'}>
+          <ShareVideoBlock mode="youtube" video={video} fileName={fileName} pacingLabel={pacingLabel} exportHref={exportHref} />
+          <div>
+            <div className="share-field-head">
+              <label htmlFor="share-yt-title">Title</label>
+              <span className="share-field-right">
+                <Counter count={ytTitleCount} limit={YOUTUBE_TITLE_LIMIT} />
+                <CopyButton small copied={copied === 'title'} label="Copy" onClick={() => copy('title', ytTitle, ytTitleRef.current)} />
+              </span>
+            </div>
+            <input
+              ref={ytTitleRef}
+              id="share-yt-title"
+              className="share-input"
+              type="text"
+              autoComplete="off"
+              value={ytTitle}
+              aria-describedby={ytTitleWarning ? 'share-yt-title-warn' : undefined}
+              onChange={(event) => setYtTitle(event.target.value)}
+            />
+            <FieldWarning id="share-yt-title-warn" text={ytTitleWarning} />
+          </div>
+          <div className="share-grow">
+            <div className="share-field-head">
+              <label htmlFor="share-yt-desc">Description</label>
+              <span className="share-field-right">
+                <Counter count={ytDescCount} limit={YOUTUBE_DESCRIPTION_LIMIT} />
+                <CopyButton small copied={copied === 'desc'} label="Copy" onClick={() => copy('desc', ytDesc, ytDescRef.current)} />
+              </span>
+            </div>
+            <textarea
+              ref={ytDescRef}
+              id="share-yt-desc"
+              className="share-area share-yt-desc"
+              value={ytDesc}
+              aria-describedby={ytDescWarning ? 'share-yt-desc-warn' : undefined}
+              onChange={(event) => setYtDesc(event.target.value)}
+            />
+            <FieldWarning id="share-yt-desc-warn" text={ytDescWarning} />
+          </div>
+          <div className="share-go">
+            <p>
+              <strong>YouTube opens in a new tab.</strong> Drop the video in, paste the title and description, then put
+              the video&apos;s link in your X post.
+            </p>
+            <a className="share-open-youtube" href={YOUTUBE_UPLOAD_URL} target="_blank" rel="noopener noreferrer">
+              <YouTubeGlyph play="currentColor" />
+              <span>Open YouTube</span>
+            </a>
+          </div>
+        </section>
+
+        <section className="share-panel share-panel-fill" id="share-panel-pdf" role="tabpanel" aria-labelledby="share-tab-pdf" hidden={tab !== 'pdf'}>
+          <div className="share-pdf-row">
+            <p>Two pages: the result and both decks, opening hand, life by turn, the game&apos;s stats, draw quality and your notes.</p>
+            <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF theme">
+              {(['light', 'dark'] as const).map((theme) => (
+                <button key={theme} type="button" aria-pressed={pdfTheme === theme} onClick={() => setPdfTheme(theme)}>
+                  {theme === 'light' ? 'Light' : 'Dark'}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="deck-export-button share-pdf-download" disabled={pdfBusy} aria-busy={pdfBusy} onClick={downloadPdf}>
+              {pdfBusy ? <span className="share-spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
+              {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}
+            </button>
+          </div>
+          {pdfError ? (
+            <p className="share-warn" role="alert">
+              {pdfError}
+            </p>
+          ) : null}
+          <div className="share-grow share-pdf-preview">
+            <SharePdfPreview theme={pdfTheme} game={game} life={extras.life} hand={extras.hand} />
+          </div>
+        </section>
+      </div>
+    </DeckModal>
+  );
+}

@@ -1139,6 +1139,7 @@ export default function App() {
             backHref={gameRoute.returnHash}
             focusId={gameRoute.focusId}
             gameId={gameRoute.id}
+            openShare={gameRoute.share === true}
           />
         ) : deckName ? (
           <DeckDetailPage

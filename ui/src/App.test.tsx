@@ -2063,6 +2063,34 @@ describe('App', () => {
     expect(within(actionsRow).getByRole('link', { name: /Watch replay/ })).toBeInTheDocument();
   });
 
+  it('opens the Share dialog from the game page, and straight away from ?share=1', async () => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
+      close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).startsWith('/api/game')) return new Response(JSON.stringify(gameDetail), { status: 200 });
+        if (String(url).startsWith('/api/replay')) return new Response(JSON.stringify({ error: 'replay_unavailable', reason: null }), { status: 404 });
+        return new Response(JSON.stringify(snapshot), { status: 200 });
+      }),
+    );
+    window.location.hash = '#/game/game-1';
+    const { unmount } = render(<App />);
+    const share = await screen.findByRole('button', { name: 'Share' });
+    fireEvent.click(share);
+    const dialog = await screen.findByRole('dialog', { name: 'Share this game' });
+    expect(within(dialog).getByRole('tab', { name: 'X' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Share this game' })).not.toBeInTheDocument());
+    unmount();
+
+    window.location.hash = gameRouteHash('game-1', '#overview', undefined, { share: true });
+    render(<App />);
+    expect(await screen.findByRole('dialog', { name: 'Share this game' })).toBeInTheDocument();
+  });
+
   it('routes to the game detail page and renders game sections', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).startsWith('/api/game')) {
@@ -2085,7 +2113,10 @@ describe('App', () => {
     const summary = document.getElementById('game-summary') as HTMLElement;
     expect(within(summary).queryByRole('link', { name: /Watch replay/ })).not.toBeInTheDocument();
     const actionsRow = screen.getByRole('region', { name: 'Game metrics' }).previousElementSibling as HTMLElement;
-    expect(actionsRow).toHaveClass('game-detail-actions', 'replay-wide-only');
+    // The row itself stays at every width: Share is for phones too; only Watch replay hides.
+    expect(actionsRow).toHaveClass('game-detail-actions');
+    expect(actionsRow).not.toHaveClass('replay-wide-only');
+    expect(within(actionsRow).getByRole('button', { name: 'Share' })).not.toHaveClass('replay-wide-only');
     const watch = within(actionsRow).getByRole('link', { name: /Watch replay/ });
     expect(watch).toHaveAttribute('href', '#/replay/game-1?return=%23%2Fgame%2Fgame-1%3Freturn%3D%2523overview');
     expect(watch).toHaveClass('replay-link-button', 'replay-link-reconstructed', 'replay-wide-only');
