@@ -37,9 +37,13 @@ interface ReplayViewerProps {
   returnHash: string | null;
   /** Open with the video export dialog at this speed (`?export=`). */
   exportSpeed?: PlaybackSpeed;
+  /** Hide opponent's name starts ticked in the export dialog (`&anon=1`). */
+  exportHide?: boolean;
+  /** The file's base name from the Share dialog (`&name=`). */
+  exportName?: string | null;
 }
 
-export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed }: ReplayViewerProps) {
+export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, exportHide = false, exportName = null }: ReplayViewerProps) {
   const prefs = usePrefs();
   // The felt's width and the hand scale follow the measured stage (ReplayScene reports them).
   const [tableFit, setTableFit] = useState<TableFit>(() => ({
@@ -222,6 +226,8 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed }: Re
                 currentIndex={snapshot.index}
                 stageSize={stageSize}
                 initialSpeed={exportSpeed}
+                initialHideName={exportHide}
+                fileBase={exportName}
               />
             </div>
           )}

@@ -107,6 +107,15 @@ describe('replay routes', () => {
     expect(replayRouteHash('g1', { exportSpeed: null })).toBe('#/replay/g1');
   });
 
+  it('carries the Share dialog’s name switch and file name with the export, and only with it', async () => {
+    const { parseReplayRoute, replayRouteHash } = await import('./routes');
+    const hash = replayRouteHash('g1', { exportSpeed: 2, exportHide: true, exportName: 'a-vs-b-2026-10-27' });
+    expect(hash).toBe('#/replay/g1?export=2&anon=1&name=a-vs-b-2026-10-27');
+    expect(parseReplayRoute(hash)).toMatchObject({ exportSpeed: 2, exportHide: true, exportName: 'a-vs-b-2026-10-27' });
+    expect(parseReplayRoute('#/replay/g1?anon=1&name=x')).not.toHaveProperty('exportHide');
+    expect(replayRouteHash('g1', { exportHide: true, exportName: 'x' })).toBe('#/replay/g1');
+  });
+
   it('opens a game page with its Share dialog from ?share=1', async () => {
     const { gameRouteHash, parseGameRoute } = await import('./routes');
     const hash = gameRouteHash('g1', '#overview', undefined, { share: true });

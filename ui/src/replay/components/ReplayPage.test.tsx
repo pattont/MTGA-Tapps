@@ -413,9 +413,11 @@ describe('ReplayPage', () => {
     vi.stubGlobal('VideoEncoder', class {});
     vi.stubGlobal('VideoFrame', class {});
     window.location.hash = '#/replay/game-1?return=%23%2Fgame%2Fgame-1&export=2';
-    render(<ReplayPage gameId="game-1" at={null} returnHash="#/game/game-1" exportSpeed={2} />);
+    render(<ReplayPage gameId="game-1" at={null} returnHash="#/game/game-1" exportSpeed={2} exportHide exportName="gearwright-vs-boros-2026-10-27" />);
     const dialog = await screen.findByRole('dialog', { name: 'Export video' });
     expect(within(dialog).getByRole('combobox', { name: 'Speed' })).toHaveValue('2');
+    // The Share dialog's switch arrives ticked.
+    expect(within(dialog).getByRole('checkbox', { name: /Hide opponent's name/ })).toBeChecked();
     expect(within(dialog).getByRole('combobox', { name: 'Range' })).toHaveValue('game');
     expect(window.location.hash).toBe('#/replay/game-1?return=%23%2Fgame%2Fgame-1');
   });
@@ -425,6 +427,9 @@ describe('ReplayPage', () => {
     vi.stubGlobal('VideoFrame', class {});
     await renderPage();
     expect(screen.queryByRole('dialog', { name: 'Export video' })).not.toBeInTheDocument();
+    // Opened from the replay page, Hide opponent's name starts off, as before.
+    fireEvent.click(screen.getByRole('button', { name: 'Export video' }));
+    expect(within(screen.getByRole('dialog', { name: 'Export video' })).getByRole('checkbox', { name: /Hide opponent's name/ })).not.toBeChecked();
   });
 
   it('cleans up the clock, timers and listeners when navigating replay -> overview -> replay', async () => {

@@ -61,8 +61,8 @@ describe('video plan', () => {
       }
       return out;
     };
-    const named = { ...stream, seats: seats({ name: 'Quillfeather', deck_name: 'Temur Battlecrier' }, { deck_name: 'Kanister Artifacts (X)' }) };
-    expect(exportFileName(named)).toBe('kanister-artifacts-vs-temur-battlecrier-2026-10-06.mp4');
+    const named = { ...stream, seats: seats({ name: 'Quillfeather', deck_name: 'Temur Battlecrier' }, { deck_name: 'Gearwright Artifacts (X)' }) };
+    expect(exportFileName(named)).toBe('gearwright-artifacts-vs-temur-battlecrier-2026-10-06.mp4');
     expect(exportFileName(named)).not.toContain('quillfeather');
     // No opponent deck name: the colours' name, else "opponent".
     expect(exportFileName({ ...stream, seats: seats({ name: 'Quillfeather', deck_name: null, colors: 'URG' }) })).toBe(

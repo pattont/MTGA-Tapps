@@ -23,6 +23,10 @@ export interface ReplayPageProps {
   returnHash: string | null;
   /** `?export=<speed>`: open with the video export dialog at that speed. */
   exportSpeed?: PlaybackSpeed;
+  /** `&anon=1`: Hide opponent's name starts ticked. */
+  exportHide?: boolean;
+  /** `&name=`: the file's base name. */
+  exportName?: string | null;
 }
 
 type LoadState =
@@ -31,7 +35,7 @@ type LoadState =
   | { status: 'unavailable'; reason: string | null }
   | { status: 'error'; message: string };
 
-export function ReplayPage({ gameId, at, row = null, returnHash, exportSpeed }: ReplayPageProps) {
+export function ReplayPage({ gameId, at, row = null, returnHash, exportSpeed, exportHide = false, exportName = null }: ReplayPageProps) {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   useDocumentTitle(pageTitle('Replay'));
 
@@ -57,6 +61,8 @@ export function ReplayPage({ gameId, at, row = null, returnHash, exportSpeed }: 
         at={initialSeq(load.stream, at, row)}
         returnHash={returnHash}
         exportSpeed={exportSpeed}
+        exportHide={exportHide}
+        exportName={exportName}
       />
     );
   }

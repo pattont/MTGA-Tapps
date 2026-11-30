@@ -359,6 +359,10 @@ export interface ReplayRoute {
    * the video export dialog open at that speed. Absent otherwise.
    */
   exportSpeed?: PlaybackSpeed;
+  /** `&anon=1` with `export`: the export dialog starts with Hide opponent's name ticked. */
+  exportHide?: true;
+  /** `&name=<base>` with `export`: the file's base name the Share dialog shows (made safe where it is used). */
+  exportName?: string;
 }
 
 export const REPLAY_ROUTE_HASH = '#/replay';
@@ -368,7 +372,14 @@ const EXPORT_SPEEDS: readonly PlaybackSpeed[] = [0.5, 1, 2, 4, 8];
 
 export function replayRouteHash(
   gameId?: string | null,
-  options: { at?: number | null; row?: number | null; returnHash?: string | null; exportSpeed?: PlaybackSpeed | null } = {},
+  options: {
+    at?: number | null;
+    row?: number | null;
+    returnHash?: string | null;
+    exportSpeed?: PlaybackSpeed | null;
+    exportHide?: boolean;
+    exportName?: string | null;
+  } = {},
 ): string {
   if (!gameId) {
     return REPLAY_ROUTE_HASH;
@@ -385,6 +396,8 @@ export function replayRouteHash(
   }
   if (options.exportSpeed && EXPORT_SPEEDS.includes(options.exportSpeed)) {
     params.set('export', String(options.exportSpeed));
+    if (options.exportHide) params.set('anon', '1');
+    if (options.exportName) params.set('name', options.exportName);
   }
   const query = params.toString();
   return `#/replay/${encodeURIComponent(gameId)}${query ? `?${query}` : ''}`;
@@ -417,5 +430,13 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
   } catch {
     // Keep the raw segment.
   }
-  return { gameId, at, row, returnHash, ...(exportSpeed ? { exportSpeed } : {}) };
+  const exportName = params.get('name')?.trim();
+  const exportParts = exportSpeed
+    ? {
+        exportSpeed,
+        ...(params.get('anon') === '1' ? { exportHide: true as const } : {}),
+        ...(exportName ? { exportName } : {}),
+      }
+    : {};
+  return { gameId, at, row, returnHash, ...exportParts };
 }

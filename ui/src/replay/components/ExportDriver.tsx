@@ -32,6 +32,10 @@ export interface ExportJob {
   targetWidth: number;
   /** Draw the actions log beside the table (else the current action is a caption). */
   includeLog: boolean;
+  /** Draw "Opponent" wherever the opponent's Arena name would appear (HUD, ending card, captions, log). */
+  hideOpponentName: boolean;
+  /** The file's base name, handed over by the Share dialog; else the stream's own. */
+  fileBase: string | null;
   quality: VideoQuality;
   format: VideoFormat;
 }
@@ -179,7 +183,7 @@ export function ExportDriver(props: ExportDriverProps) {
         if (cancelled) return;
         onDone({
           blob,
-          fileName: exportFileName(stream),
+          fileName: exportFileName(stream, { hideOpponentName: job.hideOpponentName, fileBase: job.fileBase }),
           seconds: plan.seconds,
           codec: encoder.codec,
           width: layout.width,

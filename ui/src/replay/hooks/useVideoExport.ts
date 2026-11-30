@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supportsVideoExport } from '../export/mp4Encoder';
 import type { VideoFormat, VideoQuality } from '../export/mp4Encoder';
 import { buildVideoPlan } from '../export/videoPlan';
+import { withoutOpponentName } from '../export/anonymize';
 import { openingEndIndex } from '../scrub';
 import type { Pacing, PlaybackClock, PlaybackSpeed } from '../player';
 import type { ReplayStream } from '../types';
@@ -25,6 +26,10 @@ export interface ExportOptions {
   range: 'game' | 'here';
   targetWidth: number;
   includeLog: boolean;
+  /** "Opponent" in place of the opponent's Arena name in the video. */
+  hideOpponentName: boolean;
+  /** The file's base name from the Share dialog's link (made safe on use); null for the stream's own. */
+  fileBase: string | null;
   quality: VideoQuality;
   format: VideoFormat;
 }
@@ -79,6 +84,8 @@ export function useVideoExport(
         plan,
         targetWidth: options.targetWidth,
         includeLog: options.includeLog,
+        hideOpponentName: options.hideOpponentName,
+        fileBase: options.fileBase,
         quality: options.quality,
         format: options.format,
       };
@@ -93,7 +100,8 @@ export function useVideoExport(
     if (!job) return null;
     return {
       job,
-      stream,
+      // The video's own copy: the opponent's name taken out when asked (the table keeps the original).
+      stream: job.hideOpponentName ? withoutOpponentName(stream) : stream,
       clock,
       onProgress: (progress) => setState((s) => (s.status === 'running' && s.job.id === job.id ? { ...s, progress } : s)),
       onDone: (result) => setState({ status: 'done', result, url: URL.createObjectURL(result.blob) }),

@@ -77,6 +77,8 @@ function OptionsForm({
   currentIndex,
   stageSize,
   initialSpeed,
+  initialHideName = false,
+  fileBase = null,
   onStart,
   onClose,
 }: {
@@ -85,6 +87,8 @@ function OptionsForm({
   currentIndex: number;
   stageSize: { width: number; height: number } | null;
   initialSpeed?: PlaybackSpeed;
+  initialHideName?: boolean;
+  fileBase?: string | null;
   onStart: (options: ExportOptions) => void;
   onClose: () => void;
 }) {
@@ -93,6 +97,7 @@ function OptionsForm({
   const [range, setRange] = useState<'game' | 'here'>('game');
   const [targetWidth, setTargetWidth] = useState(DEFAULT_TARGET_WIDTH);
   const [includeLog, setIncludeLog] = useState(true);
+  const [hideOpponentName, setHideOpponentName] = useState(initialHideName);
   const [quality, setQuality] = useState<VideoQuality>('balanced');
   const [format, setFormat] = useState<VideoFormat>('h264');
   const plan = useMemo(
@@ -175,6 +180,10 @@ function OptionsForm({
           <input type="checkbox" checked={includeLog} onChange={(event) => setIncludeLog(event.target.checked)} />
           <span>Actions log beside the table ({LOG_PX} px column)</span>
         </label>
+        <label className="replay-export-check">
+          <input type="checkbox" checked={hideOpponentName} onChange={(event) => setHideOpponentName(event.target.checked)} />
+          <span>Hide opponent&apos;s name (the video says &ldquo;Opponent&rdquo;)</span>
+        </label>
       </div>
       <p className="replay-export-estimate" aria-live="polite">
         About {formatClock(plan.seconds)} of video at 30 fps, {estimate.layout.width}×{estimate.layout.height}
@@ -202,7 +211,7 @@ function OptionsForm({
         <button
           type="button"
           className="replay-btn replay-btn-primary"
-          onClick={() => onStart({ speed, pacing, range, targetWidth, includeLog, quality, format })}
+          onClick={() => onStart({ speed, pacing, range, targetWidth, includeLog, quality, format, hideOpponentName, fileBase })}
         >
           Export
         </button>
@@ -244,6 +253,8 @@ export function VideoExportPanel({
   currentIndex,
   stageSize = null,
   initialSpeed,
+  initialHideName,
+  fileBase,
 }: {
   controller: VideoExportController;
   stream: ReplayStream;
@@ -253,6 +264,10 @@ export function VideoExportPanel({
   stageSize?: { width: number; height: number } | null;
   /** The dialog's starting speed when a link asked for one (else the viewer's speed). */
   initialSpeed?: PlaybackSpeed;
+  /** Hide opponent's name starts ticked (the Share dialog's link, `anon=1`). */
+  initialHideName?: boolean;
+  /** The file's base name from the Share dialog's link. */
+  fileBase?: string | null;
 }) {
   const { state, supported, start, close, cancel } = controller;
   const downloaded = useRef<string | null>(null);
@@ -280,6 +295,8 @@ export function VideoExportPanel({
               currentIndex={currentIndex}
               stageSize={stageSize}
               initialSpeed={initialSpeed}
+              initialHideName={initialHideName}
+              fileBase={fileBase}
               onStart={start}
               onClose={close}
             />

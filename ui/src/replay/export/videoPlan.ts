@@ -5,7 +5,7 @@
  * ending screen) for a moment.
  */
 import { colorComboLabel } from '../../colorCombos';
-import { shareFileBase } from '../../share/fileName';
+import { gameFileBase, safeFileBase, type FileNameFacts } from '../../share/fileName';
 import { holdMs } from '../player';
 import type { Pacing, PlaybackSpeed } from '../player';
 import type { ReplayEvent, ReplayStream } from '../types';
@@ -76,13 +76,28 @@ export function estimateVideoSeconds(events: readonly ReplayEvent[], opts: Video
   return buildVideoPlan(events, opts).seconds;
 }
 
-/**
- * A safe download name after both decks and the date, never a player's name:
- * `<your deck>-vs-<their deck or colours>-<date>.mp4` (share/fileName).
- */
-export function exportFileName(stream: Pick<ReplayStream, 'seats' | 'player_seat' | 'game'>): string {
+/** A replay stream's facts for its file name (share/fileName.gameFileBase). */
+export function streamFileFacts(stream: Pick<ReplayStream, 'seats' | 'player_seat' | 'game'>): FileNameFacts {
   const player = stream.seats[String(stream.player_seat)];
   const opponent = Object.entries(stream.seats).find(([seat]) => Number(seat) !== stream.player_seat)?.[1];
-  const theirs = opponent?.deck_name?.trim() || colorComboLabel(opponent?.colors) || null;
-  return `${shareFileBase(player?.deck_name ?? null, theirs, stream.game.started_at ?? '')}.mp4`;
+  return {
+    yourDeck: player?.deck_name ?? null,
+    theirDeck: opponent?.deck_name ?? null,
+    theirColors: colorComboLabel(opponent?.colors),
+    opponentName: opponent?.name && opponent.name !== 'Opponent' ? opponent.name : null,
+    startedAt: stream.game.started_at ?? '',
+  };
+}
+
+/**
+ * The video's file name: the base the Share dialog handed over (made safe),
+ * else the one rule over the stream's own data, never a player's name:
+ * `<your deck>-vs-<their deck or colours>-<date>.mp4`.
+ */
+export function exportFileName(
+  stream: Pick<ReplayStream, 'seats' | 'player_seat' | 'game'>,
+  options: { hideOpponentName?: boolean; fileBase?: string | null } = {},
+): string {
+  const base = safeFileBase(options.fileBase) ?? gameFileBase(streamFileFacts(stream), options.hideOpponentName ?? false);
+  return `${base}.mp4`;
 }
