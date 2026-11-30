@@ -604,9 +604,10 @@ opens the same in a new tab or from a bookmark, and the browser's Back button re
 to the Opponents section with its view, grouping, sort, page and search as you left
 them.
 
-Each deck page has a **Matchups** list: that deck's record against each opponent
-deck, with game 1 and games 2–3 split out when Bo3 matches are in view; a deck opens
-its page with this deck as the filter. **Vs Opponent Colors** follows it.
+Each deck page has an **Opponents** section that looks like the Overview's, for that
+deck alone: by opponent deck (with Bo3 game 1 and games 2–3 split out when Bo3 matches
+are in view; a deck opens its page with this deck as the filter), by color (with the
+Best Against and Worst Against cards), and by commander for a Brawl deck.
 
 Games where the opponent only has a color name count as **Not named** and sit at the
 bottom. Brawl and limited games are left out; the page's filters apply.

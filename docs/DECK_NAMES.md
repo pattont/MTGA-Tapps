@@ -305,7 +305,7 @@ colour, or the single most seen. The tag is the source most of its games gave.
 `group` (`deck_names.group_of`): the type alone, except for the six roles, which keep
 their colours. "Mono-White Lifegain" and "Orzhov Lifegain" are both "Lifegain";
 "Azorius Control" stays apart from "Dimir Control". The Overview grid and the deck
-page's Matchups list show one row per group, labelled by its name when it holds one
+page's Opponents section show one row per group, labelled by its name when it holds one
 and by the group otherwise, with the pips of its most-faced name and a tag only when
 all its names share a source. A switch beside the search box, **Group: Archetype |
 Exact name** (kept in the browser, Archetype by default), shows the exact names
@@ -351,11 +351,14 @@ filters, so the page opens the same in a new tab. Back returns to the Overview a
 Opponents section, with the grid's sort, page and search as they were (kept for the
 browser tab's session).
 
-**On each deck page**, Matchups (after Formats) is a list of opponent decks with the
-same pips, tag and faced bar, the record with a win/loss bar, Bo3 game 1 and
-Bo3 games 2–3 columns when the rows hold Bo3 games, search and ten lines a page. A named deck links
-to its page with this deck as the filter, which then leaves out "your decks against
-it"; Back returns to Matchups. Vs Opponent Colors follows Matchups.
+**On each deck page**, one Opponents section (after Formats) looks like the
+Overview's: the same tiles, Decks / Colors switch (and Commanders, for a deck that has
+faced commanders), search and grouping, over this deck's games. Decks has a Record
+column, and Bo3 game 1 and Bo3 games 2–3 columns when the rows hold Bo3 games; Colors
+has the Best Against / Worst Against cards and a Record column. A named deck links to
+its page with this deck as the filter, which then leaves out "your decks against it";
+Back returns to the section with its view, search, sort and page. It replaces the
+Matchups and Vs Opponent Colors sections.
 
 The open deck is read from `GET /api/matchup?opponent_deck=<name>` (repeated for a
 group) with the page's filters. The rest comes with the page.

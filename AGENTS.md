@@ -1372,7 +1372,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   left click on a matchup link (`returnSection.markReturnOnMatchupClick`) marks the current
   history entry's state (`tappsReturnSection`), and App's section scroll effect, or the deck
   page once loaded, reads it once (`takeReturnSection`) and scrolls to `opponents` /
-  `deck-matchups` instead of the top; a modifier-key click marks nothing. The page reads
+  `deck-opponents` (an old mark, `deck-matchups` or `deck-opponent-colors`, lands there
+  too) instead of the top; a modifier-key click marks nothing. The page reads
   `GET /api/matchup?group=<group>` or `?opponent_deck=<name>` with those filters
   (`dashboard.matchup_detail`, through `cached_response`; read-only; 400 with neither,
   404 when no name has constructed games in view or the group has no name in view).
@@ -1443,13 +1444,25 @@ Preserve these behaviors unless the user explicitly changes requirements:
   colour toggles, a Type box (30 characters) with suggestions from `/api/deck-types`
   then `used_types` from `GET /api/deck-renames`, and "Will read: <name>". Rename's
   suggestions use the page's Format filter, else Standard. Settings → Deck naming lists
-  the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: section `deck-matchups` after Formats,
-  `components/MatchupsTable.tsx`, a list (pips, source tag, faced bar, win/loss bar beside
-  the record, Bo3 game 1 / Bo3 games 2–3 columns only when the rows hold Bo3 games, search, 10 rows
-  a page, grouped like the Overview grid with the same switch) whose named decks link to
-  their page with the deck in its filters (so no "Your decks against it" table); Back
-  lands on `deck-matchups`. `deck-opponent-colors` (Vs Opponent Colors) follows it on
-  the page and in `deckNavItems`.
+  the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: one Opponents section
+  `deck-opponents` after Formats (one `deckNavItems` entry; the old ids `deck-matchups`
+  and `deck-opponent-colors` are empty anchors inside it), the same `OpponentsSection` in
+  its single-deck mode (`deck` prop): the same tiles, view switch, search, grouping switch,
+  notes and grid, over this deck's `matchups` / `matchup_decks` / `opponent_colors`.
+  Views: Decks, Colors, and Commanders only when `faced_commanders` has rows (the table
+  that sat under Vs Opponent Colors); no People. Decks is `buildSingleDeckGrid`: a Record
+  column (the deck's total) and, when the rows hold Bo3 games, Bo3 game 1 / Bo3 games 2–3
+  columns (`BO3_GAME_1`, `BO3_LATER_GAMES`, sorted by win rate: `rateColumns`); Colors is
+  `buildColorGrid` with no deck columns, a Record column, the Best Against / Worst Against
+  cards above it (`colorsSummary`) and labels linking to All Games with this deck and the
+  colours. `OpponentGrid`'s `single` leaves the label column unpinned on the section's own
+  background, `totalHeader` names the total column and `cellPhrase` words the cell
+  titles ("Lifegain vs Boros Mouse", "Lifegain, Bo3 game 1"). Every link carries the deck.
+  The view is remembered in localStorage `tapps.deck.opponentsView` (one choice for every
+  deck, apart from the Overview's); a view with no rows (a Brawl deck has no constructed
+  matchups) opens the first view that has some, without storing it. Search is sessionStorage
+  `tapps.deck.opponentsSearch:<deck>`, sort and page `memoryKey` `deck:<deck>.decks` /
+  `.colors`; a plain click marks `deck-opponents` for Back.
 - Records count calendar days, never the tracker session: the Live Scoreboard, the
   overlay footer, the Stream Kit and the Overview's Days all mean every game that
   started since local midnight (`live_api._day_bounds` / `DAY_WHERE`, a range on
