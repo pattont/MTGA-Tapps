@@ -1,5 +1,6 @@
 import type { ReplayAvailability, ReplayStream } from './replay/types';
 import type { UpdateSettings } from './updateStatus';
+import type { DamageBasis } from './damageCount';
 
 export type { ReplayAvailability, ReplayStream } from './replay/types';
 
@@ -104,6 +105,14 @@ export interface CombatDeckRow {
   avg_player_turns: number | null;
   damage_per_turn?: number | null;
   aggression_profile: 'Aggro' | 'Midrange' | 'Control' | null;
+  /** Which games the damage averages and the profile come from: "new" (damage
+      from Arena's damage events alone, migration 42) or "old" (absent from an
+      older server, which is old). */
+  damage_basis?: DamageBasis;
+  /** How many games those averages cover. */
+  damage_games?: number;
+  /** Damage to creatures and planeswalkers per game; null on the old basis. */
+  avg_damage_to_permanents?: number | null;
 }
 
 export interface CombatSplitRow {
@@ -111,6 +120,9 @@ export interface CombatSplitRow {
   games: number;
   avg_damage_dealt: number | null;
   avg_damage_taken: number | null;
+  damage_basis?: DamageBasis;
+  damage_games?: number;
+  avg_damage_to_permanents?: number | null;
   avg_attack_steps: number | null;
   avg_life_gained: number | null;
   avg_cards_drawn: number | null;
@@ -764,8 +776,12 @@ export interface DeckInteractionSide {
   blockers_lost: number | null;
   damage_dealt: number | null;
   damage_taken: number | null;
+  /** New-basis games only (migration 42). */
+  damage_to_permanents?: number | null;
   life_lost: number | null;
   self_damage: number | null;
+  /** New-basis games only; null where the source of a loss is not known. */
+  life_paid?: number | null;
   life_gained: number | null;
   poison_added: number | null;
   cards_played: number | null;
@@ -805,6 +821,9 @@ export interface DeckInteractionSide {
 /** Per-game interaction averages for both seats, mirroring the game page. */
 export interface DeckInteractionProfile {
   games_tracked: number;
+  /** Which games the damage columns average (see CombatDeckRow). */
+  damage_basis?: DamageBasis;
+  damage_games?: number;
   player: DeckInteractionSide;
   opponent: DeckInteractionSide;
 }
@@ -1055,6 +1074,13 @@ export interface GameParticipantStatsRow {
   life_lost: number;
   self_damage: number;
   life_gained: number;
+  /** Damage to creatures and planeswalkers. Null on a game counted the old
+      way (before migration 42), when damage_dealt included it and could count
+      a combat hit twice; that null is how a page tells the two apart. */
+  damage_to_permanents?: number | null;
+  /** Life lost without damage from the seat's own source; null on an old
+      game, or a recounted one where the source of a loss is not known. */
+  life_paid?: number | null;
   cards_played: number;
   cards_drawn: number;
   cards_discarded: number;

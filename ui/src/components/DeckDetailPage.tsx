@@ -19,6 +19,7 @@ import {
 import {
   fetchDeckDetail,
   type CardPerformanceRow,
+  type CombatDeckRow,
   type DeckCompositionRow,
   type DeckDetail,
   type DeckGameRow,
@@ -70,6 +71,8 @@ import { parseDeckFinderImport } from '../deckFinderImport';
 import { ManaReadinessTable } from './ManaReadinessTable';
 import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
+import { OldDamageNote } from './OldDamageCount';
+import { damageBasisOf, OLD_DAMAGE_LABEL, OLD_DAMAGE_TOOLTIP } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
 import { TrendChart } from './TrendChart';
 import { TypeChip } from './TypeChip';
@@ -612,6 +615,16 @@ function landsLabel(label: string, pct: number | null | undefined): string {
   return pct == null ? label : `${label} (${pct}%)`;
 }
 
+/** The Profile card's line: which games the damage pace comes from. */
+function profileDetail(row: CombatDeckRow): string | undefined {
+  if (!row.aggression_profile) return undefined;
+  const games = row.damage_games ?? row.games;
+  const pace = row.damage_per_turn ? `${row.damage_per_turn} dmg/turn · ` : '';
+  return damageBasisOf(row) === 'old'
+    ? `${pace}${OLD_DAMAGE_LABEL.toLowerCase()}, ${games} games`
+    : `${pace}${games} games`;
+}
+
 export function DeckDetailPage({
   backHref = '#overview',
   deckName,
@@ -867,6 +880,7 @@ export function DeckDetailPage({
       : null;
 
   const interaction = detail.interaction_profile ?? null;
+  const interactionBasis = damageBasisOf(interaction);
   /** Average cell: folds the drawn average into the played cell like the
       game page ("1.2 (2.3 drawn)"); opponent drawn averages are always
       null (hidden information) so their cells stay plain. */
@@ -910,14 +924,28 @@ export function DeckDetailPage({
     },
     {
       title: 'Life',
-      rows: [
-        ['Damage dealt', 'damage_dealt'],
-        ['Damage taken', 'damage_taken'],
-        ['Life lost', 'life_lost'],
-        ['Self damage', 'self_damage'],
-        ['Life gained', 'life_gained'],
-        ['Poison counters added', 'poison_added'],
-      ],
+      // The damage rows average one kind of game only (damage_basis); the
+      // new kind also has damage to permanents and life paid.
+      rows:
+        interactionBasis === 'new'
+          ? [
+              ['Damage dealt', 'damage_dealt'],
+              ['Damage to creatures & planeswalkers', 'damage_to_permanents'],
+              ['Damage taken', 'damage_taken'],
+              ['Life lost', 'life_lost'],
+              ['Self damage', 'self_damage'],
+              ['Life paid', 'life_paid'],
+              ['Life gained', 'life_gained'],
+              ['Poison counters added', 'poison_added'],
+            ]
+          : [
+              ['Damage dealt', 'damage_dealt'],
+              ['Damage taken', 'damage_taken'],
+              ['Life lost', 'life_lost'],
+              ['Self damage', 'self_damage'],
+              ['Life gained', 'life_gained'],
+              ['Poison counters added', 'poison_added'],
+            ],
     },
     {
       title: 'Cards',
@@ -1136,7 +1164,14 @@ export function DeckDetailPage({
                 <MetricCard
                   icon={<Gauge />}
                   label="Profile"
-                  value={detail.combat_profile.aggression_profile ?? '—'}
+                  value={
+                    damageBasisOf(detail.combat_profile) === 'old' && detail.combat_profile.aggression_profile ? (
+                      <span title={OLD_DAMAGE_TOOLTIP}>{detail.combat_profile.aggression_profile}</span>
+                    ) : (
+                      (detail.combat_profile.aggression_profile ?? '—')
+                    )
+                  }
+                  detail={profileDetail(detail.combat_profile)}
                 />
                 <MetricCard
                   icon={<Crosshair />}
@@ -1247,6 +1282,11 @@ export function DeckDetailPage({
         ) : (
           <p className="empty-state">No interaction stats recorded for this deck yet.</p>
         )}
+        {interaction && interactionBasis === 'old' ? (
+          <OldDamageNote>
+            Damage figures average {interaction.damage_games ?? interaction.games_tracked} games counted the old way.
+          </OldDamageNote>
+        ) : null}
       </Section>
 
       <Section

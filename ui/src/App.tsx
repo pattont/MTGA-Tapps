@@ -22,6 +22,8 @@ import {
 import { ON_THE_DRAW, ON_THE_PLAY, withPlayDrawShare, type PlayDrawShareRow } from './playDrawShare';
 import { lazy, Suspense } from 'react';
 import { Badge } from './components/Badge';
+import { OldDamageValue } from './components/OldDamageCount';
+import { damageBasisOf, OLD_DAMAGE_LABEL, OLD_DAMAGE_TOOLTIP, type DamageBasis } from './damageCount';
 import { ReplayListPage } from './components/ReplayListPage';
 import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentGameColumns';
 import { CardDetailPage } from './components/CardDetailPage';
@@ -370,6 +372,26 @@ function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean) {
   );
 }
 
+/** A damage average: plain on the new basis; on the old one marked "old count"
+    (the first column) or carrying the explanation as its tooltip. */
+function damageCell(
+  row: { damage_basis?: DamageBasis },
+  value: number | null | undefined,
+  marked = true,
+): ReactNode {
+  if (value === null || value === undefined) return '—';
+  if (damageBasisOf(row) === 'new') return formatNumber(value);
+  return marked ? <OldDamageValue value={formatNumber(value)} /> : <span title={OLD_DAMAGE_TOOLTIP}>{formatNumber(value)}</span>;
+}
+
+function profileTitle(row: { damage_per_turn?: number | null; damage_basis?: DamageBasis; damage_games?: number }): string | undefined {
+  if (!row.damage_per_turn) return undefined;
+  const pace = `${row.damage_per_turn} damage per turn`;
+  return damageBasisOf(row) === 'new'
+    ? `${pace} to the opponent, over ${row.damage_games ?? 0} games`
+    : `${pace}, ${OLD_DAMAGE_LABEL.toLowerCase()} (${row.damage_games ?? 0} games). ${OLD_DAMAGE_TOOLTIP}`;
+}
+
 const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'deck_visual',
@@ -382,7 +404,7 @@ const deckColumns: Column<DeckWithCombatRow>[] = [
     header: 'Profile',
     render: (row) =>
       row.aggression_profile ? (
-        <span title={row.damage_per_turn ? `${row.damage_per_turn} damage per turn` : undefined}>
+        <span title={profileTitle(row)}>
           <Badge tone="flood">{row.aggression_profile}</Badge>
         </span>
       ) : (
@@ -407,14 +429,14 @@ const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'avg_damage_dealt',
     header: 'Dmg Dealt / Game',
-    render: (row) => formatNumber(row.avg_damage_dealt),
+    render: (row) => damageCell(row, row.avg_damage_dealt),
     sortValue: (row) => row.avg_damage_dealt,
     numeric: true,
   },
   {
     key: 'avg_damage_taken',
     header: 'Dmg Taken / Game',
-    render: (row) => formatNumber(row.avg_damage_taken),
+    render: (row) => damageCell(row, row.avg_damage_taken, false),
     sortValue: (row) => row.avg_damage_taken,
     numeric: true,
   },
@@ -533,14 +555,14 @@ const combatSplitColumns: Column<CombatSplitRow>[] = [
   {
     key: 'avg_damage_dealt',
     header: 'Dmg Dealt',
-    render: (row) => formatNumber(row.avg_damage_dealt),
+    render: (row) => damageCell(row, row.avg_damage_dealt),
     sortValue: (row) => row.avg_damage_dealt,
     numeric: true,
   },
   {
     key: 'avg_damage_taken',
     header: 'Dmg Taken',
-    render: (row) => formatNumber(row.avg_damage_taken),
+    render: (row) => damageCell(row, row.avg_damage_taken, false),
     sortValue: (row) => row.avg_damage_taken,
     numeric: true,
   },
@@ -1588,7 +1610,7 @@ function Dashboard({
       <Section
         id="decks"
         title="Decks"
-        description="Record plus combat stats per deck: damage pace, attacks, and lifegain. Profile is judged by damage dealt per turn."
+        description="Record plus combat stats per deck: damage pace, attacks, and lifegain. Profile is judged by damage dealt to the opponent per turn."
       >
         <div className="table-filter table-filter-row">
           <div className="table-filter-controls">

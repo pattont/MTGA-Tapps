@@ -54,6 +54,8 @@ import { CommanderVersus } from './CommanderPanel';
 import { Section } from './Section';
 import { LifeChart } from './LifeChart';
 import { MetricCard } from './MetricCard';
+import { OldDamageNote } from './OldDamageCount';
+import { isNewDamageCount } from '../damageCount';
 import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
@@ -731,6 +733,7 @@ export function GameDetailPage({
   };
   attachCounterOutcomes(playerView, playerStats, opponentStats);
   attachCounterOutcomes(opponentView, opponentStats, playerStats);
+  const newDamageCount = isNewDamageCount(playerStats);
   const combatGroups: { title: string; rows: [string, string][] }[] = [
     {
       title: 'Attack',
@@ -749,14 +752,27 @@ export function GameDetailPage({
     },
     {
       title: 'Life',
-      rows: [
-        ['Damage dealt', 'damage_dealt'],
-        ['Damage taken', 'damage_taken'],
-        ['Life lost', 'life_lost'],
-        ['Self damage', 'self_damage'],
-        ['Life gained', 'life_gained'],
-        ['Poison counters added', 'poison_added'],
-      ],
+      // A game counted from Arena's damage events alone (migration 42) has
+      // damage to permanents and life paid; an older one keeps its numbers.
+      rows: newDamageCount
+        ? [
+            ['Damage dealt', 'damage_dealt'],
+            ['Damage to creatures & planeswalkers', 'damage_to_permanents'],
+            ['Damage taken', 'damage_taken'],
+            ['Life lost', 'life_lost'],
+            ['Self damage', 'self_damage'],
+            ['Life paid', 'life_paid'],
+            ['Life gained', 'life_gained'],
+            ['Poison counters added', 'poison_added'],
+          ]
+        : [
+            ['Damage dealt', 'damage_dealt'],
+            ['Damage taken', 'damage_taken'],
+            ['Life lost', 'life_lost'],
+            ['Self damage', 'self_damage'],
+            ['Life gained', 'life_gained'],
+            ['Poison counters added', 'poison_added'],
+          ],
     },
     {
       title: 'Cards',
@@ -1227,6 +1243,9 @@ export function GameDetailPage({
         ) : (
           <p className="empty-state">No combat stats recorded for this game.</p>
         )}
+        {detail.participant_stats.length > 0 && !newDamageCount ? (
+          <OldDamageNote>Damage in this game was counted the old way.</OldDamageNote>
+        ) : null}
       </Section>
 
       <Section id="game-life" title="Life Totals" description="Life-total changes captured from the game timeline.">
