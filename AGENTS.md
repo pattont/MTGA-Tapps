@@ -208,7 +208,8 @@ Primary code paths:
   modes: `_untracked_match_sql`). Check any query change with
   `scripts/dashboard_payloads.py` (dump before and after on a database copy, then diff:
   it must print `0 differ`) and time it on a `scripts/build_scaled_db.py` copy.
-  The response cache keys on the event log only for `_EVENT_LOG_PATHS` (the game page), so
+  The response cache keys on the event log only for `_EVENT_LOG_PATHS` (the game page and
+  its share extras, `/api/game/share`), so
   a game in progress does not rebuild the Overview on every poll; its TTL is 60 s or 30
   times the page's build time, capped at ten minutes. A page is built by one request at a
   time (`_response_builds`; others asking for it wait and take that body), and the cache
@@ -601,6 +602,85 @@ Primary code paths:
   the search box is part of the shared component, so Game Detail has it too. The page's main area is one window tall and the
   panels fill what the header leaves (the Replay page's pattern); `.live-games` is
   `position: relative` so its rows' visually-hidden labels cannot stretch the page.
+- `ui/src/share/` + `src/mtga_tracker/game_share.py`: **Share this game**. Game Detail's
+  gold Share button (beside Watch replay, shown at every width) opens a lazy `DeckModal`
+  (`ShareDialog.tsx`, one fixed size, 700 px wide) with Hide opponent's name (on every
+  time it opens; never remembered) over three tabs, X / YouTube / PDF, starting on X
+  (arrow keys, Home and End move between them). `#/game/<id>?share=1` opens the page with
+  the dialog showing. Nothing is sent anywhere: Open X is a link to
+  `x.com/intent/tweet?text=` with the post in the address, Open YouTube a link to
+  `youtube.com/upload`, "2:20 limit" a link to X's video help, each opened only by a click.
+  - Pure modules hold every rule, with tests: `templates.ts` (three suggested posts, the
+    note first; YouTube title ≤ 100 and description, never `<` or `>`), `xPost.ts`
+    (X's weighted length: a link 23, emoji and CJK 2; the `Full game:` link line, the
+    `@tappstracker` line and `#MTGArena`, added and taken off without touching your
+    words; the composer link), `shareGame.ts` (the facts, read once from `/api/game`;
+    `formatInfo`: "Standard BO1 · Casual", never "Unranked"), `videoLengths.ts`.
+    `templates.test.ts` proves the opponent's name is in no template, title, description
+    or file name while hidden, and the player's own Arena name in none ever; turning the
+    switch back on resets a box that names them. The X product line and hashtag
+    switches are the only remembered choices (`tapps.share.brandLine` / `.hashtag`).
+  - One rule each for the dialog and the report, so a game reads the same in both:
+    `fileName.shareFileBase` names the exported video and the PDF
+    (`<your deck>-vs-<their deck, else colours' name, else opponent>-<date>`, every
+    trailing tag in parentheses dropped, accents removed; `videoPlan.exportFileName` and
+    `pdf/text.reportFileName` add `.mp4` / `.pdf`); `names.scrubNames` takes names out
+    of the note and tags (the opponent's becomes "my opponent" while hidden, the
+    player's own "me" always; a name starting a word, so "Name's" goes too; the
+    product name is left alone); `endReason.ts` words how it ended after the replay's
+    ending card, the tracker's older combined reasons as "conceded or disconnected" /
+    "conceded or left the game" (the report says "Opponent …", a post "They …" / "I …");
+    `matchGameText` ("Game 2 of 3"), `opponentDeckName`, `deckName.cleanDeckName`.
+    Change a rule there, never in one half.
+  - The game payload merges older "conceded/disconnected" reasons into "conceded";
+    `GET /api/game/share` (`game_share.py`, read-only, no network) gives the reason as
+    stored, the turn the game ended, the submitted deck's colours, cards.scryfall.io
+    urls for the hand and the two backdrop cards from the local id cache (else the
+    printing's `set/number`), and recorded games' replay facts. The page asks for it
+    when Share is clicked (`api.fetchGameShare`, a failure is null) and the dialog
+    waits for it with `use()` inside the page's Suspense, so its text starts from the
+    stored reason. Tests render the dialog inside `await act(async () => render(...))`.
+  - Video: the replay is fetched only while a video tab is open; the lengths at 1×, 2×
+    and 4× come from `buildVideoPlan` with the export's defaults (whole game from turn
+    1, the viewer's pacing), against X's 140 s. Export video opens
+    `#/replay/<id>?export=<speed>` in a new tab (the suggested speed from X, 1× from
+    YouTube): the replay opens with the export dialog at that speed and drops the
+    parameter from the address; without it the page is unchanged. Export video is
+    `replay-wide-only`. The exported video's ending card ends with
+    `Tapps Tracker · tappstracker.com` (`frameComposer.VIDEO_BRAND_LINE`); the replay's
+    own card does not. The video still shows the opponent's Arena name (HUD, ending card)
+    whatever the switch says.
+  - PDF: `pdfLoader.downloadGameReport` imports `share/pdf` on the first Download PDF.
+    Keep `share/pdf/index.ts` reachable only through that dynamic `import()`:
+    @react-pdf/renderer and the fonts are a 1.3 MB chunk the game page and the dialog
+    must not load (`share/pdf/theme.ts`, `layout.ts`, `text.ts` and the shared modules
+    above are pure and may be imported statically). The report (`pdf/model.ts` builds a
+    view model from `/api/game` + `/api/game/share`; `Report.tsx`, `PageOne.tsx`,
+    `TurnPages.tsx`) is page 1 (result, decks, opening hand, life chart, numbers, draw
+    tiles, notes; the ending too when there is no timeline), then the turn table on as
+    many pages as it needs, light or dark (the dark page 1 has a card-art band). Card
+    images: the tracker's cards.scryfall.io urls first, else one Scryfall
+    `/cards/collection` batch through `scryfallFetch` by printing, else by name; a card
+    without one is a named placeholder and the report works offline. The PDF tab's
+    drawing (`SharePdfPreview.tsx`) is an illustration in the report's own palette
+    (`THEMES`, as CSS variables) and shows only what the report will have for the game;
+    change it with the report.
+  - react-pdf, worth knowing: `@react-pdf/renderer` is pinned to 4.9.0 exactly and
+    `package.json` `overrides` hold its `@react-pdf/*` sub-packages and `jay-peg` at the
+    August releases it shipped with (4.9.1/4.9.2 moved to fontkit 3 and pdfkit 0.21);
+    bump them together, and render a light and a dark report before and after. Fonts
+    are registered once, globally (`registerReportFonts`), with hyphenation turned off.
+    Text is only what the embedded Inter subset can draw (`text.printable`; a name with
+    nothing left falls back to "Opponent"). SVG gradients with `stopOpacity` draw nothing
+    and `fillOpacity={0}` reads as opaque (`parts.Fade` stacks rectangles instead). A
+    `Text` beside a mana cost in a wrapping row measures itself against the whole row:
+    give it `flexGrow: 1, flexBasis: 0` on a line of its own (`TurnPages` does for a
+    play with a target). Use `wrap={false}`, `fixed` and `minPresenceAhead` for page
+    breaks, as the report does.
+  - Fonts: Inter (Latin subset, 400/600/700/800, from @fontsource/inter 5.3.0) and the
+    Mana symbol font cut to the cost symbols, in `ui/src/share/pdf/fonts/`, both SIL OFL
+    1.1 with their licence files beside them; Vite emits them as separate assets fetched
+    only when a report is made.
 - `ui/stream.html` + `ui/src/stream/`: the Stream Kit, OBS/Streamlabs browser-source
   widgets (`overlay`, `deck`, `scorebug`, `record`, `games`, `deckstats`, `matchup`,
   `opponent`, `lands`, `result`, `spotlight`, `break`) built as a second Vite entry and

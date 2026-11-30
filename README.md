@@ -73,6 +73,10 @@ length, and is not flood unless the land count was high too), a life-total chart
 complete event timeline. Scry totals for both seats show how many cards were
 kept on top or bottomed, with the choices recorded in the timeline.
 
+**Share a game.** Turn any game into a post for X, a YouTube upload or a PDF
+report from the **Share** button on its page, with the opponent's name hidden
+unless you choose otherwise. See [Share a game](#share-a-game).
+
 **Replay (beta).** Watch a completed game on a 3D table with card art, both
 players' zones, the stack, life totals, an action log and turn controls.
 New games tracked with replay capture show **Recorded** detail; older saved
@@ -371,6 +375,29 @@ if you want it. The game is not uploaded.
 
 Card artwork loads from Scryfall when needed, and video export depends on the
 desktop browser's graphics and encoder support.
+
+## Share a game
+
+Every game page has a **Share** button beside **Watch replay**. It opens
+**Share this game** with three tabs:
+
+- **X**: three suggested posts written from the game (your note first), an
+  editable box with X's character count, the `@tappstracker` line and
+  `#MTGArena` as switches, **Copy text** and **Open X**. It shows how long the
+  game's video runs at 1×, 2× and 4× against X's 2:20 limit and suggests a
+  speed that fits; paste a YouTube link to add a `Full game:` line.
+- **YouTube**: a title and a description, each with **Copy**, and **Open
+  YouTube** for the upload page.
+- **PDF**: a light or dark report of the game, downloaded as a file: the
+  result and both decks, the opening hand, life by turn, the game's numbers and
+  your notes, then every turn.
+
+**Hide opponent's name** is on each time the dialog opens and keeps their name
+out of all three, your note included. **Export video** opens the game's replay
+with the video export ready at the suggested speed. Videos and reports are
+named after both decks and the date. Nothing is posted for you: X and YouTube
+open in a new tab with the text ready, and you finish there. A link that ends
+in `?share=1` (`#/game/<id>?share=1`) opens a game page with the dialog showing.
 
 ## Deck Finder
 
@@ -751,6 +778,11 @@ Network requests are limited to the features that use them:
   **Settings → Deck naming**).
 - Enabled AI deck identification sends revealed opponent card names to your
   chosen provider after a tracked game, with the retry exception described above.
+- Share a game sends nothing by itself. **Open X**, **Open YouTube** and X's
+  video help page open in a new tab only when you click them; the post's text
+  travels in the **Open X** link's address, so X receives it only then. The PDF
+  report fetches its card images from Scryfall by printing (set and number) or
+  card name, nothing else about the game.
 
 Normal card identification uses Arena's own local card database
 (`Raw_CardDatabase_*.mtga`, found through Arena's log header and Steam/Epic
@@ -942,6 +974,11 @@ Licensed under the GNU Affero General Public License v3.0 or later
 redistribute this software, but any distributed or network-hosted derivative
 must also publish its source under the same license. For commercial licensing
 outside these terms, contact the author.
+
+The PDF report embeds the Inter font and a subset of the Mana symbol font, both
+under the SIL Open Font License 1.1 (licence texts in
+[`ui/src/share/pdf/fonts/`](ui/src/share/pdf/fonts/)), and is drawn with
+[react-pdf](https://github.com/diegomura/react-pdf) (MIT).
 
 *Tapps Tracker is unofficial Fan Content. Not approved/endorsed by Wizards of
 the Coast. Magic: The Gathering and its logos are trademarks of Wizards of the

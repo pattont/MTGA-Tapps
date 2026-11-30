@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, and a new Opponents section shows your record against each deck, with each of yours.**
+**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Opponents section shows your record against each deck, with each of yours, and any game can be shared: a post for X, a YouTube upload or a PDF report.**
 
 ### Opponent deck names
 
@@ -29,6 +29,16 @@
 - **People:** your 50 most-faced opponents, 15 to a page, and the link to All Opponents for the rest.
 - **Each opponent deck has its own page.** Click one (its name, a cell or a tile) to see your record against it, with on the play and on the draw beside it at the top, over the art of the card it played against you most, then in **Ranked** and **Casual** queues (the word Deck Manager uses), and, when you played Best-of-3, in **Best-of-1** and **Best-of-3**, the Best-of-3 card showing your match record and **Game 1**, **Game 2** and **Game 3** (before and after sideboarding), each colored by how it went, your decks against it, the cards that deck played against you in the most games (once you have faced it three times) and your last 30 games against it across the page, with the same columns as Recent Games and sortable by any of them, each opening its game; an archetype's page also names each game's opponent deck. On a game's page, the opponent's deck name links to its page. The page has its own address with the deck and your filters in it, so you can open it in a new tab or keep a link to it, and the browser's Back button returns to the Opponents section as you left it: the same view, grouping, sort, page and search.
 - **Deck pages get an Opponents section** that looks like the Overview's, in place of Vs Opponent Colors: the same tiles and **Decks** / **Colors** views for that deck alone, plus **Commanders** for a deck that has faced commanders. Decks shows the deck's record against each opponent deck, with **Bo3 game 1** and **Bo3 games 2–3** columns when Best-of-3 matches are in view, each deck opening its page with that deck as the filter; Colors keeps the **Best Against** and **Worst Against** cards. The page remembers which view you picked, opens on one that has games, and Back from a deck's page returns to the section as you left it.
+
+### Share a game
+
+- **A Share button on every game page**, beside Watch replay. It opens **Share this game**, with three tabs: **X**, **YouTube** and **PDF**. Nothing is posted or uploaded for you: the buttons open X's post composer and YouTube's upload page in a new tab with the text ready, and you finish there.
+- **Hide opponent's name**, on every time the dialog opens, keeps their Arena name out of the post, the YouTube text and the PDF, your note included ("my opponent"). Your own Arena name is never used.
+- **X:** three suggested posts written from the game (your note first when it has one; a close win, a comeback, a long game, a recap), an editable box with X's character count (a link counts 23), the **@tappstracker** line and **#MTGArena** as switches it remembers, **Copy text** and **Open X**. It shows how long the game's video is at 1×, 2× and 4× against X's 2:20 limit, suggests a speed that fits, and adds a **Full game:** line when you paste a YouTube link.
+- **YouTube:** a title and description for the upload, each with a counter and **Copy**, and **Open YouTube**.
+- **PDF:** a report of the game, light or dark, downloaded as a file: the result and both decks, the opening hand with card images, life by turn, the game's numbers and draw status and your notes, then every turn of the game. Card images come from Scryfall; without them the report still works, with named placeholders.
+- **Export video** in the dialog opens the game's replay in a new tab with the video export already open at the right speed.
+- **Exported videos are named after both decks and the date** ("kanister-artifacts-vs-temur-battlecrier-2026-10-27.mp4") instead of the opponent's name, the PDF the same way, and the video's ending card now ends with a small **Tapps Tracker · tappstracker.com** line.
 
 ### Settings
 
