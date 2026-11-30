@@ -1979,7 +1979,8 @@ a.opponent-grid-tile:hover {
   grid-template-areas: "identity stats summary";
   align-items: center;
   gap: 12px 24px;
-  padding: 16px 18px;
+  /* The record cards' padding (.matchup-card), so the page's boxes line up. */
+  padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
