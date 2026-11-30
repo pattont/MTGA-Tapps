@@ -1979,8 +1979,8 @@ a.opponent-grid-tile:hover {
   grid-template-areas: "identity stats summary";
   align-items: center;
   gap: 12px 24px;
-  /* The record cards' padding (.matchup-card), so the page's boxes line up. */
-  padding: 12px 14px;
+  /* Every box on the page (names, record cards, panels) has this padding. */
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
@@ -2061,7 +2061,7 @@ a.opponent-grid-tile:hover {
 }
 
 .matchup-focus-names {
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
@@ -2287,7 +2287,7 @@ a.opponent-grid-tile:hover {
 
 .matchup-card {
   min-width: 0;
-  padding: 12px 14px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
