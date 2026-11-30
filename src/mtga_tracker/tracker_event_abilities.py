@@ -106,7 +106,9 @@ class TrackerAbilitiesMixin:
         if not affected_ids:
             return
         ability_instance_id = int(affected_ids[0])
-        self.game_state.ability_instance_sources.pop(ability_instance_id, None)
+        source = self.game_state.ability_instance_sources.pop(ability_instance_id, None)
+        if source is not None:
+            self.game_state.deleted_ability_sources[ability_instance_id] = source
         self.game_state.ability_instance_action_texts.pop(ability_instance_id, None)
         self.game_state.instance_target_ids.pop(ability_instance_id, None)
 
@@ -333,9 +335,7 @@ class TrackerAbilitiesMixin:
 
         is_player = seat == self.game_state.player_seat_id
         top_names = self._scried_card_names(top_ids, game_objects_by_id) if is_player else []
-        bottom_names = (
-            self._scried_card_names(bottom_ids, game_objects_by_id) if is_player else []
-        )
+        bottom_names = self._scried_card_names(bottom_ids, game_objects_by_id) if is_player else []
 
         self._flush_pending_turn_header_for_seat(seat)
         self._print_event(
@@ -403,7 +403,11 @@ class TrackerAbilitiesMixin:
                 listed = ", ".join(f"[{name}]" for name in bottom_names)
                 parts.append(f"bottomed {listed}")
             elif looked == bottomed:
-                parts.append("bottomed both" if bottomed == 2 else ("bottomed all" if bottomed > 2 else "bottomed it"))
+                parts.append(
+                    "bottomed both"
+                    if bottomed == 2
+                    else ("bottomed all" if bottomed > 2 else "bottomed it")
+                )
             else:
                 parts.append(f"{bottomed} bottom")
         summary = ", ".join(parts)

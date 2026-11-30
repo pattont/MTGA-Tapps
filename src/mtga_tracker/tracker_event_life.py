@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 class TrackerLifeMixin:
@@ -42,7 +42,6 @@ class TrackerLifeMixin:
         diff: int,
         life: int,
         turn_override: Optional[int] = None,
-        source_seat_override: Optional[int] = None,
         source_label: Optional[str] = None,
         source_object_id: Optional[int] = None,
     ) -> None:
@@ -95,32 +94,6 @@ class TrackerLifeMixin:
             stats = self._seat_stats(seat_id)
             if stats is not None:
                 stats["life_lost"] += lost_life
-            matched_damage = min(
-                lost_life,
-                self.game_state.pending_damage_to_seat.get(int(seat_id), 0),
-            )
-            if matched_damage:
-                remaining = (
-                    self.game_state.pending_damage_to_seat.get(int(seat_id), 0) - matched_damage
-                )
-                if remaining > 0:
-                    self.game_state.pending_damage_to_seat[int(seat_id)] = remaining
-                else:
-                    self.game_state.pending_damage_to_seat.pop(int(seat_id), None)
-            unmatched_life_loss = lost_life - matched_damage
-            if unmatched_life_loss > 0:
-                source_seat = (
-                    source_seat_override
-                    if source_seat_override
-                    in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
-                    else self._infer_life_loss_source_seat(seat_id, turn_override=turn_for_display)
-                )
-                self._record_damage_dealt(
-                    unmatched_life_loss,
-                    source_seat,
-                    seat_id,
-                    queue_life_reconciliation=False,
-                )
             source_text = f" [{source_label}]" if source_label else ""
             text = f"{turn_prefix}{actor}: lost {-diff} life{source_text} (now {life})"
             if late_life_event:
@@ -234,22 +207,10 @@ class TrackerLifeMixin:
         if diff is None:
             return
 
+        source_seat, source_obj, source_instance_id = self._life_change_source(
+            annotation, game_objects_by_id
+        )
         affector_id = annotation.get("affectorId")
-        source_instance_id = (
-            self.game_state.ability_instance_sources.get(int(affector_id))
-            if affector_id is not None
-            else None
-        )
-        source_obj = (
-            self._lookup_object(source_instance_id, game_objects_by_id)
-            if source_instance_id is not None
-            else {}
-        )
-        if not source_obj and affector_id is not None:
-            source_obj = self._lookup_object(int(affector_id), game_objects_by_id)
-        source_seat = source_obj.get("controllerSeatId")
-        if source_seat is None:
-            source_seat = source_obj.get("ownerSeatId")
         source_label = None
         if source_obj:
             source_label = self._object_display_name(
@@ -276,7 +237,109 @@ class TrackerLifeMixin:
                 int(seat_id),
                 int(diff),
                 new_life,
-                source_seat_override=source_seat,
                 source_label=source_label,
                 source_object_id=source_obj.get("instanceId") if source_obj else None,
             )
+
+    def _life_change_source(
+        self,
+        annotation: Dict[str, Any],
+        game_objects_by_id: Dict[int, Dict[str, Any]],
+        *,
+        include_deleted: bool = False,
+    ) -> Tuple[Optional[int], Dict[str, Any], Optional[int]]:
+        """(controlling seat, object, ability source id) of a ModifiedLife's affector.
+
+        An ability's affector is the ability instance; its card is the one the
+        instance was created from. An affector that is a seat is that player.
+        """
+        affector_id = annotation.get("affectorId")
+        source_instance_id = (
+            self.game_state.ability_instance_sources.get(int(affector_id))
+            if affector_id is not None
+            else None
+        )
+        if source_instance_id is None and include_deleted and affector_id is not None:
+            source_instance_id = self.game_state.deleted_ability_sources.get(int(affector_id))
+        source_obj = (
+            self._lookup_object(source_instance_id, game_objects_by_id)
+            if source_instance_id is not None
+            else {}
+        )
+        if not source_obj and affector_id is not None:
+            source_obj = self._lookup_object(int(affector_id), game_objects_by_id)
+        source_seat = source_obj.get("controllerSeatId")
+        if source_seat is None:
+            source_seat = source_obj.get("ownerSeatId")
+        if source_seat is None and affector_id in (1, 2) and not source_obj:
+            source_seat = int(affector_id)
+        return source_seat, source_obj, source_instance_id
+
+    def _count_life_paid(
+        self, annotations: List[Any], game_objects_by_id: Dict[int, Dict[str, Any]]
+    ) -> None:
+        """Count life each seat lost this message without damage, from its own source.
+
+        Arena sends a ModifiedLife with every life change, damage included, and
+        a DamageDealt for the damage. Each loss is matched first to damage from
+        the same affector, then to the seat's other damage in this message; what
+        is left is life lost without damage. When the seat's own permanent or
+        spell caused it (a shock land, Phyrexian Arena, "pay N life") it is
+        life paid; when the other seat's did (a drain) it is not counted again:
+        the life figures already show it. Runs after the message's annotations,
+        so an ability's source is known.
+        """
+        seats = (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
+        damage_by_affector: Dict[Tuple[Any, int], int] = {}
+        damage_by_seat: Dict[int, int] = {}
+        losses: List[Tuple[Dict[str, Any], int, int]] = []
+        for annotation in annotations:
+            if not isinstance(annotation, dict):
+                continue
+            types = annotation.get("type") or []
+            if not isinstance(types, list):
+                types = [types]
+            amounts = {
+                detail.get("key"): (detail.get("valueInt32") or [None])[0]
+                for detail in annotation.get("details") or []
+                if isinstance(detail, dict)
+            }
+            for raw_seat in annotation.get("affectedIds") or []:
+                seat = self._normalize_seat_id(raw_seat)
+                if seat not in seats or seat is None:
+                    continue
+                if "AnnotationType_DamageDealt" in types or "AnnotationType_Damage" in types:
+                    amount = amounts.get("damage") or amounts.get("amount") or 0
+                    if isinstance(amount, int) and amount > 0:
+                        key = (annotation.get("affectorId"), int(seat))
+                        damage_by_affector[key] = damage_by_affector.get(key, 0) + amount
+                        damage_by_seat[int(seat)] = damage_by_seat.get(int(seat), 0) + amount
+                elif "AnnotationType_ModifiedLife" in types:
+                    change = amounts.get("life")
+                    if change is None:
+                        change = amounts.get("amount")
+                    if isinstance(change, int) and change < 0:
+                        losses.append((annotation, int(seat), -change))
+        unmatched: List[Tuple[Dict[str, Any], int, int]] = []
+        for annotation, seat, lost in losses:
+            key = (annotation.get("affectorId"), seat)
+            covered = min(lost, damage_by_affector.get(key, 0))
+            if covered:
+                damage_by_affector[key] -= covered
+                damage_by_seat[seat] -= covered
+            if lost > covered:
+                unmatched.append((annotation, seat, lost - covered))
+        for annotation, seat, lost in unmatched:
+            covered = min(lost, damage_by_seat.get(seat, 0))
+            if covered:
+                damage_by_seat[seat] -= covered
+            not_damage = lost - covered
+            if not_damage <= 0:
+                continue
+            source_seat, _obj, _source = self._life_change_source(
+                annotation, game_objects_by_id, include_deleted=True
+            )
+            if source_seat is not None and int(source_seat) == seat:
+                stats = self._seat_stats(seat)
+                if stats is not None:
+                    stats["life_paid"] += not_damage

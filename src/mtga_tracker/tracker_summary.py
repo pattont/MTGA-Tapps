@@ -101,7 +101,9 @@ class TrackerSummaryMixin:
         """Render per-deck session win/loss records in stable display order."""
         records = getattr(self, "session_deck_records", {}) or {}
         lines = []
-        for record in sorted(records.values(), key=lambda item: str(item["display_name"]).casefold()):
+        for record in sorted(
+            records.values(), key=lambda item: str(item["display_name"]).casefold()
+        ):
             wins = int(record.get("wins", 0))
             losses = int(record.get("losses", 0))
             known = wins + losses
@@ -112,9 +114,7 @@ class TrackerSummaryMixin:
             if record.get("unknown"):
                 suffixes.append(f"{record['unknown']} unknown")
             suffix = f"; {', '.join(suffixes)}" if suffixes else ""
-            lines.append(
-                f"{record['display_name']}: {wins}-{losses} ({win_rate:.1f}%){suffix}"
-            )
+            lines.append(f"{record['display_name']}: {wins}-{losses} ({win_rate:.1f}%){suffix}")
         return lines
 
     def _first_player_label_for_current_game(self) -> str:
@@ -167,8 +167,10 @@ class TrackerSummaryMixin:
                 f"      Defense: {stats['blocking_creatures']} blocker(s), {stats['blockers_lost']} blocker(s) lost"
             )
             self._print_line(
-                f"      Damage/Life: {stats['total_damage']} damage dealt, {stats['life_lost']} life lost, "
-                f"{stats['self_damage']} self-damage, {stats['life_gain']} life gained"
+                f"      Damage/Life: {stats['total_damage']} damage dealt, "
+                f"{stats['damage_to_permanents']} to creatures/planeswalkers, "
+                f"{stats['life_lost']} life lost, {stats['self_damage']} self-damage, "
+                f"{stats['life_paid']} life paid, {stats['life_gain']} life gained"
             )
             self._print_line(
                 f"      Cards: {cards_played} played, {stats['cards_drawn']} drawn, "

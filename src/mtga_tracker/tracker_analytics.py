@@ -1538,12 +1538,15 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
     ) -> None:
         """Persist per-game stats for one participant."""
         stats = self.game_state.match_stats.get(int(seat_id), {}) if seat_id in (1, 2) else {}
+        # Damage comes only from DamageDealt annotations (migration 42's
+        # rule): dealt to the opposing player, taken from the opposing seat,
+        # to the seat's own player (self), to permanents. Life paid is life
+        # lost without damage from the seat's own source. life_lost stays the
+        # raw total of every life decrease.
         damage_dealt = int(stats.get("total_damage", 0))
+        damage_taken = int(stats.get("damage_taken", 0))
         life_lost = int(stats.get("life_lost", 0))
         self_damage = int(stats.get("self_damage", 0))
-        # damage_taken means externally inflicted life loss; life_lost keeps the
-        # raw total including the participant's own payments/self damage.
-        damage_taken = max(0, life_lost - self_damage)
         library_remaining = self._final_library_size(seat_id)
         conn.execute(
             """
@@ -1589,9 +1592,11 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 scries,
                 scry_cards,
                 scry_top,
-                scry_bottom
+                scry_bottom,
+                damage_to_permanents,
+                life_paid
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(game_id, participant_id) DO UPDATE SET
                 attack_steps = excluded.attack_steps,
                 attacking_creatures = excluded.attacking_creatures,
@@ -1632,7 +1637,9 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 scries = excluded.scries,
                 scry_cards = excluded.scry_cards,
                 scry_top = excluded.scry_top,
-                scry_bottom = excluded.scry_bottom
+                scry_bottom = excluded.scry_bottom,
+                damage_to_permanents = excluded.damage_to_permanents,
+                life_paid = excluded.life_paid
             """,
             (
                 game_id,
@@ -1677,6 +1684,8 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 int(stats.get("scry_cards", 0)),
                 int(stats.get("scry_top", 0)),
                 int(stats.get("scry_bottom", 0)),
+                int(stats.get("damage_to_permanents", 0)),
+                int(stats.get("life_paid", 0)),
             ),
         )
 

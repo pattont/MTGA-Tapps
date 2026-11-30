@@ -1247,7 +1247,11 @@ def test_game_over_modified_life_annotation_records_final_life_loss(capsys):
     assert "You: [Monument to Endurance] - Each opponent loses 3 life." in out
     assert "Opponent: lost 3 life [Monument to Endurance] (now 0)" in out
     assert tracker.game_state.opponent_life == 0
-    assert tracker.game_state.match_stats[1]["total_damage"] == 3
+    # "Each opponent loses 3 life" is a drain, not damage: it shows in life lost only.
+    assert tracker.game_state.match_stats[1]["total_damage"] == 0
+    assert tracker.game_state.match_stats[2]["life_lost"] == 3
+    assert tracker.game_state.match_stats[1]["life_paid"] == 0
+    assert tracker.game_state.match_stats[2]["life_paid"] == 0
     assert tracker._resolve_game_outcome() == ("win", "Opponent reached 0 life")
 
 
@@ -2600,7 +2604,7 @@ def test_late_combat_life_change_on_turn_increment_stays_on_previous_turn(capsys
     assert "Turn 6 - OPPONENT'S TURN" not in out
 
 
-def test_late_combat_life_loss_updates_damage_stats_without_damage_annotation(capsys):
+def test_life_loss_without_a_damage_annotation_is_never_damage(capsys):
     tracker = make_tracker()
     tracker.game_state.player_seat_id = 1
     tracker.game_state.opponent_seat_id = 2
@@ -2629,7 +2633,9 @@ def test_late_combat_life_loss_updates_damage_stats_without_damage_annotation(ca
     )
     capsys.readouterr()
 
-    assert tracker.game_state.match_stats[1]["total_damage"] == 4
+    # Damage comes only from DamageDealt; a life total alone moves life lost.
+    assert tracker.game_state.match_stats[1]["total_damage"] == 0
+    assert tracker.game_state.match_stats[2]["damage_taken"] == 0
     assert tracker.game_state.match_stats[2]["life_lost"] == 4
 
 
@@ -5097,9 +5103,11 @@ def test_game_summary_prints_match_stats_section(capsys):
             "blocking_creatures": 2,
             "blockers_lost": 1,
             "total_damage": 14,
+            "damage_to_permanents": 5,
             "life_lost": 9,
             "life_gain": 4,
             "self_damage": 2,
+            "life_paid": 3,
             "cards_drawn": 3,
             "cards_discarded": 1,
             "cards_milled": 4,
@@ -5134,7 +5142,10 @@ def test_game_summary_prints_match_stats_section(capsys):
     assert "Opponent deck total (estimated): 60" in out
     assert "Combat: 3 attack step(s), 5 attacking creature(s), 1 attacker(s) lost" in out
     assert "Defense: 2 blocker(s), 1 blocker(s) lost" in out
-    assert "Damage/Life: 14 damage dealt, 9 life lost, 2 self-damage, 4 life gained" in out
+    assert (
+        "Damage/Life: 14 damage dealt, 5 to creatures/planeswalkers, 9 life lost, "
+        "2 self-damage, 3 life paid, 4 life gained"
+    ) in out
     assert "Cards: 0 played, 3 drawn, 1 discarded, 4 milled, 2 exiled" in out
 
 
@@ -5205,6 +5216,7 @@ def test_game_summary_persists_normalized_sqlite_analytics(capsys, tmp_path):
     )
     tracker.game_state.match_stats[2].update(
         {
+            "damage_taken": 20,
             "life_lost": 20,
             "life_gain": 6,
             "cards_drawn": 8,
@@ -8501,7 +8513,9 @@ def test_startup_event_reassignment_resumes_from_its_watermark(tmp_path, capsys)
     tracker._reassign_misattributed_game_events()  # first launch: everything
     conn = sqlite3.connect(tracker._console_db_path)
     assert conn.execute("SELECT game_id FROM game_events").fetchone() == ("g2",)
-    assert conn.execute("SELECT value FROM maintenance_state WHERE name = 'event_reassignment'").fetchone() == ("1:1",)
+    assert conn.execute(
+        "SELECT value FROM maintenance_state WHERE name = 'event_reassignment'"
+    ).fetchone() == ("1:1",)
 
     # A new event lands after the watermark, misattributed: still repaired.
     with conn:
@@ -8513,7 +8527,9 @@ def test_startup_event_reassignment_resumes_from_its_watermark(tmp_path, capsys)
     tracker._reassign_misattributed_game_events()
     conn = sqlite3.connect(tracker._console_db_path)
     assert conn.execute("SELECT game_id FROM game_events WHERE id = 2").fetchone() == ("g2",)
-    assert conn.execute("SELECT value FROM maintenance_state WHERE name = 'event_reassignment'").fetchone() == ("1:2",)
+    assert conn.execute(
+        "SELECT value FROM maintenance_state WHERE name = 'event_reassignment'"
+    ).fetchone() == ("1:2",)
 
     # An already-checked event changed behind the watermark is not re-checked
     # by a launch (the passes only ever see new rows)...
@@ -8530,7 +8546,9 @@ def test_startup_event_reassignment_resumes_from_its_watermark(tmp_path, capsys)
     tracker._reassign_misattributed_game_events()
     conn = sqlite3.connect(tracker._console_db_path)
     assert conn.execute("SELECT game_id FROM game_events WHERE id = 1").fetchone() == ("g2",)
-    assert conn.execute("SELECT value FROM maintenance_state WHERE name = 'event_reassignment'").fetchone() == ("2:2",)
+    assert conn.execute(
+        "SELECT value FROM maintenance_state WHERE name = 'event_reassignment'"
+    ).fetchone() == ("2:2",)
     # ...and db_audit --repair never uses the watermark at all.
     with conn:
         conn.execute("UPDATE game_events SET game_id = 'g1', match_id = 'm1' WHERE id = 1")
@@ -8550,7 +8568,9 @@ def test_startup_turn_recovery_resumes_from_its_watermark(tmp_path, monkeypatch)
         seen.append(min_game_rowid)
         return real(conn, game_id, min_game_rowid=min_game_rowid)
 
-    monkeypatch.setattr(AnalyticsStore, "backfill_recovered_game_turn_times", staticmethod(recording))
+    monkeypatch.setattr(
+        AnalyticsStore, "backfill_recovered_game_turn_times", staticmethod(recording)
+    )
 
     tracker._recover_missing_turn_timings()
     tracker._recover_missing_turn_timings()
@@ -8568,7 +8588,9 @@ def test_startup_turn_recovery_resumes_from_its_watermark(tmp_path, monkeypatch)
     tracker._recover_missing_turn_timings()
     assert seen[-1] == 2
     conn = sqlite3.connect(tracker._console_db_path)
-    assert conn.execute("SELECT value FROM maintenance_state WHERE name = 'turn_time_recovery'").fetchone() == ("1:3",)
+    assert conn.execute(
+        "SELECT value FROM maintenance_state WHERE name = 'turn_time_recovery'"
+    ).fetchone() == ("1:3",)
     conn.close()
     tracker.TURN_RECOVERY_PASS_VERSION = 2
     tracker._recover_missing_turn_timings()

@@ -234,6 +234,7 @@ class TrackerEventsMixin(
                     user_action_instance_ids=deferred_ability_instance_ids,
                     deferred_spell_instance_ids=target_selecting_instance_ids,
                 )
+            self._count_life_paid(annotations, game_objects_by_id)
 
         self._observe_library_reveal(game_objects)
         self._flush_deferred_life_updates()

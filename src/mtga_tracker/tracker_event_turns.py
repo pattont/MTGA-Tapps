@@ -270,9 +270,7 @@ class TrackerTurnStateMixin:
         # Process turn info and print turn header FIRST so "Turn N - YOUR TURN" appears
         # before card plays and life changes from this same message.
         self._refresh_game_state_metadata(data)
-        previous_attack_target_ids, previous_attack_sources_by_target = (
-            self._previous_attack_context()
-        )
+        previous_attack_target_ids = self._previous_attack_context()
         turn_changed, exited_combat_this_update = self._update_turn_context(data)
         life_updates = self._collect_life_updates(data)
         late_life_turn_override = self._late_life_turn_override(
@@ -282,7 +280,6 @@ class TrackerTurnStateMixin:
             previous_attack_target_ids=previous_attack_target_ids,
             life_updates=life_updates,
         )
-        self.game_state.recent_attack_sources_by_target = previous_attack_sources_by_target
         if (
             life_updates
             and late_life_turn_override is None
@@ -295,9 +292,7 @@ class TrackerTurnStateMixin:
     def _turn_header_snapshot(self, turn_num: int, active_player: Optional[int]) -> tuple:
         """Capture life totals and the just-completed turn when a header is queued."""
         previous_turn = (
-            self.game_state.completed_turns[-1].copy()
-            if self.game_state.completed_turns
-            else None
+            self.game_state.completed_turns[-1].copy() if self.game_state.completed_turns else None
         )
         return (
             turn_num,

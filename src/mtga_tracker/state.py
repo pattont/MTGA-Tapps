@@ -42,10 +42,17 @@ class GameState:
             "attackers_lost": 0,
             "blocking_creatures": 0,
             "blockers_lost": 0,
+            # Damage counts only Arena's DamageDealt annotations: to the
+            # opposing player (total_damage, and the target's damage_taken),
+            # to the seat's own player (self_damage), to permanents. Life a
+            # seat loses without damage from its own source is life_paid.
             "total_damage": 0,
+            "damage_taken": 0,
+            "damage_to_permanents": 0,
             "life_lost": 0,
             "life_gain": 0,
             "self_damage": 0,
+            "life_paid": 0,
             "cards_drawn": 0,
             "cards_discarded": 0,
             "cards_milled": 0,
@@ -202,6 +209,9 @@ class GameState:
         self.pending_spell_roots: Dict[int, Dict[str, Any]] = {}
         self.stack_items: Dict[int, Dict[str, Any]] = {}
         self.ability_instance_sources: Dict[int, int] = {}
+        #: Sources of ability instances Arena has deleted, kept for the life
+        #: changes of the same message (life paid is counted after it).
+        self.deleted_ability_sources: Dict[int, int] = {}
         self.instance_target_ids: Dict[int, List[int]] = {}
         self.logged_ability_actions: Set[tuple] = set()
         self.logged_ability_resolutions: Set[tuple] = set()
@@ -308,9 +318,7 @@ class GameState:
         self.opponent_commanders_announced = False
         self.seat_line_announced = False
         self.last_emitted_life_event: Optional[tuple] = None
-        self.pending_damage_to_seat: Dict[int, int] = {}
         self.last_hand_size_by_seat: Dict[int, int] = {}
-        self.recent_attack_sources_by_target: Dict[int, Set[int]] = {}
 
     def reset(self):
         """Reset state for a new game while keeping only stable account-level metadata."""

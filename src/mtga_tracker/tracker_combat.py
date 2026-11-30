@@ -25,55 +25,33 @@ class TrackerCombatMixin:
         amount: int,
         source_seat: Optional[int],
         target_seat: Optional[int] = None,
-        queue_life_reconciliation: bool = True,
+        *,
+        to_player: bool = True,
     ) -> None:
-        """Accumulate dealt/self-damage stats and queue player-life reconciliation."""
+        """Count one DamageDealt annotation, the only thing that counts as damage.
+
+        Damage to the opposing player is the source seat's damage dealt and the
+        target's damage taken; damage to the source's own player is self
+        damage; damage to a permanent (creature, planeswalker, battle) is
+        damage to permanents. Life totals never add damage: a combat hit
+        arrives with its new life total in the same message, and counting
+        both counted the hit twice (games before migration 42).
+        """
         if amount <= 0:
             return
         stats = self._seat_stats(source_seat)
-        if stats is not None:
-            stats["total_damage"] += int(amount)
-            if source_seat == target_seat:
-                stats["self_damage"] += int(amount)
-        if queue_life_reconciliation and target_seat in (
-            self.game_state.player_seat_id,
-            self.game_state.opponent_seat_id,
-        ):
-            self.game_state.pending_damage_to_seat[int(target_seat)] = (
-                self.game_state.pending_damage_to_seat.get(int(target_seat), 0) + int(amount)
-            )
-
-    def _infer_life_loss_source_seat(
-        self,
-        target_seat: Optional[int],
-        turn_override: Optional[int] = None,
-    ) -> Optional[int]:
-        """Best-effort source seat for unmatched player life loss."""
-        if target_seat not in (self.game_state.player_seat_id, self.game_state.opponent_seat_id):
-            return None
-
-        attacking_seats = {
-            info.get("owner_seat")
-            for info in self.game_state.current_combat_attackers.values()
-            if isinstance(info, dict) and info.get("target_id") == target_seat
-        }
-        attacking_seats.discard(None)
-        if len(attacking_seats) == 1:
-            return next(iter(attacking_seats))
-
-        recent_attackers = set(
-            self.game_state.recent_attack_sources_by_target.get(int(target_seat), set())
-        )
-        recent_attackers.discard(None)
-        if len(recent_attackers) == 1:
-            return next(iter(recent_attackers))
-
-        if self.game_state.active_player in (
-            self.game_state.player_seat_id,
-            self.game_state.opponent_seat_id,
-        ):
-            return self.game_state.active_player
-        return None
+        if stats is None:
+            return
+        if not to_player:
+            stats["damage_to_permanents"] += int(amount)
+            return
+        if target_seat == source_seat:
+            stats["self_damage"] += int(amount)
+            return
+        stats["total_damage"] += int(amount)
+        target_stats = self._seat_stats(target_seat)
+        if target_stats is not None:
+            target_stats["damage_taken"] += int(amount)
 
     def _has_combat_or_damage_annotations(self, data: Dict[str, Any]) -> bool:
         """Return True when this payload includes combat/damage annotations."""
@@ -98,29 +76,15 @@ class TrackerCombatMixin:
                 return True
         return False
 
-    def _previous_attack_context(self) -> tuple[Set[int], Dict[int, Set[int]]]:
-        """Return combat context needed to attribute late-arriving life updates."""
-        previous_attack_target_ids = {
+    def _previous_attack_context(self) -> Set[int]:
+        """Players attacked in the combat before this update, for placing a late life change."""
+        return {
             info.get("target_id")
             for info in self.game_state.current_combat_attackers.values()
             if isinstance(info, dict)
             and info.get("target_id")
             in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
         }
-        previous_attack_sources_by_target: Dict[int, Set[int]] = {}
-        for info in self.game_state.current_combat_attackers.values():
-            if not isinstance(info, dict):
-                continue
-            target_id = info.get("target_id")
-            owner_seat = info.get("owner_seat")
-            if target_id in (
-                self.game_state.player_seat_id,
-                self.game_state.opponent_seat_id,
-            ) and owner_seat in (self.game_state.player_seat_id, self.game_state.opponent_seat_id):
-                previous_attack_sources_by_target.setdefault(int(target_id), set()).add(
-                    int(owner_seat)
-                )
-        return previous_attack_target_ids, previous_attack_sources_by_target
 
     def _clear_combat_tracking(self) -> None:
         """Clear per-combat state while preserving aggregate match stats."""
@@ -606,7 +570,7 @@ class TrackerCombatMixin:
                     self.game_state.player_seat_id,
                     self.game_state.opponent_seat_id,
                 ):
-                    self._record_damage_dealt(int(damage_amount), source_seat, instance_id)
+                    self._record_damage_dealt(int(damage_amount), source_seat, int(instance_id))
                     # Player damage prints nothing (the life line follows).
                     damage_fact = self._replay_damage_fact(
                         source_id,
@@ -618,6 +582,9 @@ class TrackerCombatMixin:
                     if damage_fact is not None:
                         self._record_silent_event(damage_fact)
                     continue
+                # Damage to a permanent counts whether or not the permanent is
+                # in this payload (when it is not, no line prints).
+                self._record_damage_dealt(int(damage_amount), source_seat, to_player=False)
                 damage_fact = self._replay_damage_fact(
                     source_id, instance_id, damage_amount, combat=is_combat_damage
                 )
@@ -641,20 +608,6 @@ class TrackerCombatMixin:
                         source_name = None
                         if source_id and source_obj.get("grpId"):
                             source_name = self._object_display_label(source_obj, source_id)
-                        self._record_damage_dealt(
-                            int(damage_amount),
-                            source_seat,
-                            (
-                                owner_seat
-                                if owner_seat
-                                in (
-                                    self.game_state.player_seat_id,
-                                    self.game_state.opponent_seat_id,
-                                )
-                                else None
-                            ),
-                            queue_life_reconciliation=False,
-                        )
 
                         if is_combat_damage:
                             event_seat = (
