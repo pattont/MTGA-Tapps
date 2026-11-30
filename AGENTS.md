@@ -607,49 +607,89 @@ Primary code paths:
   (`ShareDialog.tsx`, one fixed size, 700 px wide) with Hide opponent's name (on every
   time it opens; never remembered) over three tabs, X / YouTube / PDF, starting on X
   (arrow keys, Home and End move between them). `#/game/<id>?share=1` opens the page with
-  the dialog showing. Nothing is sent anywhere: Open X is a link to
+  the dialog showing and is dropped from the address once it has opened; arriving at it
+  again from the same game page opens the dialog (a `hashchange` listener, since the page
+  is keyed by game). The Share button is busy (`aria-busy`, a spinner) until the dialog
+  is on screen (`onReady`); `ShareErrorBoundary` keeps the page and shows a reload hint
+  if the dialog cannot load. Hide opponent's name and Light / Dark are disabled while a
+  PDF is being made. Nothing is sent anywhere: Open X is a link to
   `x.com/intent/tweet?text=` with the post in the address, Open YouTube a link to
   `youtube.com/upload`, "2:20 limit" a link to X's video help, each opened only by a click.
-  - Pure modules hold every rule, with tests: `templates.ts` (three suggested posts, the
-    note first; YouTube title ≤ 100 and description, never `<` or `>`), `xPost.ts`
-    (X's weighted length: a link 23, emoji and CJK 2; the `Full game:` link line, the
-    `@tappstracker` line and `#MTGArena`, added and taken off without touching your
-    words; the composer link), `shareGame.ts` (the facts, read once from `/api/game`;
-    `formatInfo`: "Standard BO1 · Casual", never "Unranked"), `videoLengths.ts`.
-    `templates.test.ts` proves the opponent's name is in no template, title, description
-    or file name while hidden, and the player's own Arena name in none ever; turning the
-    switch back on resets a box that names them. The X product line and hashtag
-    switches are the only remembered choices (`tapps.share.brandLine` / `.hashtag`).
-  - One rule each for the dialog and the report, so a game reads the same in both:
-    `fileName.shareFileBase` names the exported video and the PDF
+  - Pure modules hold every rule, with tests: `templates.ts` (up to three suggested
+    posts, the default first: the two that stand out, your note first, then the recap;
+    "Watch it" only after the recap, never the default, only with a replay and an agreed
+    turn count, and it never claims the whole game; "Your note" is cut at a word with
+    "…" so the default post fits 280 with both lines on; YouTube title ≤ 100 characters,
+    description ≤ 5,000 UTF-8 bytes, never `<` or `>`), `xPost.ts` (X's weighted length:
+    emoji and CJK 2, any `http(s)://` link 23 whatever its ending, a bare domain on a
+    known ending 23 with a country suffix (`example.co.uk`), trailing `).` not part of a
+    link (`links.ts`); the `Full game:` link line, the `@tappstracker` line and
+    `#MTGArena`, added and taken off without touching your words; the composer link),
+    `shareGame.ts` (the facts, read once from `/api/game`; `formatInfo`: "Standard BO1 ·
+    Casual", never "Unranked"), `videoLengths.ts` (with the speeds the 20-minute cap
+    cuts, which the video block then says instead of "Whole game"). The tests prove the
+    opponent's name, in every hostile form below, is in no template, title,
+    description, report or file name while hidden; turning the switch back on resets a
+    box that names them. The X product line and hashtag switches are the only
+    remembered choices (`tapps.share.brandLine` / `.hashtag`). Each switch's accessible
+    name contains its visible text (`FeatureSwitch labelledBy`); the counters are not
+    live regions; the over-limit line keeps one wording so it is announced once.
+  - One rule each for the dialog, the report and the video, so a game reads the same in
+    all: `fileName.gameFileBase` (over `shareGame.fileFactsOf` or
+    `videoPlan.streamFileFacts`) is the one base name
     (`<your deck>-vs-<their deck, else colours' name, else opponent>-<date>`, every
-    trailing tag in parentheses dropped, accents removed; `videoPlan.exportFileName` and
-    `pdf/text.reportFileName` add `.mp4` / `.pdf`); `names.scrubNames` takes names out
-    of the note and tags (the opponent's becomes "my opponent" while hidden, the
-    player's own "me" always; a name starting a word, so "Name's" goes too; the
-    product name is left alone); `endReason.ts` words how it ended after the replay's
+    trailing tag in parentheses dropped, accents removed, the opponent's name out of
+    their deck name while hidden); the dialog shows it and hands it to the export it
+    opens (`&name=`, made safe by `safeFileBase`), so the name shown, the `.mp4` and the
+    `.pdf` are identical; a video exported straight from the replay uses the stream's
+    own data through the same function. `names.ts` is the name rule: the name and the
+    text composed (NFC), apostrophe forms alike, any whitespace run between the words of
+    a name, case ignored with Turkish İ / ı matching i / I; in spaced scripts a whole
+    word with a possessive (`'s`, `’s`, a trailing `'`) and nothing else, so "Tim" never
+    touches "time"; in unspaced scripts (Han, kana, Hangul, Thai and their neighbours)
+    anywhere; the product name, `@tappstracker`, links and domains never altered; the
+    opponent and player names replaced in one pass. `scrubNames` takes them out of the
+    note and tags (the opponent's becomes "my opponent" while hidden, the player's own
+    "me" always), `deckWithoutName` out of the opponent's deck name while hidden (the
+    colours' name when nothing is left), `containsName` is the dialog's leak check.
+    Tapps never adds the player's Arena name to anything; it is taken out of the note,
+    and left in the player's own deck name, which is theirs. `endReason.ts` words how it ended after the replay's
     ending card, the tracker's older combined reasons as "conceded or disconnected" /
     "conceded or left the game" (the report says "Opponent …", a post "They …" / "I …");
     `matchGameText` ("Game 2 of 3"), `opponentDeckName`, `deckName.cleanDeckName`.
     Change a rule there, never in one half.
+  - One turn number per game (`shareGame.turnFacts`): `games.total_turns`, checked
+    against the last turn of the printed event log. When they differ by more than one,
+    no sentence in the dialog or the report says "on turn N" and nothing counts turns
+    (Fast, Long game, So close and Watch it are not offered); the report keeps the turn
+    table when the log stops early and adds one line ("The log for this game stops at
+    turn N."), and leaves the turn pages out when the log runs past the game's turns
+    (another game's events filed under it), saying "Turn by turn is not available for
+    this game." The PDF tab's drawing follows.
   - The game payload merges older "conceded/disconnected" reasons into "conceded";
     `GET /api/game/share` (`game_share.py`, read-only, no network) gives the reason as
-    stored, the turn the game ended, the submitted deck's colours, cards.scryfall.io
+    stored, the last turn in the event log (`ended_turn`, no longer read by the report,
+    which takes it from `/api/game`'s timeline), the submitted deck's colours, cards.scryfall.io
     urls for the hand and the two backdrop cards from the local id cache (else the
     printing's `set/number`), and recorded games' replay facts. The page asks for it
-    when Share is clicked (`api.fetchGameShare`, a failure is null) and the dialog
+    when Share is clicked (`api.fetchGameShare`; a failure, or no answer within
+    `SHARE_EXTRAS_TIMEOUT_MS`, is null and the dialog uses the page's own wording) and the dialog
     waits for it with `use()` inside the page's Suspense, so its text starts from the
     stored reason. Tests render the dialog inside `await act(async () => render(...))`.
   - Video: the replay is fetched only while a video tab is open; the lengths at 1×, 2×
     and 4× come from `buildVideoPlan` with the export's defaults (whole game from turn
     1, the viewer's pacing), against X's 140 s. Export video opens
-    `#/replay/<id>?export=<speed>` in a new tab (the suggested speed from X, 1× from
-    YouTube): the replay opens with the export dialog at that speed and drops the
-    parameter from the address; without it the page is unchanged. Export video is
+    `#/replay/<id>?export=<speed>&anon=1&name=<base>` in a new tab (the suggested speed
+    from X, 1× from YouTube; `anon=1` while the name is hidden): the replay opens with
+    the export dialog at that speed, its Hide opponent's name checkbox ticked, and drops
+    the parameters from the address; without them the page is unchanged and the box
+    starts unticked. With it ticked the job's stream is `export/anonymize.withoutOpponentName`:
+    the opponent's seat reads "Opponent" (the HUD and the ending card read the seat), and
+    their name is out of every action's text (captions, log column) and their deck name,
+    under the same name rule; the on-screen replay keeps the original. Export video is
     `replay-wide-only`. The exported video's ending card ends with
     `Tapps Tracker · tappstracker.com` (`frameComposer.VIDEO_BRAND_LINE`); the replay's
-    own card does not. The video still shows the opponent's Arena name (HUD, ending card)
-    whatever the switch says.
+    own card does not.
   - PDF: `pdfLoader.downloadGameReport` imports `share/pdf` on the first Download PDF.
     Keep `share/pdf/index.ts` reachable only through that dynamic `import()`:
     @react-pdf/renderer and the fonts are a 1.3 MB chunk the game page and the dialog

@@ -25,7 +25,7 @@ function payload(overrides: Partial<LivePayload> = {}): LivePayload {
       draw: { wins: 0, losses: 1 },
       decks: [
         { deck_name: 'Boros Dragons', wins: 2, losses: 1 },
-        { deck_name: 'Kanister Artifacts', wins: 0, losses: 1 },
+        { deck_name: 'Gearwright Artifacts', wins: 0, losses: 1 },
       ],
       flood_games: 1,
       screw_games: 1,
@@ -57,7 +57,7 @@ describe('todayView', () => {
       screwGames: 1,
       decks: [
         { deck_name: 'Boros Dragons', wins: 2, losses: 1 },
-        { deck_name: 'Kanister Artifacts', wins: 0, losses: 1 },
+        { deck_name: 'Gearwright Artifacts', wins: 0, losses: 1 },
       ],
     });
   });

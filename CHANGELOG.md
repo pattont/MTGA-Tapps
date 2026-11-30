@@ -33,12 +33,12 @@
 ### Share a game
 
 - **A Share button on every game page**, beside Watch replay. It opens **Share this game**, with three tabs: **X**, **YouTube** and **PDF**. Nothing is posted or uploaded for you: the buttons open X's post composer and YouTube's upload page in a new tab with the text ready, and you finish there.
-- **Hide opponent's name**, on every time the dialog opens, keeps their Arena name out of the post, the YouTube text and the PDF, your note included ("my opponent"). Your own Arena name is never used.
-- **X:** three suggested posts written from the game (your note first when it has one; a close win, a comeback, a long game, a recap), an editable box with X's character count (a link counts 23), the **@tappstracker** line and **#MTGArena** as switches it remembers, **Copy text** and **Open X**. It shows how long the game's video is at 1×, 2× and 4× against X's 2:20 limit, suggests a speed that fits, and adds a **Full game:** line when you paste a YouTube link.
+- **Hide opponent's name**, on every time the dialog opens, keeps their Arena name out of the post, the YouTube text, the PDF and the video: out of your note ("my opponent") and out of their deck's name. Your own Arena name is never added to anything; it is taken out of your note and left in your own deck's name.
+- **X:** up to three suggested posts written from the game (your note first when it has one, cut short to fit; a close win, a comeback, a long game, a recap), an editable box with X's character count (any link counts 23), the **@tappstracker** line and **#MTGArena** as switches it remembers, **Copy text** and **Open X**. It shows how long the game's video is at 1×, 2× and 4× against X's 2:20 limit, suggests a speed that fits, and adds a **Full game:** line when you paste a YouTube link.
 - **YouTube:** a title and description for the upload, each with a counter and **Copy**, and **Open YouTube**.
 - **PDF:** a report of the game, light or dark, downloaded as a file: the result and both decks, the opening hand with card images, life by turn, the game's numbers and draw status and your notes, then every turn of the game. Card images come from Scryfall; without them the report still works, with named placeholders.
-- **Export video** in the dialog opens the game's replay in a new tab with the video export already open at the right speed.
-- **Exported videos are named after both decks and the date** ("kanister-artifacts-vs-temur-battlecrier-2026-10-27.mp4") instead of the opponent's name, the PDF the same way, and the video's ending card now ends with a small **Tapps Tracker · tappstracker.com** line.
+- **Export video** in the dialog opens the game's replay in a new tab with the video export already open at the right speed. The replay's video export gains a **Hide opponent's name** box (ticked when it comes from Share), which writes "Opponent" wherever their name would appear in the video.
+- **Exported videos are named after both decks and the date** ("gearwright-artifacts-vs-temur-battlecrier-2026-10-27.mp4") instead of the opponent's name, the PDF the same way, and the video's ending card now ends with a small **Tapps Tracker · tappstracker.com** line.
 
 ### Settings
 

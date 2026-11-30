@@ -381,7 +381,7 @@ desktop browser's graphics and encoder support.
 Every game page has a **Share** button beside **Watch replay**. It opens
 **Share this game** with three tabs:
 
-- **X**: three suggested posts written from the game (your note first), an
+- **X**: up to three suggested posts written from the game (your note first), an
   editable box with X's character count, the `@tappstracker` line and
   `#MTGArena` as switches, **Copy text** and **Open X**. It shows how long the
   game's video runs at 1×, 2× and 4× against X's 2:20 limit and suggests a
@@ -393,9 +393,16 @@ Every game page has a **Share** button beside **Watch replay**. It opens
   your notes, then every turn.
 
 **Hide opponent's name** is on each time the dialog opens and keeps their name
-out of all three, your note included. **Export video** opens the game's replay
-with the video export ready at the suggested speed. Videos and reports are
-named after both decks and the date. Nothing is posted for you: X and YouTube
+out of the post, the YouTube text, the PDF and the video: out of your note
+("my opponent") and out of their deck's name too. Your own Arena name is never
+added to anything; it is taken out of your note and left in your own deck's
+name, which is yours. **Export video** opens the game's replay with the video
+export ready at the suggested speed, its own **Hide opponent's name** box
+ticked to match, so the video says "Opponent" wherever their name would show.
+The video and the report are saved under the same name, after both decks and
+the date. When a game's event log and its turn count disagree, nothing shared
+names a turn, and the report says where its turn table stops (or leaves out a
+table that belongs to another game). Nothing is posted for you: X and YouTube
 open in a new tab with the text ready, and you finish there. A link that ends
 in `?share=1` (`#/game/<id>?share=1`) opens a game page with the dialog showing.
 
