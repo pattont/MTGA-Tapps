@@ -8,9 +8,10 @@ import { normalizeColors } from '../../colorCombos';
 import { formatTurnDuration } from '../../format';
 import { cleanDeckName } from '../deckName';
 import { scrubNames } from '../names';
-import { matchGameText, opponentDeckName } from '../shareGame';
+import { gameFileBase } from '../fileName';
+import { fileFactsOf, matchGameText, opponentColorsName, opponentDeckName, shownOpponentDeck, turnFacts } from '../shareGame';
 import { describeEnding, type ReportEnding } from './ending';
-import { printable, printableName, mulliganText, queueText, reportFileName } from './text';
+import { printable, printableName, mulliganText, queueText } from './text';
 import { biggestHit, buildTurns, lifeSeries, type EventFact, type TurnRow } from './turns';
 import type { ReportThemeName } from './theme';
 
@@ -59,6 +60,15 @@ export interface ReportModel {
   tiles: ReportTile[];
   note: { paragraphs: string[]; tags: string[] } | null;
   turns: TurnRow[];
+  /**
+   * One plain line about the turn table when the event log disagrees with the
+   * game's turns: it stops early ("The log for this game stops at turn 29."),
+   * or runs past them, when the table is left out ("Turn by turn is not
+   * available for this game.").
+   */
+  turnNote: string | null;
+  /** The game's turns when the log agrees, for the turn pages' heading; null otherwise. */
+  turnCount: number | null;
   /** Name → printed cost ("{1}{U}"), for the turn table. */
   cardMana: Record<string, string>;
   /** The card behind each side of the dark header. */
@@ -94,7 +104,15 @@ function noteOf(detail: GameDetail, hideName: boolean): ReportModel['note'] {
     playerName: detail.player.display_name,
     hideOpponentName: hideName,
   };
-  const scrub = (text: string) => printable(scrubNames(text, rules));
+  // Scrubbed composed (scrubNames composes, so a decomposed accent still matches), then
+  // cut to what the font draws; scrubbed once more with the names as the font draws
+  // them when that differs, so no remnant of a name prints.
+  const drawn = { ...rules, opponentName: printable(String(rules.opponentName ?? '')), playerName: printable(String(rules.playerName ?? '')) };
+  const again = drawn.opponentName !== String(rules.opponentName ?? '').normalize('NFC') || drawn.playerName !== String(rules.playerName ?? '').normalize('NFC');
+  const scrub = (text: string) => {
+    const once = printable(scrubNames(text, rules));
+    return again && (drawn.opponentName || drawn.playerName) ? scrubNames(once, drawn) : once;
+  };
   const paragraphs = raw
     .replace(/\r\n?/g, '\n')
     .split(/\n\s*\n/)
@@ -176,13 +194,16 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
   const opponentName = options.hideOpponentName ? 'Opponent' : printableName(opponent.display_name, 'Opponent');
   const startingLife: [number, number] = [player.starting_life ?? 20, opponent.starting_life ?? 20];
   const timeline = detail.timeline ?? [];
-  const turns = buildTurns({ timeline, turns: detail.turns, facts: share.facts, startingLife });
+  const turnsOf = turnFacts(detail);
+  // A log that runs past the game's turns holds another game's events: no table from it.
+  const turns = turnsOf.logRunsPast ? [] : buildTurns({ timeline, turns: detail.turns, facts: share.facts, startingLife });
   const lifePoints = turns.length ? lifeSeries(turns, startingLife) : null;
   const finalTurns = turns.length ? turns[turns.length - 1].life : null;
   const ending = describeEnding({
     outcome: game.outcome,
     reason: share.outcome_reason ?? game.outcome_reason,
-    turn: share.ended_turn ?? (turns.length ? turns[turns.length - 1].turn : game.total_turns),
+    // One turn number: the game's, and none at all when the log disagrees with it.
+    turn: turnsOf.agree ? (turnsOf.turns ?? turnsOf.logTurn) : null,
     totalTurns: game.total_turns,
     durationSeconds: game.duration_seconds,
     yourLife: player.ending_life ?? finalTurns?.[0],
@@ -191,8 +212,9 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
 
   // Deck names as every shared text shows them: without their trailing tags.
   const myDeck = printableName(cleanDeckName(player.deck_name), 'Unknown deck');
-  const oppDeckRaw = opponentDeckName(detail);
-  const oppDeck = oppDeckRaw ? printableName(cleanDeckName(oppDeckRaw), '') || null : null;
+  // With the name hidden, their player name is out of their deck name too (the colours' name when nothing is left).
+  const oppDeckShown = shownOpponentDeck(opponentDeckName(detail), opponentColorsName(detail), opponent.display_name, options.hideOpponentName);
+  const oppDeck = oppDeckShown ? printableName(cleanDeckName(oppDeckShown), '') || null : null;
   const source = opponent.deck_label ? opponent.deck_label_source : opponent.deck_archetype ? 'ai' : null;
 
   const handCards = detail.opening_hand.map((card) => card.display_name).filter(Boolean);
@@ -220,7 +242,7 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
   return {
     theme: options.theme,
     title: `Game report – ${myDeck} vs ${opponentName}`,
-    fileName: reportFileName(player.deck_name, oppDeckRaw, game.started_at),
+    fileName: `${gameFileBase(fileFactsOf(detail), options.hideOpponentName)}.pdf`,
     dateText: dateText(game.started_at),
     ending,
     myDeck,
@@ -241,6 +263,12 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
     tiles: tilesOf(detail, startingLife[1]),
     note: noteOf(detail, options.hideOpponentName),
     turns,
+    turnNote: turnsOf.logRunsPast
+      ? 'Turn by turn is not available for this game.'
+      : turnsOf.logStopsEarly && turnsOf.logTurn !== null
+        ? `The log for this game stops at turn ${turnsOf.logTurn}.`
+        : null,
+    turnCount: turnsOf.agree ? turnsOf.turns : null,
     cardMana: cardManaOf(detail.card_mana),
     art,
     images: {

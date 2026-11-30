@@ -7,7 +7,7 @@ import type { ReportModel } from './model';
 import { Box, ColorPips, Fade, Footer, Header, LegendLine, SectionHead } from './parts';
 import { TEXT_FONT } from './fonts';
 import type { ReportTheme } from './theme';
-import { EndingBand } from './TurnPages';
+import { EndingBand, TurnNote } from './TurnPages';
 
 function OutcomeTile({ t, m }: { t: ReportTheme; m: ReportModel }) {
   const { result, tileWord, tileLine } = m.ending;
@@ -404,6 +404,7 @@ export function PageOne({ t, m, images, withEnding }: { t: ReportTheme; m: Repor
         <ChartAndTable t={t} m={m} />
         <Tiles t={t} m={m} />
         {withEnding ? <EndingBand t={t} m={m} standalone /> : null}
+        {withEnding && m.turnNote ? <TurnNote t={t} text={m.turnNote} /> : null}
         <Notes t={t} m={m} />
       </View>
       <Footer t={t} />

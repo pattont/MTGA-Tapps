@@ -4,8 +4,8 @@ import { shareFileBase, slugPart } from './fileName';
 
 describe('share file names', () => {
   it('names the video after both decks and the date', () => {
-    expect(shareFileBase('Kanister Artifacts (X)', 'Temur Battlecrier', '2026-10-27T23:52:40')).toBe(
-      'kanister-artifacts-vs-temur-battlecrier-2026-10-27',
+    expect(shareFileBase('Gearwright Artifacts (X)', 'Temur Battlecrier', '2026-10-27T23:52:40')).toBe(
+      'gearwright-artifacts-vs-temur-battlecrier-2026-10-27',
     );
   });
 

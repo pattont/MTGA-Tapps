@@ -8,9 +8,10 @@ import { PRODUCT_NAME, PRODUCT_URL } from '../branding';
 import { cleanDeckName } from './deckName';
 import { endReason, firstPerson, type EndKind, type EndReason } from './endReason';
 import { scrubNames } from './names';
-import { formatInfo, isGenericLimitedDeck, sideText, yourDeckLabel, type ShareGame, type ShareOutcome } from './shareGame';
+import { formatInfo, isGenericLimitedDeck, shownOpponentDeck, sideText, yourDeckLabel, type ShareGame, type ShareOutcome } from './shareGame';
+import { HASHTAG, X_POST_LIMIT, composePost, xLength } from './xPost';
 
-export const HASHTAG = '#MTGArena';
+export { HASHTAG };
 export const YOUTUBE_TITLE_LIMIT = 100;
 export const YOUTUBE_DESCRIPTION_LIMIT = 5000;
 
@@ -23,7 +24,7 @@ interface Facts {
   outcome: ShareOutcome;
   win: boolean;
   loss: boolean;
-  /** Your deck in a sentence: "Kanister Artifacts", "my TRK Sealed deck". */
+  /** Your deck in a sentence: "Gearwright Artifacts", "my TRK Sealed deck". */
   deck: string;
   /** Your deck as a name, for titles. */
   label: string;
@@ -68,7 +69,8 @@ export function shareableNote(game: ShareGame, hideName: boolean): string {
 function facts(game: ShareGame, hideName: boolean): Facts {
   const fmt = formatInfo(game.formatLabel);
   const generic = isGenericLimitedDeck(game);
-  const oppDeck = game.theirDeck ? cleanDeckName(game.theirDeck) : null;
+  const shownDeck = shownOpponentDeck(game.theirDeck, game.theirColors, game.opponentName, hideName);
+  const oppDeck = shownDeck ? cleanDeckName(shownDeck) : null;
   const name = !hideName && game.opponentName ? game.opponentName : null;
   const opp = name && oppDeck ? `${name} (${oppDeck})` : (name ?? oppDeck ?? 'my opponent');
   const mulligans = game.mulligans ?? 0;
@@ -88,7 +90,8 @@ function facts(game: ShareGame, hideName: boolean): Facts {
     fmtTitle: fmt.title,
     inFmt: `${generic || !fmt.phrase ? '' : ` in ${fmt.phrase}`}${match}`,
     generic,
-    turns: game.turns,
+    // One turn number per game: none at all when the event log disagrees with it.
+    turns: game.turnsAgree ? game.turns : null,
     pl: game.yourLife,
     ol: game.theirLife,
     low: game.yourLowestLife,
@@ -113,6 +116,23 @@ function facts(game: ShareGame, hideName: boolean): Facts {
 }
 
 const end = (s: string) => (/[.!?…)]$/.test(s) ? s : `${s}.`);
+
+/**
+ * Your note, then `after`, shortened at a word boundary with "…" so the post,
+ * with the product line and the hashtag on, fits X's 280. The whole note is
+ * one edit away in the box.
+ */
+function fitNote(note: string, after: string): string {
+  const fits = (text: string) => xLength(composePost(text, { link: '', brandLine: true, hashtag: true })) <= X_POST_LIMIT;
+  const whole = `${end(note)}${after}`;
+  if (fits(whole)) return whole;
+  const words = note.split(/(\s+)/);
+  for (let keep = words.length - 1; keep > 0; keep -= 1) {
+    const cut = words.slice(0, keep).join('').replace(/[\s.,;:!?…-]+$/u, '');
+    if (cut && fits(`${cut}…${after}`)) return `${cut}…${after}`;
+  }
+  return after.trimStart();
+}
 /** "my" opening a sentence reads "My". */
 const caps = (t: string) => t.replace(/(^|[.!?]\s+|\n)my\b/g, '$1My');
 const turnsText = (n: number) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
@@ -151,7 +171,7 @@ const lower = (s: string) => (s.startsWith('I ') ? s : s[0].toLowerCase() + s.sl
 type Template = [tag: string, applies: (f: Facts) => boolean, build: (f: Facts) => string];
 
 const TEMPLATES: Template[] = [
-  ['Your note', (f) => f.note.length > 0, (f) => `${end(f.note)}\n\n${played(f)} vs ${f.opp}${known(f.turns) ? `, turn ${f.turns}` : ''}.`],
+  ['Your note', (f) => f.note.length > 0, (f) => fitNote(f.note, `\n\n${played(f)} vs ${f.opp}${known(f.turns) ? `, turn ${f.turns}` : ''}.`)],
   [
     'At 1 life',
     (f) => f.win && f.pl === 1,
@@ -224,17 +244,16 @@ const TEMPLATES: Template[] = [
     },
   ],
   [
-    // Offers the video: only for a game that has one.
+    // Offers the video: only for a game that has one and a turn count the log agrees with.
+    // It never claims the whole game (an export can be cut at 20 minutes) and is never the default.
     'Watch it',
-    (f) => f.hasReplay,
+    (f) => f.hasReplay && known(f.turns),
     (f) => {
       if (f.loss) {
-        return `Lost to ${f.opp}${known(f.turns) ? ` in ${turnsText(f.turns)}` : ''} with ${f.deck}. Here's the whole game: what would you have done differently?`;
+        return `Lost to ${f.opp} in ${turnsText(f.turns ?? 0)} with ${f.deck}. Here's the replay: what would you have done differently?`;
       }
       const side = f.side ? `, ${f.side}` : '';
-      return known(f.turns)
-        ? `${turnsText(f.turns)} of ${f.deck} vs ${f.opp}${side}. Here's the whole game.`
-        : `${f.deck} vs ${f.opp}${side}. Here's the whole game.`;
+      return `${turnsText(f.turns ?? 0)} of ${f.deck} vs ${f.opp}${side}. Here's the replay.`;
     },
   ],
 ];
@@ -245,12 +264,19 @@ export function applicableSuggestions(game: ShareGame, hideName: boolean): Sugge
   return TEMPLATES.filter(([, applies]) => applies(f)).map(([tag, , build]) => ({ tag, text: caps(build(f)) }));
 }
 
-/** Three suggested posts: the two that fit best, then the recap. */
+/**
+ * Up to three suggested posts, the first the default: the two that stand out
+ * (your note first), then the recap; "Watch it" fills a free place after the
+ * recap and is never the default. With nothing standing out the recap leads.
+ */
 export function suggestions(game: ShareGame, hideName: boolean): Suggestion[] {
   const all = applicableSuggestions(game, hideName);
   const recap = all.find((s) => s.tag === 'Recap');
-  const chosen = all.filter((s) => s.tag !== 'Recap').slice(0, 2);
-  return recap ? [...chosen, recap] : chosen;
+  const watch = all.find((s) => s.tag === 'Watch it');
+  const standouts = all.filter((s) => s !== recap && s !== watch).slice(0, 2);
+  const list = [...standouts, ...(recap ? [recap] : [])];
+  if (watch && list.length < 3) list.push(watch);
+  return list;
 }
 
 /** Every suggestion's tag, for tests. */
@@ -273,7 +299,7 @@ function headline(f: Facts): string {
   return `${word} in ${turnsText(f.turns)}`;
 }
 
-/** "Kanister Artifacts vs Temur Battlecrier: won at 1 life | MTG Arena Standard Ranked", at most 100 characters. */
+/** "Gearwright Artifacts vs Temur Battlecrier: won at 1 life | MTG Arena Standard Ranked", at most 100 characters. */
 export function youtubeTitle(game: ShareGame, hideName: boolean): string {
   const f = facts(game, hideName);
   const vs = f.name ? `${f.name}'s ${f.oppDeck ?? 'deck'}` : (f.oppDeck ?? 'opponent');
@@ -306,11 +332,12 @@ export function youtubeDescription(game: ShareGame, hideName: boolean): string {
 }
 
 /** The dialog's one-line summary, in parts: result, decks, format, turns. */
-export function shareSummary(game: ShareGame): { result: string; decks: string; format: string; turns: string | null } {
+export function shareSummary(game: ShareGame, hideName = true): { result: string; decks: string; format: string; turns: string | null } {
   // The report's result tile says the same: WIN, LOSS, DRAW, or "Result not recorded".
   const result = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: 'Result not recorded' }[game.outcome];
   const yours = cleanDeckName(game.yourDeck) || 'Unknown deck';
-  const theirs = game.theirDeck ? cleanDeckName(game.theirDeck) : 'Unknown deck';
+  const shown = shownOpponentDeck(game.theirDeck, game.theirColors, game.opponentName, hideName);
+  const theirs = shown ? cleanDeckName(shown) : 'Unknown deck';
   return {
     result,
     decks: `${yours} vs ${theirs}`,

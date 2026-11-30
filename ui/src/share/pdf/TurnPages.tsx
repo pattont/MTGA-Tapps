@@ -13,7 +13,8 @@ function target(m: ReportModel, value: string): string {
   return value;
 }
 
-function Item({ t, m, item }: { t: ReportTheme; m: ReportModel; item: TurnItem }) {
+/** One play, land or attack in a turn cell (exported for its layout test). */
+export function TurnItemView({ t, m, item }: { t: ReportTheme; m: ReportModel; item: TurnItem }) {
   const box = { flexDirection: 'row', alignItems: 'center', marginRight: 7, marginBottom: 1.5 } as const;
   if (item.kind === 'land') {
     return (
@@ -105,7 +106,7 @@ function SideCell({ t, m, row, side, width }: { t: ReportTheme; m: ReportModel; 
       {cell.items.length || meta ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
           {cell.items.map((item, index) => (
-            <Item key={index} t={t} m={m} item={item} />
+            <TurnItemView key={index} t={t} m={m} item={item} />
           ))}
           {meta ? <Text style={{ fontSize: 7.5, color: t.subtle, marginBottom: 1.5 }}>{meta}</Text> : null}
         </View>
@@ -268,10 +269,16 @@ function Legend({ t, m }: { t: ReportTheme; m: ReportModel }) {
   );
 }
 
+/** One plain line when the event log disagrees with the game's turns (model.turnNote). */
+export function TurnNote({ t, text }: { t: ReportTheme; text: string }) {
+  return <Text style={{ fontSize: 8.5, color: t.muted, marginTop: 8 }}>{text}</Text>;
+}
+
 export function TurnPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
   const rows = m.turns;
   const last = rows[rows.length - 1];
-  const sub = [`${rows.length} turn${rows.length === 1 ? '' : 's'}`];
+  // The game's turns, when the log agrees with them; else no count at all.
+  const sub = m.turnCount ? [`${m.turnCount} turn${m.turnCount === 1 ? '' : 's'}`] : [];
   if (m.turnOrder) sub.push(m.turnOrder === 'play' ? 'on the play' : 'on the draw');
   sub.push('life at the end of each turn');
   return (
@@ -292,6 +299,7 @@ export function TurnPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
         {last ? <Row t={t} m={m} row={last} /> : null}
         <EndingBand t={t} m={m} />
         <Legend t={t} m={m} />
+        {m.turnNote ? <TurnNote t={t} text={m.turnNote} /> : null}
       </View>
       <Footer t={t} />
       <Header t={t} dateText={m.dateText} />

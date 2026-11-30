@@ -32,14 +32,38 @@ async function render(detail = baseDetail(), share = baseShare(), options: Repor
   };
 }
 
+/** The document's title metadata, decoded from its UTF-16 string object. */
+function titleOf(text: string): string {
+  const ref = /\/Title (\d+) 0 R/.exec(text)?.[1];
+  const start = text.indexOf(`${ref} 0 obj`);
+  const body = text.slice(text.indexOf('(', start) + 1, text.indexOf(')\nendobj', start));
+  const raw = body.replace(/\\([()\\])/g, '$1');
+  const bytes = Uint8Array.from(raw, (ch) => ch.charCodeAt(0) & 0xff);
+  return new TextDecoder('utf-16be').decode(bytes.slice(2));
+}
+
 describe('game report PDF', () => {
   it('draws a two-page report with the link on both pages', async () => {
     const out = await render();
     expect(new TextDecoder().decode(out.bytes.slice(0, 5))).toBe('%PDF-');
     expect(out.pages).toBe(2);
     expect(out.links).toBe(2);
-    // The title metadata names the player's deck and the opponent.
-    expect(out.text).toMatch(/\/Title \d+ 0 R/);
+    // The title metadata names the player's deck and the opponent: by name only when shown.
+    expect(titleOf(out.text)).toBe('Game report – Izzet Spells vs Quillfeather');
+    const hidden = await render(baseDetail(), baseShare(), { theme: 'light', hideOpponentName: true });
+    expect(titleOf(hidden.text)).toBe('Game report – Izzet Spells vs Opponent');
+    expect(hidden.text).not.toContain(Array.from('Quill', (ch) => `\u0000${ch}`).join(''));
+  }, 30_000);
+
+  it('leaves out a turn table that runs past the game, and says so', async () => {
+    const detail = baseDetail();
+    detail.game.total_turns = 2;
+    detail.opening_hand = [];
+    detail.annotation = { game_id: 'game-a', note: '', tags: [] };
+    // With the table it was two pages (the one-page test below has no timeline at all).
+    const out = await render(detail);
+    expect(out.pages).toBe(1);
+    expect(out.links).toBe(1);
   }, 30_000);
 
   it('runs a long Brawl game over three or more pages, in the dark theme', async () => {

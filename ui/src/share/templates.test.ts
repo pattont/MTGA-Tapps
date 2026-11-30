@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GameDetail } from '../api';
-import { shareFileBase } from './fileName';
+import { gameFileBase, shareFileBase } from './fileName';
+import { containsName } from './names';
+import { composePost, xLength } from './xPost';
 import { formatInfo, mentionsName, shareGameFromDetail, type ShareGame } from './shareGame';
 import {
   SUGGESTION_TAGS,
@@ -23,12 +25,14 @@ const BASE: ShareGame = {
   outcomeReason: 'Opponent conceded',
   formatLabel: 'Standard Best-of-1 (Ranked)',
   turns: 14,
+  turnsAgree: true,
   durationSeconds: 275,
   startedAt: '2026-10-27T23:52:40',
   wentFirst: false,
   mulligans: 1,
-  yourDeck: 'Kanister Artifacts (X)',
+  yourDeck: 'Gearwright Artifacts (X)',
   theirDeck: 'Temur Battlecrier',
+  theirColors: 'Temur',
   opponentName: OPPONENT,
   playerName: ME,
   yourLife: 1,
@@ -40,6 +44,7 @@ const BASE: ShareGame = {
 };
 
 const game = (changes: Partial<ShareGame>): ShareGame => ({ ...BASE, ...changes });
+const recap = (g: ShareGame, hide = true) => suggestions(g, hide).find((s) => s.tag === 'Recap')?.text;
 
 /** One game for every template and every kind of ending, with both names everywhere they could leak. */
 const GAMES: Record<string, ShareGame> = {
@@ -60,7 +65,7 @@ const GAMES: Record<string, ShareGame> = {
   unknown: game({ outcome: 'unknown', outcomeReason: null, turns: null, durationSeconds: null, wentFirst: null, mulligans: null, yourLife: null, theirLife: null, yourLowestLife: null }),
   casualBo3: game({ formatLabel: 'Standard Best-of-3 (Unranked)', yourLife: 7, yourLowestLife: 7, matchGame: 'Game 2 of 3' }),
   sealed: game({ formatLabel: 'Sealed - TRK', yourDeck: 'Sealed Deck', theirDeck: 'Selesnya', yourLife: 20, theirLife: -5, yourLowestLife: 20, turns: 17 }),
-  brawl: game({ formatLabel: 'Brawl', yourDeck: 'Bella Tokens', theirDeck: null, yourLife: 25, theirLife: 0, yourLowestLife: 18 }),
+  brawl: game({ formatLabel: 'Brawl', yourDeck: 'Bella Tokens', theirDeck: null, theirColors: null, yourLife: 25, theirLife: 0, yourLowestLife: 18 }),
   rankedBrawl: game({ formatLabel: 'Brawl (Ranked)', yourDeck: null, theirDeck: 'Mono-Red' }),
   nameless: game({ opponentName: null, playerName: null }),
   noReplay: game({ hasReplay: false, outcome: 'loss', outcomeReason: 'You conceded', yourLife: 20, theirLife: 20 }),
@@ -124,21 +129,31 @@ describe('share text rules', () => {
     expect(suggestions(BASE, true)).toEqual([
       {
         tag: 'At 1 life',
-        text: "Won at 1 life. It doesn't get closer than that: Kanister Artifacts vs Temur Battlecrier, 14 turns, on the draw, after a mulligan.",
+        text: "Won at 1 life. It doesn't get closer than that: Gearwright Artifacts vs Temur Battlecrier, 14 turns, on the draw, after a mulligan.",
       },
-      { tag: 'Watch it', text: "14 turns of Kanister Artifacts vs Temur Battlecrier, on the draw. Here's the whole game." },
       {
         tag: 'Recap',
-        text: 'Won with Kanister Artifacts vs Temur Battlecrier in Ranked Standard: 14 turns, on the draw, after a mulligan. They conceded at 9 life; I was on 1.',
+        text: 'Won with Gearwright Artifacts vs Temur Battlecrier in Ranked Standard: 14 turns, on the draw, after a mulligan. They conceded at 9 life; I was on 1.',
       },
+      // Offered after the recap, never the default, and never claiming the whole game.
+      { tag: 'Watch it', text: "14 turns of Gearwright Artifacts vs Temur Battlecrier, on the draw. Here's the replay." },
     ]);
   });
 
+  it('leads with the recap when nothing stands out, and never with Watch it', () => {
+    const plain = game({ yourLife: 14, yourLowestLife: 14, theirLife: 0, outcomeReason: 'Opponent reached 0 life', turns: 10 });
+    expect(suggestions(plain, true).map((s) => s.tag)).toEqual(['Recap', 'Watch it']);
+    for (const g of Object.values(GAMES)) {
+      expect(suggestions(g, true)[0]?.tag).not.toBe('Watch it');
+      for (const s of applicableSuggestions(g, false)) expect(s.text).not.toMatch(/whole game/i);
+    }
+  });
+
   it('writes the approved YouTube title and description', () => {
-    expect(youtubeTitle(BASE, true)).toBe('Kanister Artifacts vs Temur Battlecrier: won at 1 life | MTG Arena Standard Ranked');
+    expect(youtubeTitle(BASE, true)).toBe('Gearwright Artifacts vs Temur Battlecrier: won at 1 life | MTG Arena Standard Ranked');
     expect(youtubeDescription(BASE, true)).toBe(
       [
-        'Won with Kanister Artifacts vs Temur Battlecrier in Ranked Standard, on the draw, after a mulligan.',
+        'Won with Gearwright Artifacts vs Temur Battlecrier in Ranked Standard, on the draw, after a mulligan.',
         '14 turns in 5 minutes. Final life: 1 to 9. They conceded.',
         '',
         'Tracked with Tapps Tracker · https://tappstracker.com',
@@ -156,11 +171,11 @@ describe('share text rules', () => {
         expect(text).not.toMatch(/went first|on play\b|on draw\b/i);
       }
     }
-    expect(suggestions(GAMES.casualBo3, true).at(-1)?.text).toContain('in Casual Standard BO3, game 2 of 3:');
+    expect(recap(GAMES.casualBo3)).toContain('in Casual Standard BO3, game 2 of 3:');
     expect(youtubeTitle(GAMES.casualBo3, true)).toContain('| MTG Arena Standard Casual BO3');
     expect(shareSummary(GAMES.casualBo3).format).toBe('Standard BO3 · Casual · Game 2 of 3');
-    expect(suggestions(GAMES.overkill, true).at(-1)?.text).toContain(', on the play.');
-    expect(suggestions(BASE, true).at(-1)?.text).toContain(', on the draw,');
+    expect(recap(GAMES.overkill)).toContain(', on the play.');
+    expect(recap(BASE)).toContain(', on the draw,');
   });
 
   it('offers the video only when the game has a replay', () => {
@@ -169,37 +184,36 @@ describe('share text rules', () => {
   });
 
   it('is true to the game: no claim the data does not hold', () => {
-    // Unknown result, turns, life and turn order: nothing invented.
+    // Unknown result, turns, life and turn order: nothing invented (no Watch it without a turn count).
     const unknown = applicableSuggestions(GAMES.unknown, true).map((s) => s.text);
     expect(unknown).toEqual([
-      'Played Kanister Artifacts vs Temur Battlecrier in Ranked Standard. The result was not recorded.',
-      "Kanister Artifacts vs Temur Battlecrier. Here's the whole game.",
+      'Played Gearwright Artifacts vs Temur Battlecrier in Ranked Standard. The result was not recorded.',
     ]);
     expect(shareSummary(GAMES.unknown).result).toBe('Result not recorded');
     for (const text of [...unknown, youtubeDescription(GAMES.unknown, true)]) expect(text).not.toMatch(/\bnull\b|undefined|NaN/);
     // A draw is a draw.
     for (const text of everything(GAMES.draw, true)) expect(text).not.toMatch(/\b(Won|Lost)\b/);
     // The tracker's older combined reasons are said as stored, "conceded or ...", like the report.
-    expect(suggestions(GAMES.leftWin, true).at(-1)?.text).toContain('They conceded or disconnected at 4 life; I was on 18.');
+    expect(recap(GAMES.leftWin)).toContain('They conceded or disconnected at 4 life; I was on 18.');
     expect(youtubeDescription(GAMES.longLoss, true)).toContain('I conceded or left the game.');
     expect(suggestions(GAMES.onTime, true).map((s) => s.tag)).toContain('On time');
-    expect(suggestions(GAMES.fast, true)[0].text).toBe('Over on turn 5, in about a minute: Kanister Artifacts vs Temur Battlecrier, and they conceded.');
+    expect(suggestions(GAMES.fast, true)[0].text).toBe('Over on turn 5, in about a minute: Gearwright Artifacts vs Temur Battlecrier, and they conceded.');
     expect(youtubeDescription(GAMES.decked, true)).toContain('I drew from an empty library.');
     expect(suggestions(GAMES.poisoned, true)[0].text).toBe(
-      'Poisoned out on turn 11: I got 10 poison counters from Temur Battlecrier. Lost with Kanister Artifacts, still at 6 life.',
+      'Poisoned out on turn 11: I got 10 poison counters from Temur Battlecrier. Lost with Gearwright Artifacts, still at 6 life.',
     );
     expect(suggestions(GAMES.onTime, true).find((s) => s.tag === 'On time')?.text).toBe(
-      'Win on turn 9: they timed out at 1 life. Kanister Artifacts vs Temur Battlecrier.',
+      'Win on turn 9: they timed out at 1 life. Gearwright Artifacts vs Temur Battlecrier.',
     );
   });
 
   it('names limited pools by event and set, and handles Brawl', () => {
-    expect(suggestions(GAMES.sealed, true).at(-1)?.text).toBe(
+    expect(recap(GAMES.sealed)).toBe(
       'Won with my TRK Sealed deck vs Selesnya: 17 turns, on the draw, after a mulligan. They conceded at -5 life; I was on 20.',
     );
     expect(youtubeTitle(GAMES.sealed, true)).toBe('TRK Sealed vs Selesnya: took them to -5 | MTG Arena');
     expect(shareSummary(GAMES.sealed)).toEqual({ result: 'Win', decks: 'Sealed Deck vs Selesnya', format: 'Sealed · TRK', turns: '17 turns' });
-    expect(suggestions(GAMES.brawl, true).at(-1)?.text).toContain('Bella Tokens vs my opponent in Brawl');
+    expect(recap(GAMES.brawl)).toContain('Bella Tokens vs my opponent in Brawl');
     expect(youtubeTitle(GAMES.rankedBrawl, true)).toBe('My deck vs Mono-Red: won at 1 life | MTG Arena Brawl Ranked');
   });
 
@@ -233,7 +247,7 @@ describe('share game facts', () => {
         duration_seconds: 275,
         started_at: '2026-10-27T00:49:09',
       },
-      player: { role: 'player', deck_name: 'Kanister Artifacts (X)', went_first: 1, mulligans: 0, ending_life: -1, display_name: ME },
+      player: { role: 'player', deck_name: 'Gearwright Artifacts (X)', went_first: 1, mulligans: 0, ending_life: -1, display_name: ME },
       opponent: { role: 'opponent', display_name: OPPONENT, deck_label: null, color_label: 'Rakdos', colors: 'BR', ending_life: 19 },
       life_curve: [
         { turn_number: 1, player_life: 20, opponent_life: 20 },
@@ -259,5 +273,88 @@ describe('share game facts', () => {
     expect(formatInfo('Standard Best-of-1 (Unranked)')).toMatchObject({ short: 'Standard BO1 · Casual', phrase: 'Casual Standard' });
     expect(formatInfo('Premier Draft - MSH')).toMatchObject({ short: 'Premier Draft · MSH', limited: { kind: 'Premier Draft', set: 'MSH' } });
     expect(formatInfo('Qualifier Play In Bo1 Timeless')).toMatchObject({ short: 'Qualifier Play In Bo1 Timeless', limited: null });
+  });
+});
+
+describe('hostile names', () => {
+  // [opponent name, how the note writes it, their deck name holding it]
+  const HOSTILE: Array<[string, string, string]> = [
+    ['山田', '昨日山田さんに負けた', '山田のボロス'],
+    ['김철수', '김철수가 이겼다', '김철수 Boros'],
+    ['สมชาย', 'แพ้สมชายอีกแล้ว', 'สมชาย Boros'],
+    ['José', 'GG José, well played', "José's Boros"],
+    ["O'Neil", 'O’Neil topdecked', 'O’Neil Boros'],
+    ['İlker', 'ilker topdecked', "Ilker's Boros"],
+    ['Kim Lee', 'Kim  Lee topdecked and then Kim\nLee won', 'Kim Lee Boros'],
+  ];
+
+  it("keeps every hostile form of the opponent's name out of every template, title, description and file name", () => {
+    for (const [name, note, deck] of HOSTILE) {
+      const g = game({ opponentName: name, note, theirDeck: deck, theirColors: 'Boros' });
+      const out = [
+        ...applicableSuggestions(g, true).map((s) => s.text),
+        youtubeTitle(g, true),
+        youtubeDescription(g, true),
+        shareSummary(g, true).decks,
+        gameFileBase({ yourDeck: g.yourDeck, theirDeck: deck, theirColors: 'Boros', opponentName: name, startedAt: g.startedAt }, true),
+      ];
+      for (const text of out) {
+        expect(containsName(text, name), `${name}: ${text}`).toBe(false);
+        expect(text.normalize('NFC').toLowerCase(), `${name}: ${text}`).not.toContain(name.normalize('NFC').toLowerCase());
+      }
+      // The deck keeps what is left of its name.
+      expect(youtubeTitle(g, true)).toMatch(/vs (Boros|のボロス)/);
+    }
+  });
+
+  it("names their deck as named when the name is shown, and falls back to the colours when nothing is left", () => {
+    const g = game({ opponentName: 'Zed', theirDeck: 'Zed', theirColors: 'Boros' });
+    expect(youtubeTitle(g, true)).toContain('vs Boros:');
+    expect(youtubeTitle(g, false)).toContain("vs Zed's Zed:");
+  });
+
+  it("leaves the player's own deck name exactly as they named it, and never adds their name", () => {
+    const g = game({ playerName: 'Brightmoor', yourDeck: "Brightmoor's Golgari", note: 'brightmoor wins again' });
+    const texts = [...applicableSuggestions(g, true).map((s) => s.text), youtubeTitle(g, true), youtubeDescription(g, true)];
+    expect(texts.some((t) => t.includes("Brightmoor's Golgari"))).toBe(true);
+    // The note loses it; nothing else adds it.
+    expect(shareableNote(g, true)).toBe('Me wins again');
+    for (const t of texts) expect(t.replace(/Brightmoor's Golgari/g, '')).not.toMatch(/brightmoor/i);
+  });
+
+  it('keeps the product line, handle and domain intact for a player named like the product', () => {
+    const g = game({ playerName: 'Tapps', note: 'Tapps misplayed; @tappstracker and tappstracker.com said so' });
+    const post = composePost(suggestions(g, true)[0].text, { link: '', brandLine: true, hashtag: true });
+    expect(post).toContain('@tappstracker · tappstracker.com');
+    expect(post).toContain('Me misplayed; @tappstracker and tappstracker.com said so');
+    expect(youtubeDescription(g, true)).toContain('Tracked with Tapps Tracker · https://tappstracker.com');
+  });
+});
+
+describe('one turn number per game', () => {
+  const split = game({ turnsAgree: false, turns: 4, outcome: 'loss', outcomeReason: 'You reached 0 life', yourLife: -2, theirLife: 2 });
+
+  it('names no turn and counts none when the log disagrees with the game', () => {
+    for (const text of [...applicableSuggestions(split, true).map((s) => s.text), youtubeTitle(split, true), youtubeDescription(split, true)]) {
+      expect(text).not.toMatch(/\bturns?\b/i);
+    }
+    // Turn-based suggestions and Watch it are not offered.
+    expect(applicableSuggestions(split, true).map((s) => s.tag)).not.toEqual(expect.arrayContaining(['So close']));
+    expect(applicableSuggestions(split, true).map((s) => s.tag)).not.toContain('Watch it');
+    expect(applicableSuggestions(game({ turnsAgree: false, turns: 5 }), true).map((s) => s.tag)).not.toContain('Fast');
+  });
+});
+
+describe('the default post fits X', () => {
+  it('shortens a long note at a word with an ellipsis so the post fits 280 with both lines on', () => {
+    const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
+    const g = game({ note: long });
+    const first = suggestions(g, true)[0];
+    expect(first.tag).toBe('Your note');
+    const post = composePost(first.text, { link: '', brandLine: true, hashtag: true });
+    expect(xLength(post)).toBeLessThanOrEqual(280);
+    expect(first.text).toMatch(/^word0 word1 .*word\d+…\n\nWon with /);
+    // A note that fits is left whole.
+    expect(suggestions(game({ note: 'Short and sweet.' }), true)[0].text.startsWith('Short and sweet.\n\n')).toBe(true);
   });
 });

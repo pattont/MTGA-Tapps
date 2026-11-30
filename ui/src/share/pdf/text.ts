@@ -7,7 +7,7 @@ import { formatInfo } from '../shareGame';
 
 /**
  * Code points the embedded Inter files (the Latin subset) draw, as ranges.
- * Read from the four woff2 files; a character outside them would print as
+ * Read from the four woff files; a character outside them would print as
  * nothing or a box, so the report leaves it out instead.
  */
 const INTER_RANGES: readonly [number, number][] = [

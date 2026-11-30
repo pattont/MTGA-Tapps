@@ -8,6 +8,8 @@ import { colorComboLabel } from '../colorCombos';
 import { ON_THE_DRAW, ON_THE_PLAY } from '../playDrawShare';
 import { replayState } from '../replayAvailability';
 import { cleanDeckName } from './deckName';
+import type { FileNameFacts } from './fileName';
+import { containsName, deckWithoutName } from './names';
 
 export type ShareOutcome = 'win' | 'loss' | 'draw' | 'unknown';
 
@@ -16,7 +18,13 @@ export interface ShareGame {
   outcome: ShareOutcome;
   outcomeReason: string | null;
   formatLabel: string;
+  /** The game's turns (`games.total_turns`), the number the game page shows. */
   turns: number | null;
+  /**
+   * Whether the event log agrees with `turns` (its last turn within one).
+   * When it does not, no shared sentence names a turn (share/shareGame.turnFacts).
+   */
+  turnsAgree: boolean;
   durationSeconds: number | null;
   startedAt: string;
   wentFirst: boolean | null;
@@ -25,6 +33,8 @@ export interface ShareGame {
   yourDeck: string | null;
   /** The opponent's deck as the game page names it, else its colours' name. */
   theirDeck: string | null;
+  /** The opponent's colours' name ("Temur"), the fallback for a deck name hiding takes away. */
+  theirColors: string | null;
   opponentName: string | null;
   /** Your own Arena name: only ever used to keep it out of shared text. */
   playerName: string | null;
@@ -71,10 +81,70 @@ export function matchGameText(detail: Pick<GameDetail, 'game' | 'match_games'>):
   return games >= number ? `Game ${number} of ${games}` : `Game ${number}`;
 }
 
+/** The opponent's colours' name from the game page: its colour label, else the combination's name. */
+export function opponentColorsName(detail: Pick<GameDetail, 'opponent'>): string | null {
+  return text(detail.opponent.color_label) ?? colorComboLabel(detail.opponent.colors);
+}
+
+export interface TurnFacts {
+  /** `games.total_turns`; null when not recorded. */
+  turns: number | null;
+  /** The last turn in the game's printed event log; null without one. */
+  logTurn: number | null;
+  /** The log's last turn is within one of `turns` (or either is unknown). */
+  agree: boolean;
+  /** The log stops more than a turn before the game's last turn. */
+  logStopsEarly: boolean;
+  /** The log runs more than a turn past the game's turns (events filed under the wrong game). */
+  logRunsPast: boolean;
+}
+
+/**
+ * One turn number per game, for the dialog and the report alike. When the
+ * event log and `total_turns` disagree by more than one, no sentence says
+ * "on turn N" and nothing counts turns; the report says the log stops early,
+ * or leaves out a turn table that belongs to another game.
+ */
+export function turnFacts(detail: Pick<GameDetail, 'game' | 'timeline'>): TurnFacts {
+  const turns = positive(detail.game.total_turns);
+  const logged = (detail.timeline ?? []).map((row) => row.turn_number ?? 0).filter((turn) => turn > 0);
+  const logTurn = logged.length ? Math.max(...logged) : null;
+  const diff = turns !== null && logTurn !== null ? logTurn - turns : 0;
+  return { turns, logTurn, agree: Math.abs(diff) <= 1, logStopsEarly: diff < -1, logRunsPast: diff > 1 };
+}
+
+/**
+ * The opponent's deck as a shared game names it: with Hide opponent's name
+ * on, their player name taken out of it ("Zed's Boros" → "Boros"), and the
+ * colours' name when nothing is left. The player's own deck name is never
+ * touched.
+ */
+export function shownOpponentDeck(
+  deck: string | null | undefined,
+  colors: string | null | undefined,
+  opponentName: string | null | undefined,
+  hideOpponentName: boolean,
+): string | null {
+  const named = String(deck ?? '').trim() || null;
+  const shown = hideOpponentName ? deckWithoutName(named, opponentName) : named;
+  return shown ?? (String(colors ?? '').trim() || null);
+}
+
+/** The game page payload's facts for the one file-name rule (share/fileName.gameFileBase). */
+export function fileFactsOf(detail: Pick<GameDetail, 'game' | 'player' | 'opponent'>): FileNameFacts {
+  return {
+    yourDeck: text(detail.player.deck_name),
+    theirDeck: opponentDeckName(detail),
+    theirColors: opponentColorsName(detail),
+    opponentName: text(detail.opponent.display_name),
+    startedAt: detail.game.started_at ?? '',
+  };
+}
+
 export function shareGameFromDetail(detail: GameDetail): ShareGame {
   const { game, player, opponent } = detail;
-  const theirDeck =
-    opponentDeckName(detail) ?? text(opponent.commanders?.map((commander) => commander.card_name).join(' & '));
+  const theirDeck = opponentDeckName(detail);
+  const turnsOf = turnFacts(detail);
   const lives = (detail.life_curve ?? []).map((point) => point.player_life).filter((life) => Number.isFinite(life));
   const yourLife = player.ending_life ?? null;
   if (yourLife !== null) lives.push(yourLife);
@@ -83,13 +153,15 @@ export function shareGameFromDetail(detail: GameDetail): ShareGame {
     outcome: outcomeOf(game.outcome),
     outcomeReason: text(game.outcome_reason),
     formatLabel: game.format_label ?? '',
-    turns: positive(game.total_turns),
+    turns: turnsOf.turns,
+    turnsAgree: turnsOf.agree,
     durationSeconds: positive(game.duration_seconds),
     startedAt: game.started_at ?? '',
     wentFirst: player.went_first === 1 ? true : player.went_first === 0 ? false : null,
     mulligans: player.mulligans ?? null,
     yourDeck: text(player.deck_name),
     theirDeck,
+    theirColors: opponentColorsName(detail),
     opponentName: text(opponent.display_name),
     playerName: text(player.display_name),
     yourLife,
@@ -153,7 +225,7 @@ export function isGenericLimitedDeck(game: ShareGame): boolean {
   return Boolean(formatInfo(game.formatLabel).limited) && /^(sealed|draft) deck$/i.test(game.yourDeck ?? '');
 }
 
-/** Your deck as a name: "Kanister Artifacts", "TRK Sealed" for a limited pool. */
+/** Your deck as a name: "Gearwright Artifacts", "TRK Sealed" for a limited pool. */
 export function yourDeckLabel(game: ShareGame): string {
   const limited = formatInfo(game.formatLabel).limited;
   if (limited && isGenericLimitedDeck(game)) return `${limited.set} ${limited.kind}`;
@@ -167,10 +239,9 @@ export function sideText(game: ShareGame): string | null {
 }
 
 
-/** True when `name` appears in `value`, ignoring case. */
+/** Whether the name appears in the text, under the one name rule (share/names.containsName). */
 export function mentionsName(value: string, name: string | null | undefined): boolean {
-  const needle = String(name ?? '').trim().toLowerCase();
-  return needle.length > 0 && value.toLowerCase().includes(needle);
+  return containsName(value, name);
 }
 
 /** The opening hand's cards, by kind, for the PDF tab's drawing: lands, creatures, other spells. */

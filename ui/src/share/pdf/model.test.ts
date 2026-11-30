@@ -22,7 +22,7 @@ describe('report file name', () => {
 
   it('is the exported video’s name with .pdf: one rule for both files', () => {
     for (const [yours, theirs, date] of [
-      ['Kanister Artifacts (X)', 'Temur Battlecrier', '2026-10-27T23:52:40'],
+      ['Gearwright Artifacts (X)', 'Temur Battlecrier', '2026-10-27T23:52:40'],
       ['Izzet Spells (2) (X)', null, '2026-01-02'],
       ["Lórien's  Elves!!", '(X)', ''],
     ] as const) {
@@ -330,5 +330,64 @@ describe('report model', () => {
     detail.game.outcome = null;
     const m = buildReportModel(detail, { ...baseShare(), outcome_reason: 'Life totals: You 3 - 4 Opponent' }, light);
     expect(m.ending).toMatchObject({ result: 'unknown', headline: 'Game over', tileWord: 'UNKNOWN' });
+  });
+});
+
+describe('report model: one turn number', () => {
+  it('names no turn and notes where the log stops when it stops early', () => {
+    const detail = baseDetail();
+    detail.game.total_turns = 12;
+    const m = buildReportModel(detail, { ...baseShare(), ended_turn: 6 }, light);
+    expect(m.ending.sentence).not.toMatch(/turn \d/);
+    expect(m.turns.length).toBeGreaterThan(0);
+    expect(m.turnNote).toBe('The log for this game stops at turn 6.');
+    expect(m.turnCount).toBeNull();
+  });
+
+  it('leaves out a turn table that runs past the game (another game’s events) and says so', () => {
+    const detail = baseDetail();
+    detail.game.total_turns = 2;
+    const m = buildReportModel(detail, { ...baseShare(), ended_turn: 6 }, light);
+    expect(m.turns).toEqual([]);
+    expect(m.lifePoints).toBeNull();
+    expect(m.turnNote).toBe('Turn by turn is not available for this game.');
+    expect(m.ending.sentence).not.toMatch(/turn \d/);
+  });
+
+  it('uses the game’s turns, not the log’s, when they agree within one', () => {
+    const detail = baseDetail();
+    const m = buildReportModel(detail, { ...baseShare(), ended_turn: 40 }, light);
+    expect(m.ending.sentence).toBe('Opponent reached 0 life on turn 6.');
+    expect(m.turnNote).toBeNull();
+    expect(m.turnCount).toBe(6);
+  });
+});
+
+describe('report model: names', () => {
+  it("takes the opponent's name out of their deck name, the title and the file name while hidden", () => {
+    const detail = baseDetail();
+    detail.opponent.deck_label = "Quillfeather's Stompy";
+    const hidden = buildReportModel(detail, baseShare(), { theme: 'dark', hideOpponentName: true });
+    expect(hidden.oppDeck).toBe('Stompy');
+    expect(hidden.fileName).toBe('izzet-spells-vs-stompy-2026-08-12.pdf');
+    expect(JSON.stringify(hidden)).not.toMatch(/quillfeather/i);
+    detail.opponent.deck_label = 'Quillfeather';
+    expect(buildReportModel(detail, baseShare(), { theme: 'dark', hideOpponentName: true }).oppDeck).toBe('Mono-Green');
+    expect(buildReportModel(detail, baseShare(), light).oppDeck).toBe('Quillfeather');
+  });
+
+  it('scrubs a note written with decomposed accents and a split name, after composing', () => {
+    const detail = baseDetail();
+    detail.opponent.display_name = 'José Luis';
+    detail.annotation = { game_id: 'game-a', note: 'José\nLuis topdecked. GG josé luis', tags: [] };
+    const m = buildReportModel(detail, baseShare(), { theme: 'light', hideOpponentName: true });
+    expect(m.note?.paragraphs).toEqual(['My opponent topdecked. GG my opponent']);
+  });
+
+  it("leaves the player's own deck name as they named it, even with their own Arena name in it", () => {
+    const detail = baseDetail();
+    detail.player.deck_name = "Marisol's Izzet";
+    const m = buildReportModel(detail, baseShare(), { theme: 'light', hideOpponentName: true });
+    expect(m.myDeck).toBe("Marisol's Izzet");
   });
 });

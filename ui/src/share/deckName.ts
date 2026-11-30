@@ -1,8 +1,8 @@
 /** Deck names as they read in anything shared (posts, the report, file names). */
 
 /**
- * The name without every trailing tag in parentheses: "Kanister Artifacts
- * (X)" → "Kanister Artifacts", "Izzet Spells (2) (X)" → "Izzet Spells".
+ * The name without every trailing tag in parentheses: "Gearwright Artifacts
+ * (X)" → "Gearwright Artifacts", "Izzet Spells (2) (X)" → "Izzet Spells".
  * May leave nothing ("(X)" → "").
  */
 export function withoutTags(name: string | null | undefined): string {
