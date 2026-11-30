@@ -352,8 +352,8 @@ Opponents section, with the grid's sort, page and search as they were (kept for 
 browser tab's session).
 
 **On each deck page**, Matchups (after Formats) is a list of opponent decks with the
-same pips, tag and faced bar, the record with a win/loss bar, Game 1 and Games 2–3
-columns when the rows hold Bo3 games, search and ten lines a page. A named deck links
+same pips, tag and faced bar, the record with a win/loss bar, Bo3 game 1 and
+Bo3 games 2–3 columns when the rows hold Bo3 games, search and ten lines a page. A named deck links
 to its page with this deck as the filter, which then leaves out "your decks against
 it"; Back returns to Matchups. Vs Opponent Colors follows Matchups.
 

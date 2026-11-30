@@ -1445,7 +1445,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   suggestions use the page's Format filter, else Standard. Settings → Deck naming lists
   the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: section `deck-matchups` after Formats,
   `components/MatchupsTable.tsx`, a list (pips, source tag, faced bar, win/loss bar beside
-  the record, Game 1 / Games 2–3 columns only when the rows hold Bo3 games, search, 10 rows
+  the record, Bo3 game 1 / Bo3 games 2–3 columns only when the rows hold Bo3 games, search, 10 rows
   a page, grouped like the Overview grid with the same switch) whose named decks link to
   their page with the deck in its filters (so no "Your decks against it" table); Back
   lands on `deck-matchups`. `deck-opponent-colors` (Vs Opponent Colors) follows it on

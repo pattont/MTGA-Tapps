@@ -106,7 +106,7 @@ describe('MatchupsTable', () => {
       }),
       ...BO1_ROWS,
     ]);
-    expect(headers()).toEqual(['Opponent deck', 'Faced', 'Record', 'Win rate', 'Game 1', 'Games 2–3']);
+    expect(headers()).toEqual(['Opponent deck', 'Faced', 'Record', 'Win rate', 'Bo3 game 1', 'Bo3 games 2–3']);
     const auras = bodyRows().find((tr) => tr.textContent?.includes('Mono-White Auras'));
     expect(numbers(auras!)).toEqual(['11', '4–7', '36%', '40%', '33%']);
   });

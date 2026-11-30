@@ -152,14 +152,14 @@ function makeColumns(bo3: boolean, maxGames: number, filters: SnapshotFilters): 
     columns.push(
       {
         key: 'g1',
-        header: 'Game 1',
+        header: 'Bo3 game 1',
         numeric: true,
         render: (line) => <RateCell rate={line.g1} />,
         sortValue: rateSort((line) => line.g1),
       },
       {
         key: 'later',
-        header: 'Games 2–3',
+        header: 'Bo3 games 2–3',
         numeric: true,
         render: (line) => <RateCell rate={line.later} />,
         sortValue: rateSort((line) => line.later),
