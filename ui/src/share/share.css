@@ -6,7 +6,8 @@
 .share-modal {
   --share-x: #1d9bf0;
   --share-youtube: #ff3d3d;
-  --share-pad: 22px;
+  /* The side padding of the dashboard's other dialogs. */
+  --share-pad: 24px;
 }
 
 :root[data-theme='light'] .share-modal {
@@ -31,7 +32,7 @@
   flex: 0 0 auto;
   align-items: flex-start;
   margin: 0;
-  padding: 18px var(--share-pad) 12px;
+  padding: 20px var(--share-pad) 12px;
 }
 
 .share-summary {
