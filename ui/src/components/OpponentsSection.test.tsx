@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
@@ -495,5 +495,169 @@ describe('OpponentsSection', () => {
       expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('16 games');
     });
 
+  });
+});
+
+describe('OpponentsSection for one deck (the deck page)', () => {
+  const DECK = 'Boros Mouse';
+  const DECK_VIEW_KEY = 'tapps.deck.opponentsView';
+  const ROWS: MatchupRow[] = [
+    { ...row('Mono-White Lifegain', DECK, 6, 4), g1_wins: 1, g1_losses: 1, later_wins: 2, later_losses: 0 },
+    row('Orzhov Lifegain', DECK, 1, 3),
+    row('Dimir Control', DECK, 2, 6),
+    row(null, DECK, 10, 10),
+  ];
+  const INFO: MatchupDeckInfo[] = [
+    { opponent_deck: 'Mono-White Lifegain', colors: 'W', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+    { opponent_deck: 'Orzhov Lifegain', colors: 'WB', source: 'rule', type: 'Lifegain', group: 'Lifegain' },
+    { opponent_deck: 'Dimir Control', colors: 'UB', source: 'ai', type: 'Control', group: 'Dimir Control' },
+  ];
+  let stored: Record<string, string>;
+
+  beforeEach(() => {
+    stored = {};
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((key: string) => stored[key] ?? null),
+      setItem: vi.fn((key: string, value: string) => {
+        stored[key] = value;
+      }),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '#');
+  });
+
+  function deckProps(overrides: Partial<OpponentsSectionProps> = {}): OpponentsSectionProps {
+    return {
+      deck: DECK,
+      matchups: ROWS,
+      matchupDecks: INFO,
+      opponentColors: COLORS,
+      filters: { days: 30 },
+      ...overrides,
+    };
+  }
+
+  function headerTexts(table: HTMLElement): string[] {
+    return within(table)
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent?.replace(/[↕↑↓]/g, '').trim() ?? '');
+  }
+
+  it('shows Decks, Colors and Commanders (only with commanders), never People, under its own id', () => {
+    const { rerender } = render(<OpponentsSection {...deckProps()} />);
+    expect(document.getElementById('deck-opponents')).not.toBeNull();
+    expect(document.getElementById('opponents')).toBeNull();
+    const names = () => within(screen.getByRole('group', { name: 'Opponents view' })).getAllByRole('button').map((b) => b.textContent);
+    expect(names()).toEqual(['Decks', 'Colors']);
+    rerender(<OpponentsSection {...deckProps({ commanders: <p>Commander table</p> })} />);
+    expect(names()).toEqual(['Decks', 'Colors', 'Commanders']);
+  });
+
+  it('draws one deck as the grid: Record, then Bo3 game 1 and Bo3 games 2–3, with tiles above', () => {
+    render(<OpponentsSection {...deckProps()} />);
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(headerTexts(table)).toEqual(['Opponent deck', 'Faced', 'Record', 'Bo3 game 1', 'Bo3 games 2–3']);
+    const lifegain = within(table).getByRole('link', { name: 'Lifegain' });
+    expect(lifegain).toHaveAttribute('href', '#/matchup/Lifegain?group=1&deck=Boros+Mouse&days=30');
+    // Record is the deck's total; the Bo3 halves are the rows' game numbers.
+    expect(screen.getByRole('link', { name: /^Lifegain vs Boros Mouse: 7–7 in 14 games/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Lifegain, Bo3 game 1: 1–1 in 2 games/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Lifegain, Bo3 games 2–3: 2–0 in 2 games/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveAttribute(
+      'href',
+      '#/matchup/Lifegain?group=1&deck=Boros+Mouse&days=30',
+    );
+  });
+
+  it('has no Bo3 columns without Bo3 games', () => {
+    render(<OpponentsSection {...deckProps({ matchups: [row('Dimir Control', DECK, 2, 6)] })} />);
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(headerTexts(table)).toEqual(['Opponent deck', 'Faced', 'Record']);
+  });
+
+  it('sorts the Bo3 columns by win rate', async () => {
+    const user = userEvent.setup();
+    const rows = [
+      { ...row('Dimir Control', DECK, 4, 1), g1_wins: 0, g1_losses: 2 },
+      { ...row('Azorius Control', DECK, 1, 4), g1_wins: 2, g1_losses: 0 },
+    ];
+    render(<OpponentsSection {...deckProps({ matchups: rows, matchupDecks: [] })} />);
+    await user.click(screen.getByRole('button', { name: 'Bo3 game 1' }));
+    const labels = within(screen.getByRole('table', { name: 'Record against opponent decks' }))
+      .getAllByRole('rowheader')
+      .map((cell) => cell.querySelector('.opponent-grid-label-text')?.textContent);
+    expect(labels).toEqual(['Azorius Control', 'Dimir Control']);
+  });
+
+  it('shows the colors with this deck in their links, the Colors summary above them', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...deckProps({ colorsSummary: <p>Best and worst</p> })} />);
+    await user.click(viewButton('Colors'));
+    expect(screen.getByText('Best and worst')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Record by opponent color combination' });
+    expect(headerTexts(table)).toEqual(['Opponent colors', 'Faced', 'Record']);
+    expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute(
+      'href',
+      gamesRouteHash({ deck: DECK, colors: 'WU' }),
+    );
+  });
+
+  it('remembers the view under its own key, apart from the Overview', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...deckProps()} />);
+    await user.click(viewButton('Colors'));
+    expect(stored).toEqual({ 'tapps.deck.opponentsView': 'colors' });
+    expect(stored[VIEW_KEY]).toBeUndefined();
+  });
+
+  it('opens on the first view with rows when the remembered one has none, keeping the choice', () => {
+    stored[DECK_VIEW_KEY] = 'decks';
+    render(<OpponentsSection {...deckProps({ matchups: [], commanders: <p>Commander table</p> })} />);
+    expect(viewButton('Colors')).toHaveAttribute('aria-pressed', 'true');
+    expect(stored[DECK_VIEW_KEY]).toBe('decks');
+  });
+
+  it('opens on Commanders when neither decks nor colors have rows', () => {
+    render(<OpponentsSection {...deckProps({ matchups: [], opponentColors: [], commanders: <p>Commander table</p> })} />);
+    expect(viewButton('Commanders')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Commander table')).toBeInTheDocument();
+  });
+
+  it('keeps search, sort and page per deck for the tab when shown again', async () => {
+    const many = Array.from({ length: 15 }, (_, index) =>
+      row(`Deck ${String(index + 1).padStart(2, '0')}`, DECK, 30 - index, 0),
+    );
+    const user = userEvent.setup();
+    const first = render(<OpponentsSection {...deckProps({ matchups: many, matchupDecks: [] })} />);
+    await user.click(screen.getByRole('button', { name: /^Opponent deck/ }));
+    await user.click(screen.getByRole('button', { name: /^Opponent deck/ }));
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Deck 01');
+    first.unmount();
+
+    const again = render(<OpponentsSection {...deckProps({ matchups: many, matchupDecks: [] })} />);
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toHaveTextContent('Deck 01');
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).not.toHaveTextContent('Deck 15');
+    await user.type(screen.getByRole('searchbox', { name: 'Search opponent decks' }), 'deck 1');
+    again.unmount();
+
+    render(<OpponentsSection {...deckProps({ matchups: many, matchupDecks: [] })} />);
+    expect(screen.getByRole('searchbox', { name: 'Search opponent decks' })).toHaveValue('deck 1');
+    // Another deck starts fresh, and the Overview's search is its own.
+    cleanup();
+    render(<OpponentsSection {...deckProps({ deck: 'Izzet Spells', matchups: many, matchupDecks: [] })} />);
+    expect(screen.getByRole('searchbox', { name: 'Search opponent decks' })).toHaveValue('');
+    expect(sessionStorage.getItem('tapps.overview.opponentsSearch')).toBeNull();
+  });
+
+  it('marks the history entry for its own section on a plain click', () => {
+    render(<OpponentsSection {...deckProps()} />);
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    fireEvent.click(within(table).getByRole('link', { name: 'Lifegain' }), { button: 0 });
+    expect(takeReturnSection()).toBe('deck-opponents');
   });
 });

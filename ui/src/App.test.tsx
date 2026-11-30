@@ -1453,7 +1453,9 @@ describe('App', () => {
     );
     expect(screen.getAllByText('Mouse Mentor').length).toBeGreaterThan(0);
     expect(screen.getByText('Signature card: Mouse Mentor')).toBeInTheDocument();
-    expect(document.getElementById('deck-matchups')).toHaveTextContent('opponents with only a color name');
+    // Matchups and Vs Opponent Colors are one Opponents section, as on the Overview.
+    expect(document.getElementById('deck-opponents')).toHaveTextContent('What this deck plays against');
+    expect(document.getElementById('deck-matchups')?.closest('#deck-opponents')).not.toBeNull();
     const lastPlayed = document.querySelector('.deck-last-played');
     expect(lastPlayed).toHaveTextContent(/^Last played .+ · .+ago$/);
     expect(lastPlayed?.querySelector('time')).toHaveAttribute('datetime', '2026-06-04T00:10:00');

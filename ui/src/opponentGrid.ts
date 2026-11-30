@@ -202,13 +202,19 @@ export function gridRowHref(row: GridRow, filters: SnapshotFilters): string | un
 }
 
 export interface OpponentGridModel {
-  /** Your deck names, most games first. */
+  /** Your deck names, most games first (one deck's grid: its Bo3 halves). */
   columns: string[];
   rows: GridRow[];
   totalGames: number;
   /** The most games of any named row, for the faced bar ("Not named" would flatten it). */
   maxGames: number;
+  /** The columns sort by win rate, not by games (one deck's Bo3 halves). */
+  rateColumns?: boolean;
 }
+
+/** One deck's grid columns: the Bo3 halves, by Arena's game number. */
+export const BO3_GAME_1 = 'Bo3 game 1';
+export const BO3_LATER_GAMES = 'Bo3 games 2–3';
 
 export type GridSortKey = 'label' | 'games' | 'total' | `deck:${string}`;
 
@@ -306,6 +312,46 @@ export function buildDeckGrid(
   return finish(columns, [...byOpponent.values()]);
 }
 
+/**
+ * One deck's opponent decks (the deck page): the rows of ``buildDeckGrid``
+ * with the deck's record as the row total and, when any row holds Bo3 games,
+ * the Bo3 game 1 and Bo3 games 2–3 records as its two columns (sorted by
+ * win rate). Rows are grouped as the Overview's grid groups them.
+ */
+export function buildSingleDeckGrid(
+  rows: MatchupRow[] | null | undefined,
+  info?: MatchupDeckInfo[] | null,
+  { grouping = 'exact' }: Pick<DeckGridOptions, 'grouping'> = {},
+): OpponentGridModel {
+  const usable = usableMatchupRows(rows);
+  const base = buildDeckGrid(usable, info, { grouping, maxColumns: 0 });
+  const bo3 = usable.some((row) => row.g1_wins + row.g1_losses + row.later_wins + row.later_losses > 0);
+  if (!bo3) {
+    return base;
+  }
+  const groups = groupOpponentNames(usable, info, grouping);
+  const halves = new Map<string, { g1: GridCell; later: GridCell }>();
+  for (const row of usable) {
+    const group = row.opponent_deck === null ? undefined : groups.get(row.opponent_deck);
+    const key = group ? group.key : NOT_NAMED_KEY;
+    let half = halves.get(key);
+    if (!half) {
+      half = { g1: emptyCell(), later: emptyCell() };
+      halves.set(key, half);
+    }
+    // The Bo3 halves count decided games only (the rows carry no draws for them).
+    addTo(half.g1, { games: row.g1_wins + row.g1_losses, wins: row.g1_wins, losses: row.g1_losses });
+    addTo(half.later, { games: row.later_wins + row.later_losses, wins: row.later_wins, losses: row.later_losses });
+  }
+  for (const gridRow of base.rows) {
+    const half = halves.get(gridRow.key);
+    if (half) {
+      gridRow.cells = { [BO3_GAME_1]: half.g1, [BO3_LATER_GAMES]: half.later };
+    }
+  }
+  return { ...base, columns: [BO3_GAME_1, BO3_LATER_GAMES], rateColumns: true };
+}
+
 /** Opponent colour combinations down the side, your decks across the top. */
 export function buildColorGrid(
   totals: OpponentColorRow[] | null | undefined,
@@ -354,7 +400,7 @@ export function buildColorGrid(
   return finish(columns, rows);
 }
 
-function sortValue(row: GridRow, key: GridSortKey): number | string | null {
+function sortValue(row: GridRow, key: GridSortKey, rateColumns = false): number | string | null {
   if (key === 'label') {
     return row.label;
   }
@@ -365,6 +411,9 @@ function sortValue(row: GridRow, key: GridSortKey): number | string | null {
     return rateOf(row.total.wins, row.total.losses).rate;
   }
   const cell = row.cells[key.slice('deck:'.length)];
+  if (rateColumns) {
+    return cell ? rateOf(cell.wins, cell.losses).rate : null;
+  }
   return cell && cell.games > 0 ? cell.games : null;
 }
 
@@ -373,14 +422,14 @@ function sortValue(row: GridRow, key: GridSortKey): number | string | null {
  * games, no games with that deck) goes last either way, and "Not named"
  * after it; ties go to more games, then the label.
  */
-export function sortGridRows(rows: GridRow[], sort: GridSort): GridRow[] {
+export function sortGridRows(rows: GridRow[], sort: GridSort, rateColumns = false): GridRow[] {
   const sign = sort.direction === 'asc' ? 1 : -1;
   return [...rows].sort((left, right) => {
     if (left.notNamed !== right.notNamed) {
       return left.notNamed ? 1 : -1;
     }
-    const leftValue = sortValue(left, sort.key);
-    const rightValue = sortValue(right, sort.key);
+    const leftValue = sortValue(left, sort.key, rateColumns);
+    const rightValue = sortValue(right, sort.key, rateColumns);
     if (leftValue === null || rightValue === null) {
       if (leftValue !== rightValue) {
         return leftValue === null ? 1 : -1;

@@ -37,6 +37,13 @@ export interface OpponentGridProps {
   emptyText: string;
   /** The count line's noun; derived from rowHeader when absent. */
   rowNoun?: { one: string; many: string };
+  /** The total column's heading; "All your decks" unless one deck's grid says otherwise. */
+  totalHeader?: string;
+  /** What a cell's title says after the row's label, for the total (true) or a column:
+   * " vs <column>" by default. */
+  cellPhrase?: (column: string, total: boolean) => string;
+  /** One deck's grid (the deck page): a few columns, so the label column is not pinned. */
+  single?: boolean;
 }
 
 const DEFAULT_SORT: GridSort = { key: 'games', direction: 'desc' };
@@ -114,11 +121,16 @@ function gamesText(games: number): string {
   return `${games} ${games === 1 ? 'game' : 'games'}`;
 }
 
-function cellTitle(row: GridRow, deck: string, cell: GridCell | undefined): string {
+/** What a cell's title says after the row's label: " vs <your deck>" by default. */
+function defaultPhrase(column: string): string {
+  return ` vs ${column}`;
+}
+
+function cellTitle(row: GridRow, phrase: string, cell: GridCell | undefined): string {
   if (!cell || cell.games <= 0) {
-    return `${row.label} vs ${deck}: no games`;
+    return `${row.label}${phrase}: no games`;
   }
-  return `${row.label} vs ${deck}: ${cell.wins}–${cell.losses} in ${gamesText(cell.games)}`;
+  return `${row.label}${phrase}: ${cell.wins}–${cell.losses} in ${gamesText(cell.games)}`;
 }
 
 function SortHeader({
@@ -157,19 +169,20 @@ function SortHeader({
 
 function RateCellView({
   row,
-  deck,
+  phrase,
   cell,
   className,
   href,
 }: {
   row: GridRow;
-  deck: string;
+  /** What the cell's title says after the row's label (" vs Boros Mouse"). */
+  phrase: string;
   cell: GridCell | undefined;
   className?: string;
   /** The row's page; absent for rows that open nothing. */
   href?: string;
 }) {
-  const title = cellTitle(row, deck, cell);
+  const title = cellTitle(row, phrase, cell);
   const classes = ['opponent-grid-cell', className];
   if (!cell || cell.games <= 0) {
     classes.push('opponent-grid-cell-empty');
@@ -304,6 +317,9 @@ export function OpponentGrid({
   labelHref,
   emptyText,
   rowNoun,
+  totalHeader = ALL_DECKS,
+  cellPhrase = defaultPhrase,
+  single = false,
 }: OpponentGridProps) {
   const shownRows = rows ?? model.rows;
   const [memory] = useState(() => readMemory(memoryKey));
@@ -314,7 +330,10 @@ export function OpponentGrid({
     requestedSort.key.startsWith('deck:') && !model.columns.includes(requestedSort.key.slice('deck:'.length))
       ? DEFAULT_SORT
       : requestedSort;
-  const sortedRows = useMemo(() => sortGridRows(shownRows, sort), [shownRows, sort]);
+  const sortedRows = useMemo(
+    () => sortGridRows(shownRows, sort, model.rateColumns),
+    [shownRows, sort, model.rateColumns],
+  );
 
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   const requestedPage = pagination.key === paginationKey ? pagination.page : 1;
@@ -356,7 +375,7 @@ export function OpponentGrid({
   const namedCount = shownRows.filter((row) => !row.notNamed).length;
 
   return (
-    <div className="opponent-grid table-container">
+    <div className={single ? 'opponent-grid opponent-grid-single table-container' : 'opponent-grid table-container'}>
       <div className="opponent-grid-scroll" role="region" aria-label={caption} tabIndex={0}>
         <table>
           <caption>{caption}</caption>
@@ -364,8 +383,8 @@ export function OpponentGrid({
             <tr>
               <SortHeader label={rowHeader} sortKey="label" sort={sort} className="opponent-grid-label-head" onSort={changeSort} />
               <SortHeader label="Faced" sortKey="games" sort={sort} className="opponent-grid-faced-head" onSort={changeSort} />
-              <SortHeader label={ALL_DECKS} sortKey="total" sort={sort} className="opponent-grid-deck-head opponent-grid-total" onSort={changeSort}>
-                <span className="opponent-grid-deck-name">{ALL_DECKS}</span>
+              <SortHeader label={totalHeader} sortKey="total" sort={sort} className="opponent-grid-deck-head opponent-grid-total" onSort={changeSort}>
+                <span className="opponent-grid-deck-name">{totalHeader}</span>
               </SortHeader>
               {model.columns.map((deck) => (
                 <SortHeader
@@ -388,7 +407,7 @@ export function OpponentGrid({
                 <FacedCell row={row} model={model} />
                 <RateCellView
                   row={row}
-                  deck={ALL_DECKS}
+                  phrase={cellPhrase(totalHeader, true)}
                   cell={row.total}
                   className="opponent-grid-total"
                   href={row.opensFocus ? rowHref?.(row) : undefined}
@@ -397,7 +416,7 @@ export function OpponentGrid({
                   <RateCellView
                     key={deck}
                     row={row}
-                    deck={deck}
+                    phrase={cellPhrase(deck, false)}
                     cell={row.cells[deck]}
                     href={row.opensFocus ? rowHref?.(row) : undefined}
                   />

@@ -1645,6 +1645,28 @@ th.center .table-sort {
   background: linear-gradient(var(--grid-row-bg), var(--grid-row-bg)), var(--panel);
 }
 
+/* One deck's grid has a few columns and never scrolls sideways: the label
+   column is not pinned and takes the section's own background. */
+.opponent-grid-single .opponent-grid-label,
+.opponent-grid-single .opponent-grid-label-head {
+  position: static;
+}
+
+.opponent-grid-single tbody .opponent-grid-label {
+  background: none;
+}
+
+/* One deck's tiles keep the Overview's thirds, however many there are. */
+.opponents-section-single .opponents-section-tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+  .opponents-section-single .opponents-section-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .opponent-grid .opponent-grid-label {
   min-width: 180px;
   padding: 4px 10px;
@@ -2759,36 +2781,6 @@ a.opponent-grid-tile:hover {
   margin: 0 16px 2px;
   color: var(--muted);
   font-size: 0.78rem;
-}
-
-/* --- Deck page Matchups: the grid's row label and faced bar, one deck's list --- */
-
-.deck-matchups .opponent-grid-label-inner {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.deck-matchups-not-named .opponent-grid-label-inner {
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.deck-matchups-record {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  font-variant-numeric: tabular-nums;
-}
-
-.deck-matchups-record .win-rate-track {
-  width: 72px;
-}
-
-/* A fixed width keeps the bars in one column when records differ in length. */
-.deck-matchups-record-text {
-  min-width: 5.5ch;
-  text-align: right;
 }
 
 .win-rate-track {

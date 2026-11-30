@@ -5,6 +5,7 @@ import { LOW_SAMPLE, rateOf } from '../matchups';
 import {
   buildColorGrid,
   buildDeckGrid,
+  buildSingleDeckGrid,
   cellRate,
   gridRowHref,
   hasGroups,
@@ -25,16 +26,28 @@ export interface OpponentsSectionProps {
   matchups: MatchupRow[] | undefined;
   matchupDecks: MatchupDeckInfo[] | undefined;
   opponentColors: OpponentColorRow[] | undefined;
-  opponentColorDecks: OpponentColorDeckRow[] | undefined;
-  /** The Most-faced people table and its footer, built by the page. */
-  people: ReactNode;
+  opponentColorDecks?: OpponentColorDeckRow[] | undefined;
+  /** The Most-faced people table and its footer, built by the page (the Overview). */
+  people?: ReactNode;
   /** The page's filters, carried in each opponent deck's address. */
   filters: SnapshotFilters;
+  /**
+   * One deck's section (the deck page): its rows only, a Record column and
+   * the Bo3 halves in place of your decks, this deck in every link, a view
+   * remembered apart from the Overview's, and no People view.
+   */
+  deck?: string;
+  /** Deck mode: the Commanders view (Brawl), shown only when given. */
+  commanders?: ReactNode;
+  /** Deck mode: above the Colors grid (Best / Worst Against). */
+  colorsSummary?: ReactNode;
 }
 
-type OpponentsView = 'decks' | 'colors' | 'people';
+type OpponentsView = 'decks' | 'colors' | 'people' | 'commanders';
 
 const VIEW_STORAGE_KEY = 'tapps.overview.opponentsView';
+/** The deck page's view, one choice for every deck, apart from the Overview's. */
+const DECK_VIEW_STORAGE_KEY = 'tapps.deck.opponentsView';
 /** The Decks search, kept for the tab's session like the grid's sort and page. */
 const SEARCH_STORAGE_KEY = 'tapps.overview.opponentsSearch';
 const VIEWS: { id: OpponentsView; label: string }[] = [
@@ -42,50 +55,59 @@ const VIEWS: { id: OpponentsView; label: string }[] = [
   { id: 'colors', label: 'Colors' },
   { id: 'people', label: 'People' },
 ];
+const DECK_VIEWS: { id: OpponentsView; label: string }[] = [
+  { id: 'decks', label: 'Decks' },
+  { id: 'colors', label: 'Colors' },
+  { id: 'commanders', label: 'Commanders' },
+];
+/** The deck page's section id; the old sections' ids still land on it. */
+const DECK_OPPONENTS_ID = 'deck-opponents';
+const DECK_OLD_IDS = ['deck-matchups', 'deck-opponent-colors'];
 const DECK_ROW_NOUN = { one: 'opponent deck', many: 'opponent decks' };
 const COLOR_ROW_NOUN = { one: 'opponent color', many: 'opponent colors' };
 const COLORS_NOTE =
   'Inferred from the cards each opponent revealed. Games where they showed only colorless cards count as Colorless; games where they showed none are left out.';
 
-function readView(): OpponentsView {
+function readView(key: string, views: { id: OpponentsView }[]): OpponentsView {
   try {
-    const stored = localStorage.getItem(VIEW_STORAGE_KEY);
-    return VIEWS.find((view) => view.id === stored)?.id ?? 'decks';
+    const stored = localStorage.getItem(key);
+    return views.find((view) => view.id === stored)?.id ?? 'decks';
   } catch {
     return 'decks';
   }
 }
 
-function storeView(view: OpponentsView): void {
+function storeView(key: string, view: OpponentsView): void {
   try {
-    localStorage.setItem(VIEW_STORAGE_KEY, view);
+    localStorage.setItem(key, view);
   } catch {
     // Persistence is best-effort only.
   }
 }
 
-function readSearch(): string {
+function readSearch(key: string): string {
   try {
-    return sessionStorage.getItem(SEARCH_STORAGE_KEY) ?? '';
+    return sessionStorage.getItem(key) ?? '';
   } catch {
     return '';
   }
 }
 
-function storeSearch(search: string): void {
+function storeSearch(key: string, search: string): void {
   try {
     if (search) {
-      sessionStorage.setItem(SEARCH_STORAGE_KEY, search);
+      sessionStorage.setItem(key, search);
     } else {
-      sessionStorage.removeItem(SEARCH_STORAGE_KEY);
+      sessionStorage.removeItem(key);
     }
   } catch {
     // Persistence is best-effort only.
   }
 }
 
-function colorHref(row: GridRow): string | undefined {
-  return row.colors ? gamesRouteHash({ colors: row.colors }) : undefined;
+/** One deck's cell titles: "Lifegain vs Boros Mouse", "Lifegain, Bo3 game 1". */
+function deckPhrase(deck: string) {
+  return (column: string, total: boolean) => (total ? ` vs ${deck}` : `, ${column}`);
 }
 
 function gamesText(games: number): string {
@@ -156,11 +178,17 @@ function HighlightTile({
 }
 
 /**
- * The Overview's Opponents section: Most faced / Best / Toughest tiles, then
- * the opponent decks grid, the colors grid or the people table. An opponent
- * deck (its name, a cell or a tile) links to its own page (`#/matchup/...`).
- * Sort, page and search are kept for the tab's session, and a plain click on
- * a deck marks this history entry so Back lands on this section.
+ * The Opponents section: Most faced / Best / Toughest tiles, then the
+ * opponent decks grid, the colors grid, and the people table (the Overview)
+ * or the commanders table (a deck). An opponent deck (its name, a cell or a
+ * tile) links to its own page (`#/matchup/...`). Sort, page and search are
+ * kept for the tab's session, and a plain click on a deck marks this history
+ * entry so Back lands on this section.
+ *
+ * With ``deck`` it is that deck's section on the deck page: one deck's grid
+ * (``buildSingleDeckGrid``: Record, then the Bo3 halves), the colors with its
+ * record alone, this deck in every link, and state kept per deck. It opens on
+ * the remembered view, or the first view with rows when that one has none.
  */
 export function OpponentsSection({
   matchups,
@@ -169,19 +197,31 @@ export function OpponentsSection({
   opponentColorDecks,
   people,
   filters,
+  deck,
+  commanders,
+  colorsSummary,
 }: OpponentsSectionProps) {
-  const [view, setView] = useState<OpponentsView>(readView);
+  const single = deck !== undefined;
+  const viewKey = single ? DECK_VIEW_STORAGE_KEY : VIEW_STORAGE_KEY;
+  const views = single ? DECK_VIEWS.filter((item) => item.id !== 'commanders' || commanders) : VIEWS;
+  const searchKey = single ? `tapps.deck.opponentsSearch:${deck}` : SEARCH_STORAGE_KEY;
+  const memoryPrefix = single ? `deck:${deck}` : 'overview';
+  const sectionId = single ? DECK_OPPONENTS_ID : 'opponents';
+  const [chosenView, setView] = useState<OpponentsView>(() => readView(viewKey, views));
   const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
-  const [search, setSearch] = useState(readSearch);
+  const [search, setSearch] = useState(() => readSearch(searchKey));
 
   const deckModel = useMemo(
-    () => buildDeckGrid(matchups, matchupDecks, { grouping }),
-    [matchups, matchupDecks, grouping],
+    () =>
+      single
+        ? buildSingleDeckGrid(matchups, matchupDecks, { grouping })
+        : buildDeckGrid(matchups, matchupDecks, { grouping }),
+    [single, matchups, matchupDecks, grouping],
   );
   const grouped = useMemo(() => hasGroups(matchupDecks), [matchupDecks]);
   const colorModel = useMemo(
-    () => buildColorGrid(opponentColors, opponentColorDecks),
-    [opponentColors, opponentColorDecks],
+    () => (single ? buildColorGrid(opponentColors, undefined, 0) : buildColorGrid(opponentColors, opponentColorDecks)),
+    [single, opponentColors, opponentColorDecks],
   );
   const highlights = useMemo(() => matchupHighlights(deckModel), [deckModel]);
   const query = search.trim().toLocaleLowerCase();
@@ -190,11 +230,25 @@ export function OpponentsSection({
     () => (query ? deckModel.rows.filter((row) => matchesSearch(row, query)) : deckModel.rows),
     [deckModel, query],
   );
-  const rowHref = (row: GridRow) => gridRowHref(row, filters);
+  const linkFilters = useMemo(() => (single ? { ...filters, deck } : filters), [single, filters, deck]);
+  const rowHref = (row: GridRow) => gridRowHref(row, linkFilters);
+  const colorHref = (row: GridRow): string | undefined =>
+    row.colors ? gamesRouteHash(single ? { deck, colors: row.colors } : { colors: row.colors }) : undefined;
+
+  // A deck whose remembered view is empty (a Brawl deck has no constructed
+  // matchups) opens on the first view with rows; the stored choice stays.
+  const hasRows: Record<OpponentsView, boolean> = {
+    decks: deckModel.rows.length > 0,
+    colors: colorModel.rows.length > 0,
+    people: true,
+    commanders: Boolean(commanders),
+  };
+  const view =
+    single && !hasRows[chosenView] ? (views.find((item) => hasRows[item.id])?.id ?? chosenView) : chosenView;
 
   function changeView(next: OpponentsView) {
     setView(next);
-    storeView(next);
+    storeView(viewKey, next);
   }
 
   function changeGrouping(next: OpponentGrouping) {
@@ -204,7 +258,7 @@ export function OpponentsSection({
 
   function changeSearch(next: string) {
     setSearch(next);
-    storeSearch(next);
+    storeSearch(searchKey, next);
   }
 
   const tiles = [
@@ -215,12 +269,21 @@ export function OpponentsSection({
 
   return (
     <Section
-      id="opponents"
+      id={sectionId}
       title="Opponents"
-      description="What you play against and how you do against it: by deck, by color and by player. Constructed games only for decks; click a deck to open it."
+      description={
+        single
+          ? 'What this deck plays against and how it does: by opponent deck, by color and, in Brawl, by commander. Constructed games only for decks; click a deck to open it.'
+          : 'What you play against and how you do against it: by deck, by color and by player. Constructed games only for decks; click a deck to open it.'
+      }
     >
+      {/* The deck page's old sections' ids, so their saved anchors still land here. */}
+      {single ? DECK_OLD_IDS.map((id) => <span key={id} id={id} className="section-anchor" aria-hidden="true" />) : null}
       {/* A plain click on a deck's link marks this entry: Back lands on this section. */}
-      <div className="opponents-section-views" onClick={(event) => markReturnOnMatchupClick(event, 'opponents')}>
+      <div
+        className={single ? 'opponents-section-views opponents-section-single' : 'opponents-section-views'}
+        onClick={(event) => markReturnOnMatchupClick(event, sectionId)}
+      >
         {tiles.length > 0 ? (
           <div className="opponents-section-tiles">
             {tiles.map((tile) => (
@@ -230,7 +293,7 @@ export function OpponentsSection({
         ) : null}
         <div className="opponents-section-toolbar">
           <div className="opponents-section-switch" role="group" aria-label="Opponents view">
-            {VIEWS.map((item) => (
+            {views.map((item) => (
               <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => changeView(item.id)}>
                 {item.label}
               </button>
@@ -250,6 +313,7 @@ export function OpponentsSection({
           ) : null}
         </div>
         {view === 'colors' ? <p className="opponents-section-note">{COLORS_NOTE}</p> : null}
+        {view === 'colors' && single ? colorsSummary : null}
         {view === 'decks' ? (
           <OpponentGrid
             key="decks"
@@ -259,9 +323,12 @@ export function OpponentsSection({
             rows={deckRows}
             paginationKey={`${grouping}\u0000${query}`}
             rowHref={rowHref}
-            memoryKey="overview.decks"
+            memoryKey={`${memoryPrefix}.decks`}
             emptyText={deckModel.rows.length === 0 ? 'No constructed games in view.' : 'No opponent decks match.'}
             rowNoun={DECK_ROW_NOUN}
+            totalHeader={single ? 'Record' : undefined}
+            cellPhrase={single ? deckPhrase(deck) : undefined}
+            single={single}
           />
         ) : null}
         {view === 'colors' ? (
@@ -271,12 +338,16 @@ export function OpponentsSection({
             rowHeader="Opponent colors"
             model={colorModel}
             labelHref={colorHref}
-            memoryKey="overview.colors"
+            memoryKey={`${memoryPrefix}.colors`}
             emptyText="No opponent colors in view."
             rowNoun={COLOR_ROW_NOUN}
+            totalHeader={single ? 'Record' : undefined}
+            cellPhrase={single ? deckPhrase(deck) : undefined}
+            single={single}
           />
         ) : null}
         {view === 'people' ? <div className="opponents-section-people">{people}</div> : null}
+        {view === 'commanders' ? <div className="opponents-section-people">{commanders}</div> : null}
       </div>
     </Section>
   );

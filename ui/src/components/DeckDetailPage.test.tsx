@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeckDetail, SnapshotFilters } from '../api';
 import { fetchDeckDetail } from '../api';
@@ -81,49 +81,86 @@ describe('DeckDetailPage matchups', () => {
     window.history.replaceState(null, '', '#');
   });
 
-  async function renderPage(filters: SnapshotFilters = { days: 30 }) {
-    render(<DeckDetailPage deckName="Boros Mouse" filters={filters} />);
+  async function renderPage(filters: SnapshotFilters = { days: 30 }, detail: DeckDetail = DETAIL) {
+    fetchDetail.mockResolvedValue(detail);
+    const rendered = render(<DeckDetailPage deckName="Boros Mouse" filters={filters} />);
     await act(async () => {
       await Promise.resolve();
     });
-    await screen.findByRole('heading', { name: 'Matchups' });
+    await screen.findByRole('heading', { name: 'Opponents' });
+    return rendered;
   }
 
-  it('puts Vs Opponent Colors directly after Matchups', async () => {
+  it('has one Opponents section where Matchups was, and no Vs Opponent Colors section', async () => {
     await renderPage();
     const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
-    const matchups = sections.indexOf('deck-matchups');
-    expect(matchups).toBeGreaterThanOrEqual(0);
-    expect(sections[matchups + 1]).toBe('deck-opponent-colors');
-    expect(document.getElementById('deck-opponent-colors')).toHaveTextContent('Vs Opponent Colors');
+    const opponents = sections.indexOf('deck-opponents');
+    expect(opponents).toBeGreaterThanOrEqual(0);
+    expect(sections[opponents - 1]).toBe('deck-formats');
+    expect(sections).not.toContain('deck-matchups');
+    expect(sections).not.toContain('deck-opponent-colors');
+    expect(screen.queryByRole('heading', { name: 'Matchups' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Vs Opponent Colors' })).toBeNull();
+    // The old ids still land inside it.
+    for (const id of ['deck-matchups', 'deck-opponent-colors']) {
+      expect(document.getElementById(id)?.closest('#deck-opponents')).not.toBeNull();
+    }
   });
 
-  it('lists Vs Colors directly after Matchups in the sidebar', () => {
+  it('lists one Opponents entry in the sidebar in place of the two', () => {
     const ids = deckNavItems.map((item) => item.id);
-    expect(ids[ids.indexOf('deck-matchups') + 1]).toBe('deck-opponent-colors');
+    expect(ids[ids.indexOf('deck-formats') + 1]).toBe('deck-opponents');
+    expect(deckNavItems.find((item) => item.id === 'deck-opponents')?.label).toBe('Opponents');
+    expect(ids).not.toContain('deck-matchups');
+    expect(ids).not.toContain('deck-opponent-colors');
   });
 
   it('links an opponent deck to its page scoped to this deck', async () => {
     await renderPage({ days: 30 });
-    expect(screen.getByRole('link', { name: 'Lifegain' })).toHaveAttribute(
+    const grid = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(within(grid).getByRole('link', { name: 'Lifegain' })).toHaveAttribute(
       'href',
       '#/matchup/Lifegain?deck=Boros+Mouse&days=30',
     );
   });
 
-  it('lands on Matchups when Back returns from an opponent deck', async () => {
+  it('lands on Opponents when Back returns from an opponent deck, an old id too', async () => {
     const scrolled: string[] = [];
     const scrollIntoView = vi.fn(function (this: Element) {
       scrolled.push(this.id);
     });
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
     try {
+      markReturnSection('deck-opponents');
+      const first = await renderPage();
+      expect(scrolled).toEqual(['deck-opponents']);
+      expect(window.history.state).toBeNull();
+      first.unmount();
+      // A mark left by the old Matchups section lands on the new one.
       markReturnSection('deck-matchups');
       await renderPage();
-      expect(scrolled).toEqual(['deck-matchups']);
-      expect(window.history.state).toBeNull();
+      expect(scrolled).toEqual(['deck-opponents', 'deck-opponents']);
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
+  });
+
+  it('opens a Brawl deck with no constructed matchups on its Commanders view', async () => {
+    localStorage.removeItem('tapps.deck.opponentsView');
+    await renderPage({}, {
+      ...DETAIL,
+      matchups: [],
+      matchup_decks: [],
+      opponent_colors: [],
+      faced_commanders: [
+        { commander: 'Atraxa, Grand Unifier', colors: 'WUBG', games: 3, wins: 1, losses: 2, win_rate: 33.3 },
+      ],
+    } as unknown as DeckDetail);
+    const views = screen.getByRole('group', { name: 'Opponents view' });
+    expect(within(views).getByRole('button', { name: 'Commanders' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('table', { name: 'Record against opponent commanders with this deck' })).toHaveTextContent(
+      'Atraxa, Grand Unifier',
+    );
+    expect(localStorage.getItem('tapps.deck.opponentsView')).toBeNull();
   });
 });
