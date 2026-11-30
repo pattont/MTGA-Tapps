@@ -2457,8 +2457,12 @@ def _damage_basis_sql(marker: str, damage_to_permanents: str) -> str:
                 f"SUM(CASE WHEN {test} THEN 1 ELSE 0 END) AS {kind}_damage_games",
                 f"ROUND(AVG(CASE WHEN {test} THEN s.damage_dealt END), 1) AS {kind}_damage_dealt",
                 f"ROUND(AVG(CASE WHEN {test} THEN s.damage_taken END), 1) AS {kind}_damage_taken",
-                f"AVG(CASE WHEN {test} THEN s.attack_steps END) AS {kind}_attack_steps",
-                f"AVG(CASE WHEN {test} THEN g.player_turns END) AS {kind}_player_turns",
+                # Rounded as the averages always were, so a deck on the old
+                # basis keeps exactly the pace and profile it had.
+                f"ROUND(AVG(CASE WHEN {test} THEN s.attack_steps END), 1)"
+                f" AS {kind}_attack_steps",
+                f"ROUND(AVG(CASE WHEN {test} THEN g.player_turns END), 1)"
+                f" AS {kind}_player_turns",
             ]
         )
     parts.append(
