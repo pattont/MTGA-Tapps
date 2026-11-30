@@ -121,6 +121,13 @@ def test_the_deck_page_profile_reads_one_basis_and_the_new_columns(tmp_path):
     assert profile["player"]["damage_to_permanents"] == 2
     assert profile["player"]["life_paid"] == 1
     assert profile["opponent"]["damage_taken"] == 10
+    # One new game where life paid is not known: no average of the rest.
+    conn.execute(
+        "UPDATE game_participant_stats SET life_paid = NULL WHERE participant_id = 'Deck-0:player'"
+    )
+    profile = dashboard._interaction_deck_profile(conn, "1=1", [])
+    assert profile["player"]["life_paid"] is None
+    assert profile["opponent"]["life_paid"] == 1
 
 
 def test_the_game_page_carries_the_new_columns(tmp_path):

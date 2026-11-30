@@ -2662,6 +2662,10 @@ def _interaction_deck_profile(
                 select_parts.append(
                     f"ROUND(AVG(CASE WHEN {marker} THEN {value} END), 2) AS {prefix}_{column}"
                 )
+                select_parts.append(
+                    f"SUM(CASE WHEN {marker} AND {value} IS NOT NULL THEN 1 ELSE 0 END)"
+                    f" AS {prefix}_{column}_known"
+                )
                 continue
             select_parts.append(f"ROUND(AVG({value}), 2) AS {prefix}_{column}")
         other = "os" if alias == "s" else "s"
@@ -2701,11 +2705,14 @@ def _interaction_deck_profile(
         return None
     row = rows[0]
     basis = _damage_basis_of(row)
+    new_games = int(row.get("new_damage_games") or 0)
     for prefix in ("p", "o"):
         for column in _DAMAGE_STAT_COLUMNS:
             row[f"{prefix}_{column}"] = row.get(f"{basis}_{prefix}_{column}")
-        if basis == "old":
-            for column in _NEW_DAMAGE_STAT_COLUMNS:
+        for column in _NEW_DAMAGE_STAT_COLUMNS:
+            # Old basis: not shown. Life paid is not known on some recounted
+            # games; an average over the rest would read as "never paid".
+            if basis == "old" or int(row.get(f"{prefix}_{column}_known") or 0) < new_games:
                 row[f"{prefix}_{column}"] = None
     side_keys = list(_INTERACTION_STAT_COLUMNS) + [
         "counters_landed",
