@@ -100,6 +100,14 @@
 
 - **Deck size and how many cards were left in each library.** Combat & Resources → Cards has two new rows for you and your opponent: **Deck size** (your opponent's counted from Arena's opening hand and library, so you can spot a 61-card or 80-card deck, and shown for past games too) and **Library left at the end**, from Arena's own count of each library. A game that ended right after a mill too big for Arena to log in full shows a dash rather than a number that might be wrong, and so do games recorded before this version. The deck page shows the average library left.
 
+### Damage counted correctly
+
+- **Damage dealt is now damage to your opponent, counted once.** A combat hit was usually counted twice, damage to creatures and planeswalkers counted as damage dealt, and life you paid (a shock land, "pay 2 life") counted as damage you dealt yourself, so Damage dealt was often far more than the life your opponent lost. The tracker now counts damage only from Arena's own damage events.
+- **New figures on Game Detail and the deck page:** **Damage to creatures & planeswalkers** and **Life paid** (life lost to your own cards without damage). Damage taken is the damage your opponent dealt you; drains ("each opponent loses 1 life") show in Life lost, not as damage.
+- **Your recent games are recounted.** Games recorded since the replay update (October 2026) are counted again from what they stored, for you and your opponent. Life paid shows a dash on a recounted game where the tracker never stored which card caused a loss. Older games keep their numbers and say **Old count**, with the details when you point at it.
+- **Decks are profiled on the new numbers.** A deck's damage averages and its Aggro / Midrange / Control profile use its newly counted games once it has five of them, with cut-offs set for the new number so decks keep the profile they had; until then they use its older games, marked **Old count**. The two kinds are never averaged together.
+- The end-of-game console summary lists the new figures.
+
 ### Faster with a long history
 
 - **The Overview, All Games and deck pages load several times faster** once you have thousands of games. In our tests with about 38,000 games, the Overview opened in about 1 second instead of 9 the first time (and instantly after that), All Games in under a second instead of 5, and a typical deck page in under half a second instead of 5.

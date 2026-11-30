@@ -1824,6 +1824,19 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   replay Arena's `Player.log`/`Player-prev.log` through a `CardTracker` with a
   scratch DB and `_diagnostic_text_path`, and compare its lines with the raw
   annotations; `raw_game_payloads` holds no GRE game messages.
+- Damage counts only `DamageDealt` annotations (`tracker_combat._record_damage_dealt`):
+  to the opposing player is damage dealt (and that player's `damage_taken`), to the
+  source's own player is self damage, to a permanent is `damage_to_permanents` (counted
+  whether or not the permanent is in the message). Life totals move only life lost and
+  gained: a combat hit's new life total arrives in the same message as its
+  `DamageDealt`, and before migration 42 the tracker credited the life change by
+  guessing a source and then counted the annotation too (and the leftover hid the next
+  loss). Arena sends a `ModifiedLife` with every life change; `_count_life_paid` (after
+  the message's annotations, so a just-deleted ability's card is known through
+  `deleted_ability_sources`) matches each loss to damage from the same affector, then to
+  the seat's other damage, and a loss left over from the seat's own source is
+  `life_paid`; one from the other seat (a drain) is not counted again. Never add damage
+  from a life change.
 - Arena's SBA death annotations reference instance ids that do NOT match declared
   attacker/blocker ids (verified against real logs) — combat deaths cannot be told apart
   from burn kills at SBA time, which is why lethal-damage deaths are excluded from
@@ -1878,6 +1891,19 @@ Important tables:
   (the opponent's is `observed`: opening hand + library + command zone); the deck page
   averages it. Readers select it only when the column exists (`_table_columns`): the
   dashboard never migrates, so a database the tracker has not opened yet shows a dash.
+  `damage_to_permanents` and `life_paid` (migration 42) are NULL on a game counted the
+  old way (damage dealt then included damage to permanents and could count a combat hit
+  twice, life paid counted as self damage): **`damage_to_permanents IS NOT NULL` is how
+  every reader tells a new-style game from an old one**, so the tracker always writes
+  both, zeros included. Migration 42 (`damage_recount.py`) recounted every game with
+  replay rows from its silent face-damage rows and permanent-damage rows, both seats;
+  `life_paid` stays NULL on a recounted seat whose loss without damage names no source
+  (the damage figures are still exact). Older games keep their numbers. Pages never
+  average the two kinds together: `dashboard._pick_damage_basis` uses a deck's (or
+  split's) new games once there are `DAMAGE_NEW_MIN_GAMES` (5) of them, or when it has
+  no old ones, else its old games with the old cut-offs (`PROFILE_CUTOFFS`), and says
+  which as `damage_basis`; the UI marks old numbers "Old count" (`damageCount.ts`,
+  `OldDamageCount.tsx`). The share PDF and post text read life lost and are unaffected.
 - `game_turns`: observed turn start/end timestamps and duration by active seat; `timing_source`
   distinguishes exact `live` rows, exact `recovered_previous_turn_logs` rows restored from
   durable console headers, and `estimated_header_events` historical backfills.
