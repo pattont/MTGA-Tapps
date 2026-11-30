@@ -620,9 +620,7 @@ function profileDetail(row: CombatDeckRow): string | undefined {
   if (!row.aggression_profile) return undefined;
   const games = row.damage_games ?? row.games;
   const pace = row.damage_per_turn ? `${row.damage_per_turn} dmg/turn · ` : '';
-  return damageBasisOf(row) === 'old'
-    ? `${pace}${OLD_DAMAGE_LABEL.toLowerCase()}, ${games} games`
-    : `${pace}${games} games`;
+  return damageBasisOf(row) === 'old' ? `${pace}${OLD_DAMAGE_LABEL.toLowerCase()}` : `${pace}${games} games`;
 }
 
 export function DeckDetailPage({
