@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@floating-ui/react": "^0.27.20",
-    "@react-pdf/renderer": "4.9.2",
+    "@react-pdf/renderer": "4.9.0",
     "@react-three/fiber": "^9.8.1",
     "lucide-react": "^1.26.0",
     "mana-font": "^1.18.0",
@@ -40,5 +40,16 @@
     "typescript-eslint": "^8.59.2",
     "vite": "^8.0.12",
     "vitest": "^4.1.9"
+  },
+  "overrides": {
+    "@react-pdf/font": "4.1.2",
+    "@react-pdf/hyphenate": "0.1.0",
+    "@react-pdf/image": "3.1.2",
+    "@react-pdf/layout": "5.2.0",
+    "@react-pdf/render": "4.7.0",
+    "@react-pdf/stylesheet": "6.3.2",
+    "@react-pdf/textkit": "7.0.1",
+    "@react-pdf/types": "2.14.0",
+    "jay-peg": "1.1.1"
   }
 }
