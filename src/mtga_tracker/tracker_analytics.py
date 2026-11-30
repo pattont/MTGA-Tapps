@@ -1685,7 +1685,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 int(stats.get("scry_top", 0)),
                 int(stats.get("scry_bottom", 0)),
                 int(stats.get("damage_to_permanents", 0)),
-                int(stats.get("life_paid", 0)),
+                None if stats.get("life_paid_unknown") else int(stats.get("life_paid", 0)),
             ),
         )
 

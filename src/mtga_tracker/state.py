@@ -53,6 +53,9 @@ class GameState:
             "life_gain": 0,
             "self_damage": 0,
             "life_paid": 0,
+            # 1 once a loss without damage had no known source: life_paid is
+            # then saved as NULL (not known), never as a number.
+            "life_paid_unknown": 0,
             "cards_drawn": 0,
             "cards_discarded": 0,
             "cards_milled": 0,

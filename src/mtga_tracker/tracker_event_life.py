@@ -286,8 +286,11 @@ class TrackerLifeMixin:
         is left is life lost without damage. When the seat's own permanent or
         spell caused it (a shock land, Phyrexian Arena, "pay N life") it is
         life paid; when the other seat's did (a drain) it is not counted again:
-        the life figures already show it. Runs after the message's annotations,
-        so an ability's source is known.
+        the life figures already show it. A loss whose affector names nothing,
+        in a message where the losing seat took an action, is that seat's cost
+        (a shock land). Any other loss whose source stays unknown makes the
+        seat's life paid unknown for the game. Runs after the message's
+        annotations, so an ability's source is known.
         """
         seats = (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
         damage_by_affector: Dict[Tuple[Any, int], int] = {}
@@ -320,6 +323,12 @@ class TrackerLifeMixin:
                         change = amounts.get("amount")
                     if isinstance(change, int) and change < 0:
                         losses.append((annotation, int(seat), -change))
+        acting_seats = {
+            self._normalize_seat_id(annotation.get("affectorId"))
+            for annotation in annotations
+            if isinstance(annotation, dict)
+            and "AnnotationType_UserActionTaken" in (annotation.get("type") or [])
+        }
         unmatched: List[Tuple[Dict[str, Any], int, int]] = []
         for annotation, seat, lost in losses:
             key = (annotation.get("affectorId"), seat)
@@ -339,7 +348,19 @@ class TrackerLifeMixin:
             source_seat, _obj, _source = self._life_change_source(
                 annotation, game_objects_by_id, include_deleted=True
             )
-            if source_seat is not None and int(source_seat) == seat:
-                stats = self._seat_stats(seat)
-                if stats is not None:
-                    stats["life_paid"] += not_damage
+            if source_seat is None and seat in acting_seats:
+                # A cost paid while taking an action: Arena gives the payment a
+                # made-up affector (9002, 9003...) that names no object, beside a
+                # SyntheticEvent and the paying seat's UserActionTaken (a shock
+                # land: PlayLand, then the payment, then UserActionTaken
+                # actionType 3). Every such loss in the logs looked like this.
+                source_seat = seat
+            stats = self._seat_stats(seat)
+            if stats is None:
+                continue
+            if source_seat is None:
+                # Whose card caused it is not known: life paid is not known
+                # for this seat in this game (saved as NULL, never 0).
+                stats["life_paid_unknown"] = 1
+            elif int(source_seat) == seat:
+                stats["life_paid"] += not_damage

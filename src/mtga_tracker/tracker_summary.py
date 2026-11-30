@@ -170,7 +170,12 @@ class TrackerSummaryMixin:
                 f"      Damage/Life: {stats['total_damage']} damage dealt, "
                 f"{stats['damage_to_permanents']} to creatures/planeswalkers, "
                 f"{stats['life_lost']} life lost, {stats['self_damage']} self-damage, "
-                f"{stats['life_paid']} life paid, {stats['life_gain']} life gained"
+                + (
+                    "life paid not known, "
+                    if stats.get("life_paid_unknown")
+                    else f"{stats['life_paid']} life paid, "
+                )
+                + f"{stats['life_gain']} life gained"
             )
             self._print_line(
                 f"      Cards: {cards_played} played, {stats['cards_drawn']} drawn, "

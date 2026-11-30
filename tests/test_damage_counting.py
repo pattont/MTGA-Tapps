@@ -166,15 +166,82 @@ def test_damage_to_a_planeswalker_is_damage_to_permanents(capsys):
     assert _stats(tracker, YOU)["total_damage"] == 0
 
 
+def _shock_land_message(seat, land_id, *, first_id=122, affector=9002, action=True):
+    """A shock land paid for, as Arena logs it: the land played, then a
+    SyntheticEvent and a ModifiedLife whose affector is a made-up id that
+    names no object, then the paying seat's UserActionTaken (actionType 3)."""
+    annotations = [
+        {
+            "id": first_id,
+            "type": ["AnnotationType_ZoneTransfer"],
+            "affectedIds": [land_id],
+            "details": [
+                {"key": "zone_src", "valueInt32": [35]},
+                {"key": "zone_dest", "valueInt32": [28]},
+                {"key": "category", "valueString": ["PlayLand"]},
+            ],
+        },
+        {
+            "id": first_id + 1,
+            "type": ["AnnotationType_SyntheticEvent"],
+            "affectorId": affector,
+            "affectedIds": [seat],
+            "details": [{"key": "type", "valueInt32": [1]}],
+        },
+        _life(affector, seat, -2, annotation_id=first_id + 2),
+    ]
+    if action:
+        annotations.append(
+            {
+                "id": first_id + 3,
+                "type": ["AnnotationType_UserActionTaken"],
+                "affectorId": seat,
+                "affectedIds": [land_id],
+                "details": [
+                    {"key": "actionType", "valueInt32": [3]},
+                    {"key": "abilityGrpId", "valueInt32": [0]},
+                ],
+            }
+        )
+    return annotations
+
+
 def test_a_shock_land_payment_is_life_paid_not_damage(capsys):
     tracker = _tracker()
-    land = _creature(310, YOU, types=("CardType_Land",))
-    _message(tracker, [_life(310, YOU, -2)], [land], you=18, phase="Phase_Main1")
+    land = _creature(279, YOU, types=("CardType_Land",))
+    _message(tracker, _shock_land_message(YOU, 279), [land], you=18, phase="Phase_Main1")
     capsys.readouterr()
     assert _stats(tracker, YOU)["life_paid"] == 2
+    assert _stats(tracker, YOU)["life_paid_unknown"] == 0
     assert _stats(tracker, YOU)["life_lost"] == 2
     assert _stats(tracker, YOU)["total_damage"] == 0
     assert _stats(tracker, YOU)["self_damage"] == 0
+    assert _stats(tracker, OPP)["life_paid"] == 0
+
+
+def test_a_loss_whose_source_is_unknown_makes_life_paid_unknown(capsys, tmp_path):
+    """Without the paying seat's action the made-up affector names no one:
+    life paid is saved as NULL for that seat, never as 0."""
+    tracker = _tracker()
+    land = _creature(279, OPP, types=("CardType_Land",))
+    _message(
+        tracker, _shock_land_message(OPP, 279, action=False), [land], opp=18, phase="Phase_Main1"
+    )
+    capsys.readouterr()
+    assert _stats(tracker, OPP)["life_paid_unknown"] == 1
+    assert _stats(tracker, YOU)["life_paid_unknown"] == 0
+
+    from mtga_tracker.analytics import AnalyticsStore
+
+    store = AnalyticsStore(tmp_path / "paid.sqlite3")
+    conn = store.connect()
+    tracker._persist_participant_stats(conn, "g", "p-opp", OPP, 0)
+    tracker._persist_participant_stats(conn, "g", "p-you", YOU, 0)
+    paid = dict(
+        conn.execute("SELECT participant_id, life_paid FROM game_participant_stats").fetchall()
+    )
+    store.close()
+    assert paid == {"p-opp": None, "p-you": 0}
 
 
 def test_damage_from_your_own_source_is_self_damage(capsys):
