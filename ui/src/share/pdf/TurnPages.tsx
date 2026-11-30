@@ -292,7 +292,7 @@ export function TurnPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
         <Legend t={t} m={m} />
       </View>
       <Footer t={t} />
-      <Header t={t} dateText={m.dateText} rule />
+      <Header t={t} dateText={m.dateText} />
     </Page>
   );
 }

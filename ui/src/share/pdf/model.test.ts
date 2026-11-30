@@ -163,6 +163,14 @@ describe('turn by turn', () => {
     expect(buildTurns({ timeline, turns: live, startingLife: [20, 20] }).map((r) => r.active)).toEqual(['opponent', 'player']);
   });
 
+  it('leaves out a target known only by its object id', () => {
+    const [rowOne] = buildTurns({
+      timeline: [row(1, 'cast', 'player', '[0:01] You: cast [Shock (Instant)] -> [ID: 204], [opponent]', [20, 20])],
+      startingLife: [20, 20],
+    });
+    expect(rowOne.player.items[0]).toMatchObject({ name: 'Shock', targets: ['opponent'] });
+  });
+
   it('says nothing for a line it does not recognise', () => {
     const rows = buildTurns({
       timeline: [row(1, 'zone', 'player', '[0:01] You: something new happened to [Opt]', [20, 20])],

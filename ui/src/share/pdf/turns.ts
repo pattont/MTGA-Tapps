@@ -98,11 +98,14 @@ function castTargets(text: string, fact: EventFact | undefined): string[] {
   if (fact?.target_roles?.length) return [...fact.target_roles];
   const arrow = text.indexOf(' -> ');
   if (arrow < 0) return [];
-  return bracketed(text.slice(arrow)).map((part) => {
-    if (part === 'you') return 'player';
-    if (part === 'opponent') return 'opponent';
-    return cleanCardName(part.replace(/\s*\((-?\d+\/-?\d+)\)$/, ''));
-  });
+  return bracketed(text.slice(arrow))
+    // A bare object id ("ID: 204") names nothing a reader knows.
+    .filter((part) => !/^ID:?\s*\d+$/i.test(part))
+    .map((part) => {
+      if (part === 'you') return 'player';
+      if (part === 'opponent') return 'opponent';
+      return cleanCardName(part.replace(/\s*\((-?\d+\/-?\d+)\)$/, ''));
+    });
 }
 
 function creaturePt(text: string): string | null {

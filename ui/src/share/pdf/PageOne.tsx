@@ -208,7 +208,8 @@ function LifeChart({ t, m, width, height }: { t: ReportTheme; m: ReportModel; wi
         </SvgText>
       ))}
       {m.turns.map((row, i) =>
-        i % labelEvery === 0 || i === m.turns.length - 1 ? (
+        // Every turn while they fit, else every few turns and the last one, never crowding it.
+        i === m.turns.length - 1 || (i % labelEvery === 0 && m.turns.length - 1 - i >= labelEvery) ? (
           <SvgText key={`turn${i}`} x={x(i) + w / n / 2} y={height - 4} textAnchor="middle" fill={t.subtle} style={label}>
             {String(row.turn)}
           </SvgText>
@@ -334,9 +335,11 @@ function Notes({ t, m }: { t: ReportTheme; m: ReportModel }) {
             backgroundColor: t.noteBg,
           }}
         >
-          {/* The box's top and bottom space belongs to the first and last
-              paragraphs, so a note that runs on splits between lines and
-              never leaves an empty strip of box on the next page. */}
+          {/* The space at the top of the box repeats on every page the note
+              runs onto; the space at the bottom belongs to the last paragraph,
+              so a note splits between lines and never leaves an empty strip
+              of box on the next page. */}
+          <View fixed style={{ height: 8 }} />
           {paragraphs.map((paragraph, index) => (
             <Text
               key={index}
@@ -346,7 +349,7 @@ function Notes({ t, m }: { t: ReportTheme; m: ReportModel }) {
                 fontSize: 9.5,
                 lineHeight: 1.45,
                 color: t.text,
-                paddingTop: index ? 4 : 8,
+                marginTop: index ? 4 : 0,
                 paddingBottom: index === paragraphs.length - 1 ? 8 : 0,
               }}
             >
@@ -404,7 +407,7 @@ export function PageOne({ t, m, images, withEnding }: { t: ReportTheme; m: Repor
         <Notes t={t} m={m} />
       </View>
       <Footer t={t} />
-      <Header t={t} dateText={m.dateText} rule={!dark} />
+      <Header t={t} dateText={m.dateText} overArt={dark} />
     </Page>
   );
 }

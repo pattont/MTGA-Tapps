@@ -131,38 +131,45 @@ function Wordmark({ t, size }: { t: ReportTheme; size: number }) {
  * symbols, then "GAME REPORT", the date and "Page x of y". Fixed and placed
  * absolutely, so a page that runs on (a long note, a long game) keeps it.
  */
-export function Header({ t, dateText, rule }: { t: ReportTheme; dateText: string; rule: boolean }) {
+export function Header({ t, dateText, overArt = false }: { t: ReportTheme; dateText: string; overArt?: boolean }) {
   return (
-    <View
-      fixed
-      style={{
-        position: 'absolute',
-        left: MARGIN,
-        right: MARGIN,
-        top: 26,
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        paddingBottom: 10,
-        borderBottomWidth: rule ? 0.75 : 0,
-        borderBottomColor: t.border,
-      }}
-    >
-      <View>
-        <Wordmark t={t} size={19} />
-        <View style={{ marginTop: 5 }}>
-          <BrandPips size={13.5} gap={5} />
+    <>
+      {/* The rule under the header; not over the dark theme's card art on page 1. */}
+      <View
+        fixed
+        style={{ position: 'absolute', left: MARGIN, right: MARGIN, top: 80 }}
+        render={({ pageNumber }) =>
+          overArt && pageNumber === 1 ? null : <View style={{ height: 0.75, backgroundColor: t.border }} />
+        }
+      />
+      <View
+        fixed
+        style={{
+          position: 'absolute',
+          left: MARGIN,
+          right: MARGIN,
+          top: 26,
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+        }}
+      >
+        <View>
+          <Wordmark t={t} size={19} />
+          <View style={{ marginTop: 5 }}>
+            <BrandPips size={13.5} gap={5} />
+          </View>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: 1.1, color: t.label }}>GAME REPORT</Text>
+          {dateText ? <Text style={{ fontSize: 11, fontWeight: 600, color: t.text, marginTop: 3 }}>{dateText}</Text> : null}
+          <Text
+            style={{ fontSize: 8, color: t.name === 'dark' ? '#bfc8d2' : t.subtle, marginTop: 3 }}
+            render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
+          />
         </View>
       </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Text style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: 1.1, color: t.label }}>GAME REPORT</Text>
-        {dateText ? <Text style={{ fontSize: 11, fontWeight: 600, color: t.text, marginTop: 3 }}>{dateText}</Text> : null}
-        <Text
-          style={{ fontSize: 8, color: t.name === 'dark' ? '#bfc8d2' : t.subtle, marginTop: 3 }}
-          render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
-        />
-      </View>
-    </View>
+    </>
   );
 }
 
