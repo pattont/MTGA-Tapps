@@ -134,6 +134,7 @@ def test_a_recorded_game_is_recounted_from_its_rows(tmp_path):
         "self_damage": 1,
         "damage_to_permanents": 3,
         "life_paid": 0,
+        "game_id": "g1",
     }
     assert figures["g1:opponent"] == {
         "damage_dealt": 2,
@@ -141,6 +142,7 @@ def test_a_recorded_game_is_recounted_from_its_rows(tmp_path):
         "self_damage": 0,
         "damage_to_permanents": 0,
         "life_paid": 0,
+        "game_id": "g1",
     }
 
 
@@ -164,6 +166,77 @@ def test_life_paid_needs_the_loss_source(tmp_path):
     assert figures["g3:opponent"]["life_paid"] is None
     assert figures["g3:opponent"]["damage_taken"] == 0
     assert figures["g3:player"]["life_paid"] == 0
+
+
+def test_a_shock_land_payment_is_life_paid_by_the_row_after_it(tmp_path):
+    """The tracker prints a shock land's payment just before the land play of
+    the same message: the next row of the game, by the paying seat."""
+    conn = _db(tmp_path)
+    _game(conn, "g5")
+    _row(conn, "g5", "t1", "life", seat=YOU, amount=-2, visible=1)
+    _row(
+        conn,
+        "g5",
+        "t1",
+        "move",
+        kind="land",
+        seat=YOU,
+        controller=YOU,
+        visible=1,
+        payload={"reason": "play_land", "name": "Watery Grave", "type": "Land"},
+    )
+    # The same second, the opponent's land comes in untapped for free; their own
+    # earlier loss is not followed by their land play, so it stays unknown.
+    _row(conn, "g5", "t2", "life", seat=OPP, amount=-1, visible=1)
+    _row(
+        conn,
+        "g5",
+        "t2",
+        "move",
+        kind="land",
+        seat=YOU,
+        controller=YOU,
+        visible=1,
+        payload={"reason": "play_land", "name": "Island", "type": "Land"},
+    )
+    figures, _skipped = recount_games(conn)
+    assert figures["g5:player"]["life_paid"] == 2
+    assert figures["g5:opponent"]["life_paid"] is None
+
+
+def test_a_named_loss_takes_its_own_source_s_damage_first(tmp_path):
+    """In one second the opponent's burn hits you for 3 and you pay 2 to your own
+    card: the 2 is life paid whichever row comes first."""
+    conn = _db(tmp_path)
+    _game(conn, "g6")
+    _row(conn, "g6", "t1", "move", kind="zone", controller=OPP, object_id=70, visible=1)
+    _row(conn, "g6", "t1", "move", kind="zone", controller=YOU, object_id=40, visible=1)
+    _row(conn, "g6", "t2", "life", seat=YOU, amount=-3, payload={"source_object_id": 70}, visible=1)
+    _row(conn, "g6", "t2", "life", seat=YOU, amount=-2, payload={"source_object_id": 40}, visible=1)
+    _row(
+        conn,
+        "g6",
+        "t2",
+        "damage",
+        controller=OPP,
+        amount=3,
+        object_id=70,
+        payload={"combat": False, "target_seat": YOU},
+    )
+    figures, _skipped = recount_games(conn)
+    assert figures["g6:player"]["life_paid"] == 2
+    assert figures["g6:player"]["damage_taken"] == 3
+    assert figures["g6:opponent"]["damage_dealt"] == 3
+
+
+def test_the_write_uses_the_game_and_participant_index(tmp_path):
+    from mtga_tracker.damage_recount import UPDATE_SQL
+
+    conn = _db(tmp_path)
+    plan = " ".join(
+        str(row[-1]) for row in conn.execute("EXPLAIN QUERY PLAN " + UPDATE_SQL, (0,) * 7)
+    )
+    assert "USING INDEX" in plan and "game_id=? AND participant_id=?" in plan
 
 
 def test_a_damage_row_without_a_controller_leaves_the_game_as_it_was(tmp_path):
