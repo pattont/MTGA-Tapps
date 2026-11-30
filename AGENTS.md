@@ -1393,7 +1393,12 @@ Preserve these behaviors unless the user explicitly changes requirements:
   match can carry two names; a level match counts only in `matches`), `cards` (`_matchup_cards`: the
   `_MATCHUP_CARDS_MAX` (12) nonland cards that deck played in the most games, a card's
   "(Type)" names counted once a game; empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games),
-  `recent` (the newest `_MATCHUP_RECENT_GAMES`, 8), `names` (`[{name, games, colors,
+  `art` (`_matchup_art`: `{card_name, image_url, image_fallback_url}` of the first of
+  `cards`, which holds no lands, by Arena id through `_card_image_url` as Best Deck's art;
+  null without cards), `recent` (`_matchup_recent`: the newest `_MATCHUP_RECENT_GAMES`, 30,
+  Recent Games' count, picked first in a `newest` CTE limited to the constructed format
+  names, then read as All Games rows: `_GAME_LIST_COLUMNS` and `_finish_game_list_rows`,
+  shared with `all_games`, plus `opponent_deck`, the shown name), `names` (`[{name, games, colors,
   source, type}]`, most games first) and `decks` (`[{deck_name, games, wins, losses,
   win_rate}]`, your decks against it by `_matchup_rows`' own-deck name, most games first).
   The header card holds the name, then On the play / On the draw (`HeaderStat`, teal
@@ -1403,15 +1408,29 @@ Preserve these behaviors unless the user explicitly changes requirements:
   holds more than one, then the record cards (`RecordStrip`), a 2×2 block of one layout
   (`CardSummary`: label, rate, "W–L in N games", the `win-rate-track` bar; a bracketed
   rate at the normal colour, smaller; `games` 0 shows a dash over "No games" and no bar):
-  Ranked | Unranked, then, only with Bo3 games, Best-of-1 | Best-of-3 (`Bo3Card`, alone and
+  Ranked | Casual (`CASUAL_LABEL`, the word Deck Manager's record table and the Stream
+  Kit deck stats use; tooltip "Casual (unranked queues and events)"; the key stays
+  `unranked`), then, only with Bo3 games, Best-of-1 | Best-of-3 (`Bo3Card`, alone and
   full width without Bo1 games). Best-of-3 adds "W–L in matches" and, on its right behind a
   thin rule, Game 1 / 2 / 3 cells (`GameCell`: record, rate under it, tinted with
   `opponentGrid.cellTint` through the grid's `tint-*` CSS plus a top edge in the tone; an
   empty game is a dim dash, "No games" only as its title and hidden text). Rows stack
   under a 900 px container (as `.matchup-focus-columns` do), the game strip drops under
-  the summary in a card under 340 px, and stacks itself under 260 px. "Your decks
-  against it" (sortable, from `decks`, left out when the filters name your deck), "What
-  they played against you" ("N of M games") and "Latest games" linking to the game pages.
+  the summary in a card under 340 px, and stacks itself under 260 px. The header card
+  draws `art` behind it with Best Deck's `.best-deck-art` layer (`.matchup-focus-art`:
+  fainter, fading out before the figures, which sit above it; a CSS background, so a
+  failed load leaves the plain header). Then "Your decks against it" (sortable, from
+  `decks`) beside "What they played against you" ("N of M games"); when the filters name
+  your deck the cards take that row alone, in two columns above a 900 px container. Then
+  "Latest games" on a full-width row: a `SortableTable` of `recent` with the Overview's
+  Recent Games columns from `ui/src/recentGameColumns.tsx` (`makeRecentGameColumns`, which
+  the Overview uses too; one row a game, no Bo3 rollup, so every column sorts), game and
+  replay links returning to this page, an "Opp Deck" column on a group's page only,
+  headers that wrap and narrower cell padding so the table fits, and "Latest 30 of N
+  games" when more are in view. Game Detail's Opponent Deck Type name links to
+  `#/matchup/<name>` when the game payload's `opponent.matchup_name` is set: the shown
+  name of a constructed game (`deck_pool` not None or Brawl), the rule `matchup_detail`
+  picks its games by; null for Brawl, limited and a colour label.
   Its Rename button (`DeckRenameDialog.tsx` `RenameDeckButton`, from each `names` entry's
   colours and type; none for source `user` or an older tracker's names without `type`)
   sits beside the heading for one name and beside each entry of "Names in this group"

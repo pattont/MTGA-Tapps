@@ -593,11 +593,13 @@ your choice:
 - **People**: your 50 most-faced opponents, 15 to a page, with a link to All Opponents for the rest.
 
 Each opponent deck has its own page. Click one (its name, a cell or a tile) to see
-your record against it, on the play and on the draw, in ranked and unranked queues,
+your record against it, on the play and on the draw, in ranked and casual queues,
 in Best-of-1 and in Best-of-3 (with your match record and games 1, 2 and 3 apart)
 when you played Bo3, your decks against it, the cards that deck played against you in the
-most games (from three games) and your last eight games against it. A group's page
-also lists the names in it. The page's address holds the deck and the filters, so it
+most games (from three games), with the art of the first behind the page's header, and
+your last 30 games against it in a sortable table with the same columns as Recent Games.
+A group's page also lists the names in it, and its games table names each game's
+opponent deck. On a game's page, the opponent's deck name links to its matchup page. The page's address holds the deck and the filters, so it
 opens the same in a new tab or from a bookmark, and the browser's Back button returns
 to the Opponents section with its view, grouping, sort, page and search as you left
 them.

@@ -334,14 +334,18 @@ nav entry:
 
 The chosen view is remembered in the browser. An opponent deck (its name, a cell or a
 tile) links to its own page, `#/matchup/<name>`: its record, with On the play and On
-the draw beside it in the header; Ranked and Unranked cards (Ranked: a queue whose
-label says "(Ranked)"; Unranked: every other queue and event; a side with no games
-shows a dash); then, with Bo3 games in view, Best-of-1 and Best-of-3 cards, the
+the draw beside it in the header over the art of the card it played against you most;
+Ranked and Casual cards (Ranked: a queue whose label says "(Ranked)"; Casual: every
+other queue and event, the word Deck Manager uses; a side with no games shows a dash);
+then, with Bo3 games in view, Best-of-1 and Best-of-3 cards, the
 Best-of-3 card holding the match record (each match once) and Game 1, Game 2 and
 Game 3 by Arena's game number (Best-of-3 alone, full width, when every game was Bo3);
 your decks against it, the 12
-nonland cards that deck played in the most games (from 3 games), and the last 8
-games, each linking to its game page. The address carries the exact name, or the
+nonland cards that deck played in the most games (from 3 games), and the last 30
+games across the page, with the Overview's Recent Games columns (a group's page adds
+each game's opponent deck), each linking to its game page. A game page's Opponent Deck
+Type links back to the matchup of its exact name when the matchup page counts the game
+(constructed, with a deck name rather than a colour label). The address carries the exact name, or the
 group's name with `group=1`, and the Overview's deck, format, days, since and until
 filters, so the page opens the same in a new tab. Back returns to the Overview at the
 Opponents section, with the grid's sort, page and search as they were (kept for the
