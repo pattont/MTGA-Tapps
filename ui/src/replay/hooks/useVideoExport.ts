@@ -42,8 +42,14 @@ export interface VideoExportController {
 
 let nextJobId = 1;
 
-export function useVideoExport(stream: ReplayStream, clock: PlaybackClock, currentIndex: number): VideoExportController {
-  const [state, setState] = useState<ExportState>({ status: 'idle' });
+export function useVideoExport(
+  stream: ReplayStream,
+  clock: PlaybackClock,
+  currentIndex: number,
+  /** Start with the options dialog open (the Share dialog's Export video link). */
+  openOnLoad = false,
+): VideoExportController {
+  const [state, setState] = useState<ExportState>(() => (openOnLoad ? { status: 'dialog' } : { status: 'idle' }));
   const supported = useMemo(() => supportsVideoExport(), []);
 
   // The finished file's object URL lives exactly as long as the done state.

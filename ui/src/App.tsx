@@ -1095,6 +1095,7 @@ export default function App() {
                 row={replayRoute.row}
                 gameId={replayRoute.gameId}
                 returnHash={replayRoute.returnHash}
+                exportSpeed={replayRoute.exportSpeed}
               />
             </Suspense>
           ) : (

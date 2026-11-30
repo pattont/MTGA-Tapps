@@ -76,6 +76,7 @@ function OptionsForm({
   prefs,
   currentIndex,
   stageSize,
+  initialSpeed,
   onStart,
   onClose,
 }: {
@@ -83,10 +84,11 @@ function OptionsForm({
   prefs: ReplayPrefs;
   currentIndex: number;
   stageSize: { width: number; height: number } | null;
+  initialSpeed?: PlaybackSpeed;
   onStart: (options: ExportOptions) => void;
   onClose: () => void;
 }) {
-  const [speed, setSpeed] = useState<PlaybackSpeed>(prefs.speed);
+  const [speed, setSpeed] = useState<PlaybackSpeed>(initialSpeed ?? prefs.speed);
   const [pacing, setPacing] = useState<Pacing>(prefs.pacing);
   const [range, setRange] = useState<'game' | 'here'>('game');
   const [targetWidth, setTargetWidth] = useState(DEFAULT_TARGET_WIDTH);
@@ -241,6 +243,7 @@ export function VideoExportPanel({
   prefs,
   currentIndex,
   stageSize = null,
+  initialSpeed,
 }: {
   controller: VideoExportController;
   stream: ReplayStream;
@@ -248,6 +251,8 @@ export function VideoExportPanel({
   currentIndex: number;
   /** The live stage's CSS size, for the size and file estimate. */
   stageSize?: { width: number; height: number } | null;
+  /** The dialog's starting speed when a link asked for one (else the viewer's speed). */
+  initialSpeed?: PlaybackSpeed;
 }) {
   const { state, supported, start, close, cancel } = controller;
   const downloaded = useRef<string | null>(null);
@@ -269,7 +274,15 @@ export function VideoExportPanel({
         <h3>Export video</h3>
         {state.status === 'dialog' ? (
           supported ? (
-            <OptionsForm stream={stream} prefs={prefs} currentIndex={currentIndex} stageSize={stageSize} onStart={start} onClose={close} />
+            <OptionsForm
+              stream={stream}
+              prefs={prefs}
+              currentIndex={currentIndex}
+              stageSize={stageSize}
+              initialSpeed={initialSpeed}
+              onStart={start}
+              onClose={close}
+            />
           ) : (
             <>
               <p className="replay-export-lead">

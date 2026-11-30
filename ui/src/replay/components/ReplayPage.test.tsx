@@ -409,6 +409,24 @@ describe('ReplayPage', () => {
     expect(screen.queryByRole('dialog', { name: 'Export video' })).not.toBeInTheDocument();
   });
 
+  it('opens with the export dialog at the speed a Share link asked for, then drops ?export= from the address', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    window.location.hash = '#/replay/game-1?return=%23%2Fgame%2Fgame-1&export=2';
+    render(<ReplayPage gameId="game-1" at={null} returnHash="#/game/game-1" exportSpeed={2} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Export video' });
+    expect(within(dialog).getByRole('combobox', { name: 'Speed' })).toHaveValue('2');
+    expect(within(dialog).getByRole('combobox', { name: 'Range' })).toHaveValue('game');
+    expect(window.location.hash).toBe('#/replay/game-1?return=%23%2Fgame%2Fgame-1');
+  });
+
+  it('opens without the export dialog when no speed is asked for', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    await renderPage();
+    expect(screen.queryByRole('dialog', { name: 'Export video' })).not.toBeInTheDocument();
+  });
+
   it('cleans up the clock, timers and listeners when navigating replay -> overview -> replay', async () => {
     const dispose = vi.spyOn(PlaybackClock.prototype, 'dispose');
     const added: Array<[string, unknown]> = [];

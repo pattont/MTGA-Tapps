@@ -95,6 +95,27 @@ describe('replay routes', () => {
     expect(parseReplayRoute(replayRouteHash('g', { at: 0 }))).toEqual({ gameId: 'g', at: 0, row: null, returnHash: null });
   });
 
+  it('carries the Share dialog’s export speed, and only a replay speed', async () => {
+    const { gameRouteHash, parseReplayRoute, replayRouteHash } = await import('./routes');
+    const back = gameRouteHash('g1', '#overview');
+    const hash = replayRouteHash('g1', { exportSpeed: 2, returnHash: back });
+    expect(hash).toBe(`#/replay/g1?return=${encodeURIComponent(back)}&export=2`);
+    expect(parseReplayRoute(hash)).toEqual({ gameId: 'g1', at: null, row: null, returnHash: back, exportSpeed: 2 });
+    expect(parseReplayRoute('#/replay/g1?export=0.5')?.exportSpeed).toBe(0.5);
+    expect(parseReplayRoute('#/replay/g1?export=3')).not.toHaveProperty('exportSpeed');
+    expect(parseReplayRoute('#/replay/g1')).not.toHaveProperty('exportSpeed');
+    expect(replayRouteHash('g1', { exportSpeed: null })).toBe('#/replay/g1');
+  });
+
+  it('opens a game page with its Share dialog from ?share=1', async () => {
+    const { gameRouteHash, parseGameRoute } = await import('./routes');
+    const hash = gameRouteHash('g1', '#overview', undefined, { share: true });
+    expect(hash).toBe('#/game/g1?return=%23overview&share=1');
+    expect(parseGameRoute(hash)).toMatchObject({ id: 'g1', share: true });
+    expect(parseGameRoute('#/game/g1')).not.toHaveProperty('share');
+    expect(parseGameRoute('#/game/g1?share=yes')).not.toHaveProperty('share');
+  });
+
   it('round-trips a timeline row deep link', async () => {
     const { gameRouteHash, parseReplayRoute, replayRouteHash } = await import('./routes');
     const back = gameRouteHash('g1', '#overview');

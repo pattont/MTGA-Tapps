@@ -9,6 +9,7 @@ import { pageTitle } from '../../branding';
 import { REPLAY_ROUTE_HASH } from '../../routes';
 import { useDocumentTitle } from '../hooks/useViewport';
 import { initialSeq } from '../scrub';
+import type { PlaybackSpeed } from '../player';
 import type { ReplayStream } from '../types';
 import { ReplayViewer } from './ReplayViewer';
 import '../replay.css';
@@ -20,6 +21,8 @@ export interface ReplayPageProps {
   /** `game_events.id` from a timeline deep link (`?row=`); used when `at` is absent. */
   row?: number | null;
   returnHash: string | null;
+  /** `?export=<speed>`: open with the video export dialog at that speed. */
+  exportSpeed?: PlaybackSpeed;
 }
 
 type LoadState =
@@ -28,7 +31,7 @@ type LoadState =
   | { status: 'unavailable'; reason: string | null }
   | { status: 'error'; message: string };
 
-export function ReplayPage({ gameId, at, row = null, returnHash }: ReplayPageProps) {
+export function ReplayPage({ gameId, at, row = null, returnHash, exportSpeed }: ReplayPageProps) {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   useDocumentTitle(pageTitle('Replay'));
 
@@ -47,7 +50,15 @@ export function ReplayPage({ gameId, at, row = null, returnHash }: ReplayPagePro
 
   const back = returnHash ?? REPLAY_ROUTE_HASH;
   if (load.status === 'ready') {
-    return <ReplayViewer stream={load.stream} gameId={gameId} at={initialSeq(load.stream, at, row)} returnHash={returnHash} />;
+    return (
+      <ReplayViewer
+        stream={load.stream}
+        gameId={gameId}
+        at={initialSeq(load.stream, at, row)}
+        returnHash={returnHash}
+        exportSpeed={exportSpeed}
+      />
+    );
   }
   return (
     <div className="replay-page replay-page-state">

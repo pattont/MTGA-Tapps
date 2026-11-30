@@ -16,6 +16,7 @@ import { useTexturePriorities, useTextureStore } from '../hooks/useTextures';
 import { useNarrowViewport } from '../hooks/useViewport';
 import { HoverStore } from '../scene/hoverStore';
 import { KEY_ZOOM_STEP, ViewZoom } from '../scene/viewZoom';
+import type { PlaybackSpeed } from '../player';
 import type { CardKey, ReplayStream } from '../types';
 import { CardPreview } from './CardPreview';
 import { ReplayControls } from './ReplayControls';
@@ -34,9 +35,11 @@ interface ReplayViewerProps {
   gameId: string;
   at: number | null;
   returnHash: string | null;
+  /** Open with the video export dialog at this speed (`?export=`). */
+  exportSpeed?: PlaybackSpeed;
 }
 
-export function ReplayViewer({ stream, gameId, at, returnHash }: ReplayViewerProps) {
+export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed }: ReplayViewerProps) {
   const prefs = usePrefs();
   // The felt's width and the hand scale follow the measured stage (ReplayScene reports them).
   const [tableFit, setTableFit] = useState<TableFit>(() => ({
@@ -51,7 +54,23 @@ export function ReplayViewer({ stream, gameId, at, returnHash }: ReplayViewerPro
   }, []);
   const { timeline, clock, snapshot, state, layout, jumped } = useReplayPlayback(stream, prefs, at, tableFit);
   const store = useTextureStore(stream);
-  const video = useVideoExport(stream, clock, snapshot.index);
+  const narrow = useNarrowViewport();
+  // The export dialog lives on the table, which a narrow window doesn't show.
+  const video = useVideoExport(stream, clock, snapshot.index, Boolean(exportSpeed) && !narrow);
+  // Used once: drop `?export=` from the address so a reload opens the replay as usual.
+  useEffect(() => {
+    const route = exportSpeed ? parseReplayRoute(window.location.hash) : null;
+    if (!route?.exportSpeed || route.gameId !== gameId) return;
+    try {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        replayRouteHash(gameId, { at: route.at, row: route.row, returnHash: route.returnHash }),
+      );
+    } catch {
+      // History unavailable: a reload opens the dialog again, which is harmless.
+    }
+  }, [exportSpeed, gameId]);
   // The table area's CSS size feeds the export dialog's size and file estimate.
   const [tableNode, setTableNode] = useState<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
@@ -69,7 +88,6 @@ export function ReplayViewer({ stream, gameId, at, returnHash }: ReplayViewerPro
   useTexturePriorities(store, timeline, layout, snapshot.turn ?? 0);
   const [hover] = useState(() => new HoverStore());
   const [zoom] = useState(() => new ViewZoom());
-  const narrow = useNarrowViewport();
   const [tableOpen, setTableOpen] = useState(false);
   const goToTurnRef = useRef<HTMLInputElement>(null);
   const closeTable = useCallback(() => setTableOpen(false), []);
@@ -197,7 +215,14 @@ export function ReplayViewer({ stream, gameId, at, returnHash }: ReplayViewerPro
               {video.state.status === 'idle' ? (
                 <GameEndOverlay stream={stream} state={state} clock={clock} backHash={back} />
               ) : null}
-              <VideoExportPanel controller={video} stream={stream} prefs={prefs} currentIndex={snapshot.index} stageSize={stageSize} />
+              <VideoExportPanel
+                controller={video}
+                stream={stream}
+                prefs={prefs}
+                currentIndex={snapshot.index}
+                stageSize={stageSize}
+                initialSpeed={exportSpeed}
+              />
             </div>
           )}
         </section>

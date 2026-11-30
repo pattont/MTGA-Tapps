@@ -1,4 +1,5 @@
 import type { SnapshotFilters } from './api';
+import type { PlaybackSpeed } from './replay/player';
 
 export interface DeckRoute {
   name: string;
@@ -9,6 +10,8 @@ export interface GameRoute {
   id: string;
   returnHash: string;
   focusId: 'game-timeline' | null;
+  /** `?share=1`: the page opens with its Share dialog open. */
+  share?: true;
 }
 
 export interface CardRoute {
@@ -73,6 +76,7 @@ export function gameRouteHash(
   gameId: string,
   returnHash?: string,
   focusId?: 'game-timeline',
+  options: { share?: boolean } = {},
 ): string {
   const params = new URLSearchParams();
   if (returnHash?.startsWith('#')) {
@@ -80,6 +84,9 @@ export function gameRouteHash(
   }
   if (focusId === 'game-timeline') {
     params.set('focus', focusId);
+  }
+  if (options.share) {
+    params.set('share', '1');
   }
   const query = params.toString();
   return `#/game/${encodeURIComponent(gameId)}${query ? `?${query}` : ''}`;
@@ -214,10 +221,11 @@ export function parseGameRoute(hash: string): GameRoute | null {
   const requestedReturnHash = returnParam?.startsWith('#') ? returnParam : '#overview';
   const returnHash = requestedReturnHash === '#draw-quality' ? '#recent-games' : requestedReturnHash;
   const focusId = new URLSearchParams(query).get('focus') === 'game-timeline' ? 'game-timeline' : null;
+  const share = new URLSearchParams(query).get('share') === '1' ? ({ share: true } as const) : {};
   try {
-    return { id: decodeURIComponent(encoded), returnHash, focusId };
+    return { id: decodeURIComponent(encoded), returnHash, focusId, ...share };
   } catch {
-    return { id: encoded, returnHash, focusId };
+    return { id: encoded, returnHash, focusId, ...share };
   }
 }
 
@@ -346,13 +354,21 @@ export interface ReplayRoute {
   row: number | null;
   /** Where the back button goes, from `?return=` (always a `#` hash). */
   returnHash: string | null;
+  /**
+   * `?export=<speed>` (the Share dialog's Export video): the page opens with
+   * the video export dialog open at that speed. Absent otherwise.
+   */
+  exportSpeed?: PlaybackSpeed;
 }
 
 export const REPLAY_ROUTE_HASH = '#/replay';
 
+/** Speeds `?export=` accepts: the replay's own (player.PLAYBACK_SPEEDS), kept here so routes stay light. */
+const EXPORT_SPEEDS: readonly PlaybackSpeed[] = [0.5, 1, 2, 4, 8];
+
 export function replayRouteHash(
   gameId?: string | null,
-  options: { at?: number | null; row?: number | null; returnHash?: string | null } = {},
+  options: { at?: number | null; row?: number | null; returnHash?: string | null; exportSpeed?: PlaybackSpeed | null } = {},
 ): string {
   if (!gameId) {
     return REPLAY_ROUTE_HASH;
@@ -366,6 +382,9 @@ export function replayRouteHash(
   }
   if (options.returnHash?.startsWith('#')) {
     params.set('return', options.returnHash);
+  }
+  if (options.exportSpeed && EXPORT_SPEEDS.includes(options.exportSpeed)) {
+    params.set('export', String(options.exportSpeed));
   }
   const query = params.toString();
   return `#/replay/${encodeURIComponent(gameId)}${query ? `?${query}` : ''}`;
@@ -390,11 +409,13 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
   const row = rowRaw !== null && /^\d+$/.test(rowRaw) ? Number(rowRaw) : null;
   const returnParam = params.get('return');
   const returnHash = returnParam?.startsWith('#') ? returnParam : null;
+  const exportRaw = Number(params.get('export') ?? NaN);
+  const exportSpeed = EXPORT_SPEEDS.find((speed) => speed === exportRaw);
   let gameId = encoded;
   try {
     gameId = decodeURIComponent(encoded);
   } catch {
     // Keep the raw segment.
   }
-  return { gameId, at, row, returnHash };
+  return { gameId, at, row, returnHash, ...(exportSpeed ? { exportSpeed } : {}) };
 }
