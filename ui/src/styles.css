@@ -2123,6 +2123,8 @@ a.opponent-grid-tile:hover {
   grid-area: stats;
   display: grid;
   grid-template-columns: repeat(2, auto);
+  /* Bottoms line up with the overall rate's bar. */
+  align-self: end;
   gap: 4px 28px;
   padding-right: 24px;
   border-right: 1px solid var(--border);
@@ -2131,9 +2133,20 @@ a.opponent-grid-tile:hover {
 
 .matchup-focus-headstat {
   display: grid;
-  align-content: start;
-  gap: 1px;
-  min-width: 76px;
+  align-content: end;
+  gap: 4px;
+  min-width: 112px;
+}
+
+.matchup-focus-headstat-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* Two classes: .win-rate-track comes later and would set its own width. */
+.matchup-focus .matchup-focus-headstat-bar {
+  width: 100%;
 }
 
 .matchup-focus-headstat-play .matchup-focus-tile-label {
@@ -2207,6 +2220,7 @@ a.opponent-grid-tile:hover {
   grid-area: summary;
   display: grid;
   justify-items: end;
+  align-self: end;
   gap: 4px;
   font-variant-numeric: tabular-nums;
 }

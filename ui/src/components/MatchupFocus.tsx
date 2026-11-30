@@ -130,7 +130,8 @@ function NamesPanel({
 const CASUAL_LABEL = 'Casual';
 const CASUAL_TITLE = 'Casual (unranked queues and events)';
 
-/** On the play / On the draw in the header, left of the overall rate. */
+/** On the play / On the draw in the header, left of the overall rate: the rate with
+ * its record beside it, over a win–loss bar like the overall rate's. */
 function HeaderStat({ label, record, tone }: { label: string; record: WinLoss; tone: 'play' | 'draw' }) {
   const rate = rateOf(record.wins, record.losses);
   return (
@@ -140,12 +141,15 @@ function HeaderStat({ label, record, tone }: { label: string; record: WinLoss; t
         <span className="matchup-focus-tile-empty">No games</span>
       ) : (
         <>
-          <span className={`matchup-focus-headstat-rate${rateTone(rate)}`}>
-            <RateCell rate={rate} />
+          <span className="matchup-focus-headstat-line">
+            <span className={`matchup-focus-headstat-rate${rateTone(rate)}`}>
+              <RateCell rate={rate} />
+            </span>
+            <span className="matchup-focus-tile-record">
+              {record.wins}–{record.losses}
+            </span>
           </span>
-          <span className="matchup-focus-tile-record">
-            {record.wins}–{record.losses}
-          </span>
+          <RecordBar wins={record.wins} losses={record.losses} className="matchup-focus-headstat-bar" />
         </>
       )}
     </div>
