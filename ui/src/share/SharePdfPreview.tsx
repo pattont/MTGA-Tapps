@@ -10,6 +10,7 @@ import { PRODUCT_DOMAIN, PRODUCT_NAME } from '../branding';
 import { formatDate } from '../format';
 import { cleanDeckName } from './deckName';
 import { endReason } from './endReason';
+import { num } from './pdf/layout';
 import { MANA_BG, THEMES } from './pdf/theme';
 import { formatInfo, sideText, type HandCardKind, type ShareGame } from './shareGame';
 
@@ -169,7 +170,7 @@ export function SharePdfPreview({
   ].filter(Boolean);
   const rows = Math.max(6, Math.min(14, game.turns ?? 10));
   const lifeAt = new Map(facts.life.map((p) => [p.turn, p]));
-  const life = (n: number | null) => (n === null ? '—' : String(n));
+  const life = (n: number | null) => (n === null ? '—' : num(n));
   const ending = (
     <div className={`share-pdf-final share-pdf-final-${tone}`}>
       <b>{{ win: 'Victory', loss: 'Defeat', draw: 'Draw', unknown: 'Game over' }[game.outcome]}</b>
@@ -282,7 +283,7 @@ export function SharePdfPreview({
                       <b>{turn}</b>
                       <span className="share-pdf-cell">{mine ? <i style={{ width: bar(turn, 30, 55) }} /> : null}</span>
                       <span className="share-pdf-cell">{mine ? null : <i style={{ width: bar(turn + 3, 30, 55) }} />}</span>
-                      <em>{point ? `${point.you} · ${point.them}` : ''}</em>
+                      <em>{point ? `${num(point.you)} · ${num(point.them)}` : ''}</em>
                     </span>
                   );
                 })}
