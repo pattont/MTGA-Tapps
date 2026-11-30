@@ -2422,6 +2422,105 @@ def _mana_readiness_rows(
     return rows
 
 
+#: A deck's (or a split's) damage averages and profile use its games counted
+#: from DamageDealt alone (migration 42) once it has this many of them; until
+#: then its games counted the old way, with the old cut-offs. The two kinds of
+#: game are never averaged together.
+DAMAGE_NEW_MIN_GAMES = 5
+
+#: Profile cut-offs on damage dealt per one of the player's own turns:
+#: (Aggro at or above, Aggro at or above within 5.5 turns, Control at or below,
+#: Control at or below when attacking on at most a fifth of turns). The new
+#: number is damage to the opposing player only, about 0.43 of the old one
+#: on the recounted games; these give every deck with 5 or more recounted
+#: games the profile the old cut-offs gave it over its old numbers.
+PROFILE_CUTOFFS = {
+    "old": (3.2, 2.9, 2.4, 2.7),
+    "new": (1.4, 1.25, 1.0, 1.15),
+}
+
+
+def _damage_marker(conn: sqlite3.Connection, alias: str = "s") -> str:
+    """SQL true for a game counted the new way; false on a database the
+    tracker has not migrated (the dashboard never migrates)."""
+    if "damage_to_permanents" in _table_columns(conn, "game_participant_stats"):
+        return f"{alias}.damage_to_permanents IS NOT NULL"
+    return "0"
+
+
+def _damage_basis_sql(marker: str, damage_to_permanents: str) -> str:
+    """Per-kind damage averages for one group of games (see ``_pick_damage_basis``)."""
+    parts = []
+    for kind, test in (("new", marker), ("old", f"NOT ({marker})")):
+        parts.extend(
+            [
+                f"SUM(CASE WHEN {test} THEN 1 ELSE 0 END) AS {kind}_damage_games",
+                f"ROUND(AVG(CASE WHEN {test} THEN s.damage_dealt END), 1) AS {kind}_damage_dealt",
+                f"ROUND(AVG(CASE WHEN {test} THEN s.damage_taken END), 1) AS {kind}_damage_taken",
+                f"AVG(CASE WHEN {test} THEN s.attack_steps END) AS {kind}_attack_steps",
+                f"AVG(CASE WHEN {test} THEN g.player_turns END) AS {kind}_player_turns",
+            ]
+        )
+    parts.append(
+        f"ROUND(AVG(CASE WHEN {marker} THEN {damage_to_permanents} END), 1)"
+        " AS new_damage_to_permanents"
+    )
+    return ",\n              ".join(parts)
+
+
+def _damage_basis_of(row: Dict[str, Any]) -> str:
+    """ "new" once a row has DAMAGE_NEW_MIN_GAMES games counted the new way
+    (or has no old ones), else "old"."""
+    new_games = int(row.get("new_damage_games") or 0)
+    old_games = int(row.get("old_damage_games") or 0)
+    if new_games >= DAMAGE_NEW_MIN_GAMES or (new_games and not old_games):
+        return "new"
+    return "old"
+
+
+def _pick_damage_basis(row: Dict[str, Any], basis: Optional[str] = None) -> None:
+    """Set a row's damage averages and profile from one kind of game only
+    (``basis``, else ``_damage_basis_of``); the per-kind helper columns are
+    removed."""
+    basis = basis or _damage_basis_of(row)
+    new_games = int(row.pop("new_damage_games", 0) or 0)
+    old_games = int(row.pop("old_damage_games", 0) or 0)
+    picked = {
+        key: row.get(f"{basis}_{key}")
+        for key in ("damage_dealt", "damage_taken", "attack_steps", "player_turns")
+    }
+    damage_to_permanents = row.pop("new_damage_to_permanents", None)
+    for kind in ("new", "old"):
+        for key in ("damage_dealt", "damage_taken", "attack_steps", "player_turns"):
+            row.pop(f"{kind}_{key}", None)
+    row["damage_basis"] = basis
+    row["damage_games"] = new_games if basis == "new" else old_games
+    row["avg_damage_dealt"] = picked["damage_dealt"]
+    row["avg_damage_taken"] = picked["damage_taken"]
+    row["avg_damage_to_permanents"] = damage_to_permanents if basis == "new" else None
+    # Aggression is judged by damage pace (damage dealt per one of your
+    # turns), not attack frequency: decks that close games through burn or
+    # a few big swings attack on well under half their turns but are still
+    # aggressive, while grindy decks can attack often and slowly.
+    turns = picked["player_turns"] or 0
+    damage = picked["damage_dealt"] or 0
+    attacks = picked["attack_steps"] or 0
+    damage_per_turn = (damage / turns) if turns else None
+    attacks_per_turn = (attacks / turns) if turns else 0
+    row["damage_per_turn"] = round(damage_per_turn, 2) if damage_per_turn else None
+    aggro, aggro_short, control, control_passive = PROFILE_CUTOFFS[basis]
+    if damage_per_turn is None or not row["damage_games"]:
+        row["aggression_profile"] = None
+    elif damage_per_turn >= aggro or (damage_per_turn >= aggro_short and turns <= 5.5):
+        row["aggression_profile"] = "Aggro"
+    elif damage_per_turn <= control or (
+        attacks_per_turn <= 0.2 and damage_per_turn <= control_passive
+    ):
+        row["aggression_profile"] = "Control"
+    else:
+        row["aggression_profile"] = "Midrange"
+
+
 def _combat_deck_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> List[Dict[str, Any]]:
@@ -2430,8 +2529,11 @@ def _combat_deck_rows(
     No row cap: the Decks table joins these by name, and a cap (this used to
     stop at 40 decks) silently blanked the Profile and combat columns for
     every deck past it — a player with many small decks saw dashes on rows
-    with plenty of games.
+    with plenty of games. Damage averages and the profile come from one kind
+    of game only (``_pick_damage_basis``).
     """
+    marker = _damage_marker(conn)
+    to_permanents = "s.damage_to_permanents" if marker != "0" else "NULL"
     rows = _dict_rows(
         conn.execute(
             f"""
@@ -2441,8 +2543,7 @@ def _combat_deck_rows(
               SUM(g.outcome = 'win') AS wins,
               SUM(g.outcome = 'loss') AS losses,
               ROUND(100.0 * SUM(g.outcome = 'win') / NULLIF(SUM(g.outcome IN ('win', 'loss')), 0), 1) AS win_rate,
-              ROUND(AVG(s.damage_dealt), 1) AS avg_damage_dealt,
-              ROUND(AVG(s.damage_taken), 1) AS avg_damage_taken,
+              {_damage_basis_sql(marker, to_permanents)},
               ROUND(AVG(s.attack_steps), 1) AS avg_attack_steps,
               ROUND(1.0 * SUM(s.attacking_creatures) / NULLIF(SUM(s.attack_steps), 0), 2) AS attackers_per_attack,
               SUM(s.attackers_lost) AS attackers_lost,
@@ -2461,24 +2562,7 @@ def _combat_deck_rows(
         )
     )
     for row in rows:
-        # Aggression is judged by damage pace (damage dealt per one of your
-        # turns), not attack frequency: decks that close games through drain,
-        # burn, or a few big swings attack on well under half their turns but
-        # are still aggressive, while grindy decks can attack often and slowly.
-        attacks = row.get("avg_attack_steps") or 0
-        turns = row.get("avg_player_turns") or 0
-        damage = row.get("avg_damage_dealt") or 0
-        damage_per_turn = (damage / turns) if turns else None
-        attacks_per_turn = (attacks / turns) if turns else 0
-        row["damage_per_turn"] = round(damage_per_turn, 2) if damage_per_turn else None
-        if damage_per_turn is None:
-            row["aggression_profile"] = None
-        elif damage_per_turn >= 3.2 or (damage_per_turn >= 2.9 and turns <= 5.5):
-            row["aggression_profile"] = "Aggro"
-        elif damage_per_turn <= 2.4 or (attacks_per_turn <= 0.2 and damage_per_turn <= 2.7):
-            row["aggression_profile"] = "Control"
-        else:
-            row["aggression_profile"] = "Midrange"
+        _pick_damage_basis(row)
         attackers_lost = int(row.get("attackers_lost") or 0)
         blockers_lost = int(row.get("blockers_lost") or 0)
         row["trade_ratio"] = round(blockers_lost / attackers_lost, 2) if attackers_lost else None
@@ -2495,8 +2579,10 @@ _INTERACTION_STAT_COLUMNS = (
     "blockers_lost",
     "damage_dealt",
     "damage_taken",
+    "damage_to_permanents",
     "life_lost",
     "self_damage",
+    "life_paid",
     "life_gained",
     "poison_added",
     "cards_played",
@@ -2530,6 +2616,13 @@ _INTERACTION_STAT_COLUMNS = (
 )
 
 
+#: Columns whose meaning changed with migration 42: averaged over one kind of
+#: game only (``DAMAGE_NEW_MIN_GAMES``).
+_DAMAGE_STAT_COLUMNS = ("damage_dealt", "damage_taken", "self_damage")
+#: Columns only games counted the new way have.
+_NEW_DAMAGE_STAT_COLUMNS = ("damage_to_permanents", "life_paid")
+
+
 def _interaction_deck_profile(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> Optional[Dict[str, Any]]:
@@ -2544,9 +2637,28 @@ def _interaction_deck_profile(
     # A column added by a migration the tracker has not run on this database
     # yet reads as NULL (a dash), never as an error.
     present = _table_columns(conn, "game_participant_stats")
+    # The damage columns never average games counted the old way with games
+    # counted from DamageDealt alone (migration 42): both are read here and
+    # one is kept below, by the player's row (both seats are recounted
+    # together).
+    marker = _damage_marker(conn)
+    select_parts.append(f"SUM(CASE WHEN {marker} THEN 1 ELSE 0 END) AS new_damage_games")
+    select_parts.append(f"SUM(CASE WHEN NOT ({marker}) THEN 1 ELSE 0 END) AS old_damage_games")
     for prefix, alias in (("p", "s"), ("o", "os")):
         for column in _INTERACTION_STAT_COLUMNS:
             value = f"{alias}.{column}" if column in present else "NULL"
+            if column in _DAMAGE_STAT_COLUMNS:
+                for kind, test in (("new", marker), ("old", f"NOT ({marker})")):
+                    select_parts.append(
+                        f"ROUND(AVG(CASE WHEN {test} THEN {value} END), 2)"
+                        f" AS {kind}_{prefix}_{column}"
+                    )
+                continue
+            if column in _NEW_DAMAGE_STAT_COLUMNS:
+                select_parts.append(
+                    f"ROUND(AVG(CASE WHEN {marker} THEN {value} END), 2) AS {prefix}_{column}"
+                )
+                continue
             select_parts.append(f"ROUND(AVG({value}), 2) AS {prefix}_{column}")
         other = "os" if alias == "s" else "s"
         select_parts.append(f"ROUND(AVG({other}.spells_countered), 2) AS {prefix}_counters_landed")
@@ -2584,6 +2696,13 @@ def _interaction_deck_profile(
     if not rows or not int(rows[0].get("games_tracked") or 0):
         return None
     row = rows[0]
+    basis = _damage_basis_of(row)
+    for prefix in ("p", "o"):
+        for column in _DAMAGE_STAT_COLUMNS:
+            row[f"{prefix}_{column}"] = row.get(f"{basis}_{prefix}_{column}")
+        if basis == "old":
+            for column in _NEW_DAMAGE_STAT_COLUMNS:
+                row[f"{prefix}_{column}"] = None
     side_keys = list(_INTERACTION_STAT_COLUMNS) + [
         "counters_landed",
         "counters_failed",
@@ -2592,6 +2711,8 @@ def _interaction_deck_profile(
     ]
     return {
         "games_tracked": row["games_tracked"],
+        "damage_basis": basis,
+        "damage_games": int(row.get(f"{basis}_damage_games") or 0),
         "player": {key: row.get(f"p_{key}") for key in side_keys},
         "opponent": {key: row.get(f"o_{key}") for key in side_keys},
     }
@@ -2677,14 +2798,15 @@ def _combat_split_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> List[Dict[str, Any]]:
     """Aggression aggregates split by game outcome (wins vs losses)."""
-    return _dict_rows(
+    marker = _damage_marker(conn)
+    to_permanents = "s.damage_to_permanents" if marker != "0" else "NULL"
+    rows = _dict_rows(
         conn.execute(
             f"""
             SELECT
               CASE WHEN g.outcome = 'win' THEN 'Wins' ELSE 'Losses' END AS split,
               COUNT(*) AS games,
-              ROUND(AVG(s.damage_dealt), 1) AS avg_damage_dealt,
-              ROUND(AVG(s.damage_taken), 1) AS avg_damage_taken,
+              {_damage_basis_sql(marker, to_permanents)},
               ROUND(AVG(s.attack_steps), 1) AS avg_attack_steps,
               ROUND(AVG(s.life_gained), 1) AS avg_life_gained,
               ROUND(AVG(s.cards_drawn), 1) AS avg_cards_drawn,
@@ -2700,6 +2822,13 @@ def _combat_split_rows(
             params,
         )
     )
+    # Both rows on one basis, so wins and losses compare like with like.
+    basis = "new" if rows and all(_damage_basis_of(row) == "new" for row in rows) else "old"
+    for row in rows:
+        _pick_damage_basis(row, basis)
+        row.pop("aggression_profile", None)
+        row.pop("damage_per_turn", None)
+    return rows
 
 
 #: SQL tests for the matches of an optional game mode the dashboard hides
@@ -5452,11 +5581,14 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             if row.get("player_life") is not None and row.get("opponent_life") is not None
         ]
         # NULL until the tracker has added the column to this database.
-        library_remaining = (
-            "s.library_remaining"
-            if "library_remaining" in _table_columns(conn, "game_participant_stats")
-            else "NULL"
+        stat_columns = _table_columns(conn, "game_participant_stats")
+        library_remaining = "s.library_remaining" if "library_remaining" in stat_columns else "NULL"
+        # NULL until the tracker has run migration 42 here; NULL on a game
+        # counted the old way (damage dealt included damage to permanents).
+        damage_to_permanents = (
+            "s.damage_to_permanents" if "damage_to_permanents" in stat_columns else "NULL"
         )
+        life_paid = "s.life_paid" if "life_paid" in stat_columns else "NULL"
         participant_stats = _dict_rows(
             conn.execute(
                 f"""
@@ -5502,7 +5634,9 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   s.scries,
                   s.scry_cards,
                   s.scry_top,
-                  s.scry_bottom
+                  s.scry_bottom,
+                  {damage_to_permanents} AS damage_to_permanents,
+                  {life_paid} AS life_paid
                 FROM game_participant_stats s
                 JOIN participants p ON p.id = s.participant_id
                 WHERE s.game_id = ?
@@ -8342,8 +8476,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # JSON writes require a preflight cross-origin; OPTIONS only permits
             # the read-only overlay. Also reject external browser origins.
             origin = urlparse(self.headers.get("Origin") or "")
-            if (origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}) or self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
-                _send_bytes(self, 403, b'{"error":"Use the local dashboard to manage decks."}', "application/json")
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard to manage decks."}',
+                    "application/json",
+                )
                 return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -8351,11 +8492,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid import size")
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
             except (ValueError, UnicodeError):
-                _send_bytes(self, 400, b'{"error":"Invalid JSON or oversized deck import."}', "application/json")
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Invalid JSON or oversized deck import."}',
+                    "application/json",
+                )
                 return
             handled = deck_manager_api.handle_post(parsed.path, payload, self.db_path)
             status, body = handled or (404, {"error": "Unknown Deck Manager action."})
-            _send_bytes(self, status, json.dumps(body).encode("utf-8"), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
             return
         if parsed.path.startswith("/api/update/"):
             # In-app updates. Same guard as the Deck Manager: "install"
@@ -8824,16 +8976,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if request_path == "/api/deck-manager" or request_path.startswith("/api/deck-manager/"):
             from . import deck_manager_api
 
-            handled = deck_manager_api.handle_get(request_path, parse_qs(parsed.query), self.db_path)
+            handled = deck_manager_api.handle_get(
+                request_path, parse_qs(parsed.query), self.db_path
+            )
             status, body = handled or (404, {"error": "Unknown Deck Manager endpoint."})
-            _send_bytes(self, status, json.dumps(body).encode("utf-8"), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
             return
         if request_path in ("/api/paper-prices", "/api/paper-prices/status"):
             # Buy on Paper: store price lists, downloaded at most daily.
             from . import paper_prices
 
             status, body = paper_prices.handle_get(request_path, parse_qs(parsed.query))
-            _send_bytes(self, status, json.dumps(body).encode("utf-8"), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
             return
         if request_path.startswith("/api/deckfinder/"):
             from . import deckfinder_api
