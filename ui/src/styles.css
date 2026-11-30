@@ -10759,20 +10759,41 @@ select:not([multiple]):not([size]) {
   border-color: var(--accent);
 }
 
-/* The pencil beside a card's label (Game Detail's Opponent Deck Type). */
-.metric-card > .metric-card-label-with-action {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
+/* The pencil after a card's label (Game Detail's Opponent Deck Type). It flows
+   with the label's last word, so a narrow card's label wraps as it did, and
+   its negative margins keep the line as tall as a label without one. */
 .deck-name-change-icon {
   justify-content: center;
-  width: 22px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  margin: -3px 0 -3px 4px;
   padding: 0;
-  font-size: 0.8rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.78rem;
   line-height: 1;
+  vertical-align: middle;
+}
+
+.deck-name-change-icon:hover,
+.deck-name-change-icon:focus-visible {
+  background: var(--panel-strong);
+}
+
+/* That card has no icon on the right, so it drops the gap kept for one. */
+.metric-card:has(> .metric-card-label-with-action):not(:has(> .metric-card-icon)) {
+  column-gap: 0;
+}
+
+/* That card's name: the pips sit in the text's first line, so a name that
+   wraps uses the card's whole width under them. */
+.metric-card .deck-type-name {
+  display: inline;
+}
+
+.metric-card .deck-type-name .color-pips {
+  margin-right: 7px;
+  vertical-align: -3px;
 }
 
 .matchup-focus-names-item .deck-name-change {

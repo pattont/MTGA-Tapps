@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Repeat,
   Share2,
-  Shield,
   Target,
   Timer,
 } from 'lucide-react';
@@ -415,7 +414,7 @@ export function OpponentDeckTypeCard({
     label
   );
   const shown = opponent.colors ? (
-    <span className="color-combo" title={[opponent.color_label, hint].filter(Boolean).join(' · ') || undefined}>
+    <span className="color-combo deck-type-name" title={[opponent.color_label, hint].filter(Boolean).join(' · ') || undefined}>
       <ColorPips colors={opponent.colors} size={20} />
       {name}
     </span>
@@ -440,7 +439,9 @@ export function OpponentDeckTypeCard({
       <span aria-hidden="true">✎</span>
     </button>
   ) : null;
-  return <MetricCard icon={<Shield />} label="Opponent Deck Type" labelAction={change} value={value} />;
+  // No icon on the right: the pips are this card's picture, and the name gets
+  // the width (most names then fit on one line).
+  return <MetricCard label="Opponent Deck Type" labelAction={change} value={value} />;
 }
 
 function formatWholePercent(value: number | null | undefined): string {
