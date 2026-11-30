@@ -6,6 +6,7 @@
  * positions are in the live stage's CSS pixels; `FrameLayout.scale` maps
  * them onto the video.
  */
+import { PRODUCT_DOMAIN, PRODUCT_NAME } from '../../branding';
 import { formatCardName } from '../../format';
 import type { LogItem, LogPart } from '../logText';
 import { formatClock } from '../logText';
@@ -548,6 +549,11 @@ function drawCaption(ctx: CanvasRenderingContext2D, layout: FrameLayout, caption
   ctx.fillText(ellipsize(ctx, caption.text, width - x0 * 2 - dot * 4), x0 + dot * 2 + 8 * scale, cy);
 }
 
+/** The product line at the foot of the exported video's ending card. */
+export const VIDEO_BRAND_LINE = `${PRODUCT_NAME} · ${PRODUCT_DOMAIN}`;
+/** Space above that line (CSS px); a hairline splits it. */
+const BRAND_GAP = 22;
+
 /** The ending card over the dimmed table, drawn like the app's (replay.css `.replay-end-*`), in stage CSS px × scale. */
 function drawEnding(ctx: CanvasRenderingContext2D, layout: FrameLayout, ending: FrameEnding): void {
   const { band, scale: s, sceneHeight } = layout;
@@ -567,13 +573,15 @@ function drawEnding(ctx: CanvasRenderingContext2D, layout: FrameLayout, ending: 
     ctx.fillRect(0, band, width, sceneH);
   }
 
-  // Rows top to bottom (CSS px): eyebrow, headline, reason, score box, facts.
+  // Rows top to bottom (CSS px): eyebrow, headline, reason, score box, facts,
+  // then the product line under a hairline (the video only; the app's card has none).
   const rows: Array<{ h: number; gap: number }> = [
     { h: 12, gap: 10 },
     { h: 52, gap: 10 },
     ...(ending.reason ? [{ h: 18, gap: 16 }] : []),
-    { h: 64, gap: 10 },
-    ...(ending.facts ? [{ h: 14, gap: 0 }] : []),
+    { h: 64, gap: ending.facts ? 10 : BRAND_GAP },
+    ...(ending.facts ? [{ h: 14, gap: BRAND_GAP }] : []),
+    { h: 11, gap: 0 },
   ];
   const contentH = rows.reduce((sum, row, i) => sum + row.h + (i < rows.length - 1 ? row.gap : 0), 0);
   const cardW = Math.min(440 * s, width - 48 * s);
@@ -657,6 +665,16 @@ function drawEnding(ctx: CanvasRenderingContext2D, layout: FrameLayout, ending: 
     ctx.fillStyle = 'rgba(241, 244, 246, 0.6)';
     ctx.fillText(ending.facts, cx, next());
   }
+
+  // The hairline sits in the middle of the gap above the product line.
+  const rule = y - (BRAND_GAP * s) / 2;
+  ctx.fillStyle = 'rgba(241, 244, 246, 0.12)';
+  ctx.fillRect(cx - Math.min(cardW - 60 * s, 330 * s) / 2, rule, Math.min(cardW - 60 * s, 330 * s), Math.max(1, s));
+  ctx.font = `600 ${11 * s}px ${FONT}`;
+  ctx.fillStyle = 'rgba(241, 244, 246, 0.45)';
+  spaced(0.02, 11 * s);
+  ctx.fillText(VIDEO_BRAND_LINE, cx, next());
+  spaced(0, 0);
 }
 
 /* --- Actions log column (stage CSS px; drawn under a scale transform) --- */

@@ -4,6 +4,8 @@
  * video plays exactly like the viewer would, then holds the final frame (the
  * ending screen) for a moment.
  */
+import { colorComboLabel } from '../../colorCombos';
+import { shareFileBase } from '../../share/fileName';
 import { holdMs } from '../player';
 import type { Pacing, PlaybackSpeed } from '../player';
 import type { ReplayEvent, ReplayStream } from '../types';
@@ -74,15 +76,13 @@ export function estimateVideoSeconds(events: readonly ReplayEvent[], opts: Video
   return buildVideoPlan(events, opts).seconds;
 }
 
-/** A safe download name: replay-<opponent or deck>-<date>.mp4. */
+/**
+ * A safe download name after both decks and the date, never a player's name:
+ * `<your deck>-vs-<their deck or colours>-<date>.mp4` (share/fileName).
+ */
 export function exportFileName(stream: Pick<ReplayStream, 'seats' | 'player_seat' | 'game'>): string {
+  const player = stream.seats[String(stream.player_seat)];
   const opponent = Object.entries(stream.seats).find(([seat]) => Number(seat) !== stream.player_seat)?.[1];
-  const who = opponent?.name || opponent?.deck_name || 'game';
-  const date = (stream.game.started_at ?? '').slice(0, 10) || 'replay';
-  const slug = who
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  return `replay-${slug || 'game'}-${date}.mp4`;
+  const theirs = opponent?.deck_name?.trim() || colorComboLabel(opponent?.colors) || null;
+  return `${shareFileBase(player?.deck_name ?? null, theirs, stream.game.started_at ?? '')}.mp4`;
 }

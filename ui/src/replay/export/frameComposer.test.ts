@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BAND_PX, CAPTION_PX, LOG_PX, composeFrame, frameLayout, stackRects } from './frameComposer';
+import { BAND_PX, CAPTION_PX, LOG_PX, VIDEO_BRAND_LINE, composeFrame, frameLayout, stackRects } from './frameComposer';
 import type { FrameInput, FrameStackItem } from './frameComposer';
 
 /** A 2D context that records every call and measures text by length. */
@@ -166,6 +166,47 @@ describe('composeFrame', () => {
     // The long row wrapped: its words land on more than one baseline.
     const ys = ctx.calls.filter((c) => c.name === 'fillText' && /^(a|very|long|line|wrap|column|video)$/.test(String(c.args[0]))).map((c) => c.args[2]);
     expect(new Set(ys).size).toBeGreaterThan(1);
+  });
+
+  it('ends the video’s ending card with the product line, under the facts and centred with the card', () => {
+    const layout = frameLayout(1132, 659, 1920);
+    const draw = (facts: string | null, reason: string | null) => {
+      const ctx = recordingContext();
+      composeFrame(ctx, layout, {
+        scene: {} as CanvasImageSource,
+        hud: {
+          turn: 'Turn 9',
+          whose: null,
+          whoseIsPlayer: false,
+          phase: null,
+          clock: '4:02',
+          you: { name: 'You', life: 0, hand: 2, library: 40, active: false },
+          opponent: { name: 'Opponent', life: 7, hand: 1, library: 41, active: false },
+        },
+        labels: [],
+        stack: [],
+        arrows: [],
+        caption: null,
+        log: null,
+        ending: { headline: 'Defeat', reason, result: 'loss', yourLife: 0, opponentName: 'Opponent', theirLife: 7, facts },
+        colors: { player: '#4cc38a', opponent: '#e5484d' },
+      });
+      const calls = ctx.calls.filter((c) => c.name === 'fillText');
+      const y = (text: string) => Number(calls.find((c) => c.args[0] === text)?.args[2]);
+      return { texts: ctx.texts, y };
+    };
+    expect(VIDEO_BRAND_LINE).toBe('Tapps Tracker · tappstracker.com');
+    const full = draw('9 turns · 4 min', 'You conceded');
+    // The ending card's last line (the HUD is drawn after the card).
+    expect(full.texts.indexOf(VIDEO_BRAND_LINE)).toBe(full.texts.indexOf('9 turns · 4 min') + 1);
+    expect(full.y(VIDEO_BRAND_LINE)).toBeGreaterThan(full.y('9 turns · 4 min'));
+    // The card grows evenly, so it stays centred on the table.
+    const sceneMid = layout.band + (layout.sceneHeight * layout.scale) / 2;
+    const offCentre = (r: ReturnType<typeof draw>) => Math.abs(r.y(VIDEO_BRAND_LINE) - sceneMid - (sceneMid - r.y('GAME OVER')));
+    expect(offCentre(full)).toBeLessThan(6 * layout.scale);
+    const bare = draw(null, null);
+    expect(bare.texts.indexOf(VIDEO_BRAND_LINE)).toBe(bare.texts.indexOf('–') + 1);
+    expect(offCentre(bare)).toBeLessThan(6 * layout.scale);
   });
 
   it('skips the ending and caption when absent and tolerates a scene that cannot be drawn', () => {

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { cleanDeckName } from './deckName';
+import { shareFileBase, slugPart } from './fileName';
+
+describe('share file names', () => {
+  it('names the video after both decks and the date', () => {
+    expect(shareFileBase('Kanister Artifacts (X)', 'Temur Battlecrier', '2026-10-27T23:52:40')).toBe(
+      'kanister-artifacts-vs-temur-battlecrier-2026-10-27',
+    );
+  });
+
+  it('drops trailing deck tags and folds every other run of characters into one hyphen', () => {
+    expect(shareFileBase('Boros Dragons v2 (X) (2)', 'Mono-Green Landfall', '2026-11-09')).toBe(
+      'boros-dragons-v2-vs-mono-green-landfall-2026-11-09',
+    );
+    expect(shareFileBase('  Café -- Tempo!! ', 'Izzet  //  Spells', '2026-01-02')).toBe('cafe-tempo-vs-izzet-spells-2026-01-02');
+  });
+
+  it('falls back to "my-deck" and "opponent", and leaves out a missing date', () => {
+    expect(shareFileBase(null, null, '')).toBe('my-deck-vs-opponent');
+    expect(shareFileBase('', 'Temur', 'not a date')).toBe('my-deck-vs-temur');
+    expect(shareFileBase('🔥🔥', '(X)', '2026-10-27')).toBe('my-deck-vs-x-2026-10-27');
+  });
+
+  it('caps each deck part and never ends a part with a hyphen', () => {
+    const part = slugPart('A very long deck name that goes on and on and on forever');
+    expect(part.length).toBeLessThanOrEqual(40);
+    expect(part.endsWith('-')).toBe(false);
+  });
+
+  it('cleans deck names but keeps a name that is only a tag', () => {
+    expect(cleanDeckName('Mono Black Skellies (Reddit)')).toBe('Mono Black Skellies');
+    expect(cleanDeckName('Rakdos (Midrange) Demons')).toBe('Rakdos (Midrange) Demons');
+    expect(cleanDeckName('(X)')).toBe('(X)');
+    expect(cleanDeckName(null)).toBe('');
+  });
+});

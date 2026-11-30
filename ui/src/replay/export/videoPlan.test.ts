@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeSampleStream } from '../fixtures/sampleStream';
 import { holdMs } from '../player';
+import type { ReplayStream } from '../types';
 import { EXPORT_FPS, EXPORT_TAIL_SECONDS, MAX_EXPORT_FRAMES, buildVideoPlan, exportFileName } from './videoPlan';
 
 describe('video plan', () => {
@@ -52,10 +53,22 @@ describe('video plan', () => {
     expect(buildVideoPlan([], { speed: 1, pacing: 'paced' }).frames.length).toBe(0);
   });
 
-  it('names the file after the opponent and the date', () => {
-    expect(exportFileName(stream)).toMatch(/^replay-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.mp4$/);
-    const nameless = { ...stream, seats: { ...stream.seats }, game: { ...stream.game, started_at: '' } };
-    for (const seat of Object.values(nameless.seats)) seat.name = '';
-    expect(exportFileName(nameless)).toMatch(/^replay-[a-z0-9-]+-replay\.mp4$/);
+  it('names the file after both decks and the date, never a player', () => {
+    const seats = (opponent: Partial<ReplayStream['seats'][string]>, player: Partial<ReplayStream['seats'][string]> = {}) => {
+      const out: ReplayStream['seats'] = {};
+      for (const [key, seat] of Object.entries(stream.seats)) {
+        out[key] = { ...seat, ...(seat.role === 'player' ? player : opponent) };
+      }
+      return out;
+    };
+    const named = { ...stream, seats: seats({ name: 'Quillfeather', deck_name: 'Temur Battlecrier' }, { deck_name: 'Kanister Artifacts (X)' }) };
+    expect(exportFileName(named)).toBe('kanister-artifacts-vs-temur-battlecrier-2026-10-06.mp4');
+    expect(exportFileName(named)).not.toContain('quillfeather');
+    // No opponent deck name: the colours' name, else "opponent".
+    expect(exportFileName({ ...stream, seats: seats({ name: 'Quillfeather', deck_name: null, colors: 'URG' }) })).toBe(
+      'test-deck-vs-temur-2026-10-06.mp4',
+    );
+    const nameless = { ...stream, seats: seats({ deck_name: null, colors: null }), game: { ...stream.game, started_at: '' } };
+    expect(exportFileName(nameless)).toBe('test-deck-vs-opponent.mp4');
   });
 });
