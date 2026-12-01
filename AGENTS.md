@@ -96,8 +96,12 @@ Repo layout:
   `.list-body` so the window follows its height; App counts it as active so the panel
   does not fold away). The Stream Kit `overlay` widget mirrors it (`stream/overlayView.ts`
   `showsPlan`/`gameChips`/`planFooter`, `OverlayWidget` `PlanView`, the `.sko .plan-*`
-  CSS): change both. The memo key adds `_sideboard_inputs` (the frozen match's opponent
-  rows and the plan table's newest save and count; nothing during a game).
+  CSS, its pips from the deck like the overlay's, `planColors`): change both. The memo
+  key adds `_sideboard_inputs` (the frozen match's opponent rows,
+  `sideboard_plans.generation()` and the plan table's newest `updated_at`, stored to the
+  microsecond, and count; nothing during a game). Plan deck and opponent names are
+  stored and matched exactly as given (no trimming: games keep `deck_name` as Arena
+  sends it).
   The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
 - `tests/`: pytest suite, including `tests/deck_downloader/`. `tests/deprecated/` holds
@@ -352,7 +356,9 @@ Primary code paths:
   Names resolve through `dashboard._matchup_asked` / `_matchup_scopes`, which
   `matchup_detail` shares, over the page's filters without its deck filter (`decks`, the
   picker, comes from that). Constructed Bo3 games only; a match counts when it finished
-  (`match_finished`: two game wins, or the last game conceded), else it is `left_out`.
+  (`match_finished`: two game wins; a conceded game does not end a Bo3, and nothing
+  stored marks a match complete, so a 1–0 concession is `left_out`). The matches with a
+  game in view are picked first, then all their games read (a match is judged whole).
   Swaps are each later game's main deck against game 1 of the same match by
   `game_number`. One statement per name or participant-id slice, never per game.
   Unlike the deck page's older Sideboarding (Bo3) section, which diffs against the game
@@ -1535,7 +1541,10 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `location.replace`, so Back still leaves the page). The guide
   (`components/SideboardGuide.tsx`, pure helpers in `ui/src/sideboardGuide.ts`, fetches
   in `ui/src/sideboardApi.ts`) reads `/api/matchup/sideboard` and `/api/sideboard-plans`;
-  its deck picker writes `deck=`. The
+  its deck picker writes `deck=`. A picked deck with a plan but no games against it
+  makes `/api/matchup` answer 404: the header then keeps empty figures ("No games",
+  "No games with this deck") and the Overview tab says "No constructed games with
+  <deck> against <name> in view." while the guide shows the plan. The
   Overview snapshot is not read there. The grid's state survives the trip:
   view and grouping in localStorage as before, the Decks search in sessionStorage
   `tapps.overview.opponentsSearch`, and each grid's sort and page in sessionStorage
