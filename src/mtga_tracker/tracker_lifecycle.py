@@ -424,6 +424,9 @@ class TrackerLifecycleMixin:
             self._process_inventory(line)
             # Always try to pick up match metadata (format, player name) from any line
             self._parse_match_metadata(line)
+            # Arena's final match result, whatever the game state (a player can
+            # leave a Bo3 during sideboarding, with no game on).
+            self._capture_match_result(line)
             for message in self._extract_gre_messages(line):
                 self._capture_submitted_deck_message(message)
                 self._capture_casting_time_options_requests(message)

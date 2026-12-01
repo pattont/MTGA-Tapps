@@ -49,6 +49,7 @@ from .colors import score_deck_colors as _score_deck_colors
 from . import deck_names_file, deck_names_games, game_derived
 from .deck_names import deck_types as _deck_types
 from .deck_names import group_of as _deck_group
+from . import match_results as match_rules
 from .deck_names import split_name as _split_deck_name
 from .format_normalizer import (
     deck_pool,
@@ -2151,7 +2152,15 @@ def _match_level_results(
     A Bo3 that went 2-1 is a single result here — only the match outcome
     matters on the ladder, so Bo3 games are never counted individually.
     Matches with no decided games (or tied abandoned ones) get outcome None.
+    A match's stored result (``match_results``: Arena's, or settled) comes
+    first; without one the match is decided by its games, as before.
     """
+    has_results = match_rules.columns_ready(conn)
+    stored = (
+        ", MAX(CASE WHEN COALESCE(m.best_of, 1) >= 3 THEN m.match_result END) AS stored_result"
+        if has_results
+        else ""
+    )
     rows = _dict_rows(
         conn.execute(
             f"""
@@ -2164,7 +2173,7 @@ def _match_level_results(
               MAX(COALESCE(m.best_of, 1)) AS best_of,
               MIN(COALESCE(g.started_at, g.ended_at)) AS started_at,
               SUM(g.outcome = 'win') AS wins,
-              SUM(g.outcome = 'loss') AS losses
+              SUM(g.outcome = 'loss') AS losses{stored}
             FROM games g
             LEFT JOIN matches m ON m.id = g.match_id
             WHERE {where}
@@ -2177,7 +2186,13 @@ def _match_level_results(
     for row in rows:
         wins = int(row.get("wins") or 0)
         losses = int(row.get("losses") or 0)
-        row["outcome"] = "win" if wins > losses else "loss" if losses > wins else None
+        stored_result = row.pop("stored_result", None)
+        if stored_result in ("win", "loss"):
+            row["outcome"] = stored_result
+        elif stored_result == "draw":
+            row["outcome"] = None
+        else:
+            row["outcome"] = "win" if wins > losses else "loss" if losses > wins else None
     return rows
 
 
@@ -3815,14 +3830,18 @@ def dashboard_snapshot(
         # the match decided by its games — not three separate rows of record.
         # The most faced opponents in view: the People view pages them, and the
         # All Opponents page lists the rest.
+        # A match's stored result (``match_results``) decides it when there is one.
+        has_results = match_rules.columns_ready(conn)
+        won = match_rules.won_sql("ms", "mw", "ml", has_results)
+        lost = match_rules.lost_sql("ms", "mw", "ml", has_results)
         top_opponent_rows_read = reads.rows(
             f"""
                 SELECT
                   opponent_name,
                   COUNT(*) AS games,
-                  SUM(mw > ml) AS wins,
-                  SUM(ml > mw) AS losses,
-                  ROUND(100.0 * SUM(mw > ml) / NULLIF(SUM(mw > ml) + SUM(ml > mw), 0), 1) AS win_rate,
+                  SUM({won}) AS wins,
+                  SUM({lost}) AS losses,
+                  ROUND(100.0 * SUM({won}) / NULLIF(SUM({won}) + SUM({lost}), 0), 1) AS win_rate,
                   MAX(last_started) AS last_played
                 FROM (
                   SELECT
@@ -3830,10 +3849,12 @@ def dashboard_snapshot(
                     g.match_id,
                     SUM(g.outcome = 'win') AS mw,
                     SUM(g.outcome = 'loss') AS ml,
+                    {match_rules.stored_max(has_results)} AS ms,
                     MAX(g.started_at) AS last_started
                   FROM games g
                   CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
                   CROSS JOIN participants o ON o.game_id = g.id AND o.role = 'opponent'
+                  {match_rules.stored_join('g', has_results)}
                   WHERE {where} AND o.display_name IS NOT NULL AND o.display_name NOT IN ('', 'Opponent')
                   GROUP BY o.display_name, g.match_id
                 )
@@ -4023,6 +4044,12 @@ def dashboard_snapshot(
                 """
             )
         ]
+        # Arena's stored match result (match_results) comes first.
+        stored_case = (
+            "WHEN m.match_result IS NOT NULL THEN m.match_result"
+            if match_rules.columns_ready(conn)
+            else ""
+        )
         match_rows = _dict_rows(
             conn.execute(
                 f"""
@@ -4036,6 +4063,7 @@ def dashboard_snapshot(
                   SUM(g.outcome = 'win') AS wins,
                   SUM(g.outcome = 'loss') AS losses,
                   CASE
+                    {stored_case}
                     WHEN m.winner_participant_id IS NOT NULL
                       THEN CASE WHEN SUM(p.id = m.winner_participant_id) > 0 THEN 'win' ELSE 'loss' END
                     WHEN SUM(g.outcome = 'win') > SUM(g.outcome = 'loss') THEN 'win'
@@ -5899,16 +5927,19 @@ def opponent_detail(
         if not summary or not summary[0]:
             raise LookupError(f"No recorded games against opponent: {requested_name}")
         # Match-level record: a Bo3 is one pairing, decided by its games.
+        has_results = match_rules.columns_ready(conn)
         match_summary = conn.execute(
             f"""
             SELECT
               COUNT(*) AS matches,
-              SUM(mw > ml) AS match_wins,
-              SUM(ml > mw) AS match_losses
+              SUM({match_rules.won_sql("ms", "mw", "ml", has_results)}) AS match_wins,
+              SUM({match_rules.lost_sql("ms", "mw", "ml", has_results)}) AS match_losses
             FROM (
-              SELECT g.match_id, SUM(g.outcome = 'win') AS mw, SUM(g.outcome = 'loss') AS ml
+              SELECT g.match_id, SUM(g.outcome = 'win') AS mw, SUM(g.outcome = 'loss') AS ml,
+                     {match_rules.stored_max(has_results)} AS ms
               FROM games g
               JOIN participants o ON o.game_id = g.id AND o.role = 'opponent'
+              {match_rules.stored_join('g', has_results)}
               WHERE o.display_name = ? COLLATE NOCASE AND {where}
               GROUP BY g.match_id
             )
@@ -6270,8 +6301,10 @@ def _matchup_bo3_matches(
 ) -> Dict[str, int]:
     """The Bo3 matches among the games of every ``(where, params)`` scope, each
     counted once (as the Opponents tables do): ``matches``, and ``wins`` /
-    ``losses`` by which side won more of its games in view; a match level in
-    view (1-1, an unfinished one) counts only in ``matches``.
+    ``losses`` by the match's stored result, else two game wins
+    (``match_results.match_outcome``); a match not decided that way counts only
+    in ``matches``. Without the result columns, by which side won more of its
+    games in view, as before.
 
     A match's games normally share one shown name, but a database without the
     deck-name columns names each game by its own Deck AI reply, so a match can
@@ -6303,10 +6336,25 @@ def _matchup_bo3_matches(
             tally = by_match.setdefault(match_id, [0, 0])
             tally[0] += int(wins or 0)
             tally[1] += int(losses or 0)
+    if not match_rules.columns_ready(conn):
+        # A database the tracker has not opened since match results were
+        # stored: decided by the games in view, as before.
+        return {
+            "matches": len(by_match),
+            "wins": sum(1 for wins, losses in by_match.values() if wins > losses),
+            "losses": sum(1 for wins, losses in by_match.values() if losses > wins),
+        }
+    # The one rule (match_results.match_outcome): the stored result, else two
+    # game wins, else not decided (counted only in ``matches``).
+    stored = match_rules.stored_results(conn, by_match)
+    outcomes = [
+        match_rules.match_outcome((stored.get(str(match_id)) or (None, None))[0], wins, losses)
+        for match_id, (wins, losses) in by_match.items()
+    ]
     return {
         "matches": len(by_match),
-        "wins": sum(1 for wins, losses in by_match.values() if wins > losses),
-        "losses": sum(1 for wins, losses in by_match.values() if losses > wins),
+        "wins": outcomes.count("win"),
+        "losses": outcomes.count("loss"),
     }
 
 
@@ -6951,15 +6999,18 @@ def opponents_list(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
     with sqlite3.connect(db_uri, uri=True) as conn:
         # Match-level record: a Bo3 counts once (one pairing), decided by
         # its games — see the snapshot's top_opponents for the same rule.
+        has_results = match_rules.columns_ready(conn)
+        won = match_rules.won_sql("ms", "mw", "ml", has_results)
+        lost = match_rules.lost_sql("ms", "mw", "ml", has_results)
         rows = _dict_rows(
             conn.execute(
-                """
+                f"""
                 SELECT
                   opponent_name,
                   COUNT(*) AS games,
-                  SUM(mw > ml) AS wins,
-                  SUM(ml > mw) AS losses,
-                  ROUND(100.0 * SUM(mw > ml) / NULLIF(SUM(mw > ml) + SUM(ml > mw), 0), 1) AS win_rate,
+                  SUM({won}) AS wins,
+                  SUM({lost}) AS losses,
+                  ROUND(100.0 * SUM({won}) / NULLIF(SUM({won}) + SUM({lost}), 0), 1) AS win_rate,
                   MIN(first_started) AS first_played,
                   MAX(last_started) AS last_played
                 FROM (
@@ -6968,10 +7019,12 @@ def opponents_list(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
                     g.match_id,
                     SUM(g.outcome = 'win') AS mw,
                     SUM(g.outcome = 'loss') AS ml,
+                    {match_rules.stored_max(has_results)} AS ms,
                     MIN(g.started_at) AS first_started,
                     MAX(g.started_at) AS last_started
                   FROM games g
                   JOIN participants o ON o.game_id = g.id AND o.role = 'opponent'
+                  {match_rules.stored_join('g', has_results)}
                   WHERE o.display_name IS NOT NULL AND o.display_name NOT IN ('', 'Opponent')
                   GROUP BY o.display_name, g.match_id
                 )

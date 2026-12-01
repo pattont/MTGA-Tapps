@@ -208,7 +208,7 @@ def test_another_process_save_changes_the_key(tmp_path):
     before = live_api._sideboard_inputs(uri, status)
     _plan(db_path)
     after = live_api._sideboard_inputs(uri, status)
-    assert before[2] != after[2]
+    assert before[3] != after[3]
     with sqlite3.connect(db_path) as conn:
         stamp = conn.execute("select updated_at from sideboard_plans").fetchone()[0]
     assert len(stamp.split(".")[-1]) >= 6

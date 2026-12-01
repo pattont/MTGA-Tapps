@@ -15,6 +15,7 @@ from .tracker_combat import TrackerCombatMixin
 from .tracker_diagnostics import TrackerDiagnosticsMixin
 from .tracker_events import TrackerEventsMixin
 from .tracker_lifecycle import TrackerLifecycleMixin
+from .tracker_match_result import TrackerMatchResultMixin
 from .tracker_opening_deck import TrackerOpeningDeckMixin
 from .tracker_rendering import TrackerRenderingMixin
 from .tracker_runtime import TrackerRuntimeMixin
@@ -32,6 +33,7 @@ class CardTracker(
     TrackerDiagnosticsMixin,
     TrackerOpeningDeckMixin,
     TrackerLifecycleMixin,
+    TrackerMatchResultMixin,
     TrackerEventsMixin,
     TrackerStateLookupMixin,
     TrackerRenderingMixin,

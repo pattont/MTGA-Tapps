@@ -7,12 +7,13 @@ and ``_matchup_scopes``: one exact name, several, or an archetype group by its
 name), over the page's filters except its deck filter, which picks the own
 deck here instead. Only constructed Best-of-3 games count.
 
-A match counts only when it finished: one side has two game wins. A concession
-does not end a Best-of-3 (game 2 often follows game 1's "Opponent conceded"),
-and the database holds no match-complete signal of Arena's (``matches.ended_at``
-and ``winner_participant_id`` follow the last saved game), so a 1–0 match whose
-opponent left counts as unfinished. Every match short of two wins is left out of
-the record, the swaps and the "made" counts, and counted in ``left_out``.
+A match counts only when it is over, by ``match_results``' one rule: its stored
+result (Arena's own, or settled from its games once it is certainly over), else
+two game wins. A concession of one game does not end a Best-of-3 (game 2 often
+follows game 1's "Opponent conceded"); a concession of the match does, and Arena
+says so. Every other match is left out of the record, the swaps and the "made"
+counts, and counted in ``left_out``; ``inferred_matches`` counts the matches in
+the record whose result was settled from a match that stopped one game ahead.
 
 A match is judged on all of its saved games, not only those in view: the
 matches with a game in view (the opponent's shown name, the page's filters and
@@ -30,6 +31,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
+from . import match_results
 from .format_normalizer import deck_pool, normalize_match_format
 
 _EMPTY = {"wins": 0, "losses": 0}
@@ -58,25 +60,18 @@ def _tally_split(split: Dict[str, Dict[str, int]], outcome: Optional[str], went_
         _tally(split["draw"], outcome)
 
 
-def match_finished(games: Sequence[Dict[str, Any]]) -> bool:
-    """A Bo3 match's saved games make a finished match: two game wins on a
-    side. A conceded game does not end the match (Arena plays game 2 after an
-    opponent concedes game 1), and nothing stored says the match ended."""
+def match_result(games: Sequence[Dict[str, Any]], stored: Optional[str] = None) -> Optional[str]:
+    """How a Bo3 match ended (``match_results.match_outcome``): its stored
+    result, else two game wins, else None. A conceded game alone does not end
+    the match (Arena plays game 2 after an opponent concedes game 1)."""
     wins = sum(1 for game in games if game["outcome"] == "win")
     losses = sum(1 for game in games if game["outcome"] == "loss")
-    return max(wins, losses) >= 2
+    return match_results.match_outcome(stored, wins, losses)
 
 
-def match_result(games: Sequence[Dict[str, Any]]) -> Optional[str]:
-    """``'win'`` or ``'loss'`` for a finished match: the side with two game
-    wins; None for any other."""
-    wins = sum(1 for game in games if game["outcome"] == "win")
-    losses = sum(1 for game in games if game["outcome"] == "loss")
-    if wins >= 2 and wins > losses:
-        return "win"
-    if losses >= 2 and losses > wins:
-        return "loss"
-    return None
+def match_finished(games: Sequence[Dict[str, Any]], stored: Optional[str] = None) -> bool:
+    """The match is over by ``match_result``'s rule."""
+    return match_result(games, stored) is not None
 
 
 def swaps_between(
@@ -222,6 +217,8 @@ def matchup_sideboard(
     - ``matches``: newest first, each with its games' swaps against game 1;
     - ``swaps``: per card and direction, the most copies moved, the games it
       was made in and their wins and losses;
+    - ``inferred_matches`` (matches counted from a settled 1-0, see the module
+      docstring);
     - ``post_games`` (later games with swaps known), ``left_out`` (unfinished
       matches).
 
@@ -354,13 +351,20 @@ def matchup_sideboard(
         by_match: Dict[str, List[Dict[str, Any]]] = {}
         for game in games.values():
             by_match.setdefault(game["match_id"], []).append(game)
+        # Stored results (Arena's, or settled), one statement per id slice.
+        stored = match_results.stored_results(conn, by_match)
         finished = {
             match_id: sorted(
                 found, key=lambda game: (game["number"] or 0, game["started_at"] or "")
             )
             for match_id, found in by_match.items()
-            if match_finished(found)
+            if match_finished(found, (stored.get(match_id) or (None, None))[0])
         }
+        inferred = sum(
+            1
+            for match_id in finished
+            if (stored.get(match_id) or (None, None))[1] == match_results.INFERRED
+        )
         left_out = len(by_match) - len(finished)
         decks, types = _decklists(
             conn,
@@ -383,7 +387,7 @@ def matchup_sideboard(
     match_rows: List[Dict[str, Any]] = []
     post_games = 0
     for match_id, found in finished.items():
-        result = match_result(found)
+        result = match_result(found, (stored.get(match_id) or (None, None))[0])
         _tally(record["matches"], result)
         first = next((game for game in found if game["number"] == 1), None)
         first_main = (decks.get(first["participant_id"]) or {}).get("deck") if first else None
@@ -465,4 +469,5 @@ def matchup_sideboard(
         "bo3_matches": len(finished),
         "post_games": post_games,
         "left_out": left_out,
+        "inferred_matches": inferred,
     }

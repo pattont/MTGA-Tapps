@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import game_derived, sideboard_plans
+from . import game_derived, match_results, sideboard_plans
 from .date_repair import repair_swapped_log_dates
 from .log_sanitize import scrub_raw_log
 from .payload_codec import compress_payload, decode_payload
@@ -618,6 +618,9 @@ class AnalyticsStore:
         # The player's sideboard plans (sideboard_plans.py); migration 43 adds
         # them to an older database. Both paths are idempotent.
         sideboard_plans.create_tables(conn)
+        # How each match ended (match_results.py); migration 44 adds them and
+        # settles the history.
+        match_results.add_columns(conn)
         AnalyticsStore.ensure_table_column(conn, "game_events", "player_life", "INTEGER")
         # A game_derived table made before its summary columns existed.
         for column_name, column_type in game_derived.SUMMARY_COLUMNS:
@@ -803,6 +806,7 @@ class AnalyticsStore:
             (41, AnalyticsStore._migrate_v41_deck_name_renames),
             (42, AnalyticsStore._migrate_v42_damage_from_annotations),
             (43, AnalyticsStore._migrate_v43_sideboard_plans),
+            (44, AnalyticsStore._migrate_v44_match_results),
         )
 
     @staticmethod
@@ -859,6 +863,10 @@ class AnalyticsStore:
         elif pruned:
             # Freed pages are reused by later writes; no VACUUM for a routine prune.
             pass
+        # Best-of-3 matches left without a result (Arena's signal missed, or the
+        # tracker was off when a match ended) and now certainly over: once a
+        # launch, in its own transaction, never raised.
+        match_results.settle_now(conn)
         # Cheap per-launch maintenance: refreshes stale query-planner stats
         # for whichever indexes need it (no-op most launches).
         try:
@@ -1416,6 +1424,16 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v44_match_results(conn: sqlite3.Connection) -> None:
+        """How each match ended (``match_results``): ``match_result``,
+        ``match_result_reason`` and ``match_result_source`` on ``matches``,
+        then the Best-of-3 history settled from its games (two game wins, or
+        one side ahead in a match that is certainly over; a level match stays
+        unknown)."""
+        match_results.add_columns(conn)
+        match_results.settle(conn)
 
     @staticmethod
     def _migrate_v43_sideboard_plans(conn: sqlite3.Connection) -> None:

@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import deck_name_edits, deck_names_file, deck_names_games, sideboard_plans
+from . import deck_name_edits, deck_names_file, deck_names_games, match_results, sideboard_plans
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool, normalize_match_format
@@ -1623,7 +1623,8 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
 def _sideboard_inputs(db_uri: str, status: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
     """What the between-games sideboard plan reads beyond the frozen game
     (already in the key): the opponent deck names stored on the frozen
-    match's games (Deck AI names them seconds after a game), the plan
+    match's games (Deck AI names them seconds after a game), the match's
+    stored result (Arena's can arrive during sideboarding), the plan
     writes of this process (``sideboard_plans.generation``) and, for writes
     from another process, the plan table's newest save (to the microsecond)
     and row count: every write changes one of them. One indexed read each
@@ -1651,12 +1652,24 @@ def _sideboard_inputs(db_uri: str, status: Optional[Dict[str, Any]]) -> Optional
         except sqlite3.Error:
             names = None
         try:
+            result = conn.execute(
+                "SELECT match_result, match_result_source FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+        except sqlite3.Error:
+            result = None
+        try:
             plans = conn.execute(
                 f"SELECT MAX(updated_at), COUNT(*) FROM {sideboard_plans.PLANS_TABLE}"
             ).fetchone()
         except sqlite3.Error:
             plans = None
-    return (names, sideboard_plans.generation(), tuple(plans) if plans else None)
+    return (
+        names,
+        tuple(result) if result else None,
+        sideboard_plans.generation(),
+        tuple(plans) if plans else None,
+    )
 
 
 def _day_totals(db_uri: str, day: str) -> Optional[Tuple[Any, ...]]:
@@ -1893,15 +1906,12 @@ def _overlay_sideboard_plan(
     place of the library: the saved sideboard plan for the deck being played
     against the opponent deck's group (``sideboard_plans``), or with none the
     swaps of the last finished match against it (``_last_match_swaps``).
-    None during a game, in Bo1, limited or Brawl, once a side has two game
-    wins (``matchup_sideboard.match_finished``), before game 1 is saved,
-    without an opponent deck name, and with nothing to show.
-
-    A conceded game does not end a Bo3 (Arena plays game 2 after "Opponent
-    conceded" in game 1), and the database holds no match-complete signal:
-    ``matches.ended_at`` and ``winner_participant_id`` follow the last saved
-    game. So after an opponent leaves a match at 1–0 the plan stays up until
-    the next game starts (the frozen game is then the new match's)."""
+    None during a game, in Bo1, limited or Brawl, once the match is over by
+    ``match_results``' rule (its stored result: Arena's own, which the tracker
+    writes when a player concedes or leaves the match, even during
+    sideboarding; else two game wins), before game 1 is saved, without an
+    opponent deck name, and with nothing to show. A conceded game alone does
+    not end a Bo3 (Arena plays game 2 after "Opponent conceded" in game 1)."""
     from .deck_names import group_of
     from .matchup_sideboard import match_finished
 
@@ -1928,9 +1938,10 @@ def _overlay_sideboard_plan(
         if normalize_match_format(raw_format, default_best_of=int(best_of or 1)).best_of != 3:
             return None
         games = _match_games(conn, str(match_id))
+        stored = match_results.stored_results(conn, [match_id]).get(str(match_id))
     except sqlite3.Error:
         return None
-    if not games or match_finished(games):
+    if not games or match_finished(games, stored[0] if stored else None):
         return None
     played = max(int(game["number"] or 0) for game in games)
     if not 1 <= played <= 2:

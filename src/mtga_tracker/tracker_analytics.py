@@ -2436,6 +2436,9 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                     self._report_analytics_persistence_error(
                         "turn timing recovery", game_id, recovery_exc
                     )
+            # Arena's match result if it came before this row existed, and the
+            # earlier matches now certainly over (never costs the game).
+            self._after_game_saved_match_results(conn)
         except sqlite3.Error as exc:
             game_id = locals().get("game_id", "unknown")
             self._report_analytics_persistence_error("core game", game_id, exc)
