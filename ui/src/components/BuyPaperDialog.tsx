@@ -7,7 +7,7 @@ import {
   paperDeckFromSections, rowSelected, storeLookupName, withoutPrices, type BoardId, type CartSummary,
 } from '../paperDeck';
 import {
-  DEFAULT_VENDOR_ID, PAPER_VENDORS, affiliateActive, openVendorRequest, selectableVendor, type PaperVendor,
+  AFFILIATE_DISCLOSURE, DEFAULT_VENDOR_ID, PAPER_VENDORS, anyAffiliateActive, openVendorRequest, selectableVendor, type PaperVendor,
 } from '../paperVendors';
 import { fetchStorePrices, type StorePriceResult, type StorePriceSource } from '../storePrices';
 import { DeckModal } from './DeckModal';
@@ -452,7 +452,7 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
       <div className="buy-paper-footer">
         <div className="buy-paper-footer-text">
           <p className="buy-paper-status" role="status">{status}</p>
-          {affiliateActive(vendor) ? <p className="buy-paper-disclosure">Buying through {vendor.name} earns Tapps Tracker a small commission at no cost to you, which helps support its ongoing development.</p> : null}
+          {anyAffiliateActive() ? <p className="buy-paper-disclosure">{AFFILIATE_DISCLOSURE}</p> : null}
         </div>
         <button type="button" className="deck-neutral-button" onClick={onClose}>Cancel</button>
         <button type="button" className="buy-paper-buy" disabled={!cart.lines.length} onClick={() => void buy()}>

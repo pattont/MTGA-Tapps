@@ -1,4 +1,5 @@
-"""Deck archetype identification via LLM (OpenAI, Claude, Gemini, or Grok).
+"""Deck archetype identification via LLM (OpenAI, Claude, Gemini, Grok, or a
+local model through Ollama or LM Studio).
 
 Configuration is resolved in this order (first hit wins per value):
   1. settings.json at the project top level, next to config.py (written by
@@ -8,7 +9,8 @@ Configuration is resolved in this order (first hit wins per value):
 
 Recognized values (same names in settings.json, config.py, and env):
   DECK_LLM_ENABLED         - True/False (default: False)
-  DECK_LLM_PROVIDER        - "OpenAI" | "Claude" | "Gemini" | "Grok" (default: "Gemini")
+  DECK_LLM_PROVIDER        - "OpenAI" | "Claude" | "Gemini" | "Grok" | "Ollama" |
+                             "LMStudio" (default: "Gemini")
   CHATGPT_API_KEY          - API key for OpenAI ("OPENAI_API_KEY" also honored in env)
   CLAUDE_API_KEY           - API key for Anthropic Claude
   GEMINI_API_KEY           - API key for Google Gemini
@@ -17,6 +19,17 @@ Recognized values (same names in settings.json, config.py, and env):
   DECK_LLM_CLAUDE_MODEL    - Claude model (default: "claude-haiku-5-5")
   DECK_LLM_GEMINI_MODEL    - Gemini model (default: "gemini-3.5-flash-lite")
   DECK_LLM_GROK_MODEL      - Grok model (default: "grok-4.20-0309-non-reasoning")
+  DECK_LLM_OLLAMA_URL      - Ollama's OpenAI-style address (default: http://localhost:11434/v1)
+  DECK_LLM_OLLAMA_MODEL    - a model pulled in Ollama (no default: required)
+  OLLAMA_API_KEY           - optional, only for a server behind a key (settings.json only)
+  DECK_LLM_LMSTUDIO_URL    - LM Studio's server address (default: http://localhost:1234/v1)
+  DECK_LLM_LMSTUDIO_MODEL  - a model downloaded in LM Studio (no default: required)
+  LMSTUDIO_API_KEY         - optional, for LM Studio's "Require API key" (settings.json only)
+
+Local providers speak the same OpenAI-style chat completions as OpenAI and
+Grok, so they share that code path. They need no key, have no default model
+(nothing is right for every computer), and wait longer for a reply, since a
+model loads into memory on its first request.
 
 PROVIDERS is the single list of providers; the Settings page, the Qt dialog
 and the console status lines all read their labels and setting names from it.
@@ -53,6 +66,11 @@ class Provider:
     #: Earlier defaults. Saving used to write the default into settings.json,
     #: so a stored copy of one of these means "the default", not a choice.
     old_defaults: Tuple[str, ...] = ()
+    #: A server on the user's machine (or network): no key needed, the
+    #: address is a setting, and the user must name a model.
+    local: bool = False
+    url_setting: str = ""
+    default_url: str = ""
 
 
 #: Dropdown order.
@@ -99,15 +117,64 @@ PROVIDERS: Tuple[Provider, ...] = (
         ("GROK_API_KEY", "XAI_API_KEY"),
         "https://docs.x.ai/developers/models",
     ),
+    # Local servers read no environment key: OLLAMA_API_KEY is also the
+    # ollama.com cloud key, which must not go to whatever address is set.
+    Provider(
+        "ollama",
+        "Ollama (local)",
+        "OLLAMA_API_KEY",
+        "DECK_LLM_OLLAMA_MODEL",
+        "",
+        (),
+        "https://ollama.com/search",
+        local=True,
+        url_setting="DECK_LLM_OLLAMA_URL",
+        default_url="http://localhost:11434/v1",
+    ),
+    Provider(
+        "lmstudio",
+        "LM Studio (local)",
+        "LMSTUDIO_API_KEY",
+        "DECK_LLM_LMSTUDIO_MODEL",
+        "",
+        (),
+        "https://lmstudio.ai/models",
+        local=True,
+        url_setting="DECK_LLM_LMSTUDIO_URL",
+        default_url="http://localhost:1234/v1",
+    ),
 )
 
 _PROVIDER_BY_KEY: Dict[str, Provider] = {p.key: p for p in PROVIDERS}
 #: Other spellings accepted for DECK_LLM_PROVIDER.
-_PROVIDER_ALIASES = {"chatgpt": "openai", "anthropic": "claude", "google": "gemini", "xai": "grok"}
+_PROVIDER_ALIASES = {
+    "chatgpt": "openai",
+    "anthropic": "claude",
+    "google": "gemini",
+    "xai": "grok",
+    "lm studio": "lmstudio",
+    "lm-studio": "lmstudio",
+    "lm_studio": "lmstudio",
+}
+
+#: Seconds to wait for a reply. A local model loads into memory on its first
+#: request, which can take a minute on a slow disk; the call runs on a
+#: background thread, so waiting never holds up tracking.
+_CLOUD_TIMEOUT = 30
+_LOCAL_TIMEOUT = 180
+#: A model list is asked for while the Settings page waits: fail fast when
+#: the local server is not running.
+_LOCAL_LIST_TIMEOUT = 5
 
 
 def get_provider_info(provider: str) -> Optional[Provider]:
     return _PROVIDER_BY_KEY.get(provider)
+
+
+def _get_provider_alias(raw: str) -> str:
+    """The provider key for a spelling of its name ("LM Studio" -> "lmstudio")."""
+    p = (raw or "").strip().lower()
+    return _PROVIDER_ALIASES.get(p, p)
 
 
 def provider_label(provider: str) -> str:
@@ -227,8 +294,7 @@ def _get_provider() -> str:
         getattr(_load_config(), "DECK_LLM_PROVIDER", None) if _load_config() else None,
         _env("DECK_LLM_PROVIDER"),
     ):
-        p = (raw or "").strip().lower() if isinstance(raw, str) else ""
-        p = _PROVIDER_ALIASES.get(p, p)
+        p = _get_provider_alias(raw) if isinstance(raw, str) else ""
         if p in _PROVIDER_BY_KEY:
             return p
     return "gemini"
@@ -288,6 +354,55 @@ def stored_model(provider: str) -> str:
     if not isinstance(value, str) or value in info.old_defaults:
         return ""
     return value
+
+
+def normalize_local_url(value: Optional[str], default: str) -> str:
+    """A local server's OpenAI-style base address, as the requests use it.
+
+    Accepts what people paste: "localhost:11434", "http://host:1234/", or the
+    full ".../v1". A bare host gets http:// and an empty path gets /v1. Blank
+    means `default`. Raises ValueError for anything that is not an http(s)
+    address with a host.
+    """
+    text = (value or "").strip()
+    if not text:
+        return default
+    if "://" not in text:
+        text = "http://" + text
+    parts = urllib.parse.urlsplit(text)
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not host or any(c.isspace() for c in text):
+        raise ValueError(f"Not a server address: {value!r}. Use something like {default}")
+    path = parts.path.rstrip("/") or "/v1"
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+
+def stored_local_url(provider: str) -> str:
+    """The address saved in settings.json, or "" for the default."""
+    info = _PROVIDER_BY_KEY.get(provider)
+    if info is None or not info.local:
+        return ""
+    value = _setting(info.url_setting)
+    return value if isinstance(value, str) else ""
+
+
+def local_url(provider: str) -> str:
+    """A local provider's base address: settings.json, config.py, env, default."""
+    info = _PROVIDER_BY_KEY.get(provider)
+    if info is None or not info.local:
+        return ""
+    cfg = _load_config()
+    for raw in (
+        stored_local_url(provider),
+        getattr(cfg, info.url_setting, None) if cfg is not None else None,
+        _env(info.url_setting),
+    ):
+        if isinstance(raw, str) and raw.strip():
+            try:
+                return normalize_local_url(raw, info.default_url)
+            except ValueError:
+                continue
+    return info.default_url
 
 
 def _get_gemini_model() -> str:
@@ -408,10 +523,17 @@ def fits_seen_colors(archetype: Optional[str], colors_by_name: Optional[Mapping[
     return not seen or set(named) <= seen
 
 
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+
+
 def _parse_reply(raw: Optional[str]) -> Optional[str]:
     if not raw or not isinstance(raw, str):
         return None
-    raw = raw.strip()
+    # Local "thinking" models (Qwen3, DeepSeek-R1...) can write their
+    # reasoning into the reply. An unclosed block ran out of tokens mid-thought.
+    raw = _THINK_BLOCK_RE.sub("", raw).strip()
+    if "<think>" in raw.lower():
+        return None
     if not raw or raw.lower() in ("unknown", "n/a", "?"):
         return None
     # Take first line and clean
@@ -448,14 +570,18 @@ def _wants_low_effort(provider: str, model: str) -> bool:
     """
     if provider == "grok":
         return "non-reasoning" not in model.lower()
-    return bool(_REASONING_MODEL_RE.match(model))
+    if provider == "openai":
+        return bool(_REASONING_MODEL_RE.match(model))
+    # Local servers: reasoning_effort means different things (or nothing)
+    # from one server and model to the next.
+    return False
 
 
 def _openai_complete(
     prompt: str, api_key: str, max_tokens: int, provider: str = "openai"
 ) -> Optional[str]:
-    """OpenAI-style chat completion (OpenAI or xAI Grok), tolerant of
-    reasoning-family models.
+    """OpenAI-style chat completion (OpenAI, xAI Grok, or a local server),
+    tolerant of reasoning-family models.
 
     Reasoning models (gpt-5 family, o-series, most of Grok 4) burn completion
     tokens on hidden reasoning before emitting any visible text — and those
@@ -466,14 +592,20 @@ def _openai_complete(
     """
     global _last_error
     model = _get_model(provider)
-    url = _CHAT_COMPLETIONS_URLS[provider]
+    info = _PROVIDER_BY_KEY[provider]
+    if info.local:
+        url = f"{local_url(provider)}/chat/completions"
+    else:
+        url = _CHAT_COMPLETIONS_URLS[provider]
 
     def _call(tokens: int, effort: Optional[str]) -> dict:
-        body: dict = {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "max_completion_tokens": tokens,
-        }
+        body: dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        if info.local:
+            # Every local server honors max_tokens; not all know the newer name.
+            body["max_tokens"] = tokens
+            body["temperature"] = 0.2
+        else:
+            body["max_completion_tokens"] = tokens
         if effort:
             body["reasoning_effort"] = effort
         req = urllib.request.Request(
@@ -482,8 +614,10 @@ def _openai_complete(
             method="POST",
         )
         req.add_header("Content-Type", "application/json")
-        req.add_header("Authorization", f"Bearer {api_key}")
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        if api_key:
+            req.add_header("Authorization", f"Bearer {api_key}")
+        timeout = _LOCAL_TIMEOUT if info.local else _CLOUD_TIMEOUT
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode())["choices"][0]
 
     # "low" is accepted across reasoning families (gpt-5, o-series, Grok 4);
@@ -526,8 +660,14 @@ def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:
         _last_error = "deck LLM disabled"
         return None
     provider = _get_provider()
+    info = _PROVIDER_BY_KEY[provider]
     api_key = _get_api_key(provider)
-    if not api_key:
+    if info.local:
+        if not _get_model(provider):
+            _last_error = f"no model chosen for {info.label}"
+            return None
+        api_key = api_key or ""
+    elif not api_key:
         _last_error = "no API key"
         return None
     try:
@@ -546,7 +686,7 @@ def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 data = json.loads(resp.read().decode())
             return data["candidates"][0]["content"]["parts"][0]["text"]
-        if provider in _CHAT_COMPLETIONS_URLS:
+        if info.local or provider in _CHAT_COMPLETIONS_URLS:
             return _openai_complete(prompt, api_key, max_tokens, provider)
         if provider == "claude":
             body = {
@@ -576,6 +716,10 @@ def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:
         return None
     except urllib.error.URLError as exc:
         _last_error = f"network: {exc.reason}"
+        return None
+    except OSError as exc:
+        # A read timeout (a local model still loading) is not a URLError.
+        _last_error = f"network: {exc}"
         return None
     except (json.JSONDecodeError, KeyError, IndexError) as exc:
         _last_error = f"unexpected response shape: {exc}"
@@ -626,15 +770,25 @@ def _is_chat_model(model_id: str) -> bool:
     return not any(word in lowered for word in _NON_CHAT_MODEL_WORDS)
 
 
-def _get_json(url: str, headers: Dict[str, str]) -> Any:
+def _get_json(url: str, headers: Dict[str, str], timeout: float = 15) -> Any:
     req = urllib.request.Request(url, method="GET")
     for name, value in headers.items():
         req.add_header(name, value)
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode())
 
 
-def _fetch_models(provider: str, api_key: str) -> List[Dict[str, str]]:
+def _fetch_models(provider: str, api_key: str, base_url: str = "") -> List[Dict[str, str]]:
+    info = _PROVIDER_BY_KEY.get(provider)
+    if info is not None and info.local:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        data = _get_json(f"{base_url}/models", headers, timeout=_LOCAL_LIST_TIMEOUT)
+        # The server's own order (Ollama: most recently pulled first).
+        return [
+            {"id": str(row["id"]), "label": str(row["id"])}
+            for row in data.get("data", [])
+            if isinstance(row, dict) and row.get("id") and _is_chat_model(str(row["id"]))
+        ]
     if provider in ("openai", "grok"):
         base = "https://api.openai.com" if provider == "openai" else "https://api.x.ai"
         data = _get_json(f"{base}/v1/models", {"Authorization": f"Bearer {api_key}"})
@@ -691,26 +845,46 @@ def _fetch_models(provider: str, api_key: str) -> List[Dict[str, str]]:
     raise ModelListError(f"Unknown AI provider: {provider!r}")
 
 
-def list_models(provider: str, api_key: Optional[str] = None) -> List[Dict[str, str]]:
+def list_models(
+    provider: str, api_key: Optional[str] = None, base_url: Optional[str] = None
+) -> List[Dict[str, str]]:
     """Text models the key can use, as [{"id", "label"}].
 
     Uses `api_key` when given (the Settings page may hold an unsaved key),
-    otherwise the stored one. Raises ModelListError with a readable message.
+    otherwise the stored one; a local provider needs none and asks the
+    server at `base_url` (unsaved too), or the stored address. Raises
+    ModelListError with a readable message.
     """
     info = _PROVIDER_BY_KEY.get(provider)
     if info is None:
         raise ModelListError(f"Unknown AI provider: {provider!r}")
-    key = (api_key or "").strip() or _get_api_key(provider)
-    if not key:
+    key = (api_key or "").strip() or _get_api_key(provider) or ""
+    address = ""
+    if info.local:
+        try:
+            address = (
+                normalize_local_url(base_url, info.default_url)
+                if (base_url or "").strip()
+                else local_url(provider)
+            )
+        except ValueError as exc:
+            raise ModelListError(str(exc)) from exc
+    elif not key:
         raise ModelListError("Enter an API key to load the model list.")
     try:
-        return _fetch_models(provider, key)
+        return _fetch_models(provider, key, address)
     except urllib.error.HTTPError as exc:
         if exc.code in (400, 401, 403):
             raise ModelListError(f"{info.label} did not accept this API key.") from exc
         raise ModelListError(f"{info.label} answered HTTP {exc.code}.") from exc
-    except urllib.error.URLError as exc:
-        raise ModelListError(f"Could not reach {info.label}: {exc.reason}") from exc
+    except OSError as exc:  # URLError, refused connections, timeouts
+        if info.local:
+            name = info.label.replace(" (local)", "")
+            raise ModelListError(
+                f"Could not reach {name} at {address}. Is it running, with its server on?"
+            ) from exc
+        reason = getattr(exc, "reason", exc)
+        raise ModelListError(f"Could not reach {info.label}: {reason}") from exc
     except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as exc:
         raise ModelListError(f"{info.label} sent an unexpected model list.") from exc
 
@@ -720,14 +894,25 @@ def diagnose() -> dict:
     cfg = _load_config()
     enabled = is_deck_llm_enabled()
     provider = _get_provider()
+    info = _PROVIDER_BY_KEY[provider]
     api_key = _get_api_key(provider)
+    model = _get_model(provider)
+    # A local server needs no key, but has no default model.
+    has_key = info.local or bool(api_key and api_key.strip())
+    missing = None if has_key else "API key"
+    if info.local and not model:
+        missing = "model"
     return {
         "config_loaded": cfg is not None,
         "settings_file": settings_path().is_file(),
         "enabled": enabled,
         "provider": provider,
-        "model": _get_model(provider),
-        "has_api_key": bool(api_key and api_key.strip()),
+        "model": model,
+        "has_api_key": has_key,
+        # What stops identification: "API key", "model", or None.
+        "missing": missing,
+        "local": info.local,
+        "base_url": local_url(provider) if info.local else "",
     }
 
 

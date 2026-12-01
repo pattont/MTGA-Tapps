@@ -56,6 +56,14 @@
 
 - Traditional Draft and Traditional Sealed matches are recorded as best-of-three. They were labelled best-of-one.
 
+### Deck AI and Buy on Paper
+
+- **Deck AI can run on your own computer.** Settings → Deck AI now offers **Ollama (local)** and **LM Studio (local)** besides the hosted providers: no API key, no bill, and the opponent's card names never leave your machine. Picking one first shows what to expect (it must be running with a model downloaded, small models give rougher labels, and a computer without a graphics card or Apple silicon can take 30 seconds or more per game). **Load models** lists the models you have downloaded and picks the first; the **Server address** can point at another computer on your network.
+- **Buy on Paper: CoolStuffInc is gone from the store list.** It was only ever listed as coming soon. StarCityGames stays listed as coming soon.
+- **Buy on Paper: one commission note for every store.** The dialog used to name only the selected store; it now says that buying through any of the listed stores earns Tapps Tracker a small commission at no cost to you.
+- **Buy on Paper: Card Kingdom's deck builder link follows their format.** Cards are now separated the way Card Kingdom's builder requires (a Windows line break), with spaces written as `%20`, as in their partner instructions.
+- **Buy on Paper: truer Card Kingdom prices.** A printing counts as in stock only while Card Kingdom has near-mint copies, since the price shown is the near-mint price; a cheaper printing with only played copies left no longer sets the total.
+
 ## 0.7.8
 
 **An opponent panel in the overlay, records that count today instead of a "session", a Challenges page for games with friends, and pages that stay quick with tens of thousands of games.**

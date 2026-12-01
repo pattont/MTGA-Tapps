@@ -43,9 +43,15 @@ class TrackerRuntimeMixin:
             if not status.get("enabled"):
                 return
             provider_label = label_for(str(status.get("provider") or ""))
-            if status.get("has_api_key"):
+            missing = status.get("missing")
+            if not missing:
                 self._print_line(
                     f" Deck AI: enabled — {provider_label} ({status.get('model') or '?'})"
+                )
+            elif missing == "model":
+                self._print_line(
+                    f" Deck AI: enabled but NO MODEL chosen for {provider_label} — "
+                    "pick one in Settings"
                 )
             else:
                 self._print_line(

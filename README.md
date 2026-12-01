@@ -107,8 +107,9 @@ list for that deck. A name the tracker got wrong can be changed for one match, o
 renamed everywhere; see [Opponent deck names](#opponent-deck-names-and-matchups).
 The **All Opponents** page lists everyone you've ever been paired against (a Bo3
 counts once) with a per-opponent page behind each name.
-Optionally, bring your own AI key (OpenAI, Anthropic, Google, or xAI) and the
-tracker names the opponent's archetype — "Jeskai Control", "Gruul Aggro" — after
+Optionally, bring your own AI key (OpenAI, Anthropic, Google, or xAI), or run a
+model on your own computer with Ollama or LM Studio, and the tracker names the
+opponent's archetype — "Jeskai Control", "Gruul Aggro" — after
 each game.
 
 **Brawl, done properly.** Commanders are tracked from the command zone of
@@ -143,7 +144,7 @@ below.
 **Buy on Paper.** From Deck Finder, Deck Manager or a deck page, see what a deck
 costs in paper card by card, untick what you already own, and compare totals at
 TCGplayer, Card Kingdom and Mana Pool from each store's own prices. Then open the
-rest in that store with one click. StarCityGames and CoolStuffInc are coming
+rest in that store with one click. StarCityGames is coming
 soon. See [Buy on Paper](#buy-on-paper) below.
 
 **Backup & restore.** Everything the tracker knows — games, settings, Deck
@@ -498,7 +499,6 @@ complete one **Lowest**, and switches stores with a click:
 | Store | Prices |
 | --- | --- |
 | Card Kingdom | Card Kingdom's own price list |
-| CoolStuffInc | Coming soon |
 | Mana Pool | Mana Pool's own price list |
 | StarCityGames | Coming soon |
 | TCGplayer | TCGplayer market prices via Scryfall (the default) |
@@ -522,10 +522,9 @@ The **Buy @** button (for example **Buy @ Mana Pool**) opens that store's cart
 or deck import in a new tab with your list filled in; you review and check out
 there. The tracker never records what you own or buy.
 
-Mana Pool links carry Tapps Tracker's referral code: buying through Mana Pool
-earns Tapps Tracker a small commission at no cost to you, which helps support
-its ongoing development. The dialog says so whenever Mana Pool is selected.
-The other stores open plain links.
+Store links carry Tapps Tracker's affiliate codes: buying through any of the
+listed stores earns Tapps Tracker a small commission at no cost to you, which
+helps support its ongoing development. The dialog says so under the store list.
 
 Card Kingdom's and Mana Pool's price lists are downloaded in the background the
 first time you open the dialog, at most once a day (50–70 MB each, about 16 MB
@@ -708,6 +707,35 @@ instead. The choice is saved to `settings.json` at the top level of the project
 folder (installed builds keep it in the app data folder), and your key is only
 ever sent to the provider you chose. Without a key the feature simply stays off.
 
+### A model on your own computer (Ollama or LM Studio)
+
+Pick **Ollama (local)** or **LM Studio (local)** as the provider to run the
+identification on your own machine: no key, no bill, and the card names never
+leave the computer. A dialog first explains what to expect, since a small local
+model is not a hosted one:
+
+- **It has to be running.** Start Ollama, or LM Studio with its local server on,
+  and download a model. While it isn't running, games are saved as usual and the
+  opponent's deck keeps its colour name.
+- **Rougher labels.** Small models know fewer Arena decks and newer cards. A
+  general chat model of about 7–14B parameters works best, and a label naming a
+  colour the opponent never showed is thrown away, as for every provider.
+- **Speed and memory.** The request runs after each game on the same computer as
+  Arena. With Apple silicon or a graphics card an 8B model answers in a few
+  seconds; without one it can take 30 seconds or more and keep the computer busy
+  while the next game loads. An 8B model needs about 5–6 GB of free memory. The
+  tracker waits up to three minutes, since a model loads on its first request.
+- **Skip "thinking" models**, which take many times longer for one short answer
+  (their reasoning is stripped from the label if they write it out).
+
+The **Server address** defaults to `http://localhost:11434/v1` (Ollama) or
+`http://localhost:1234/v1` (LM Studio); point it at another computer on your
+network to use that one's GPU, or at any other OpenAI-compatible server. **Load
+models** lists what the server has downloaded and picks the first one; there is
+no default model, because none suits every computer. The optional API key is only
+for a server that asks for one. `python3 scripts/test_deck_ai.py` runs your
+recent games through the chosen model and prints how long each answer took.
+
 ## Quick start
 
 > [!CAUTION]
@@ -765,8 +793,21 @@ history stays out: nothing from them lands in your stats.
 ## Data & privacy
 
 Game history stays in local SQLite. Stored logs are scrubbed of tokens and
-personal paths before persistence. Gameplay tracking reads `Player.log`;
-the optional collection-export action separately reads Arena's process memory.
+personal paths before persistence. Gameplay tracking reads `Player.log`.
+
+Two optional features work inside the running game, and only when you start
+them:
+
+- **Collection export** reads Arena's process memory to find your collection.
+  It only reads.
+- **Deck Manager's Arena actions** (beta) attach to Arena with
+  [Frida](https://frida.re) to read the deck roster and, when you ask, add,
+  restore, favorite or move decks to Trash. Arena saves each change the way it
+  saves any deck edit.
+
+Frida ships in every macOS and Windows build whether or not you use these
+features, which is the most likely reason an antivirus or sandbox flags the
+tracker.
 
 Network requests are limited to the features that use them:
 

@@ -2174,6 +2174,11 @@ export interface DeckAiProviderSettings {
   default_model: string;
   /** The provider's public model page. */
   models_url?: string;
+  /** A server on this computer (Ollama, LM Studio): no key, an address, no default model. */
+  local?: boolean;
+  /** The saved address; "" means default_base_url. */
+  base_url?: string;
+  default_base_url?: string;
 }
 
 export interface DeckAiModel {
@@ -2527,6 +2532,8 @@ export async function saveDeckAiSettings(payload: {
   enabled: boolean;
   provider: string;
   keys: Record<string, string>;
+  /** Local providers' server addresses; a provider left out keeps its own. */
+  urls?: Record<string, string>;
   models: Record<string, string>;
 }): Promise<DeckAiSettings> {
   const response = await fetch('/api/settings/deck-ai', {
@@ -2538,12 +2545,13 @@ export async function saveDeckAiSettings(payload: {
   return body.deck_ai;
 }
 
-/** Models this key can use, asked of the provider. `apiKey` may be unsaved. */
-export async function fetchDeckAiModels(provider: string, apiKey: string): Promise<DeckAiModel[]> {
+/** Models this key can use, asked of the provider. `apiKey` and a local
+ * server's `baseUrl` may be unsaved. */
+export async function fetchDeckAiModels(provider: string, apiKey: string, baseUrl = ''): Promise<DeckAiModel[]> {
   const response = await fetch('/api/settings/deck-ai/models', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, api_key: apiKey }),
+    body: JSON.stringify(baseUrl ? { provider, api_key: apiKey, base_url: baseUrl } : { provider, api_key: apiKey }),
   });
   const body = await deckFinderJson<{ models?: DeckAiModel[] }>(response);
   return body.models ?? [];

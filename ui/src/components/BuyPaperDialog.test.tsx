@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PaperCardInfo } from '../cardPrices';
 import type { StorePrice } from '../storePrices';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
+import { AFFILIATE_DISCLOSURE } from '../paperVendors';
 import { resetBuyOnPaperSetting, saveBuyOnPaperEnabled } from '../buyOnPaperSetting';
 
 vi.mock('../cardPrices', async (importOriginal) => ({
@@ -142,7 +143,7 @@ describe('BuyPaperDialog', () => {
     // among stores that price every card.
     const compare = screen.getByRole('list', { name: 'Store' });
     expect(Array.from(compare.querySelectorAll('.buy-paper-compare-name'), (name) => name.firstChild?.textContent))
-      .toEqual(['Card Kingdom', 'CoolStuffInc', 'Mana Pool', 'StarCityGames', 'TCGplayer']);
+      .toEqual(['Card Kingdom', 'Mana Pool', 'StarCityGames', 'TCGplayer']);
     const rowFor = (name: string) => within(compare).getByRole('button', { name: new RegExp(`^${name}`, 'u') });
     expect(rowFor('Card Kingdom')).toHaveAttribute('aria-pressed', 'true');
     expect(rowFor('Card Kingdom').querySelector('.visually-hidden')).toHaveTextContent('$3.40');
@@ -150,12 +151,10 @@ describe('BuyPaperDialog', () => {
     expect(rowFor('Mana Pool').querySelector('.visually-hidden')).toHaveTextContent('$2.20');
     expect(rowFor('TCGplayer').querySelector('.visually-hidden')).toHaveTextContent('$3.50');
     expect(rowFor('Mana Pool')).toHaveTextContent('Lowest');
-    // Stores with no way to price the cart are coming soon and can't be chosen.
-    for (const name of ['StarCityGames', 'CoolStuffInc']) {
-      expect(rowFor(name)).toHaveTextContent('Coming soon');
-      expect(rowFor(name)).not.toHaveTextContent('$');
-      expect(rowFor(name)).toBeDisabled();
-    }
+    // A store with no way to price the cart is coming soon and can't be chosen.
+    expect(rowFor('StarCityGames')).toHaveTextContent('Coming soon');
+    expect(rowFor('StarCityGames')).not.toHaveTextContent('$');
+    expect(rowFor('StarCityGames')).toBeDisabled();
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 
     fireEvent.click(rowFor('Mana Pool'));
@@ -200,7 +199,7 @@ describe('BuyPaperDialog', () => {
     await waitFor(() => expect(open).toHaveBeenCalled());
     const url = new URL(String(open.mock.calls[0][0]));
     expect(url.origin + url.pathname).toBe('https://www.cardkingdom.com/builder');
-    expect(url.searchParams.get('c')).toBe('4 Opt\n20 Island\n3 Negate');
+    expect(url.searchParams.get('c')).toBe('4 Opt\r\n20 Island\r\n3 Negate');
     expect(open.mock.calls[0][1]).toBe('_blank');
     expect(screen.getByRole('status')).toHaveTextContent('Opened Card Kingdom in a new tab.');
     expect(JSON.parse(localStorage.getItem('mtga-tracker-buy-paper-v1')!).vendor).toBe('cardkingdom');
@@ -210,7 +209,7 @@ describe('BuyPaperDialog', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(<BuyPaperDialog sections={sections} onClose={() => {}} returnFocus={null} />);
     await screen.findByText('Cards');
-    expect(screen.getByText('Buying through TCGplayer earns Tapps Tracker a small commission at no cost to you, which helps support its ongoing development.')).toBeInTheDocument();
+    expect(screen.getByText(AFFILIATE_DISCLOSURE)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Buy @ TCGplayer' }));
 
     await waitFor(() => expect(open).toHaveBeenCalled());
@@ -221,15 +220,12 @@ describe('BuyPaperDialog', () => {
     expect(target.searchParams.get('c')).toBe('4 Opt||20 Island||3 Negate');
   });
 
-  it('opens Mana Pool with the referral code and says so only there', async () => {
+  it('opens Mana Pool with the referral code under the same disclosure', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(<BuyPaperDialog sections={sections} onClose={() => {}} returnFocus={null} />);
     await screen.findByText('Cards');
-    const disclosure = 'Buying through Mana Pool earns Tapps Tracker a small commission at no cost to you, which helps support its ongoing development.';
-    expect(screen.queryByText(disclosure)).not.toBeInTheDocument();
-
     fireEvent.click(within(screen.getByRole('list', { name: 'Store' })).getByRole('button', { name: /^Mana Pool/u }));
-    expect(screen.getByText(disclosure)).toBeInTheDocument();
+    expect(screen.getByText(AFFILIATE_DISCLOSURE)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Buy @ Mana Pool' }));
 
     await waitFor(() => expect(open).toHaveBeenCalled());

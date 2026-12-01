@@ -24,7 +24,6 @@ loads, prices shimmer.
 | Store | Prices |
 | --- | --- |
 | Card Kingdom | Card Kingdom's published price list |
-| CoolStuffInc | None published: coming soon |
 | Mana Pool | Mana Pool's published price list |
 | StarCityGames | None published: coming soon |
 | TCGplayer | Scryfall's TCGplayer market price |
@@ -37,9 +36,14 @@ singles lists as public JSON. That's too large to fetch in the browser each
 time, and Mana Pool's list doesn't allow cross-origin reads.
 
 Instead, `src/mtga_tracker/paper_prices.py` downloads each list on a background
-thread when the dialog first asks for it, at most once a day. It stream-parses
+thread when the dialog first asks for it, at most once a day. Card Kingdom
+updates its list hourly and allows a download up to once an hour; a day is
+plenty for an estimate. It stream-parses
 the list with ijson and keeps each card's cheapest copy. In-stock copies come
-first, then the lowest price across finishes and conditions. Not-tournament-legal
+first, then the lowest price across finishes. Card Kingdom's `price_retail` is
+its near-mint price, so a printing counts as in stock only when it has
+near-mint copies (`condition_values.nm_qty`), not when only played copies are
+left. Mana Pool's price is its cheapest listing in any condition. Not-tournament-legal
 printings (Collectors' Edition, World Championship decks, 30th Anniversary,
 oversized and art cards) are skipped. The result, about 8 MB, is saved as
 `<data dir>/paper_prices/<store>.json`.
@@ -131,21 +135,21 @@ EDHREC and Cube Cobra send today:
 | Store | How the list gets there | Affiliate parameter |
 | --- | --- | --- |
 | TCGplayer | `www.tcgplayer.com/massentry?productline=Magic&c=` with entries joined by `\|\|`. With set codes on, each entry reads `qty Name [SET] number`. Mass Entry opens with the list filled in, and one Add to Cart click puts it all in the cart; the page has no parameter that adds to the cart by itself. | Impact tracking link with the Mass Entry URL as `u` and `subId1=tappstracker` |
-| Card Kingdom | `cardkingdom.com/builder?c=`, one card per line | `partner` (in-house program) |
+| Card Kingdom | `cardkingdom.com/builder?c=`, one card per line, lines joined by CRLF (`%0D%0A`, which their builder requires) and spaces as `%20`, as in their partner instructions | `partner`, `partner_args=tappstracker` and the `utm_` fields (in-house program) |
 | Mana Pool | `manapool.com/add-deck?deck=`, the list as UTF-8, URL-safe base64 (`-` and `_` for `+` and `/`, no `=` padding), per Mana Pool's affiliate instructions. They also accept `qty Name [SET] number`; we don't send it, because the printing we know is TCGplayer's and Mana Pool's cart could then cost more than its total here. | `ref`, set to `tappstracker` |
 | StarCityGames | Coming soon. Kept for later: copy the list and open the deck builder for pasting | none found |
-| CoolStuffInc | Coming soon. Kept for later: copy the list and open the deck builder for pasting | none found |
 
-StarCityGames and CoolStuffInc publish no prices and document no way to prefill
-their deck builders, so they are marked `comingSoon` in `paperVendors.ts`. To
-turn one on, find a price source that is that store's own (never another
+StarCityGames publishes no prices and documents no way to prefill its deck
+builder, so it is marked `comingSoon` in `paperVendors.ts`. To turn it on, find a price source that is that store's own (never another
 store's), give it a `priceSource`, and remove `comingSoon`. Double-faced and split cards are sent by their front face name.
 
 ## Turning on affiliate links
 
 Fill in `AFFILIATE` in `ui/src/paperVendors.ts`. An empty value sends a plain
-link. A store whose code is set gets the tracked link, and the dialog then
-shows a commission disclosure for that store.
+link. A store whose code is set gets the tracked link. While any store's code
+is set, the dialog's footer shows one disclosure covering every store
+(`AFFILIATE_DISCLOSURE`): buying through any of them earns Tapps Tracker a
+small commission at no cost to the buyer.
 
 - **TCGplayer**: approved through Impact. The tracking link
   `https://partner.tcgplayer.com/c/7992527/1780961/21018` is set; the Mass

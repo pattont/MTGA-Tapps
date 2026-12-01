@@ -4,21 +4,20 @@
  * tab. Nothing here talks to a store.
  *
  * Formats follow what EDHREC and Cube Cobra send today (see
- * docs/BUY_ON_PAPER.md). StarCityGames and CoolStuffInc publish no prices and
- * document no way to prefill their deck builders, so the dialog lists them as
- * coming soon and they can't be chosen. Their copy-and-open handoff stays here
- * for when a way to price them turns up.
+ * docs/BUY_ON_PAPER.md). StarCityGames publishes no prices and documents no
+ * way to prefill its deck builder, so the dialog lists it as coming soon and
+ * it can't be chosen. Its copy-and-open handoff stays here for when a way to
+ * price it turns up.
  *
  * Fill in AFFILIATE once a store approves an account (TCGplayer and Mana
- * Pool have): an
- * empty value sends a plain link, and the dialog only shows its commission
- * disclosure for a store whose code is set.
+ * Pool have): an empty value sends a plain link. The dialog shows one
+ * commission disclosure covering every store while any store's code is set.
  */
 
 import type { CartLine } from './paperDeck';
 import type { StorePriceSource } from './storePrices';
 
-export type VendorId = 'tcgplayer' | 'cardkingdom' | 'manapool' | 'starcitygames' | 'coolstuffinc';
+export type VendorId = 'tcgplayer' | 'cardkingdom' | 'manapool' | 'starcitygames';
 
 export const AFFILIATE = {
   /**
@@ -31,9 +30,8 @@ export const AFFILIATE = {
   cardkingdom: '',
   /** Mana Pool referral code (affiliates.manapool.com), sent as `ref`. */
   manapool: 'tappstracker',
-  /** No affiliate programs found for these two yet. */
+  /** No affiliate program yet. */
   starcitygames: '',
-  coolstuffinc: '',
 } satisfies Record<VendorId, string>;
 
 /** Shown to the store as the traffic source alongside an affiliate code. */
@@ -77,6 +75,19 @@ function plainLines(lines: CartLine[]): string[] {
   return lines.map((line) => `${line.quantity} ${storeName(line.name)}`);
 }
 
+/**
+ * Card Kingdom's deck builder documents `%20` for spaces and requires CRLF
+ * (`%0D%0A`) between cards, so its query is percent-encoded by hand rather
+ * than by URLSearchParams, which writes spaces as `+`.
+ */
+function percentQuery(base: string, params: Record<string, string>): string {
+  const query = Object.entries(params)
+    .filter(([, value]) => value)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  return query ? `${base}?${query}` : base;
+}
+
 function withQuery(base: string, params: Record<string, string>): string {
   const url = new URL(base);
   for (const [key, value] of Object.entries(params)) {
@@ -109,24 +120,19 @@ export const PAPER_VENDORS: PaperVendor[] = [
     supportsSetCodes: false,
     buildRequest(lines) {
       const tracked: Record<string, string> = AFFILIATE.cardkingdom
-        ? { partner: AFFILIATE.cardkingdom, utm_source: SOURCE, utm_medium: 'affiliate', utm_campaign: SOURCE }
+        ? {
+          partner: AFFILIATE.cardkingdom,
+          // Tells this app's referrals apart from the partner's other sites.
+          partner_args: SOURCE,
+          utm_source: SOURCE,
+          utm_medium: 'affiliate',
+          utm_campaign: SOURCE,
+        }
         : {};
       return {
         kind: 'link',
-        url: withQuery('https://www.cardkingdom.com/builder', { ...tracked, c: plainLines(lines).join('\n') }),
+        url: percentQuery('https://www.cardkingdom.com/builder', { ...tracked, c: plainLines(lines).join('\r\n') }),
       };
-    },
-  },
-  {
-    id: 'coolstuffinc',
-    comingSoon: true,
-    name: 'CoolStuffInc',
-    icon: `${ICON_BASE}coolstuffinc.png`,
-    priceSource: null,
-    note: 'Copies your list and opens the CoolStuffInc deck builder. Paste it there and choose Build It!',
-    supportsSetCodes: false,
-    buildRequest(lines) {
-      return { kind: 'copy', url: 'https://www.coolstuffinc.com/main_deckBuilder.php', text: plainLines(lines).join('\n') };
     },
   },
   {
@@ -197,6 +203,15 @@ export function selectableVendor(id: string): PaperVendor | undefined {
 
 export function affiliateActive(vendor: PaperVendor): boolean {
   return Boolean(AFFILIATE[vendor.id]);
+}
+
+/** The dialog's footer note while any store sends an affiliate link. */
+export const AFFILIATE_DISCLOSURE =
+  'Buying through any of these stores earns Tapps Tracker a small commission at no cost to you, which helps support its ongoing development.';
+
+/** Whether any store the dialog lists sends an affiliate link. */
+export function anyAffiliateActive(): boolean {
+  return PAPER_VENDORS.some(affiliateActive);
 }
 
 /**

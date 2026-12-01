@@ -340,10 +340,21 @@ Primary code paths:
   (Mono-X, guilds, shards/wedges, 4c names, 5c). The UI mirrors this in `ui/src/colorCombos.ts`.
 - `src/mtga_tracker/payload_codec.py` / `payload_dump.py`: zlib codec for the raw payload
   archive and the CLI to print archived payloads as readable JSON.
-- `src/mtga_tracker/deck_llm.py`: opt-in AI opponent-deck identification (OpenAI/Claude/Gemini/Grok).
+- `src/mtga_tracker/deck_llm.py`: opt-in AI opponent-deck identification (OpenAI/Claude/Gemini/Grok,
+  or a local Ollama / LM Studio server).
   `PROVIDERS` is the one provider list (labels, setting names, default models, model-page
   links); the Settings page, Qt dialog and console lines read it. Grok uses xAI's
-  OpenAI-style chat completions through the same code path as OpenAI. `list_models` fills
+  OpenAI-style chat completions through the same code path as OpenAI, and so do the
+  `local` providers (`ollama`, `lmstudio`): no key required (an optional one is sent only
+  when set, and never read from the environment), a base address setting
+  (`DECK_LLM_<X>_URL`; `normalize_local_url` adds `http://` and `/v1`, blank = the
+  default), no default model (nothing is sent until one is chosen), `max_tokens` instead
+  of `max_completion_tokens`, no `reasoning_effort`, and a 180 s timeout (a model loads on
+  its first request). `_parse_reply` strips `<think>` blocks. `diagnose()["missing"]`
+  (`"API key"`, `"model"` or None) is what every "not configured" message reads. Picking a
+  local provider on the Settings page first shows `LocalModelNotice.tsx` (running,
+  accuracy, speed, memory, thinking models); the Qt dialog has the same text
+  (`_LOCAL_MODEL_NOTICE`): change both. `list_models` fills
   the Settings model dropdown (`POST /api/settings/deck-ai/models`, free list calls made
   only when the Settings page asks, never by the tracker).
   Config resolution order: `settings.json` ("deck_ai" section) → `config.py` → env. One cheap
@@ -799,7 +810,7 @@ Primary code paths:
   (`settings_api._restore_defaults`, local origin and JSON only). It puts startup,
   update preferences, saved game modes, the overlay, Buy on Paper, Deck naming and the
   Deck AI switch back to their defaults, step by step (a failing step is listed in
-  `errors`, the rest still run), and keeps Deck AI keys/provider/models, Deck Finder creators, the backup folder and
+  `errors`, the rest still run), and keeps Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder and
   Stream Kit choices. Change a default and keep the dialog's lists in step. The page then reads
   the settings again and rebuilds every card above Defaults from them (`cardsKey`).
   Two-column groups drop to one under 940px of group width (container queries).
@@ -1101,14 +1112,15 @@ Primary code paths:
   Never add per-card requests. Settled results cache in localStorage for 24 h.
   Card Kingdom and Mana Pool price from their own public lists:
   `src/mtga_tracker/paper_prices.py` downloads each (50–70 MB) on a background
-  thread at most daily. It stream-parses with ijson, keeps the cheapest in-stock
-  copy per name and face, and caches the result in `<data dir>/paper_prices/`;
+  thread at most daily. It stream-parses with
+  ijson, keeps the cheapest in-stock copy per name and face (Card Kingdom's price
+  is near mint, so only `nm_qty` counts as stock), and caches the result in `<data dir>/paper_prices/`;
   `GET /api/paper-prices` answers ready/loading/error and never blocks. The
   dialog loads both lists when it opens, for the store list. That list is the
   only store picker (no dropdown) and shows each store's total. A store shows only
   its own prices, never another store's as a stand-in: unlisted cards and a list
   that failed to load show a dash and stay out of totals. A store we can't price
-  (SCG/CSI: `priceSource: null`, `comingSoon`) shows "Coming soon" and can't be
+  (SCG: `priceSource: null`, `comingSoon`) shows "Coming soon" and can't be
   chosen; a saved choice of one falls back to TCGplayer. Stores are listed
   alphabetically; TCGplayer is the default.
   Tests (`tests/test_paper_prices.py`) never download.
@@ -1118,9 +1130,9 @@ Primary code paths:
   through a generation counter, makes lookups answer 403, and deletes the price
   folder. The folder holds one index per store plus at most one capped download
   each; every refresh sweeps leftovers. Keep it bounded.
-  Store links follow EDHREC/Cube Cobra formats; SCG and CSI keep a dormant
-  copy-and-open handoff for when they can be priced. Empty `AFFILIATE` values mean plain links, and the commission
-  disclosure shows only for a store with a code. Never track a paper collection.
+  Store links follow EDHREC/Cube Cobra formats; SCG keeps a dormant
+  copy-and-open handoff for when it can be priced. Empty `AFFILIATE` values mean plain links; one commission disclosure
+  (`AFFILIATE_DISCLOSURE`) covers every store while any code is set. Never track a paper collection.
   See `docs/BUY_ON_PAPER.md`.
 - `src/mtga_tracker/collection_api.py` / `collection_export.py` / `inventory.py`: explicit
   collection-export jobs, macOS/Windows process-memory readers, and local card metadata.
