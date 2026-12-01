@@ -88,6 +88,16 @@ Repo layout:
   both). It reads the payload's `draw_quality`, the live row's `draw_quality` column the
   tracker already writes (the frozen game's between games; in the memo key), so it costs
   no extra tracker work, and shows only with a game's library on screen.
+  Between game 1 and 2, and 2 and 3, of an open Best-of-3 the payload's `sideboard_plan`
+  (`live_api._overlay_sideboard_plan`: the saved sideboard plan for the deck being played
+  against the opponent deck's group, else the last finished match's swaps with that deck
+  against it, else null; null during a game, in Bo1, after the match) takes the library's
+  place in the deck panel (`overlay/src/sideboardPlan.ts`, `components/PlanView.tsx`, in a
+  `.list-body` so the window follows its height; App counts it as active so the panel
+  does not fold away). The Stream Kit `overlay` widget mirrors it (`stream/overlayView.ts`
+  `showsPlan`/`gameChips`/`planFooter`, `OverlayWidget` `PlanView`, the `.sko .plan-*`
+  CSS): change both. The memo key adds `_sideboard_inputs` (the frozen match's opponent
+  rows and the plan table's newest save and count; nothing during a game).
   The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
 - `tests/`: pytest suite, including `tests/deck_downloader/`. `tests/deprecated/` holds
@@ -325,6 +335,28 @@ Primary code paths:
   day and its totals and the opponent panel's live fields; neither payload carries a timestamp the clients read.
   Both memo keys also carry the deck-names file's `built` (`deck_names_file.version()`)
   and `deck_name_edits.renames_generation()` (rename rules written in this process).
+- `src/mtga_tracker/sideboard_plans.py`: the player's sideboard plans (Sideboard guide;
+  tables `sideboard_plans` / `sideboard_plan_cards`, migration 43). A plan is keyed by own
+  deck name and the opponent's archetype group (`opponent_kind` `group`, `side` `any`;
+  the columns allow exact-name and play/draw plans later), and `own_deck_id` finds it
+  after an Arena rename. `GET /api/sideboard-plans?group=[&deck=][&deck_id=]` (`{ready,
+  plan}`, or `{ready, plans}` without `deck`; read-only, outside the response cache);
+  `POST /api/sideboard-plans` (a whole plan) and `/remove`: local-origin JSON only (403),
+  `clean_plan` bounds (400: names 1–200, quantity 1–60, 40 lines a side, no card on both
+  sides, note 2,000), 409 without the tables, `WRITE_LOCK` + `BEGIN IMMEDIATE` (503 when
+  busy). Plan POSTs do not clear the response cache (no cached body reads plans). A
+  backup merge calls `merge_plans` (the local plan wins). Card names are cleaned as
+  decklists are. Reference: `docs/SIDEBOARD_GUIDE.md`.
+- `src/mtga_tracker/matchup_sideboard.py`: the Sideboard guide's evidence, `GET
+  /api/matchup/sideboard?opponent_deck=|group=&deck=&...` through `cached_response`.
+  Names resolve through `dashboard._matchup_asked` / `_matchup_scopes`, which
+  `matchup_detail` shares, over the page's filters without its deck filter (`decks`, the
+  picker, comes from that). Constructed Bo3 games only; a match counts when it finished
+  (`match_finished`: two game wins, or the last game conceded), else it is `left_out`.
+  Swaps are each later game's main deck against game 1 of the same match by
+  `game_number`. One statement per name or participant-id slice, never per game.
+  Unlike the deck page's older Sideboarding (Bo3) section, which diffs against the game
+  before and takes game 1 by position.
 - `src/mtga_tracker/draw_quality.py`: CLI/report helpers for land flood/screw and repeated-card draw audits.
 - `src/mtga_tracker/tracker_summary.py`: end-game and session summary rendering.
 - `src/mtga_tracker/tracker_rendering.py`: console formatting, actor labels, mana/text cleanup, runtime strings.
@@ -1493,11 +1525,17 @@ Preserve these behaviors unless the user explicitly changes requirements:
   name for a row of one name, the group's name with `group=1` for several, then the page's
   `deck`, `format`, `days`, `since` and `until` and nothing else, so the address alone opens
   it cold. `#/matchup/` with no name is the page's empty state, never the Overview. The page
-  (`components/MatchupPage.tsx`, App's `matchupRoute`, keyed by the whole hash; tab title the
-  name, heading "Matchup", sidebar `matchupNavItems`: the way back to `#opponents` and
+  (`components/MatchupPage.tsx`, App's `matchupRoute`, keyed by the hash without its
+  `tab`; tab title the name, heading "Matchup", sidebar `matchupNavItems`: the way back to `#opponents` and
   one entry) hosts `components/MatchupFocus.tsx`, which draws the header (back link to
   `#opponents`, eyebrow, pips, name, source tag, "With <your deck>", last faced, record) and
-  the body, and shows a plain empty state on the endpoint's 404 or 400, asking once. The
+  the body, and shows a plain empty state on the endpoint's 404 or 400, asking once. Under
+  the header a tab row (`MatchupTabs`): Overview and **Sideboard guide** (`tab=sideboard`
+  in the address, `routes.matchupRouteHash`'s `tab` option; links that switch with
+  `location.replace`, so Back still leaves the page). The guide
+  (`components/SideboardGuide.tsx`, pure helpers in `ui/src/sideboardGuide.ts`, fetches
+  in `ui/src/sideboardApi.ts`) reads `/api/matchup/sideboard` and `/api/sideboard-plans`;
+  its deck picker writes `deck=`. The
   Overview snapshot is not read there. The grid's state survives the trip:
   view and grouping in localStorage as before, the Decks search in sessionStorage
   `tapps.overview.opponentsSearch`, and each grid's sort and page in sessionStorage
@@ -1889,6 +1927,13 @@ Important tables:
   `deck_name_edits.merge_rules`, the local rule winning); a backup carries it. The
   dashboard fingerprint folds the rules in only when there are any. See
   `deck_name_edits.py` above.
+- `sideboard_plans` / `sideboard_plan_cards`: the player's sideboard plans (migration 43,
+  also in the baseline; see `sideboard_plans.py` above). `UNIQUE (own_deck, opponent,
+  opponent_kind, side)` with `opponent` `COLLATE NOCASE`; lines keyed by
+  `(plan_id, direction, display_name)`. No cascade: a delete removes the lines in the same
+  transaction. In `RESET_KEPT_TABLES` (the player's writing; the Reset page's kept list
+  says so) and `MERGE_SKIP_TABLES` (merged by key through `merge_plans`). Readers check
+  the tables exist; the dashboard never creates them.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.
@@ -1985,6 +2030,8 @@ Important tables:
   Restore defaults), `/api/game/deck-name`, `/api/deck-renames` and
   `/api/deck-renames/remove` (opponent deck names the player sets; local origin and JSON
   only, 409 on a database without the deck-name columns or table),
+  `/api/sideboard-plans` and `/api/sideboard-plans/remove` (the player's sideboard plans;
+  the same guard, 409 without the tables),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
   `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
   (explicit memory scan/export job), and `/api/update/*` (update check, download, install,

@@ -474,14 +474,15 @@ UI (vitest), pure helpers in `ui/src/sideboardGuide.ts`:
 - `routes` round-trips `tab=sideboard` with group and filters;
 - `SideboardGuide.test.tsx`: tab switch replaces the address; each empty state; edit,
   save (JSON body and Content-Type), cancel, remove; 409 and 403 messages; an older
-  tracker with neither endpoint shows the Overview tab only.
+  tracker with neither endpoint: the tab still shows (the page cannot know without a
+  request, and the dashboard and tracker ship together) and says the tracker has no
+  Sideboard guide yet.
 
 Then `tsc -b`, lint and a fresh build, and the usual layout checks in Firefox and at
 about 800 px tall.
 
 ## When this is accepted
 
-- Add a row to `docs/plans/INDEX.md`.
-- With the build: a reference section (the matchup part of `docs/DECK_NAMES.md` or a page of
-  its own), AGENTS.md (tables, endpoints, reset/merge lists, the heading fix) and a
+- Done with the build: a row in `docs/plans/INDEX.md`, the reference page
+  `docs/SIDEBOARD_GUIDE.md`, AGENTS.md (tables, endpoints, reset/merge lists) and a
   `CHANGELOG.md` entry.

@@ -222,6 +222,12 @@ into one row, the sideboard is a row, and in Brawl the cards already drawn
 collapse into a **Drawn** group. When the game ends the final library stays
 up, marked **FINAL**, until you leave the results screen.
 
+Between the games of a Best-of-3, the panel shows your
+[sideboard plan](#sideboard-guide) for this deck against the opponent's deck in place of
+the library: cards in and out, your note, the games so far and who chooses play. With
+no plan saved it shows what you boarded in your last match against that deck, and with
+neither it stays as it is. The library comes back when the next game starts.
+
 The foot of the panel shows today's record (every game since midnight):
 wins–losses, win rate, and your win rate on the play and on the draw. It stays
 up between games. Pick **One line** (the default), **Full** (the Stream Kit
@@ -661,6 +667,27 @@ name it will read.
 Your names and renames stay on your computer. Backups carry the renames, and Reset
 tracker data clears them.
 
+### Sideboard guide
+
+An opponent deck's page has two tabs: **Overview** and **Sideboard guide**. The guide
+holds your own plan for one of your decks against that opponent deck: the cards you
+bring in and take out, and a note (play/draw differences go there). A plan covers every
+deck of the archetype ("Lifegain" covers "Orzhov Lifegain" and "Mono-White Lifegain").
+Pick your deck at the top; the tab starts on the deck you last saved a plan for, or
+the one you played most in Best-of-3 against it.
+
+Beside the plan, your Best-of-3 record in finished matches: game 1 and games 2–3, on
+the play and on the draw. Below it, **What you boarded**: every card you swapped
+between game 1 and a later game of the same match, how often, and your record in those
+games. A plan line says how often you actually made that swap. **Start from your last
+match** fills a new plan with that match's swaps, and **+ Add** puts one swap in.
+
+When your decklist changes the plan stays, and lines that no longer fit are marked.
+Plans stay on your computer: backups carry them (a merge keeps yours when both have
+one) and Reset tracker data keeps them. Between games in Arena, the
+[overlay](#the-panel) shows the plan. The [sideboard guide reference](docs/SIDEBOARD_GUIDE.md)
+covers the details.
+
 The names come from one file that the tracker downloads from
 `decks.tappstracker.com` at most once a day; the app also ships a copy, so it
 works offline and before the first download. Nothing about your games is sent.
@@ -1011,6 +1038,7 @@ guidance lives.
 - [Replay data contract](docs/REPLAY_FORMAT.md) — capture, stream and playback fields
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
 - [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the weekly file
+- [Sideboard guide reference](docs/SIDEBOARD_GUIDE.md) — sideboard plans, the Bo3 evidence and the overlay's between-games plan
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 
 ## License
