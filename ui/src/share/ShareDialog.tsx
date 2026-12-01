@@ -403,20 +403,6 @@ export default function ShareDialog({
 
   return (
     <DeckModal title="Share this game" subtitle={subtitle} busy={false} onClose={onClose} returnFocus={returnFocus} className="share-modal">
-      <div className="share-privacy">
-        <div className="share-privacy-text">
-          <b id="share-hide-name-label">Hide opponent&apos;s name</b>
-          <small>{privacyNote}</small>
-        </div>
-        <FeatureSwitch
-          label="Hide opponent's name"
-          labelledBy="share-hide-name-label"
-          checked={hideName}
-          busy={pdfBusy}
-          onChange={onHideName}
-        />
-      </div>
-
       <div className="share-tabs" role="tablist" aria-label="Share to" onKeyDown={onTabKey}>
         <button {...tabProps('x')} aria-label="X" title="X">
           <XGlyph className="share-tab-x" />
@@ -429,6 +415,20 @@ export default function ShareDialog({
           <FileText aria-hidden="true" />
           PDF
         </button>
+      </div>
+
+      <div className="share-privacy">
+        <div className="share-privacy-text">
+          <b id="share-hide-name-label">Hide opponent&apos;s name</b>
+          <small>{privacyNote}</small>
+        </div>
+        <FeatureSwitch
+          label="Hide opponent's name"
+          labelledBy="share-hide-name-label"
+          checked={hideName}
+          busy={pdfBusy}
+          onChange={onHideName}
+        />
       </div>
 
       <div className="share-panels">

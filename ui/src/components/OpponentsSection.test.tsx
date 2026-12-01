@@ -326,7 +326,7 @@ describe('OpponentsSection', () => {
     expect(takeReturnSection()).toBe('opponents');
     // Read once.
     expect(takeReturnSection()).toBeNull();
-    // A colour row's link to All Games is not a matchup link.
+    // A tile's link marks it too: any link to another page does.
     fireEvent.click(screen.getByRole('link', { name: /^Most faced/ }));
     expect(takeReturnSection()).toBe('opponents');
   });
