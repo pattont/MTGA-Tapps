@@ -66,6 +66,7 @@ import { auditNavItems, resetNavItems,
   challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, matchupNavItems, opponentNavItems,
   opponentsNavItems, liveNavItems, replayNavItems, settingsNavItems, streamKitNavItems } from './nav';
 import { quickFilterPredicate } from './quickFilters';
+import { matchOutcome, matchScore, type MatchTally } from './matchResult';
 import { FormatQuickFilters } from './components/FormatQuickFilters';
 import { RouteFiltersContext } from './routeFilters';
 import {
@@ -117,6 +118,17 @@ function unionColors(values: Array<string | undefined>): string {
   return seen.has('C') ? 'C' : '';
 }
 
+/** A Bo3 rollup's flyout line: the game score, and a note when the match ended early. */
+function MatchRecordDetail({ row }: { row: MatchTally }) {
+  const { score, note } = matchScore(row);
+  return (
+    <div className="match-record-detail">
+      {note ? 'Game score:' : 'Match record:'} <strong>{score}</strong>
+      {note ? `. ${note}` : null}
+    </div>
+  );
+}
+
 function sumOrNull(values: Array<number | null | undefined>): number | null {
   const present = values.filter((value): value is number => value !== null && value !== undefined);
   return present.length ? present.reduce((total, value) => total + value, 0) : null;
@@ -151,12 +163,10 @@ function groupRecentGames(rows: RecentGameWithDrawQuality[]): RecentGameWithDraw
     );
     matchRow.sub_games = games;
     const first = games[0];
-    const wins = matchRow.match_wins ?? 0;
-    const losses = matchRow.match_losses ?? 0;
     Object.assign(matchRow, {
       game_id: first?.game_id ?? matchRow.game_id,
       started_at: first?.started_at ?? matchRow.started_at,
-      outcome: wins === losses ? matchRow.outcome : wins > losses ? 'win' : 'loss',
+      outcome: matchOutcome(matchRow, matchRow.outcome),
       opp_colors: unionColors(games.map((game) => game.opp_colors)),
       mulligans: sumOrNull(games.map((game) => game.mulligans)),
       total_turns: sumOrNull(games.map((game) => game.total_turns)),
@@ -1588,13 +1598,9 @@ function Dashboard({
           renderDetailRow={(row) =>
             row.match_row && row.match_wins !== null && row.match_wins !== undefined ? (
               // Match record lives in the Bo3 flyout only — a win is a win at
-              // the top level, whether it took two games or three.
-              <div className="match-record-detail">
-                Match record:{' '}
-                <strong>
-                  {row.match_wins}–{row.match_losses ?? 0}
-                </strong>
-              </div>
+              // the top level, whether it took two games or three. A match
+              // that ended early says so beside its game score.
+              <MatchRecordDetail row={row} />
             ) : !row.match_row && (row.player_commander || row.opponent_commander) ? (
               <div className="commander-matchup">
                 <span className="color-combo">

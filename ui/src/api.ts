@@ -402,6 +402,8 @@ export interface RecentGameRow {
   best_of?: number | null;
   match_wins?: number | null;
   match_losses?: number | null;
+  /** The match's stored result (Arena's, or settled); absent without it or from older trackers. */
+  match_result?: string | null;
   outcome: string | null;
   mulligans: number | null;
   went_first?: number | null;
@@ -1221,6 +1223,8 @@ export interface OpponentGameRow {
   game_number?: number | null;
   match_wins?: number | null;
   match_losses?: number | null;
+  /** The match's stored result (Arena's, or settled); absent without it or from older trackers. */
+  match_result?: string | null;
   started_at: string;
   outcome: string | null;
   duration_seconds: number | null;

@@ -1927,6 +1927,49 @@ describe('App', () => {
     expect(replayLink).toHaveClass('replay-link-recorded', 'replay-wide-only');
   });
 
+  it.each([
+    ['a stored result that disagrees', 'loss', 'Loss', 'Game score: 1–0. Match lost: it ended early.'],
+    ['a stored result that agrees', 'win', 'Win', 'Match record: 1–0'],
+    ['no stored result', null, 'Win', 'Match record: 1–0'],
+    ['no field at all', undefined, 'Win', 'Match record: 1–0'],
+  ])('rolls a Bo3 up in Recent Games by %s', async (_name, matchResult, badge, detailText) => {
+    const bo3Game = {
+      game_id: 'm1:game:1',
+      match_id: 'm1',
+      game_number: 1,
+      best_of: 3,
+      match_wins: 1,
+      match_losses: 0,
+      ...(matchResult === undefined ? {} : { match_result: matchResult }),
+      started_at: '2026-06-04T00:01:00',
+      deck_name: 'Boros Mouse',
+      format_label: 'Standard Best-of-3 (Ranked)',
+      outcome: 'win',
+      mulligans: 0,
+      duration_seconds: 120,
+      total_turns: 7,
+      flood_reasons: [],
+      is_flood: false,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ ...snapshot, recent: [bo3Game] }), { status: 200 })),
+    );
+
+    render(<App />);
+
+    const recentTable = await screen.findByRole('table', { name: 'Recent games' });
+    const matchRow = within(recentTable).getAllByRole('row')[1];
+    expect(within(matchRow).getByText(badge)).toBeInTheDocument();
+    const toggle = within(matchRow).getByRole('button', { expanded: false });
+    fireEvent.click(toggle);
+    expect(
+      within(recentTable).getByText((_content, element) =>
+        Boolean(element?.classList.contains('match-record-detail') && element.textContent === detailText),
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows mana-screwed games in Recent Games with the legacy API shape', async () => {
     const manaScrewedSnapshot = {
       ...snapshot,

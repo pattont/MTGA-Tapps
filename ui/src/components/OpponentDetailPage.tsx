@@ -1,3 +1,4 @@
+import { matchOutcome } from '../matchResult';
 import { useEffect, useState } from 'react';
 import { fetchOpponentDetail, type OpponentDetail, type OpponentGameRow, type SnapshotFilters } from '../api';
 import { formatPercent } from '../dashboardData';
@@ -67,13 +68,11 @@ function groupOpponentGames(rows: OpponentGameRow[]): OpponentGameOrMatchRow[] {
     );
     matchRow.sub_games = games;
     const first = games[0];
-    const wins = matchRow.match_wins ?? 0;
-    const losses = matchRow.match_losses ?? 0;
     const last = games[games.length - 1];
     Object.assign(matchRow, {
       game_id: first?.game_id ?? matchRow.game_id,
       started_at: first?.started_at ?? matchRow.started_at,
-      outcome: wins === losses ? matchRow.outcome : wins > losses ? 'win' : 'loss',
+      outcome: matchOutcome(matchRow, matchRow.outcome),
       duration_seconds: sumOrNull(games.map((game) => game.duration_seconds)),
       total_turns: sumOrNull(games.map((game) => game.total_turns)),
       player_final_life: last?.player_final_life ?? null,
