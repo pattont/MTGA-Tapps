@@ -7,16 +7,22 @@ and ``_matchup_scopes``: one exact name, several, or an archetype group by its
 name), over the page's filters except its deck filter, which picks the own
 deck here instead. Only constructed Best-of-3 games count.
 
-A match counts only when it finished: one side has two game wins, or its last
-saved game ended by concession (Arena ends the whole match then). Every other
-match is left out of the record, the swaps and the "made" counts, and counted
-in ``left_out``. A later game's swaps are its submitted main deck against game
-1's of the same match (by ``games.game_number``, never by position); a match
-whose game 1 was not saved, or a game without a decklist, counts in the record
-and adds no swaps.
+A match counts only when it finished: one side has two game wins. A concession
+does not end a Best-of-3 (game 2 often follows game 1's "Opponent conceded"),
+and the database holds no match-complete signal of Arena's (``matches.ended_at``
+and ``winner_participant_id`` follow the last saved game), so a 1–0 match whose
+opponent left counts as unfinished. Every match short of two wins is left out of
+the record, the swaps and the "made" counts, and counted in ``left_out``.
 
-Every read is one statement per slice of names or participant ids
-(``_in_chunks``), never one per game.
+A match is judged on all of its saved games, not only those in view: the
+matches with a game in view (the opponent's shown name, the page's filters and
+the own deck) are picked first, then every game of them is read. A later game's
+swaps are its submitted main deck against game 1's of the same match (by
+``games.game_number``, never by position); a match whose game 1 was not saved,
+or a game without a decklist, counts in the record and adds no swaps.
+
+Every read is one statement per slice of names, match ids or participant ids
+(``_in_chunks``), never one per game or match.
 """
 
 import hashlib
@@ -26,9 +32,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from .format_normalizer import deck_pool, normalize_match_format
 
-#: Arena's outcome texts for a concession ("You conceded", "Opponent
-#: conceded/disconnected"): the match ends with the game.
-_CONCEDED = "conced"
 _EMPTY = {"wins": 0, "losses": 0}
 
 
@@ -57,28 +60,23 @@ def _tally_split(split: Dict[str, Dict[str, int]], outcome: Optional[str], went_
 
 def match_finished(games: Sequence[Dict[str, Any]]) -> bool:
     """A Bo3 match's saved games make a finished match: two game wins on a
-    side, or the last game (by number) ended by concession."""
+    side. A conceded game does not end the match (Arena plays game 2 after an
+    opponent concedes game 1), and nothing stored says the match ended."""
     wins = sum(1 for game in games if game["outcome"] == "win")
     losses = sum(1 for game in games if game["outcome"] == "loss")
-    if max(wins, losses) >= 2:
-        return True
-    if not games:
-        return False
-    last = max(games, key=lambda game: (game["number"] or 0, game["started_at"] or ""))
-    return _CONCEDED in str(last.get("outcome_reason") or "").casefold()
+    return max(wins, losses) >= 2
 
 
 def match_result(games: Sequence[Dict[str, Any]]) -> Optional[str]:
     """``'win'`` or ``'loss'`` for a finished match: the side with two game
-    wins, else (a concession) the winner of the last game."""
+    wins; None for any other."""
     wins = sum(1 for game in games if game["outcome"] == "win")
     losses = sum(1 for game in games if game["outcome"] == "loss")
     if wins >= 2 and wins > losses:
         return "win"
     if losses >= 2 and losses > wins:
         return "loss"
-    last = max(games, key=lambda game: (game["number"] or 0, game["started_at"] or ""))
-    return last["outcome"] if last["outcome"] in ("win", "loss") else None
+    return None
 
 
 def swaps_between(
@@ -233,6 +231,7 @@ def matchup_sideboard(
     from .dashboard import (
         _deck_group,
         _games_filter,
+        _in_chunks,
         _matchup_asked,
         _matchup_deck_info,
         _matchup_scopes,
@@ -310,12 +309,13 @@ def matchup_sideboard(
 
         games: Dict[str, Dict[str, Any]] = {}
         if own:
+            # The matches with a game in view: the opponent's shown name, the
+            # filters and the own deck, constructed Bo3 only.
+            in_view: Dict[str, None] = {}
             for named_where, params in scopes:
-                for row in conn.execute(
+                for match_id, fmt_raw, bo in conn.execute(
                     f"""
-                    SELECT g.id, g.match_id, g.game_number, g.outcome, g.outcome_reason,
-                           COALESCE(g.started_at, g.ended_at), pp.id, pp.went_first,
-                           m.format, COALESCE(m.best_of, 1)
+                    SELECT DISTINCT g.match_id, m.format, COALESCE(m.best_of, 1)
                     FROM games g
                     CROSS JOIN matches m ON m.id = g.match_id
                     CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
@@ -324,21 +324,23 @@ def matchup_sideboard(
                     """,
                     [*params, own],
                 ):
-                    (
-                        game_id,
-                        match_id,
-                        number,
-                        outcome,
-                        reason,
-                        started,
-                        pid,
-                        first,
-                        fmt_raw,
-                        bo,
-                    ) = row
                     is_constructed, bo3 = keeps(fmt_raw, bo)
-                    if not (is_constructed and bo3) or not match_id:
-                        continue
+                    if is_constructed and bo3 and match_id:
+                        in_view[str(match_id)] = None
+            # Then every saved game of them, in view or not: a match is judged
+            # on all of its games.
+            for marks, chunk in _in_chunks(sorted(in_view)):
+                for row in conn.execute(
+                    f"""
+                    SELECT g.id, g.match_id, g.game_number, g.outcome, g.outcome_reason,
+                           COALESCE(g.started_at, g.ended_at), pp.id, pp.went_first
+                    FROM games g
+                    CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
+                    WHERE g.match_id IN ({marks})
+                    """,
+                    chunk,
+                ):
+                    (game_id, match_id, number, outcome, reason, started, pid, first) = row
                     games[str(game_id)] = {
                         "game_id": str(game_id),
                         "match_id": str(match_id),

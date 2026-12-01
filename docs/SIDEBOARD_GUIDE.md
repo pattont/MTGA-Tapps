@@ -55,10 +55,18 @@ shows the same view.
 
 ## Rules
 
-- **Finished match.** A Bo3 match counts when one side has two game wins, or its last
-  saved game ended by concession (Arena ends the match then). Others are left out of
-  the record, the swaps and the "made" counts (`left_out`), and the overlay treats the
-  match as still open.
+- **Finished match.** A Bo3 match counts when one side has two game wins. A conceded game does not end a Best-of-3: Arena plays game 2 after an
+  opponent concedes game 1 (in the owner's history 7 of the 8 times a Bo3 game was
+  followed by another, it followed a concession), and the database holds no
+  match-complete signal (`matches.ended_at` and `winner_participant_id` follow the last
+  saved game; the tracker's `arena_match_over` is never stored). So a 1–0 match an
+  opponent left counts as unfinished.
+  Others are left out of the record, the swaps and the "made" counts (`left_out`, the
+  "N unfinished matches left out" hint), and the overlay treats the match as still open:
+  after an opponent leaves at 1–0 the plan stays up until the next game starts.
+- **All of a match's games.** The matches with a game in view (the opponent's shown
+  name, the page's filters and the deck) are picked first, then every saved game of
+  them is read, so a filter that cuts a match in two does not change how it is judged.
 - **Swaps** are each later game's submitted main deck against game 1's of the same
   match (by `games.game_number`). A match without a saved game 1, or a game without a
   decklist, counts in the record and adds no swaps. Card names are cleaned as decklists
@@ -100,4 +108,6 @@ the local plan winning a clash (`sideboard_plans.merge_plans`).
   not clear the response cache.
 - `GET /api/overlay` carries `sideboard_plan` (`live_api._overlay_sideboard_plan`), null
   outside the games of an open Bo3. Its memo key adds the frozen match's opponent rows
-  and the plan table's newest `updated_at` and row count.
+  and, so that every save shows, the process's plan-write counter
+  (`sideboard_plans.generation`) with the plan table's newest `updated_at` (stored to
+  the microsecond) and row count.

@@ -194,7 +194,7 @@ One row per card that changed between game 1 and a later game of the same match:
 | No plan, some post-board games | As above, plus Start from your last match (fills the editor with that match's game 2 swaps) and one line naming them: "Last match you brought in 2 Card A and took out 2 Card C." |
 | Plan, no post-board games | The plan without the "made" column. "What you boarded": "No games after sideboarding yet. Your swaps show here after your next game 2." |
 | One post-board game | Rows drawn as usual. Records are W–L only; the subtitle says "1 game after sideboarding so far". |
-| Game 1 only (opponent conceded or match unfinished) | Game 1 counts in the record if the match finished. No swaps. |
+| Game 1 only (opponent left, or match unfinished) | Unfinished: left out, counted in the hint. No swaps. |
 | Unfinished matches left out | A hint under the record: "2 unfinished matches left out". |
 | No decklist recorded for the deck | The plan still shows. The editor cannot offer cards: "No decklist recorded for <deck> yet. Play a game with it and the tracker saves the list." |
 | Database without the plan table | Evidence shows. The plan card says "Open the tracker once to save plans here." and Edit is disabled. |
@@ -202,12 +202,23 @@ One row per card that changed between game 1 and a later game of the same match:
 
 ## Unfinished matches
 
-A Bo3 match counts in the evidence only when it finished: one side has two game wins,
-or its last saved game ended by concession (Arena ends the whole match then). Every
-other Bo3 match is left out of the tab's record, swaps and "made" counts. This is the
-rule of the investigation query used on the owner's database (`incomplete.sql`):
-`MAX(wins, losses) < 2` and the last game's `outcome_reason` does not mention a
-concession.
+A Bo3 match counts in the evidence only when it finished: one side has two game wins.
+Every other Bo3 match is left out of the tab's record, swaps and "made" counts.
+
+A first version also took a match whose last saved game ended by concession as over,
+from a guess in the investigation query (`incomplete.sql`) that Arena ends the whole
+match then. It does not: in the owner's history match `…:match:11` had game 1
+"Opponent conceded/disconnected" and then games 2 and 3, and 7 of the 8 times a Bo3 game
+was followed by another, it followed a concession. Nor does the database hold a
+match-complete signal: `matches.ended_at` and `winner_participant_id` are rewritten at
+each game's end and always equal the last saved game's (checked on all 21 Bo3 matches of
+a copy), and the tracker's in-memory `arena_match_over` (Arena's
+`MatchState_MatchComplete` / `finalMatchResult`) is not stored. So a 1–0 match an
+opponent left is unfinished, and shown in the "N unfinished matches left out" hint.
+
+A match is judged on all of its saved games: the matches with a game in view are picked
+first (the opponent's shown name, the page's filters and the own deck), then every game
+of them is read, one statement per slice of match ids.
 
 A later game also needs a game 1 in the same match (by `games.game_number`, never by
 position) and a submitted main deck for both games. Without them the game counts in the
@@ -410,12 +421,14 @@ last game), In and Out rows with counts and costs, the note, and a footer ("61 c
 swaps · Your plan", or the last match's date and record · "Last match").
 
 - `/api/overlay` carries it as `sideboard_plan` (`live_api._overlay_sideboard_plan`):
-  null during a game, in Bo1, after the match is over (a side has two game wins, or the
-  last game ended by concession), when the tracker is off, and when there is nothing to
-  show. Its inputs are the frozen last game (`last_game_json`, already in the memo key),
-  the match's saved games, the opponent's shown deck name and the plan table; the memo
-  key adds the frozen game's opponent name and the plan table's newest `updated_at`
-  and row count, one indexed read each on the poll connection.
+  null during a game, in Bo1, once a side has two game wins, when the tracker is off,
+  and when there is nothing to show. With no stored match-complete signal (see
+  [Unfinished matches](#unfinished-matches)), after an opponent leaves at 1–0 the plan
+  stays up until the next game starts. Its inputs are the frozen last game
+  (`last_game_json`, already in the memo key), the match's saved games, the opponent's
+  shown deck name and the plan table; the memo key adds the frozen match's opponent
+  rows, the process's plan-write counter and the plan table's newest `updated_at` (to
+  the microsecond) and row count, one indexed read each on the poll connection.
 - A database without the plan table, or an opponent deck with no name yet, gives no plan;
   the last match's swaps still show when the group is known.
 - The panel view lives in `overlay/src` (`sideboardPlan.ts` for the pure helpers,
@@ -460,7 +473,7 @@ Python (`tests/test_sideboard_plans.py`, `tests/test_matchup_sideboard.py`):
 - every 400 bound; 403 for a foreign Origin and for a non-JSON Content-Type;
 - `merge_plans` adds the backup's plans and keeps the local one on a clash; the reset
   table test passes with both tables in `RESET_KEPT_TABLES`;
-- evidence over small built matches: 2–0, 2–1, a conceded 1–1 (kept), an unfinished
+- evidence over small built matches: 2–0, 2–1, a conceded 1–1 (left out), an unfinished
   1–1 (left out, counted in `left_out`), a match whose game 1 was not saved (record only),
   a game with no decklist; game 3 compared with game 1; two-faced names cleaned once;
 - zero and one post-board game; group and exact-name resolution matching

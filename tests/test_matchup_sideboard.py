@@ -109,7 +109,8 @@ def _history(tmp_path):
                     _game(3, "loss", 0, {**MAIN, "Duress": 1, "Cut Down": 1}),
                 ],
             ),
-            # 1-1, game 2 conceded: Arena ended the match, so it counts.
+            # 1-1, game 2 conceded: a concession does not end a Bo3, and nothing
+            # stored says the match ended: unfinished, left out.
             (
                 "m3",
                 BO3,
@@ -142,10 +143,13 @@ def test_swaps_and_finished_rules():
         {"number": 1, "outcome": "win", "outcome_reason": None, "started_at": "1"},
         {"number": 2, "outcome": "loss", "outcome_reason": "Opponent conceded", "started_at": "2"},
     ]
+    # A conceded game ends the game, not the match.
+    assert not match_finished(games)
+    assert match_result(games) is None
+    assert not match_finished([{**games[0], "outcome_reason": "Opponent conceded"}])
+    games.append({"number": 3, "outcome": "loss", "outcome_reason": None, "started_at": "3"})
     assert match_finished(games)
     assert match_result(games) == "loss"
-    games[1]["outcome_reason"] = "You reached 0 life"
-    assert not match_finished(games)
 
 
 def test_evidence_over_built_matches(tmp_path):
@@ -154,38 +158,39 @@ def test_evidence_over_built_matches(tmp_path):
 
     assert body["plan_group"] == "Lifegain"
     assert body["deck_id"] == "arena-1"
-    assert body["left_out"] == 1
-    assert body["bo3_matches"] == 5
-    # m1 g2, m2 g2 and g3, m3 g2; m5 has no game 1, m6's game 2 no list.
-    assert body["post_games"] == 4
+    # m3 (1-1, conceded) and m4 (1-1) are unfinished.
+    assert body["left_out"] == 2
+    assert body["bo3_matches"] == 4
+    # m1 g2, m2 g2 and g3; m5 has no game 1, m6's game 2 no list.
+    assert body["post_games"] == 3
     record = body["record"]
-    assert record["matches"] == {"wins": 2, "losses": 3}
-    assert record["game1"]["all"] == {"wins": 2, "losses": 2}
-    assert record["game1"]["play"] == {"wins": 2, "losses": 1}
+    assert record["matches"] == {"wins": 2, "losses": 2}
+    assert record["game1"]["all"] == {"wins": 1, "losses": 2}
+    assert record["game1"]["play"] == {"wins": 1, "losses": 1}
     assert record["game1"]["draw"] == {"wins": 0, "losses": 1}
-    assert record["post"]["all"] == {"wins": 4, "losses": 3}
-    assert record["game2"] == {"wins": 3, "losses": 2}
+    assert record["post"]["all"] == {"wins": 4, "losses": 2}
+    assert record["game2"] == {"wins": 3, "losses": 1}
     assert record["game3"] == {"wins": 1, "losses": 1}
 
     swaps = {(swap["name"], swap["direction"]): swap for swap in body["swaps"]}
     # "Opt" and "Opt (Instant)" are one card, counted once a game.
     assert swaps[("Opt", "in")]["copies"] == 2
-    assert swaps[("Opt", "in")]["games"] == 3
+    assert swaps[("Opt", "in")]["games"] == 2
     assert swaps[("Duress", "in")] == {
         **swaps[("Duress", "in")],
         "copies": 2,
-        "games": 4,
+        "games": 3,
         "wins": 2,
-        "losses": 2,
+        "losses": 1,
     }
     # Game 3 of m2 against game 1: one Cut Down out, not two.
     assert swaps[("Cut Down", "out")]["copies"] == 2
-    assert swaps[("Cut Down", "out")]["games"] == 4
+    assert swaps[("Cut Down", "out")]["games"] == 3
     m2 = next(match for match in body["matches"] if match["match_id"] == "m2")
     game3 = next(game for game in m2["games"] if game["number"] == 3)
     assert game3["in"] == [{"name": "Duress", "quantity": 1}]
     assert game3["out"] == [{"name": "Cut Down", "quantity": 1}]
-    assert [match["match_id"] for match in body["matches"]] == ["m6", "m5", "m3", "m2", "m1"]
+    assert [match["match_id"] for match in body["matches"]] == ["m6", "m5", "m2", "m1"]
 
     # The newest game 1's list, not a boarded game 2's.
     assert body["decklist"]["main_count"] == 30
@@ -208,8 +213,8 @@ def test_the_group_reads_every_name_and_the_picker_lists_decks(tmp_path):
     detail = dashboard.matchup_detail(db_path, group="lifegain")
     assert by_group["group"] == detail["group"] == "Lifegain"
     assert sorted(by_group["names"]) == sorted(entry["name"] for entry in detail["names"])
-    assert by_name["bo3_matches"] == 4
-    assert by_group["bo3_matches"] == 5
+    assert by_name["bo3_matches"] == 3
+    assert by_group["bo3_matches"] == 4
     assert by_group["plan_group"] == "Lifegain"
     assert by_group["decks"] == [
         {
@@ -252,7 +257,7 @@ def test_filters_and_unknown_names(tmp_path):
     body = matchup_sideboard(
         db_path, "Azorius Lifegain", deck="Golgari Midrange", since="2026-06-03"
     )
-    assert {match["match_id"] for match in body["matches"]} == {"m3", "m5", "m6"}
+    assert {match["match_id"] for match in body["matches"]} == {"m5", "m6"}
     with pytest.raises(LookupError):
         matchup_sideboard(db_path, "Nobody's Deck", deck="Golgari Midrange")
     with pytest.raises(LookupError):
@@ -278,6 +283,35 @@ def test_http_route(tmp_path):
     status, body = _request(
         db_path, "GET", "/api/matchup/sideboard?group=Lifegain&deck=Golgari%20Midrange"
     )
-    assert status == 200 and body["bo3_matches"] == 5
+    assert status == 200 and body["bo3_matches"] == 4
     assert _request(db_path, "GET", "/api/matchup/sideboard")[0] == 400
     assert _request(db_path, "GET", "/api/matchup/sideboard?group=Nothing")[0] == 404
+
+
+def test_a_conceded_one_nil_match_is_unfinished(tmp_path):
+    db_path = _build(
+        tmp_path,
+        [("c1", BO3, 3, "2026-06-01", [_game(1, "win", reason="Opponent conceded/disconnected")])],
+    )
+    body = matchup_sideboard(db_path, "Azorius Lifegain", deck="Golgari Midrange")
+    assert body["bo3_matches"] == 0 and body["left_out"] == 1
+    assert body["record"]["game1"]["all"] == {"wins": 0, "losses": 0}
+
+
+def test_a_match_is_judged_on_all_of_its_games(tmp_path):
+    """A filter that shows only games 2 and 3 of m2 still finds it finished
+    (1-2) and still compares its later games with game 1."""
+    db_path = _history(tmp_path)
+    body = matchup_sideboard(
+        db_path,
+        "Azorius Lifegain",
+        deck="Golgari Midrange",
+        since="2026-06-02T02:00:00",
+        until="2026-06-02T23:00:00",
+    )
+    assert [match["match_id"] for match in body["matches"]] == ["m2"]
+    assert body["record"]["matches"] == {"wins": 0, "losses": 1}
+    assert body["record"]["game1"]["all"] == {"wins": 0, "losses": 1}
+    assert body["post_games"] == 2
+    game3 = next(game for game in body["matches"][0]["games"] if game["number"] == 3)
+    assert game3["out"] == [{"name": "Cut Down", "quantity": 1}]
