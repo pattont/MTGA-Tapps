@@ -11096,10 +11096,11 @@ a.sidebar-deck-finder {
   }
 }
 
+/* A column, so the link row's top margin (auto) pins it to the card's bottom
+   and cards side by side line up their Copy link / Preview buttons. */
 .stream-kit-widget {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   min-width: 0;
   padding: 14px;

@@ -72,6 +72,7 @@
 - **Buy on Paper: CoolStuffInc is gone from the store list.** It was only ever listed as coming soon. StarCityGames stays listed as coming soon.
 - **Buy on Paper: one commission note for every store.** The dialog used to name only the selected store; it now says that buying through any of the listed stores earns Tapps Tracker a small commission at no cost to you.
 - **Buy on Paper: Card Kingdom's deck builder link follows their format.** Cards are now separated the way Card Kingdom's builder requires (a Windows line break), with spaces written as `%20`, as in their partner instructions.
+- **Stream Kit: Copy link and Preview sit at the bottom of every widget card.** Each widget's link and buttons now line up with the card beside it instead of following that widget's options.
 - **Buy on Paper: truer Card Kingdom prices.** A printing counts as in stock only while Card Kingdom has near-mint copies, since the price shown is the near-mint price; a cheaper printing with only played copies left no longer sets the total.
 
 ## 0.7.8
