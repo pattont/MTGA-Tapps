@@ -15,7 +15,7 @@ export const dashboardNavItems: AppNavItem[] = [
   { id: 'rank-progress', label: 'Ranked Progress' },
   { id: 'recent-games', label: 'Recent Games' },
   { id: 'decks', label: 'Decks' },
-  { id: 'opponents', label: 'Opponents' },
+  { id: 'opponents', label: 'Matchups' },
   { id: 'land-drops', label: 'Land Statistics' },
   { id: 'habits', label: 'Habits & Schedule' },
   { id: 'brawl', label: 'Brawl' },
@@ -56,7 +56,7 @@ export const deckNavItems: AppNavItem[] = [
   { id: 'deck-draw-quality', label: 'Draw Quality' },
   { id: 'deck-interaction', label: 'Combat & Resources' },
   { id: 'deck-formats', label: 'Formats' },
-  { id: 'deck-opponents', label: 'Opponents' },
+  { id: 'deck-opponents', label: 'Matchups' },
   { id: 'deck-trend', label: 'Win Rate Trend' },
   { id: 'deck-cards', label: 'Deck List & Card Performance' },
   { id: 'deck-mulligans', label: 'Mulligans' },
@@ -98,7 +98,7 @@ export const opponentNavItems: AppNavItem[] = [
 // An opponent deck's page (#/matchup/<name>): one short page, so the way back and its name.
 export const matchupNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#opponents' },
-  { id: 'matchup-summary', label: 'Opponent Deck' },
+  { id: 'matchup-summary', label: 'Matchup' },
 ];
 
 export const deckFinderNavItems: AppNavItem[] = [

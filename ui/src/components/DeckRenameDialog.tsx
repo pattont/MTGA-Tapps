@@ -5,7 +5,7 @@ import { DeckModal } from './DeckModal';
 import { DeckNameEditor } from './DeckNameEditor';
 
 /** The suggestions' format when the page names none, or one with no deck types:
- * the Opponents section is mostly constructed ladder decks. */
+ * the Matchups section is mostly constructed ladder decks. */
 const FALLBACK_FORMAT = 'Standard';
 
 function gamesText(games: number): string {

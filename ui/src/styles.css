@@ -2615,7 +2615,7 @@ a.opponent-grid-tile:hover {
   white-space: nowrap;
 }
 
-/* --- Overview Opponents section: tiles, the view switch --- */
+/* --- Overview Matchups section: tiles, the view switch --- */
 
 .opponents-section-tiles {
   display: grid;

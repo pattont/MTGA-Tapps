@@ -729,7 +729,7 @@ describe('App', () => {
       'days',
     ]);
     const opponentsSection = document.getElementById('opponents') as HTMLElement;
-    expect(within(opponentsSection).getByRole('heading', { name: 'Opponents' })).toBeInTheDocument();
+    expect(within(opponentsSection).getByRole('heading', { name: 'Matchups' })).toBeInTheDocument();
     expect(within(opponentsSection).getByRole('button', { name: 'Decks' })).toHaveAttribute('aria-pressed', 'true');
     expect(
       within(opponentsSection).getByRole('table', { name: 'Record against opponent decks' }),
@@ -738,8 +738,8 @@ describe('App', () => {
       'href',
       '#/matchup/Dimir%20Midrange',
     );
-    expect(within(dashboardNav).getByRole('link', { name: 'Opponents' })).toHaveAttribute('href', '#opponents');
-    expect(within(dashboardNav).queryByRole('link', { name: 'Matchups' })).not.toBeInTheDocument();
+    expect(within(dashboardNav).getByRole('link', { name: 'Matchups' })).toHaveAttribute('href', '#opponents');
+    expect(within(dashboardNav).queryByRole('link', { name: 'Opponents' })).not.toBeInTheDocument();
     // The app spells it "color" in what it shows.
     expect(opponentsSection).toHaveTextContent('by color and by player');
     expect(opponentsSection.textContent).not.toMatch(/colour/i);
@@ -1453,7 +1453,7 @@ describe('App', () => {
     );
     expect(screen.getAllByText('Mouse Mentor').length).toBeGreaterThan(0);
     expect(screen.getByText('Signature card: Mouse Mentor')).toBeInTheDocument();
-    // Matchups and Vs Opponent Colors are one Opponents section, as on the Overview.
+    // Matchups and Vs Opponent Colors are one Matchups section, as on the Overview.
     expect(document.getElementById('deck-opponents')).toHaveTextContent('What this deck plays against');
     expect(document.getElementById('deck-matchups')?.closest('#deck-opponents')).not.toBeNull();
     const lastPlayed = document.querySelector('.deck-last-played');
@@ -1789,7 +1789,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(peopleSnapshot), { status: 200 })));
     const user = userEvent.setup();
     render(<App />);
-    const opponentsSection = (await screen.findByRole('heading', { name: 'Opponents' })).closest('section') as HTMLElement;
+    const opponentsSection = (await screen.findByRole('heading', { name: 'Matchups' })).closest('section') as HTMLElement;
     await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
     const table = within(opponentsSection).getByRole('table', { name: 'Most-faced opponents' });
     expect(within(table).getAllByRole('row')).toHaveLength(16);
@@ -1824,7 +1824,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(peopleSnapshot), { status: 200 })));
     const user = userEvent.setup();
     render(<App />);
-    const opponentsSection = (await screen.findByRole('heading', { name: 'Opponents' })).closest('section') as HTMLElement;
+    const opponentsSection = (await screen.findByRole('heading', { name: 'Matchups' })).closest('section') as HTMLElement;
     await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
     expect(within(opponentsSection).getByText('The 50 most faced of 1099 opponents')).toBeInTheDocument();
   });
@@ -1845,7 +1845,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(peopleSnapshot), { status: 200 })));
     const user = userEvent.setup();
     render(<App />);
-    const opponentsSection = (await screen.findByRole('heading', { name: 'Opponents' })).closest('section') as HTMLElement;
+    const opponentsSection = (await screen.findByRole('heading', { name: 'Matchups' })).closest('section') as HTMLElement;
     await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
     expect(within(opponentsSection).getByText('Showing 1–3 of 3 opponents')).toBeInTheDocument();
     expect(within(opponentsSection).queryByRole('navigation', { name: 'Most-faced opponents pagination' })).not.toBeInTheDocument();
@@ -2389,7 +2389,7 @@ describe('App', () => {
       const nav = screen.getByRole('navigation', { name: 'Dashboard sections' });
       expect(within(nav).getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '#opponents');
       expect(within(nav).queryByRole('link', { name: 'Recent Games' })).not.toBeInTheDocument();
-      expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
+      expect(screen.getByRole('link', { name: '← Back to Matchups' })).toHaveAttribute('href', '#opponents');
     });
 
     it('opens an exact name with a slash and an apostrophe, and lists your decks', async () => {
@@ -2413,7 +2413,7 @@ describe('App', () => {
 
       expect(await screen.findByText('No constructed games against Gone Deck in view.')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
+      expect(screen.getByRole('link', { name: '← Back to Matchups' })).toHaveAttribute('href', '#opponents');
       expect(fetchMock.mock.calls.filter((call) => String(call[0]).startsWith('/api/matchup'))).toHaveLength(1);
     });
 
@@ -2427,7 +2427,7 @@ describe('App', () => {
       expect(document.title).toBe('Tapps Tracker – Opponent deck');
     });
 
-    it('opens from the Overview grid and Back lands on the Opponents section', async () => {
+    it('opens from the Overview grid and Back lands on the Matchups section', async () => {
       stubMatchup(200, { ...matchupBody, opponent_deck: 'Dimir Midrange', group: null, names: [{ name: 'Dimir Midrange', games: 1 }] });
       const user = userEvent.setup();
       const scrolled: string[] = [];

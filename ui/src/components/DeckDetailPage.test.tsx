@@ -87,11 +87,11 @@ describe('DeckDetailPage matchups', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    await screen.findByRole('heading', { name: 'Opponents' });
+    await screen.findByRole('heading', { name: 'Matchups' });
     return rendered;
   }
 
-  it('has one Opponents section where Matchups was, and no Vs Opponent Colors section', async () => {
+  it('has one Matchups section, and no Vs Opponent Colors section', async () => {
     await renderPage();
     const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
     const opponents = sections.indexOf('deck-opponents');
@@ -99,7 +99,8 @@ describe('DeckDetailPage matchups', () => {
     expect(sections[opponents - 1]).toBe('deck-formats');
     expect(sections).not.toContain('deck-matchups');
     expect(sections).not.toContain('deck-opponent-colors');
-    expect(screen.queryByRole('heading', { name: 'Matchups' })).toBeNull();
+    expect(screen.getAllByRole('heading', { name: 'Matchups' })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'Opponents' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Vs Opponent Colors' })).toBeNull();
     // The old ids still land inside it.
     for (const id of ['deck-matchups', 'deck-opponent-colors']) {
@@ -107,10 +108,10 @@ describe('DeckDetailPage matchups', () => {
     }
   });
 
-  it('lists one Opponents entry in the sidebar in place of the two', () => {
+  it('lists one Matchups entry in the sidebar in place of the two', () => {
     const ids = deckNavItems.map((item) => item.id);
     expect(ids[ids.indexOf('deck-formats') + 1]).toBe('deck-opponents');
-    expect(deckNavItems.find((item) => item.id === 'deck-opponents')?.label).toBe('Opponents');
+    expect(deckNavItems.find((item) => item.id === 'deck-opponents')?.label).toBe('Matchups');
     expect(ids).not.toContain('deck-matchups');
     expect(ids).not.toContain('deck-opponent-colors');
   });
@@ -124,7 +125,7 @@ describe('DeckDetailPage matchups', () => {
     );
   });
 
-  it('lands on Opponents when Back returns from an opponent deck, an old id too', async () => {
+  it('lands on Matchups when Back returns from an opponent deck, an old id too', async () => {
     const scrolled: string[] = [];
     const scrollIntoView = vi.fn(function (this: Element) {
       scrolled.push(this.id);
@@ -156,7 +157,7 @@ describe('DeckDetailPage matchups', () => {
         { commander: 'Atraxa, Grand Unifier', colors: 'WUBG', games: 3, wins: 1, losses: 2, win_rate: 33.3 },
       ],
     } as unknown as DeckDetail);
-    const views = screen.getByRole('group', { name: 'Opponents view' });
+    const views = screen.getByRole('group', { name: 'Matchups view' });
     expect(within(views).getByRole('button', { name: 'Commanders' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('table', { name: 'Record against opponent commanders with this deck' })).toHaveTextContent(
       'Atraxa, Grand Unifier',

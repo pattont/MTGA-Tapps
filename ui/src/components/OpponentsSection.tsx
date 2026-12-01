@@ -179,7 +179,7 @@ function HighlightTile({
 }
 
 /**
- * The Opponents section: Most faced / Best / Toughest tiles, then the
+ * The Matchups section: Most faced / Best / Toughest tiles, then the
  * opponent decks grid, the colors grid, and the people table (the Overview)
  * or the commanders table (a deck). An opponent deck (its name, a cell or a
  * tile) links to its own page (`#/matchup/...`). Sort, page and search are
@@ -274,7 +274,7 @@ export function OpponentsSection({
   return (
     <Section
       id={sectionId}
-      title="Opponents"
+      title="Matchups"
       description={
         single
           ? 'What this deck plays against and how it does: by opponent deck, by color and, in Brawl, by commander. Constructed games only for decks; click a deck to open it.'
@@ -296,7 +296,7 @@ export function OpponentsSection({
           </div>
         ) : null}
         <div className="opponents-section-toolbar">
-          <div className="opponents-section-switch" role="group" aria-label="Opponents view">
+          <div className="opponents-section-switch" role="group" aria-label="Matchups view">
             {views.map((item) => (
               <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => changeView(item.id)}>
                 {item.label}

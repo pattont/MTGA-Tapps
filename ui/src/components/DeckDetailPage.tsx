@@ -700,7 +700,7 @@ export function DeckDetailPage({
     }
     const sectionId = takeReturnSection();
     if (sectionId) {
-      // Matchups and Vs Opponent Colors are one Opponents section now.
+      // Matchups and Vs Opponent Colors are one Matchups section now.
       const target = sectionId === 'deck-matchups' || sectionId === 'deck-opponent-colors' ? 'deck-opponents' : sectionId;
       document.getElementById(target)?.scrollIntoView?.({ block: 'start' });
     }

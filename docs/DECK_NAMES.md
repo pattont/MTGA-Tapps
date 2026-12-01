@@ -7,8 +7,8 @@ file is built by the maintainer once a week; trackers download it.
 
 Not done yet: the file is not published. Until the bucket below exists, every
 tracker uses the copy bundled with the app, and the daily download fails quietly.
-Nothing has been checked in a running app during real games yet. The Opponents
-section and the deck page's Matchups were checked with tests and on a copy of a
+Nothing has been checked in a running app during real games yet. The Matchups
+section on the Overview and on the deck page was checked with tests and on a copy of a
 real database: the Overview section in headless Chrome (1440 px, both themes) and
 headless Firefox (1440×800), the deck page's Matchups in headless Chrome (1440
 and 1100 px, both themes). The name editor, Change, Rename and the Settings list of
@@ -32,7 +32,7 @@ and a read-only report on one history.
 - **Stream Kit**: the `opponent` widget's deck name.
 - **Brawl**: the commander stays the deck's name, and the deck type sits beside it
   ("Commander · Mono-Red Aggro"). Brawl gets no list or rule names.
-- **Opponents** on the Overview and **Matchups** on each deck page (below).
+- **Matchups** on the Overview and on each deck page (below).
 - **Settings → Features → Deck naming**: a switch for the daily download, on by
   default, with the date of the file in use and its sources, and, once you have
   renamed a deck, the list of **Renamed decks**, each with its games and Remove.
@@ -279,7 +279,7 @@ most common names (a fifth of the games) the Overview built in the same time as 
 none (0.55 s) and `matchup_detail` took 0.06 s instead of 0.05 s. Backups carry the table; a merge adds the
 backup's rules by `from_name`, the local rule winning, and Reset tracker data empties it.
 
-## The Opponents section and Matchups
+## The Matchups section
 
 The records against each name are counted the same way everywhere:
 
@@ -305,7 +305,7 @@ colour, or the single most seen. The tag is the source most of its games gave.
 `group` (`deck_names.group_of`): the type alone, except for the six roles, which keep
 their colours. "Mono-White Lifegain" and "Orzhov Lifegain" are both "Lifegain";
 "Azorius Control" stays apart from "Dimir Control". The Overview grid and the deck
-page's Opponents section show one row per group, labelled by its name when it holds one
+page's Matchups section show one row per group, labelled by its name when it holds one
 and by the group otherwise, with the pips of its most-faced name and a tag only when
 all its names share a source. A switch beside the search box, **Group: Archetype |
 Exact name** (kept in the browser, Archetype by default), shows the exact names
@@ -316,7 +316,7 @@ group", each with its games. Its address names only the group
 `_matchup_deck_info` over the games in view, the same names the grid row holds.
 (`opponent_deck` may also be given more than once for a list of names.)
 
-**On the Overview**, the Opponents section sits directly after Decks, with its own
+**On the Overview**, the Matchups section sits directly after Decks, with its own
 nav entry:
 
 - tiles for the opponent deck faced most, the best matchup and the toughest (those
@@ -348,10 +348,10 @@ Type links back to the matchup of its exact name when the matchup page counts th
 (constructed, with a deck name rather than a colour label). The address carries the exact name, or the
 group's name with `group=1`, and the Overview's deck, format, days, since and until
 filters, so the page opens the same in a new tab. Back returns to the Overview at the
-Opponents section, with the grid's sort, page and search as they were (kept for the
+Matchups section, with the grid's sort, page and search as they were (kept for the
 browser tab's session).
 
-**On each deck page**, one Opponents section (after Formats) looks like the
+**On each deck page**, one Matchups section (after Formats) looks like the
 Overview's: the same tiles, Decks / Colors switch (and Commanders, for a deck that has
 faced commanders), search and grouping, over this deck's games. Decks has a Record
 column, and Bo3 game 1 and Bo3 games 2–3 columns when the rows hold Bo3 games; Colors

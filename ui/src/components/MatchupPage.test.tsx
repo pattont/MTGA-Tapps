@@ -86,7 +86,7 @@ describe('MatchupPage', () => {
     expect(fetchDetail.mock.calls[0][1]).toEqual({ format: 'Ladder', days: 30 });
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
     expect(screen.getByRole('table', { name: 'Your decks against Mono-Red Aggro' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
+    expect(screen.getByRole('link', { name: '← Back to Matchups' })).toHaveAttribute('href', '#opponents');
   });
 
   it('reads a group cold by its name', async () => {

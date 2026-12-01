@@ -727,7 +727,7 @@ function toughestOpponentCommander(rows: CommanderRow[]): CommanderRow | null {
 
 const recentColumns = makeRecentGameColumns({ returnHash: '#recent-games' });
 
-/** Rows a page of the Opponents section's People view (the 50 most faced opponents in view). */
+/** Rows a page of the Matchups section's People view (the 50 most faced opponents in view). */
 const PEOPLE_PAGE_SIZE = 15;
 
 /** The line under the People table: how many of the opponents faced it holds. */
@@ -1113,7 +1113,7 @@ export default function App() {
                     ? matchupNavItems
                     : undefined
         }
-        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Opponent Deck' : dashboardTitle}
+        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' : undefined}

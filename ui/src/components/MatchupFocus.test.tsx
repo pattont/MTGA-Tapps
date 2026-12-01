@@ -171,9 +171,9 @@ describe('MatchupFocus', () => {
     expect(within(pager).queryByRole('button', { name: 'Page 2' })).not.toBeInTheDocument();
   });
 
-  it('heads the page with the way back to the Opponents section', async () => {
+  it('heads the page with the way back to the Matchups section', async () => {
     await renderLoaded();
-    const back = screen.getByRole('link', { name: '← Back to Opponents' });
+    const back = screen.getByRole('link', { name: '← Back to Matchups' });
     expect(back).toHaveAttribute('href', '#opponents');
     expect(screen.getByRole('heading', { level: 2, name: 'Lifegain' })).toBeInTheDocument();
     expect(screen.getByText('Opponent deck', { selector: '.detail-eyebrow' })).toBeInTheDocument();
@@ -521,7 +521,7 @@ describe('MatchupFocus', () => {
     const { onNotFound } = renderFocus();
     expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard API returned 500');
     expect(onNotFound).not.toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: '← Back to Opponents' })).toHaveAttribute('href', '#opponents');
+    expect(screen.getByRole('link', { name: '← Back to Matchups' })).toHaveAttribute('href', '#opponents');
   });
 
   it('shows a plain empty state and the way back when the deck has no games in view', async () => {
@@ -532,7 +532,7 @@ describe('MatchupFocus', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Lifegain' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← Back to Opponents' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Back to Matchups' })).toBeInTheDocument();
     // Asked once: no retry loop.
     expect(fetchDetail).toHaveBeenCalledTimes(1);
   });

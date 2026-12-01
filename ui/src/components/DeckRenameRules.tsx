@@ -5,7 +5,7 @@ function gamesText(games: number): string {
   return `${games} ${games === 1 ? 'game' : 'games'}`;
 }
 
-/** Settings → Deck naming: the rename rules made from the Opponents section,
+/** Settings → Deck naming: the rename rules made from the Matchups section,
  * each with Remove. Nothing shows while there are none. */
 export function DeckRenameRules() {
   const [rules, setRules] = useState<DeckRename[]>([]);

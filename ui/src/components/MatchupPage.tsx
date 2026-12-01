@@ -4,7 +4,7 @@ import { matchupRouteHash, type MatchupRoute } from '../routes';
 import { RenameDeckButton } from './DeckRenameDialog';
 import { MatchupFocus } from './MatchupFocus';
 
-/** Where the page's back link goes: the Overview's Opponents section. */
+/** Where the page's back link goes: the Overview's Matchups section. */
 const BACK_HASH = '#opponents';
 
 /** Replaces this page's history entry with another address: no extra entry, and

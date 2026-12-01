@@ -1421,7 +1421,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   previous one ended starts a new one; counted in SQL with `LAG`). Its Play / Draw column
   (teal/purple counts of `went_first`) sits before Win Rate and sorts by the draw share.
   Habits' "Games Into the Day" (`_fatigue_rows`) numbers each game within its day.
-- Matchups and the Overview's Opponents section. The rows: `dashboard._matchup_rows`, in
+- The Matchups section (Overview and deck page; the heading and nav label say Matchups,
+  the ids stay `opponents` / `deck-opponents`). The rows: `dashboard._matchup_rows`, in
   the Overview snapshot and the deck payload as `matchups` (UI helpers `ui/src/matchups.ts`):
   one row per (own deck, shown opponent deck by `shown_name_sql`), `opponent_deck` null =
   "Not named" (sorts last in every view and never opens). Brawl and formats with no
@@ -1448,8 +1449,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   request's thread: once grouped by `_PLAYER_DECK_SQL` (feeding `opponent_colors` and
   `opponent_color_decks`) and once by shown name and source (`matchup_decks`); while
   `game_derived` rows are still being filled, the games without one are computed in both.
-  Overview: one section `#opponents` directly after Decks with one nav entry (`nav.ts`;
-  there is no `#matchups` section or entry), `components/OpponentsSection.tsx`. On top the
+  Overview: one section `#opponents`, titled Matchups, directly after Decks with one nav
+  entry (`nav.ts`; there is no `#matchups` id), `components/OpponentsSection.tsx`. On top the
   Most faced, Best matchup and Toughest matchup tiles (`matchupHighlights`, over rows that
   open; Best and Toughest need `HIGHLIGHT_MIN_GAMES` (8) decided games, `DECK_HIGHLIGHT_MIN_GAMES`
   (5) on a deck page, and Toughest is left
@@ -1565,7 +1566,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   colour toggles, a Type box (30 characters) with suggestions from `/api/deck-types`
   then `used_types` from `GET /api/deck-renames`, and "Will read: <name>". Rename's
   suggestions use the page's Format filter, else Standard. Settings → Deck naming lists
-  the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: one Opponents section
+  the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: one Matchups section
   `deck-opponents` after Formats (one `deckNavItems` entry; the old ids `deck-matchups`
   and `deck-opponent-colors` are empty anchors inside it), the same `OpponentsSection` in
   its single-deck mode (`deck` prop): the same tiles, view switch, search, grouping switch,
@@ -1718,7 +1719,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   seats (`_observe_player_mulligans`, `GameState.mulligan_count_by_seat`); the opponent's
   count persists to `participants.mulligans` and the game page shows "Mulligans (You / Opp)".
   The player's own count still comes from the mulligan-prompt tracking.
-- Opponents: `top_opponents` (the Overview Opponents section's People view), `opponents_list`,
+- Opponents: `top_opponents` (the Overview Matchups section's People view), `opponents_list`,
   and the opponent page count a Bo3 match once (grouped by `match_id`, `SUM(mw > ml)`); the UI
   rolls Bo3 games into one expandable row.
 - Constructed Ranked lifetime and season match stats include `Brawl_Ladder` (Competitive

@@ -81,7 +81,7 @@ function stubStorage(stored: string | null, { throws = false, grouping = null as
 }
 
 function viewButton(name: string) {
-  return within(screen.getByRole('group', { name: 'Opponents view' })).getByRole('button', { name });
+  return within(screen.getByRole('group', { name: 'Matchups view' })).getByRole('button', { name });
 }
 
 describe('OpponentsSection', () => {
@@ -315,7 +315,7 @@ describe('OpponentsSection', () => {
     );
   });
 
-  it('marks this history entry on a plain click, so Back lands on Opponents', () => {
+  it('marks this history entry on a plain click, so Back lands on Matchups', () => {
     render(<OpponentsSection {...props()} />);
     const link = within(screen.getByRole('table', { name: 'Record against opponent decks' })).getByRole('link', { name: 'Lifegain' });
     // A click that opens a new tab leaves this entry alone.
@@ -551,7 +551,7 @@ describe('OpponentsSection for one deck (the deck page)', () => {
     const { rerender } = render(<OpponentsSection {...deckProps()} />);
     expect(document.getElementById('deck-opponents')).not.toBeNull();
     expect(document.getElementById('opponents')).toBeNull();
-    const names = () => within(screen.getByRole('group', { name: 'Opponents view' })).getAllByRole('button').map((b) => b.textContent);
+    const names = () => within(screen.getByRole('group', { name: 'Matchups view' })).getAllByRole('button').map((b) => b.textContent);
     expect(names()).toEqual(['Decks', 'Colors']);
     rerender(<OpponentsSection {...deckProps({ commanders: <p>Commander table</p> })} />);
     expect(names()).toEqual(['Decks', 'Colors', 'Commanders']);

@@ -98,7 +98,7 @@ feature existed.
 with community archetype names (Dimir, Jeskai, Mono-Red…), tracked across your
 history so you can see which matchups actually beat you. With no key and no
 account, the opponent's deck gets a name from the current meta decks — "Mono-Green
-Landfall" instead of "Mono-Green". The Overview's **Opponents** section, right
+Landfall" instead of "Mono-Green". The Overview's **Matchups** section, right
 after Decks, shows your record against each opponent deck with each of your decks,
 the same by opponent color combination, and your most-faced opponents; each
 opponent deck has its own page with your record on the play and on the draw, the
@@ -607,7 +607,7 @@ Every name is colors plus a type: "Mono-Red Aggro", "Azorius Flash", "Orzhov
 Lifegain". A Bo3 match gets one name, games recorded before this feature are named in the
 background, and a name, once given, is never swapped for a vaguer one.
 
-The Overview's **Opponents** section, right after Decks, starts with three tiles:
+The Overview's **Matchups** section, right after Decks, starts with three tiles:
 the opponent deck you face most, your best matchup and your toughest (those two
 need 8 decided games). Below them, pick one of three views; the section remembers
 your choice:
@@ -635,10 +635,10 @@ your last 30 games against it in a sortable table with the same columns as Recen
 A group's page also lists the names in it, and its games table names each game's
 opponent deck. On a game's page, the opponent's deck name links to its matchup page. The page's address holds the deck and the filters, so it
 opens the same in a new tab or from a bookmark, and the browser's Back button returns
-to the Opponents section with its view, grouping, sort, page and search as you left
+to the Matchups section with its view, grouping, sort, page and search as you left
 them.
 
-Each deck page has an **Opponents** section that looks like the Overview's, for that
+Each deck page has a **Matchups** section that looks like the Overview's, for that
 deck alone: by opponent deck (with Bo3 game 1 and games 2–3 split out when Bo3 matches
 are in view; a deck opens its page with this deck as the filter), by color (with the
 Best Against and Worst Against cards), and by commander for a Brawl deck.
@@ -969,7 +969,7 @@ guidance lives.
 - [Card database discovery](docs/MTGA_INSTALL_DISCOVERY.md) — resolution and troubleshooting
 - [Replay data contract](docs/REPLAY_FORMAT.md) — capture, stream and playback fields
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
-- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Opponents section, Matchups and the weekly file
+- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the weekly file
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 
 ## License

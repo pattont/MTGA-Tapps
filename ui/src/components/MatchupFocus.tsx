@@ -463,7 +463,7 @@ export function MatchupFocus({
   reloadKey = 0,
   onNotFound,
   backHref,
-  backLabel = '← Back to Opponents',
+  backLabel = '← Back to Matchups',
   selfHash = backHref,
 }: MatchupFocusProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
