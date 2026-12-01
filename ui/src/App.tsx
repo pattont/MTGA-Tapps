@@ -92,7 +92,7 @@ import {
   parseOpponentRoute,
   parseReplayRoute,
 } from './routes';
-import { takeReturnSection } from './returnSection';
+import { scrollToReturnPlace, takeReturnPlace } from './returnSection';
 import './styles.css';
 
 const loadReplayPage = () => import('./replay/components/ReplayPage');
@@ -959,8 +959,13 @@ export default function App() {
     ) {
       return;
     }
-    // Back from an opponent deck's page lands on the section its link was in.
-    const sectionId = takeReturnSection() ?? routeHash.slice(1).split('?')[0];
+    // Back from a page opened from Matchups lands where the link was, scrolled as it was.
+    const place = takeReturnPlace();
+    if (place) {
+      scrollToReturnPlace(place.sectionId, place.offset);
+      return;
+    }
+    const sectionId = routeHash.slice(1).split('?')[0];
     if (sectionId === 'overview') {
       window.scrollTo({ top: 0, left: 0 });
     } else if (sectionId && !sectionId.startsWith('/')) {

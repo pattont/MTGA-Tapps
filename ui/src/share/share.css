@@ -58,13 +58,13 @@
 .share-result-loss { color: var(--danger); }
 .share-result-draw { color: var(--tie); }
 
-/* Hide opponent's name: a Saved game modes tile. */
+/* Hide opponent's name: a Saved game modes tile, under the tabs so they come first. */
 .share-privacy {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 var(--share-pad);
+  margin: 12px var(--share-pad) 0;
   padding: 9px 12px 9px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -101,7 +101,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  margin: 12px var(--share-pad) 0;
+  margin: 0 var(--share-pad);
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1233,7 +1233,7 @@
   }
 
   .share-modal .deck-manager-modal-heading { padding: 14px var(--share-pad) 10px; }
-  .share-tabs { margin-top: 10px; }
+  .share-privacy { margin-top: 10px; }
   .share-panel { padding-top: 12px; padding-bottom: 14px; }
   .share-pick { grid-template-columns: 1fr; gap: 2px; }
 

@@ -1550,11 +1550,14 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `tapps.overview.opponentsSearch`, and each grid's sort and page in sessionStorage
   `tapps.opponentGrid:<memoryKey>` (`OpponentGrid` `memoryKey`: `overview.decks`,
   `overview.colors`; a stored page counts only under the same `paginationKey`). A plain
-  left click on a matchup link (`returnSection.markReturnOnMatchupClick`) marks the current
-  history entry's state (`tappsReturnSection`), and App's section scroll effect, or the deck
-  page once loaded, reads it once (`takeReturnSection`) and scrolls to `opponents` /
-  `deck-opponents` (an old mark, `deck-matchups` or `deck-opponent-colors`, lands there
-  too) instead of the top; a modifier-key click marks nothing. The page reads
+  left click on a link to another page (`#/...`: an opponent deck, a player, All Games;
+  `returnSection.markReturnOnMatchupClick`) marks the current history entry's state with
+  the section (`tappsReturnSection`) and how far its top sat above the window's top
+  (`tappsReturnOffset`). App's section scroll effect, or the deck page once loaded, reads
+  it once (`takeReturnPlace`) and puts `opponents` / `deck-opponents` back at that offset
+  (`scrollToReturnPlace`: the scroll position as it was, measured from the section; an old
+  mark, `deck-matchups` or `deck-opponent-colors`, lands on the section's top); a
+  modifier-key click marks nothing. The page reads
   `GET /api/matchup?group=<group>` or `?opponent_deck=<name>` with those filters
   (`dashboard.matchup_detail`, through `cached_response`; read-only; 400 with neither,
   404 when no name has constructed games in view or the group has no name in view).

@@ -290,6 +290,16 @@ describe('ShareDialog', () => {
     expect(screen.getByRole('img', { name: /Preview/ })).toHaveTextContent('Opponent conceded or disconnected');
   });
 
+  it('puts the three tabs first, with Hide opponent\'s name under them', async () => {
+    await open();
+    const tabs = screen.getByRole('tablist', { name: 'Share to' });
+    const hide = screen.getByRole('switch', { name: /^Hide opponent's name/ });
+    expect(tabs.compareDocumentPosition(hide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Still above every tab's content, since it applies to all three.
+    const panel = screen.getByRole('tabpanel', { name: 'X' });
+    expect(hide.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('names each switch with the words it shows', async () => {
     await open();
     expect(screen.getByRole('switch', { name: "Hide opponent's name On" })).toBeInTheDocument();

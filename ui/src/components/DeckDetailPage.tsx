@@ -44,7 +44,7 @@ import {
   outcomeTone,
   shortFormatLabel,
 } from '../format';
-import { takeReturnSection } from '../returnSection';
+import { scrollToReturnPlace, takeReturnPlace } from '../returnSection';
 import { deckRouteHashWithFilters, gameRouteHash } from '../routes';
 import { ReplayLink } from './ReplayLink';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
@@ -698,11 +698,11 @@ export function DeckDetailPage({
     if (!loaded) {
       return;
     }
-    const sectionId = takeReturnSection();
-    if (sectionId) {
+    const place = takeReturnPlace();
+    if (place) {
       // Matchups and Vs Opponent Colors are one Matchups section now.
-      const target = sectionId === 'deck-matchups' || sectionId === 'deck-opponent-colors' ? 'deck-opponents' : sectionId;
-      document.getElementById(target)?.scrollIntoView?.({ block: 'start' });
+      const old = place.sectionId === 'deck-matchups' || place.sectionId === 'deck-opponent-colors';
+      scrollToReturnPlace(old ? 'deck-opponents' : place.sectionId, old ? 0 : place.offset);
     }
   }, [loaded]);
 
