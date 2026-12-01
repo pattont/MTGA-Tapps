@@ -485,9 +485,14 @@ function LatestGamesPanel({
 
 const NO_NAME_TEXT = 'This address names no opponent deck.';
 
-function missingText(opponentDeck: string): string {
-  return opponentDeck ? `No constructed games against ${opponentDeck} in view.` : NO_NAME_TEXT;
+function missingText(opponentDeck: string, deck?: string): string {
+  if (!opponentDeck) return NO_NAME_TEXT;
+  return deck
+    ? `No constructed games with ${deck} against ${opponentDeck} in view.`
+    : `No constructed games against ${opponentDeck} in view.`;
 }
+
+const NO_GAMES: WinLoss = { wins: 0, losses: 0 };
 
 /**
  * One opponent deck's page body, headed by its name and the way back: its
@@ -568,6 +573,9 @@ export function MatchupFocus({
   const sourceLabel = source ? SOURCE_LABELS[source] : undefined;
   const overall = detail ? rateOf(detail.wins, detail.losses) : null;
   const ownDecks = showOwnDecks && detail && Array.isArray(detail.decks) ? detail.decks : null;
+  // Your deck has no games against it in view (a deck with only a sideboard
+  // plan, picked on the guide): the header keeps its figures, empty.
+  const emptyForDeck = shown.status === 'missing' && Boolean(filters.deck) && Boolean(opponentDeck.trim());
 
   return (
     <div className="matchup-focus">
@@ -609,10 +617,18 @@ export function MatchupFocus({
               {detail?.last_faced ? <span>Last faced {formatDate(detail.last_faced)}</span> : null}
             </p>
           </div>
-          {detail ? (
+          {detail || emptyForDeck ? (
             <div className="matchup-focus-headstats">
-              <HeaderStat label="On the play" record={detail.play} tone="play" />
-              <HeaderStat label="On the draw" record={detail.draw} tone="draw" />
+              <HeaderStat label="On the play" record={detail?.play ?? NO_GAMES} tone="play" />
+              <HeaderStat label="On the draw" record={detail?.draw ?? NO_GAMES} tone="draw" />
+            </div>
+          ) : null}
+          {emptyForDeck ? (
+            <div className="matchup-focus-summary">
+              <span className="matchup-focus-rate" aria-hidden="true">
+                —
+              </span>
+              <span className="matchup-focus-total">No games with this deck</span>
             </div>
           ) : null}
           {detail && overall ? (
@@ -649,7 +665,9 @@ export function MatchupFocus({
           {shown.message}
         </p>
       ) : null}
-      {shown.status === 'missing' ? <p className="empty-state matchup-focus-missing">{missingText(opponentDeck.trim())}</p> : null}
+      {shown.status === 'missing' ? (
+        <p className="empty-state matchup-focus-missing">{missingText(opponentDeck.trim(), filters.deck)}</p>
+      ) : null}
 
       {detail ? (
         <>

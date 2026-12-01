@@ -99,6 +99,70 @@ describe('MatchupPage', () => {
     }
   });
 
+  it('still loads for a deck with a plan but no games against it', async () => {
+    fetchDetail.mockRejectedValue(new MatchupNotFoundError('Mono-Red Aggro'));
+    const plan = {
+      own_deck: 'Old Deck',
+      own_deck_id: null,
+      opponent: 'Mono-Red Aggro',
+      opponent_kind: 'group',
+      side: 'any',
+      note: 'Keep the plan.',
+      base_main_count: 60,
+      decklist_digest: null,
+      created_at: '2026-06-01T00:00:00+00:00',
+      updated_at: '2026-06-01T00:00:00+00:00',
+      cards_in: [{ name: 'Duress', quantity: 1 }],
+      cards_out: [],
+    };
+    const empty = { wins: 0, losses: 0 };
+    const split = { play: empty, draw: empty, all: empty };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        const url = new URL(input, 'http://localhost');
+        const body =
+          url.pathname === '/api/sideboard-plans'
+            ? { ready: true, plans: [plan] }
+            : {
+                opponent_deck: 'Mono-Red Aggro',
+                group: null,
+                names: ['Mono-Red Aggro'],
+                plan_group: 'Mono-Red Aggro',
+                deck: url.searchParams.get('deck'),
+                deck_id: null,
+                decks: [{ deck_name: 'Boros Mouse', games: 4, bo3_games: 0, last_played: null }],
+                decklist: { main: [], sideboard: [], main_count: 60, digest: null },
+                record: { game1: split, post: split, game2: empty, game3: empty, matches: empty },
+                matches: [],
+                swaps: [],
+                bo3_matches: 0,
+                post_games: 0,
+                left_out: 0,
+              };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    try {
+      open(matchupRouteHash('Mono-Red Aggro', { filters: { deck: 'Old Deck' }, tab: 'sideboard' }));
+      expect(await screen.findByText('Keep the plan.')).toBeInTheDocument();
+      // The header keeps its figures, empty for this deck.
+      expect(screen.getByText('No games with this deck')).toBeInTheDocument();
+      expect(screen.getAllByText('No games')).toHaveLength(2);
+      expect((screen.getByLabelText('Your deck') as HTMLSelectElement).value).toBe('Old Deck');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows the Overview empty state for a deck with no games against it', async () => {
+    fetchDetail.mockRejectedValue(new MatchupNotFoundError('Mono-Red Aggro'));
+    open(matchupRouteHash('Mono-Red Aggro', { filters: { deck: 'Old Deck' } }));
+    expect(await screen.findByText('No constructed games with Old Deck against Mono-Red Aggro in view.')).toBeInTheDocument();
+    expect(screen.getByText('No games with this deck')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Matchup views' })).toBeInTheDocument();
+  });
+
   it('opens on the Sideboard guide from its address; an older tracker says it has none', async () => {
     fetchDetail.mockResolvedValue(detail());
     vi.stubGlobal(
