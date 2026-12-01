@@ -34,10 +34,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import deck_name_edits, deck_names_file, deck_names_games
+from . import deck_name_edits, deck_names_file, deck_names_games, sideboard_plans
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
 from .deck_names import DeckFile, Match
-from .format_normalizer import deck_pool
+from .format_normalizer import deck_pool, normalize_match_format
 
 #: live_status.updated_at older than this means the tracker is not running
 #: (its idle heartbeat writes every ~5 seconds).
@@ -1606,6 +1606,7 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
         _tracker_state(status, now),
         deck_names_file.version(),
         deck_name_edits.renames_generation(),
+        _sideboard_inputs(db_uri, status),
     )
     monotonic = time.monotonic()
     cached = _overlay_response_cache.get(db_uri)
@@ -1617,6 +1618,43 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
     etag = '"' + hashlib.sha1(payload).hexdigest()[:20] + '"'
     _overlay_response_cache[db_uri] = (key, payload, etag, monotonic + OVERLAY_MEMO_TTL_SECONDS)
     return payload, etag
+
+
+def _sideboard_inputs(db_uri: str, status: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
+    """What the between-games sideboard plan reads beyond the frozen game
+    (already in the key): the opponent deck names stored on the frozen
+    match's games (Deck AI names them seconds after a game) and the plan
+    table's newest save and row count. One indexed read each on the poll
+    connection, and none during a game."""
+    if not status or status.get("in_game") or not status.get("last_game_json"):
+        return None
+    try:
+        match_id = json.loads(status.get("last_game_json") or "").get("match_id")
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if not match_id:
+        return None
+    with _poll_lock:
+        conn = _poll_connections.get(db_uri)
+        if conn is None:
+            return None
+        try:
+            names = tuple(
+                conn.execute(
+                    "SELECT po.* FROM games g JOIN participants po "
+                    "ON po.game_id = g.id AND po.role = 'opponent' WHERE g.match_id = ?",
+                    (match_id,),
+                ).fetchall()
+            )
+        except sqlite3.Error:
+            names = None
+        try:
+            plans = conn.execute(
+                f"SELECT MAX(updated_at), COUNT(*) FROM {sideboard_plans.PLANS_TABLE}"
+            ).fetchone()
+        except sqlite3.Error:
+            plans = None
+    return (names, tuple(plans) if plans else None)
 
 
 def _day_totals(db_uri: str, day: str) -> Optional[Tuple[Any, ...]]:
@@ -1748,6 +1786,221 @@ def _overlay_opponent(
     }
 
 
+#: The opponent panel's name sources and the source ``group_of`` reads them as.
+_PANEL_NAME_SOURCES = {
+    "list": "list",
+    "rule": "rule",
+    "history": "ai",
+    "role": "role",
+    "makeup": "makeup",
+}
+
+
+def _match_games(conn: sqlite3.Connection, match_id: str) -> List[Dict[str, Any]]:
+    """The saved games of one match, by number, with the opponent's stored
+    deck names (the deck-match columns only when they exist)."""
+    has_columns = deck_names_games.columns_ready(conn)
+    names = "po.deck_match, po.deck_match_source" if has_columns else "NULL, NULL"
+    rows = conn.execute(
+        f"""
+        SELECT g.id, g.game_number, g.outcome, g.outcome_reason, g.started_at,
+               {names}, po.deck_archetype
+        FROM games g
+        LEFT JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+        WHERE g.match_id = ?
+        ORDER BY COALESCE(g.game_number, 0), g.started_at
+        """,
+        (match_id,),
+    ).fetchall()
+    return [
+        {
+            "game_id": row[0],
+            "number": row[1],
+            "outcome": row[2],
+            "outcome_reason": row[3],
+            "started_at": row[4],
+            "deck_match": row[5],
+            "deck_match_source": row[6],
+            "deck_archetype": row[7],
+        }
+        for row in rows
+    ]
+
+
+def _plan_lines(
+    lines: Sequence[Dict[str, Any]], costs: Dict[str, Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    return [
+        {
+            "name": line["name"],
+            "quantity": int(line["quantity"]),
+            "mana_cost": (costs.get(line["name"]) or {}).get("mana_cost"),
+        }
+        for line in lines
+    ]
+
+
+def _last_match_swaps(
+    db_path: Path, deck: str, group: str, match_id: str, next_game: int
+) -> Optional[Dict[str, Any]]:
+    """With no plan: what the player boarded in the newest earlier finished
+    match with ``deck`` against ``group`` (``matchup_sideboard``'s matches),
+    for the game about to be played, or its game 2 when it had none."""
+    from .matchup_sideboard import matchup_sideboard
+
+    try:
+        evidence = matchup_sideboard(db_path, group=group, deck=deck)
+    except (LookupError, FileNotFoundError, sqlite3.Error):
+        return None
+    for match in evidence["matches"]:
+        if match["match_id"] == match_id:
+            continue
+        later = [
+            game
+            for game in match["games"]
+            if (game["number"] or 0) >= 2 and (game["in"] or game["out"])
+        ]
+        if not later:
+            continue
+        game = next((game for game in later if game["number"] == next_game), None) or min(
+            later, key=lambda game: game["number"] or 0
+        )
+        post = [game for game in match["games"] if (game["number"] or 0) >= 2]
+        return {
+            "cards_in": game["in"],
+            "cards_out": game["out"],
+            "match_date": match["date"],
+            "match_record": {
+                "wins": sum(1 for game in post if game["outcome"] == "win"),
+                "losses": sum(1 for game in post if game["outcome"] == "loss"),
+            },
+            "base": evidence["decklist"]["main_count"] or None,
+        }
+    return None
+
+
+def _overlay_sideboard_plan(
+    conn: sqlite3.Connection,
+    db_path: Path,
+    status: Optional[Dict[str, Any]],
+    session_id: Optional[str],
+    opponent: Optional[Dict[str, Any]],
+    cache_scope: str,
+) -> Optional[Dict[str, Any]]:
+    """Between the games of a Best-of-3 match, what the deck panel shows in
+    place of the library: the saved sideboard plan for the deck being played
+    against the opponent deck's group (``sideboard_plans``), or with none the
+    swaps of the last finished match against it (``_last_match_swaps``).
+    None during a game, in Bo1, limited or Brawl, after the match is over
+    (``matchup_sideboard.match_finished``), before game 1 is saved, without
+    an opponent deck name, and with nothing to show."""
+    from .deck_names import group_of
+    from .matchup_sideboard import match_finished
+
+    if not status or status.get("in_game"):
+        return None
+    frozen = _frozen_game(status, session_id)
+    if not frozen:
+        return None
+    match_id = frozen.get("match_id")
+    deck = str(frozen.get("deck_name") or "").strip()
+    if not match_id or not deck:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT format, best_of FROM matches WHERE id = ?", (match_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        raw_format, best_of = row
+        pool = deck_pool(raw_format)
+        if pool is None or pool == "brawl":
+            return None
+        if normalize_match_format(raw_format, default_best_of=int(best_of or 1)).best_of != 3:
+            return None
+        games = _match_games(conn, str(match_id))
+    except sqlite3.Error:
+        return None
+    if not games or match_finished(games):
+        return None
+    played = max(int(game["number"] or 0) for game in games)
+    if not 1 <= played <= 2:
+        return None
+    rules = deck_name_edits.cached_renames(conn, cache_scope)
+    name, source = None, None
+    for game in reversed(games):
+        name, source = deck_names_games.shown_name(
+            game["deck_match"], game["deck_match_source"], game["deck_archetype"], rules
+        )
+        if name:
+            break
+    if not name and opponent:
+        label = (opponent.get("deck") or {}).get("label")
+        panel_source = (opponent.get("deck") or {}).get("source")
+        if label and panel_source in _PANEL_NAME_SOURCES:
+            name, source = str(label), _PANEL_NAME_SOURCES[panel_source]
+    if not name:
+        return None
+    group = group_of(name, source)
+    last = max(games, key=lambda game: (game["number"] or 0, game["started_at"] or ""))
+    chooser = {"win": "them", "loss": "you"}.get(str(last["outcome"] or ""))
+    body: Dict[str, Any] = {
+        "deck": deck,
+        "opponent": name,
+        "group": group,
+        "next_game": played + 1,
+        "games": [
+            {"number": game["number"], "outcome": game["outcome"]}
+            for game in games
+            if game["number"]
+        ],
+        "chooser": chooser,
+        "note": None,
+        "total": None,
+        "match_date": None,
+        "match_record": None,
+    }
+    from .dashboard import _card_mana_map
+
+    plan = None
+    if sideboard_plans.table_ready(conn):
+        deck_id = None
+        try:
+            found = conn.execute(
+                "SELECT deck_id FROM participants WHERE game_id = ? AND role = 'player'",
+                (last["game_id"],),
+            ).fetchone()
+            deck_id = str(found[0]) if found and found[0] else None
+        except sqlite3.Error:
+            deck_id = None
+        plan = sideboard_plans.read_plan(conn, deck, group, deck_id=deck_id)
+    if plan is not None:
+        lines_in, lines_out = plan["cards_in"], plan["cards_out"]
+        base = plan["base_main_count"]
+        body.update(source="plan", note=plan["note"])
+    else:
+        swaps = _last_match_swaps(db_path, deck, group, str(match_id), played + 1)
+        if swaps is None:
+            return None
+        lines_in, lines_out = swaps["cards_in"], swaps["cards_out"]
+        base = None
+        body.update(
+            source="last_match",
+            match_date=swaps["match_date"],
+            match_record=swaps["match_record"],
+        )
+    costs = _card_mana_map(conn, [line["name"] for line in (*lines_in, *lines_out)])
+    body["cards_in"] = _plan_lines(lines_in, costs)
+    body["cards_out"] = _plan_lines(lines_out, costs)
+    if base:
+        body["total"] = (
+            int(base)
+            + sum(line["quantity"] for line in body["cards_in"])
+            - sum(line["quantity"] for line in body["cards_out"])
+        )
+    return body
+
+
 def build_overlay_payload(
     db_path: Path,
     *,
@@ -1797,6 +2050,9 @@ def build_overlay_payload(
                 "deck": _today_deck_record(conn, day, game.get("deck_name")),
             }
         opponent = _overlay_opponent(conn, status, state, session_id, db_uri)
+        sideboard_plan = _overlay_sideboard_plan(
+            conn, db_path, status, session_id, opponent, db_uri
+        )
     tracker_state = _tracker_state(status, now)
     if tracker_state == "offline":
         # A stale row must not keep a finished game's library on screen.
@@ -1804,6 +2060,7 @@ def build_overlay_payload(
         today = None
         opponent = None
         draw_quality = None
+        sideboard_plan = None
     return {
         "tracker": {
             "state": tracker_state,
@@ -1814,6 +2071,9 @@ def build_overlay_payload(
         "today": today,
         "opponent": opponent,
         "draw_quality": draw_quality,
+        # Between the games of a Bo3: the plan the deck panel shows in place
+        # of the library (``_overlay_sideboard_plan``).
+        "sideboard_plan": sideboard_plan,
     }
 
 

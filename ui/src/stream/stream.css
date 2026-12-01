@@ -734,6 +734,175 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   white-space: nowrap;
 }
 
+/* Between the games of a Bo3: the sideboard plan (overlay/src/styles.css, the
+   PlanView block): change both. */
+.sko .head .deck > span.plan-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.sko .plan-sub .vs {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sko .plan-games {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+
+.sko .plan-g {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.sko .plan-g.w {
+  background: rgba(123, 216, 143, 0.22);
+  color: var(--success);
+}
+
+.sko .plan-g.l {
+  background: rgba(242, 139, 130, 0.22);
+  color: var(--danger);
+}
+
+.sko .plan-g.d {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+}
+
+.sko .plan-g.next,
+.sko .plan-g.later {
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  color: var(--muted);
+}
+
+.sko .plan-g.later {
+  opacity: 0.5;
+}
+
+.sko .plan-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px 5px;
+}
+
+.sko .plan-view .k {
+  color: var(--subtle);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.sko .plan-next .k {
+  color: var(--accent-strong);
+}
+
+.sko .plan-chip {
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sko .plan-sec {
+  padding: 6px 9px 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.sko .plan-sec.in .k {
+  color: var(--success);
+}
+
+.sko .plan-sec.out .k {
+  color: var(--danger);
+}
+
+.sko .plan-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-top: 1px solid var(--hairline);
+  line-height: 1.15;
+}
+
+.sko .plan-row .q {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.sko .plan-row.in .q {
+  color: var(--success);
+}
+
+.sko .plan-row.out .q {
+  color: var(--danger);
+}
+
+.sko .plan-row .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent-strong);
+}
+
+.sko .plan-row.out .nm {
+  color: #c9d1d9;
+}
+
+.sko .plan-empty {
+  padding: 8px 9px;
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sko .plan-next + .plan-empty {
+  border-top: 0;
+}
+
+.sko .plan-note {
+  margin: 6px 9px 8px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--accent);
+  background: rgba(215, 170, 73, 0.1);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+
+.sko .plan-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
 .sko .head .turn {
   color: var(--subtle);
   font-size: 9px;

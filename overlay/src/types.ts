@@ -114,6 +114,39 @@ export interface OverlayOpponent {
   seen: OpponentCard[];
 }
 
+/** A plan line: copies in or out, with the printed cost. */
+export interface PlanCard {
+  name: string;
+  quantity: number;
+  mana_cost: string | null;
+}
+
+/**
+ * Between the games of a Best-of-3 (live_api._overlay_sideboard_plan): the
+ * saved sideboard plan for this deck against the opponent deck's group, or
+ * with none the swaps of the last match against it.
+ */
+export interface OverlaySideboardPlan {
+  source: 'plan' | 'last_match';
+  deck: string;
+  /** The opponent deck's name, and the group the plan is kept under. */
+  opponent: string;
+  group: string;
+  next_game: number;
+  /** The match's games so far, by number. */
+  games: { number: number; outcome: string | null }[];
+  /** Who chooses play or draw for the next game: the loser of the last one. */
+  chooser: 'you' | 'them' | null;
+  cards_in: PlanCard[];
+  cards_out: PlanCard[];
+  note: string | null;
+  /** Main deck size after the swaps (a plan saved with its list's size). */
+  total: number | null;
+  /** The last match's date and its games 2–3 record (source last_match). */
+  match_date: string | null;
+  match_record: Score | null;
+}
+
 export interface OverlayPayload {
   tracker: { state: 'live' | 'idle' | 'offline'; session_id: string | null };
   state: OverlayState | null;
@@ -124,6 +157,8 @@ export interface OverlayPayload {
   opponent?: OverlayOpponent | null;
   /** The flood meter's numbers (the live game's, or the last game's between games); absent from older trackers. */
   draw_quality?: OverlayDrawQuality | null;
+  /** Between the games of a Bo3: the plan the panel shows in place of the library; absent from older trackers. */
+  sideboard_plan?: OverlaySideboardPlan | null;
 }
 
 /** The tracker's live draw-quality numbers (`/api/live`'s `now.draw_quality`, the Stream Kit Lands widget's). */

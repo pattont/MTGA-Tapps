@@ -2,8 +2,22 @@ import type { CSSProperties, ReactNode } from 'react';
 import { ColorPips } from '../../components/ColorPips';
 import type { DeckRow } from '../deckRows';
 import { shows, type DeckSort, type StreamOptions } from '../options';
-import { deckColors, libraryNotice, oddsTone, overlaySections, shortFormat, showsLibrary, tintAlpha, unseenCount } from '../overlayView';
-import type { OverlayPayload, OverlaySideCard, OverlayState } from '../types';
+import {
+  chooserText,
+  deckColors,
+  frontFace,
+  gameChips,
+  libraryNotice,
+  oddsTone,
+  overlaySections,
+  planFooter,
+  shortFormat,
+  showsLibrary,
+  showsPlan,
+  tintAlpha,
+  unseenCount,
+} from '../overlayView';
+import type { OverlayPayload, OverlaySideboardPlan, OverlaySideCard, OverlayState, PlanCard } from '../types';
 import { useOverlay } from '../useOverlay';
 import { AutoScroll } from './AutoScroll';
 import { Brand } from './Brand';
@@ -218,6 +232,82 @@ export function OverlayView({ payload, options }: { payload: OverlayPayload; opt
   );
 }
 
+function PlanRow({ card, side }: { card: PlanCard; side: 'in' | 'out' }) {
+  return (
+    <div className={`plan-row ${side}`}>
+      <span className="q">
+        {side === 'in' ? '+' : '−'}
+        {card.quantity}
+      </span>
+      <span className="nm">{frontFace(card.name)}</span>
+      <ManaCost cost={card.mana_cost} />
+    </div>
+  );
+}
+
+/** Between the games of a Bo3: the overlay's PlanView (overlay/src/components/PlanView.tsx). */
+export function PlanView({ plan, options }: { plan: OverlaySideboardPlan; options: StreamOptions }) {
+  const chooser = chooserText(plan);
+  const [left, right] = planFooter(plan);
+  const saved = plan.source === 'plan';
+  const colors = deckColors([...plan.cards_in, ...plan.cards_out]);
+  return (
+    <>
+      <div className="head">
+        <div className="deck">
+          <b>
+            <span className="deck-name">{plan.deck}</span>
+            <ColorPips colors={colors} size={11} />
+          </b>
+          <span className="plan-sub">
+            <span className="vs">vs {options.opponent ? plan.opponent : 'Opponent'}</span>
+            <span className="plan-games" aria-label={`Game ${plan.next_game} next`}>
+              {gameChips(plan).map((chip, index) => (
+                <i key={index} className={`plan-g ${chip.tone}`}>
+                  {chip.label}
+                </i>
+              ))}
+            </span>
+          </span>
+        </div>
+        <div className="corner">
+          <Brand show={options.brand} />
+        </div>
+      </div>
+      <AutoScroll frameClassName="list-frame" className="list plan-view" label="Sideboard plan">
+        <div className="plan-next">
+          <span className="k">Game {plan.next_game} next</span>
+          {chooser ? <span className="plan-chip">{chooser}</span> : null}
+        </div>
+        {saved ? null : <div className="plan-empty">No plan saved. Last time you boarded:</div>}
+        {saved ? (
+          <div className="plan-sec in">
+            <span className="k">In</span>
+          </div>
+        ) : null}
+        {plan.cards_in.map((card) => (
+          <PlanRow key={`in|${card.name}`} card={card} side="in" />
+        ))}
+        {saved && plan.cards_in.length === 0 ? <div className="plan-empty">Nothing in</div> : null}
+        {saved ? (
+          <div className="plan-sec out">
+            <span className="k">Out</span>
+          </div>
+        ) : null}
+        {plan.cards_out.map((card) => (
+          <PlanRow key={`out|${card.name}`} card={card} side="out" />
+        ))}
+        {saved && plan.cards_out.length === 0 ? <div className="plan-empty">Nothing out</div> : null}
+        {plan.note ? <div className="plan-note">{plan.note}</div> : null}
+        <div className="plan-foot">
+          <span>{left}</span>
+          <span>{right}</span>
+        </div>
+      </AutoScroll>
+    </>
+  );
+}
+
 function Empty({ offline, midGame }: { offline: boolean; midGame: boolean }) {
   return (
     <>
@@ -252,10 +342,12 @@ function Empty({ offline, midGame }: { offline: boolean; midGame: boolean }) {
 export function OverlayWidget({ options }: { options: StreamOptions }) {
   const { payload, offline } = useOverlay(options.demo);
   const state = payload?.state ?? null;
-  const live = payload !== null && showsLibrary(state);
+  // Between the games of a Bo3 the plan takes the library's place, as in the overlay.
+  const plan = showsPlan(payload) ? payload.sideboard_plan : null;
+  const live = payload !== null && (plan !== null || showsLibrary(state));
   if (!live && options.idle !== 'show') return null;
 
-  const sideboard = live ? (state?.sideboard ?? []) : [];
+  const sideboard = live && !plan ? (state?.sideboard ?? []) : [];
   const showSide = live && options.sideboard !== 'off' && sideboard.length > 0;
   const alpha = tintAlpha(options.opacity);
   const style = { '--tint-alpha': alpha } as CSSProperties;
@@ -264,7 +356,9 @@ export function OverlayWidget({ options }: { options: StreamOptions }) {
   return (
     <div className={classes.join(' ')} style={style}>
       <div className="panel" role="group" aria-label="Deck panel">
-        {live ? (
+        {plan ? (
+          <PlanView plan={plan} options={options} />
+        ) : live ? (
           <OverlayView payload={payload} options={options} />
         ) : (
           <Empty offline={offline || payload?.tracker.state === 'offline'} midGame={Boolean(state?.mid_game_attach)} />

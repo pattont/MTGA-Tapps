@@ -146,3 +146,31 @@ export function opponentBlock(): NonNullable<OverlayPayload['opponent']> {
 export function opponentPayload(): OverlayPayload {
   return { ...inGamePayload(), opponent: opponentBlock() };
 }
+
+/** Between game 1 and game 2 of a Bo3, with a saved plan. */
+export function sideboardPlan(overrides: Partial<NonNullable<OverlayPayload['sideboard_plan']>> = {}): NonNullable<OverlayPayload['sideboard_plan']> {
+  return {
+    source: 'plan',
+    deck: 'Golgari Midrange',
+    opponent: 'Azorius Lifegain',
+    group: 'Lifegain',
+    next_game: 2,
+    games: [{ number: 1, outcome: 'win' }],
+    chooser: 'them',
+    cards_in: [
+      { name: 'Duress', quantity: 1, mana_cost: '{B}' },
+      { name: 'Qarsi Revenant', quantity: 2, mana_cost: '{1}{B}{B}' },
+    ],
+    cards_out: [{ name: 'Requiting Hex', quantity: 2, mana_cost: '{B}' }],
+    note: 'Discard first.',
+    total: 61,
+    match_date: null,
+    match_record: null,
+    ...overrides,
+  };
+}
+
+export function planPayload(overrides: Partial<NonNullable<OverlayPayload['sideboard_plan']>> = {}): OverlayPayload {
+  const state = { ...inGameState(), game_active: false, game_over: true };
+  return { ...inGamePayload(), state, tracker: { state: 'idle', session_id: 's' }, sideboard_plan: sideboardPlan(overrides) };
+}

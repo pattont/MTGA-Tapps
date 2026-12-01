@@ -5,6 +5,7 @@ import { Rail } from './components/Rail';
 import { formatPct, typeClass, type Row } from './model';
 import { ManaCost } from './components/ManaCost';
 import { OverlayPoller } from './poll';
+import { showsPlan } from './sideboardPlan';
 import { log, tauri } from './tauri';
 import type { Link, LayoutInfo, OverlayPayload, Settings, SortKey } from './types';
 
@@ -286,7 +287,11 @@ export function App() {
   // final library stays up until Arena leaves it (game_over clears). A deck
   // panel turned off (Settings → Panels) is never active; turned back on
   // mid-game it comes back as it would have at the game's start.
-  const gameActive = Boolean(settings?.deckPanel !== false && payload?.state && (payload.state.game_active || payload.state.game_over) && !payload.state.mid_game_attach);
+  // The sideboard plan between the games of a Bo3 counts too: it is the panel's content then.
+  const gameActive = Boolean(
+    settings?.deckPanel !== false &&
+      ((payload?.state && (payload.state.game_active || payload.state.game_over) && !payload.state.mid_game_attach) || showsPlan(payload)),
+  );
   useEffect(() => {
     const before = wasActive.current;
     wasActive.current = gameActive;

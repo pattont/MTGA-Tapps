@@ -52,8 +52,34 @@ export interface OverlayState {
   sideboard?: OverlaySideCard[];
 }
 
+/** A sideboard plan line (overlay/src/types.ts PlanCard). */
+export interface PlanCard {
+  name: string;
+  quantity: number;
+  mana_cost: string | null;
+}
+
+/** Between the games of a Bo3 (overlay/src/types.ts OverlaySideboardPlan). */
+export interface OverlaySideboardPlan {
+  source: 'plan' | 'last_match';
+  deck: string;
+  opponent: string;
+  group: string;
+  next_game: number;
+  games: { number: number; outcome: string | null }[];
+  chooser: 'you' | 'them' | null;
+  cards_in: PlanCard[];
+  cards_out: PlanCard[];
+  note: string | null;
+  total: number | null;
+  match_date: string | null;
+  match_record: { wins: number; losses: number } | null;
+}
+
 export interface OverlayPayload {
   tracker: { state: 'live' | 'idle' | 'offline' };
   state: OverlayState | null;
   head_to_head?: { wins: number; losses: number } | null;
+  /** Between the games of a Bo3: the plan the panel shows in place of the library; absent from older trackers. */
+  sideboard_plan?: OverlaySideboardPlan | null;
 }

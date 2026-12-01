@@ -57,6 +57,11 @@ const opponent = { colors:'BR', lands:4, deck:{ label:'Rakdos Midrange', source:
 const opponentColors = { colors:'WU', lands:2, deck:{ label:'Azorius', source:'colors', matched_cards:null }, record:{ wins:5, losses:7 }, seen:[{ name:'Plains', type:'Land', mana_cost:null, mana_value:0, count:1 }, { name:'Island', type:'Land', mana_cost:null, mana_value:0, count:1 }, { name:'Get Lost', type:'Instant', mana_cost:'{1}{W}{W}', mana_value:3, count:1 }] };
 const opponentEmpty = { colors:'', lands:0, deck:{ label:null, source:'none', matched_cards:null }, record:null, seen:[] };
 const opponentBrawl = { colors:'WUBRG', lands:3, deck:{ label:'Kenrith, the Returned King', source:'commander', matched_cards:null }, record:{ wins:12, losses:10 }, seen:[{ name:'Arcane Signet', type:'Artifact', mana_cost:'{2}', mana_value:2, count:1 }, { name:'Command Tower', type:'Land', mana_cost:null, mana_value:0, count:1 }] };
+// Between game 1 and game 2 of a Bo3 (live_api._overlay_sideboard_plan): the saved plan, and with none the last match.
+const plan = { source:'plan', deck:'Mono-Red Aggro', opponent:'Azorius Control', group:'Azorius Control', next_game:2, games:[{number:1,outcome:'win'}], chooser:'them',
+  cards_in:[{name:'Obliterating Bolt',quantity:2,mana_cost:'{1}{R}'},{name:"Urabrask's Forge",quantity:1,mana_cost:'{2}{R}'}], cards_out:[{name:'Monastery Swiftspear',quantity:2,mana_cost:'{R}'},{name:'Lightning Strike',quantity:1,mana_cost:'{1}{R}'}],
+  note:'Forge comes in on the draw only. Keep Strike for their flyers.', total:60, match_date:null, match_record:null };
+const planLast = { ...plan, source:'last_match', next_game:3, games:[{number:1,outcome:'win'},{number:2,outcome:'loss'}], chooser:'you', note:null, total:null, match_date:'2026-11-08T20:00:00', match_record:{wins:1,losses:1} };
 const payloads = {
   game: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: inGame, head_to_head:{wins:1,losses:2}, today, opponent, draw_quality: drawQuality },
   screw: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: inGame, head_to_head:{wins:1,losses:2}, today, draw_quality: { ...drawQuality, lands_seen:1, is_flood:false, is_screw:true } },
@@ -69,6 +74,8 @@ const payloads = {
   unseen: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: { ...inGame, turn_number:11, library_size:21, unseen:24, draw_pool:45 }, head_to_head:{wins:1,losses:2} },
   // The summary has been logged and the library not listed since.
   gap: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: { ...inGame, turn_number:10, log_gap:true }, head_to_head:{wins:1,losses:2} },
+  plan: { tracker:{state:'idle',updated_at:'x',session_id:'s'}, state: { ...inGame, game_active:false, game_over:true }, head_to_head:{wins:2,losses:2}, today, sideboard_plan: plan },
+  planLast: { tracker:{state:'idle',updated_at:'x',session_id:'s'}, state: { ...inGame, game_active:false, deck_name:null, cards:[], library_size:0, deck_size:0 }, head_to_head:null, today, sideboard_plan: planLast },
   idle: { tracker:{state:'idle',updated_at:null,session_id:'s'}, state: { ...inGame, game_active:false, deck_name:null, cards:[], library_size:0, deck_size:0 }, head_to_head:null, today },
 };
 
@@ -116,6 +123,9 @@ await shot('panel-final', 'final', { width: 583, height: 560 }, async (page) => 
 await shot('panel-unseen', 'unseen', { width: 583, height: 600 }, async (page) => { await board(page); await openPanel(page); });
 await shot('panel-unseen-gap', 'gap', { width: 583, height: 600 }, async (page) => { await board(page); await openPanel(page); });
 await shot('panel-idle', 'idle', { width: 583, height: 200 }, openPanel);
+// Between the games of a Bo3: the plan in the library's place, and the last match's swaps without one.
+await shot('panel-plan', 'plan', { width: 583, height: 520 }, async (page) => { await board(page); await openPanel(page); });
+await shot('panel-plan-last', 'planLast', { width: 583, height: 480 }, async (page) => { await board(page); await openPanel(page); });
 await shot('panel-offline', 'offline', { width: 583, height: 200 }, openPanel);
 await shot('rail-nobg', 'game', { width: 58, height: 258 }, board);
 // The rail's own opacity slider: 0 leaves the rail bare while the panel keeps its default tint.

@@ -5,6 +5,8 @@ import { Chevron, Gear, Pin } from './Icons';
 import { ManaCost } from './ManaCost';
 import { FloodMeter } from './FloodMeter';
 import { showsTodayRecord, TodayRecord } from './TodayRecord';
+import { PlanGames, PlanView } from './PlanView';
+import { showsPlan } from '../sideboardPlan';
 import W from '../icons/W.svg';
 import U from '../icons/U.svg';
 import B from '../icons/B.svg';
@@ -113,14 +115,16 @@ export function Panel(props: Props) {
   const [landsOpen, setLandsOpen] = useState(false);
   const sideboard = state?.sideboard ?? [];
   const sideboardCount = sideboard.reduce((sum, card) => sum + card.count, 0);
-  const pips = state ? deckColors(state.cards) : [];
+  // Between the games of a Bo3 the plan takes the library's place.
+  const plan = showsPlan(payload) ? payload.sideboard_plan : null;
+  const pips = state && state.cards.length > 0 ? deckColors(state.cards) : plan ? deckColors([...plan.cards_in, ...plan.cards_out]) : [];
   const h2h = payload?.head_to_head;
   const today = payload?.today;
   const recordStyle = settings.sessionRecord ?? 'scoreboard';
   const active = showsLibrary(state);
   // The flood meter shows with the game's library (live, or the game just over).
   const floodPlace = settings.floodMeter ?? 'above';
-  const quality = active ? payload?.draw_quality ?? null : null;
+  const quality = active && !plan ? payload?.draw_quality ?? null : null;
   const floodMeter = floodPlace !== 'off' && quality ? <FloodMeter quality={quality} /> : null;
 
   return (
@@ -128,7 +132,7 @@ export function Panel(props: Props) {
       <div class="head" onMouseDown={onDragStart}>
         <div class="deck">
           <b>
-            {(active && state?.deck_name) || 'Tapps Tracker'}
+            {plan?.deck || (active && state?.deck_name) || 'Tapps Tracker'}
             {pips.length > 0 ? (
               <span class="pips">
                 {pips.map((c) => (
@@ -137,7 +141,12 @@ export function Panel(props: Props) {
               </span>
             ) : null}
           </b>
-          {active && state ? (
+          {plan ? (
+            <span class="plan-sub">
+              <span class="vs">vs {plan.opponent}</span>
+              <PlanGames plan={plan} />
+            </span>
+          ) : active && state ? (
             <span>
               {state.game_over ? 'Game over · ' : ''}
               {shortFormat(state.format_label)}
@@ -148,7 +157,7 @@ export function Panel(props: Props) {
             <span>Joined mid-game — library unknown</span>
           ) : null}
         </div>
-        {active && state ? (
+        {active && state && !plan ? (
           <div class="turn">
             TURN<b>{state.turn_number ?? '—'}</b>
           </div>
@@ -166,7 +175,14 @@ export function Panel(props: Props) {
         </div>
       </div>
 
-      {active && state ? (
+      {plan ? (
+        <div class="list">
+          {/* In a .list-body so the window measures and follows its height. */}
+          <div class="list-body plan-body">
+            <PlanView plan={plan} />
+          </div>
+        </div>
+      ) : active && state ? (
         <>
           <div class="lands">
             <div class="t">
