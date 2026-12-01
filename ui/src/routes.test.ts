@@ -178,6 +178,21 @@ describe('matchup routes', () => {
     }
   });
 
+  it('round-trips the Sideboard guide tab with a group and filters', async () => {
+    const { matchupRouteHash, parseMatchupRoute } = await import('./routes');
+    const hash = matchupRouteHash('Lifegain', { group: true, filters: { deck: 'Boros Mouse', days: 30 }, tab: 'sideboard' });
+    expect(hash).toBe('#/matchup/Lifegain?group=1&deck=Boros+Mouse&days=30&tab=sideboard');
+    expect(parseMatchupRoute(hash)).toEqual({
+      name: 'Lifegain',
+      group: true,
+      filters: { deck: 'Boros Mouse', days: 30 },
+      tab: 'sideboard',
+    });
+    // Overview is the address without a tab; anything else reads as Overview.
+    expect(matchupRouteHash('Lifegain', { tab: 'overview' })).toBe('#/matchup/Lifegain');
+    expect(parseMatchupRoute('#/matchup/Lifegain?tab=other')?.tab).toBeUndefined();
+  });
+
   it('carries the deck, format, days and dates, and only those', async () => {
     const { matchupRouteHash, parseMatchupRoute } = await import('./routes');
     const filters = { deck: 'Boros Mouse', format: 'Ladder', days: 30, since: '2026-06-01', until: '2026-06-30' };

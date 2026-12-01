@@ -20,7 +20,9 @@ import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 import { DeckLink } from './DeckLink';
 import { RateCell } from './RateCell';
+import { SideboardGuide } from './SideboardGuide';
 import { SortableTable, type Column } from './SortableTable';
+import type { MatchupTab } from '../routes';
 
 export interface MatchupFocusProps {
   /** The exact name, or the group's name with `group`. */
@@ -42,6 +44,45 @@ export interface MatchupFocusProps {
   backLabel?: string;
   /** This page's own address: a latest game's page and replay come back to it. */
   selfHash?: string;
+  /** The tab shown; the tab row shows only with `tabHash`. */
+  tab?: MatchupTab;
+  /** Each tab's address (the page replaces its own with it). */
+  tabHash?: (tab: MatchupTab) => string;
+  /** The Sideboard guide's deck picker: writes the page's `deck=` filter. */
+  onDeckChange?: (deck: string) => void;
+}
+
+/** Overview and Sideboard guide, as links that replace this page's address
+ * (Back still leaves the page) and open in a new tab as they are. */
+function MatchupTabs({ tab, tabHash }: { tab: MatchupTab; tabHash: (tab: MatchupTab) => string }) {
+  const tabs: Array<[MatchupTab, string]> = [
+    ['overview', 'Overview'],
+    ['sideboard', 'Sideboard guide'],
+  ];
+  return (
+    <nav className="matchup-tabs" aria-label="Matchup views">
+      {tabs.map(([key, label]) => (
+        <a
+          key={key}
+          href={tabHash(key)}
+          className={tab === key ? 'matchup-tab matchup-tab-active' : 'matchup-tab'}
+          aria-current={tab === key ? 'page' : undefined}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
+              return;
+            }
+            event.preventDefault();
+            if (tab !== key) {
+              window.location.replace(tabHash(key));
+            }
+          }}
+        >
+          {label}
+          {key === 'sideboard' ? <span className="badge badge-small matchup-tab-badge">Bo3</span> : null}
+        </a>
+      ))}
+    </nav>
+  );
 }
 
 type LoadState =
@@ -465,6 +506,9 @@ export function MatchupFocus({
   backHref,
   backLabel = '← Back to Matchups',
   selfHash = backHref,
+  tab = 'overview',
+  tabHash,
+  onDeckChange,
 }: MatchupFocusProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const notFound = useEffectEvent(() => onNotFound?.());
@@ -585,6 +629,16 @@ export function MatchupFocus({
         </div>
       </div>
 
+      {tabHash && opponentDeck.trim() ? <MatchupTabs tab={tab} tabHash={tabHash} /> : null}
+      {tabHash && tab === 'sideboard' && opponentDeck.trim() ? (
+        <SideboardGuide
+          opponentDeck={opponentDeck}
+          group={group}
+          filters={filters}
+          onDeckChange={(deck) => onDeckChange?.(deck)}
+        />
+      ) : (
+        <>
       {shown.status === 'loading' ? (
         <p className="matchup-focus-status" role="status">
           Loading…
@@ -610,6 +664,8 @@ export function MatchupFocus({
           <LatestGamesPanel games={detail.recent} total={detail.games} group={group} returnHash={selfHash} />
         </>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

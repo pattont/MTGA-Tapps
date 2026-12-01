@@ -32,7 +32,12 @@ export interface MatchupRoute {
   group: boolean;
   /** What `/api/matchup` reads: deck, format, days, since and until. */
   filters: SnapshotFilters;
+  /** The Sideboard guide tab (`tab=sideboard`); absent for Overview. */
+  tab?: MatchupTab;
 }
+
+/** The matchup page's tabs: Overview (no `tab` in the address) and the Sideboard guide. */
+export type MatchupTab = 'overview' | 'sideboard';
 
 function routeQuery(filters: SnapshotFilters, includeDeck = false): string {
   const params = new URLSearchParams();
@@ -119,12 +124,13 @@ function matchupFilters(filters: SnapshotFilters): SnapshotFilters {
 }
 
 /**
- * `#/matchup/<name>`, then `group=1` for an archetype group and the page's
- * filters: everything the page needs to open cold in a new tab.
+ * `#/matchup/<name>`, then `group=1` for an archetype group, the page's
+ * filters and `tab=sideboard` for the Sideboard guide: everything the page
+ * needs to open cold in a new tab.
  */
 export function matchupRouteHash(
   name: string,
-  options: { group?: boolean; filters?: SnapshotFilters } = {},
+  options: { group?: boolean; filters?: SnapshotFilters; tab?: MatchupTab } = {},
 ): string {
   const params = new URLSearchParams();
   if (options.group) {
@@ -132,6 +138,9 @@ export function matchupRouteHash(
   }
   for (const [key, value] of new URLSearchParams(routeQuery(matchupFilters(options.filters ?? {}), true))) {
     params.set(key, value);
+  }
+  if (options.tab === 'sideboard') {
+    params.set('tab', 'sideboard');
   }
   const query = params.toString();
   return `${MATCHUP_ROUTE_PREFIX}${encodeURIComponent(name)}${query ? `?${query}` : ''}`;
@@ -273,7 +282,8 @@ export function parseMatchupRoute(hash: string): MatchupRoute | null {
   const queryAt = route.indexOf('?');
   const encoded = queryAt === -1 ? route : route.slice(0, queryAt);
   const query = queryAt === -1 ? '' : route.slice(queryAt + 1);
-  const group = new URLSearchParams(query).get('group') === '1';
+  const search = new URLSearchParams(query);
+  const group = search.get('group') === '1';
   const filters = matchupFilters(parseFilters(query, true));
   let name = encoded;
   try {
@@ -281,7 +291,11 @@ export function parseMatchupRoute(hash: string): MatchupRoute | null {
   } catch {
     // Keep the raw segment.
   }
-  return { name: name.trim() ? name : '', group, filters };
+  const parsed: MatchupRoute = { name: name.trim() ? name : '', group, filters };
+  if (search.get('tab') === 'sideboard') {
+    parsed.tab = 'sideboard';
+  }
+  return parsed;
 }
 
 export function parseAuditRoute(hash: string): boolean {

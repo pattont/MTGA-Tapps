@@ -78,6 +78,44 @@ afterEach(() => {
 });
 
 describe('MatchupPage', () => {
+  it('switches to the Sideboard guide by replacing its address', async () => {
+    fetchDetail.mockResolvedValue(detail());
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<!DOCTYPE html>', { status: 404 })),
+    );
+    try {
+      open(matchupRouteHash('Mono-Red Aggro', { filters: { days: 30 } }));
+      const tabs = await screen.findByRole('navigation', { name: 'Matchup views' });
+      const before = window.history.length;
+      const sideboard = within(tabs).getByRole('link', { name: /Sideboard guide/ });
+      expect(sideboard).toHaveAttribute('href', '#/matchup/Mono-Red%20Aggro?days=30&tab=sideboard');
+      expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+      fireEvent.click(sideboard);
+      await vi.waitFor(() => expect(window.location.hash).toBe('#/matchup/Mono-Red%20Aggro?days=30&tab=sideboard'));
+      expect(window.history.length).toBe(before);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('opens on the Sideboard guide from its address; an older tracker says it has none', async () => {
+    fetchDetail.mockResolvedValue(detail());
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<!DOCTYPE html>', { status: 404 })),
+    );
+    try {
+      open(matchupRouteHash('Mono-Red Aggro', { tab: 'sideboard' }));
+      expect(await screen.findByText(/This tracker has no Sideboard guide yet/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Sideboard guide/ })).toHaveAttribute('aria-current', 'page');
+      // The Overview's panels are not drawn on the guide's tab.
+      expect(screen.queryByRole('table', { name: 'Your decks against Mono-Red Aggro' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reads the deck cold from its address and scrolls to the top', async () => {
     fetchDetail.mockResolvedValue(detail());
     open(matchupRouteHash('Mono-Red Aggro', { filters: { format: 'Ladder', days: 30 } }));

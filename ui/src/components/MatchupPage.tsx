@@ -22,6 +22,7 @@ function replaceAddress(hash: string): void {
  */
 export function MatchupPage({ route }: { route: MatchupRoute }) {
   const { name, group, filters } = route;
+  const tab = route.tab ?? 'overview';
   const [reloadKey, setReloadKey] = useState(0);
   // A group renamed out of existence follows its last renamed name.
   const renamedTo = useRef<string | null>(null);
@@ -31,7 +32,7 @@ export function MatchupPage({ route }: { route: MatchupRoute }) {
   }, [name, group]);
 
   function onRenamed(to: string) {
-    const next = matchupRouteHash(to, { filters });
+    const next = matchupRouteHash(to, { filters, tab });
     if (!group && next !== window.location.hash) {
       replaceAddress(next);
       return;
@@ -44,7 +45,7 @@ export function MatchupPage({ route }: { route: MatchupRoute }) {
     const to = renamedTo.current;
     renamedTo.current = null;
     if (group && to) {
-      replaceAddress(matchupRouteHash(to, { filters }));
+      replaceAddress(matchupRouteHash(to, { filters, tab }));
     }
   }
 
@@ -77,7 +78,10 @@ export function MatchupPage({ route }: { route: MatchupRoute }) {
       reloadKey={reloadKey}
       onNotFound={onNotFound}
       backHref={BACK_HASH}
-      selfHash={matchupRouteHash(name, { group, filters })}
+      selfHash={matchupRouteHash(name, { group, filters, tab })}
+      tab={tab}
+      tabHash={(next) => matchupRouteHash(name, { group, filters, tab: next })}
+      onDeckChange={(deck) => replaceAddress(matchupRouteHash(name, { group, filters: { ...filters, deck }, tab: 'sideboard' }))}
     />
   );
 }

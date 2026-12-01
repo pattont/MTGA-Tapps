@@ -87,6 +87,7 @@ import {
   parseDashboardRouteFilters,
   parseDeckRoute,
   parseGameRoute,
+  matchupRouteHash,
   parseMatchupRoute,
   parseOpponentRoute,
   parseReplayRoute,
@@ -1188,7 +1189,7 @@ export default function App() {
         ) : opponentRoute ? (
           <OpponentDetailPage key={opponentRoute.name} filters={opponentRoute.filters} opponentName={opponentRoute.name} />
         ) : matchupRoute ? (
-          <MatchupPage key={routeHash} route={matchupRoute} />
+          <MatchupPage key={matchupRouteHash(matchupRoute.name, { group: matchupRoute.group, filters: matchupRoute.filters })} route={matchupRoute} />
         ) : (
           <>
             {loadState.status === 'loading' ? <p className="state-panel">Loading dashboard snapshot...</p> : null}
