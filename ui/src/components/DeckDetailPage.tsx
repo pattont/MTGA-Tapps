@@ -556,6 +556,8 @@ function cutCardRows(detail: DeckDetail): CutCardRow[] {
     cardNameAliases(card.display_name).forEach((alias) => currentNames.add(alias));
   }
   return (detail.composition ?? [])
+    // A card only boarded in for games 2 and 3 was never in the deck, so never cut from it.
+    .filter((row) => !row.post_board_only)
     .filter((row) => !Array.from(cardNameAliases(row.display_name)).some((alias) => currentNames.has(alias)))
     .map((row) => {
       const wins = row.wins_when_seen + row.wins_when_not_seen;
@@ -1526,7 +1528,7 @@ export function DeckDetailPage({
       <Section
         id="deck-versions"
         title="Decklist Changes"
-        description="Every distinct submitted maindeck, in play order, with its record and the diff against the previous version."
+        description="Each version is a main deck you registered, in play order, with its record and the diff against the previous one. Swaps in games 2 and 3 are not changes; they are listed under Sideboarding (Bo3)."
       >
         {(detail.versions ?? []).length > 0 ? (
           <SortableTable

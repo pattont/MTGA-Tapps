@@ -698,6 +698,8 @@ export interface DeckCompositionRow {
   wins_when_not_seen: number;
   losses_when_not_seen: number;
   win_rate_when_not_seen: number | null;
+  /** Only ever in the main deck of a game 2 or 3 (boarded in), never in a registered list. */
+  post_board_only?: boolean;
 }
 
 export interface DeckVersionRow {

@@ -165,3 +165,71 @@ describe('DeckDetailPage matchups', () => {
     expect(localStorage.getItem('tapps.deck.opponentsView')).toBeNull();
   });
 });
+
+function compositionRow(display_name: string, extra: Record<string, unknown> = {}) {
+  return {
+    display_name,
+    type_category: 'Creature',
+    copies: 0,
+    games_in_deck: 2,
+    games_seen: 1,
+    games_seen_multiple: 0,
+    times_seen: 1,
+    seen_pct: 50,
+    multiple_pct: 0,
+    expected_seen: 1,
+    seen_delta: 0,
+    wins_when_seen: 1,
+    losses_when_seen: 0,
+    win_rate_when_seen: 100,
+    wins_when_not_seen: 0,
+    losses_when_not_seen: 1,
+    win_rate_when_not_seen: 0,
+    ...extra,
+  };
+}
+
+describe('DeckDetailPage decklist changes', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 404 })),
+    );
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.history.replaceState(null, '', '#');
+  });
+
+  it('lists a card cut from the deck, never one only boarded in for games 2 and 3', async () => {
+    fetchDetail.mockResolvedValue({
+      ...DETAIL,
+      deck_export: {
+        available: true,
+        source_game_id: 'game-1',
+        main_deck: [{ display_name: 'Mouse Mentor', type_category: 'Creature', quantity: 4 }],
+        sideboard: [],
+        text: 'Deck\n4 Mouse Mentor',
+      },
+      composition: [
+        compositionRow('Mouse Mentor', { copies: 4 }),
+        compositionRow('Retired Lantern'),
+        compositionRow('Harbor Warden', { post_board_only: true }),
+      ],
+    } as unknown as DeckDetail);
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const cut = await screen.findByRole('table', { name: 'Cards cut from the current list' });
+    expect(cut).toHaveTextContent('Retired Lantern');
+    expect(cut).not.toHaveTextContent('Harbor Warden');
+    expect(cut).not.toHaveTextContent('Mouse Mentor');
+    expect(
+      screen.getByText(/Swaps in games 2 and 3 are not changes; they are listed under Sideboarding \(Bo3\)\./),
+    ).toBeInTheDocument();
+  });
+});
