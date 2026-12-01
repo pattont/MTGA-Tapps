@@ -6002,6 +6002,63 @@ _MATCHUP_GAME_NUMBERS = (1, 2, 3)
 _MATCHUP_DETAIL_SPLITS = ("ranked", "unranked", "bo1", "bo3", "game1", "game2", "game3")
 
 
+def _matchup_asked(
+    opponent_deck: Union[str, Sequence[str], None], group: Optional[str]
+) -> Tuple[str, List[str]]:
+    """What a matchup request asks for: ``(group, [])`` for a group by its
+    name, else ``("", names)``, the distinct non-empty names in order.
+    Raises ``LookupError`` when it names nothing."""
+    group_text = " ".join(str(group or "").split())
+    if group_text:
+        return group_text, []
+    asked = (
+        [opponent_deck]
+        if isinstance(opponent_deck, str) or opponent_deck is None
+        else opponent_deck
+    )
+    wanted = list(dict.fromkeys(str(item) for item in asked if item and str(item).strip()))
+    if not wanted:
+        raise LookupError("Opponent deck name is required")
+    return "", wanted
+
+
+def _matchup_scopes(
+    conn: sqlite3.Connection,
+    group_text: str,
+    wanted: List[str],
+    where: str,
+    filter_params: List[Any],
+) -> Tuple[str, List[str], str, List[Tuple[str, List[Any]]]]:
+    """The games a matchup page reads, as ``(where, params)`` scopes over
+    ``games g``, ``matches m`` and the opponent's participants row ``po``:
+    the filter and the shown name in one slice of the names (``_in_chunks``).
+    A group (``_matchup_asked``) is resolved to its names first: every name
+    of the games in view whose ``_matchup_deck_info`` group is the group
+    without regard to case, spelled as the data spells the group. Returns
+    ``(group, names, shown_sql, scopes)``; raises ``LookupError`` for a group
+    with no name in view. ``matchup_detail`` and the Sideboard guide's
+    evidence (``matchup_sideboard``) both read through it."""
+    if group_text:
+        folded = group_text.casefold()
+        members = [
+            entry
+            for entry in _matchup_deck_info(conn, where, filter_params)
+            if entry["group"].casefold() == folded
+        ]
+        if not members:
+            raise LookupError(f"No recorded games against opponent decks in: {group_text}")
+        wanted = [entry["opponent_deck"] for entry in members]
+        group_text = members[0]["group"]
+    has_columns, has_renames = deck_names_games.name_sql_flags(conn)
+    # The name test joins the filter: SQLite reads the filtered games once.
+    shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
+    scopes = [
+        (f"{where} AND {shown_sql} IN ({marks})", [*filter_params, *chunk])
+        for marks, chunk in _in_chunks(wanted)
+    ]
+    return group_text, wanted, shown_sql, scopes
+
+
 def matchup_detail(
     db_path: Path = DEFAULT_DB_PATH,
     opponent_deck: Union[str, Sequence[str]] = "",
@@ -6048,41 +6105,16 @@ def matchup_detail(
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
-    group_text = " ".join(str(group or "").split())
-    wanted: List[str] = []
-    if not group_text:
-        asked = (
-            [opponent_deck]
-            if isinstance(opponent_deck, str) or opponent_deck is None
-            else opponent_deck
-        )
-        wanted = list(dict.fromkeys(str(item) for item in asked if item and str(item).strip()))
-        if not wanted:
-            raise LookupError("Opponent deck name is required")
+    group_text, wanted = _matchup_asked(opponent_deck, group)
     where, filter_params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
-        if group_text:
-            folded = group_text.casefold()
-            members = [
-                entry
-                for entry in _matchup_deck_info(conn, where, filter_params)
-                if entry["group"].casefold() == folded
-            ]
-            if not members:
-                raise LookupError(f"No recorded games against opponent decks in: {group_text}")
-            wanted = [entry["opponent_deck"] for entry in members]
-            group_text = members[0]["group"]
+        group_text, wanted, shown_sql, scopes = _matchup_scopes(
+            conn, group_text, wanted, where, filter_params
+        )
         name = group_text or wanted[0]
-        has_columns, has_renames = deck_names_games.name_sql_flags(conn)
-        # The name test joins the filter: SQLite reads the filtered games once.
-        shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
         deck_sql = "COALESCE(pp.deck_name, '(unknown)')"
-        scopes = [
-            (f"{where} AND {shown_sql} IN ({marks})", [*filter_params, *chunk])
-            for marks, chunk in _in_chunks(wanted)
-        ]
         rows: List[Any] = []
         for named_where, params in scopes:
             rows.extend(
@@ -8488,9 +8520,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # once); closing afterwards keeps a leftover body off the next request.
         self.close_connection = True
         """Handle the dashboard's writes: game notes/tags and the DB reset."""
-        # Any write invalidates every memoized read body, whatever the fingerprint sees.
-        clear_response_cache()
         parsed = urlparse(self.path)
+        # Any write invalidates every memoized read body, whatever the fingerprint
+        # sees. Sideboard plans are the exception: no cached body reads them.
+        if parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove"):
+            clear_response_cache()
         if parsed.path.startswith("/api/deck-manager/"):
             from . import deck_manager_api
             from .deck_manager import MAX_IMPORT_BYTES
@@ -8792,6 +8826,53 @@ class DashboardHandler(BaseHTTPRequestHandler):
             status, body = handled or (404, {"error": "Unknown deck name action."})
             # The write is committed: drop what was built before it.
             clear_response_cache()
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if parsed.path in ("/api/sideboard-plans", "/api/sideboard-plans/remove"):
+            # The player's sideboard plans. Same guard as the other writes:
+            # only the local dashboard, and JSON only. Plans are read outside
+            # the response cache, so nothing cached is dropped.
+            from . import sideboard_plans
+
+            origin = urlparse(self.headers.get("Origin") or "")
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or content_type != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard to save sideboard plans."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65_536:
+                    raise ValueError("Invalid body size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Body must be a JSON object of at most 64 KB."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                handled = sideboard_plans.handle_post(parsed.path, payload, self.db_path)
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
+            status, body = handled or (404, {"error": "Unknown sideboard plan action."})
             _send_bytes(
                 self,
                 status,
@@ -9414,6 +9495,85 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 json.dumps(body_json).encode("utf-8"),
                 "application/json; charset=utf-8",
                 {"Cache-Control": "no-store"},
+            )
+            return
+        if request_path == "/api/sideboard-plans":
+            # The player's sideboard plans: one indexed row, read outside the
+            # response cache so a save never has to touch it.
+            from . import sideboard_plans
+
+            try:
+                status, body_json = sideboard_plans.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, {"error": "Not found"})
+            except Exception as exc:  # noqa: BLE001
+                status, body_json = 500, {"error": f"{type(exc).__name__}: {exc}"}
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body_json).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if request_path == "/api/matchup/sideboard":
+            # The Sideboard guide's evidence: the matchup page's names and
+            # filters, the own deck in ``deck``.
+            from .matchup_sideboard import matchup_sideboard
+
+            query = parse_qs(parsed.query)
+            opponent_deck = [name for name in query.get("opponent_deck", []) if name.strip()]
+            group = query.get("group", [""])[0].strip()
+            if not opponent_deck and not group:
+                _send_bytes(
+                    self,
+                    400,
+                    b"Missing required query parameter: opponent_deck or group",
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            common = _parse_common_filters(query)
+            db_path = self.db_path
+            try:
+                body = cached_response(
+                    db_path,
+                    request_path,
+                    parsed.query,
+                    lambda: render_snapshot_json(
+                        matchup_sideboard(
+                            db_path,
+                            opponent_deck,
+                            deck=common["deck"],
+                            fmt=common["fmt"],
+                            days=common["days"],
+                            since=common["since"],
+                            until=common["until"],
+                            group=group or None,
+                        )
+                    ),
+                )
+            except (FileNotFoundError, LookupError) as exc:
+                _send_bytes(
+                    self,
+                    404,
+                    str(exc).encode("utf-8"),
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                _send_bytes(
+                    self,
+                    500,
+                    str(exc).encode("utf-8"),
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            _send_bytes(
+                self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
             )
             return
         if request_path == "/api/deck-types":

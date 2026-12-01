@@ -48,8 +48,10 @@ def _request(db_path, method, path, body=None, headers=None, raw=None):
         try:
             sent = {"Content-Type": "application/json"}
             sent.update(headers or {})
-            data = raw if raw is not None else (
-                json.dumps(body).encode("utf-8") if body is not None else None
+            data = (
+                raw
+                if raw is not None
+                else (json.dumps(body).encode("utf-8") if body is not None else None)
             )
             conn.request(method, path, body=data, headers=sent if data is not None else {})
             response = conn.getresponse()
@@ -87,9 +89,7 @@ def test_migration_43_adds_the_tables_and_runs_twice_safely(tmp_path):
     AnalyticsStore._migrate_v43_sideboard_plans(conn)
     AnalyticsStore.ensure_schema(conn)
     # The key folds the opponent's case, not the deck's.
-    conn.execute(
-        "INSERT INTO sideboard_plans (own_deck, opponent) VALUES ('Golgari', 'Control')"
-    )
+    conn.execute("INSERT INTO sideboard_plans (own_deck, opponent) VALUES ('Golgari', 'Control')")
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             "INSERT INTO sideboard_plans (own_deck, opponent) VALUES ('Golgari', 'control')"
@@ -253,3 +253,60 @@ def test_without_the_tables_reads_are_not_ready_and_writes_409(tmp_path):
         "/api/sideboard-plans", {"group": ["Control"], "deck": ["Golgari Midrange"]}, db_path
     )
     assert (status, body) == (200, {"ready": False, "plan": None})
+
+
+# --- HTTP --------------------------------------------------------------------------
+
+
+def test_http_save_read_list_and_remove(tmp_path):
+    db_path = _db(tmp_path)
+    status, body = _request(db_path, "POST", "/api/sideboard-plans", _plan())
+    assert status == 200 and body["plan"]["note"] == "Discard first."
+    status, body = _request(
+        db_path,
+        "GET",
+        f"/api/sideboard-plans?group=control&deck={quote('Golgari Midrange')}",
+    )
+    assert status == 200 and body["ready"] is True
+    assert body["plan"]["cards_out"] == [{"name": "Requiting Hex", "quantity": 2, "arena_id": None}]
+    status, body = _request(db_path, "GET", "/api/sideboard-plans?group=Control")
+    assert status == 200 and [plan["own_deck"] for plan in body["plans"]] == ["Golgari Midrange"]
+    status, body = _request(
+        db_path,
+        "POST",
+        "/api/sideboard-plans/remove",
+        {"deck": "Golgari Midrange", "opponent": "Control"},
+    )
+    assert (status, body) == (200, {"removed": True})
+    assert _request(db_path, "GET", "/api/sideboard-plans")[0] == 400
+
+
+def test_http_guards(tmp_path):
+    db_path = _db(tmp_path)
+    assert (
+        _request(db_path, "POST", "/api/sideboard-plans", _plan(), {"Origin": "http://evil.test"})[
+            0
+        ]
+        == 403
+    )
+    assert (
+        _request(db_path, "POST", "/api/sideboard-plans", _plan(), {"Content-Type": "text/plain"})[
+            0
+        ]
+        == 403
+    )
+    assert (
+        _request(
+            db_path, "POST", "/api/sideboard-plans", _plan(), {"Origin": "http://localhost:5173"}
+        )[0]
+        == 200
+    )
+    assert _request(db_path, "POST", "/api/sideboard-plans", raw=b"{nope")[0] == 400
+    assert _request(db_path, "POST", "/api/sideboard-plans", raw=b"x" * 70_000)[0] == 400
+    status, body = _request(db_path, "POST", "/api/sideboard-plans", _plan(kind="exact"))
+    assert status == 400 and "kind" in body["error"]
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DROP TABLE sideboard_plan_cards")
+        conn.execute("DROP TABLE sideboard_plans")
+    status, body = _request(db_path, "POST", "/api/sideboard-plans", _plan())
+    assert status == 409 and "Open the tracker once" in body["error"]

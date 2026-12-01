@@ -304,7 +304,9 @@ def clean_plan(payload: Dict[str, Any]) -> Dict[str, Any]:
     if deck_id is not None:
         deck_id = _text(deck_id, "deck_id", required=False) or None
     base = payload.get("base_main_count")
-    if base is not None and (isinstance(base, bool) or not isinstance(base, int) or not 0 <= base <= 250):
+    if base is not None and (
+        isinstance(base, bool) or not isinstance(base, int) or not 0 <= base <= 250
+    ):
         raise PlanRefused(400, "base_main_count must be a whole number from 0 to 250.")
     digest = payload.get("decklist_digest")
     if digest is not None:
