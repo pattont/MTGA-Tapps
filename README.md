@@ -688,8 +688,9 @@ one) and Reset tracker data keeps them. Between games in Arena, the
 [overlay](#the-panel) shows the plan. The [sideboard guide reference](docs/SIDEBOARD_GUIDE.md)
 covers the details.
 
-The names come from one file that the tracker downloads from
-`decks.tappstracker.com` at most once a day; the app also ships a copy, so it
+The names come from one file that the tracker downloads from the project's
+[MTGA-Tapps-DeckNames](https://github.com/pattont/MTGA-Tapps-DeckNames) repository on
+GitHub at most once a day; the app also ships a copy, so it
 works offline and before the first download. Nothing about your games is sent.
 **Settings → Deck naming** turns the download off; naming goes on with the copy
 you have. The file is built from [untapped.gg](https://untapped.gg) ladder data
@@ -848,7 +849,8 @@ Network requests are limited to the features that use them:
 - Buy on Paper asks Scryfall for TCGplayer prices and downloads Card Kingdom's
   and Mana Pool's public price lists at most once a day (it can be turned off
   in Settings). Your list goes to a store only when you click **Buy**.
-- Deck naming downloads one file, `https://decks.tappstracker.com/deck_names.json`,
+- Deck naming downloads one file from GitHub,
+  `https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json`,
   at most once a day, and sends nothing but that request (off in
   **Settings → Deck naming**).
 - Enabled AI deck identification sends revealed opponent card names to your

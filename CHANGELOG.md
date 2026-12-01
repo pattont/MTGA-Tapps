@@ -59,7 +59,7 @@
 
 ### Settings
 
-- **A Deck naming card** under Features, on by default. The names come from one file the tracker downloads from `decks.tappstracker.com` at most once a day, and a copy ships with the app, so naming works offline and before the first download. Nothing about your games is sent. Switching it off stops the download; naming goes on with the file you have. Restore defaults switches it back on. The file is built from untapped.gg ladder data and MTGOFormatData's archetype rules (MIT).
+- **A Deck naming card** under Features, on by default. The names come from one file the tracker downloads from GitHub (the MTGA-Tapps-DeckNames repository) at most once a day, and a copy ships with the app, so naming works offline and before the first download. Nothing about your games is sent. Switching it off stops the download; naming goes on with the file you have. Restore defaults switches it back on. The file is built from untapped.gg ladder data and MTGOFormatData's archetype rules (MIT).
 
 ### Fixes
 

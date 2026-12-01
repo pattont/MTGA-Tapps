@@ -28,7 +28,10 @@ from . import deck_names
 from .deck_names import DeckFile
 from .paths import DATA_DIR
 
-DECK_NAMES_URL = "https://decks.tappstracker.com/deck_names.json"
+# Published by the maintainer's weekly build (scripts/build_deck_names.py --publish).
+DECK_NAMES_URL = (
+    "https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json"
+)
 URL_ENV = "MTGA_TRACKER_DECK_NAMES_URL"
 DISABLE_ENV = "MTGA_TRACKER_DISABLE_UPDATES"
 

@@ -5,7 +5,7 @@ file of deck names, and keeps a record of your games against each name. It needs
 no AI key and no account, and nothing about your games leaves your computer. The
 file is built by the maintainer once a week; trackers download it.
 
-Not done yet: the file is not published. Until the bucket below exists, every
+Not done yet: the file is not published. Until the repository below exists, every
 tracker uses the copy bundled with the app, and the daily download fails quietly.
 Nothing has been checked in a running app during real games yet. The Matchups
 section on the Overview and on the deck page was checked with tests and on a copy of a
@@ -169,7 +169,9 @@ ignored.
 
 ### Where it comes from
 
-- **Download**: `https://decks.tappstracker.com/deck_names.json`. The tracker checks
+- **Download**: `https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json`
+  (`DECK_NAMES_URL`), the file in the public `MTGA-Tapps-DeckNames` repository as
+  GitHub serves it. The tracker checks
   at most once a day, on a daemon thread started after "Now ready to track", with the
   ETag of the last download (`If-None-Match`). A new file is read in full before it
   replaces the old one, so a bad download never costs the last good file. A failed
@@ -365,8 +367,10 @@ group) with the page's filters. The rest comes with the page.
 
 ## Maintaining the file
 
-Everything below is for the maintainer. The builder runs on the maintainer's Mac,
-never in CI and never in a tracker. It is in the repository like any other script, so
+Everything below is for the maintainer. The builder runs on one machine of the
+maintainer's, a Mac Studio on the home network that stays on as a server, never in CI
+and never in a tracker. That machine alone holds the deploy key that publishes it, and the other
+Macs never need it. It is in the repository like any other script, so
 how the file is made is open.
 
 ### Running the builder
@@ -375,23 +379,31 @@ how the file is made is open.
 venv/bin/python scripts/build_deck_names.py --previous none   # first run, ./deck_names.json
 venv/bin/python scripts/build_deck_names.py                   # weekly, from the published file
 venv/bin/python scripts/build_deck_names.py --bundle --out /tmp/deck_names.json  # the app's copy
-venv/bin/python scripts/build_deck_names.py --publish         # and upload it
+venv/bin/python scripts/build_deck_names.py --publish         # and push it
+venv/bin/python scripts/deck_names_job.py                     # the weekly job: retries, alerts
 ```
 
 - `--previous` is the file the build starts from: a path, a URL, or `none` for a
-  fresh start. The default is the published file. A missing or failing `--previous`
-  stops the run, so the very first run says `none`. Until the bucket exists, start
-  from the bundled copy: `--previous src/mtga_tracker/assets/deck_names.json`.
+  fresh start. The default is the published file: with `--publish`, the publish
+  clone's own `deck_names.json` after a pull (no download, so it works while the
+  repository is private); without it, a download from GitHub. A missing or failing
+  `--previous` stops the run, so the very first run says `none`, and a publish clone
+  that holds no file yet stops with exit 2 until the first publish names one. Until
+  the file is published, start from the bundled copy:
+  `--previous src/mtga_tracker/assets/deck_names.json`.
 - `--out` is where the file is written (default `./deck_names.json`). `--bundle` also
   writes `src/mtga_tracker/assets/deck_names.json`; run it before tagging a release
   (see [RELEASING.md](RELEASING.md)) with `--out` pointing outside the checkout (for
   example `--out /tmp/deck_names.json`), and commit only the bundled asset.
-- `--publish` uploads the file (below).
+- `--publish` commits the file to the publish clone and pushes it (below); `--repo`
+  names the clone when it is not at `~/.config/tapps-tracker/MTGA-Tapps-DeckNames`.
 
 Run it on a machine with Arena installed. The builder reads Arena's local card
 database for each card's type, colours and mana value; without it, lands and colours
 come from MTGOFormatData's card list alone, no format gets makeup cut-offs, and Brawl
-gets the starting values.
+gets the starting values. Arena need not be running, but its card database changes
+only when Arena itself updates: after each Arena update, open Arena once on the
+builder's machine so the next run knows the new set's cards.
 
 What a run reads:
 
@@ -457,7 +469,7 @@ ready, has no decks, fails the source checks below or fails the known-answer tes
 Brawl's own ladder lists are dropped when they fail the source checks; Brawl then
 takes the provisional cut-offs. The run prints "Left out for <format>: <reason>".
 
-**Refused** (nothing is written or uploaded, exit 1):
+**Refused** (nothing is written or pushed, exit 1):
 
 - no format other than Brawl has a new open period with decks;
 - a format's open period, the same period id as the previous file's, has under half
@@ -468,9 +480,11 @@ takes the provisional cut-offs. The run prints "Left out for <format>: <reason>"
   the play;
 - reading the ladder fails (other than an event that is not ready), or the tracker's
   reader refuses the new file, its 8 MB size cap included (checked on the exact text
-  before it is written or uploaded).
+  before it is written or pushed).
 
-`--publish` without the env file stops before building and exits 2.
+`--publish` without a usable clone (missing, another repository's, no commit name or
+email, uncommitted changes), or with a clone that holds no `deck_names.json` and no
+`--previous`, stops before building and exits 2.
 
 ### The report script
 
@@ -488,77 +502,168 @@ step, and the most given names. Stored names are never read, so it works on a
 database without the new columns. Without `--file` it reads the file the tracker
 uses. Its output describes your own history: keep it out of git.
 
-### Setting up the bucket (once)
+### Setting up the Mac Studio (once)
 
-The address says what it serves, `decks.tappstracker.com`, because the hostname is
-what a firewall prompt or a network monitor shows a player, and what the README's
-list of connections names. The file is in a bucket, not the website's repository: a
-file this size committed weekly would grow that repository and rebuild the site each
-time.
+The builder runs on one machine, the Mac Studio. It needs the publish repository with
+a deploy key, a checkout of this repository, Arena, Pushover settings for alerts, and
+the launchd job. Everything below is done once, on the Studio itself.
 
-Steps follow Cloudflare's R2 documentation as read on 2026-11-27; dashboard labels
-may have moved since.
+**The short way.** With Arena installed and opened once on the Studio, clone this
+repository outside Desktop, Documents and Downloads and run the setup script:
 
-1. **Create the bucket.** Cloudflare dashboard, **R2 object storage**, **Create
-   bucket**. Name it `tapps-deck-names`, leave the location automatic and the storage
-   class Standard.
-2. **Give it the address.** Open the bucket, **Settings**, and under **Custom
-   Domains** select **Add**. Enter `decks.tappstracker.com`, **Continue**, check the
-   DNS record it proposes, **Connect Domain**. The domain must be a zone in the same
-   Cloudflare account as the bucket, which `tappstracker.com` is. Leave the bucket's
-   `r2.dev` public address off: Cloudflare offers it for non-production traffic only.
-3. **Make the upload token.** On the R2 page, under **Account Details**, select
-   **Manage** beside **API Tokens**, then **Create Account API token**. Permission:
-   **Object Read & Write**, limited to the `tapps-deck-names` bucket. Create it and
-   copy the **Access Key ID** and **Secret Access Key**; the secret is shown once.
-4. **Store the token on the Mac**, outside any repository, in
-   `~/.config/tapps-tracker/deck-names-r2.env` with mode 600:
+```bash
+git clone https://github.com/pattont/MTGA-Tapps.git ~/Repo/MTGA-Tapps
+~/Repo/MTGA-Tapps/scripts/setup_deck_names_studio.sh
+```
+
+It does steps 2 to 7 below: makes the venv and the deploy key (adding it with `gh`
+when `gh` is signed in, else printing it and waiting while you add it on GitHub),
+clones and configures the publish clone, asks for the Pushover token and user key
+(hidden as you type) and sends a test alert, makes the first publish from the bundled
+copy, and installs and starts the launchd job. Run again, it skips what is done, so
+it also repairs a half-finished setup. The steps it takes, for reference or by hand:
+
+The file lives in its own public repository, `pattont/MTGA-Tapps-DeckNames`, and
+trackers read it from GitHub's raw file host. Nothing there is billed: GitHub does
+not charge for these downloads, and heavy use is rate-limited, not invoiced (a
+refused check keeps the tracker's last good file). It is not the app's repository so
+that the key that pushes it can write to nothing else, and a weekly 630 KB commit
+stays out of the app's history. It must be public: a private repository's raw files
+need a login.
+
+1. **Create the repository.** On GitHub, a new public repository named
+   `MTGA-Tapps-DeckNames` with a README (so `main` exists), or
+   `gh repo create pattont/MTGA-Tapps-DeckNames --public --add-readme`.
+2. **Make a deploy key on the builder's machine** (the Mac Studio). A deploy key can
+   write to this one repository and nothing else; it stays on the Studio and is never
+   pasted anywhere but GitHub's Deploy keys page:
+
+   ```bash
+   ssh-keygen -t ed25519 -N '' -C 'tapps deck names (Mac Studio)' -f ~/.ssh/tapps_deck_names
+   ```
+
+   Add `~/.ssh/tapps_deck_names.pub` under the repository's **Settings**, **Deploy
+   keys**, **Add deploy key**, with **Allow write access** ticked (or
+   `gh repo deploy-key add ~/.ssh/tapps_deck_names.pub --repo pattont/MTGA-Tapps-DeckNames --allow-write --title "Mac Studio"`).
+3. **Clone it where the builder looks**, and tell the clone to use that key:
+
+   ```bash
+   GIT_SSH_COMMAND='ssh -i ~/.ssh/tapps_deck_names -o IdentitiesOnly=yes' \
+     git clone git@github.com:pattont/MTGA-Tapps-DeckNames.git \
+     ~/.config/tapps-tracker/MTGA-Tapps-DeckNames
+   cd ~/.config/tapps-tracker/MTGA-Tapps-DeckNames
+   git config core.sshCommand 'ssh -i ~/.ssh/tapps_deck_names -o IdentitiesOnly=yes -o BatchMode=yes'
+   git config user.name 'Tapps deck names'
+   git config user.email '<your GitHub noreply address>'
+   ```
+
+   The first clone asks once to trust github.com's host key; after that `BatchMode`
+   makes a push fail at once instead of waiting for an answer nobody gives.
+4. **The builder itself** needs a checkout of the app's repository on the same
+   machine with its venv (`python3 -m venv venv && venv/bin/pip install -e .`), and
+   Arena installed for its card database. Nothing of the app runs: the scripts read
+   the code from the checkout. `git pull` there keeps the builder current. Keep the
+   checkout out of Desktop, Documents and Downloads (for example `~/Repo/MTGA-Tapps`):
+   macOS privacy protection keeps a launchd job from reading those folders, and the
+   job would fail with "Operation not permitted".
+5. **Pushover, for alerts.** At pushover.net, sign in, note the **user key** on the
+   dashboard, and under **Create an Application/API Token** make one (named, say,
+   "Tapps deck names") for its **API token**. Install the Pushover app on the phone
+   that should get the alerts. Then, typed on the Studio itself (never pasted into a
+   chat, an issue or a commit):
+
+   ```bash
+   cat > ~/.config/tapps-tracker/pushover.env <<'END'
+   PUSHOVER_TOKEN=<the application's API token>
+   PUSHOVER_USER=<your user key>
+   END
+   chmod 600 ~/.config/tapps-tracker/pushover.env
+   venv/bin/python scripts/deck_names_job.py --test-alert
+   ```
+
+   The phone should show "Tapps deck names: test". Two optional lines:
+
+   - `PUSHOVER_ALERTS`: which alerts to send, comma-separated, from `success`,
+     `notes`, `recovered`, `failure`, `setup` and `crash` (below), or `all` or `none`.
+     Without the line every kind is sent, a message for every publish included. Once
+     the job has run quietly for a while, drop success messages with
+     `PUSHOVER_ALERTS=failure,setup,crash,recovered,notes`.
+   - `PUSHOVER_PRIORITY` (−2 to 2, default 0): how loud alerts are; 1 sounds even
+     during the phone's quiet hours. A held-back note is always quiet (−1).
+6. **First publish and check.** Run the builder with `--publish` and
+   `--previous src/mtga_tracker/assets/deck_names.json` (nothing is published yet;
+   without `--previous` the empty clone stops the run with exit 2).
+   It pulls the clone (fast-forward only), copies `deck_names.json` and `SOURCES.txt`
+   (the sources and MTGOFormatData's licence) into it, commits
+   "deck_names.json built <date>" and pushes; a run whose file is unchanged commits
+   nothing. Then:
 
    ```
-   R2_ACCOUNT_ID=<the account id shown on the R2 page>
-   R2_ACCESS_KEY_ID=<from step 3>
-   R2_SECRET_ACCESS_KEY=<from step 3>
-   R2_BUCKET=tapps-deck-names
-   ```
-
-   The builder uploads through R2's S3-compatible endpoint,
-   `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`, with boto3, which only the
-   maintainer's machine needs: `venv/bin/pip install -e '.[deckdata]'`.
-5. **First upload and check.** Run the builder with `--publish` (and `--previous`
-   pointing at the bundled copy, since nothing is published yet). It uploads
-   `SOURCES.txt` (the sources and MTGOFormatData's licence) and `deck_names.json`,
-   with `Content-Type: application/json` for the file and a one-hour
-   `Cache-Control`. Then:
-
-   ```
-   curl -sI https://decks.tappstracker.com/deck_names.json
+   curl -sI https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json
    ```
 
    should answer 200 with an `ETag`, and the same request with
    `-H 'If-None-Match: <that ETag>'` should answer 304. The tracker's daily request
-   depends on that.
-6. **Schedule it** (below).
+   depends on that. GitHub caches the file for five minutes, so a push takes up to
+   that long to show.
+7. **Schedule it** (below).
 
-The token can write to this one bucket and nothing else. If it leaks, delete it under
-**API Tokens** and make another; nothing in the app or the repository holds it.
+If the deploy key leaks, delete it under **Deploy keys**, check the repository's
+history for commits the builder did not make (revert them), and make another key.
+Whatever is pushed, a tracker uses only a file its strict reader accepts, and keeps
+its last good one otherwise.
 
 ### Scheduling it
 
-`scripts/com.tappstracker.decknames.plist.example` is a launchd job that runs the
-builder with `--publish` on Fridays at 06:00, writes the file to
-`~/.config/tapps-tracker/deck_names.json` and its output to
-`~/.config/tapps-tracker/deck-names.log`. Ladder periods start on Tuesdays at 16:00
-UTC, so by Friday a new period has a few days of lists behind it (a Wednesday run
-could meet one under a day old). It starts from the published file, so load
-it only after the first upload. Copy it to `~/Library/LaunchAgents/`, replace the
+The weekly job is `scripts/deck_names_job.py`, started by launchd. It is not a
+service: a run builds, checks and pushes in a minute or two and exits, and nothing
+runs between runs. `scripts/com.tappstracker.decknames.plist.example` starts it on
+Friday, Saturday and Sunday at 06:00. Ladder periods start on Tuesdays at 16:00 UTC,
+so by Friday a new period has a few days of lists behind it (a Wednesday run could
+meet one under a day old). Copy it to `~/Library/LaunchAgents/`, replace the
 placeholder paths with the checkout and the account (launchd does not expand `~`),
 then:
 
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tappstracker.decknames.plist
+launchctl kickstart -k gui/$(id -u)/com.tappstracker.decknames   # run it now, to check
 ```
 
-A refused or failed run changes nothing online and leaves its reason in the log.
+It starts from the published file in the clone, so load it only after the first
+publish. Each run:
+
+- **Skips** when a run has already published this week (a week starts Friday at 00:00
+  local time), printing one line. So Friday's success makes Saturday's and Sunday's
+  runs do nothing, and they are there only to catch up. `--force` runs anyway.
+- **Runs the builder** with `--publish`, writing the file to
+  `~/.config/tapps-tracker/deck_names.json`, and **tries again** after 15 minutes and
+  then after an hour if it fails: three tries a run. A setup problem (the builder's
+  exit 2: the clone is missing or has uncommitted changes) is not tried again in the
+  run, since waiting fixes nothing.
+- **Alerts by Pushover** (`~/.config/tapps-tracker/pushover.env`, step 5 above), each
+  kind on unless `PUSHOVER_ALERTS` leaves it out:
+  - `success`, every publish: "published", with what was written and pushed and any
+    format held back or left out;
+  - `failure`, all three tries failed: "build failed", with the builder's reason and whether
+    launchd tries again tomorrow (Friday, Saturday) or not this week (Sunday: run
+    `venv/bin/python scripts/deck_names_job.py --force` once it is fixed);
+  - `setup`, a setup problem: "setup problem", with the reason;
+  - `crash`, the job itself crashed: "job crashed", with the error;
+  - `recovered`, the first publish after a failure: "published again" (sent instead
+    of the success message);
+  - `notes`, with success messages off, a publish where a format was held back or
+    left out: a quiet note (priority −1) listing them, since the file then still
+    carries those formats' older lists.
+
+  A publish sends one message at most. Without `pushover.env` the job runs as before
+  and says in the log that alerts are off. `--test-alert` always sends.
+
+Everything goes to `~/.config/tapps-tracker/deck-names.log`; the job remembers the
+last success in `~/.config/tapps-tracker/deck-names-job.json`. A refused or failed
+run changes nothing online. If the Studio is asleep at 06:00, launchd runs the job
+when it wakes. If it is switched off, or launchd never starts the job, nothing runs
+and nothing alerts: a quiet week shows only as the published file's `built` date
+falling behind.
 
 ### Adding a rule or an alias
 

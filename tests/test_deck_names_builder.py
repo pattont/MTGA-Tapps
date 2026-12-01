@@ -7,7 +7,7 @@ network or an Arena install.
 import copy
 import importlib.util
 import json
-import sys
+import subprocess
 import types
 import urllib.error
 from pathlib import Path
@@ -109,6 +109,7 @@ def _formats(tmp_path, roles=None):
 def _write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    return path
 
 
 def _rules_dir(tmp_path, aliases=None):
@@ -1220,38 +1221,68 @@ def test_cli_prints_the_events_not_ready(tmp_path, monkeypatch, capsys):
     assert "Not ready this run: Traditional_Ladder (standard)" in capsys.readouterr().out
 
 
-class _FakeS3:
-    def __init__(self):
-        self.puts = []
-
-    def put_object(self, **kwargs):
-        self.puts.append(kwargs)
+def _git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
 
 
-def test_upload_r2_puts_each_file_with_its_type(tmp_path):
-    data = tmp_path / "deck_names.json"
-    data.write_text("{}", encoding="utf-8")
-    note = tmp_path / "SOURCES.txt"
-    note.write_text("sources", encoding="utf-8")
-    client = _FakeS3()
-    env = {"R2_BUCKET": "bucket", "R2_ACCOUNT_ID": "acct"}
-    builder.upload_r2({"deck_names.json": data, "SOURCES.txt": note}, env, client=client)
-    assert sorted(client.puts, key=lambda put: put["Key"]) == [
-        {
-            "Bucket": "bucket",
-            "Key": "SOURCES.txt",
-            "Body": b"sources",
-            "ContentType": "text/plain",
-            "CacheControl": "public, max-age=3600",
-        },
-        {
-            "Bucket": "bucket",
-            "Key": "deck_names.json",
-            "Body": b"{}",
-            "ContentType": "application/json",
-            "CacheControl": "public, max-age=3600",
-        },
-    ]
+def _publish_clone(tmp_path, name="MTGA-Tapps-DeckNames"):
+    """A bare repository standing in for GitHub and a clone of it ready to publish."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    remote = tmp_path / f"{name}.git"
+    _git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=main", str(remote))
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "--quiet", str(remote), str(clone))
+    _git(clone, "config", "user.name", "Builder")
+    _git(clone, "config", "user.email", "builder@example.invalid")
+    _git(clone, "config", "commit.gpgsign", "false")
+    _write(clone / "README.md", "deck names\n")
+    _git(clone, "add", "README.md")
+    _git(clone, "commit", "--quiet", "-m", "start")
+    _git(clone, "push", "--quiet", "origin", "HEAD")
+    return remote, clone
+
+
+def _remote_file(remote, name):
+    done = subprocess.run(
+        ["git", "-C", str(remote), "show", f"main:{name}"],
+        check=True,
+        capture_output=True,
+    )
+    return done.stdout
+
+
+def test_publish_git_commits_and_pushes_each_file(tmp_path):
+    remote, clone = _publish_clone(tmp_path)
+    data = _write(tmp_path / "out" / "deck_names.json", "{}")
+    note = _write(tmp_path / "out" / "SOURCES.txt", "sources")
+    files = {"deck_names.json": data, "SOURCES.txt": note}
+    assert builder.publish_git(files, clone, "built 2026-11-30") is True
+    assert _remote_file(remote, "deck_names.json") == b"{}"
+    assert _remote_file(remote, "SOURCES.txt") == b"sources"
+    # The same files again: nothing to commit, and the push is a no-op.
+    assert builder.publish_git(files, clone, "built 2026-12-07") is False
+
+
+def test_publish_git_raises_with_gits_message_when_the_push_fails(tmp_path):
+    remote, clone = _publish_clone(tmp_path)
+    _git(clone, "remote", "set-url", "origin", str(tmp_path / "gone" / "MTGA-Tapps-DeckNames.git"))
+    data = _write(tmp_path / "deck_names.json", "{}")
+    with pytest.raises(RuntimeError, match="git pull"):
+        builder.publish_git({"deck_names.json": data}, clone, "built")
+
+
+def test_publish_repo_problem_accepts_a_ready_clone(tmp_path):
+    _, clone = _publish_clone(tmp_path)
+    assert builder.publish_repo_problem(clone) is None
+
+
+def test_publish_repo_problem_names_what_is_wrong(tmp_path):
+    assert "not a clone" in builder.publish_repo_problem(tmp_path / "missing")
+    _, other = _publish_clone(tmp_path / "a", name="Something-Else")
+    assert "not MTGA-Tapps-DeckNames" in builder.publish_repo_problem(other)
+    _, clone = _publish_clone(tmp_path / "b")
+    _write(clone / "stray.txt", "x")
+    assert "uncommitted" in builder.publish_repo_problem(clone)
 
 
 # --------------------------------------------------------------------------
@@ -1264,21 +1295,18 @@ def _no_network(monkeypatch):
 
     monkeypatch.setattr(cli.builder, "fetch_ladder", refuse)
     monkeypatch.setattr(cli.builder, "download_formatdata", refuse)
-    monkeypatch.setattr(cli.builder, "upload_r2", refuse)
+    monkeypatch.setattr(cli.builder, "publish_git", refuse)
 
 
-def test_publish_without_the_env_file_exits_2_and_creates_no_client(tmp_path, monkeypatch, capsys):
+def test_publish_without_a_clone_exits_2_and_builds_nothing(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
     _no_network(monkeypatch)
-    created = []
-    fake_boto3 = types.SimpleNamespace(client=lambda *a, **k: created.append(a) or _FakeS3())
-    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
     out = tmp_path / "deck_names.json"
     code = cli.main(["--publish", "--previous", "none", "--out", str(out)])
     assert code == 2
-    assert created == []
     assert not out.exists()
-    assert "deck-names-r2.env" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "MTGA-Tapps-DeckNames is not a clone" in err and "nothing was built" in err
 
 
 def _offline_build(monkeypatch, tmp_path, ladder):
@@ -1337,18 +1365,19 @@ def test_cli_reads_a_previous_file_from_a_path(tmp_path, monkeypatch):
     assert [p["id"] for p in periods] == [5, 4]
 
 
-def _env_file(tmp_path, monkeypatch):
+def _ready_clone(tmp_path, monkeypatch):
+    """A publish clone at the default place: --publish gets past its first check."""
     monkeypatch.setenv("HOME", str(tmp_path))
-    _write(
-        tmp_path / ".config" / "tapps-tracker" / "deck-names-r2.env",
-        "R2_ACCOUNT_ID=acct\nR2_ACCESS_KEY_ID=key\nR2_SECRET_ACCESS_KEY=secret\n"
-        "R2_BUCKET=bucket\n",
-    )
+    _, clone = _publish_clone(tmp_path)
+    target = tmp_path / ".config" / "tapps-tracker" / "MTGA-Tapps-DeckNames"
+    target.parent.mkdir(parents=True)
+    clone.rename(target)
+    return target
 
 
 def test_cli_a_missing_previous_url_stops_the_build(tmp_path, monkeypatch, capsys):
     _no_network(monkeypatch)
-    _env_file(tmp_path, monkeypatch)
+    _ready_clone(tmp_path, monkeypatch)
 
     def not_found(request, timeout=None):
         raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
@@ -1365,9 +1394,9 @@ def test_cli_a_missing_previous_url_stops_the_build(tmp_path, monkeypatch, capsy
 
 def test_cli_refused_build_with_publish_uploads_nothing(tmp_path, monkeypatch):
     _offline_build(monkeypatch, tmp_path, {"standard": [_low_raw()]})
-    _env_file(tmp_path, monkeypatch)
+    _ready_clone(tmp_path, monkeypatch)
     uploads = []
-    monkeypatch.setattr(cli.builder, "upload_r2", lambda *a, **k: uploads.append(a))
+    monkeypatch.setattr(cli.builder, "publish_git", lambda *a, **k: uploads.append(a))
     out = tmp_path / "deck_names.json"
     assert cli.main(["--previous", "none", "--out", str(out), "--publish"]) == 1
     assert uploads == [] and not out.exists()
@@ -1376,12 +1405,12 @@ def test_cli_refused_build_with_publish_uploads_nothing(tmp_path, monkeypatch):
 def test_cli_refuses_a_file_over_the_readers_size_cap(tmp_path, monkeypatch, capsys):
     # build()'s own check has no size cap; the tracker's reader has one.
     _offline_build(monkeypatch, tmp_path, {"standard": [_role_raw()]})
-    _env_file(tmp_path, monkeypatch)
+    _ready_clone(tmp_path, monkeypatch)
     bundle = tmp_path / "assets" / "deck_names.json"
     monkeypatch.setattr(cli, "BUNDLE_PATH", bundle)
     monkeypatch.setattr(deck_names, "MAX_FILE_BYTES", 100)
     uploads = []
-    monkeypatch.setattr(cli.builder, "upload_r2", lambda *a, **k: uploads.append(a))
+    monkeypatch.setattr(cli.builder, "publish_git", lambda *a, **k: uploads.append(a))
     out = tmp_path / "deck_names.json"
 
     assert cli.main(["--previous", "none", "--out", str(out), "--bundle", "--publish"]) == 1
@@ -1393,24 +1422,62 @@ def test_cli_refuses_a_file_over_the_readers_size_cap(tmp_path, monkeypatch, cap
 
 def test_cli_publishes_the_file_and_a_sources_note(tmp_path, monkeypatch):
     _offline_build(monkeypatch, tmp_path, {"standard": [_role_raw()]})
-    monkeypatch.setenv("HOME", str(tmp_path))
-    _write(
-        tmp_path / ".config" / "tapps-tracker" / "deck-names-r2.env",
-        "R2_ACCOUNT_ID=acct\nR2_ACCESS_KEY_ID=key\nR2_SECRET_ACCESS_KEY=secret\n"
-        "R2_BUCKET=bucket\n",
-    )
-    uploads = {}
-
-    def upload(files, env, client=None):
-        uploads.update({key: Path(path).read_bytes() for key, path in files.items()})
-        uploads["env"] = dict(env)
-
-    monkeypatch.setattr(cli.builder, "upload_r2", upload)
+    clone = _ready_clone(tmp_path, monkeypatch)
     out = tmp_path / "deck_names.json"
     assert cli.main(["--previous", "none", "--out", str(out), "--publish"]) == 0
-    assert uploads["deck_names.json"] == out.read_bytes()
-    assert b"MTGOFormatData" in uploads["SOURCES.txt"]
-    assert uploads["env"]["R2_BUCKET"] == "bucket"
+    remote = tmp_path / "MTGA-Tapps-DeckNames.git"
+    assert _remote_file(remote, "deck_names.json") == out.read_bytes()
+    assert b"MTGOFormatData" in _remote_file(remote, "SOURCES.txt")
+    assert (clone / "deck_names.json").read_bytes() == out.read_bytes()
+
+
+def _published_clone(tmp_path, monkeypatch, previous):
+    """A ready clone whose remote already holds ``previous`` as deck_names.json."""
+    clone = _ready_clone(tmp_path, monkeypatch)
+    (clone / "deck_names.json").write_text(json.dumps(previous), encoding="utf-8")
+    _git(clone, "add", "deck_names.json")
+    _git(clone, "commit", "--quiet", "-m", "built")
+    _git(clone, "push", "--quiet", "origin", "HEAD")
+    return clone
+
+
+def test_cli_publish_starts_from_the_clones_copy(tmp_path, monkeypatch):
+    _offline_build(monkeypatch, tmp_path, {"standard": [_role_raw(period_id=5)]})
+    _published_clone(
+        tmp_path, monkeypatch, _file({"periods": [_period(4, "2026-10-20T16:00:00+00:00")]})
+    )
+
+    def no_download(*args, **kwargs):
+        raise AssertionError("the published file was downloaded")
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", no_download)
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--out", str(out), "--publish"]) == 0
+    periods = json.loads(out.read_text(encoding="utf-8"))["formats"]["standard"]["periods"]
+    assert [p["id"] for p in periods] == [5, 4]
+
+
+def test_cli_publish_from_a_clone_without_a_file_exits_2_and_builds_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    _no_network(monkeypatch)
+    _ready_clone(tmp_path, monkeypatch)
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--out", str(out), "--publish"]) == 2
+    assert not out.exists()
+    err = capsys.readouterr().err
+    assert "holds no deck_names.json yet" in err and "--previous" in err
+
+
+def test_cli_an_explicit_previous_wins_over_the_clones_copy(tmp_path, monkeypatch):
+    _offline_build(monkeypatch, tmp_path, {"standard": [_role_raw(period_id=5)]})
+    _published_clone(
+        tmp_path, monkeypatch, _file({"periods": [_period(4, "2026-10-20T16:00:00+00:00")]})
+    )
+    out = tmp_path / "deck_names.json"
+    assert cli.main(["--previous", "none", "--out", str(out), "--publish"]) == 0
+    periods = json.loads(out.read_text(encoding="utf-8"))["formats"]["standard"]["periods"]
+    assert [p["id"] for p in periods] == [5]
 
 
 def test_previous_file_deep_copies_are_left_alone(tmp_path):
@@ -1420,13 +1487,20 @@ def test_previous_file_deep_copies_are_left_alone(tmp_path):
     assert previous == before
 
 
-def test_the_example_schedule_runs_on_friday():
+def test_the_example_schedule_runs_the_job_friday_to_sunday():
     # Ladder periods start on Tuesdays at 16:00 UTC: by Friday a new one has days of play.
+    # Saturday and Sunday only catch up (the job skips a week already published).
     import plistlib
 
     path = (
         Path(__file__).resolve().parents[1] / "scripts" / "com.tappstracker.decknames.plist.example"
     )
     with path.open("rb") as stream:
-        schedule = plistlib.load(stream)["StartCalendarInterval"]
-    assert schedule["Weekday"] == 5
+        plist = plistlib.load(stream)
+    assert plist["ProgramArguments"][-1].endswith("scripts/deck_names_job.py")
+    schedule = plist["StartCalendarInterval"]
+    assert [(entry["Weekday"], entry["Hour"], entry["Minute"]) for entry in schedule] == [
+        (5, 6, 0),
+        (6, 6, 0),
+        (0, 6, 0),
+    ]

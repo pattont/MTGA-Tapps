@@ -44,8 +44,6 @@ dev = [
     "black>=23.0.0",
     "flake8>=6.0.0",
 ]
-# The maintainer's weekly deck-names upload (scripts/build_deck_names.py --publish).
-deckdata = ["boto3"]
 
 [project.scripts]
 mtga-deck-downloader = "mtga_deck_downloader.__main__:main"

@@ -7,17 +7,22 @@ Run by the maintainer (weekly, from launchd: see
     venv/bin/python scripts/build_deck_names.py                     # ./deck_names.json
     venv/bin/python scripts/build_deck_names.py --previous none     # start fresh
     venv/bin/python scripts/build_deck_names.py --bundle            # also the app's copy
-    venv/bin/python scripts/build_deck_names.py --publish           # and upload it
+    venv/bin/python scripts/build_deck_names.py --publish           # and push it
 
-The build starts from the previous file (by default the published one; a failed
-download stops the build, and the first run says ``--previous none``), reads the
+The build starts from the previous file (by default the published one: with
+``--publish`` the clone's own copy after a pull, otherwise a download; a failure stops
+the build, and the first run names ``--previous``), reads the
 ladder lists and MTGOFormatData, and checks the result before writing anything. A
 refused build prints why, changes nothing and exits 1. A format whose new lists fail
 the known-answer check is held back (it keeps the previous file's lists): the build
-prints one line for it and goes on. ``--publish`` reads the
-bucket's token from ``~/.config/tapps-tracker/deck-names-r2.env`` and uploads
-``deck_names.json`` and a ``SOURCES.txt`` note; without that file it stops before
-doing anything else and exits 2. Uploading needs boto3 (``pip install -e .[deckdata]``).
+prints one line for it and goes on. ``--publish`` commits ``deck_names.json`` and a
+``SOURCES.txt`` note to a clone of the MTGA-Tapps-DeckNames repository (``--repo``,
+default ``~/.config/tapps-tracker/MTGA-Tapps-DeckNames``) and pushes it; GitHub then
+serves the file. Without a usable clone, or a clone that holds no file yet and no
+``--previous``, it stops before doing anything else and exits 2.
+
+``scripts/deck_names_job.py`` is what launchd runs: this with ``--publish``, retried,
+with Pushover alerts.
 """
 
 import argparse
@@ -29,7 +34,7 @@ import urllib.error
 import urllib.request
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
@@ -44,34 +49,14 @@ from mtga_tracker.deck_names_file import DECK_NAMES_URL  # noqa: E402
 
 BUNDLE_PATH = ROOT / "src" / "mtga_tracker" / "assets" / "deck_names.json"
 RULES_DIR = ROOT / "deck_rules"
-ENV_KEYS = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
 
 
 class PreviousError(Exception):
     """The previous file could not be read."""
 
 
-def env_path() -> Path:
-    return Path.home() / ".config" / "tapps-tracker" / "deck-names-r2.env"
-
-
-def read_env(path: Path) -> Optional[Dict[str, str]]:
-    """The bucket settings (``KEY=value`` lines), or None when the file or a key is
-    missing."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    env: Dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        env[key.strip()] = value.strip().strip("'\"")
-    if any(not env.get(key) for key in ENV_KEYS):
-        return None
-    return env
+def default_repo() -> Path:
+    return Path.home() / ".config" / "tapps-tracker" / builder.PUBLISH_REPO_NAME
 
 
 def read_previous(source: str) -> Optional[dict]:
@@ -142,25 +127,55 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("deck_names.json"))
     parser.add_argument(
         "--previous",
-        default=DECK_NAMES_URL,
-        help="path or URL of the last file (default: the published one); none starts fresh",
+        default=None,
+        help="path or URL of the last file (default: the published one, from the clone "
+        "with --publish); none starts fresh",
     )
     parser.add_argument("--bundle", action="store_true", help="also write the app's bundled copy")
-    parser.add_argument("--publish", action="store_true", help="upload the file to the bucket")
+    parser.add_argument(
+        "--publish", action="store_true", help="commit and push the file to the publish clone"
+    )
+    parser.add_argument(
+        "--repo",
+        type=Path,
+        default=None,
+        help=f"the {builder.PUBLISH_REPO_NAME} clone --publish uses "
+        "(default ~/.config/tapps-tracker/MTGA-Tapps-DeckNames)",
+    )
     args = parser.parse_args(argv)
 
-    env = None
+    repo = None
     if args.publish:
-        env = read_env(env_path())
-        if env is None:
+        repo = args.repo or default_repo()
+        problem = builder.publish_repo_problem(repo)
+        if problem:
+            print(f"--publish: {problem}; nothing was built.", file=sys.stderr)
+            return 2
+
+    source = args.previous
+    if source is None and repo is not None:
+        # The clone holds the published file: no download, and it works while the
+        # repository is private.
+        try:
+            builder.update_clone(repo)
+        except RuntimeError as exc:
+            print(f"Build stopped: {exc}", file=sys.stderr)
+            return 1
+        published = repo / "deck_names.json"
+        if not published.is_file():
             print(
-                f"--publish needs {env_path()} with {', '.join(ENV_KEYS)}; nothing was built.",
+                f"--publish: {repo} holds no deck_names.json yet; the first publish names "
+                "--previous (the bundled copy: --previous "
+                "src/mtga_tracker/assets/deck_names.json); nothing was built.",
                 file=sys.stderr,
             )
             return 2
+        source = str(published)
+    elif source is None:
+        source = DECK_NAMES_URL
 
     try:
-        previous = read_previous(args.previous)
+        previous = read_previous(source)
     except PreviousError as exc:
         print(f"Build stopped: {exc}", file=sys.stderr)
         return 1
@@ -222,15 +237,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.bundle:
             _write_atomic(BUNDLE_PATH, text)
             print(f"Wrote {BUNDLE_PATH}.")
-        if env is not None:
+        if repo is not None:
             note = work / "SOURCES.txt"
             note.write_text(sources_note(today, formats_dir), encoding="utf-8")
+            files = {"deck_names.json": args.out, "SOURCES.txt": note}
             try:
-                builder.upload_r2({"SOURCES.txt": note, "deck_names.json": args.out}, env)
+                changed = builder.publish_git(files, repo, f"deck_names.json built {today}")
             except Exception as exc:
-                print(f"Upload failed: {exc}", file=sys.stderr)
+                print(f"Publish failed: {exc}", file=sys.stderr)
                 return 1
-            print(f"Uploaded deck_names.json and SOURCES.txt to {env['R2_BUCKET']}.")
+            if changed:
+                print(f"Pushed deck_names.json and SOURCES.txt from {repo}.")
+            else:
+                print("The published file is already this one; nothing new to push.")
     return 0
 
 

@@ -11,14 +11,17 @@ names it would give, dealt five cards at a time from the ladder lists, must be r
 often enough, and no format may lose half its names against the last file.
 
 Only three functions use the network: ``fetch_ladder``, ``download_formatdata`` and
-``upload_r2``. Everything else takes plain data and is pure, so it can be tested
+``publish_git``. Everything else takes plain data and is pure, so it can be tested
 with made-up lists.
 """
 
 import io
 import json
+import os
 import random
 import re
+import shutil
+import subprocess
 import sys
 import time
 import urllib.request
@@ -361,27 +364,75 @@ def download_formatdata(dest: Path) -> Path:
     return found[0]
 
 
-def upload_r2(files: Mapping[str, Path], env: Mapping[str, str], client: Any = None) -> None:
-    """Upload each file under its key to the R2 bucket named in ``env``. ``client``
-    is an S3 client; without one, boto3's is made for R2's S3 endpoint."""
-    if client is None:
-        import boto3  # only the maintainer's machine has it (the ``deckdata`` extra)
+PUBLISH_REPO_NAME = "MTGA-Tapps-DeckNames"
+GIT_TIMEOUT = 120
 
-        client = boto3.client(
-            "s3",
-            endpoint_url=f"https://{env['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-            aws_access_key_id=env["R2_ACCESS_KEY_ID"],
-            aws_secret_access_key=env["R2_SECRET_ACCESS_KEY"],
-            region_name="auto",
+
+def _git(repo: Path, *args: str) -> str:
+    """Run git in ``repo`` and return its output; any failure raises RuntimeError with
+    git's own message. No prompt can wait for an answer: the job runs unattended."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT,
+            env=env,
         )
-    for key, path in files.items():
-        client.put_object(
-            Bucket=env["R2_BUCKET"],
-            Key=key,
-            Body=Path(path).read_bytes(),
-            ContentType="application/json" if key.endswith(".json") else "text/plain",
-            CacheControl="public, max-age=3600",
-        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"git {args[0]}: {exc}") from None
+    if done.returncode != 0:
+        message = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
+        raise RuntimeError(f"git {args[0]}: {message}")
+    return done.stdout
+
+
+def publish_repo_problem(repo: Path) -> Optional[str]:
+    """Why the clone at ``repo`` cannot take a publish, or None when it can: it must be
+    a clone of MTGA-Tapps-DeckNames with a commit name and email set and nothing
+    uncommitted. Reads only; never touches the network."""
+    if not (Path(repo) / ".git").exists():
+        return f"{repo} is not a clone of {PUBLISH_REPO_NAME}"
+    try:
+        origin = _git(repo, "remote", "get-url", "origin").strip()
+    except RuntimeError:
+        return f"{repo} has no origin remote"
+    if not origin.rstrip("/").removesuffix(".git").endswith("/" + PUBLISH_REPO_NAME):
+        return f"{repo}'s origin is {origin}, not {PUBLISH_REPO_NAME}"
+    for key in ("user.name", "user.email"):
+        try:
+            _git(repo, "config", key)
+        except RuntimeError:
+            return f"{repo} has no git {key} set"
+    try:
+        if _git(repo, "status", "--porcelain").strip():
+            return f"{repo} has uncommitted changes"
+    except RuntimeError as exc:
+        return str(exc)
+    return None
+
+
+def update_clone(repo: Path) -> None:
+    """Bring the publish clone up to date (fast-forward only); RuntimeError on failure."""
+    _git(Path(repo), "pull", "--ff-only", "--quiet")
+
+
+def publish_git(files: Mapping[str, Path], repo: Path, message: str) -> bool:
+    """Put each file under its name at the top of the clone, commit and push. Brings
+    the clone up to date first (fast-forward only). Returns False when the files were
+    already the published ones; a failure raises RuntimeError. A commit whose push
+    failed stays in the clone and goes up with the next run's push."""
+    repo = Path(repo)
+    update_clone(repo)
+    for name, path in files.items():
+        shutil.copyfile(path, repo / name)
+    _git(repo, "add", "--", *files)
+    changed = bool(_git(repo, "status", "--porcelain").strip())
+    if changed:
+        _git(repo, "commit", "--quiet", "-m", message)
+    _git(repo, "push", "--quiet", "origin", "HEAD")
+    return changed
 
 
 # --------------------------------------------------------------------------
