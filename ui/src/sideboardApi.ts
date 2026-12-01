@@ -101,6 +101,8 @@ export interface SideboardEvidence {
   bo3_matches: number;
   post_games: number;
   left_out: number;
+  /** Matches in the record whose result was settled from a match a player left one game ahead; absent from older trackers. */
+  inferred_matches?: number;
 }
 
 export interface PlanLine {

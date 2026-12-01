@@ -6,6 +6,7 @@ import {
   countText,
   defaultDeck,
   evidenceHint,
+  inferredNote,
   lastMatchDraft,
   lastMatchSentence,
   ledgerSubtitle,
@@ -222,5 +223,14 @@ describe('texts', () => {
     expect(ledgerSubtitle(1)).toBe('1 game after sideboarding so far');
     expect(ledgerSubtitle(2)).toBe('Only 2 games after sideboarding so far');
     expect(ledgerSubtitle(8)).toBe('8 games after sideboarding, against game 1 of the same match');
+  });
+});
+
+describe('the settled-match note', () => {
+  it('says nothing without settled matches and counts them otherwise', () => {
+    expect(inferredNote(0)).toBe('');
+    expect(inferredNote(1)).toBe(' 1 match is counted from where it stopped: a player left one game ahead.');
+    expect(inferredNote(3)).toContain('3 matches are counted');
+    expect(inferredNote(2)).not.toMatch(/\u2014/);
   });
 });

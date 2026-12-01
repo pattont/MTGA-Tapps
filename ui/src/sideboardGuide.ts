@@ -223,3 +223,14 @@ export function ledgerSubtitle(postGames: number): string {
   if (postGames < 3) return `Only ${postGames} games after sideboarding so far`;
   return `${postGames} games after sideboarding, against game 1 of the same match`;
 }
+
+/**
+ * The record card's note when some counted matches had no result from Arena
+ * and were settled from where they stopped (a player left one game ahead).
+ */
+export function inferredNote(count: number): string {
+  if (count <= 0) return '';
+  return count === 1
+    ? ' 1 match is counted from where it stopped: a player left one game ahead.'
+    : ` ${count} matches are counted from where they stopped: a player left one game ahead.`;
+}

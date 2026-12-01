@@ -142,6 +142,13 @@ describe('SideboardGuide', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('deck=Golgari+Midrange'))).toBe(true);
   });
 
+  it('notes matches counted from where they stopped', async () => {
+    server.evidence = evidence({ inferred_matches: 2, left_out: 0 });
+    open();
+    expect(await screen.findByText(/2 matches are counted from where they stopped/)).toBeTruthy();
+    expect(screen.queryByText(/unfinished/)).toBeNull();
+  });
+
   it('writes the deck filter when the picker changes', async () => {
     const onDeckChange = open();
     fireEvent.change(await screen.findByLabelText('Your deck'), { target: { value: 'Mono-Red' } });

@@ -21,6 +21,7 @@ import {
 import {
   addLine,
   countLine,
+  inferredNote,
   countText,
   defaultDeck,
   draftOf,
@@ -188,6 +189,7 @@ function RecordSplit({ evidence }: { evidence: SideboardEvidence }) {
         {evidence.left_out > 0
           ? ` ${evidence.left_out} unfinished ${evidence.left_out === 1 ? 'match' : 'matches'} left out.`
           : ''}
+        {inferredNote(evidence.inferred_matches ?? 0)}
       </p>
     </section>
   );
