@@ -64,6 +64,7 @@
 ### Fixes
 
 - Traditional Draft and Traditional Sealed matches are recorded as best-of-three. They were labelled best-of-one.
+- **Sideboarding no longer changes your deck.** On a deck's page, the cards you swap in for games 2 and 3 of a Best-of-3 no longer make a new deck version, show as your current list or count as cut cards. The deck's list, Copy Arena Deck, colors and land ratio come from the main deck you registered, and games 2 and 3 count in that version's record. The swaps stay under Sideboarding (Bo3).
 
 ### Deck AI and Buy on Paper
 

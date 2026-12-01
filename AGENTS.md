@@ -1472,7 +1472,21 @@ Preserve these behaviors unless the user explicitly changes requirements:
   combines Lands Seen with a whole-number percentage rounded upward; it does not show
   player/opponent average-turn columns. Its deck colors, and those in All Games and opponent
   history, come from that game's submitted `game_deck_cards` snapshot; deck-level pages use
-  the newest submitted revision for the named deck.
+  the newest registered list for the named deck.
+- A deck's registered list is the main deck submitted for a game that is not a post-board
+  game (`games.game_number` above 1: game 2 or 3 holds that match's sideboard swaps, which
+  are not deck changes); game 1, a NULL number and Bo1 are registered
+  (`dashboard._is_registered_list_game`, SQL `_REGISTERED_LIST_SQL`). Every reader that
+  picks one list to stand for a deck takes the newest registered list, and the newest list
+  of any game only when none is in its scope: `_deck_color_map`, `_deck_export_snapshot`
+  (Copy Arena Deck), `_deck_land_profile`'s land ratio and `_deck_decklist_analysis`. In
+  the deck page's Decklist Changes only registered lists make versions; a post-board game
+  counts in the version of its match's game 1 (else the newest version so far, else none).
+  Composition rows count every game a card was in the main deck, `copies` is the newest
+  registered list's, and a card never in a registered list carries `post_board_only`
+  (only when true), which keeps it out of Cut From Current List (`cutCardRows`). Readers
+  of one game's own list (expected lands per game, `game_derived`, Game Detail, replay,
+  `matchup_sideboard.py`) and the Sideboarding (Bo3) section are unchanged.
 - "Last N days" (the Period filter, the trend's day ranges, `days=` on every endpoint)
   is whole calendar days in local time: today and the N - 1 days before it, from midnight
   (`dashboard._day_window_start`), the same games as a From date of that first day. A
@@ -1819,7 +1833,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - Expected Lands uses the decklist submitted for that game; a game without one borrows the
   same deck's nearest submitted list (`land_rate_source: deck_history`); only a deck with no
   list anywhere falls back to the size heuristic (`estimate`, labelled "est." in the UI).
-  The deck page's ratio is the newest decklist's lands / size.
+  The deck page's ratio is the newest registered decklist's lands / size.
 - Opponent mulligans come from Arena's `players[].mulliganCount`, which is reported for both
   seats (`_observe_player_mulligans`, `GameState.mulligan_count_by_seat`); the opponent's
   count persists to `participants.mulligans` and the game page shows "Mulligans (You / Opp)".
