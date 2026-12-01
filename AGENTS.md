@@ -1482,7 +1482,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `deck`, `format`, `days`, `since` and `until` and nothing else, so the address alone opens
   it cold. `#/matchup/` with no name is the page's empty state, never the Overview. The page
   (`components/MatchupPage.tsx`, App's `matchupRoute`, keyed by the whole hash; tab title the
-  name, heading "Opponent Deck", sidebar `matchupNavItems`: the way back to `#opponents` and
+  name, heading "Matchup", sidebar `matchupNavItems`: the way back to `#opponents` and
   one entry) hosts `components/MatchupFocus.tsx`, which draws the header (back link to
   `#opponents`, eyebrow, pips, name, source tag, "With <your deck>", last faced, record) and
   the body, and shows a plain empty state on the endpoint's 404 or 400, asking once. The
