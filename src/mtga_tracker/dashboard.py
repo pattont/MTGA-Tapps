@@ -1106,6 +1106,26 @@ def _card_image_url(arena_id: Optional[int], card_name: Optional[str]) -> Option
     return None
 
 
+def _is_registered_list_game(game_number: Any) -> bool:
+    """Whether a game's submitted main deck is the deck's registered list.
+
+    Game 2 or 3 of a match (``games.game_number`` above 1) is a post-board
+    game: its main deck holds that match's sideboard swaps, which are not
+    changes to the deck. Game 1, a game with no number and Bo1 games submit
+    the registered list. ``_REGISTERED_LIST_SQL`` is the same rule in SQL.
+    """
+    if game_number is None:
+        return True
+    try:
+        return int(game_number) <= 1
+    except (TypeError, ValueError):
+        return True
+
+
+#: ``_is_registered_list_game`` for a statement that names the game ``g``.
+_REGISTERED_LIST_SQL = "COALESCE(g.game_number, 1) <= 1"
+
+
 def _deck_decklist_analysis(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -1114,10 +1134,15 @@ def _deck_decklist_analysis(
     Returns (composition_rows, version_rows, sideboard_summary):
     - composition: per card actually submitted in maindecks — copies, games in
       deck, seen/drawn counts, hypergeometric expected draws, and win rates
-      when seen vs not seen (the dead-weight report).
-    - versions: distinct submitted-decklist snapshots over time with W/L and
-      the diff against the previous version.
+      when seen vs not seen (the dead-weight report). ``copies`` is the
+      quantity in the newest registered list; a card that was only ever
+      boarded in after game 1 carries ``post_board_only``.
+    - versions: distinct registered lists over time with W/L and the diff
+      against the previous version. A post-board game counts under the
+      version of its match's game 1 (else the newest version so far).
     - sideboard: Bo3 game-1 vs post-board record plus most-boarded cards.
+
+    With no registered list in view, every submitted list stands in for one.
     """
     games = _dict_rows(
         conn.execute(
@@ -1197,10 +1222,20 @@ def _deck_decklist_analysis(
 
     # --- Composition / dead-weight rows ---
     composition: Dict[str, Dict[str, Any]] = {}
+    listed_games = [game for game in games if deck_rows_by_game.get(game["game_id"])]
+    registered_ids = {
+        game["game_id"]
+        for game in listed_games
+        if _is_registered_list_game(game.get("game_number"))
+    }
+    if not registered_ids:
+        # Only post-board lists in view: they stand in for the deck's list.
+        registered_ids = {game["game_id"] for game in listed_games}
     latest_game_with_deck = None
-    for game in games:
-        if deck_rows_by_game.get(game["game_id"]):
+    for game in listed_games:
+        if game["game_id"] in registered_ids:
             latest_game_with_deck = game["game_id"]
+    in_registered_list: Set[str] = set()
     for game in games:
         game_id = game["game_id"]
         deck_cards = deck_rows_by_game.get(game_id)
@@ -1231,6 +1266,8 @@ def _deck_decklist_analysis(
             )
             quantity = int(row["quantity"] or 0)
             entry["games_in_deck"] += 1
+            if game_id in registered_ids:
+                in_registered_list.add(clean)
             if game_id == latest_game_with_deck:
                 entry["copies"] = quantity
             copies_seen = seen_cards.get(clean, 0)
@@ -1256,6 +1293,10 @@ def _deck_decklist_analysis(
         if not entry["copies"]:
             # Card only in older versions; report the most common quantity seen.
             entry["copies"] = 0
+        if entry["display_name"] not in in_registered_list:
+            # Boarded in after game 1 only: a sideboard card, never cut from
+            # the deck. Set only when true, so other rows keep their shape.
+            entry["post_board_only"] = True
         decided_seen = entry["wins_when_seen"] + entry["losses_when_seen"]
         decided_not = entry["wins_when_not_seen"] + entry["losses_when_not_seen"]
         entry["seen_pct"] = (
@@ -1295,11 +1336,28 @@ def _deck_decklist_analysis(
         )
         signature_by_game[game["game_id"]] = signature
 
+    # Each match's game 1: its lowest-numbered game with a registered list.
+    match_base: Dict[Any, Tuple] = {}
+    match_base_key: Dict[Any, Tuple[int, int]] = {}
+    for position, game in enumerate(listed_games):
+        match_id = game.get("match_id")
+        if match_id is None or game["game_id"] not in registered_ids:
+            continue
+        key = (int(game.get("game_number") or 1), position)
+        if match_id not in match_base_key or key < match_base_key[match_id]:
+            match_base_key[match_id] = key
+            match_base[match_id] = signature_by_game[game["game_id"]]
+
     version_rows: List[Dict[str, Any]] = []
     version_index: Dict[Tuple, Dict[str, Any]] = {}
+    # Post-board games, with how many versions existed when each was played.
+    post_board_games: List[Tuple[Dict[str, Any], int]] = []
     for game in games:
         signature = signature_by_game.get(game["game_id"])
         if signature is None:
+            continue
+        if game["game_id"] not in registered_ids:
+            post_board_games.append((game, len(version_rows)))
             continue
         version = version_index.get(signature)
         if version is None:
@@ -1330,6 +1388,21 @@ def _deck_decklist_analysis(
             version_index[signature] = version
             version_rows.append(version)
         version["last_played"] = game.get("started_at")
+        version["games"] += 1
+        if game.get("outcome") == "win":
+            version["wins"] += 1
+        elif game.get("outcome") == "loss":
+            version["losses"] += 1
+    for game, versions_so_far in post_board_games:
+        base = match_base.get(game.get("match_id"))
+        version = version_index.get(base) if base is not None else None
+        if version is None:
+            if not versions_so_far:
+                continue
+            version = version_rows[versions_so_far - 1]
+        started_at = game.get("started_at")
+        if started_at and (not version["last_played"] or started_at > version["last_played"]):
+            version["last_played"] = started_at
         version["games"] += 1
         if game.get("outcome") == "win":
             version["wins"] += 1
@@ -3244,7 +3317,8 @@ def _deck_color_map(
 ) -> Dict[str, str]:
     """WUBRG colors per deck, judged lands-first from real casting requirements.
 
-    Preferred evidence is the newest submitted decklist; decks tracked before
+    Preferred evidence is the newest registered decklist (a game 2 or 3's
+    sideboarded list only when the deck has nothing else); decks tracked before
     decklist capture existed fall back to the cards they were observed
     playing (max copies seen in any one game as the quantity). Both paths
     feed _score_deck_colors: land identities dominate, only strictly
@@ -3275,7 +3349,9 @@ def _deck_color_map(
                             p.game_id AS game_id,
                             ROW_NUMBER() OVER (
                               PARTITION BY p.deck_name
-                              ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
+                              ORDER BY
+                                CASE WHEN {_REGISTERED_LIST_SQL} THEN 0 ELSE 1 END,
+                                COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
                             ) AS rn
                           FROM participants p
                           JOIN games g ON g.id = p.game_id
@@ -3483,7 +3559,8 @@ def _deck_export_snapshot(
     params: List[Any],
     deck_name: str,
 ) -> Dict[str, Any]:
-    """Return an exact Arena export from the newest submitted deck snapshot."""
+    """Return an exact Arena export from the newest registered deck snapshot
+    (a post-board game's only when no game in view registered a list)."""
     unavailable = {
         "available": False,
         "source_game_id": None,
@@ -3506,6 +3583,7 @@ def _deck_export_snapshot(
             WHERE dc.game_id = g.id
           )
         ORDER BY
+          CASE WHEN {_REGISTERED_LIST_SQL} THEN 0 ELSE 1 END,
           COALESCE(m.started_at, g.started_at, g.ended_at) DESC,
           CASE WHEN g.game_number = 1 THEN 0 ELSE 1 END,
           COALESCE(g.started_at, g.ended_at) ASC
@@ -5018,7 +5096,8 @@ def _latest_inventory(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
 def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
     """Flood / screw / normal split across a deck's games, plus land count.
 
-    Lands and deck size come from the newest submitted decklist; the per-game
+    Lands and deck size come from the newest registered decklist (see
+    ``_is_registered_list_game``; any newest list when none is); the per-game
     classification reuses the shared draw-quality rules. Games with no visible
     cards (nothing to classify) are excluded from the split.
     """
@@ -5034,7 +5113,8 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
     )
     game_rows = conn.execute(
         f"""
-        SELECT g.id, p.id AS participant_id, p.deck_size, {summary_columns}
+        SELECT g.id, p.id AS participant_id, p.deck_size, {summary_columns},
+               {_REGISTERED_LIST_SQL} AS registered
         FROM games g
         JOIN matches m ON m.id = g.match_id
         JOIN participants p ON p.game_id = g.id AND p.role = 'player'
@@ -5053,8 +5133,10 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
         conn, [(row[1], row[2]) for row in game_rows if not row[8]]
     )
     # The two games whose whole draw quality is read: the newest (rows are
-    # newest-first) with its own submitted list, and the newest classified.
+    # newest-first) with its own registered list (else its own list of any
+    # game), and the newest classified.
     newest_listed: Optional[Tuple[str, Optional[int]]] = None
+    newest_any_listed: Optional[Tuple[str, Optional[int]]] = None
     newest_classified: Optional[Tuple[str, Optional[int]]] = None
     for (
         _game_id,
@@ -5066,6 +5148,7 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
         land_draws,
         land_flags,
         has_summary,
+        registered,
     ) in game_rows:
         if has_summary:
             # A stored summary is always of a game with its own list.
@@ -5083,8 +5166,11 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
             cards_seen, lands_seen = summary.cards_seen, summary.lands_seen
             total_draws, land_draws = summary.total_draws, summary.land_draws
             is_flood, is_screw = summary.is_flood, summary.is_screw
-        if newest_listed is None and own_list:
-            newest_listed = (participant_id, row_deck_size)
+        if own_list:
+            if newest_listed is None and registered:
+                newest_listed = (participant_id, row_deck_size)
+            if newest_any_listed is None:
+                newest_any_listed = (participant_id, row_deck_size)
         if not cards_seen:
             continue
         sum_cards_seen += int(cards_seen or 0)
@@ -5099,6 +5185,8 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
             screw += 1
         else:
             normal += 1
+    if newest_listed is None:
+        newest_listed = newest_any_listed
     wanted = [entry for entry in (newest_listed, newest_classified) if entry is not None]
     details = {pid: computed[pid] for pid, _ in wanted if pid in computed}
     details.update(
@@ -5111,7 +5199,7 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
     if newest_classified is not None and newest_classified[0] in details:
         expected_land_pct = details[newest_classified[0]].get("expected_land_rate")
     classified = flood + screw + normal
-    # The deck's land ratio comes from its newest submitted decklist (the same
+    # The deck's land ratio comes from its newest registered decklist (the same
     # numbers shown in Land Statistics); only decks with no decklist at all
     # fall back to the per-game estimate.
     if lands is not None and deck_size:

@@ -2507,14 +2507,17 @@ def test_deck_detail_reports_composition_and_versions(tmp_path):
     assert mountain["win_rate_when_seen"] == 100.0
     assert mountain["win_rate_when_not_seen"] == 0.0
 
+    # game-2 is the match's post-board game: its swaps are no new version,
+    # and it counts under game 1's.
     versions = detail["versions"]
-    assert len(versions) == 2
-    assert versions[0]["games"] == 1
+    assert len(versions) == 1
+    assert versions[0]["games"] == 2
     assert versions[0]["wins"] == 1
-    assert versions[1]["games"] == 1
-    assert versions[1]["losses"] == 1
-    assert versions[1]["added"] == ["2x Sheltered by Ghosts"]
-    assert versions[1]["removed"] == ["2x Mouse Mentor"]
+    assert versions[0]["losses"] == 1
+    assert versions[0]["added"] == [] and versions[0]["removed"] == []
+    assert composition["Mouse Mentor"]["copies"] == 4
+    assert composition["Sheltered by Ghosts"]["post_board_only"] is True
+    assert "post_board_only" not in mountain
 
     sideboard = detail["sideboard"]
     assert sideboard is not None
@@ -3869,6 +3872,13 @@ def test_deck_land_profile_expected_lands_from_newest_decklist(tmp_path):
             "update game_deck_cards set quantity = 22 "
             "where game_id = 'game-2' and display_name = 'Mountain'"
         )
+        # game-2 opens a match of its own: its list is a registered one, not
+        # game 1's list with sideboard swaps.
+        conn.execute(
+            "insert into matches (id, session_id, format, queue, event_name, best_of) "
+            "values ('match-2', 'session-1', 'Play', 'Play', 'Play', 1)"
+        )
+        conn.execute("update games set match_id = 'match-2', game_number = 1 where id = 'game-2'")
 
     profile = deck_detail(db_path, "Boros Mouse")["land_profile"]
     assert profile["deck_size"] == 58
