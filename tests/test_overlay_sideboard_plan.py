@@ -103,14 +103,12 @@ def test_nothing_without_a_plan_or_an_earlier_match(tmp_path):
 
 @pytest.mark.parametrize(
     "case",
-    ["in_game", "bo1", "over", "conceded", "offline", "other_deck", "no_table", "no_name"],
+    ["in_game", "bo1", "over", "offline", "other_deck", "no_table", "no_name"],
 )
 def test_no_plan_outside_the_games_of_an_open_bo3(tmp_path, case):
     games = [_game(1, "win")]
     if case == "over":
         games = [_game(1, "win"), _game(2, "win", 0, MAIN)]
-    if case == "conceded":
-        games = [_game(1, "win", reason="Opponent conceded")]
     db_path = _db(tmp_path, games)
     _plan(db_path)
     status = _status()
@@ -152,3 +150,65 @@ def test_the_overlay_memo_sees_a_saved_plan(tmp_path):
     body, new_etag = live_api.overlay_response(db_path)
     assert new_etag != etag
     assert json.loads(body)["sideboard_plan"]["source"] == "plan"
+
+
+def test_a_conceded_game_does_not_end_the_match(tmp_path):
+    """Arena plays game 2 after an opponent concedes game 1 (7 of the 8 real
+    gaps between Bo3 games followed a concession): the plan shows."""
+    db_path = _db(tmp_path, [_game(1, "win", reason="Opponent conceded/disconnected")])
+    _plan(db_path)
+    body = _payload(db_path, _status())
+    assert body["source"] == "plan" and body["next_game"] == 2
+    assert body["chooser"] == "them"
+
+
+def test_a_deck_name_keeps_its_spacing(tmp_path):
+    db_path = _db(tmp_path, [{**_game(1, "loss"), "deck": "Golgari  Midrange "}], earlier=False)
+    sideboard_plans.save_plan(
+        db_path,
+        {
+            "deck": "Golgari  Midrange ",
+            "opponent": "Lifegain",
+            "cards_in": [{"name": "Duress", "quantity": 1}],
+        },
+    )
+    body = _payload(db_path, _status(deck="Golgari  Midrange "))
+    assert body["source"] == "plan" and body["deck"] == "Golgari  Midrange "
+    assert _payload(db_path, _status(deck="Golgari Midrange")) is None
+
+
+def test_two_saves_in_one_second_change_the_overlay(tmp_path, monkeypatch):
+    db_path = _db(tmp_path, [_game(1, "loss")], earlier=False)
+    with sqlite3.connect(db_path) as conn:
+        status = _status(updated=datetime.now())
+        conn.execute(
+            "insert or replace into live_status (id, session_id, updated_at, in_game, "
+            "last_game_json) values (1, 's', ?, 0, ?)",
+            (status["updated_at"], status["last_game_json"]),
+        )
+    monkeypatch.setattr(sideboard_plans, "_now", lambda: "2026-06-10T12:00:00+00:00")
+    _plan(db_path)
+    first, etag = live_api.overlay_response(db_path)
+    sideboard_plans.save_plan(
+        db_path,
+        {"deck": "Golgari Midrange", "opponent": "Lifegain", "note": "Changed in the same second."},
+    )
+    second, new_etag = live_api.overlay_response(db_path)
+    assert new_etag != etag
+    assert json.loads(second)["sideboard_plan"]["note"] == "Changed in the same second."
+
+
+def test_another_process_save_changes_the_key(tmp_path):
+    """Saves from another process do not bump this process's counter: the
+    newest save, to the microsecond, and the row count still move the key."""
+    db_path = _db(tmp_path, [_game(1, "loss")], earlier=False)
+    status = _status(updated=datetime.now())
+    live_api._poll_live_status(db_path.resolve().as_uri() + "?mode=ro")
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    before = live_api._sideboard_inputs(uri, status)
+    _plan(db_path)
+    after = live_api._sideboard_inputs(uri, status)
+    assert before[2] != after[2]
+    with sqlite3.connect(db_path) as conn:
+        stamp = conn.execute("select updated_at from sideboard_plans").fetchone()[0]
+    assert len(stamp.split(".")[-1]) >= 6

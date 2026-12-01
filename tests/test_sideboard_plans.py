@@ -310,3 +310,22 @@ def test_http_guards(tmp_path):
         conn.execute("DROP TABLE sideboard_plans")
     status, body = _request(db_path, "POST", "/api/sideboard-plans", _plan())
     assert status == 409 and "Open the tracker once" in body["error"]
+
+
+def test_a_deck_name_is_stored_and_found_exactly_as_the_games_carry_it(tmp_path):
+    db_path = _db(tmp_path)
+    name = " Golgari  Midrange  "
+    saved = sideboard_plans.save_plan(db_path, _plan(deck=name, deck_id=None))
+    assert saved["own_deck"] == name
+    with sqlite3.connect(db_path) as conn:
+        assert sideboard_plans.read_plan(conn, name, "Control")["own_deck"] == name
+        assert sideboard_plans.read_plan(conn, "Golgari Midrange", "Control") is None
+    status, body = _request(
+        db_path, "GET", f"/api/sideboard-plans?group=Control&deck={quote(name)}"
+    )
+    assert status == 200 and body["plan"]["own_deck"] == name
+    with pytest.raises(sideboard_plans.PlanRefused):
+        sideboard_plans.save_plan(db_path, _plan(deck="   "))
+    assert sideboard_plans.remove_plan(db_path, {"deck": name, "opponent": "Control"}) == {
+        "removed": True
+    }

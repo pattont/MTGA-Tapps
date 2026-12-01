@@ -178,6 +178,12 @@ describe('the deck picker', () => {
     expect(defaultDeck([], [])).toBeNull();
   });
 
+  it('matches the deck name exactly as the games carry it', () => {
+    const spaced = plan({ own_deck: 'Golgari  Midrange ', own_deck_id: null });
+    expect(planFor([spaced], 'Golgari  Midrange ', null)).toBe(spaced);
+    expect(planFor([spaced], 'Golgari Midrange', null)).toBeNull();
+  });
+
   it('finds a renamed deck by its Arena id', () => {
     expect(planFor([plan()], 'Golgari Rot', 'arena-1')?.own_deck).toBe('Golgari Midrange');
     expect(planFor([plan()], 'Golgari Rot', null)).toBeNull();

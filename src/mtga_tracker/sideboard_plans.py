@@ -23,6 +23,7 @@ the local plan winning a clash (``merge_plans``).
 
 import re
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -97,8 +98,9 @@ def create_tables(conn: sqlite3.Connection) -> None:
 
 def clean_card_name(name: str) -> str:
     """A card's plan key: the display name without the tracker's trailing
-    "(Type)" (``dashboard._clean_card_name``'s rule), inner spaces as one."""
-    text = " ".join(str(name).split())
+    "(Type)", exactly ``dashboard._clean_card_name``'s rule, so a plan line
+    and the evidence name a card alike."""
+    text = str(name)
     cleaned = _TYPE_SUFFIX_RE.sub("", text).strip()
     return cleaned or text
 
@@ -229,6 +231,19 @@ def plans_against(conn: sqlite3.Connection, opponent: str) -> List[Dict[str, Any
 # --- validation ----------------------------------------------------------------
 
 
+def _exact(value: Any, label: str) -> str:
+    """A deck or opponent name exactly as given (games carry deck names with
+    any spacing, and a plan is found by the name as stored): text with
+    something besides spaces, at most ``MAX_NAME_LENGTH`` characters."""
+    if not isinstance(value, str):
+        raise PlanRefused(400, f"{label} must be text.")
+    if not value.strip():
+        raise PlanRefused(400, f"{label} is required.")
+    if len(value) > MAX_NAME_LENGTH:
+        raise PlanRefused(400, f"{label} can be at most {MAX_NAME_LENGTH} characters.")
+    return value
+
+
 def _text(value: Any, label: str, required: bool = True, limit: int = MAX_NAME_LENGTH) -> str:
     if value is None and not required:
         return ""
@@ -262,7 +277,7 @@ def _lines(value: Any, label: str) -> List[Dict[str, Any]]:
     for item in value:
         if not isinstance(item, dict):
             raise PlanRefused(400, f"Each line of {label} needs a name and a quantity.")
-        name = clean_card_name(_text(item.get("name"), "A card name"))
+        name = clean_card_name(_exact(item.get("name"), "A card name"))
         quantity = item.get("quantity")
         if isinstance(quantity, bool) or not isinstance(quantity, int):
             raise PlanRefused(400, f"{name}: the quantity must be a whole number.")
@@ -281,8 +296,8 @@ def _lines(value: Any, label: str) -> List[Dict[str, Any]]:
 
 def _key(payload: Dict[str, Any]) -> Tuple[str, str, str, str]:
     return (
-        _text(payload.get("deck"), "Your deck"),
-        _text(payload.get("opponent"), "The opponent deck"),
+        _exact(payload.get("deck"), "Your deck"),
+        _exact(payload.get("opponent"), "The opponent deck"),
         _choice(payload.get("kind"), "kind", KINDS),
         _choice(payload.get("side"), "side", SIDES),
     )
@@ -337,7 +352,23 @@ def clean_plan(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # To the microsecond: the overlay's memo key reads the newest save.
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+_generation = 0
+_generation_lock = threading.Lock()
+
+
+def generation() -> int:
+    """Plan writes made by this process (the overlay's memo key)."""
+    return _generation
+
+
+def _note_written() -> None:
+    global _generation
+    with _generation_lock:
+        _generation += 1
 
 
 def _write(db_path: Path, work: Any) -> Any:
@@ -425,7 +456,10 @@ def save_plan(db_path: Path, payload: Any) -> Dict[str, Any]:
         ).fetchone()
         return _plan_body(conn, saved)
 
-    return _write(db_path, work)
+    try:
+        return _write(db_path, work)
+    finally:
+        _note_written()
 
 
 def remove_plan(db_path: Path, payload: Any) -> Dict[str, Any]:
@@ -444,7 +478,10 @@ def remove_plan(db_path: Path, payload: Any) -> Dict[str, Any]:
         conn.execute(f"DELETE FROM {PLANS_TABLE} WHERE id = ?", (row[0],))
         return {"removed": True}
 
-    return _write(db_path, work)
+    try:
+        return _write(db_path, work)
+    finally:
+        _note_written()
 
 
 def merge_plans(conn: sqlite3.Connection, schema: str) -> int:

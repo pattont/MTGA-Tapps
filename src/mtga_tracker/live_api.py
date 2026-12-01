@@ -1623,9 +1623,11 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
 def _sideboard_inputs(db_uri: str, status: Optional[Dict[str, Any]]) -> Optional[Tuple[Any, ...]]:
     """What the between-games sideboard plan reads beyond the frozen game
     (already in the key): the opponent deck names stored on the frozen
-    match's games (Deck AI names them seconds after a game) and the plan
-    table's newest save and row count. One indexed read each on the poll
-    connection, and none during a game."""
+    match's games (Deck AI names them seconds after a game), the plan
+    writes of this process (``sideboard_plans.generation``) and, for writes
+    from another process, the plan table's newest save (to the microsecond)
+    and row count: every write changes one of them. One indexed read each
+    on the poll connection, and none during a game."""
     if not status or status.get("in_game") or not status.get("last_game_json"):
         return None
     try:
@@ -1654,7 +1656,7 @@ def _sideboard_inputs(db_uri: str, status: Optional[Dict[str, Any]]) -> Optional
             ).fetchone()
         except sqlite3.Error:
             plans = None
-    return (names, tuple(plans) if plans else None)
+    return (names, sideboard_plans.generation(), tuple(plans) if plans else None)
 
 
 def _day_totals(db_uri: str, day: str) -> Optional[Tuple[Any, ...]]:
@@ -1891,9 +1893,15 @@ def _overlay_sideboard_plan(
     place of the library: the saved sideboard plan for the deck being played
     against the opponent deck's group (``sideboard_plans``), or with none the
     swaps of the last finished match against it (``_last_match_swaps``).
-    None during a game, in Bo1, limited or Brawl, after the match is over
-    (``matchup_sideboard.match_finished``), before game 1 is saved, without
-    an opponent deck name, and with nothing to show."""
+    None during a game, in Bo1, limited or Brawl, once a side has two game
+    wins (``matchup_sideboard.match_finished``), before game 1 is saved,
+    without an opponent deck name, and with nothing to show.
+
+    A conceded game does not end a Bo3 (Arena plays game 2 after "Opponent
+    conceded" in game 1), and the database holds no match-complete signal:
+    ``matches.ended_at`` and ``winner_participant_id`` follow the last saved
+    game. So after an opponent leaves a match at 1–0 the plan stays up until
+    the next game starts (the frozen game is then the new match's)."""
     from .deck_names import group_of
     from .matchup_sideboard import match_finished
 
@@ -1903,8 +1911,9 @@ def _overlay_sideboard_plan(
     if not frozen:
         return None
     match_id = frozen.get("match_id")
-    deck = str(frozen.get("deck_name") or "").strip()
-    if not match_id or not deck:
+    # The deck name exactly as the games carry it: plans are keyed by it.
+    deck = frozen.get("deck_name")
+    if not match_id or not isinstance(deck, str) or not deck.strip():
         return None
     try:
         row = conn.execute(
