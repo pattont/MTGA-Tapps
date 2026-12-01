@@ -355,10 +355,41 @@ Primary code paths:
   /api/matchup/sideboard?opponent_deck=|group=&deck=&...` through `cached_response`.
   Names resolve through `dashboard._matchup_asked` / `_matchup_scopes`, which
   `matchup_detail` shares, over the page's filters without its deck filter (`decks`, the
-  picker, comes from that). Constructed Bo3 games only; a match counts when it finished
-  (`match_finished`: two game wins; a conceded game does not end a Bo3, and nothing
-  stored marks a match complete, so a 1–0 concession is `left_out`). The matches with a
+  picker, comes from that). Constructed Bo3 games only; a match counts when it is over
+  by `match_results`' rule (`match_finished`), else it is `left_out`; `inferred_matches`
+  counts the counted ones settled from a 1-0 stop. The matches with a
   game in view are picked first, then all their games read (a match is judged whole).
+- `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
+  Arena ends every match with one `MatchGameRoomStateChangedEvent` (`stateType`
+  `MatchGameRoomStateType_MatchCompleted`) carrying `finalMatchResult`; its
+  `MatchScope_Match` entry names the winning team and the reason. A conceded game does
+  not end a Bo3 (game 2 follows game 1's concession); a conceded or abandoned match
+  does, and the event can come during sideboarding with no game on. The tracker
+  (`_capture_match_result`, called from `_process_line` for every line) maps the
+  winning team to the player through the room's `reservedPlayers`: the local seat
+  (`game_state.player_seat_id`, for this match or right after its last game) and the
+  room's addressee (`Match to <userId>:`) must agree when both are known; otherwise
+  nothing is stored and one diagnostics line says so. It writes `matches.match_result`
+  (`win`/`loss`/`draw`), `match_result_reason` (Arena's) and `match_result_source`
+  `arena` by `raw_match_id` (else the tracker's id), at once when the row exists, else
+  after the game save (`_after_game_saved_match_results`, under `WRITE_LOCK`, never
+  costs the game). `settle` works out the result of every Bo3 match without Arena's:
+  two game wins (`games`); one side ahead and certainly over, that is a later game of
+  another match or a last game `SETTLE_AFTER` (2 h) past, so a tracker restarted
+  between game 1 and game 2 settles nothing (`inferred`, the side ahead); level stays
+  NULL. It reworks `games`/`inferred` results each run (a merged or repaired game can
+  change them) and never touches `arena`. It runs in migration 44, at every store
+  connect (after the migrations) and after each saved game. The one rule
+  (`match_outcome` / `outcome_sql`): stored result, else two game wins, else not
+  finished; readers check `columns_ready` (the dashboard never migrates) and without
+  the columns answer as before. Readers: the evidence, the overlay's
+  `_overlay_sideboard_plan` (its memo key reads the match's stored result) and
+  `dashboard._matchup_bo3_matches` use the rule; `top_opponents`, `opponents_list`, the
+  opponent page's match summary, `_match_level_results` (the match record and streaks)
+  and the ranked match rows take a stored result first and otherwise answer exactly as
+  before (`won_sql`/`lost_sql`/`stored_join`; with no columns the SQL is the old SQL).
+  `all_games` / the opponent page's per-game `match_wins`/`match_losses`, Challenges'
+  per-friend record and the UI's Bo3 rollup still decide by the games.
   Swaps are each later game's main deck against game 1 of the same match by
   `game_number`. One statement per name or participant-id slice, never per game.
   Unlike the deck page's older Sideboarding (Bo3) section, which diffs against the game

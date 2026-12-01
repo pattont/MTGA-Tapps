@@ -33,7 +33,9 @@ replaces the address, so Back still leaves the page.
 - **Best-of-3 record.** Game 1 and games 2–3, on the play, on the draw and all, each a
   win rate over its record on the matchup grid's tint (bracketed under five decided
   games), then Game 2, Game 3 and Matches. Counted over finished matches only; a hint
-  says how many unfinished ones were left out.
+  says how many unfinished ones were left out, and another how many were counted from
+  where they stopped (a player left one game ahead, and Arena's own result was not
+  recorded).
 - **What you boarded.** One row per card and direction that changed between game 1 and
   a later game of the same match: a split bar (out left, in right) with the copies,
   "Made in" N of M post-board games, the record of those games (W–L only, no rates)
@@ -55,15 +57,21 @@ shows the same view.
 
 ## Rules
 
-- **Finished match.** A Bo3 match counts when one side has two game wins. A conceded game does not end a Best-of-3: Arena plays game 2 after an
-  opponent concedes game 1 (in the owner's history 7 of the 8 times a Bo3 game was
-  followed by another, it followed a concession), and the database holds no
-  match-complete signal (`matches.ended_at` and `winner_participant_id` follow the last
-  saved game; the tracker's `arena_match_over` is never stored). So a 1–0 match an
-  opponent left counts as unfinished.
-  Others are left out of the record, the swaps and the "made" counts (`left_out`, the
-  "N unfinished matches left out" hint), and the overlay treats the match as still open:
-  after an opponent leaves at 1–0 the plan stays up until the next game starts.
+- **Finished match.** A Bo3 match counts when it is over by `match_results`' one rule:
+  its stored result, else two game wins. A conceded game does not end a Best-of-3:
+  Arena plays game 2 after an opponent concedes game 1 (in the owner's history 7 of the
+  8 times a Bo3 game was followed by another, it followed a concession). A conceded
+  match does, and Arena says so once per match (a `MatchGameRoomStateChangedEvent` in
+  state `MatchCompleted` with `finalMatchResult`, whose `MatchScope_Match` entry names
+  the winning team). The tracker stores it on the match row (`matches.match_result`,
+  `match_result_reason`, `match_result_source` `arena`; migration 44), also when it
+  comes during sideboarding with no game on. A match without it is settled from its
+  games once it is certainly over: two game wins (`games`), or one side ahead with a
+  later game of another match after it or its last game two hours past (`inferred`, the
+  side ahead). A level match (1–1) stays unknown. Unknown matches are left out of the
+  record, the swaps and the "made" counts (`left_out`, the "N unfinished matches left
+  out" hint), and `inferred_matches` counts the settled ones in view for a short note.
+  The overlay hides the plan as soon as the match has a result.
 - **All of a match's games.** The matches with a game in view (the opponent's shown
   name, the page's filters and the deck) are picked first, then every saved game of
   them is read, so a filter that cuts a match in two does not change how it is judged.

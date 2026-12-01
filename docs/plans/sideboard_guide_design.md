@@ -202,8 +202,10 @@ One row per card that changed between game 1 and a later game of the same match:
 
 ## Unfinished matches
 
-A Bo3 match counts in the evidence only when it finished: one side has two game wins.
-Every other Bo3 match is left out of the tab's record, swaps and "made" counts.
+A Bo3 match counts in the evidence only when it finished, by the rule in
+`match_results.py`: its stored result (Arena's own, stored since migration 44, or
+settled from its games once it is certainly over), else two game wins. Every other Bo3
+match is left out of the tab's record, swaps and "made" counts.
 
 A first version also took a match whose last saved game ended by concession as over,
 from a guess in the investigation query (`incomplete.sql`) that Arena ends the whole
@@ -213,8 +215,10 @@ was followed by another, it followed a concession. Nor does the database hold a
 match-complete signal: `matches.ended_at` and `winner_participant_id` are rewritten at
 each game's end and always equal the last saved game's (checked on all 21 Bo3 matches of
 a copy), and the tracker's in-memory `arena_match_over` (Arena's
-`MatchState_MatchComplete` / `finalMatchResult`) is not stored. So a 1–0 match an
-opponent left is unfinished, and shown in the "N unfinished matches left out" hint.
+`MatchState_MatchComplete` / `finalMatchResult`) was not stored. Migration 44 stores
+Arena's match result (`finalMatchResult`'s `MatchScope_Match` entry) and settles the
+history: a match stopped one game ahead and certainly over counts for the side ahead
+(`inferred`), a level one stays unknown. See [the reference](../SIDEBOARD_GUIDE.md).
 
 A match is judged on all of its saved games: the matches with a game in view are picked
 first (the opponent's shown name, the page's filters and the own deck), then every game
@@ -422,9 +426,8 @@ swaps · Your plan", or the last match's date and record · "Last match").
 
 - `/api/overlay` carries it as `sideboard_plan` (`live_api._overlay_sideboard_plan`):
   null during a game, in Bo1, once a side has two game wins, when the tracker is off,
-  and when there is nothing to show. With no stored match-complete signal (see
-  [Unfinished matches](#unfinished-matches)), after an opponent leaves at 1–0 the plan
-  stays up until the next game starts. Its inputs are the frozen last game
+  and when there is nothing to show. Once Arena's match result is stored (a player
+  conceded or left the match, even during sideboarding), the plan comes off. Its inputs are the frozen last game
   (`last_game_json`, already in the memo key), the match's saved games, the opponent's
   shown deck name and the plan table; the memo key adds the frozen match's opponent
   rows, the process's plan-write counter and the plan table's newest `updated_at` (to
