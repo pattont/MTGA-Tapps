@@ -17,6 +17,7 @@ const DELETED = [
 
 const KEPT = [
   "Deck Manager's saved decks, their revisions and collections",
+  'Your sideboard plans (the Sideboard guide on each matchup page)',
   'Your Arena account and the decks in Arena. A reset never touches Arena.',
   'Your settings: Deck AI keys, overlay, Stream Kit links, startup and backup folder',
   'The last wildcard, gold and gem counts the tracker saw',

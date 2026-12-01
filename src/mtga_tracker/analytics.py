@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import game_derived
+from . import game_derived, sideboard_plans
 from .date_repair import repair_swapped_log_dates
 from .log_sanitize import scrub_raw_log
 from .payload_codec import compress_payload, decode_payload
@@ -615,6 +615,9 @@ class AnalyticsStore:
             VALUES (1, datetime('now'));
             """
         )
+        # The player's sideboard plans (sideboard_plans.py); migration 43 adds
+        # them to an older database. Both paths are idempotent.
+        sideboard_plans.create_tables(conn)
         AnalyticsStore.ensure_table_column(conn, "game_events", "player_life", "INTEGER")
         # A game_derived table made before its summary columns existed.
         for column_name, column_type in game_derived.SUMMARY_COLUMNS:
@@ -799,6 +802,7 @@ class AnalyticsStore:
             (40, AnalyticsStore._migrate_v40_deck_match),
             (41, AnalyticsStore._migrate_v41_deck_name_renames),
             (42, AnalyticsStore._migrate_v42_damage_from_annotations),
+            (43, AnalyticsStore._migrate_v43_sideboard_plans),
         )
 
     @staticmethod
@@ -1412,6 +1416,13 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v43_sideboard_plans(conn: sqlite3.Connection) -> None:
+        """Add the player's sideboard plans (``sideboard_plans``): a plan
+        per own deck and opponent archetype group, and its cards in and out.
+        Empty until the player saves one."""
+        sideboard_plans.create_tables(conn)
 
     @staticmethod
     def _migrate_v42_damage_from_annotations(conn: sqlite3.Connection) -> None:

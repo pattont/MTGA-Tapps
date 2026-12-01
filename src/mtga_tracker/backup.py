@@ -895,6 +895,8 @@ MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "s
                      "game_derived",
                      # Rules, not game rows: merged by name below (the local rule wins).
                      "deck_name_renames",
+                     # The player's sideboard plans: merged by key below (the local plan wins).
+                     "sideboard_plans", "sideboard_plan_cards",
                      "managed_decks", "managed_deck_revisions", "managed_deck_cards", "managed_deck_bindings", "managed_deck_collections"}
 
 
@@ -1002,6 +1004,9 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         from .deck_name_edits import merge_rules
 
         counts["deck_name_renames"] = merge_rules(conn, "src")
+        from .sideboard_plans import merge_plans
+
+        counts["sideboard_plans"] = merge_plans(conn, "src")
         # Merged rows are older than every startup watermark: the next launch
         # must run its repair passes over everything once more.
         if conn.execute(

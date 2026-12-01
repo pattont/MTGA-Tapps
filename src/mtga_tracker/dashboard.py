@@ -4873,6 +4873,9 @@ RESET_KEPT_TABLES = (
     "managed_deck_bindings",
     "managed_deck_collections",
     "managed_deck_transfers",
+    # The player's own sideboard plans: their writing, not tracked history.
+    "sideboard_plans",
+    "sideboard_plan_cards",
 )
 
 
