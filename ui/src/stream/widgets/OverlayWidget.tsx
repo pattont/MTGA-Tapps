@@ -5,6 +5,7 @@ import { shows, type DeckSort, type StreamOptions } from '../options';
 import {
   chooserText,
   deckColors,
+  planColors,
   frontFace,
   gameChips,
   libraryNotice,
@@ -246,11 +247,20 @@ function PlanRow({ card, side }: { card: PlanCard; side: 'in' | 'out' }) {
 }
 
 /** Between the games of a Bo3: the overlay's PlanView (overlay/src/components/PlanView.tsx). */
-export function PlanView({ plan, options }: { plan: OverlaySideboardPlan; options: StreamOptions }) {
+export function PlanView({
+  plan,
+  state,
+  options,
+}: {
+  plan: OverlaySideboardPlan;
+  /** The frozen game's library: the deck's colours, as the overlay's header takes them. */
+  state?: OverlayState | null;
+  options: StreamOptions;
+}) {
   const chooser = chooserText(plan);
   const [left, right] = planFooter(plan);
   const saved = plan.source === 'plan';
-  const colors = deckColors([...plan.cards_in, ...plan.cards_out]);
+  const colors = planColors(plan, state);
   return (
     <>
       <div className="head">
@@ -357,7 +367,7 @@ export function OverlayWidget({ options }: { options: StreamOptions }) {
     <div className={classes.join(' ')} style={style}>
       <div className="panel" role="group" aria-label="Deck panel">
         {plan ? (
-          <PlanView plan={plan} options={options} />
+          <PlanView plan={plan} state={state} options={options} />
         ) : live ? (
           <OverlayView payload={payload} options={options} />
         ) : (

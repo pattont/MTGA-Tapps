@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { DEMO_OVERLAY } from './demo';
 import { parseStreamOptions } from './options';
-import { chooserText, gameChips, planFooter, showsPlan } from './overlayView';
+import { chooserText, gameChips, planColors, planFooter, showsPlan } from './overlayView';
 import type { OverlayPayload, OverlaySideboardPlan } from './types';
 import { PlanView } from './widgets/OverlayWidget';
 
@@ -63,5 +63,20 @@ describe('the overlay widget between games (mirrors overlay/src/sideboardPlan.ts
     render(<PlanView plan={plan({ source: 'last_match', note: null })} options={{ ...options, opponent: false }} />);
     expect(screen.getByText('vs Opponent')).toBeTruthy();
     expect(screen.getByText('No plan saved. Last time you boarded:')).toBeTruthy();
+  });
+});
+
+describe('the plan header pips', () => {
+  it('come from the deck, as the overlay takes them, not from the swapped cards', () => {
+    const state = { cards: [{ mana_cost: '{1}{G}' }, { mana_cost: '{W/B}' }] } as unknown as Parameters<typeof planColors>[1];
+    expect(planColors(plan(), state)).toBe('WBG');
+    expect(planColors(plan(), { cards: [] } as unknown as Parameters<typeof planColors>[1])).toBe('B');
+    expect(planColors(plan(), null)).toBe('B');
+  });
+
+  it('draws the deck colours in the widget', () => {
+    const options = parseStreamOptions('?widget=overlay');
+    render(<PlanView plan={plan()} state={{ ...DEMO_OVERLAY.state!, cards: [{ ...DEMO_OVERLAY.state!.cards[0], mana_cost: '{R}' }] }} options={options} />);
+    expect(screen.getByRole('img', { name: 'Colors: R' })).toBeTruthy();
   });
 });

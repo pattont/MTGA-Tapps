@@ -149,6 +149,15 @@ export function planFooter(plan: OverlaySideboardPlan): [string, string] {
   return [`${shortDate(plan.match_date)}${record}`, 'Last match'];
 }
 
+/**
+ * The header's pips: the deck's colours from its list (the frozen game's
+ * library), as the overlay's Panel takes them; from the plan's cards only
+ * when no list is on hand.
+ */
+export function planColors(plan: OverlaySideboardPlan, state: Pick<OverlayState, 'cards'> | null | undefined): string {
+  return state && state.cards.length > 0 ? deckColors(state.cards) : deckColors([...plan.cards_in, ...plan.cards_out]);
+}
+
 /** A card's front face: the panel's rows are narrow. */
 export function frontFace(name: string): string {
   return name.split(' // ')[0];
