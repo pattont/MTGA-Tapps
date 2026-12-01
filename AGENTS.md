@@ -388,8 +388,20 @@ Primary code paths:
   opponent page's match summary, `_match_level_results` (the match record and streaks)
   and the ranked match rows take a stored result first and otherwise answer exactly as
   before (`won_sql`/`lost_sql`/`stored_join`; with no columns the SQL is the old SQL).
-  `all_games` / the opponent page's per-game `match_wins`/`match_losses`, Challenges'
-  per-friend record and the UI's Bo3 rollup still decide by the games.
+  The per-game rows the browser rolls a Bo3 up from (the snapshot's `recent`,
+  `all_games`, `_matchup_recent` and the opponent page's `games`) carry the match's
+  `match_result` (`dashboard._match_result_column`, only when the columns exist, so an
+  older database's payloads are byte-identical); `match_wins`/`match_losses` stay game
+  counts. Challenges' per-friend record (`dashboard.challenges`) uses
+  `stored_or_ahead` (stored result, else more game wins, as before); the UI's rollups
+  (Recent Games' `groupRecentGames` in `App.tsx`, the opponent page's
+  `groupOpponentGames`) use `ui/src/matchResult.ts` `matchOutcome`, the same rule
+  (change both). A match still being played has no stored result and reads as before.
+  When the stored result is not what the game score says (won game 1, then quit at the
+  sideboard screen), Recent Games' flyout reads "Game score: 1–0. Match lost: it ended
+  early." (`matchScore`) instead of "Match record: 1–0". All Games and the Challenges
+  list show one row a game, so they have no rollup to switch; the Challenges page's
+  streaks and Bragging rights count games or the per-friend rows.
   Swaps are each later game's main deck against game 1 of the same match by
   `game_number`. One statement per name or participant-id slice, never per game.
   Unlike the deck page's older Sideboarding (Bo3) section, which diffs against the game
