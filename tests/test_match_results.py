@@ -539,3 +539,75 @@ def test_a_sideboard_quit_ends_the_overlay_plan_and_adds_no_game(tmp_path, game_
         "wins": int(game_one == "win"),
         "losses": int(game_one == "loss"),
     }
+
+
+# --- the per-game rows the browser rolls a Bo3 up from --------------------------
+
+
+def _friend_history(tmp_path):
+    return _build(
+        tmp_path,
+        [
+            # Won game 1, then the match was lost at the sideboard screen.
+            ("q", "DirectGame", 3, "2026-06-01", [_game(1, "win")]),
+            ("full", "DirectGame", 3, "2026-06-02", [_game(1, "win"), _game(2, "win", 0)]),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "stored, expected",
+    [
+        ("loss", (1, 1)),  # disagrees with the games: the stored result
+        ("win", (2, 0)),  # agrees
+        (None, (2, 0)),  # none stored: more game wins, as before
+    ],
+)
+def test_challenges_count_a_friend_match_by_its_stored_result(tmp_path, stored, expected):
+    db_path = _friend_history(tmp_path)
+    if stored:
+        _store_result(db_path, "q", stored)
+    friend = dashboard.challenges(db_path)["friends"][0]
+    assert (friend["wins"], friend["losses"]) == expected
+    assert friend["matches"] == 2 and friend["games"] == 3
+
+
+def test_challenges_without_the_columns_read_as_before(tmp_path):
+    db_path = _friend_history(tmp_path)
+    _drop_columns(db_path)
+    body = dashboard.challenges(db_path)
+    assert (body["friends"][0]["wins"], body["friends"][0]["losses"]) == (2, 0)
+    assert all("match_result" not in row for row in body["games"])
+
+
+def test_game_rows_carry_the_stored_result_only_with_the_columns(tmp_path):
+    db_path = _friend_history(tmp_path)
+    _store_result(db_path, "q", "loss")
+    rows = {row["game_id"]: row for row in dashboard.all_games(db_path)["games"]}
+    assert rows["q-1"]["match_result"] == "loss"
+    assert (rows["q-1"]["match_wins"], rows["q-1"]["match_losses"]) == (1, 0)
+    assert rows["full-1"]["match_result"] is None
+    opponent = dashboard.opponent_detail(db_path, "Them")["games"]
+    assert {row["game_id"]: row["match_result"] for row in opponent}["q-1"] == "loss"
+    recent = dashboard.dashboard_snapshot(db_path)["recent"]
+    assert {row["game_id"]: row["match_result"] for row in recent}["q-1"] == "loss"
+    _drop_columns(db_path)
+    dashboard.clear_response_cache()
+    for row in dashboard.all_games(db_path)["games"]:
+        assert "match_result" not in row
+    for row in dashboard.opponent_detail(db_path, "Them")["games"]:
+        assert "match_result" not in row
+    for row in dashboard.dashboard_snapshot(db_path)["recent"]:
+        assert "match_result" not in row
+
+
+def test_matchup_latest_games_carry_the_stored_result(tmp_path):
+    db_path = _history(tmp_path)
+    _store_result(db_path, "c1", "win")
+    recent = dashboard.matchup_detail(db_path, "Azorius Lifegain")["recent"]
+    assert {row["game_id"]: row["match_result"] for row in recent}["c1-1"] == "win"
+    _drop_columns(db_path)
+    assert all(
+        "match_result" not in row
+        for row in dashboard.matchup_detail(db_path, "Azorius Lifegain")["recent"]
+    )

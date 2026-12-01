@@ -82,10 +82,27 @@ def games_outcome(wins: int, losses: int) -> Optional[str]:
 
 def match_outcome(stored: Optional[str], wins: int, losses: int) -> Optional[str]:
     """How a Best-of-3 match ended, from the player's side: the stored result
-    first, else two game wins, else None (not finished, or unknown)."""
+    first, else two game wins, else None (not finished, or unknown). The
+    browser's ``ui/src/matchResult.ts`` takes the stored result first the same
+    way (its games fallback is the rollups' "more wins", ``stored_or_ahead``)."""
     if stored in RESULTS:
         return stored
     return games_outcome(int(wins or 0), int(losses or 0))
+
+
+def stored_or_ahead(stored: Optional[str], wins: int, losses: int) -> Optional[str]:
+    """The match counters' rule (Challenges, the Bo3 rollup rows): the stored
+    result first, as ``match_outcome``, else the side with more game wins, as
+    those counters always counted. ``ui/src/matchResult.ts`` ``matchOutcome``
+    is the same rule in the browser: change both."""
+    if stored in RESULTS:
+        return stored
+    wins, losses = int(wins or 0), int(losses or 0)
+    if wins > losses:
+        return "win"
+    if losses > wins:
+        return "loss"
+    return None
 
 
 def outcome_sql(stored_sql: str, wins_sql: str, losses_sql: str) -> str:

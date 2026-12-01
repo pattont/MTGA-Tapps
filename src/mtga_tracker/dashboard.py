@@ -3938,7 +3938,7 @@ def dashboard_snapshot(
                   (
                     SELECT SUM(g2.outcome = 'loss') FROM games g2
                     WHERE g2.match_id = g.match_id
-                  ) AS match_losses,
+                  ) AS match_losses{_match_result_column(conn)},
                   (
                     SELECT po.display_name FROM participants po
                     WHERE po.game_id = g.id AND po.role = 'opponent'
@@ -5966,7 +5966,7 @@ def opponent_detail(
                   (
                     SELECT SUM(g2.outcome = 'loss') FROM games g2
                     WHERE g2.match_id = g.match_id
-                  ) AS match_losses,
+                  ) AS match_losses{_match_result_column(conn)},
                   m.format AS raw_format,
                   m.best_of,
                   p.id AS player_participant_id,
@@ -6444,7 +6444,7 @@ def _matchup_recent(
                       LIMIT {int(_MATCHUP_RECENT_GAMES)}
                     )
                     SELECT
-                      {_GAME_LIST_COLUMNS},
+                      {_GAME_LIST_COLUMNS}{_match_result_column(conn)},
                       {shown_sql} AS opponent_deck
                     FROM newest n
                     CROSS JOIN games g ON g.id = n.game_id
@@ -7068,7 +7068,7 @@ def all_games(
             conn.execute(
                 f"""
                 SELECT
-                  {_GAME_LIST_COLUMNS}
+                  {_GAME_LIST_COLUMNS}{_match_result_column(conn)}
                 FROM games g
                 JOIN matches m ON m.id = g.match_id
                 JOIN participants p ON p.game_id = g.id AND p.role = 'player'
@@ -7080,6 +7080,17 @@ def all_games(
         )
         _finish_game_list_rows(conn, rows)
     return {"games": rows, "total": len(rows)}
+
+
+def _match_result_column(conn: sqlite3.Connection, alias: str = "m") -> str:
+    """``, m.match_result AS match_result``: the game's match's stored result
+    (``match_results``), for the rows the browser rolls a Bo3 up from (Recent
+    Games, All Games, the opponent page, the matchup page, Challenges). Empty
+    without the columns, so such a database's payloads stay exactly as they
+    were."""
+    if not match_rules.columns_ready(conn):
+        return ""
+    return f",\n                  {alias}.match_result AS match_result"
 
 
 #: The columns of a game list row (All Games, the matchup page's latest games),
@@ -7177,6 +7188,7 @@ def challenges(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
                 "friend": str(row.get("opponent_name") or "").strip() or "Opponent",
                 "wins": int(row.get("match_wins") or 0),
                 "losses": int(row.get("match_losses") or 0),
+                "stored": row.get("match_result"),
                 "games": 0,
                 "last_played": None,
             },
@@ -7200,8 +7212,11 @@ def challenges(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
         )
         friend["matches"] += 1
         friend["games"] += match["games"]
-        friend["wins"] += int(match["wins"] > match["losses"])
-        friend["losses"] += int(match["losses"] > match["wins"])
+        # The match's stored result (match_results) when there is one, else
+        # more game wins than losses, as before (stored_or_ahead).
+        outcome = match_rules.stored_or_ahead(match["stored"], match["wins"], match["losses"])
+        friend["wins"] += int(outcome == "win")
+        friend["losses"] += int(outcome == "loss")
         last = match["last_played"]
         if last and (friend["last_played"] is None or last > friend["last_played"]):
             friend["last_played"] = last
