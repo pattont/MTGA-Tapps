@@ -1,7 +1,7 @@
 # Sideboard guide: design
 
-Status: design, not built. Direction A was chosen from three mockups. Four questions
-below need the owner's answer before work starts; each is marked **Owner decides**.
+Status: accepted. Direction A was chosen from three mockups, and the owner decided the
+four open questions (see [Decisions](#decisions)).
 
 ## Intent
 
@@ -36,13 +36,14 @@ of the evidence (see [Unfinished matches](#unfinished-matches)).
 - The plan first: it is the largest thing on the tab and the first thing read.
 - Observed swaps from recorded matches, per card, with how often and the record.
 - A Bo3 record split: game 1 and games 2–3, on the play and on the draw.
+- The plan on the in-game overlay's deck panel between the games of a Bo3 match.
 - Plain empty states for no plan, no Bo3 games, and one game.
 - No change to any existing page's numbers.
-- No new work for the tracker during play.
+- No new work for the tracker during play. The overlay reads the plan when it builds
+  its payload between games; the tracker writes nothing new.
 
 ## Non-goals
 
-- No plan in the in-game overlay in the first version (**Owner decides**, below).
 - No suggested plan from card statistics. With 8 post-board games any suggestion
   would be noise.
 - No plans for Brawl or limited. The matchup page covers constructed games only, and
@@ -112,7 +113,7 @@ the tab.
 
 ### Layout
 
-As in mockup A, with the overlay section left out:
+As in mockup A (its last section, the overlay, is the deck panel, not part of the tab):
 
 ```
 [ Your deck: <picker> ]   N matches in Best-of-3 · M games after sideboarding
@@ -149,8 +150,8 @@ The tab shows at every width.
 - The note, if any, under the columns.
 - Lines that no longer fit the newest decklist are marked (see
   [Decklist changes](#decklist-changes)).
-- On a group's page, or on an exact name's page when plans are keyed by group, a small
-  line says whose plan it is: "Plan for every <group> deck".
+- Plans are keyed by group, so on an exact name's page, or a group with several names,
+  a small line says whose plan it is: "Plan for every <group> deck".
 
 **Editing.** Mockup A's editor: steppers on each line (1 to the copies available), ×
 to remove, and two chip pickers under the columns. "Your sideboard" lists the
@@ -289,14 +290,16 @@ pattern `deck_name_edits` uses for rename rules.
 
 ### Reads
 
-**`GET /api/sideboard-plans?deck=<own deck>&opponent=<name>[&group=1]`**, in a new
-module `sideboard_plans.py`. Read-only connection, `no-store`, not cached: it is one
+**`GET /api/sideboard-plans?group=<group>[&deck=<own deck>][&deck_id=<arena id>]`**, in a
+new module `sideboard_plans.py`. Read-only connection, `no-store`, not cached: it is one
 indexed row and its cards. It returns `{ready, plan}` where `plan` is
-`{own_deck, opponent, opponent_kind, side, note, base_main_count, decklist_digest,
-updated_at, cards_in: [{name, quantity, arena_id}], cards_out: [...]}` or null. An exact
-name's request also finds that name's group (`_matchup_deck_info`) and returns the group
-plan when keyed by group. Without `deck` it returns every plan against that opponent,
-for the picker.
+`{own_deck, own_deck_id, opponent, opponent_kind, side, note, base_main_count,
+decklist_digest, created_at, updated_at, cards_in: [{name, quantity, arena_id}],
+cards_out: [...]}` or null. `group` is the opponent's archetype group, which the evidence
+endpoint returns as `plan_group` for the names in view; the page passes it, so the plan
+read never resolves names. With `deck_id`, a plan saved under another name with that
+Arena deck id is found when the name has none (an Arena rename). Without `deck` it
+returns every plan against that group as `plans`, for the picker.
 
 Keeping plans out of the cached response means a save never has to touch the response
 cache or `_analytics_fingerprint`.
@@ -306,7 +309,9 @@ the evidence, in `dashboard.py` through `cached_response`, with the page's filte
 resolves names exactly as `matchup_detail` does (factor out that resolution so both
 use one function) and returns:
 
-- `deck`: the own deck read; `decks`: own decks with Bo3 games against it;
+- `deck`: the own deck read and its Arena `deck_id`; `decks`: every own deck with
+  constructed games against it, under the filters but not the deck filter, with its games
+  and Bo3 games, for the picker; `plan_group`: the group the plan is keyed by;
 - `decklist`: the deck's newest submitted main deck and sideboard, each line with name,
   quantity, type and cost (`card_mana`), and its digest;
 - `record`: the split above, over finished matches;
@@ -352,8 +357,9 @@ keeps them disabled, as it does every POST outside its list.
 
 ## Decklist changes
 
-A plan is kept by own deck name (**Owner decides**, below). Each time it is shown, its
-lines are checked against the deck's newest submitted list:
+A plan is kept by own deck name and stays when the list changes
+([Decisions](#decisions), 2). Each time it is shown, its lines are checked against the
+deck's newest submitted list:
 
 - an In line whose card is not in the sideboard, or has fewer copies, is marked "not in
   your sideboard now";
@@ -365,34 +371,59 @@ lines are checked against the deck's newest submitted list:
 Nothing is deleted or rewritten automatically. When an Arena rename changes the deck's
 name, `own_deck_id` finds the plan, and the next save stores the new name.
 
-## Open questions
+## Decisions
 
-**1. What a plan is keyed to. Owner decides.**
-Recommendation: own deck + opponent archetype group. Names in one group usually want
-the same swaps, and the data is too thin to split them. An exact name's page shows its
-group's plan and says so.
-Alternative: the exact opponent deck name. Plans are more precise, and a group's page
-then lists each name's plan. The table supports both through `opponent_kind`.
+The owner decided the four questions this design left open.
 
-**2. What happens to a plan when the own decklist changes. Owner decides.**
-Recommendation: keep the plan and mark the lines that no longer fit, as described
-above. Players tweak lists often; losing a plan to a one-card change would hurt.
-Alternative: tie a plan to a decklist version. A changed list starts with no plan, and
-the old one is offered as a starting point.
+**1. A plan belongs to your deck plus the opponent's archetype group.** One plan covers
+every name in the group. Rows are stored with `opponent_kind = 'group'` and `opponent` the
+group's name (`deck_names.group_of`, as the Matchups grid groups names). An exact name's
+page shows its group's plan and says so ("Plan for every <group> deck"). The evidence
+endpoint returns the group of the names in view (`plan_group`), and the plan read takes
+that group, so the page never resolves a name's group twice.
 
-**3. One plan, or separate plans on the play and on the draw. Owner decides.**
-Recommendation: one plan per pairing, with the note for play/draw differences. With 8
-post-board games in the history, two plans would split nothing into less.
-Alternative: two plans from the start, the draw one starting as a copy of the play one.
-The `side` column already allows it.
+**2. When your decklist changes, the plan is kept** and lines that no longer fit are
+marked, as [Decklist changes](#decklist-changes) describes. Nothing is deleted or
+rewritten automatically.
 
-**4. Whether the in-game overlay shows the plan. Owner decides.**
-Recommendation: not in the first version. The tab must prove useful first, and the
-overlay side needs a new `/api/overlay` field, its memo key, the panel view and the
-Stream Kit `overlay` widget mirror.
-Alternative: mockup A's last section. Between game 1 and game 2 the deck panel shows the
-plan, or with no plan the last match's swaps, and goes back to the library when game 2
-starts.
+**3. One plan per pairing**, with the note for play/draw differences. Rows are stored with
+`side = 'any'`; the column stays so a later split needs no migration.
+
+**4. The in-game overlay shows the plan in the first version.** See
+[In the overlay](#in-the-overlay).
+
+## In the overlay
+
+Between game 1 and game 2, and between game 2 and game 3, of a Best-of-3 match, the
+overlay's deck panel shows, in place of the library:
+
+- the saved plan for the deck being played against the opponent's deck (its group);
+- with no plan, the swaps made in the last finished match with that deck against that
+  group (the game about to be played against game 1 of that match, or its game 2 when it
+  had no such game);
+- with neither, nothing changes: the panel shows what it shows today.
+
+It goes back to the library when the next game starts. Mockup A's last section shows the
+look: the deck name and colours, "vs <opponent deck>" with the match's game chips (W/L for
+games played, the next game dashed), "Game N next" with who chooses play (the loser of the
+last game), In and Out rows with counts and costs, the note, and a footer ("61 cards after
+swaps · Your plan", or the last match's date and record · "Last match").
+
+- `/api/overlay` carries it as `sideboard_plan` (`live_api._overlay_sideboard_plan`):
+  null during a game, in Bo1, after the match is over (a side has two game wins, or the
+  last game ended by concession), when the tracker is off, and when there is nothing to
+  show. Its inputs are the frozen last game (`last_game_json`, already in the memo key),
+  the match's saved games, the opponent's shown deck name and the plan table; the memo
+  key adds the frozen game's opponent name and the plan table's newest `updated_at`
+  and row count, one indexed read each on the poll connection.
+- A database without the plan table, or an opponent deck with no name yet, gives no plan;
+  the last match's swaps still show when the group is known.
+- The panel view lives in `overlay/src` (`sideboardPlan.ts` for the pure helpers,
+  `components/PlanView.tsx`), and the Stream Kit `overlay` widget mirrors it
+  (`ui/src/stream/overlayView.ts` and `OverlayWidget.tsx`, with its CSS in
+  `stream.css`), as every mirrored overlay view does.
+- No overlay setting turns it off in the first version (a new setting is mirrored in
+  `settings.rs`); the panel's other settings still apply.
 
 ## Known limits
 
@@ -402,6 +433,8 @@ starts.
 - Plans do not follow the page's Period filter. Evidence does.
 - No plan list across all opponents. A "Sideboard plans" view on the deck page could
   come later.
+- The overlay names the opponent's deck from the match's saved games. Before Deck AI or
+  the deck-names file has named it, the overlay shows the library as usual.
 
 ## Things to know in the current code
 
@@ -414,8 +447,7 @@ starts.
 - `_matchup_bo3_matches` counts a level (unfinished) match in `matches`, and the Bo3
   game split counts its game 1. The guide leaves unfinished matches out, so its record
   says "finished matches" to explain any difference.
-- AGENTS.md says the matchup page's heading is "Opponent Deck"; `App.tsx` shows
-  "Matchup". The AGENTS.md line should be corrected with this work.
+- AGENTS.md's matchup page heading line was corrected to "Matchup" before this work.
 
 ## Tests
 
@@ -450,6 +482,6 @@ about 800 px tall.
 ## When this is accepted
 
 - Add a row to `docs/plans/INDEX.md`.
-- On release: a reference section (the matchup part of `docs/DECK_NAMES.md` or a page of
+- With the build: a reference section (the matchup part of `docs/DECK_NAMES.md` or a page of
   its own), AGENTS.md (tables, endpoints, reset/merge lists, the heading fix) and a
   `CHANGELOG.md` entry.
