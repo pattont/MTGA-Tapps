@@ -1,7 +1,7 @@
 # Second Opinion: build plan
 
 This is the plan for building [SECOND_OPINION.md](SECOND_OPINION.md). Read that design first.
-It holds the rules, the settings matrix, the prompts, the price list and the table schemas
+It holds the rules, the settings matrix, the prompts, the price lookup and the table schemas
 that this plan refers to.
 
 Six stages. Each stage lands on `main` on its own and leaves it releasable: tests green, the
@@ -58,8 +58,23 @@ ones. Use these exact names.
 
 ## Stage 1: Coach report (no AI)
 
+**Built** (commits `8be88e7`..`aea457a` on `second-opinion`). The tasks below are kept as a
+record; the "As built" notes give the differences later stages depend on.
+
 When this stage lands, a player can download a coach PDF for a deck and a period, with
 opponent names hidden by default. It needs no AI.
+
+**As built.**
+
+- `coach_report.handle_get` returns `(status, bytes)`: the JSON body is already encoded,
+  because it goes through `cached_response`.
+- The payload's list of losses is `loss_games`. `losses` stays the count, beside `wins`.
+- 1.4 (the PDF) was built before 1.3 (the dialog).
+- `name_scrub.find_names` skips text inside `[...]`, links and the product name, exactly
+  as `scrub` does. A player name that is a word of the product name ("Tapps") is therefore
+  never matched by either.
+- `ui/vite.config.ts` has `server.fs.allow` for `../tests/fixtures`, so vitest can read
+  shared fixtures such as `name_rule_cases.json`. Later stages may use it.
 
 ### 1.1 Python name scrub and the shared fixture
 
@@ -124,7 +139,7 @@ Names shorter than 2 characters are ignored.
 def coach_report(db_path: Path, deck: Optional[str] = None, fmt: Optional[str] = None,
                  days: Optional[int] = None, since: Optional[str] = None, until: Optional[str] = None,
                  hide_names: bool = True, reviews: bool = False) -> Dict[str, Any]
-def handle_get(path: str, query: Dict[str, List[str]], db_path: Path) -> Optional[Tuple[int, Dict[str, Any]]]
+def handle_get(path: str, query: Dict[str, List[str]], db_path: Path) -> Optional[Tuple[int, bytes]]
 ```
 
 `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0` goes
@@ -139,9 +154,9 @@ through `dashboard.cached_response`. The filter is built with `dashboard._games_
  standouts: [{kind, text}],             # computed, no AI (rules below)
  matchups: [{opponent_deck, games, wins, losses}],   # from _matchup_rows, most faced first
  matchups_rest: {decks, games, wins, losses},
- losses: [{game_id, started_at, opponent_deck, colors, went_first, mulligans, total_turns,
-           outcome_reason, player_life, opponent_life, lands_seen, total_cards_seen,
-           expected_lands_seen, flags, note, tags}],
+ loss_games: [{game_id, started_at, opponent_deck, colors, went_first, mulligans, total_turns,
+               outcome_reason, player_life, opponent_life, lands_seen, total_cards_seen,
+               expected_lands_seen, flags, note, tags}],   # `losses` is the count above
  reviews: []}                           # filled in stage 3 (3.6); [] until then
 ```
 
@@ -232,7 +247,7 @@ are, "Tapps Tracker · tappstracker.com · n / N". No links.
 
 ---
 
-## Stage 2: The provider layer, the AI Settings group, the price list and usage
+## Stage 2: The provider layer, the AI Settings group, price lookup and usage
 
 When this stage lands:
 
@@ -331,7 +346,8 @@ def complete(prompt: str, *, purpose: str, system: Optional[str] = None,
 ```python
 SECTION = "ai"
 DEFAULTS = {"enabled": True, "game_review": True, "sideboard_plan": True, "losses_review": True,
-            "local_context_tokens": 4096, "local_timeout_seconds": 600, "prices_update": True}
+            "local_context_tokens": 4096, "local_timeout_seconds": 600}
+# No price switch: the master switch stops the price lookup (2.3).
 FEATURE_KEYS = {"game": "game_review", "sideboard": "sideboard_plan", "losses": "losses_review"}
 CONTEXT_CHOICES = (4096, 8192, 16384, 32768); TIMEOUT_CHOICES = (120, 300, 600, 1200)
 def load(path: Optional[Path] = None) -> Dict[str, Any]          # defaults filled, invalid values -> default
@@ -363,66 +379,126 @@ def restore_defaults() -> None                                  # everything but
 - An existing `deck_ai` section is untouched by every write.
 - `POST /api/settings/ai` with `{"foo": 1}` gives 400.
 
-### 2.3 Price list, download and estimate
+### 2.3 Price lookup and estimate
+
+There is no price file to maintain: no bundled copy, nothing in the deck-names repository,
+nothing the maintainer edits. The app looks prices up itself from public, community-kept
+lists, and keeps only the few models it needs.
 
 **Files.**
 
 - New: `src/mtga_tracker/ai_prices.py`.
-- New: `src/mtga_tracker/assets/ai_prices.json`, filled from the design's verified table.
-  Add each provider's chat models from its pricing page; record the date in `checked`.
-- New: `scripts/fetch_ai_prices_bundle.py`.
-- Change: `.github/workflows/release.yml`, adding a step beside `fetch_deck_names_bundle.py`.
-- Change: `deck_names_file.start_updates`, so its daily check also calls
-  `ai_prices.check_now` when `ai.prices_update` is on.
-- Change: `packaging/mtga_tracker.spec`, if assets are listed by name.
-- Tests: `tests/test_ai_prices.py`.
+- Change: `settings_api.py`. `GET /api/settings` starts a lookup when the AI section is read
+  and the cache is older than 24 h; saving a model or loading the model list starts one for
+  that model.
+- Change: `app.py` (the launcher, beside the other background starts), which calls
+  `ai_prices.start_daily()`. The tracker loop never fetches prices.
+- Tests: `tests/test_ai_prices.py`, with recorded slices of both sources as fixtures under
+  `tests/fixtures/ai_prices/`. No real fetch.
+
+**Sources**, tried in order for each model:
+
+1. **xAI's own model list.** When Settings loads it, Grok's prices are read from
+   `prompt_text_token_price` / `completion_text_token_price` (USD cents per 100 million
+   tokens; divide by 100 for dollars per million).
+2. **`https://models.dev/api.json`** (about 6.7 MB). The top-level keys are providers. Map
+   the app's `openai` → `openai`, `claude` → `anthropic`, `gemini` → `google`, `grok` →
+   `xai`. Read `models[<id>].cost.input` / `.output` (dollars per million), plus
+   `cache_read` and `tiers` (by context size) when present, and `reasoning` when present.
+3. **`https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`**
+   (about 5.3 MB). Used when models.dev fails or lacks the model. The keys are model ids,
+   some prefixed (`xai/`, `gemini/`); try the prefixed key, then the bare id. Read
+   `input_cost_per_token` / `output_cost_per_token` (dollars per token; ×1,000,000), and
+   `supports_reasoning` when present.
+
+**When it runs.** Always on a daemon thread, never on a request's thread or the tracker
+loop:
+
+- on a model pick or save in Settings;
+- when the AI section is read in Settings;
+- otherwise at most once a day.
+
+It runs only while the master AI switch is on, a cloud provider is chosen, and
+`MTGA_TRACKER_DISABLE_UPDATES` is not `1`. There is no separate price switch: turning AI
+off stops it.
+
+**How it reads.**
+
+- Stream-parse with `ijson`, already a dependency through Buy on Paper. Read only the four
+  providers' entries (models.dev) or the wanted keys (LiteLLM), and stop as soon as they
+  are found.
+- Cap a response at 16 MB.
+- A price must be a number from 0 to 1,000 per million. Anything else is "no price".
+- Send nothing but the request, with a generic User-Agent (`TappsTracker (prices)`).
+- A failed or malformed fetch keeps the last cache and is retried the next day. It is never
+  an error on a page.
+
+**Cache.** `<data dir>/ai_prices/prices.json` holds only the models the app needs:
+
+- the configured model for each provider;
+- the models in the last loaded Settings model list;
+- at most 200 entries.
+
+Each entry is `{input, output, cached_input, reasoning, long_from, long_input, long_output,
+source, looked_up}`. The multi-megabyte file is never kept.
 
 **Interface.**
 
 ```python
-AI_PRICES_URL = "https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/ai_prices.json"
-URL_ENV = "MTGA_TRACKER_AI_PRICES_URL"
+MODELS_DEV_URL = "https://models.dev/api.json"
+LITELLM_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+MAX_BYTES = 16 * 1024 * 1024
 @dataclass(frozen=True)
-class ModelPrice: input: float; output: float; cached_input: Optional[float]; reasoning: bool;
-                  long_from: Optional[int]; long_input: Optional[float]; long_output: Optional[float]
+class ModelPrice: input: float; output: float; cached_input: Optional[float]; reasoning: Optional[bool];
+                  long_from: Optional[int]; long_input: Optional[float]; long_output: Optional[float];
+                  source: str; looked_up: str
 @dataclass(frozen=True)
 class CostEstimate: about_usd: Optional[float]; at_most_usd: Optional[float]; priced: bool;
-                    local: bool; free_tier: bool; pricing_url: Optional[str]
-def parse_bytes(raw: bytes) -> PriceList                       # PriceFileError outside limits
-def current() -> Optional[PriceList]                            # newer `checked` of bundled vs downloaded
-def price_for(provider: str, model: str) -> Optional[ModelPrice]  # exact, then trailing date stripped; API prices first
-def note_api_prices(provider: str, rows: Iterable[dict]) -> None  # xAI model-list rows, cents per 100M tokens
+                    local: bool; free_tier: bool; pricing_url: Optional[str]; source: Optional[str]
+def price_for(provider: str, model: str) -> Optional[ModelPrice]   # cache only: exact id, then trailing date stripped
+def wanted_models() -> Dict[str, Set[str]]                          # provider -> ids to keep
+def refresh_async(reason: str, *, models: Optional[Dict[str, Set[str]]] = None) -> bool  # False when off/disabled/running
+def lookup_now(models: Dict[str, Set[str]], fetch=None) -> Dict[str, ModelPrice]        # the worker; tests call it
+def parse_models_dev(stream, wanted) -> Dict[str, ModelPrice]
+def parse_litellm(stream, wanted) -> Dict[str, ModelPrice]
+def note_api_prices(provider: str, rows: Iterable[dict]) -> None    # xAI model-list rows
+def start_daily() -> bool                                           # one daemon thread, wakes hourly, fetches when >24 h old
 def estimate(provider: str, model: str, input_tokens: int, *, max_tokens: int,
              expected_output: int, reasoning_allowance: int) -> CostEstimate
 def cost_usd(price: ModelPrice, input_tokens: int, output_tokens: int) -> float
-def check_now(fetch=None) -> str                                # same contract as deck_names_file.check_now
-def status() -> Dict[str, Any]                                  # {checked, source, error}
+def status() -> Dict[str, Any]                                      # {looked_up, source, error, models}
 ```
 
 **Estimate rules.**
 
-- `at_most_usd` is set only for reasoning models (or when `deck_llm._wants_low_effort` is
-  true). It is `(input_tokens*2)*in + (max_tokens + 4000)*out`.
+- `at_most_usd` is set only for reasoning models. A model is reasoning when the source says
+  so, or when `deck_llm._wants_low_effort` is true. It is
+  `(input_tokens*2)*in + (max_tokens + 4000)*out`.
 - Local providers give `local=True`, `about_usd=0`.
 - The long tier applies when `input_tokens >= long_from`.
-
-**xAI prices from the model list.** `deck_llm._fetch_models` for grok passes
-`prompt_text_token_price` and `completion_text_token_price` to `note_api_prices`; divide by
-100 for dollars per million. Keep the cache in memory and in `<data dir>/ai_prices/api.json`.
+- `free_tier` is True for `gemini`, as a code constant: it is a note, not a price.
+- No price gives `priced=False`, with `pricing_url` from `PROVIDERS.models_url`.
 
 **Tests.**
 
-- The bundled file parses.
-- Over 256 KB, a negative price, or a price over 1000 raises `PriceFileError`.
-- `price_for("openai", "gpt-6-luna-2026-11-03")` finds `gpt-6-luna`.
-- An unknown model gives None.
-- xAI rows `20000/80000` give `2.00/8.00`.
-- `estimate` for gpt-6-luna at 3000 in / 800 out gives `about_usd ≈ 0.0007` and a set
-  `at_most_usd`.
-- Haiku at 3000 / 800 gives `≈ 0.0007` and `at_most_usd is None`.
-- Ollama gives `local=True`, `about_usd == 0`.
-- `check_now` with a fake fetch replaces the file only when it parses; a 304 keeps it.
-- With `prices_update` off, `check_now` is never called.
+- `parse_models_dev` on the fixture finds gpt-6-luna 0.1/0.5, claude-haiku-5-5 0.1/0.5,
+  gemini-3.5-flash-lite 0.3/2.5 and grok-4.20-0309-non-reasoning 1.25/2.5. It keeps only
+  the wanted ids.
+- `parse_litellm` finds the same through the `xai/` and `gemini/` prefixes.
+- models.dev failing (HTTP 500 from the fake), or lacking a model, falls back to LiteLLM
+  for that model only.
+- A response over `MAX_BYTES` is cut off and keeps the old cache.
+- A negative price, a price over 1000, or a string gives no price.
+- The cache file holds only wanted models (assert its keys) and is under 64 KB.
+- `price_for("openai", "gpt-6-luna-2026-11-03")` finds `gpt-6-luna`. An unknown model
+  gives None.
+- xAI rows `20000/80000` give `2.00/8.00` and win over models.dev.
+- `refresh_async` returns False and fetches nothing with the master off, with
+  `MTGA_TRACKER_DISABLE_UPDATES=1`, or with a local provider.
+- The request carries no query string and no headers beyond User-Agent and Accept.
+- `estimate`: gpt-6-luna at 3000 in / 800 out gives `about_usd ≈ 0.0007` with
+  `at_most_usd` set; Haiku gives `≈ 0.0007` with `at_most_usd is None`; Ollama gives
+  `local=True`.
 
 ### 2.4 Migration 45 (`ai_usage`, `ai_reviews`) and the usage log
 
@@ -519,6 +595,12 @@ list). Each row gets its price from `prices` and "a typical game review: about N
 `ai_prices.estimate` with 3,000 input tokens (or the calibrated median), served in `GET
 /api/settings` as `prices.models`.
 
+Under the table, one line names the source: "Prices from models.dev (or LiteLLM's public
+list), looked up when you pick a model; last looked up <date>." A model without a price
+shows "no price found" and the provider's pricing link. Picking a model calls
+`ai_prices.refresh_async("model", models={provider: {model}})`; the row fills in on the next
+settings read.
+
 **Greyed state.** With the master off, every card under the master card is `aria-disabled`
 and shows "AI is off. Nothing is sent to any AI provider."
 
@@ -540,20 +622,16 @@ and shows "AI is off. Nothing is sent to any AI provider."
 
 - New modules: `ai_settings`, `ai_prices`, `ai_store`, `ai_usage`.
 - The `deck_llm` changes.
-- The two reworded invariants: the AI invariant and "fetches exactly two published files".
+- The reworded AI invariant, and a new, separate invariant for the price lookup (the
+  design's wording). The deck-names invariant ("The tracker fetches exactly one URL") is
+  unchanged: the price lookup is a different, optional fetch of public price data, and the
+  sentence about it says so.
 - The new tables, and their reset and merge treatment.
 
 **`CHANGELOG.md`.** "AI settings: one switch for all AI, the cost of each model, a monthly
 total".
 
-**`docs/DECK_NAMES.md`.** The price file lives in the same repository. It is hand-edited,
-and the daily job never touches it.
-
-**`docs/RELEASING.md`.** The bundle step.
-
-**Owner action, outside the repo.** Commit `ai_prices.json` to the public deck-names
-repository before release. Until then the download returns 404, which is recorded and
-harmless.
+Nothing to do outside the repo: there is no price file to publish or maintain.
 
 ---
 
@@ -636,9 +714,17 @@ def build_game_prompt(db_path: Path, game_id: str, question: Optional[str], *,
   swaps) and `game_deck_cards`.
 - Sections and cut levels exactly as the design.
 - `cut_text` describes the cut for the UI, for example "turns 5–15 as one line each".
-- Every text field passes through `name_scrub.scrub` with the game's two display names. The
-  final `system+user` is checked with `find_names`, and `NameLeft` is raised if any name
-  remains.
+- **Names.** The prompt is assembled from structured fields, and no player name is ever
+  inserted. Actors are written "You" and "Opponent"; card names in brackets come from the
+  card table and decklists, never from a display name; log lines are the tracker's own text.
+  The free-text parts are the note, the tags, the question and the two deck names (a deck
+  name or rename can be typed by the player). They pass through `name_scrub.scrub` with the
+  game's two display names. Then the fail-closed check, `find_names` over those same
+  free-text parts only, raises `NameLeft` if a name survives, and nothing is sent.
+  Checking the whole prompt is pointless, because `find_names` skips brackets, links and
+  the product name, and the structured parts hold no names by construction.
+- **Known limit, stated in the code and the reference guide:** a player name that is a word
+  of the product name ("Tapps") is never matched, so it can pass through a note.
 - The question is capped at 600 characters.
 
 **Tests.**
@@ -649,7 +735,11 @@ def build_game_prompt(db_path: Path, game_id: str, question: Optional[str], *,
 - No display name appears in any output (a game whose opponent is named "Gain", where card
   text says "gain").
 - A note containing the opponent's name is scrubbed.
-- `NameLeft` is raised when a name survives (patch `scrub` to a no-op).
+- `NameLeft` is raised when a name survives in a note, the question or a deck name (patch
+  `scrub` to a no-op).
+- A display name planted in a log line's text does not raise (log lines are not free
+  text), and the builder never inserts `participants.display_name` anywhere (grep the
+  output for both names in a fixture whose names are unique strings).
 - Bo3 game 2 includes swaps.
 - A reconstructed (pre-replay) game builds.
 - `rules_text_by_name` makes no network call (patch `urlopen` to fail).
@@ -808,8 +898,8 @@ affordances are.
 
 - Change: `coach_report.py`. `reviews=1`, honoured only when `ai_settings.feature_enabled
   ("game")`, fills `reviews` with the newest structured or plain game review of each loss in
-  the period (`verdict`, `moments` and `takeaways`, or the text), scrubbed when names are
-  hidden.
+  the period, matched through the payload's `loss_games` (`verdict`, `moments` and
+  `takeaways`, or the text), scrubbed when names are hidden.
 - Change: the dialog's "Include saved second opinions" checkbox, shown only while that
   feature is on and at least one exists (`reviews_available` count in the payload).
 - Change: the PDF's teaser on page 1 and the "Second opinions" pages, each headed "An AI
@@ -935,7 +1025,7 @@ affordances are.
 
 - With 12 losses and `n=10`, there are 10 blocks, newest first.
 - Fewer than 3 losses raises `ValueError` ("needs 3 losses").
-- The per-loss fields match the coach-report loss rows for the same games.
+- The per-loss fields match the coach report's `loss_games` rows for the same games.
 - An unknown letter in a pattern is dropped.
 - No display names appear.
 - Statement count is bounded: patch `sqlite3.Connection.execute` to count calls; it stays
@@ -947,7 +1037,7 @@ affordances are.
 
 - New: `ui/src/ai/LossesReview.tsx`.
 - New: `ui/src/ai/lossesReview.ts`, pure: `patternGames(reply)`, `lossCards(scope,
-  coachLossRows)`.
+  lossGames)`.
 - Change: `components/DeckDetailPage.tsx` (after Matchups).
 - Change: `components/MatchupFocus.tsx` (Overview tab, with `deck=`).
 - Change: `ai_review_api.py`, adding `kind: "losses"` (`deck`, `opponent_deck | group`,
@@ -1004,8 +1094,8 @@ Each adjustment gets its own commit, with its tests updated.
 
 | Stage | Tasks |
 | --- | --- |
-| 1. Coach report | 5 |
-| 2. Provider layer, AI settings, prices, usage | 7 |
+| 1. Coach report (built) | 5 |
+| 2. Provider layer, AI settings, price lookup, usage | 7 |
 | 3. Game review | 7 |
 | 4. Sideboard plan | 4 |
 | 5. Losses review | 3 |

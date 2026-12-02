@@ -54,12 +54,9 @@ The AI invariant in AGENTS.md (Tracker Invariants) becomes:
 > handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
 > size and estimated cost are shown before the click, and the reported usage is logged after.
 
-The download invariant ("The tracker fetches exactly one URL") becomes:
-
-> The tracker fetches exactly two published files, `DECK_NAMES_URL` and `AI_PRICES_URL`,
-> both in the public deck-names repository on GitHub's raw host. Each is fetched at most
-> daily, sends nothing but the request, and only while its update switch is on. It never
-> contacts a deck site.
+The deck-names download invariant ("The tracker fetches exactly one URL") is unchanged.
+The price lookup is a new, separate and optional fetch of public price data, with its own
+invariant (see Cost → Price lookup).
 
 ## Settings: the AI group
 
@@ -77,9 +74,10 @@ A new `SettingsGroup` **AI** sits after Features:
    Deck AI card. It also holds:
    - a model table: price per million tokens (in / out) and "a typical game review: about
      N¢";
-   - where the prices come from, and when they were checked;
-   - Price list updates (on/off), Local model context (4,096 / 8,192 / 16,384 / 32,768), and
-     Wait for a local model (2 / 5 / 10 / 20 minutes).
+   - one line on where the prices come from: "Prices from models.dev (or LiteLLM's public
+     list), looked up when you pick a model; last looked up <date>";
+   - Local model context (4,096 / 8,192 / 16,384 / 32,768) and Wait for a local model (2 /
+     5 / 10 / 20 minutes).
 3. **Sub-feature cards.** Each has its own switch and a saved-answer count with Delete:
    - **Deck AI**: automatic naming after each game; keeps each user's current state;
    - **Game review**: on by default;
@@ -98,7 +96,7 @@ The provider and Deck AI keys stay in `deck_ai`, as today, so nothing migrates:
 ```json
 "deck_ai": { "DECK_LLM_ENABLED": false, "DECK_LLM_PROVIDER": "openai", "…": "…" },
 "ai": { "enabled": true, "game_review": true, "sideboard_plan": true, "losses_review": true,
-        "local_context_tokens": 4096, "local_timeout_seconds": 600, "prices_update": true }
+        "local_context_tokens": 4096, "local_timeout_seconds": 600 }
 ```
 
 - A missing section or key reads as its default. AI is on by default, new installs
@@ -112,8 +110,7 @@ The provider and Deck AI keys stay in `deck_ai`, as today, so nothing migrates:
 Restore defaults:
 
 - puts the three review switches back on and Deck AI off (as today);
-- puts context and wait back to 4,096 tokens and 600 s;
-- puts price list updates back on.
+- puts context and wait back to 4,096 tokens and 600 s.
 
 It does not touch the master switch: turning AI off is a consent choice, like the key. It
 also does not touch the key, the provider, the models, the local addresses, the saved
@@ -299,8 +296,23 @@ still appear by chance inside card rules text, as a substring (a three-letter na
 - whole words plus possessives in spaced scripts, and anywhere in unspaced scripts;
 - `[card]` brackets, links and the product name are never altered.
 
-The opponent's name becomes "Opponent" and the user's becomes "You". After the prompt is
-built, it is checked again for either name. If one is still there, nothing is sent.
+The opponent's name becomes "Opponent" and the user's becomes "You".
+
+**What is checked before sending.** The prompt is assembled from structured fields, and no
+player name is ever inserted:
+
+- actors are written "You" and "Opponent";
+- card names in brackets come from the card table and decklists, never from a display
+  name;
+- log lines are the tracker's own text.
+
+The free-text parts are the note, the tags, the question and the two deck names (a player
+can type a deck name or a rename). They are scrubbed, then checked with
+`name_scrub.find_names`. If a name survives, nothing is sent.
+
+`find_names` skips brackets, links and the product name, as `scrub` does. So a player name
+that is a word of the product name ("Tapps") is never matched and can pass through a note.
+This is a known limit, stated in the reference guide.
 
 Both rules read one shared fixture, `tests/fixtures/name_rule_cases.json`. The coach report
 uses the same scrub when names are hidden.
@@ -421,31 +433,61 @@ Only xAI's model list returns prices: `GET /v1/models` and `GET /v1/language-mod
 `cached_prompt_text_token_price`, in USD cents per 100 million tokens. The OpenAI, Anthropic
 and Gemini model lists have no price fields.
 
-### The price list
+### Price lookup
 
-`ai_prices.json`, schema 1:
+Nobody maintains a price file. The app looks prices up itself from public, community-kept
+lists, only for the models it needs:
 
-```json
-{"schema": 1, "checked": "2026-12-01", "currency": "USD",
- "providers": {"openai": {"pricing_url": "…", "models": {"gpt-6-luna":
-   {"input": 0.10, "output": 0.50, "cached_input": 0.01, "reasoning": true}}}, "…": {}}}
-```
+1. **xAI's model list**, when Settings loads it: Grok prices in USD cents per 100 million
+   tokens.
+2. **models.dev**, `https://models.dev/api.json` (about 6.7 MB). Providers are top-level
+   keys (`openai`, `anthropic`, `google`, `xai`). Each has `models[<id>].cost.input` and
+   `.output` in dollars per million tokens, plus `cache_read` and `tiers` by context size.
+3. **LiteLLM's list**,
+   `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`
+   (about 5.3 MB). Used when models.dev fails or lacks the model. Keys are model ids, some
+   prefixed (`xai/`, `gemini/`). `input_cost_per_token` and `output_cost_per_token` are in
+   dollars per token.
 
-- **Model fields.** A model may carry `long: {from_tokens, input, output}`. A provider may
-  carry `free_tier: true`.
-- **Matching.** A model id matches exactly, or with a trailing date stripped (`-2026-11-03`
-  or `-20261103`).
-- **Reader.** It is strict: 256 KB at most, and each price a number from 0 to 1,000. A
-  malformed file means "no price", never an error.
-- **Where it comes from:**
-  - A bundled copy ships in each release, at `src/mtga_tracker/assets/ai_prices.json`.
-  - A daily, switchable download fetches `ai_prices.json` from the public deck-names
-    repository, on the same thread as the deck-names file (`ai.prices_update`). The copy
-    with the newer `checked` date wins.
-  - For xAI, the prices in the model-list response are cached when Settings loads the list.
-    They override the file.
-- **When a provider changes a price**, the maintainer edits the file in that repository and
-  updates `checked`. The release workflow bundles the published copy.
+On 1 December 2026 both lists held the four default models, at the prices above.
+
+**When a lookup runs:**
+
+- on a model pick or save in Settings;
+- when the AI section opens;
+- otherwise at most once a day.
+
+It runs only while the master AI switch is on and a cloud provider is chosen. It always
+runs on a daemon thread, never on a request's thread and never in the tracker loop.
+`MTGA_TRACKER_DISABLE_UPDATES=1` stops it. There is no separate price switch: the master
+switch already stops it.
+
+**How the lists are read:**
+
+- Stream-parsed (`ijson`), up to a 16 MB cap.
+- Only the needed providers or keys are read.
+- A price must be a number from 0 to 1,000 per million, or it counts as no price.
+- Nothing is sent but the request.
+- A failed lookup keeps the last cache and is never an error on a page.
+
+**The cache.** `<data dir>/ai_prices/prices.json` holds only the configured models and the
+models in the last loaded model list (at most 200), each with its source and lookup date.
+The large files are never kept.
+
+**Matching.** A model id matches exactly, or with a trailing date stripped (`-2026-11-03`
+or `-20261103`).
+
+**No price found:** the cost line shows tokens only, with the provider's pricing link.
+
+**The lookup invariant.** This is a new, separate and optional fetch of public price data.
+The deck-names invariant ("The tracker fetches exactly one URL") is unchanged. New text for
+AGENTS.md:
+
+> The AI price lookup fetches only `MODELS_DEV_URL` and, when that fails or lacks a model,
+> `LITELLM_URL`: public price lists, read on a daemon thread when a model is picked or
+> saved, when Settings' AI section opens, or at most daily. It runs only while Settings →
+> AI is on, a cloud provider is chosen, and `MTGA_TRACKER_DISABLE_UPDATES` is not set. It
+> sends nothing but the request and keeps only the prices of the models in use.
 
 ### Estimates
 
@@ -474,7 +516,7 @@ Prices are per million tokens.
 - "at most" is shown only for reasoning models;
 - local: "Free, runs on this computer";
 - Gemini adds "Free if your Google key has no billing";
-- a model not in the list shows tokens only, with the provider's pricing link.
+- a model with no price found shows tokens only, with the provider's pricing link.
 
 ### Usage
 
