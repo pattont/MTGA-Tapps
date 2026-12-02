@@ -46,7 +46,8 @@ export type UpdateBlocker =
   | 'arena-running'
   | 'deck-transfer'
   | 'collection-export'
-  | 'backup-restore';
+  | 'backup-restore'
+  | 'second-opinion';
 
 export interface UpdateProgress {
   received: number;
@@ -120,6 +121,7 @@ const BLOCKERS = new Set<string>([
   'deck-transfer',
   'collection-export',
   'backup-restore',
+  'second-opinion',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -440,6 +442,8 @@ export function installBlockedText(code: string | null, fallback?: string | null
       return 'A collection export is running — try again when it finishes';
     case 'backup-restore':
       return 'A backup restore is running — try again when it finishes';
+    case 'second-opinion':
+      return 'A second opinion is being written — try again when it finishes';
     case 'not-ready':
       return 'The update is not ready yet';
     default:

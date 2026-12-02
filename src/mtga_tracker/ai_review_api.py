@@ -1,0 +1,741 @@
+"""Second Opinion's routes and its one background job.
+
+Routes (every one but ``status`` answers 403 while Settings → AI or that
+kind's switch is off; the dashboard takes local-origin JSON only for POSTs):
+
+- ``GET /api/ai-review/status``: switches, provider, local limits, the
+  running job.
+- ``GET /api/ai-review?kind=game&game_id=``: ``{ready, reviews}``, newest first.
+- ``GET /api/ai-review/job?id=``: a job's state.
+- ``POST /api/ai-review/estimate``: the prompt's size and cost. No network.
+- ``POST /api/ai-review/preview``: ``{text}``, exactly what would be sent.
+- ``POST /api/ai-review/start``: 202 ``{job}``; 409 ``busy`` / ``no_provider`` /
+  ``NOT_READY``, 422 ``too_long`` / ``name_left``, 400.
+- ``POST /api/ai-review/cancel``: ends the job; nothing is stored.
+- ``POST /api/ai-review/remove``: ``{id}``, ``{kind}`` or ``{all: true}``.
+
+A job (``start_job``) builds the prompt on the request's thread (a local read,
+so a game too long or a name left is refused at once), then runs on a daemon
+thread: one request through ``deck_llm.complete``, the usage logged, the reply
+checked, the answer saved. One job at a time; it never runs on the tracker
+thread or holds up the dashboard handler. A finished job is kept 15 minutes.
+"""
+
+import re
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
+
+from . import ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store
+from .name_scrub import NameLeft
+
+KINDS = ("game",)
+#: Seconds to wait for a cloud provider's review.
+CLOUD_TIMEOUT = 120
+#: Finished jobs are forgotten after this long (seconds).
+JOB_TTL = 900.0
+#: Output tokens expected when a model has no history (by kind), and its reasoning.
+EXPECTED_OUTPUT = {"game": 800, "losses": 600, "sideboard": 500}
+REASONING_ALLOWANCE = 600
+
+
+class Refused(Exception):
+    """A request the route answers with an error status and code."""
+
+    status = 400
+    code = "bad_request"
+
+    def __init__(self, message: str, *, hint: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.hint = hint
+
+
+class Disabled(Refused):
+    status = 403
+    code = "disabled"
+
+
+class Busy(Refused):
+    status = 409
+    code = "busy"
+
+
+class NoProvider(Refused):
+    status = 409
+    code = "no_provider"
+
+
+class NotReady(Refused):
+    status = 409
+    code = "NOT_READY"
+
+
+class TooLong(Refused):
+    status = 422
+    code = "too_long"
+
+
+class NameRefused(Refused):
+    status = 422
+    code = "name_left"
+
+
+_JOBS: Dict[str, Dict[str, Any]] = {}
+_JOBS_LOCK = threading.Lock()
+
+
+def _settings_path() -> Path:
+    from . import deck_llm
+
+    return deck_llm.settings_path()
+
+
+def _feature_on(kind: str) -> bool:
+    return ai_settings.feature_enabled(kind, _settings_path())
+
+
+def _short_label(provider: str) -> str:
+    from . import deck_llm
+
+    return re.sub(r"\s*\(.*\)$", "", deck_llm.provider_label(provider)).strip() or provider
+
+
+def _provider_status() -> Dict[str, Any]:
+    from . import deck_llm
+
+    try:
+        status = deck_llm.diagnose()
+    except Exception:  # noqa: BLE001 - an unreadable config is "not set up"
+        status = {"provider": None, "model": "", "local": False, "missing": "API key"}
+    values = ai_settings.load(_settings_path())
+    provider = str(status.get("provider") or "")
+    return {
+        "provider": provider or None,
+        "provider_label": _short_label(provider) if provider else None,
+        "model": status.get("model") or None,
+        "local": bool(status.get("local")),
+        "provider_missing": status.get("missing"),
+        "provider_ready": provider != "" and status.get("missing") is None,
+        "base_url": status.get("base_url") or None,
+        "context_tokens": int(values["local_context_tokens"]),
+        "timeout_seconds": int(values["local_timeout_seconds"]),
+    }
+
+
+def status_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
+    """What the game page reads first: the switches, the provider and the job."""
+    del db_path
+    values = ai_settings.load(_settings_path())
+    payload = {
+        "enabled": bool(values["enabled"]),
+        "features": {kind: _feature_on(kind) for kind in ai_settings.FEATURE_KEYS},
+        **_provider_status(),
+        "job": None,
+    }
+    with _JOBS_LOCK:
+        for job in _JOBS.values():
+            if job["state"] == "running":
+                payload["job"] = {"id": job["id"], "kind": job["kind"], "game_id": job["game_id"]}
+    return payload
+
+
+# --------------------------------------------------------------------------
+# The prompt and its cost
+
+
+def _tables_ready(db_path: Path) -> bool:
+    path = Path(db_path).expanduser()
+    if not path.is_file():
+        return False
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+    try:
+        return ai_store.tables_ready(conn)
+    finally:
+        conn.close()
+
+
+def _calibration(db_path: Path, provider: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    from . import ai_usage
+
+    try:
+        return ai_usage.calibration(
+            Path(db_path), str(provider["provider"] or ""), str(provider["model"] or ""), kind
+        )
+    except Exception:  # noqa: BLE001 - no history means the defaults
+        return {"chars_per_token": None, "median_output": None, "median_reasoning": None}
+
+
+def _clean_payload(payload: Any) -> Tuple[str, str, Optional[str]]:
+    if not isinstance(payload, dict):
+        raise Refused("Send a JSON object.")
+    kind = str(payload.get("kind") or "game")
+    if kind not in KINDS:
+        raise Refused(f"Unknown review kind {kind!r}.")
+    game_id = str(payload.get("game_id") or "").strip()
+    if not game_id or len(game_id) > 200:
+        raise Refused("Say which game: game_id.")
+    question = payload.get("question")
+    if question is not None and not isinstance(question, str):
+        raise Refused("The question must be text.")
+    return kind, game_id, ai_prompts.clean_question(question)
+
+
+def _prompt(db_path: Path, payload: Any) -> Tuple[str, str, Optional[str], Any, Dict[str, Any]]:
+    """(kind, game id, question, Prompt, request facts) for a payload."""
+    kind, game_id, question = _clean_payload(payload)
+    if not _feature_on(kind):
+        raise Disabled("Second opinion is off in Settings → AI.")
+    provider = _provider_status()
+    calibration = _calibration(db_path, provider, kind)
+    chars_per_token = float(calibration.get("chars_per_token") or 3.8)
+    budget, max_tokens = ai_prompts.budget_for(
+        kind,
+        local=provider["local"],
+        context_tokens=provider["context_tokens"],
+        chars_per_token=chars_per_token,
+    )
+    try:
+        prompt = ai_prompts.build_game_prompt(
+            Path(db_path),
+            game_id,
+            question,
+            budget_tokens=budget,
+            chars_per_token=chars_per_token,
+            max_tokens=max_tokens,
+        )
+    except LookupError as exc:
+        raise Refused("That game is not in this database.") from exc
+    except FileNotFoundError as exc:
+        raise NotReady(str(exc)) from exc
+    except NameLeft as exc:
+        raise NameRefused(str(exc)) from exc
+    facts = {
+        "provider": provider,
+        "calibration": calibration,
+        "chars_per_token": chars_per_token,
+        "budget_tokens": budget,
+    }
+    return kind, game_id, question, prompt, facts
+
+
+def _cost(kind: str, prompt: Any, facts: Dict[str, Any]) -> Dict[str, Any]:
+    from . import ai_prices
+
+    provider = facts["provider"]
+    calibration = facts["calibration"]
+    input_tokens = ai_prompts.tokens_for(prompt.input_chars, facts["chars_per_token"])
+    try:
+        estimate = ai_prices.estimate(
+            str(provider["provider"] or ""),
+            str(provider["model"] or ""),
+            input_tokens,
+            max_tokens=prompt.max_tokens,
+            expected_output=int(calibration.get("median_output") or EXPECTED_OUTPUT[kind]),
+            reasoning_allowance=int(calibration.get("median_reasoning") or REASONING_ALLOWANCE),
+        )
+    except Exception:  # noqa: BLE001 - no price is "tokens only", never an error
+        return {
+            "about_usd": None,
+            "at_most_usd": None,
+            "priced": False,
+            "local": bool(provider["local"]),
+            "free_tier": False,
+            "pricing_url": None,
+            "source": None,
+        }
+    return {
+        "about_usd": estimate.about_usd,
+        "at_most_usd": estimate.at_most_usd,
+        "priced": estimate.priced,
+        "local": estimate.local,
+        "free_tier": estimate.free_tier,
+        "pricing_url": estimate.pricing_url,
+        "source": estimate.source,
+    }
+
+
+def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
+    """The prompt's size, cut and cost (``POST /api/ai-review/estimate``). It
+    builds the prompt from the database and reads cached prices: no network."""
+    kind, _game_id, _question, prompt, facts = _prompt(db_path, payload)
+    provider = facts["provider"]
+    return {
+        "kind": kind,
+        "input_tokens": ai_prompts.tokens_for(prompt.input_chars, facts["chars_per_token"]),
+        "input_chars": prompt.input_chars,
+        "cut_level": prompt.cut_level,
+        "cut_text": prompt.cut_text,
+        "fits": prompt.fits,
+        "budget_tokens": facts["budget_tokens"],
+        "max_tokens": prompt.max_tokens,
+        "folded_turns": prompt.scope.get("folded_turns") or [],
+        "provider": provider["provider"],
+        "provider_label": provider["provider_label"],
+        "model": provider["model"],
+        "local": provider["local"],
+        "provider_ready": provider["provider_ready"],
+        "provider_missing": provider["provider_missing"],
+        "context_tokens": provider["context_tokens"],
+        "cost": _cost(kind, prompt, facts),
+    }
+
+
+# --------------------------------------------------------------------------
+# Jobs
+
+
+def _prune(now: float) -> None:
+    for job_id in [
+        job_id
+        for job_id, job in _JOBS.items()
+        if job["state"] != "running" and job["finished"] and job["finished"] < now - JOB_TTL
+    ]:
+        _JOBS.pop(job_id, None)
+
+
+def job_running() -> bool:
+    """A Second Opinion request is on its way (the updater's automatic gate)."""
+    with _JOBS_LOCK:
+        return any(job["state"] == "running" for job in _JOBS.values())
+
+
+def _set(job_id: str, **fields: Any) -> None:
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is not None and job["state"] == "running":
+            job.update(fields)
+
+
+def start_job(db_path: Path, payload: Any) -> str:
+    """Start a review; its job id. Raises ``Refused`` (``Disabled``, ``Busy``,
+    ``NoProvider``, ``NotReady``, ``TooLong``, ``NameRefused``) for the route."""
+    from . import deck_llm
+
+    db_path = Path(db_path)
+    if not _tables_ready(db_path):
+        raise NotReady(ai_store.NOT_READY)
+    kind, game_id, question, prompt, facts = _prompt(db_path, payload)
+    provider = facts["provider"]
+    if not provider["provider_ready"]:
+        raise NoProvider(
+            f"Set up an AI provider first: no {provider['provider_missing'] or 'provider'} set."
+        )
+    if not prompt.fits:
+        raise TooLong(
+            "Too long for this model, even cut down.",
+            hint="Raise the local model's context in Settings → AI provider, if your model allows it.",
+        )
+    job_id = uuid.uuid4().hex
+    cancel = deck_llm.CancelToken()
+    now = time.monotonic()
+    with _JOBS_LOCK:
+        _prune(now)
+        if any(job["state"] == "running" for job in _JOBS.values()):
+            raise Busy("A second opinion is already being written. Wait for it, or cancel it.")
+        _JOBS[job_id] = {
+            "id": job_id,
+            "kind": kind,
+            "game_id": game_id,
+            "state": "running",
+            "step": "sending",
+            "started": now,
+            "finished": None,
+            "tokens_sent": ai_prompts.tokens_for(prompt.input_chars, facts["chars_per_token"]),
+            "chars_received": 0,
+            "provider": provider["provider"],
+            "provider_label": provider["provider_label"],
+            "model": provider["model"],
+            "local": provider["local"],
+            "review": None,
+            "error": None,
+            "error_code": None,
+            "error_hint": None,
+            "cancel": cancel,
+        }
+    thread = threading.Thread(
+        target=_run,
+        args=(job_id, db_path, kind, game_id, question, prompt, facts, cancel),
+        name=f"second-opinion-{job_id[:8]}",
+        daemon=True,
+    )
+    thread.start()
+    return job_id
+
+
+def _local_place(provider: Dict[str, Any]) -> str:
+    base = urlparse(str(provider.get("base_url") or ""))
+    return base.netloc or "this computer"
+
+
+def _minutes(seconds: float) -> str:
+    if seconds >= 60:
+        minutes = int(round(seconds / 60))
+        return f"{minutes} minute{'s' if minutes != 1 else ''}"
+    return f"{int(seconds)} seconds"
+
+
+def user_error(
+    error: Optional[str], provider: Dict[str, Any], timeout: float
+) -> Tuple[str, str, str]:
+    """(headline, hint, code) for a failed request, in the page's words."""
+    label = provider.get("provider_label") or "The provider"
+    local = bool(provider.get("local"))
+    text = str(error or "")
+    nothing = "Nothing was saved."
+    match = re.match(r"HTTP (\d{3})", text)
+    if match:
+        code = int(match.group(1))
+        if code in (401, 403):
+            return (
+                f"{label} did not accept the API key ({code})",
+                "Check it in Settings → AI provider.",
+                "auth",
+            )
+        if code == 429:
+            return (
+                f"{label} says too many requests, or no credit left ({code})",
+                f"Wait a minute, or check your plan with {label}. {nothing}",
+                "rate_limited",
+            )
+        if code == 404:
+            return (
+                f"{label} does not know the model {provider.get('model') or ''} ({code})".replace(
+                    "  ", " "
+                ),
+                f"Pick another model in Settings → AI provider. {nothing}",
+                "http",
+            )
+        if code >= 500:
+            return (f"{label} had a problem ({code})", f"Try again later. {nothing}", "http")
+        return (f"{label} refused the request ({code})", nothing, "http")
+    lower = text.lower()
+    if "timed out" in lower or "timeout" in lower:
+        where = f" at {_local_place(provider)}" if local else ""
+        hint = (
+            f"Is the server on, with a model loaded? {nothing}"
+            if local
+            else f"Try again in a moment. {nothing}"
+        )
+        return (f"No answer from {label}{where} after {_minutes(timeout)}", hint, "timeout")
+    if lower.startswith("network"):
+        if local:
+            return (
+                f"Could not reach {label} at {_local_place(provider)}",
+                f"Is the server on, with a model loaded? {nothing}",
+                "network",
+            )
+        return (f"Could not reach {label}", f"Check the connection. {nothing}", "network")
+    if text == "disabled":
+        return ("Second opinion is off in Settings → AI", nothing, "disabled")
+    if text in ("no API key",) or text.startswith("no model chosen"):
+        return (f"{label} is not set up", "Finish it in Settings → AI provider.", "no_provider")
+    return (
+        f"{label} sent back no answer",
+        f"{nothing} Try again, or pick another model in Settings → AI provider.",
+        "empty",
+    )
+
+
+def _run(
+    job_id: str,
+    db_path: Path,
+    kind: str,
+    game_id: str,
+    question: Optional[str],
+    prompt: Any,
+    facts: Dict[str, Any],
+    cancel: Any,
+) -> None:
+    from . import ai_prices, ai_usage, deck_llm
+
+    provider = facts["provider"]
+    timeout = float(provider["timeout_seconds"]) if provider["local"] else float(CLOUD_TIMEOUT)
+
+    def progress(characters: int) -> None:
+        _set(job_id, step="writing", chars_received=int(characters))
+
+    try:
+        _set(job_id, step="reading")
+        completion = deck_llm.complete(
+            prompt.user,
+            purpose=kind,
+            system=prompt.system,
+            max_tokens=prompt.max_tokens,
+            timeout=timeout,
+            stream_progress=progress,
+            cancel=cancel,
+        )
+        cancelled = cancel.is_set() or completion.error == "cancelled"
+        usage_id = None
+        if completion.requests > 0 and (completion.reported or not cancelled):
+            usage_id = ai_usage.log_usage(
+                db_path,
+                kind=kind,
+                provider=completion.provider,
+                model=completion.model,
+                local=completion.local,
+                completion=completion,
+                input_chars=completion.input_chars,
+                price=(
+                    None
+                    if completion.local
+                    else ai_prices.price_for(completion.provider, completion.model)
+                ),
+                estimate_tokens=None,
+            )
+        if cancelled:
+            _finish(job_id, "cancelled", error="Cancelled. Nothing was saved.", code="cancelled")
+            return
+        if completion.text is None:
+            headline, hint, code = user_error(completion.error, provider, timeout)
+            _finish(job_id, "error", error=headline, hint=hint, code=code)
+            return
+        _set(job_id, step="saving")
+        parsed = ai_replies.parse_reply(
+            completion.text,
+            kind,
+            total_turns=prompt.scope.get("total_turns"),
+            known_cards=set(prompt.scope.get("cards") or []),
+        )
+        if parsed is None:
+            _finish(
+                job_id,
+                "error",
+                error="The model's reply had no answer in it",
+                hint=(
+                    "It may have run out of room while thinking. Nothing was saved. "
+                    "Try again, or pick another model."
+                ),
+                code="empty",
+            )
+            return
+        scope = {key: value for key, value in prompt.scope.items() if key != "cards"}
+        scope.update(cut_text=prompt.cut_text, dropped=parsed.dropped)
+        review_id = ai_reviews.save_review(
+            db_path,
+            kind=kind,
+            provider=completion.provider,
+            model=completion.model,
+            prompt_version=ai_prompts.PROMPT_VERSION,
+            status=parsed.status,
+            reply_text=parsed.text,
+            reply_json=parsed.data,
+            input_chars=prompt.input_chars,
+            cut_level=prompt.cut_level,
+            usage_id=usage_id,
+            game_id=game_id,
+            question=question,
+            scope=scope,
+        )
+        _cleared()
+        review = next(
+            (
+                row
+                for row in ai_reviews.list_reviews(db_path, kind=kind, game_id=game_id)
+                if row["id"] == review_id
+            ),
+            None,
+        )
+        _finish(job_id, "done", review=review)
+    except (ai_reviews.NotReady, ai_reviews.DatabaseBusy) as exc:
+        _finish(job_id, "error", error=str(exc), code=exc.code, hint="The answer was not saved.")
+    except Exception as exc:  # noqa: BLE001 - a job reports, never raises
+        _finish(job_id, "error", error=f"Something went wrong ({type(exc).__name__})", code="error")
+
+
+def _cleared() -> None:
+    """Saved answers are read by the coach report, which the response cache holds."""
+    try:
+        from .dashboard import clear_response_cache
+
+        clear_response_cache()
+    except Exception:  # noqa: BLE001 - pragma: no cover
+        pass
+
+
+def _finish(
+    job_id: str,
+    state: str,
+    *,
+    error: Optional[str] = None,
+    hint: Optional[str] = None,
+    code: Optional[str] = None,
+    review: Optional[Dict[str, Any]] = None,
+) -> None:
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is None or job["state"] != "running":
+            return
+        job.update(
+            state=state,
+            step="done",
+            finished=time.monotonic(),
+            error=error,
+            error_hint=hint,
+            error_code=code,
+            review=review,
+        )
+
+
+def job_payload(job_id: str) -> Optional[Dict[str, Any]]:
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is None:
+            return None
+        end = job["finished"] or time.monotonic()
+        body = {
+            key: job[key]
+            for key in (
+                "id",
+                "kind",
+                "game_id",
+                "state",
+                "step",
+                "tokens_sent",
+                "chars_received",
+                "provider",
+                "provider_label",
+                "model",
+                "local",
+                "error",
+                "error_code",
+                "error_hint",
+                "review",
+            )
+        }
+        body["elapsed"] = round(end - job["started"], 1)
+        return body
+
+
+def cancel(job_id: Optional[str] = None) -> bool:
+    """End a running job as cancelled (the connection is closed); True when
+    one was running."""
+    with _JOBS_LOCK:
+        jobs = [
+            job
+            for job in _JOBS.values()
+            if job["state"] == "running" and (job_id is None or job["id"] == job_id)
+        ]
+    for job in jobs:
+        job["cancel"].set()
+        _finish(job["id"], "cancelled", error="Cancelled. Nothing was saved.", code="cancelled")
+    return bool(jobs)
+
+
+def _reset_for_tests() -> None:
+    with _JOBS_LOCK:
+        jobs = list(_JOBS.values())
+        _JOBS.clear()
+    for job in jobs:
+        job["cancel"].set()
+
+
+# --------------------------------------------------------------------------
+# HTTP
+
+
+GET_PATHS = ("/api/ai-review", "/api/ai-review/status", "/api/ai-review/job")
+POST_PATHS = (
+    "/api/ai-review/estimate",
+    "/api/ai-review/preview",
+    "/api/ai-review/start",
+    "/api/ai-review/cancel",
+    "/api/ai-review/remove",
+)
+#: POSTs that write to the database (the others leave every cached page alone).
+WRITE_PATHS = ("/api/ai-review/remove",)
+
+
+def _refused(exc: Refused) -> Tuple[int, Dict[str, Any]]:
+    body: Dict[str, Any] = {"error": str(exc), "error_code": exc.code}
+    if exc.hint:
+        body["hint"] = exc.hint
+    return exc.status, body
+
+
+def _first(query: Dict[str, List[str]], key: str) -> str:
+    return str((query.get(key) or [""])[0] or "").strip()
+
+
+def handle_get(
+    path: str, query: Dict[str, List[str]], db_path: Path
+) -> Optional[Tuple[int, Dict[str, Any]]]:
+    if path not in GET_PATHS:
+        return None
+    if path == "/api/ai-review/status":
+        return 200, status_payload(db_path)
+    if path == "/api/ai-review/job":
+        payload = job_payload(_first(query, "id"))
+        if payload is None:
+            return 404, {"error": "Unknown job.", "error_code": "unknown_job"}
+        if not _feature_on(str(payload["kind"])):
+            return _refused(Disabled("Second opinion is off in Settings → AI."))
+        return 200, payload
+    kind = _first(query, "kind") or "game"
+    if kind not in KINDS:
+        return 400, {"error": f"Unknown review kind {kind!r}.", "error_code": "bad_request"}
+    if not _feature_on(kind):
+        return _refused(Disabled("Second opinion is off in Settings → AI."))
+    game_id = _first(query, "game_id")
+    if not game_id:
+        return 400, {"error": "Say which game: game_id.", "error_code": "bad_request"}
+    ready = _tables_ready(db_path)
+    reviews = ai_reviews.list_reviews(db_path, kind=kind, game_id=game_id) if ready else []
+    return 200, {"ready": ready, "reviews": reviews}
+
+
+def handle_post(path: str, payload: Any, db_path: Path) -> Optional[Tuple[int, Dict[str, Any]]]:
+    if path not in POST_PATHS:
+        return None
+    if not isinstance(payload, dict):
+        return 400, {"error": "Send a JSON object.", "error_code": "bad_request"}
+    try:
+        if path == "/api/ai-review/estimate":
+            return 200, estimate_payload(db_path, payload)
+        if path == "/api/ai-review/preview":
+            _kind, _game, _question, prompt, _facts = _prompt(db_path, payload)
+            return 200, {"text": ai_prompts.preview_text(prompt), "fits": prompt.fits}
+        if path == "/api/ai-review/start":
+            job_id = start_job(db_path, payload)
+            return 202, {"job": job_id, **(job_payload(job_id) or {})}
+        if path == "/api/ai-review/cancel":
+            if not ai_settings.master_enabled(_settings_path()):
+                raise Disabled("AI is off in Settings → AI.")
+            job_id = payload.get("job") or payload.get("id")
+            return 200, {"cancelled": cancel(str(job_id) if job_id else None)}
+        return _remove(db_path, payload)
+    except Refused as exc:
+        return _refused(exc)
+    except (ai_reviews.NotReady, ai_reviews.DatabaseBusy) as exc:
+        return exc.status, {"error": str(exc), "error_code": exc.code}
+
+
+def _remove(db_path: Path, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    if not ai_settings.master_enabled(_settings_path()):
+        raise Disabled("AI is off in Settings → AI.")
+    if payload.get("all") is True:
+        removed = ai_reviews.remove(db_path, all_=True)
+    elif payload.get("id") is not None:
+        try:
+            review_id = int(payload["id"])
+        except (TypeError, ValueError):
+            raise Refused("id must be a number.") from None
+        removed = ai_reviews.remove(db_path, review_id=review_id)
+    elif payload.get("kind") is not None:
+        kind = str(payload["kind"])
+        if kind not in ai_settings.FEATURE_KEYS:
+            raise Refused(f"Unknown review kind {kind!r}.")
+        if not _feature_on(kind):
+            raise Disabled("That feature is off in Settings → AI.")
+        removed = ai_reviews.remove(db_path, kind=kind)
+    else:
+        raise Refused("Say what to delete: id, kind or all.")
+    _cleared()
+    return 200, {"removed": removed, "counts": ai_reviews.counts(db_path)}

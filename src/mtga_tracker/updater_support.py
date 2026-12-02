@@ -47,6 +47,7 @@ BUSY_ORDER = (
     "deck-transfer",
     "collection-export",
     "backup-restore",
+    "second-opinion",
     "game-in-progress",
     "arena-running",
 )

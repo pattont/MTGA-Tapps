@@ -8697,7 +8697,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         # Any write invalidates every memoized read body, whatever the fingerprint
         # sees. Sideboard plans are the exception: no cached body reads them.
-        if parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove"):
+        if parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove") and not (
+            # Second opinion's reads and its job leave every cached page as
+            # it was; its writes clear the cache themselves.
+            parsed.path.startswith("/api/ai-review/")
+        ):
             clear_response_cache()
         if parsed.path.startswith("/api/deck-manager/"):
             from . import deck_manager_api
@@ -9056,6 +9060,52 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 traceback.print_exc()
                 handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
             status, body = handled or (404, {"error": "Unknown sideboard plan action."})
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if parsed.path.startswith("/api/ai-review/"):
+            # Second Opinion (ai_review_api.py). Same guard as the other
+            # writes: only the local dashboard, JSON only, at most 64 KB.
+            from . import ai_review_api
+
+            origin = urlparse(self.headers.get("Origin") or "")
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or content_type != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard for a second opinion."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65_536:
+                    raise ValueError("Invalid body size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Body must be a JSON object of at most 64 KB."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                handled = ai_review_api.handle_post(parsed.path, payload, self.db_path)
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
+            status, body = handled or (404, {"error": "Unknown second opinion action."})
             _send_bytes(
                 self,
                 status,
@@ -9686,6 +9736,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             try:
                 status, body_json = ai_usage.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, {"error": "Not found"})
+            except Exception as exc:  # noqa: BLE001
+                status, body_json = 500, {"error": f"{type(exc).__name__}: {exc}"}
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body_json).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if request_path in ("/api/ai-review", "/api/ai-review/status", "/api/ai-review/job"):
+            # Second Opinion (ai_review_api.py): saved answers, the switches and
+            # the running job. Read outside the response cache.
+            from . import ai_review_api
+
+            try:
+                status, body_json = ai_review_api.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path
                 ) or (404, {"error": "Not found"})
             except Exception as exc:  # noqa: BLE001

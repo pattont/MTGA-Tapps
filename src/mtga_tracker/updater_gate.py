@@ -2,8 +2,9 @@
 
 Mixed into `UpdateManager`. Reads in-process tracker state when the tracker
 runs in this process, the database's live row otherwise, the Arena process
-probe, and the job flags of the Deck Manager, collection export and backup
-restore. See docs/plans/AUTO_UPDATE.md section 7.
+probe, and the job flags of the Deck Manager, collection export, backup
+restore and (automatic installs only) a Second Opinion request. See
+docs/plans/AUTO_UPDATE.md section 7.
 """
 
 from __future__ import annotations
@@ -107,6 +108,16 @@ class UpdateGateMixin:
                 reasons.add("backup-restore")
         except Exception:
             pass
+        if gate == "auto":
+            # A Second Opinion request on its way: only an unattended install
+            # waits for it (a click may restart over it; it is one request).
+            try:
+                from . import ai_review_api
+
+                if ai_review_api.job_running():
+                    reasons.add("second-opinion")
+            except Exception:
+                pass
         if gate != "forced":
             if self._game_busy():
                 reasons.add("game-in-progress")
