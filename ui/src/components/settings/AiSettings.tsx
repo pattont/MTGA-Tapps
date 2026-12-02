@@ -1,0 +1,809 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  fetchDeckAiModels,
+  saveDeckAiSettings,
+  type AiPrices,
+  type AiSettings,
+  type AiUsageMonth,
+  type DeckAiModel,
+  type DeckAiProviderSettings,
+  type DeckAiSettings,
+} from '../../api';
+import { lookupModelPrice, saveAiSettings } from '../../ai/aiApi';
+import { FREE_TIER_TEXT, LOCAL_COST_TEXT, formatCost, formatPerMillion, usageSummary, usageTotal } from '../../ai/aiCost';
+import { localServerName } from '../../deckAiLocal';
+import { formatDateTime } from '../../format';
+import { FeatureSwitch } from '../FeatureSwitch';
+import { LocalModelNotice } from '../LocalModelNotice';
+import { Section } from '../Section';
+import { AiUsageDialog } from './AiUsageDialog';
+import { AI_OFF_TEXT, priceOf } from '../../ai/aiModel';
+import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settingsShared';
+import { StatusBadge } from './StatusBadge';
+
+/** Providers whose answers Google may give away (a note, never a price). */
+const FREE_TIER_PROVIDERS = new Set(['gemini']);
+/** Rows the price table shows before "Show all". */
+const PRICE_ROWS = 6;
+const PRICE_POLL_MS = 2000;
+const PRICE_POLL_TRIES = 15;
+
+/** "OpenAI" from "OpenAI (ChatGPT)", for short labels. */
+function shortLabel(label: string): string {
+  return label.replace(/\s*\(.*\)\s*$/u, '');
+}
+
+/**
+ * Settings → AI: one switch for all AI, the provider every AI feature uses
+ * (with what each model costs), and each AI feature's own card. While the
+ * switch is off the cards under it are greyed and cannot be changed.
+ */
+export function AiSettingsGroup({
+  ai,
+  deckAi,
+  loadError,
+  onAiChange,
+  onDeckAiChange,
+}: {
+  /** null while loading, or from a tracker older than Settings → AI. */
+  ai: AiSettings | null;
+  deckAi: DeckAiSettings | null;
+  loadError: string | null;
+  onAiChange: (next: AiSettings) => void;
+  onDeckAiChange: (next: DeckAiSettings) => void;
+}) {
+  const [masterBusy, setMasterBusy] = useState(false);
+  const [masterError, setMasterError] = useState<string | null>(null);
+  const [deckAiBusy, setDeckAiBusy] = useState(false);
+  const [deckAiError, setDeckAiError] = useState<string | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const aiOn = ai?.enabled ?? true;
+  const off = !aiOn;
+
+  async function changeMaster(enabled: boolean) {
+    if (!ai) return;
+    setMasterBusy(true);
+    setMasterError(null);
+    try {
+      const next = await saveAiSettings({ enabled });
+      // A save does not read the usage log: keep this month's figures.
+      onAiChange({ ...next, usage_month: next.usage_month ?? ai.usage_month, prices: next.prices ?? ai.prices });
+    } catch (exc: unknown) {
+      setMasterError(exc instanceof Error ? exc.message : 'AI could not be changed');
+    } finally {
+      setMasterBusy(false);
+    }
+  }
+
+  // The switch saves only on/off, with the provider, keys and models as last
+  // saved; unsaved edits in the provider form stay there for its Save button.
+  async function changeDeckAi(enabled: boolean) {
+    if (!deckAi) return;
+    setDeckAiBusy(true);
+    setDeckAiError(null);
+    try {
+      onDeckAiChange(
+        await saveDeckAiSettings({
+          enabled,
+          provider: deckAi.provider,
+          keys: Object.fromEntries(deckAi.providers.map((entry) => [entry.key, entry.api_key])),
+          models: Object.fromEntries(deckAi.providers.map((entry) => [entry.key, entry.model])),
+        }),
+      );
+    } catch (exc: unknown) {
+      setDeckAiError(exc instanceof Error ? exc.message : 'Deck AI could not be changed');
+    } finally {
+      setDeckAiBusy(false);
+    }
+  }
+
+  // Prices arrive from a background lookup: ask again while one runs.
+  const pollToken = useRef(0);
+  useEffect(
+    () => () => {
+      pollToken.current += 1;
+    },
+    [],
+  );
+  async function lookUpPrices(provider: string, model = '') {
+    if (!ai || off) return;
+    const token = ++pollToken.current;
+    try {
+      let next = await lookupModelPrice(provider, model);
+      for (let tries = 0; ; tries += 1) {
+        if (token !== pollToken.current || !next?.models) return;
+        const current = aiRef.current;
+        if (current) onAiChangeRef.current({ ...current, prices: next });
+        if (!next.running || tries >= PRICE_POLL_TRIES) return;
+        await new Promise((resolve) => window.setTimeout(resolve, PRICE_POLL_MS));
+        if (token !== pollToken.current) return;
+        next = await lookupModelPrice(provider);
+      }
+    } catch {
+      // A price that cannot be looked up is "no price found", never an error.
+    }
+  }
+  // The latest props for the polling loop above.
+  const aiRef = useRef(ai);
+  const onAiChangeRef = useRef(onAiChange);
+  useEffect(() => {
+    aiRef.current = ai;
+    onAiChangeRef.current = onAiChange;
+  });
+
+  function body(render: () => ReactNode, loaded: boolean): ReactNode {
+    if (loadError) return <p className="empty-state deckfinder-state">{loadError}</p>;
+    if (!loaded) {
+      return (
+        <p className="state-panel deckfinder-state" role="status" aria-busy="true">
+          Loading...
+        </p>
+      );
+    }
+    return render();
+  }
+
+  const provider = deckAi ? deckAiProvider(deckAi) : undefined;
+  const missing = deckAi ? deckAiMissing(deckAi) : null;
+  const providerTag = !deckAi ? undefined : missing ? (
+    <StatusBadge tone="warn">{missing}</StatusBadge>
+  ) : provider ? (
+    <StatusBadge tone="off">
+      {`${shortLabel(provider.label)} · ${provider.model || provider.default_model || 'no model'}`}
+    </StatusBadge>
+  ) : undefined;
+  const deckAiWarning = deckAi?.enabled && aiOn ? missing : null;
+
+  return (
+    <div className="settings-group settings-ai-group">
+      <h2 className="settings-group-heading">AI</h2>
+      <div className="settings-ai-layout">
+        {/* A tracker older than Settings → AI sends no "ai": no master card. */}
+        {ai || deckAi === null ? (
+          <Section
+            id="settings-ai"
+            title="AI in Tapps Tracker"
+            badge={
+              ai ? (
+                <FeatureSwitch
+                  busy={masterBusy}
+                  checked={aiOn}
+                  label="AI in Tapps Tracker"
+                  onChange={(next) => void changeMaster(next)}
+                />
+              ) : undefined
+            }
+          >
+            {body(
+              () => (
+                <AiMasterBody
+                  ai={ai!}
+                  error={masterError}
+                      onSeeRequests={() => setUsageOpen(true)}
+                />
+              ),
+              ai !== null,
+            )}
+          </Section>
+        ) : null}
+
+        <div className="settings-ai-columns">
+          <AiCard off={off} label="AI provider">
+            <Section
+              id="settings-ai-provider"
+              title="AI provider"
+              badge={providerTag}
+              description="Used by every AI feature: your own key, or a model on this computer. Tapps has no server: each request goes from this computer straight to the provider you pick."
+            >
+              {off ? <AiOffNote /> : null}
+              <div className="settings-ai-card-body" inert={off}>
+                {body(
+                  () => (
+                    <DeckAiForm
+                      aiOn={aiOn}
+                      enabled={deckAi!.enabled}
+                      initial={deckAi!}
+                      prices={ai?.prices ?? null}
+                      onPriceLookup={(target, model) => void lookUpPrices(target, model)}
+                      onSaved={onDeckAiChange}
+                    />
+                  ),
+                  deckAi !== null,
+                )}
+              </div>
+            </Section>
+          </AiCard>
+
+          <div className="settings-ai-features">
+            <AiCard off={off} label="Deck AI">
+              <Section
+                id="settings-deck-ai"
+                title="Deck AI"
+                badge={
+                  deckAi ? (
+                    <>
+                      <FeatureSwitch
+                        busy={deckAiBusy}
+                        checked={deckAi.enabled}
+                        disabled={off}
+                        label="Deck AI"
+                        onChange={(next) => void changeDeckAi(next)}
+                      />
+                      {deckAiWarning ? <StatusBadge tone="warn">{deckAiWarning}</StatusBadge> : null}
+                    </>
+                  ) : undefined
+                }
+                description="Names your opponent's deck after each game, shown as the game's Opponent Deck Type."
+              >
+                {off ? <AiOffNote /> : null}
+                <div className="settings-ai-card-body" inert={off}>
+                  {body(
+                    () => (
+                      <DeckAiDetails error={deckAiError} month={ai?.usage_month ?? null} provider={provider} />
+                    ),
+                    deckAi !== null,
+                  )}
+                </div>
+              </Section>
+            </AiCard>
+          </div>
+        </div>
+      </div>
+      {usageOpen ? (
+        // Focus goes back to whatever opened it (See requests).
+        <AiUsageDialog returnFocus={null} onClose={() => setUsageOpen(false)} />
+      ) : null}
+    </div>
+  );
+}
+
+/** A card under the master switch: greyed and out of reach while AI is off. */
+function AiCard({ off, label, children }: { off: boolean; label: string; children: ReactNode }) {
+  return (
+    <div
+      aria-disabled={off || undefined}
+      aria-label={label}
+      className={off ? 'settings-ai-card settings-ai-card-off' : 'settings-ai-card'}
+      role="group"
+    >
+      {children}
+    </div>
+  );
+}
+
+function AiOffNote() {
+  return (
+    <p className="settings-ai-off-note" role="note">
+      {AI_OFF_TEXT}
+    </p>
+  );
+}
+
+function AiMasterBody({
+  ai,
+  error,
+  onSeeRequests,
+}: {
+  ai: AiSettings;
+  error: string | null;
+  onSeeRequests: () => void;
+}) {
+  const month: AiUsageMonth | null = ai.usage_month;
+  return (
+    <div className="settings-ai-master">
+      <div className="settings-ai-master-text">
+        <p className="feature-text" role="status">
+          {ai.enabled
+            ? 'One switch for every AI feature. Off stops them all: no automatic deck naming, and nothing is sent to any AI provider. Your key, provider and settings are kept.'
+            : 'Off: no automatic deck naming, and nothing is sent to any AI provider. Your key, provider and settings are kept for when you turn it back on.'}
+        </p>
+        {error ? (
+          <p className="collection-export-status collection-export-fail" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <div aria-labelledby="settings-ai-month-label" className="settings-ai-month" role="group">
+        <span className="settings-ai-month-label" id="settings-ai-month-label">
+          This month
+        </span>
+        {month && month.ready ? (
+          <>
+            <strong className="settings-ai-month-total">{usageTotal(month)}</strong>
+            <span className="settings-ai-month-detail">{usageSummary(month)}</span>
+            {month.requests > 0 ? (
+              <button className="settings-inline-link" type="button" onClick={onSeeRequests}>
+                See requests
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <strong className="settings-ai-month-total">—</strong>
+            <span className="settings-ai-month-detail">
+              The request log starts once the tracker has opened this database.
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DeckAiDetails({
+  month,
+  provider,
+  error,
+}: {
+  month: AiUsageMonth | null;
+  provider: DeckAiProviderSettings | undefined;
+  error: string | null;
+}) {
+  const names = month?.ready ? (month.by_kind.deck_name ?? 0) : null;
+  const cost = month?.cost_by_kind?.deck_name;
+  const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
+  return (
+    <div className="feature-body">
+      <p className="feature-text">
+        Automatic: one small request after each finished game, in the background, {where}. It carries only the names
+        of the cards your opponent revealed (at least three), never your deck, account or log.
+      </p>
+      {names !== null ? (
+        <p className="feature-keys">
+          {names === 0
+            ? 'No decks named this month.'
+            : `This month: ${names.toLocaleString()} deck ${names === 1 ? 'name' : 'names'}${
+                provider?.local ? ', free' : cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''
+              }.`}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="collection-export-status collection-export-fail" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+interface ModelList {
+  status: 'loading' | 'ready' | 'error';
+  /** What the list was loaded with: the key, and a local server's address. */
+  source: string;
+  models: DeckAiModel[];
+  error?: string;
+}
+
+/** The provider form: which provider, its key or local address, and the model. */
+export function DeckAiForm({
+  aiOn,
+  enabled,
+  initial,
+  prices,
+  onPriceLookup,
+  onSaved,
+}: {
+  /** While AI is off nothing is asked of the provider, not even its model list. */
+  aiOn: boolean;
+  /** Deck AI's own switch: it sits on the Deck AI card, and Save keeps it as it is. */
+  enabled: boolean;
+  initial: DeckAiSettings;
+  prices: AiPrices | null;
+  /** A model was picked, or a hosted provider's list loaded: look prices up. */
+  onPriceLookup?: (provider: string, model?: string) => void;
+  onSaved?: (next: DeckAiSettings) => void;
+}) {
+  const [provider, setProvider] = useState(initial.provider);
+  const [keys, setKeys] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initial.providers.map((entry) => [entry.key, entry.api_key])),
+  );
+  const [models, setModels] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initial.providers.map((entry) => [entry.key, entry.model])),
+  );
+  // Local servers' addresses; "" is the provider's default address.
+  const [urls, setUrls] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initial.providers.filter((entry) => entry.local).map((entry) => [entry.key, entry.base_url ?? ''])),
+  );
+  const [showKey, setShowKey] = useState(false);
+  const [status, setStatus] = useState<SaveStatus>('idle');
+  // The local-model notice: when picking a local provider (confirm), or read again.
+  const [notice, setNotice] = useState<{ provider: string; confirm: boolean } | null>(null);
+  const providerInfo = (target: string) => initial.providers.find((entry) => entry.key === target);
+  /** A local server's address as typed, or its default. */
+  const addressOf = (target: string) => {
+    const info = providerInfo(target);
+    return info?.local ? (urls[target] ?? '').trim() || (info.default_base_url ?? '') : '';
+  };
+  /** A hosted provider lists models for a key; a local one needs none. */
+  const canList = (target: string) => Boolean(providerInfo(target)?.local || (keys[target] ?? '').trim());
+  const sourceOf = (target: string) => `${addressOf(target)}|${(keys[target] ?? '').trim()}`;
+  // The saved provider's list starts loading as the form opens (while AI is on).
+  const [modelLists, setModelLists] = useState<Record<string, ModelList>>(() =>
+    aiOn && canList(initial.provider)
+      ? { [initial.provider]: { status: 'loading', source: sourceOf(initial.provider), models: [] } }
+      : {},
+  );
+  const latestRequest = useRef<Record<string, number>>({});
+
+  const active = providerInfo(provider) ?? initial.providers[0];
+  const isLocal = Boolean(active?.local);
+  const serverName = active ? localServerName(active.label) : '';
+  const list = modelLists[provider];
+  const key = (keys[provider] ?? '').trim();
+  const model = models[provider] ?? '';
+
+  function requestModels(target: string, apiKey: string, baseUrl: string) {
+    const request = (latestRequest.current[target] ?? 0) + 1;
+    latestRequest.current[target] = request;
+    const source = `${baseUrl}|${apiKey}`;
+    fetchDeckAiModels(target, apiKey, baseUrl)
+      .then((loaded) => {
+        if (latestRequest.current[target] !== request) return;
+        setModelLists((current) => ({
+          ...current,
+          [target]: { status: 'ready', source, models: loaded },
+        }));
+        // A local server has no default model: start from its first one.
+        if (providerInfo(target)?.local && loaded.length > 0) {
+          setModels((current) => ((current[target] ?? '').trim() ? current : { ...current, [target]: loaded[0].id }));
+        }
+        // The tracker looks the listed models' prices up: fill the table in.
+        if (!providerInfo(target)?.local && loaded.length > 0) onPriceLookup?.(target);
+      })
+      .catch((reason: unknown) => {
+        if (latestRequest.current[target] !== request) return;
+        setModelLists((current) => ({
+          ...current,
+          [target]: {
+            status: 'error',
+            source,
+            models: [],
+            error: reason instanceof Error ? reason.message : String(reason),
+          },
+        }));
+      });
+  }
+
+  function loadModels(target: string) {
+    const apiKey = (keys[target] ?? '').trim();
+    const baseUrl = addressOf(target);
+    setModelLists((current) => ({
+      ...current,
+      [target]: { status: 'loading', source: `${baseUrl}|${apiKey}`, models: current[target]?.models ?? [] },
+    }));
+    requestModels(target, apiKey, baseUrl);
+  }
+
+  useEffect(() => {
+    if (aiOn && canList(initial.provider)) {
+      requestModels(initial.provider, (keys[initial.provider] ?? '').trim(), addressOf(initial.provider));
+    }
+    // Once, for the saved provider; the state above already says loading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // AI turned back on: the list the form skipped while it was off.
+  const wasOn = useRef(aiOn);
+  useEffect(() => {
+    if (aiOn && !wasOn.current && canList(provider) && !modelLists[provider]) loadModels(provider);
+    wasOn.current = aiOn;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiOn]);
+
+  // A provider loads its list the first time it is picked (a hosted one only
+  // with a key); a key or address typed in later loads it when the field
+  // loses focus. A local provider asks first, with what to expect.
+  function changeProvider(next: string) {
+    if (providerInfo(next)?.local) {
+      setNotice({ provider: next, confirm: true });
+      return;
+    }
+    switchTo(next);
+  }
+
+  function switchTo(next: string) {
+    setProvider(next);
+    if (canList(next) && !modelLists[next]) {
+      loadModels(next);
+    } else if (!providerInfo(next)?.local) {
+      onPriceLookup?.(next, models[next] || providerInfo(next)?.default_model || '');
+    }
+  }
+
+  function fieldCommitted() {
+    if (canList(provider) && list?.source !== sourceOf(provider)) {
+      loadModels(provider);
+    }
+  }
+
+  async function save() {
+    setStatus('saving');
+    try {
+      await saveDeckAiSettings({ enabled, provider, keys, models, urls });
+      onSaved?.({
+        enabled,
+        provider,
+        providers: initial.providers.map((entry) => ({
+          ...entry,
+          api_key: keys[entry.key] ?? '',
+          model: models[entry.key] ?? '',
+          ...(entry.local ? { base_url: urls[entry.key] ?? '' } : {}),
+        })),
+      });
+      setStatus('saved');
+      window.setTimeout(() => setStatus('idle'), 1800);
+    } catch {
+      setStatus('error');
+    }
+  }
+
+  const setModel = (value: string) => {
+    setModels((current) => ({ ...current, [provider]: value }));
+    if (!isLocal) onPriceLookup?.(provider, value || active?.default_model || '');
+  };
+  const showList = list !== undefined && list.models.length > 0 && list.status !== 'error';
+  const listed = new Set(list?.models.map((entry) => entry.id) ?? []);
+  const modelPage = active?.models_url ? (
+    <a href={active.models_url} rel="noreferrer" target="_blank">
+      {isLocal ? `${serverName}'s model library` : `${active.label}'s model page`}
+    </a>
+  ) : (
+    "the provider's model page"
+  );
+  const noticeProvider = notice ? providerInfo(notice.provider) : undefined;
+
+  return (
+    <div className="settings-form settings-ai-form">
+      <label className="settings-field">
+        <span>Provider</span>
+        <select value={provider} onChange={(event) => changeProvider(event.target.value)}>
+          {initial.providers.map((entry) => (
+            <option key={entry.key} value={entry.key}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {isLocal ? (
+        <label className="settings-field">
+          <span>Server address</span>
+          <input
+            autoComplete="off"
+            inputMode="url"
+            placeholder={active?.default_base_url ?? ''}
+            spellCheck={false}
+            type="text"
+            value={urls[provider] ?? ''}
+            onBlur={fieldCommitted}
+            onChange={(event) => setUrls((current) => ({ ...current, [provider]: event.target.value }))}
+          />
+        </label>
+      ) : null}
+
+      <label className="settings-field">
+        <span>{isLocal ? 'API key (optional)' : 'API key'}</span>
+        <div className="settings-key-row">
+          <input
+            autoComplete="off"
+            placeholder={isLocal ? 'Only if the server asks for one' : 'API key'}
+            spellCheck={false}
+            type={showKey ? 'text' : 'password'}
+            value={keys[provider] ?? ''}
+            onBlur={fieldCommitted}
+            onChange={(event) => setKeys((current) => ({ ...current, [provider]: event.target.value }))}
+          />
+          <button className="quick-filter" type="button" onClick={() => setShowKey((current) => !current)}>
+            {showKey ? 'Hide' : 'Show'}
+          </button>
+        </div>
+      </label>
+
+      <label className="settings-field">
+        <span>Model</span>
+        <div className="settings-key-row">
+          {showList ? (
+            <select value={model} onChange={(event) => setModel(event.target.value)}>
+              {isLocal ? (
+                model ? null : <option value="">Choose a model…</option>
+              ) : (
+                <option value="">Default ({active?.default_model})</option>
+              )}
+              {model && !listed.has(model) ? <option value={model}>{model} (not in your list)</option> : null}
+              {list.models.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label === entry.id ? entry.id : `${entry.label} (${entry.id})`}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              placeholder={isLocal ? `A model downloaded in ${serverName}` : (active?.default_model ?? '')}
+              spellCheck={false}
+              type="text"
+              value={model}
+              onBlur={() => {
+                if (!isLocal) onPriceLookup?.(provider, model.trim() || active?.default_model || '');
+              }}
+              onChange={(event) => setModels((current) => ({ ...current, [provider]: event.target.value }))}
+            />
+          )}
+          <button
+            className="quick-filter"
+            disabled={!aiOn || !canList(provider) || list?.status === 'loading'}
+            type="button"
+            onClick={() => loadModels(provider)}
+          >
+            {list?.status === 'loading' ? 'Loading…' : showList ? 'Refresh' : 'Load models'}
+          </button>
+        </div>
+      </label>
+      {isLocal ? (
+        <p className="settings-hint" role="status">
+          {list?.status === 'error'
+            ? `${list.error} Or type the name of a model you downloaded. Find models in `
+            : list?.status === 'ready' && list.models.length === 0
+              ? `${serverName} has no models yet. Download one from `
+              : showList
+                ? `Models downloaded in ${serverName}. Get more from `
+                : `Start ${serverName}, then load its models. Find models in `}
+          {modelPage}.
+        </p>
+      ) : (
+        <p className="settings-hint" role="status">
+          {list?.status === 'error'
+            ? `${list.error} Type a model name instead, or `
+            : list?.status === 'ready' && list.models.length === 0
+              ? `${active?.label} listed no models for this key. Type a model name, or `
+              : showList
+                ? `Models your key can use, from ${active?.label}. Compare them on `
+                : key
+                  ? 'Leave blank for the default. Compare models on '
+                  : 'Enter an API key to choose from your models, or compare them on '}
+          {modelPage}.
+        </p>
+      )}
+
+      {isLocal ? (
+        <p className="settings-hint">
+          {LOCAL_COST_TEXT}: requests go to {serverName} at {addressOf(provider)}, so nothing leaves this computer unless
+          that address is another one.{' '}
+          <button className="settings-inline-link" type="button" onClick={() => setNotice({ provider, confirm: false })}>
+            What to expect from a local model
+          </button>
+        </p>
+      ) : (
+        <ModelPriceTable
+          defaultModel={active?.default_model ?? ''}
+          listed={showList ? list.models.map((entry) => entry.id) : []}
+          prices={prices}
+          provider={active}
+          selected={model}
+        />
+      )}
+      {!isLocal ? (
+        <p className="settings-hint">The key is kept in settings.json on this computer and goes only to {active?.label}.</p>
+      ) : null}
+
+      <div>
+        <button className="deck-export-button" disabled={status === 'saving'} type="button" onClick={() => void save()}>
+          {saveLabel(status, 'Save AI Provider')}
+        </button>
+      </div>
+      {notice && noticeProvider ? (
+        <LocalModelNotice
+          confirmLabel={notice.confirm ? `Use ${localServerName(noticeProvider.label)}` : undefined}
+          label={noticeProvider.label}
+          onCancel={() => setNotice(null)}
+          onConfirm={() => {
+            setNotice(null);
+            switchTo(notice.provider);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function lookedUpText(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return formatDateTime(date.toISOString());
+}
+
+/** Each model's price per million tokens and what a typical game review would cost. */
+function ModelPriceTable({
+  provider,
+  selected,
+  defaultModel,
+  listed,
+  prices,
+}: {
+  provider: DeckAiProviderSettings | undefined;
+  selected: string;
+  defaultModel: string;
+  listed: string[];
+  prices: AiPrices | null;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  if (!provider) return null;
+  const chosen = selected || defaultModel;
+  const ids = [...new Set([chosen, defaultModel, ...listed].filter(Boolean))];
+  const shown = showAll ? ids : ids.slice(0, PRICE_ROWS);
+  const typical = prices?.typical;
+  const typicalTokens = typical ? typical.input_tokens + typical.expected_output : null;
+  const chosenPrice = priceOf(prices, provider.key, chosen);
+  const freeTier = FREE_TIER_PROVIDERS.has(provider.key);
+  const name = shortLabel(provider.label);
+  const pricingLink = provider.models_url ? (
+    <a href={provider.models_url} rel="noreferrer" target="_blank">
+      {name}&apos;s prices ↗
+    </a>
+  ) : null;
+  const when = lookedUpText(prices?.looked_up);
+  const fromXai = ids.some((id) => priceOf(prices, provider.key, id)?.source === 'xai');
+
+  return (
+    <div className="settings-ai-prices">
+      <div className="settings-ai-price-scroll">
+        <table className="settings-ai-price-table">
+          <thead>
+            <tr>
+              <th scope="col">Model</th>
+              <th scope="col">Price per million tokens (in / out)</th>
+              <th scope="col">A typical game review</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((id) => {
+              const price = priceOf(prices, provider.key, id);
+              return (
+                <tr key={id} className={id === chosen ? 'settings-ai-price-chosen' : undefined}>
+                  <th scope="row">
+                    <span className="settings-ai-model-id">{id}</span>
+                    {id === defaultModel ? <span className="settings-ai-model-tag">default</span> : null}
+                  </th>
+                  <td>
+                    {price ? (
+                      `${formatPerMillion(price.input)} / ${formatPerMillion(price.output)}`
+                    ) : (
+                      <span className="settings-ai-no-price">{prices?.running ? 'looking up…' : 'no price found'}</span>
+                    )}
+                  </td>
+                  <td>
+                    {price && price.typical_usd != null ? (
+                      formatCost(price.typical_usd, { atMost: price.typical_at_most_usd })
+                    ) : (
+                      <span className="settings-ai-no-price">
+                        {typicalTokens ? `about ${typicalTokens.toLocaleString()} tokens` : 'tokens only'}
+                        {pricingLink ? <> · {pricingLink}</> : null}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {ids.length > PRICE_ROWS ? (
+        <button className="settings-inline-link" type="button" onClick={() => setShowAll((current) => !current)}>
+          {showAll ? 'Show fewer models' : `Show all ${ids.length} models`}
+        </button>
+      ) : null}
+      <p className="settings-hint settings-ai-price-note">
+        Prices from models.dev&apos;s public list (LiteLLM&apos;s list when a model is missing there
+        {fromXai ? `; xAI's own model list for Grok` : ''}), looked up when you pick a model
+        {when ? `; last looked up ${when}` : ''}.
+        {typical
+          ? ` A typical review is about ${typical.input_tokens.toLocaleString()} tokens in and ${typical.expected_output.toLocaleString()} out.`
+          : ''}
+        {chosenPrice?.counts_reasoning
+          ? ` ${chosen} also thinks before answering, which ${name} bills as output, so a review can cost more.`
+          : ''}
+        {freeTier ? ` ${FREE_TIER_TEXT}.` : ''} Your provider&apos;s bill is what counts.
+      </p>
+    </div>
+  );
+}

@@ -124,6 +124,9 @@ def _list_deck_ai_models(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     from . import ai_prices
 
+    if not deck_llm.ai_enabled():
+        # Off means nothing is sent to any AI provider, a model list included.
+        raise ValueError("AI is off (Settings → AI). Turn it on to load the model list.")
     provider = str(payload.get("provider") or "").strip().lower()
     api_key = str(payload.get("api_key") or "").strip() or None
     base_url = str(payload.get("base_url") or "").strip() or None

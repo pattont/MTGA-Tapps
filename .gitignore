@@ -75,6 +75,8 @@ data/exports/
 
 # Buy on Paper store price lists (downloaded daily)
 data/paper_prices/
+# Settings → AI: the cached model prices (ai_prices.py)
+data/ai_prices/
 # The downloaded deck-names file and its state.
 data/deck_names/
 

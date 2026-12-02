@@ -201,6 +201,7 @@ def _empty(month: str, ready: bool) -> Dict[str, Any]:
         "month": month,
         "requests": 0,
         "by_kind": {},
+        "cost_by_kind": {},
         "cost_usd": None,
         "unpriced": 0,
         "local": 0,
@@ -243,14 +244,20 @@ def month_summary(
         start, end = _month_bounds(month)
         where = "created_at >= ? AND created_at < ?"
         summary = _empty(month, True)
-        for kind, count in conn.execute(
-            f"SELECT kind, COUNT(*) FROM ai_usage WHERE {where} GROUP BY kind ORDER BY kind",
+        for kind, count, kind_cost in conn.execute(
+            f"SELECT kind, COUNT(*), SUM(cost_usd) FROM ai_usage WHERE {where} "
+            "GROUP BY kind ORDER BY kind",
             (start, end),
         ):
             summary["by_kind"][str(kind)] = int(count)
+            if kind_cost is not None:
+                summary["cost_by_kind"][str(kind)] = float(kind_cost)
         total, cost, unpriced, local, estimated = conn.execute(
             "SELECT COUNT(*), SUM(cost_usd), "
-            "SUM(CASE WHEN cost_usd IS NULL AND local = 0 THEN 1 ELSE 0 END), "
+            # Answered (or counted) cloud requests with no price; a failed
+            # request that counted nothing was not charged.
+            "SUM(CASE WHEN cost_usd IS NULL AND local = 0 AND (ok = 1 OR reported = 1) "
+            "THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN local = 1 THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN reported = 0 THEN 1 ELSE 0 END) "
             f"FROM ai_usage WHERE {where}",

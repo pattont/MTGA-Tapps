@@ -7868,6 +7868,291 @@ tr.deck-change-row-out .card-link {
   }
 }
 
+/* Settings → AI: the master card across the group, then the provider card
+   beside a column of AI feature cards (60/40), stacking where the group is
+   too narrow for the provider form and its price table. */
+.settings-ai-layout {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-ai-layout .dashboard-section {
+  margin-top: 0;
+}
+
+.settings-ai-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.settings-ai-features {
+  display: grid;
+  gap: 12px;
+}
+
+@container (max-width: 1000px) {
+  .settings-ai-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The master card: the switch and what it stops, this month's total beside
+   it. Tinted while AI is on. */
+#settings-ai:has(.section-title-row .settings-switch[aria-checked='true']) {
+  border-color: color-mix(in srgb, var(--draw) 38%, var(--border));
+  background: color-mix(in srgb, var(--draw) 5%, var(--panel));
+}
+
+.settings-ai-master {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, auto);
+  gap: 12px 28px;
+  align-items: start;
+  margin: 12px 16px 16px;
+}
+
+.settings-ai-master-text {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+}
+
+.settings-ai-month {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  min-width: 200px;
+  max-width: 340px;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+}
+
+.settings-ai-month-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.settings-ai-month-total {
+  color: var(--text);
+  font-size: 1.3rem;
+  line-height: 1.3;
+}
+
+.settings-ai-month-detail {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.settings-ai-month .settings-inline-link {
+  margin-top: 2px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+@container (max-width: 640px) {
+  .settings-ai-master {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-ai-month {
+    max-width: none;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+/* A card under the master switch while AI is off: greyed, out of reach, with
+   one line saying why. */
+.settings-ai-card-off .settings-ai-card-body,
+.settings-ai-card-off .section-title-row > :not(h3),
+.settings-ai-card-off .section-description {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+
+.settings-ai-off-note {
+  margin: 12px 16px 0;
+  padding: 7px 12px;
+  border-left: 3px solid var(--subtle);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--subtle) 10%, transparent);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Inside its column the provider form uses the card's full width. */
+.settings-ai-form {
+  max-width: none;
+}
+
+.settings-ai-prices {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.settings-ai-price-scroll {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.settings-ai-price-table {
+  width: 100%;
+  /* Narrow cards: the table fits its card (the global table minimum is 620px). */
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.settings-ai-price-table th,
+.settings-ai-price-table td {
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.settings-ai-price-table thead th {
+  /* Headers wrap before the table needs a scrollbar. */
+  white-space: normal;
+  background: var(--thead-bg);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.settings-ai-price-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.settings-ai-price-table tbody th {
+  background: none;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.settings-ai-price-chosen {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.settings-ai-model-id {
+  overflow-wrap: anywhere;
+}
+
+.settings-ai-model-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: 1px;
+}
+
+.settings-ai-no-price {
+  color: var(--muted);
+}
+
+.settings-ai-no-price a {
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+
+.settings-ai-price-note {
+  margin: 0;
+}
+
+/* Settings → AI → See requests. */
+.ai-usage-month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.ai-usage-month-nav .quick-filter {
+  min-width: 30px;
+  padding: 2px 8px;
+}
+
+.ai-usage-body {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-usage-total {
+  margin: 0;
+  color: var(--muted);
+}
+
+.ai-usage-total strong {
+  color: var(--text);
+}
+
+.ai-usage-scroll {
+  max-height: min(52vh, 520px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.ai-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.ai-usage-table th,
+.ai-usage-table td {
+  padding: 7px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ai-usage-table tbody td {
+  text-transform: none;
+}
+
+.ai-usage-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.ai-usage-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.ai-usage-model {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-usage-failed,
+.ai-usage-note {
+  color: var(--muted);
+}
+
 /* Deck Finder Creators: the short-name sites side by side. */
 .settings-creator-sites {
   display: grid;

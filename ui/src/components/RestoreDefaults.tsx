@@ -10,10 +10,12 @@ const RESTORED = [
   'In-game overlay and Buy on Paper on',
   'Deck naming updates on',
   'Deck AI off',
+  'AI: Game review, Sideboard plan, Losses review back on; the AI switch and your key are not changed',
 ];
 
 const KEPT = [
-  'Deck AI provider, API keys and models',
+  'The AI switch (Settings → AI): turning AI off is your choice',
+  'AI provider, API keys and models',
   'Deck Finder creators',
   'Stream Kit links and choices',
   'Backup folder and backup files',

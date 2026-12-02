@@ -2198,6 +2198,87 @@ export interface DeckAiSettings {
   providers: DeckAiProviderSettings[];
 }
 
+/** One model's price, per million tokens, from the price lookup (ai_prices.py). */
+export interface AiModelPrice {
+  input: number;
+  output: number;
+  cached_input: number | null;
+  /** The list says the model can reason. */
+  reasoning: boolean | null;
+  long_from: number | null;
+  long_input: number | null;
+  long_output: number | null;
+  /** "models.dev", "litellm" or "xai" (xAI's own model list). */
+  source: string;
+  looked_up: string;
+  /** What a typical game review would cost with it (see `AiPrices.typical`). */
+  typical_usd?: number | null;
+  /** A reasoning model's ceiling for that review. */
+  typical_at_most_usd?: number | null;
+  counts_reasoning?: boolean;
+}
+
+export interface AiPrices {
+  /** The last lookup (ISO, UTC), its sources and its error; null before any. */
+  looked_up: string | null;
+  source: string | null;
+  error: string | null;
+  /** A lookup is running now: ask again shortly. */
+  running: boolean;
+  /** provider -> model id -> price. */
+  models: Record<string, Record<string, AiModelPrice>>;
+  typical?: { input_tokens: number; expected_output: number; reasoning_allowance: number; max_tokens: number };
+}
+
+/** A calendar month of AI requests (ai_usage.month_summary). */
+export interface AiUsageMonth {
+  /** False on a database the tracker has not opened since the AI tables arrived. */
+  ready: boolean;
+  month: string;
+  requests: number;
+  by_kind: Record<string, number>;
+  cost_by_kind?: Record<string, number>;
+  cost_usd: number | null;
+  unpriced: number;
+  local: number;
+  estimated: number;
+  rows?: AiUsageRow[];
+}
+
+export interface AiUsageRow {
+  id: number;
+  kind: string;
+  provider: string;
+  model: string;
+  local: boolean;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  reasoning_tokens: number | null;
+  reported: boolean;
+  cost_usd: number | null;
+  ok: boolean;
+  created_at: string;
+}
+
+/** Settings → AI (settings.json "ai", plus the provider's state). */
+export interface AiSettings {
+  /** The master switch: off sends nothing to any AI provider. */
+  enabled: boolean;
+  game_review: boolean;
+  sideboard_plan: boolean;
+  losses_review: boolean;
+  local_context_tokens: number;
+  local_timeout_seconds: number;
+  provider_ready: boolean;
+  /** What stops requests: "API key", "model", or null. */
+  provider_missing: string | null;
+  provider: string | null;
+  model: string | null;
+  local: boolean;
+  usage_month: AiUsageMonth | null;
+  prices: AiPrices | null;
+}
+
 export interface DeckFinderCreator {
   name: string;
   short_name: string | null;
@@ -2259,6 +2340,8 @@ export interface StartupSettings {
 export interface TrackerSettings {
   tracker: TrackerInfoSettings;
   deck_ai: DeckAiSettings;
+  /** Missing from trackers older than Settings → AI. */
+  ai?: AiSettings;
   deck_finder: DeckFinderCreatorSettings;
   platform: PlatformSettings;
   startup: StartupSettings;

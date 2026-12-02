@@ -189,3 +189,15 @@ def test_ai_settings_post_only_from_the_local_dashboard(server, settings_file):
     )
     assert status == 200 and body["ai"]["enabled"] is False
     assert ai_settings.master_enabled(path) is False
+
+
+def test_no_model_list_is_asked_for_while_ai_is_off(settings_file, monkeypatch):
+    _path, write = settings_file
+    write({"deck_ai": dict(DECK_AI), "ai": {"enabled": False}})
+
+    def fail(*args, **kwargs):
+        raise AssertionError("a request was sent")
+
+    monkeypatch.setattr(deck_llm.urllib.request, "urlopen", fail)
+    status, body = settings_api.handle_post("/api/settings/deck-ai/models", {"provider": "openai"})
+    assert status == 400 and "AI is off" in body["error"]

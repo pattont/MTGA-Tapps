@@ -8,6 +8,7 @@ export function FeatureSwitch({
   onChange,
   text,
   labelledBy,
+  disabled = false,
 }: {
   label: string;
   checked: boolean;
@@ -21,6 +22,8 @@ export function FeatureSwitch({
    * the name contains everything the switch shows. Without it the name is `label`.
    */
   labelledBy?: string;
+  /** Shown but out of reach (Settings → AI's cards while AI is off). */
+  disabled?: boolean;
 }) {
   const stateId = `switch-state-${useId().replace(/:/gu, '')}`;
   return (
@@ -29,7 +32,7 @@ export function FeatureSwitch({
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy ? `${labelledBy} ${stateId}` : undefined}
       className="settings-switch"
-      disabled={busy}
+      disabled={busy || disabled}
       role="switch"
       type="button"
       onClick={() => onChange(!checked)}

@@ -137,6 +137,9 @@ def test_local_and_unpriced_rows_have_no_cost(tmp_path):
     _log(path, _completion(text=None, reported=False))
     failed = _rows(path)[-1]
     assert failed["ok"] == 0 and failed["cost_usd"] is None
+    summary = ai_usage.month_summary(path)
+    # The unpriced answer counts as "without a price"; the failed request was not charged.
+    assert (summary["requests"], summary["local"], summary["unpriced"]) == (3, 1, 1)
 
 
 def test_a_failed_write_is_reported_once_and_dropped(tmp_path, monkeypatch, capsys):
@@ -185,6 +188,7 @@ def test_month_summary_counts_by_kind_within_the_local_month(tmp_path):
     assert summary["ready"] is True
     assert summary["requests"] == 5
     assert summary["by_kind"] == {"deck_name": 2, "game": 3}
+    assert summary["cost_by_kind"] == pytest.approx({"deck_name": 0.0007, "game": 0.002})
     assert summary["cost_usd"] == pytest.approx(0.0027)
     assert summary["unpriced"] == 1 and summary["local"] == 1
     assert [row["created_at"] for row in summary["rows"]][:2] == [

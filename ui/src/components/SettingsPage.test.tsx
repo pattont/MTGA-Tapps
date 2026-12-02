@@ -19,6 +19,7 @@ function stubSettings({
   renames = [],
   removeStatus = 200,
   localProvider = false,
+  ai = {},
 }: {
   games?: number | null;
   collectionExport?: boolean;
@@ -32,6 +33,8 @@ function stubSettings({
   removeStatus?: number;
   /** Also offer Ollama, as the tracker does. */
   localProvider?: boolean;
+  /** Settings → AI's section, over the defaults (AI on, nothing used this month). */
+  ai?: Record<string, unknown>;
 } = {}) {
   const state = {
     buyOnPaper: { enabled: true, cache_bytes: 0 },
@@ -73,6 +76,24 @@ function stubSettings({
       ] as DeckAiProviderSettings[],
     },
     deckAiSaves: [] as unknown[],
+    ai: {
+      enabled: true,
+      game_review: true,
+      sideboard_plan: true,
+      losses_review: true,
+      local_context_tokens: 4096,
+      local_timeout_seconds: 600,
+      provider_ready: true,
+      provider_missing: null,
+      provider: 'anthropic',
+      model: 'claude-haiku',
+      local: false,
+      usage_month: { ready: true, month: '2026-11', requests: 0, by_kind: {}, cost_by_kind: {}, cost_usd: null, unpriced: 0, local: 0, estimated: 0 },
+      prices: { looked_up: null, source: null, error: null, running: false, models: {} },
+      ...ai,
+    } as Record<string, unknown>,
+    aiSaves: [] as unknown[],
+    priceRequests: [] as unknown[],
     modelRequests: [] as Record<string, string>[],
     localModels: [
       { id: 'qwen3:8b', label: 'qwen3:8b' },
@@ -100,6 +121,16 @@ function stubSettings({
       }
       state.renames = state.renames.filter((rule) => rule.from !== body.from);
       return json({ renames: state.renames, used_types: [], ready: true });
+    }
+    if (init?.method === 'POST' && path === '/api/settings/ai') {
+      const body = JSON.parse(String(init.body));
+      state.aiSaves.push(body);
+      state.ai = { ...state.ai, ...body, usage_month: null };
+      return json({ ai: state.ai });
+    }
+    if (init?.method === 'POST' && path === '/api/settings/ai/prices') {
+      state.priceRequests.push(JSON.parse(String(init.body)));
+      return json({ prices: state.ai.prices });
     }
     if (path === '/api/deck-renames') {
       return json({ renames: state.renames, used_types: [], ready: true });
@@ -147,6 +178,7 @@ function stubSettings({
           last_game_at: games ? '2026-10-30T21:15:00' : null,
         },
         deck_ai: state.deckAi,
+        ai: state.ai,
         deck_finder: {
           path: '/tmp/deckfinder_config.json',
           moxfield: [{ name: 'CovertGoBlue', short_name: 'CGB' }],
@@ -213,7 +245,7 @@ describe('Settings page layout', () => {
     await screen.findByText('Games captured');
 
     const groups = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent);
-    expect(groups).toEqual(['General', 'Tracking', 'Features', 'Streaming', 'Your data', 'Defaults']);
+    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Streaming', 'Your data', 'Defaults']);
     const cards = screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent);
     expect(cards).toEqual([
       'Tracker',
@@ -223,8 +255,10 @@ describe('Settings page layout', () => {
       'In-game overlay',
       'Buy on Paper',
       'Deck naming',
-      'Deck AI',
       'Deck Finder Creators',
+      'AI in Tapps Tracker',
+      'AI provider',
+      'Deck AI',
       'Stream Kit',
       'Backup & restore',
       'Export MTGA Collection',
@@ -404,18 +438,19 @@ describe('Settings page layout', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
     const deckAi = sectionOf(await screen.findByRole('heading', { name: 'Deck AI' }));
+    const providerCard = sectionOf(screen.getByRole('heading', { name: 'AI provider' }));
     const toggle = within(deckAi).getByRole('switch', { name: 'Deck AI' });
 
-    // An unsaved key edit stays in the form; the switch saves only on/off.
-    await user.clear(within(deckAi).getByPlaceholderText('API key'));
+    // An unsaved key edit stays in the provider form; the switch saves only on/off.
+    await user.clear(within(providerCard).getByPlaceholderText('API key'));
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(toggle).toHaveTextContent('Off');
     expect(api.state.deckAiSaves).toEqual([{ enabled: false, provider: 'anthropic', keys: { anthropic: 'sk-test' }, models: { anthropic: '' } }]);
 
-    // Save in the form keeps the switch's choice.
-    await user.type(within(deckAi).getByPlaceholderText('API key'), 'sk-new');
-    await user.click(within(deckAi).getByRole('button', { name: /Save Deck AI/ }));
+    // Save in the provider form keeps the switch's choice.
+    await user.type(within(providerCard).getByPlaceholderText('API key'), 'sk-new');
+    await user.click(within(providerCard).getByRole('button', { name: /Save AI Provider/ }));
     expect(api.state.deckAiSaves.at(-1)).toMatchObject({ enabled: false, keys: { anthropic: 'sk-new' } });
 
     await user.click(toggle);
@@ -436,7 +471,7 @@ describe('Settings page layout', () => {
     const api = stubSettings({ localProvider: true });
     const user = userEvent.setup();
     render(<SettingsPage />);
-    const deckAi = sectionOf(await screen.findByRole('heading', { name: 'Deck AI' }));
+    const deckAi = sectionOf(await screen.findByRole('heading', { name: 'AI provider' }));
     const picker = within(deckAi).getByRole('combobox', { name: 'Provider' });
 
     await user.selectOptions(picker, 'ollama');
@@ -465,7 +500,7 @@ describe('Settings page layout', () => {
     await user.tab();
     await waitFor(() => expect(api.state.modelRequests.at(-1)?.base_url).toBe('localhost:11500'));
 
-    await user.click(within(deckAi).getByRole('button', { name: /Save Deck AI/ }));
+    await user.click(within(deckAi).getByRole('button', { name: /Save AI Provider/ }));
     expect(api.state.deckAiSaves.at(-1)).toMatchObject({
       provider: 'ollama',
       models: { ollama: 'qwen3:8b' },
@@ -480,10 +515,12 @@ describe('Settings page layout', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
     const deckAi = sectionOf(await screen.findByRole('heading', { name: 'Deck AI' }));
+    const providerCard = sectionOf(screen.getByRole('heading', { name: 'AI provider' }));
     expect(within(deckAi).getByText('No model', { selector: '.settings-badge' })).toBeInTheDocument();
-    expect(await within(deckAi).findByText(/Ollama has no models yet/)).toBeInTheDocument();
+    expect(within(providerCard).getByText('No model', { selector: '.settings-badge' })).toBeInTheDocument();
+    expect(await within(providerCard).findByText(/Ollama has no models yet/)).toBeInTheDocument();
 
-    await user.click(within(deckAi).getByRole('button', { name: 'What to expect from a local model' }));
+    await user.click(within(providerCard).getByRole('button', { name: 'What to expect from a local model' }));
     const notice = screen.getByRole('dialog', { name: 'Using Ollama on this computer' });
     expect(within(notice).queryByRole('button', { name: 'Use Ollama' })).toBeNull();
     await user.click(within(notice).getByRole('button', { name: 'Close' }));
@@ -525,7 +562,12 @@ describe('Settings page layout', () => {
 
     await user.click(screen.getByRole('button', { name: 'Restore defaults…' }));
     const dialog = screen.getByRole('dialog', { name: 'Restore default settings?' });
-    expect(within(dialog).getByText('Deck AI provider, API keys and models')).toBeInTheDocument();
+    expect(within(dialog).getByText('AI provider, API keys and models')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'AI: Game review, Sideboard plan, Losses review back on; the AI switch and your key are not changed',
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText(/Deck naming updates/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();

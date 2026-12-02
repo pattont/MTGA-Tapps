@@ -1,0 +1,291 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiModelPrice, AiSettings, DeckAiSettings } from '../../api';
+import { AiSettingsGroup } from './AiSettings';
+
+function json(body: unknown, init: ResponseInit = {}) {
+  return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });
+}
+
+function price(input: number, output: number, extra: Partial<AiModelPrice> = {}): AiModelPrice {
+  return {
+    input,
+    output,
+    cached_input: null,
+    reasoning: null,
+    long_from: null,
+    long_input: null,
+    long_output: null,
+    source: 'models.dev',
+    looked_up: '2026-12-01T21:40:00+00:00',
+    ...extra,
+  };
+}
+
+function aiSettings(overrides: Partial<AiSettings> = {}): AiSettings {
+  return {
+    enabled: true,
+    game_review: true,
+    sideboard_plan: true,
+    losses_review: true,
+    local_context_tokens: 4096,
+    local_timeout_seconds: 600,
+    provider_ready: true,
+    provider_missing: null,
+    provider: 'openai',
+    model: 'gpt-6-luna',
+    local: false,
+    usage_month: {
+      ready: true,
+      month: '2026-12',
+      requests: 38,
+      by_kind: { deck_name: 31, game: 7 },
+      cost_by_kind: { deck_name: 0.009, game: 0.012 },
+      cost_usd: 0.021,
+      unpriced: 0,
+      local: 0,
+      estimated: 0,
+    },
+    prices: {
+      looked_up: '2026-12-01T21:40:00+00:00',
+      source: 'models.dev',
+      error: null,
+      running: false,
+      typical: { input_tokens: 3000, expected_output: 800, reasoning_allowance: 600, max_tokens: 1500 },
+      models: {
+        openai: {
+          'gpt-6-luna': price(0.1, 0.5, {
+            reasoning: true,
+            typical_usd: 0.001,
+            typical_at_most_usd: 0.0034,
+            counts_reasoning: true,
+          }),
+          'gpt-5-mini': price(0.25, 2, { typical_usd: 0.0035, typical_at_most_usd: null }),
+        },
+      },
+    },
+    ...overrides,
+  };
+}
+
+const DECK_AI: DeckAiSettings = {
+  enabled: true,
+  provider: 'openai',
+  providers: [
+    {
+      key: 'openai',
+      label: 'OpenAI (ChatGPT)',
+      api_key: 'test-key-not-real',
+      model: '',
+      default_model: 'gpt-6-luna',
+      models_url: 'https://example.test/openai-models',
+    },
+    {
+      key: 'ollama',
+      label: 'Ollama (local)',
+      api_key: '',
+      model: 'llama3.1:8b',
+      default_model: '',
+      models_url: 'https://example.test/ollama-library',
+      local: true,
+      base_url: '',
+      default_base_url: 'http://localhost:11434/v1',
+    },
+  ],
+};
+
+function stub({ models = ['gpt-6-luna', 'gpt-5-mini', 'gpt-6-luna-preview'] } = {}) {
+  const calls = { ai: [] as unknown[], deckAi: [] as unknown[], prices: [] as unknown[], modelLists: [] as unknown[], usage: [] as string[] };
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = String(url);
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (path === '/api/settings/ai') {
+      calls.ai.push(body);
+      return json({ ai: aiSettings({ ...body, usage_month: null }) });
+    }
+    if (path === '/api/settings/deck-ai') {
+      calls.deckAi.push(body);
+      return json({ deck_ai: { ...DECK_AI, enabled: body.enabled } });
+    }
+    if (path === '/api/settings/ai/prices') {
+      calls.prices.push(body);
+      return json({ prices: aiSettings().prices });
+    }
+    if (path === '/api/settings/deck-ai/models') {
+      calls.modelLists.push(body);
+      return json({ provider: body.provider, models: models.map((id) => ({ id, label: id })) });
+    }
+    if (path.startsWith('/api/ai-usage')) {
+      calls.usage.push(path);
+      return json({
+        ...aiSettings().usage_month,
+        rows: [
+          {
+            id: 2,
+            kind: 'game',
+            provider: 'openai',
+            model: 'gpt-6-luna',
+            local: false,
+            input_tokens: 3512,
+            output_tokens: 1684,
+            reasoning_tokens: 900,
+            reported: true,
+            cost_usd: 0.0012,
+            ok: true,
+            created_at: '2026-12-01T20:00:00',
+          },
+          {
+            id: 1,
+            kind: 'deck_name',
+            provider: 'openai',
+            model: 'gpt-6-luna',
+            local: false,
+            input_tokens: 105,
+            output_tokens: 6,
+            reasoning_tokens: null,
+            reported: false,
+            cost_usd: null,
+            ok: true,
+            created_at: '2026-12-01T19:00:00',
+          },
+        ],
+      });
+    }
+    return json({});
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return calls;
+}
+
+/** The group as the Settings page holds it: its state reported upward. */
+function Harness({ ai, deckAi = DECK_AI }: { ai: AiSettings; deckAi?: DeckAiSettings }) {
+  const [aiState, setAi] = useState<AiSettings>(ai);
+  const [deckAiState, setDeckAi] = useState<DeckAiSettings>(deckAi);
+  return (
+    <AiSettingsGroup ai={aiState} deckAi={deckAiState} loadError={null} onAiChange={setAi} onDeckAiChange={setDeckAi} />
+  );
+}
+
+function card(name: string): HTMLElement {
+  return screen.getByRole('group', { name });
+}
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Settings → AI', () => {
+  it("shows this month's total from the usage log, and its requests on demand", async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    const month = screen.getByRole('group', { name: 'This month' });
+    expect(within(month).getByText('about 2¢')).toBeInTheDocument();
+    expect(within(month).getByText('38 requests: 31 deck names, 7 second opinions')).toBeInTheDocument();
+    expect(within(card('Deck AI')).getByText('This month: 31 deck names, about 0.9¢.')).toBeInTheDocument();
+
+    await user.click(within(month).getByRole('button', { name: 'See requests' }));
+    const dialog = await screen.findByRole('dialog', { name: 'AI requests' });
+    expect(await within(dialog).findByText('Game review')).toBeInTheDocument();
+    expect(within(dialog).getByText('3,512 / 1,684')).toBeInTheDocument();
+    expect(within(dialog).getByText('105 / 6 (estimated)')).toBeInTheDocument();
+    expect(within(dialog).getByText('no price found')).toBeInTheDocument();
+    expect(calls.usage[0]).toMatch(/^\/api\/ai-usage\?month=\d{4}-\d{2}$/u);
+  });
+
+  it('turns all AI off from the master switch, greying every card under it', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    const master = screen.getByRole('switch', { name: 'AI in Tapps Tracker' });
+    expect(master).toHaveAttribute('aria-checked', 'true');
+    expect(card('AI provider')).not.toHaveAttribute('aria-disabled');
+
+    await user.click(master);
+    expect(calls.ai).toEqual([{ enabled: false }]);
+    await waitFor(() => expect(master).toHaveAttribute('aria-checked', 'false'));
+    for (const name of ['AI provider', 'Deck AI']) {
+      expect(card(name)).toHaveAttribute('aria-disabled', 'true');
+      expect(within(card(name)).getByText('AI is off. Nothing is sent to any AI provider.')).toBeInTheDocument();
+    }
+    // Deck AI's own switch keeps its state but cannot be changed.
+    const deckAi = within(card('Deck AI')).getByRole('switch', { name: 'Deck AI' });
+    expect(deckAi).toHaveAttribute('aria-checked', 'true');
+    expect(deckAi).toBeDisabled();
+    // A save does not read the usage log: the month's figures stay.
+    expect(screen.getByText('about 2¢')).toBeInTheDocument();
+  });
+
+  it('asks the provider for nothing while AI is off, not even its model list', async () => {
+    const calls = stub();
+    render(<Harness ai={aiSettings({ enabled: false })} />);
+    expect(card('AI provider')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(card('AI provider')).getByRole('button', { name: 'Load models' })).toBeDisabled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls.modelLists).toEqual([]);
+    expect(calls.prices).toEqual([]);
+  });
+
+  it('keeps the Deck AI switch on /api/settings/deck-ai, with the saved key', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    await user.click(within(card('Deck AI')).getByRole('switch', { name: 'Deck AI' }));
+    expect(calls.deckAi).toEqual([
+      {
+        enabled: false,
+        provider: 'openai',
+        keys: { openai: 'test-key-not-real', ollama: '' },
+        models: { openai: '', ollama: 'llama3.1:8b' },
+      },
+    ]);
+    expect(calls.ai).toEqual([]);
+  });
+
+  it("lists each model's price and a typical review, and looks a picked model's price up", async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    const provider = card('AI provider');
+    expect(within(provider).getByText('OpenAI · gpt-6-luna', { selector: '.settings-badge' })).toBeInTheDocument();
+    const table = await within(provider).findByRole('table');
+    await within(table).findByText('gpt-5-mini');
+    const row = (model: string) => within(table).getByText(model).closest('tr') as HTMLElement;
+    expect(within(row('gpt-6-luna')).getByText('default')).toBeInTheDocument();
+    expect(within(row('gpt-6-luna')).getByText('$0.10 / $0.50')).toBeInTheDocument();
+    expect(within(row('gpt-6-luna')).getByText('about 0.1¢, at most 0.3¢')).toBeInTheDocument();
+    expect(within(row('gpt-5-mini')).getByText('about 0.4¢')).toBeInTheDocument();
+    // No price found: tokens only, and the provider's own pricing page.
+    expect(within(row('gpt-6-luna-preview')).getByText('no price found')).toBeInTheDocument();
+    expect(within(row('gpt-6-luna-preview')).getByText(/about 3,800 tokens/)).toBeInTheDocument();
+    expect(within(row('gpt-6-luna-preview')).getByRole('link', { name: "OpenAI's prices ↗" })).toHaveAttribute(
+      'href',
+      'https://example.test/openai-models',
+    );
+    expect(within(provider).getByText(/Prices from models\.dev's public list/)).toBeInTheDocument();
+
+    await user.selectOptions(within(provider).getByRole('combobox', { name: /^Model/ }), 'gpt-5-mini');
+    expect(calls.prices).toContainEqual({ provider: 'openai', model: 'gpt-5-mini' });
+  });
+
+  it('shows a local model as free, with no price table', async () => {
+    stub();
+    render(<Harness ai={aiSettings({ provider: 'ollama', local: true })} deckAi={{ ...DECK_AI, provider: 'ollama' }} />);
+    const provider = card('AI provider');
+    expect(within(provider).getByText(/Free, runs on this computer/)).toBeInTheDocument();
+    expect(within(provider).queryByRole('table')).toBeNull();
+    expect(within(card('Deck AI')).getByText(/to Ollama on this computer/)).toBeInTheDocument();
+  });
+});
