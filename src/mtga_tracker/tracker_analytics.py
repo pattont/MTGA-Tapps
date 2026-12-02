@@ -88,6 +88,32 @@ def _deck_ai_types(raw_format: Optional[str]) -> List[str]:
     return deck_names.deck_types(deck_file, pool)
 
 
+def _log_deck_ai_usage(db_path: Any, completion: Any) -> None:
+    """One Deck AI request into the AI usage log (Settings → AI's monthly
+    total), priced from the cached price list. Runs on Deck AI's thread and
+    never raises: a failed write is reported once by ai_usage and dropped."""
+    if db_path is None:
+        return
+    try:
+        from . import ai_prices, ai_usage
+
+        price = (
+            None if completion.local else ai_prices.price_for(completion.provider, completion.model)
+        )
+        ai_usage.log_usage(
+            Path(db_path),
+            kind="deck_name",
+            provider=completion.provider,
+            model=completion.model,
+            local=completion.local,
+            completion=completion,
+            input_chars=completion.input_chars,
+            price=price,
+        )
+    except Exception:  # noqa: BLE001 - the usage log never costs Deck AI anything
+        return
+
+
 class TrackerAnalyticsMixin(ReplayEventsMixin):
     """SQLite analytics and dashboard persistence helpers used by CardTracker."""
 
@@ -2002,18 +2028,30 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         raw_format = getattr(self.game_state, "format_str", None)
 
         def _worker() -> None:
+            requests: list = []
             try:
                 # Colors tell the model which colors it may name, and the
                 # format's deck types what it may call the deck; both looked
                 # up here, off the tracking thread (Arena's DB may be queried,
                 # the deck-names file read).
                 archetype = identify_deck(
-                    card_names, self._card_colors_by_name(events), _deck_ai_types(raw_format)
+                    card_names,
+                    self._card_colors_by_name(events),
+                    _deck_ai_types(raw_format),
+                    on_usage=requests.append,
                 )
             except Exception:
                 archetype = None
-            if not archetype:
-                return
+            try:
+                if archetype:
+                    _store_archetype(archetype)
+            finally:
+                # The usage log comes after the name, on this same thread, so
+                # a slow or failing write never costs or delays the name.
+                for completion in requests:
+                    _log_deck_ai_usage(db_path, completion)
+
+        def _store_archetype(archetype: str) -> None:
             cache[game_id] = archetype
             if db_path is not None:
                 # Persistence may still be finishing on the main thread —

@@ -6835,7 +6835,8 @@ def test_opponent_archetype_lookup_fires_once_and_caches(monkeypatch):
     monkeypatch.setattr(
         ta,
         "identify_deck",
-        lambda names, colors=None, types=None: calls.append(list(names)) or "Mono Red Aggro",
+        lambda names, colors=None, types=None, on_usage=None: calls.append(list(names))
+        or "Mono Red Aggro",
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     monkeypatch.setattr(ta.time, "sleep", lambda seconds: None)
@@ -6862,7 +6863,9 @@ def test_opponent_archetype_lookup_never_blocks_or_calls_when_disabled(monkeypat
     monkeypatch.setattr(
         ta,
         "identify_deck",
-        lambda names, colors=None, types=None: (_ for _ in ()).throw(AssertionError("called")),
+        lambda names, colors=None, types=None, on_usage=None: (_ for _ in ()).throw(
+            AssertionError("called")
+        ),
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     tracker._start_opponent_archetype_lookup(tracker._current_game_id())
@@ -6889,7 +6892,8 @@ def test_opponent_archetype_lookup_sends_each_cards_colors(monkeypatch):
     monkeypatch.setattr(
         ta,
         "identify_deck",
-        lambda names, colors=None, types=None: seen.append(colors) or "Boros Enchantments",
+        lambda names, colors=None, types=None, on_usage=None: seen.append(colors)
+        or "Boros Enchantments",
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     monkeypatch.setattr(ta.time, "sleep", lambda seconds: None)
@@ -6926,7 +6930,8 @@ def test_opponent_archetype_lookup_offers_the_formats_deck_types(monkeypatch):
     monkeypatch.setattr(
         ta,
         "identify_deck",
-        lambda names, colors=None, types=None: offered.append(types) or "Mono-Red Prowess",
+        lambda names, colors=None, types=None, on_usage=None: offered.append(types)
+        or "Mono-Red Prowess",
     )
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     monkeypatch.setattr(ta.time, "sleep", lambda seconds: None)
