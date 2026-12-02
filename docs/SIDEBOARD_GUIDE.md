@@ -47,8 +47,8 @@ evidence still shows and the plan card says "Open the tracker once to save plans
 ## The AI suggestion
 
 While Settings → AI and its **Sideboard plan** switch are on, and the deck's newest list
-has a sideboard, the tab can ask your AI provider for a plan (the design is
-[Second Opinion](plans/SECOND_OPINION.md); the provider, prices and usage log are
+has a sideboard, the tab can ask your AI provider for a plan (see
+[Second Opinion](SECOND_OPINION.md); the provider, prices and usage log are
 shared with the game review).
 
 - **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan;
