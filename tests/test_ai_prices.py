@@ -74,6 +74,11 @@ def ai_on(tmp_path, monkeypatch):
     monkeypatch.delenv("MTGA_TRACKER_DISABLE_UPDATES", raising=False)
     for name in ("DECK_LLM_PROVIDER", "DECK_LLM_OPENAI_MODEL", "OPENAI_MODEL"):
         monkeypatch.delenv(name, raising=False)
+    # No key from this machine's environment: a test sets one in settings.
+    for name in ("CHATGPT_API_KEY", "OPENAI_API_KEY", "CLAUDE_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("GROK_API_KEY", "XAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
 
     def write(document):
         settings_file.write_text(json.dumps(document), encoding="utf-8")
@@ -84,6 +89,10 @@ def ai_on(tmp_path, monkeypatch):
     yield write
     deck_llm._settings_cache = None
     deck_llm._settings_mtime = None
+
+
+#: The default provider (Gemini) with a made-up key: set up.
+WITH_KEY = {"deck_ai": {"GEMINI_API_KEY": "test-key-not-real"}}
 
 
 def _pairs(found):
@@ -281,6 +290,7 @@ def _ran(fetch):
 
 
 def test_refresh_runs_in_the_background_when_allowed(ai_on):
+    ai_on(WITH_KEY)
     fetch = _fetch()
     assert ai_prices.refresh_async("test", models=DEFAULTS, fetch=fetch) is True
     assert _ran(fetch) == [ai_prices.MODELS_DEV_URL]
@@ -291,7 +301,28 @@ def test_refresh_runs_in_the_background_when_allowed(ai_on):
     assert again.asked == []
 
 
+def test_without_a_key_only_the_players_own_pick_looks_a_price_up(ai_on):
+    # AI is on by default; an install that never set a provider up fetches nothing.
+    assert ai_prices.provider_set_up() is False
+    fetch = _fetch()
+    assert ai_prices.refresh_async("daily", fetch=fetch) is False
+    assert ai_prices.refresh_async("settings", models=DEFAULTS, fetch=fetch) is False
+    assert _ran(fetch) == []
+    # A model picked in the form is the player asking.
+    assert ai_prices.refresh_async("model", models=DEFAULTS, fetch=fetch, asked=True) is True
+    assert _ran(fetch) == [ai_prices.MODELS_DEV_URL]
+    assert ai_prices.price_for("openai", "gpt-6-luna").input == 0.1
+
+
+def test_a_pick_never_overrides_the_master_switch(ai_on):
+    ai_on({"ai": {"enabled": False}, **WITH_KEY})
+    fetch = _fetch()
+    assert ai_prices.refresh_async("model", models=DEFAULTS, fetch=fetch, asked=True) is False
+    assert _ran(fetch) == []
+
+
 def test_a_model_no_list_has_is_not_asked_for_again_within_the_hour(ai_on):
+    ai_on(WITH_KEY)
     ai_prices.lookup_now({"openai": {"no-such-model"}}, _fetch())
     fetch = _fetch()
     assert (
@@ -305,8 +336,9 @@ def test_a_model_no_list_has_is_not_asked_for_again_within_the_hour(ai_on):
 )
 def test_refresh_fetches_nothing_when_off(ai_on, monkeypatch, setup):
     if setup == "master off":
-        ai_on({"ai": {"enabled": False}})
+        ai_on({"ai": {"enabled": False}, **WITH_KEY})
     elif setup == "disabled updates":
+        ai_on(WITH_KEY)
         monkeypatch.setenv("MTGA_TRACKER_DISABLE_UPDATES", "1")
     else:
         ai_on({"deck_ai": {"DECK_LLM_PROVIDER": "ollama", "DECK_LLM_OLLAMA_MODEL": "m"}})
@@ -416,7 +448,13 @@ def test_a_picked_model_and_the_settings_read_start_lookups(ai_on, monkeypatch, 
     assert status == 200 and "models" in body["prices"]
     _ran(fetch)
     assert ai_prices.price_for("openai", "gpt-5-mini").input == 0.25
-    # Reading Settings looks up the configured models' prices it lacks.
+    # Reading Settings fetches nothing until the provider has a key...
+    asked_before = list(fetch.asked)
+    settings_api.handle_get("/api/settings", tmp_path / "missing.sqlite3")
+    assert _ran(fetch) == asked_before
+    assert ai_prices.price_for("gemini", "gemini-3.5-flash-lite") is None
+    # ...then it looks up the configured models' prices it lacks.
+    ai_on(WITH_KEY)
     settings_api.handle_get("/api/settings", tmp_path / "missing.sqlite3")
     _ran(fetch)
     assert ai_prices.price_for("gemini", "gemini-3.5-flash-lite") is not None

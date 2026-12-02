@@ -22,7 +22,10 @@ A lookup runs on a daemon thread, never on a request's thread or in the
 tracker loop: when a model is picked or saved, when Settings' AI section is
 read, and otherwise at most once a day (``start_daily``). It runs only while
 Settings → AI is on, a cloud provider is chosen and
-``MTGA_TRACKER_DISABLE_UPDATES`` is not ``1``. It sends nothing but the
+``MTGA_TRACKER_DISABLE_UPDATES`` is not ``1``. On its own (Settings read,
+the daily check) it also waits for that provider's key (``provider_set_up``):
+an install that never set AI up downloads nothing. Before a key is saved only
+the player's own pick in the form looks a price up. It sends nothing but the
 request (a generic User-Agent, no query string), reads at most ``MAX_BYTES``
 and stream-parses only the entries it needs. A failed or malformed fetch
 keeps the last cache and is never an error on a page; no price found means
@@ -698,6 +701,19 @@ def allowed() -> bool:
         return False
 
 
+def provider_set_up() -> bool:
+    """The chosen cloud provider has a key. Lookups nobody asked for (Settings
+    being read, the daily check) wait for this, so an install that never set
+    AI up fetches nothing."""
+    try:
+        from . import deck_llm
+
+        key = deck_llm._get_api_key(deck_llm._get_provider())
+        return bool(key and key.strip())
+    except Exception:  # noqa: BLE001 - unreadable settings: no lookup
+        return False
+
+
 def _due(models: Dict[str, Set[str]]) -> Dict[str, Set[str]]:
     """The models whose price is older than a day (or none), skipping a
     model no list had within the last hour."""
@@ -724,12 +740,22 @@ def _due(models: Dict[str, Set[str]]) -> Dict[str, Set[str]]:
 
 
 def refresh_async(
-    reason: str, *, models: Optional[Dict[str, Set[str]]] = None, fetch: Optional[Fetch] = None
+    reason: str,
+    *,
+    models: Optional[Dict[str, Set[str]]] = None,
+    fetch: Optional[Fetch] = None,
+    asked: bool = False,
 ) -> bool:
     """Look prices up on a daemon thread for ``models`` (default: every model
     in use) that have no fresh price. False, and nothing fetched, when lookups
-    are off, a lookup is already running, or every price is fresh."""
+    are off, a lookup is already running, or every price is fresh.
+
+    ``asked`` is the player's own act in the Settings form (a model or
+    provider picked, a model list loaded). Without it the lookup also needs
+    the provider's key (``provider_set_up``)."""
     if not allowed():
+        return False
+    if not asked and not provider_set_up():
         return False
     wanted = models if models is not None else wanted_models()
     with _LOCK:

@@ -135,7 +135,7 @@ def _list_deck_ai_models(payload: Dict[str, Any]) -> Dict[str, Any]:
         # The price table lists these models: keep (and look up) their prices.
         ids = [str(entry["id"]) for entry in models]
         ai_prices.note_model_list(provider, ids)
-        _start_price_lookup("model list", {provider: set(ids)})
+        _start_price_lookup("model list", {provider: set(ids)}, asked=True)
     return {"provider": provider, "models": models}
 
 
@@ -213,12 +213,15 @@ def _ai_prices_payload() -> Dict[str, Any]:
     return status
 
 
-def _start_price_lookup(reason: str, models: Optional[Dict[str, Any]] = None) -> None:
-    """Look prices up in the background (never on this request's thread)."""
+def _start_price_lookup(
+    reason: str, models: Optional[Dict[str, Any]] = None, asked: bool = False
+) -> None:
+    """Look prices up in the background (never on this request's thread).
+    ``asked``: the player's own act in the form, which needs no saved key."""
     from . import ai_prices
 
     try:
-        ai_prices.refresh_async(reason, models=models)
+        ai_prices.refresh_async(reason, models=models, asked=asked)
     except Exception:  # pragma: no cover - a lookup never costs a page
         pass
 
@@ -241,7 +244,7 @@ def _lookup_model_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
     provider = str(payload.get("provider") or "").strip().lower()
     model = str(payload.get("model") or "").strip()
     if provider in ai_prices.CLOUD_PROVIDERS and model and len(model) <= 200:
-        _start_price_lookup("model", {provider: {model}})
+        _start_price_lookup("model", {provider: {model}}, asked=True)
     return _ai_prices_payload()
 
 

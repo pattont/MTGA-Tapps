@@ -479,7 +479,9 @@ loop:
 - otherwise at most once a day.
 
 It runs only while the master AI switch is on, a cloud provider is chosen, and
-`MTGA_TRACKER_DISABLE_UPDATES` is not `1`. There is no separate price switch: turning AI
+`MTGA_TRACKER_DISABLE_UPDATES` is not `1`. As built: a lookup nobody asked for (Settings
+read, the daily check) also needs that provider's key (`provider_set_up`); the form's own
+picks pass `asked=True`. There is no separate price switch: turning AI
 off stops it.
 
 **How it reads.**

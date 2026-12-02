@@ -442,6 +442,8 @@ Primary code paths:
   /api/settings/ai/prices {provider, model}` (a pick in the form; the page polls it while
   `running`), when a model list loads or a provider is saved; `start_daily` (one thread,
   hourly wake) is started beside the deck-names updater (`tracker_analytics._start_deck_name_work`).
+  A lookup nobody asked for (Settings read, AI switched on, the daily check) also needs the
+  chosen provider's key (`provider_set_up`); the form's own acts pass `asked=True`.
   `estimate` / `estimate_with` / `cost_usd`: about = input × in + (expected output, plus
   the reasoning allowance for a reasoning model) × out; "at most" (reasoning models only)
   = input × 2 × in + (max_tokens + 4,000) × out; the long tier from `long_from`; a local
@@ -1972,7 +1974,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   or lacks a model, `LITELLM_URL`: public price lists, read on a daemon thread when a model
   is picked or saved, when Settings' AI section opens, or at most daily. It runs only while
   Settings → AI is on, a cloud provider is chosen, and `MTGA_TRACKER_DISABLE_UPDATES` is
-  not set. It sends nothing but the request and keeps only the prices of the models in
+  not set. Without that provider's key nothing is fetched except on the player's own pick
+  in the Settings form: an install that never set AI up downloads no price list. It
+  sends nothing but the request and keeps only the prices of the models in
   use. It is a separate, optional fetch of public price data: the deck-names rule below
   ("The tracker fetches exactly one URL") is about the deck-names file and is unchanged.
 - Opponent deck names (`deck_names*.py`): under three nonland cards seen, no name (the colour

@@ -457,7 +457,9 @@ On 1 December 2026 both lists held the four default models, at the prices above.
 - when the AI section opens;
 - otherwise at most once a day.
 
-It runs only while the master AI switch is on and a cloud provider is chosen. It always
+It runs only while the master AI switch is on and a cloud provider is chosen. Without that
+provider's key, only the player's own pick in the Settings form looks a price up (an
+install that never set AI up downloads nothing). It always
 runs on a daemon thread, never on a request's thread and never in the tracker loop.
 `MTGA_TRACKER_DISABLE_UPDATES=1` stops it. There is no separate price switch: the master
 switch already stops it.
@@ -486,7 +488,9 @@ AGENTS.md:
 > The AI price lookup fetches only `MODELS_DEV_URL` and, when that fails or lacks a model,
 > `LITELLM_URL`: public price lists, read on a daemon thread when a model is picked or
 > saved, when Settings' AI section opens, or at most daily. It runs only while Settings →
-> AI is on, a cloud provider is chosen, and `MTGA_TRACKER_DISABLE_UPDATES` is not set. It
+> AI is on, a cloud provider is chosen, and `MTGA_TRACKER_DISABLE_UPDATES` is not set.
+> Without that provider's key nothing is fetched except on the player's own pick in the
+> Settings form. It
 > sends nothing but the request and keeps only the prices of the models in use.
 
 ### Estimates

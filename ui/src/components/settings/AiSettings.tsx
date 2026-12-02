@@ -768,7 +768,9 @@ function ModelPriceTable({
                     {price ? (
                       `${formatPerMillion(price.input)} / ${formatPerMillion(price.output)}`
                     ) : (
-                      <span className="settings-ai-no-price">{prices?.running ? 'looking up…' : 'no price found'}</span>
+                      <span className="settings-ai-no-price">
+                        {prices?.running ? 'looking up…' : when ? 'no price found' : 'not looked up yet'}
+                      </span>
                     )}
                   </td>
                   <td>

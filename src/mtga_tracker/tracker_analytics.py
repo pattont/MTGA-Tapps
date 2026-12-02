@@ -2327,7 +2327,8 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             return
         try:
             # AI model prices, at most daily, on their own thread; nothing is
-            # fetched while Settings → AI is off or a local model is chosen.
+            # fetched while Settings → AI is off, a local model is chosen or
+            # the provider has no key.
             from . import ai_prices
 
             ai_prices.start_daily()

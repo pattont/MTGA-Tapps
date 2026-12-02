@@ -280,6 +280,19 @@ describe('Settings → AI', () => {
     expect(calls.prices).toContainEqual({ provider: 'openai', model: 'gpt-5-mini' });
   });
 
+  it('says a price was not looked up yet before any lookup has run', async () => {
+    const calls = stub();
+    const never = { ...aiSettings().prices!, looked_up: null, source: null, models: {} };
+    // No key yet: no model list is loaded, so nothing has asked for a price.
+    const noKey = { ...DECK_AI, providers: DECK_AI.providers.map((entry) => ({ ...entry, api_key: '' })) };
+    render(<Harness ai={aiSettings({ prices: never, provider_ready: false })} deckAi={noKey} />);
+    const table = await within(card('AI provider')).findByRole('table');
+    const row = within(table).getByText('gpt-6-luna').closest('tr') as HTMLElement;
+    expect(within(row).getByText('not looked up yet')).toBeInTheDocument();
+    expect(within(table).queryByText('no price found')).toBeNull();
+    expect(calls.prices).toEqual([]);
+  });
+
   it('shows a local model as free, with no price table', async () => {
     stub();
     render(<Harness ai={aiSettings({ provider: 'ollama', local: true })} deckAi={{ ...DECK_AI, provider: 'ollama' }} />);
