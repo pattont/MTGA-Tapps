@@ -58,7 +58,9 @@ def _deck_ai_payload() -> Dict[str, Any]:
             }
         )
     return {
-        "enabled": deck_llm.is_deck_llm_enabled(),
+        # Deck AI's own switch: Settings → AI's switch is shown and saved
+        # apart, so turning AI off and on again leaves Deck AI as it was.
+        "enabled": deck_llm.deck_ai_switch(),
         "provider": deck_llm._get_provider(),
         "providers": providers,
     }

@@ -36,17 +36,25 @@ and the console status lines all read their labels and setting names from it.
 
 The archetype call is intentionally cheap: one small request per game, made
 after the game completes, with reasoning-class models asked for low effort.
+
+Every request goes through ``complete(prompt, purpose=...)``, which returns a
+``Completion``: the reply text and the provider's own token counts. Settings →
+AI (settings.json "ai") is the master switch: while it is off nothing is sent
+for any purpose, Deck AI's automatic call included. Deck AI's own switch
+(``DECK_LLM_ENABLED``) and each review feature's switch sit under it.
 """
 
 import json
 import os
 import re
+import socket
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .colors import COLOR_NAMES, COMBO_NAMES, colors_from_label, normalize_colors
 from .deck_names import ROLE_TYPES, canonical_name
@@ -244,6 +252,21 @@ def load_settings() -> Dict[str, Any]:
     return _settings_cache
 
 
+def ai_enabled() -> bool:
+    """Settings → AI's master switch (settings.json "ai.enabled", on unless
+    turned off), read from the same file as the "deck_ai" section."""
+    from . import ai_settings
+
+    return ai_settings.master_enabled(settings_path())
+
+
+def feature_enabled(kind: str) -> bool:
+    """A review feature's effective switch: the master switch and its own."""
+    from . import ai_settings
+
+    return ai_settings.feature_enabled(kind, settings_path())
+
+
 def save_settings(values: Dict[str, Any]) -> Path:
     """Merge `values` into settings.json's "deck_ai" section, leaving every
     other section (window size, dashboard port, ...) untouched."""
@@ -277,6 +300,14 @@ def _setting(key: str) -> Any:
 
 
 def is_deck_llm_enabled() -> bool:
+    """Deck AI's effective state: Settings → AI on and Deck AI's own switch on."""
+    return ai_enabled() and deck_ai_switch()
+
+
+def deck_ai_switch() -> bool:
+    """Deck AI's own switch as saved (settings.json, config.py, env), whatever
+    the master switch says. The Settings page shows and saves this one, so
+    turning AI off and on again leaves Deck AI as it was."""
     v = _setting("DECK_LLM_ENABLED")
     if isinstance(v, bool):
         return v
@@ -561,6 +592,19 @@ _CHAT_COMPLETIONS_URLS = {
     "grok": "https://api.x.ai/v1/chat/completions",
 }
 
+#: Seconds Gemini and Claude are given (Deck AI's call; a review passes its own).
+_GEMINI_TIMEOUT = 15
+_CLAUDE_TIMEOUT = 15
+
+#: What each request is for. Deck AI's automatic call follows its own switch;
+#: the review features follow Settings → AI's switch for that feature.
+PURPOSES = ("deck_name", "game", "losses", "sideboard")
+
+#: The token-starvation retry's budget: Deck AI's as it always was, and for a
+#: review the 4,000 the cost estimate's "at most" allows for.
+_RETRY_TOKENS = {"deck_name": 2048}
+_REVIEW_RETRY_TOKENS = 4000
+
 
 def _wants_low_effort(provider: str, model: str) -> bool:
     """Whether to ask the model for low reasoning effort.
@@ -577,11 +621,290 @@ def _wants_low_effort(provider: str, model: str) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class Completion:
+    """One call's answer and what the provider counted for it.
+
+    ``output_tokens`` is every output token billed, hidden reasoning
+    included (Gemini reports its thinking apart; it is added in here), and
+    ``reasoning_tokens`` the part of it that was reasoning. With the
+    token-starvation retry the counts are both requests' together.
+    ``reported`` is True when the provider returned its counts.
+    """
+
+    text: Optional[str]  # None on failure; <think> NOT stripped here
+    input_tokens: Optional[int]
+    output_tokens: Optional[int]
+    reasoning_tokens: Optional[int]
+    cached_tokens: Optional[int]
+    reported: bool
+    finish_reason: Optional[str]
+    error: Optional[str]  # same wording as last_error()
+    provider: str = ""
+    model: str = ""
+    local: bool = False
+    #: HTTP requests sent (0 when nothing went out: switched off, no key...).
+    requests: int = 0
+    #: Characters sent: the prompt and the system message.
+    input_chars: int = 0
+
+
+class CancelToken:
+    """Stops a request from another thread: ``set()`` closes the connection,
+    so a reply still on its way (a local model thinking for minutes) ends at
+    once and the call returns ``error == "cancelled"``."""
+
+    def __init__(self) -> None:
+        self._event = threading.Event()
+        self._lock = threading.Lock()
+        self._connections: List[Any] = []
+
+    def set(self) -> None:
+        self._event.set()
+        with self._lock:
+            connections = list(self._connections)
+        for connection in connections:
+            _close_connection(connection)
+
+    def is_set(self) -> bool:
+        return self._event.is_set()
+
+    def _attach(self, connection: Any) -> None:
+        with self._lock:
+            self._connections.append(connection)
+
+
+def _close_connection(connection: Any) -> None:
+    # urllib drops ``connection.sock`` once the reply's headers are in (the
+    # reply's file keeps the socket open), so connect() keeps it aside too.
+    sock = getattr(connection, "_cancel_sock", None) or getattr(connection, "sock", None)
+    if sock is None:
+        return
+    try:
+        # The plain socket's shutdown, also for TLS: it wakes a read blocked
+        # in another thread without touching the TLS state that read is using.
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _cancellable_opener(cancel: CancelToken) -> urllib.request.OpenerDirector:
+    """urllib's opener (proxies, TLS) whose connections ``cancel`` can close."""
+
+    def wrap(http_class: Any) -> Callable[..., Any]:
+        def factory(host: str, **kwargs: Any) -> Any:
+            connection = http_class(host, **kwargs)
+            original_connect = connection.connect
+
+            def connect() -> None:
+                original_connect()
+                connection._cancel_sock = connection.sock
+                if cancel.is_set():
+                    _close_connection(connection)
+
+            connection.connect = connect
+            cancel._attach(connection)
+            return connection
+
+        return factory
+
+    class _HTTP(urllib.request.HTTPHandler):
+        def do_open(self, http_class, req, **kwargs):  # type: ignore[override]
+            return super().do_open(wrap(http_class), req, **kwargs)
+
+    class _HTTPS(urllib.request.HTTPSHandler):
+        def do_open(self, http_class, req, **kwargs):  # type: ignore[override]
+            return super().do_open(wrap(http_class), req, **kwargs)
+
+    return urllib.request.build_opener(_HTTP(), _HTTPS())
+
+
+def _open(req: urllib.request.Request, timeout: float, cancel: Optional[CancelToken]) -> Any:
+    if cancel is None:
+        return urllib.request.urlopen(req, timeout=timeout)
+    if cancel.is_set():
+        raise _Cancelled()
+    return _cancellable_opener(cancel).open(req, timeout=timeout)
+
+
+def _post(
+    url: str,
+    body: Dict[str, Any],
+    headers: Dict[str, str],
+    timeout: float,
+    cancel: Optional[CancelToken],
+) -> Dict[str, Any]:
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST")
+    req.add_header("Content-Type", "application/json")
+    for name, value in headers.items():
+        req.add_header(name, value)
+    with _open(req, timeout, cancel) as resp:
+        data = json.loads(resp.read().decode())
+    if not isinstance(data, dict):
+        raise KeyError("reply is not an object")
+    return data
+
+
+def _post_stream(
+    url: str,
+    body: Dict[str, Any],
+    headers: Dict[str, str],
+    timeout: float,
+    cancel: Optional[CancelToken],
+    progress: Callable[[int], None],
+) -> Dict[str, Any]:
+    """An OpenAI-style streamed chat completion, assembled into the shape of
+    a plain reply: ``{"choices": [{"message", "finish_reason"}], "usage"}``."""
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Accept", "text/event-stream")
+    for name, value in headers.items():
+        req.add_header(name, value)
+    parts: List[str] = []
+    length = 0
+    finish: Optional[str] = None
+    usage: Optional[Dict[str, Any]] = None
+    with _open(req, timeout, cancel) as resp:
+        while True:
+            line = resp.readline()
+            if not line:
+                break
+            text = line.decode("utf-8", errors="replace").strip()
+            if not text.startswith("data:"):
+                continue
+            payload = text[5:].strip()
+            if payload == "[DONE]":
+                break
+            chunk = json.loads(payload)
+            if not isinstance(chunk, dict):
+                continue
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            for choice in chunk.get("choices") or []:
+                if not isinstance(choice, dict):
+                    continue
+                delta = choice.get("delta") or {}
+                piece = delta.get("content") if isinstance(delta, dict) else None
+                if isinstance(piece, str) and piece:
+                    parts.append(piece)
+                    length += len(piece)
+                    try:
+                        progress(length)
+                    except Exception:  # noqa: BLE001 - a progress hook never costs the answer
+                        pass
+                if choice.get("finish_reason"):
+                    finish = str(choice["finish_reason"])
+    if cancel is not None and cancel.is_set():
+        raise _Cancelled()
+    reply: Dict[str, Any] = {
+        "choices": [{"message": {"content": "".join(parts)}, "finish_reason": finish}]
+    }
+    if usage is not None:
+        reply["usage"] = usage
+    return reply
+
+
+def _count(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    return int(value)
+
+
+class _Usage:
+    """Token counts added up over a call's requests."""
+
+    def __init__(self) -> None:
+        self.input: Optional[int] = None
+        self.output: Optional[int] = None
+        self.reasoning: Optional[int] = None
+        self.cached: Optional[int] = None
+        self.reported = False
+
+    @staticmethod
+    def _add(total: Optional[int], value: Optional[int]) -> Optional[int]:
+        if value is None:
+            return total
+        return value if total is None else total + value
+
+    def add(
+        self,
+        input_tokens: Optional[int],
+        output_tokens: Optional[int],
+        reasoning: Optional[int] = None,
+        cached: Optional[int] = None,
+    ) -> None:
+        if input_tokens is None and output_tokens is None:
+            return
+        self.reported = True
+        self.input = self._add(self.input, input_tokens)
+        self.output = self._add(self.output, output_tokens)
+        self.reasoning = self._add(self.reasoning, reasoning)
+        self.cached = self._add(self.cached, cached)
+
+    def add_openai(self, data: Dict[str, Any]) -> None:
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            return
+        details = usage.get("completion_tokens_details")
+        prompt_details = usage.get("prompt_tokens_details")
+        self.add(
+            _count(usage.get("prompt_tokens")),
+            _count(usage.get("completion_tokens")),
+            _count(details.get("reasoning_tokens")) if isinstance(details, dict) else None,
+            (
+                _count(prompt_details.get("cached_tokens"))
+                if isinstance(prompt_details, dict)
+                else None
+            ),
+        )
+
+    def add_claude(self, data: Dict[str, Any]) -> None:
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            return
+        self.add(
+            _count(usage.get("input_tokens")),
+            _count(usage.get("output_tokens")),
+            None,
+            _count(usage.get("cache_read_input_tokens")),
+        )
+
+    def add_gemini(self, data: Dict[str, Any]) -> None:
+        usage = data.get("usageMetadata")
+        if not isinstance(usage, dict):
+            return
+        answer = _count(usage.get("candidatesTokenCount"))
+        thoughts = _count(usage.get("thoughtsTokenCount"))
+        # Gemini bills its thinking as output but counts it apart.
+        output = None if answer is None and thoughts is None else (answer or 0) + (thoughts or 0)
+        self.add(
+            _count(usage.get("promptTokenCount")),
+            output,
+            thoughts,
+            _count(usage.get("cachedContentTokenCount")),
+        )
+
+
 def _openai_complete(
-    prompt: str, api_key: str, max_tokens: int, provider: str = "openai"
-) -> Optional[str]:
+    prompt: str,
+    api_key: str,
+    max_tokens: int,
+    provider: str,
+    *,
+    system: Optional[str],
+    timeout: Optional[float],
+    stream_progress: Optional[Callable[[int], None]],
+    cancel: Optional[CancelToken],
+    usage: _Usage,
+    sent: List[int],
+    retry_tokens: int,
+) -> Tuple[Optional[str], Optional[str]]:
     """OpenAI-style chat completion (OpenAI, xAI Grok, or a local server),
-    tolerant of reasoning-family models.
+    tolerant of reasoning-family models. Returns (text, finish_reason).
 
     Reasoning models (gpt-5 family, o-series, most of Grok 4) burn completion
     tokens on hidden reasoning before emitting any visible text — and those
@@ -597,9 +920,15 @@ def _openai_complete(
         url = f"{local_url(provider)}/chat/completions"
     else:
         url = _CHAT_COMPLETIONS_URLS[provider]
+    messages: List[Dict[str, str]] = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+    wait = timeout if timeout is not None else (_LOCAL_TIMEOUT if info.local else _CLOUD_TIMEOUT)
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
     def _call(tokens: int, effort: Optional[str]) -> dict:
-        body: dict = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        body: dict = {"model": model, "messages": messages}
         if info.local:
             # Every local server honors max_tokens; not all know the newer name.
             body["max_tokens"] = tokens
@@ -608,17 +937,15 @@ def _openai_complete(
             body["max_completion_tokens"] = tokens
         if effort:
             body["reasoning_effort"] = effort
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            method="POST",
-        )
-        req.add_header("Content-Type", "application/json")
-        if api_key:
-            req.add_header("Authorization", f"Bearer {api_key}")
-        timeout = _LOCAL_TIMEOUT if info.local else _CLOUD_TIMEOUT
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode())["choices"][0]
+        sent[0] += 1
+        if stream_progress is not None:
+            body["stream"] = True
+            body["stream_options"] = {"include_usage": True}
+            data = _post_stream(url, body, headers, wait, cancel, stream_progress)
+        else:
+            data = _post(url, body, headers, wait, cancel)
+        usage.add_openai(data)
+        return data["choices"][0]
 
     # "low" is accepted across reasoning families (gpt-5, o-series, Grok 4);
     # the cheapest label varies by model, so don't chase it. Non-reasoning
@@ -636,96 +963,250 @@ def _openai_complete(
     text = (choice.get("message", {}).get("content") or "").strip()
     if not text and choice.get("finish_reason") == "length":
         # Hidden reasoning consumed the whole budget; one modest retry.
-        choice = _call(2048, effort)
+        choice = _call(retry_tokens, effort)
         text = (choice.get("message", {}).get("content") or "").strip()
+    finish = choice.get("finish_reason")
+    finish = str(finish) if finish is not None else None
     if not text:
         _last_error = (
             f"empty reply (finish_reason={choice.get('finish_reason')}) — "
             "reasoning model consumed the token budget even after retry"
         )
-        return None
-    return text
+        return None, finish
+    return text, finish
 
 
-def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:
-    """Send a prompt to the configured provider; return the raw reply text.
+def _gemini_complete(
+    prompt: str,
+    api_key: str,
+    max_tokens: int,
+    *,
+    system: Optional[str],
+    timeout: Optional[float],
+    cancel: Optional[CancelToken],
+    usage: _Usage,
+    sent: List[int],
+) -> Tuple[Optional[str], Optional[str]]:
+    model = _get_gemini_model()
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={api_key}"
+    )
+    body: Dict[str, Any] = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.2},
+    }
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    sent[0] += 1
+    data = _post(url, body, {}, timeout if timeout is not None else _GEMINI_TIMEOUT, cancel)
+    usage.add_gemini(data)
+    candidate = data["candidates"][0]
+    finish = candidate.get("finishReason")
+    parts = candidate["content"]["parts"]
+    texts = [
+        str(part["text"])
+        for part in parts
+        if isinstance(part, dict) and "text" in part and not part.get("thought")
+    ]
+    if not texts:
+        raise KeyError("text")
+    return "".join(texts), (str(finish) if finish is not None else None)
+
+
+def _claude_complete(
+    prompt: str,
+    api_key: str,
+    max_tokens: int,
+    *,
+    system: Optional[str],
+    timeout: Optional[float],
+    cancel: Optional[CancelToken],
+    usage: _Usage,
+    sent: List[int],
+) -> Tuple[Optional[str], Optional[str]]:
+    body: Dict[str, Any] = {
+        "model": _get_claude_model(),
+        "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        body["system"] = system
+    headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
+    sent[0] += 1
+    data = _post(
+        "https://api.anthropic.com/v1/messages",
+        body,
+        headers,
+        timeout if timeout is not None else _CLAUDE_TIMEOUT,
+        cancel,
+    )
+    usage.add_claude(data)
+    finish = data.get("stop_reason")
+    texts = [
+        str(block.get("text", ""))
+        for block in data.get("content", [])
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    if not texts:
+        return None, (str(finish) if finish is not None else None)
+    return "".join(texts), (str(finish) if finish is not None else None)
+
+
+def _purpose_allowed(purpose: str) -> bool:
+    if purpose == "deck_name":
+        return is_deck_llm_enabled()
+    return feature_enabled(purpose)
+
+
+def complete(
+    prompt: str,
+    *,
+    purpose: str,
+    system: Optional[str] = None,
+    max_tokens: int = 1024,
+    timeout: Optional[float] = None,
+    stream_progress: Optional[Callable[[int], None]] = None,
+    cancel: Optional[CancelToken] = None,
+) -> Completion:
+    """Send a prompt to the configured provider; never raises.
+
+    ``purpose`` is what the request is for (``PURPOSES``): Deck AI's call
+    needs Deck AI on, a review needs its feature on, and every one needs
+    Settings → AI on; otherwise nothing is sent and ``error`` says why.
+    ``stream_progress`` streams an OpenAI-style reply (OpenAI, Grok, local
+    servers) and is called with the characters received so far; the other
+    providers answer in one piece. ``timeout`` None means the provider's
+    usual wait. ``cancel`` lets another thread end the request.
 
     max_tokens is generous because reasoning-class models (OpenAI gpt-5
     family, o-series, Grok 4) burn completion tokens on hidden reasoning before any
     visible text — a small cap returns an EMPTY reply, not a shorter one.
     """
     global _last_error
+    if purpose not in PURPOSES:
+        raise ValueError(f"Unknown AI request purpose: {purpose!r}")
     _last_error = None
-    if not is_deck_llm_enabled():
-        _last_error = "deck LLM disabled"
-        return None
     provider = _get_provider()
     info = _PROVIDER_BY_KEY[provider]
+    model = _get_model(provider)
+    input_chars = len(prompt) + len(system or "")
+
+    def done(
+        text: Optional[str],
+        error: Optional[str],
+        finish: Optional[str] = None,
+        usage: Optional[_Usage] = None,
+        requests: int = 0,
+    ) -> Completion:
+        global _last_error
+        _last_error = error
+        counted = usage or _Usage()
+        return Completion(
+            text=text,
+            input_tokens=counted.input,
+            output_tokens=counted.output,
+            reasoning_tokens=counted.reasoning,
+            cached_tokens=counted.cached,
+            reported=counted.reported,
+            finish_reason=finish,
+            error=error,
+            provider=provider,
+            model=model,
+            local=info.local,
+            requests=requests,
+            input_chars=input_chars,
+        )
+
+    if not _purpose_allowed(purpose):
+        return done(None, "deck LLM disabled" if purpose == "deck_name" else "disabled")
     api_key = _get_api_key(provider)
     if info.local:
-        if not _get_model(provider):
-            _last_error = f"no model chosen for {info.label}"
-            return None
+        if not model:
+            return done(None, f"no model chosen for {info.label}")
         api_key = api_key or ""
     elif not api_key:
-        _last_error = "no API key"
-        return None
+        return done(None, "no API key")
+    if cancel is not None and cancel.is_set():
+        return done(None, "cancelled")
+
+    usage = _Usage()
+    sent = [0]
+    text: Optional[str] = None
+    finish: Optional[str] = None
+    error: Optional[str] = None
     try:
         if provider == "gemini":
-            model = _get_gemini_model()
-            url = (
-                "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{model}:generateContent?key={api_key}"
+            text, finish = _gemini_complete(
+                prompt,
+                api_key,
+                max_tokens,
+                system=system,
+                timeout=timeout,
+                cancel=cancel,
+                usage=usage,
+                sent=sent,
             )
-            body = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.2},
-            }
-            req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST")
-            req.add_header("Content-Type", "application/json")
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode())
-            return data["candidates"][0]["content"]["parts"][0]["text"]
-        if info.local or provider in _CHAT_COMPLETIONS_URLS:
-            return _openai_complete(prompt, api_key, max_tokens, provider)
-        if provider == "claude":
-            body = {
-                "model": _get_claude_model(),
-                "max_tokens": max_tokens,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-            req = urllib.request.Request(
-                "https://api.anthropic.com/v1/messages",
-                data=json.dumps(body).encode("utf-8"),
-                method="POST",
+        elif info.local or provider in _CHAT_COMPLETIONS_URLS:
+            text, finish = _openai_complete(
+                prompt,
+                api_key,
+                max_tokens,
+                provider,
+                system=system,
+                timeout=timeout,
+                stream_progress=stream_progress,
+                cancel=cancel,
+                usage=usage,
+                sent=sent,
+                retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
             )
-            req.add_header("Content-Type", "application/json")
-            req.add_header("x-api-key", api_key)
-            req.add_header("anthropic-version", "2023-06-01")
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode())
-            for block in data.get("content", []):
-                if block.get("type") == "text":
-                    return block.get("text", "")
+            if text is None:
+                error = _last_error
+        elif provider == "claude":
+            text, finish = _claude_complete(
+                prompt,
+                api_key,
+                max_tokens,
+                system=system,
+                timeout=timeout,
+                cancel=cancel,
+                usage=usage,
+                sent=sent,
+            )
+            if text is None:
+                error = "no text in response"
+    except _Cancelled:
+        text, error = None, "cancelled"
     except urllib.error.HTTPError as exc:
         try:
             detail = exc.read().decode()[:300]
         except Exception:
             detail = ""
-        _last_error = f"HTTP {exc.code}: {detail}"
-        return None
+        text, error = None, f"HTTP {exc.code}: {detail}"
     except urllib.error.URLError as exc:
-        _last_error = f"network: {exc.reason}"
-        return None
+        text, error = None, f"network: {exc.reason}"
     except OSError as exc:
         # A read timeout (a local model still loading) is not a URLError.
-        _last_error = f"network: {exc}"
-        return None
-    except (json.JSONDecodeError, KeyError, IndexError) as exc:
-        _last_error = f"unexpected response shape: {exc}"
-        return None
-    _last_error = "no text in response"
-    return None
+        text, error = None, f"network: {exc}"
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        text, error = None, f"unexpected response shape: {exc}"
+    if cancel is not None and cancel.is_set():
+        # A closed connection surfaces as any of the errors above.
+        text, error = None, "cancelled"
+    return done(text, error, finish, usage, sent[0])
+
+
+#: The Completion behind the last _complete_raw call on this thread, so
+#: identify_deck can report its usage (tests replace _complete_raw itself).
+_calls = threading.local()
+
+
+def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:
+    """Deck AI's request: ``complete(purpose="deck_name")``'s reply text."""
+    result = complete(prompt, purpose="deck_name", max_tokens=max_tokens)
+    _calls.completion = result
+    return result.text
 
 
 # ---------------------------------------------------------------------------
@@ -906,6 +1387,9 @@ def diagnose() -> dict:
         "config_loaded": cfg is not None,
         "settings_file": settings_path().is_file(),
         "enabled": enabled,
+        # Deck AI's own switch, and Settings → AI's: enabled needs both.
+        "switch": deck_ai_switch(),
+        "ai_enabled": ai_enabled(),
         "provider": provider,
         "model": model,
         "has_api_key": has_key,
@@ -920,8 +1404,13 @@ def identify_deck(
     card_names: List[str],
     colors_by_name: Optional[Mapping[str, Optional[str]]] = None,
     types: Optional[Sequence[str]] = None,
+    on_usage: Optional[Callable[[Completion], None]] = None,
 ) -> Optional[str]:
     """Identify the opponent's deck archetype from observed card names.
+
+    ``on_usage`` is called once with the request's ``Completion`` when a
+    request was sent (whatever came back), for the usage log; a failing
+    ``on_usage`` never costs the name.
 
     colors_by_name maps a card name to its WUBRG color identity ("" or "C"
     for colorless, None when unknown); the prompt shows it and a reply that
@@ -941,7 +1430,15 @@ def identify_deck(
     # Every card gets an entry; a card missing from the map counts as unknown.
     colors = {name: given.get(name) for name in cards} if given else {}
     known = {name: value for name, value in colors.items() if value is not None}
+    _calls.completion = None
     archetype = _parse_reply(_complete_raw(_build_prompt(cards, known, types)))
+    sent = getattr(_calls, "completion", None)
+    _calls.completion = None
+    if on_usage is not None and isinstance(sent, Completion) and sent.requests:
+        try:
+            on_usage(sent)
+        except Exception:  # noqa: BLE001 - the usage log never costs the name
+            pass
     if archetype and not fits_seen_colors(archetype, colors):
         global _last_error
         _last_error = f"reply {archetype!r} names a color not seen ({_seen_colors(known)})"

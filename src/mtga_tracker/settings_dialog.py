@@ -157,7 +157,7 @@ class DeckAISettingsDialog(QDialog):
             )
             self._models[internal] = deck_llm.stored_model(internal)
 
-        self.enabled_box.setChecked(deck_llm.is_deck_llm_enabled())
+        self.enabled_box.setChecked(deck_llm.deck_ai_switch())
         current = deck_llm._get_provider()
         index = next((i for i, p in enumerate(_PROVIDERS) if p[0] == current), 0)
         self.provider_combo.setCurrentIndex(index)
