@@ -8252,11 +8252,7 @@ tr.deck-change-row-out .card-link {
 }
 
 /* The master card: the switch and what it stops, this month's total beside
-   it. Tinted while AI is on. */
-#settings-ai:has(.section-title-row .settings-switch[aria-checked='true']) {
-  border-color: color-mix(in srgb, var(--draw) 38%, var(--border));
-  background: color-mix(in srgb, var(--draw) 5%, var(--panel));
-}
+   it. A plain card like the others, on or off. */
 
 .settings-ai-master {
   display: grid;
@@ -13605,7 +13601,9 @@ select:not([multiple]):not([size]) {
 }
 
 /* ---------- Second opinion on your losses (deck and matchup pages) ---------- */
-.lr-wrap {
+/* Nothing in a section touches its box: every state of the body sits in this. */
+.lr-wrap,
+.so-wrap {
   padding: 8px 16px 16px;
 }
 

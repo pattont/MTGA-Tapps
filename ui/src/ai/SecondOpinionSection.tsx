@@ -397,7 +397,7 @@ export function SecondOpinionSection({
 
   return (
     <Section badge={badge} headingAction={headingAction} id="game-second-opinion" title="Second opinion">
-      {status === undefined ? null : body}
+      {status === undefined ? null : <div className="so-wrap">{body}</div>}
       {sent ? (
         <DeckModal
           busy={false}
