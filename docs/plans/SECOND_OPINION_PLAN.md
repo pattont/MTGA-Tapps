@@ -699,6 +699,53 @@ Nothing to do outside the repo: there is no price file to publish or maintain.
 
 ## Stage 3: Game review
 
+**Built** (commits after `b6224c2` on `second-opinion`, one per task). The tasks below are
+kept as a record; the "As built" notes give the differences later stages depend on.
+
+**As built.**
+
+- The errors are classes, not one `Busy`: `ai_reviews.NotReady` (409 `NOT_READY`) and
+  `ai_reviews.DatabaseBusy` (503) for writes; `ai_review_api.Refused` and its kinds
+  `Disabled` (403), `Busy` (409 `busy`, a job running), `NoProvider` (409), `NotReady`
+  (409), `TooLong` (422 `too_long`) and `NameRefused` (422 `name_left`). Each has `status`
+  and `code`; the routes answer `{error, error_code, hint?}`.
+- `start_job` builds the prompt on the request's thread, so `too_long` and a name left in
+  the free text are refused at once; only the provider request runs on the job thread.
+  Job steps: `sending`, `reading`, `writing` (with `chars_received`), `saving`, `done`;
+  states `running`, `done`, `error`, `cancelled`. A job's `error` is the headline and
+  `error_hint` the next line, both in the page's words (`user_error`).
+- The game reply has a `card` per moment (the key card: its art on the moment card and
+  the check that drops a moment naming a card not in the game). `dropped` is in the saved
+  `reply` and in `scope`.
+- `Prompt.scope` carries `cards` (the game's card names for the reply check, never
+  stored), `total_turns`, `folded_turns` and `question`. `build_game_prompt` takes
+  `level=` (one cut level only; the snapshot tests). The prompt sections are the mock-up
+  draft's: GAME, YOUR LIST (and "Swaps from game N", which is the game before, as the game
+  payload gives it), OPENING (hands, kept, bottomed, draws by turn), MANA, OPPONENT CARDS
+  SEEN, LOG, CARD TEXT, PLAYER'S NOTE, QUESTION. Card text covers the cards seen in the
+  game (hands, draws, cards played, opponent cards, cards the log shows cast), not the
+  whole decklist. Lists use "; " between cards (card names hold commas).
+- Free text loses its links (as "(link)") and turns its brackets into parentheses before
+  the scrub, so neither can carry a name past `find_names`.
+- `rules_text_by_name` builds one title index per `CardDatabase` (every title, tags
+  stripped, the primary printing first, tokens last), reads the plain localization
+  (`Formatted` 0), replaces CARDNAME, and also returns `name` and `land`.
+- `GET /api/ai-review` adds `images` (local cards.scryfall.io urls from
+  `card_art.card_images`, no request). A card nothing local knows is looked up once by name
+  on the page (`ui/src/ai/cardImages.ts`, through the replay's resolver and the Scryfall
+  queue), else drawn as its name.
+- Settings: the Game review card and the local context and wait selects (inside the
+  provider form, local providers only, saved as they change). The price table's typical
+  review uses `ai_usage.calibrations(db, "game")` (one statement for every model, adding
+  `median_input`), marked `calibrated`. `GET /api/settings` `ai` adds `review_counts`.
+- The coach payload's `reviews_available` is left out at 0, so a history without
+  reviews answers exactly as before (the payload dump diff stays empty). The dialog's
+  checkbox starts unticked.
+- No sidebar entry for the section (the game page's nav is static); the "Show in
+  timeline" highlight is `TimelineList`'s `highlightTurn` prop.
+- Not checked: a real provider with a real key (the plan's manual check); everything ran
+  against a fake OpenAI-shaped server on 127.0.0.1.
+
 When this stage lands, Game Detail has the Second Opinion section (all states), with cost
 before and after, replay links at a turn, and saved answers. The coach report can include
 saved reviews.

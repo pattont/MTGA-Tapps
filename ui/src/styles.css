@@ -12790,6 +12790,7 @@ select:not([multiple]):not([size]) {
 
 .so-hand-card .so-card-name {
   overflow: hidden;
+  overflow-wrap: anywhere;
   padding: 5px;
   border: 1px solid var(--border);
   background: var(--panel-strong);
@@ -12961,6 +12962,7 @@ select:not([multiple]):not([size]) {
 
 .so-thumb-empty span {
   padding: 4px;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 0.62rem;
   line-height: 1.2;

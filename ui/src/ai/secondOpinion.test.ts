@@ -159,13 +159,13 @@ describe('second opinion helpers', () => {
       },
       'Keep?',
     );
+    // The verdict sits above the view: not repeated.
     expect(paragraphs.map((paragraph) => paragraph.title)).toEqual([
       'Your question first.',
-      'In short.',
       'Turn 4: Bad attack.',
       'For next time.',
     ]);
-    expect(paragraphs[2].text).toBe('You attacked. Wait.');
+    expect(paragraphs[1].text).toBe('You attacked. Wait.');
   });
 
   it('formats the wait', () => {

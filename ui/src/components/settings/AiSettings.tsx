@@ -432,7 +432,9 @@ function GameReviewDetails({
           : saved === 0
             ? 'No saved second opinions.'
             : `${saved.toLocaleString()} saved ${saved === 1 ? 'second opinion' : 'second opinions'}.`}
-        {month ? ` This month: ${month.toLocaleString()}${provider?.local ? ', free' : cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''}.` : ''}
+        {month
+          ? ` This month: ${month.toLocaleString()} ${month === 1 ? 'request' : 'requests'}${cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''}.`
+          : ''}
       </p>
       {saved ? (
         confirming ? (
@@ -454,9 +456,11 @@ function GameReviewDetails({
             </button>
           </div>
         ) : (
-          <button className="settings-inline-link" disabled={busy} type="button" onClick={() => setConfirming(true)}>
-            Delete saved second opinions
-          </button>
+          <p className="feature-keys">
+            <button className="settings-inline-link" disabled={busy} type="button" onClick={() => setConfirming(true)}>
+              Delete saved second opinions
+            </button>
+          </p>
         )
       ) : null}
       {error ? (

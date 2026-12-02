@@ -374,7 +374,12 @@ Primary code paths:
   newest first, every loss in view. No display name is ever in the payload: with
   `hide_names` each loss's note, tags and opponent deck name pass through `name_scrub.scrub`
   with that game's two display names, and the player's own name always. A period with no
-  games answers zeros, not 404. `reviews` is always `[]` until the game review lands.
+  games answers zeros, not 404. With `reviews=1`, and only while Game review is on
+  (`ai_settings.feature_enabled("game")`), `reviews` holds each loss's newest saved game
+  review (`ai_reviews.latest_for_games`; verdict, answer, moments, takeaways or a plain
+  text, question, model and date), through the same name rule as the notes;
+  `reviews_available` counts them while the feature is on and is left out at 0, so a
+  history without reviews answers byte for byte as before.
   `tests/test_scaling_tools.py` reads it over more games than SQLite binds, and
   `scripts/dashboard_payloads.py` dumps it (`coach.deck`, `coach.days-30`).
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
@@ -407,11 +412,19 @@ Primary code paths:
   "AI in Tapps Tracker" with the month's total and See requests,
   `AiUsageDialog.tsx`; then the AI provider card, the old Deck AI form moved there as
   `DeckAiForm`, with the model price table, beside a column of AI feature cards, Deck
-  AI first). With the master off every card under it is `aria-disabled`, its body
+  AI first, then Game review: its switch, `review_counts.game` saved answers and Delete
+  through `POST /api/ai-review/remove {kind: "game"}`). For a local provider the form
+  shows Local model context and Wait for a local model (saved at once through `POST
+  /api/settings/ai`). With the master off every card under it is `aria-disabled`, its body
   `inert`, and it says "AI is off. Nothing is sent to any AI provider."; the form asks
-  the provider for nothing, not even its model list. The review switches and the local
-  limits have no card yet: each arrives with its feature (stage 3 to 5 of
-  `docs/plans/SECOND_OPINION_PLAN.md`), so no switch controls nothing. Pure helpers in
+  the provider for nothing, not even its model list. The Sideboard plan and Losses review
+  switches have no card yet: each arrives with its feature (stages 4 and 5 of
+  `docs/plans/SECOND_OPINION_PLAN.md`), so no switch controls nothing. `GET
+  /api/settings` `ai` also carries `review_counts` (saved answers per kind), and each
+  price entry's typical review uses the model's own medians once it has five reported
+  game reviews (`ai_usage.calibrations`, `calibrated: true`). `#/settings?section=<id>`
+  scrolls to that element once Settings has loaded (Second opinion's "Set up in Settings
+  → AI" links to `settings-ai-group`). Pure helpers in
   `ui/src/ai/aiCost.ts` (`formatCost`: "under 0.1¢", "about 0.4¢", "about 2¢", "about
   $1.25", ", at most …", "Free, runs on this computer") and `ui/src/ai/aiModel.ts`
   (`priceOf`, which matches as `ai_prices.price_for` does); requests in
@@ -464,7 +477,84 @@ Primary code paths:
   `by_kind`, `cost_by_kind`, `cost_usd`, `unpriced`, `local`, `estimated`, the newest 200
   `rows`; `ready: false` without the tables), served read-only at `GET
   /api/ai-usage?month=`. `calibration(db, provider, model, kind)`: characters per token,
-  median visible reply and median reasoning from reported rows, None under 5.
+  median visible reply and median reasoning from reported rows, None under 5;
+  `calibrations(db, kind)` is the same for every model at once, plus `median_input`.
+- `src/mtga_tracker/ai_reviews.py`: saved Second Opinion answers (`ai_reviews`).
+  `save_review`, `remove` (one id, a kind, or all; the usage log keeps its rows) and
+  `merge_reviews` (a backup merge adds answers it lacks by `(kind, game_id, own_deck,
+  opponent, created_at, model)`, usage_id NULL; called from `backup.merge_snapshot_into`)
+  write under `WRITE_LOCK` with `BEGIN IMMEDIATE`, raising `NotReady` (409) without the
+  tables and `DatabaseBusy` (503). `list_reviews(db, kind=, game_id=)` (newest first, each
+  with `reply` (the checked JSON), `text`, `scope` and `usage` from its `ai_usage` row,
+  `provider_label` short: "OpenAI"), `latest_for_games(conn, ids)` (the coach report,
+  `_in_chunks`) and `counts` read only when the tables exist.
+- `src/mtga_tracker/ai_prompts.py`: what a game review sends. `build_game_prompt(db,
+  game_id, question, budget_tokens=, chars_per_token=, max_tokens=)` reads
+  `dashboard.game_detail` and `game_deck_cards` into one user message (GAME, YOUR LIST with
+  the swaps from the game before in game 2 or 3, OPENING with hands, the kept hand,
+  bottomed cards and draws by turn, MANA, OPPONENT CARDS SEEN, the LOG by turn with life
+  after each turn, CARD TEXT, PLAYER'S NOTE, QUESTION) under `SYSTEM_GAME` (JSON reply:
+  verdict, answer, moments with turn/title/card/what_happened/assessment/advice, takeaways,
+  confidence, limits), and cuts it level by level until it fits (`MAX_CUT_LEVEL` 6: resolved
+  lines and rules text out of the log, the opponent's draws out and repeats merged, less
+  card text, the middle turns one line each (first 4, last 6 and any 5-life swing kept),
+  card text only for cast cards, no draws by turn); over budget at 6, `fits` is False.
+  `budget_for`: cloud game 12,000 / 1,500; local the context less 1,000 and 400, reply
+  1,000. Names: actors are the tracker's "You"/"Opponent", card names come from the card
+  table and lists; the free-text parts (note, tags, question, both deck names) lose links
+  and brackets, go through `name_scrub.scrub` with the game's two display names, then
+  `find_names`, and a name left raises `NameLeft` (nothing is sent). Known limit: a name
+  that is a word of the product name is never matched. The question is capped at 600.
+  Card text is `CardDatabase.rules_text_by_name(names)` (`CardText`: cost, power,
+  toughness, texts, land): Arena's local card DB only, read-only, a " (Type)" suffix and a
+  back face allowed, `{oT}`/`{o2oW}` written as `{T}`/`{2}{W}`, CARDNAME replaced; it never
+  takes the 17lands, Scryfall or MTGJSON paths. Tests stub the card DB
+  (`tests/conftest.py`) and load the anonymized replay fixtures into a database with
+  made-up names (`tests/ai_game_fixtures.py`); `tests/fixtures/ai_prompts/` holds one
+  snapshot per cut level (rewrite with `UPDATE_AI_PROMPT_SNAPSHOTS=1`).
+- `src/mtga_tracker/ai_replies.py`: `parse_reply(raw, kind, total_turns=, known_cards=)`
+  strips `<think>` blocks (an unclosed one, or a lone `</think>` cut), code fences, takes
+  the first `{` through its matching `}`; a game reply's moments outside turns 1 to
+  `total_turns`, or naming a `card` not in the game (`clean_card_name`, case folded, each
+  face), are dropped and listed in `dropped`; an unknown assessment becomes "unclear"; at
+  most 6 moments and 3 takeaways. Text that is not JSON is `plain`; empty is None.
+- `src/mtga_tracker/ai_review_api.py`: Second Opinion's routes and its one job. `GET
+  /api/ai-review/status` (always answers: switches, provider, `context_tokens`,
+  `timeout_seconds`, the running `job`), `GET /api/ai-review?kind=game&game_id=` (`{ready,
+  reviews, images}`: local cards.scryfall.io urls from `card_art.card_images` for each
+  moment's card and the hands, no request), `GET /api/ai-review/job?id=`, `POST
+  .../estimate` (size, cut and `cost` from cached prices and `ai_usage.calibration`; no
+  network), `.../preview` (`{text}`, exactly what is sent), `.../start` (202; 409 `busy` /
+  `no_provider` / `NOT_READY`, 422 `too_long` / `name_left`), `.../cancel`, `.../remove`.
+  Every route but status answers 403 while the master or the kind's switch is off; POSTs
+  are local-origin JSON of at most 64 KB (`dashboard.py`), and only remove and a saved
+  answer clear the response cache (the coach report reads answers). `start_job` builds the
+  prompt on the request's thread (a local read), then one daemon thread sends it:
+  `deck_llm.complete(purpose="game")` streamed with a `CancelToken`, 120 s for a cloud
+  provider, `ai.local_timeout_seconds` for a local one; `ai_usage.log_usage` when a request
+  went out (after a cancel only if the provider counted tokens); `parse_reply`;
+  `ai_reviews.save_review`. Errors are worded for the page (`user_error`: "OpenAI did not
+  accept the API key (401)", "No answer from LM Studio at localhost:1234 after 10
+  minutes"). One job at a time; a finished job is kept 15 minutes. `job_running()` adds
+  `second-opinion` to `updater_gate.busy_reasons("auto")` only.
+- `ui/src/ai/`: Game Detail's Second opinion section (`SecondOpinionSection.tsx`, after the
+  game's metric cards; not rendered while `status.features.game` is false). States: no
+  provider (`ProviderMissing`, a link to `#/settings?section=settings-ai-group`); ready
+  (the optional question, `CostLine` from the estimate, fetched on arrival and 500 ms after
+  the question changes, "What is sent" opening the exact text, `CutNotice` for a cut or too
+  long prompt); running (`JobProgress`: steps, the wait, Cancel; `useAiJob` polls every
+  1.5 s while the page is visible and picks up `status.job` on arrival); saved (the
+  verdict, then Key moments (`KeyMoments.tsx`: the answer with the hands as cards for an
+  opener question, `LifeRace` SVG with numbered pins, one card per moment with the game's
+  own log lines from `momentLogLines`, Show in timeline (the Timeline's `highlightTurn`
+  scrolls to and outlines the turn) and Replay turn N (`replayRouteHash(gameId, {row:
+  turnHeaderRowId(...), returnHash})`, `replay-wide-only`)) or Written (`WrittenReview`),
+  remembered in localStorage `tapps.secondOpinion.view`; a side column with takeaways,
+  what it could not see, the ask box and Earlier (n)); plain (`PlainReview`, turns linked
+  by `linkTurns`); error (the job's message and hint, Try again). Pure helpers in
+  `secondOpinion.ts`; card pictures in `cardImages.ts` (the local url, else one lookup
+  through the replay's `scryfallResolver`, spaced by `scryfallFetch`). `--ai` (soft blue,
+  both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
   Arena ends every match with one `MatchGameRoomStateChangedEvent` (`stateType`
   `MatchGameRoomStateType_MatchCompleted`) carrying `finalMatchResult`; its
@@ -951,11 +1041,13 @@ Primary code paths:
     Mana symbol font cut to the cost symbols, in `ui/src/share/pdf/fonts/`, both SIL OFL
     1.1 with their licence files beside them; Vite emits them as separate assets fetched
     only when a report is made.
-- `ui/src/coach/`: the **Coach report** (no AI). `CoachReportDialog.tsx` (a `DeckModal`,
+- `ui/src/coach/`: the **Coach report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
   opened by a Coach report button beside Copy Arena Deck on the deck page and in All Games'
   filter row): deck ("All decks" first), Period (7 / 30 / 90 / All / From–To, starting from
   the page's filters; the page's format is passed through), Include (Summary and matchups;
-  Losses with notes and tags, all or only noted; each loss's turn table), Privacy (Hide
+  Losses with notes and tags, all or only noted; each loss's turn table; Saved second
+  opinions, marked AI, offered only when `reviews_available` and off until ticked, which
+  asks again with `reviews=1`), Privacy (Hide
   opponents' names, on every time it opens and never remembered; Show my name as
   <nickname>), Light/Dark, Download PDF. Nothing in it is remembered. It reads
   `/api/coach-report` (`coachApi.ts`) whenever the choices change and only the answer to
@@ -968,8 +1060,11 @@ Primary code paths:
   `TurnPages` (which takes `heading`, `chrome` and `top` for it; the game report passes
   none). Letter, like the game report. Page 1: header, six tiles, What stands out, the
   matchups with win bars beside the losses with notes (tinted cards), draw quality, the
-  ten newest losses; then every listed loss (head repeated on each page, a noted row tinted
-  among the others) and, when ticked, each loss's turn table read from `/api/game` and
+  ten newest losses (with saved second opinions included, the newest one's teaser under
+  What stands out, `CoachReviews.tsx` `ReviewTeaser`); then every listed loss (head
+  repeated on each page, a noted row tinted among the others), the Second opinions pages
+  (each headed with an AI mark and "An AI opinion from the game log, <model>, <date>"),
+  and, when ticked, each loss's turn table read from `/api/game` and
   `/api/game/share` (four at a time; an unreadable game loses its table only). Footer:
   "Opponents' names hidden" (or shown) and "Tapps Tracker · tappstracker.com · n / N". No
   links and no images anywhere: the dashboard is on this computer only. Keep
@@ -1439,7 +1534,8 @@ Primary code paths:
   never to refuse an install), reports `blocked-by-windows` instead of
   `install-not-applied`. The gate (`busy_reasons`): a game in progress or seen/ended
   within 120 s, a native deck transfer, a collection export, or a backup restore block
-  every install; Arena running blocks auto-install only (a manual restart confirms first).
+  every install; Arena running and a Second Opinion request on its way
+  (`second-opinion`) block auto-install only (a manual restart confirms first).
   See `docs/RELEASING.md` for the release side (`scripts/make_update_manifest.py`,
   the `manifest` CI job, the `UPDATE_SIGNING_KEY` secret).
 - `src/mtga_tracker/overlay_state.py` / `overlay_launcher.py`: library-composition odds
@@ -1969,7 +2065,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.
-  (Stage 2 built the switches, the provider layer and the log; the features come later.)
+  Built: the game review (`ai_review_api.py`); the sideboard plan and losses review come
+  later.
 - The AI price lookup (`ai_prices.py`) fetches only `MODELS_DEV_URL` and, when that fails
   or lacks a model, `LITELLM_URL`: public price lists, read on a daemon thread when a model
   is picked or saved, when Settings' AI section opens, or at most daily. It runs only while
@@ -2190,10 +2287,11 @@ Important tables:
   `ai_store.py` / `ai_usage.py` above). `ai_usage` is one row per AI request with the
   provider's counts, the prices used and `cost_usd`; it is in `RESET_KEPT_TABLES` (money
   already spent, which a reset must not hide; the Reset page's kept list says so).
-  `ai_reviews` holds saved Second Opinion answers (empty until the game review is built);
-  it is in `RESET_TABLES` (the answers describe games a reset deletes). Both are in
-  `MERGE_SKIP_TABLES` (usage is never merged; reviews get their own merge with the
-  feature). Readers check the tables exist; the dashboard never creates them.
+  `ai_reviews` holds saved Second Opinion answers (`ai_reviews.py`); it is in
+  `RESET_TABLES` (the answers describe games a reset deletes). Both are in
+  `MERGE_SKIP_TABLES`: usage is never merged, and a backup's answers are added by
+  `ai_reviews.merge_reviews`. Readers check the tables exist; the dashboard never creates
+  them.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.

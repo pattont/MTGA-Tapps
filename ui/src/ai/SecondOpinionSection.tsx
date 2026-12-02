@@ -250,7 +250,7 @@ export function SecondOpinionSection({
   const failureBox = failure ? (
     <div className="so-error" role="alert">
       <b>{failure.message}.</b> {failure.hint ?? ''}
-      {failure.code === 'auth' || failure.code === 'no_provider' ? (
+      {failure.code === 'no_provider' ? (
         <>
           {' '}
           <a href={SETTINGS_AI_HASH}>Settings → AI</a>

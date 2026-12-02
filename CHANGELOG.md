@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Matchups section shows your record against each deck, with each of yours, and any game can be shared: a post for X, a YouTube upload or a PDF report.**
+**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Matchups section shows your record against each deck, with each of yours, any game can be shared: a post for X, a YouTube upload or a PDF report, and an AI can give you a second opinion on any game, with your own key or a model on your computer.**
 
 ### Opponent deck names
 
@@ -63,6 +63,17 @@
 - **What each model costs.** The provider card lists your models with their price per million tokens (in and out) and about what a typical game review would cost ("about 0.1¢, at most 0.3¢" for a model that also thinks before answering). Prices are looked up from public lists (models.dev, and LiteLLM's list when a model is missing there), only for the models you use, when you open Settings, pick a model, or at most once a day, and only while AI is on with a hosted provider. Until a provider's key is saved, nothing is downloaded unless you pick a model in the form yourself. A model with no price found shows its size in tokens and a link to the provider's prices. A model on your computer is free.
 - **A monthly total.** The AI card shows what this month's requests cost, about, and how many there were ("15 requests: 15 deck names"); **See requests** lists them with their tokens and cost. Deck AI's automatic requests are logged with the provider's own token counts. The log stays on your computer; Reset tracker data keeps it, and backups do not carry it.
 - **Restore defaults leaves the AI switch alone**: turning AI off is your choice, like your key.
+
+### Second Opinion on a game
+
+- **An AI opinion on any finished game, from its page.** Game Detail has a **Second opinion** section under the game's figures. Ask a question if you like ("Should I have kept this hand?"), click **Get a second opinion**, and your AI provider reads the game's record: the decklists, hands and draws, the turn-by-turn log with life totals, draw quality, the cards your opponent showed, the rules text of the cards in the game from Arena's own card database, and your note. Nothing is sent until you click, and only one request at a time.
+- **The cost before you click.** The line under the button says about what the request costs ("About 0.1¢, at most 0.3¢"), how many tokens it sends and to which provider and model, or "Free, runs on this computer" for a local model. **What is sent** shows the exact text. For a small local model, a long game is cut down to fit (the middle turns one line each) and the section says so first.
+- **Never your name or your opponent's.** The record names the players "You" and "Opponent". Your note, tags, question and deck names have both names taken out before anything is sent, and if a name is still there nothing is sent at all.
+- **Key moments.** The answer opens with the short version, your question's answer (with your hands as cards when you asked about the opener), a life-by-turn chart with numbered pins, and one card per turning point: the turn, the key card, a tag (good, mistake, unclear, unlucky), the game's own log lines for that turn, and the opinion. **Show in timeline** scrolls the Timeline to that turn and highlights it; **Replay turn N** opens the replay there. A side column holds the takeaways, what the record could not show, and a box to ask again. **Written** shows the same answer as prose, with every turn linked, and the page remembers which view you like.
+- **Saved with the game.** Each answer is kept with its date and what it cost ("cost about 0.1¢ (OpenAI counted 3,512 tokens in, 1,684 out)"); earlier ones stay under **Earlier**. A reply that is not in the asked shape is kept as written, marked **Plain text**, with its turn numbers linked. An answer that names a turn outside the game or a card that was not in it loses that point. A failed request says why ("OpenAI did not accept the API key (401)") and saves nothing; **Cancel** stops a request on its way.
+- **Settings → AI** gets a **Game review** card with its own switch, the count of saved answers and a way to delete them, and, for a model on your computer, **Local model context** and **Wait for a local model**. Off, the section is gone from every game page. The price table's typical review uses the size of your own reviews once a model has five.
+- **The coach report can include them.** While Game review is on and some of the period's losses have a saved second opinion, the coach report dialog offers **Saved second opinions**: page 1 then shows the newest, and each one follows the losses in full, every one marked as an AI opinion from the game log, with its model and date. Opponents' names are taken out of them when the report hides names.
+- Saved answers stay on your computer. Backups carry them (a merge adds the ones you do not have), and Reset tracker data deletes them; the usage log keeps what they cost. An automatic update waits while an answer is being written.
 
 ### Damage counted correctly
 

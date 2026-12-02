@@ -318,7 +318,7 @@ describe('Settings → AI', () => {
     const user = userEvent.setup();
     render(<Harness ai={aiSettings({ review_counts: { game: 3 } })} />);
     const game = card('Game review');
-    expect(within(game).getByText('3 saved second opinions. This month: 7, about 1¢.')).toBeInTheDocument();
+    expect(within(game).getByText('3 saved second opinions. This month: 7 requests, about 1¢.')).toBeInTheDocument();
     await user.click(within(game).getByRole('switch', { name: 'Game review' }));
     expect(calls.ai).toEqual([{ game_review: false }]);
     await waitFor(() =>

@@ -162,11 +162,10 @@ export interface WrittenParagraph {
   text: string;
 }
 
-/** The structured reply as prose (the Written view), the question first. */
+/** The structured reply as prose (the Written view, under the verdict), the question first. */
 export function writtenParagraphs(reply: AiGameReviewReply, question: string | null): WrittenParagraph[] {
   const out: WrittenParagraph[] = [];
   if (question && reply.answer) out.push({ title: 'Your question first.', text: reply.answer });
-  if (reply.verdict) out.push({ title: 'In short.', text: reply.verdict });
   for (const moment of reply.moments) {
     const advice = moment.advice ? ` ${moment.advice}` : '';
     out.push({ title: `Turn ${moment.turn}: ${moment.title || 'a moment'}.`, text: `${moment.what_happened}${advice}`.trim() });
