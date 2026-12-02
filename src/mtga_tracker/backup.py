@@ -897,7 +897,7 @@ MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "s
                      "deck_name_renames",
                      # The player's sideboard plans: merged by key below (the local plan wins).
                      "sideboard_plans", "sideboard_plan_cards",
-                     # This computer's AI spending, and saved AI answers (not merged yet).
+                     # This computer's AI spending (never merged), and saved AI answers (added below by merge_reviews).
                      "ai_usage", "ai_reviews",
                      "managed_decks", "managed_deck_revisions", "managed_deck_cards", "managed_deck_bindings", "managed_deck_collections"}
 

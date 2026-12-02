@@ -568,7 +568,7 @@ describe('Settings page layout', () => {
     expect(within(dialog).getByText('AI provider, API keys and models')).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        'AI: Game review, Sideboard plan, Losses review back on; the AI switch and your key are not changed',
+        'AI: Game review, Sideboard plan and Losses review back on, local model context and wait back to 4,096 tokens and 10 minutes; the AI switch and your key are not changed',
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/Deck naming updates/)).toBeInTheDocument();

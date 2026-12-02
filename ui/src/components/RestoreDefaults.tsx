@@ -10,7 +10,7 @@ const RESTORED = [
   'In-game overlay and Buy on Paper on',
   'Deck naming updates on',
   'Deck AI off',
-  'AI: Game review, Sideboard plan, Losses review back on; the AI switch and your key are not changed',
+  'AI: Game review, Sideboard plan and Losses review back on, local model context and wait back to 4,096 tokens and 10 minutes; the AI switch and your key are not changed',
 ];
 
 const KEPT = [

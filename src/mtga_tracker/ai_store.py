@@ -4,9 +4,10 @@
   Second Opinion request), with the provider's own token counts, the prices
   used and the cost. It is a spending log: a reset keeps it
   (``RESET_KEPT_TABLES``) and a backup merge skips it.
-- ``ai_reviews``: the saved Second Opinion answers. Empty until the review
-  features are built; a reset empties it (``RESET_TABLES``) because the
-  answers describe games a reset deletes, and a backup merge skips it.
+- ``ai_reviews``: the saved Second Opinion answers. A reset empties it
+  (``RESET_TABLES``) because the answers describe games a reset deletes; a
+  backup merge adds the backup's answers this database lacks
+  (``ai_reviews.merge_reviews``).
 
 Both are created by migration 45 and the schema baseline (each statement is
 idempotent). The dashboard never migrates: readers check ``tables_ready``
