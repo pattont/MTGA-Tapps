@@ -30,6 +30,7 @@
   --ai-strong: #cfe0ff;
   --life-you: #6ea8e6;
   --life-opp: #e08a6b;
+  --land-seen: #8fb573;
   --shadow: 0 16px 40px rgb(0 0 0 / 24%);
   --row-alt-bg: color-mix(in srgb, var(--panel-strong) 34%, transparent);
   --thead-bg: color-mix(in srgb, var(--panel-strong) 72%, transparent);
@@ -71,6 +72,7 @@
   --ai-strong: #1f4aa8;
   --life-you: #1f6fc2;
   --life-opp: #c2541f;
+  --land-seen: #4f8a35;
   --shadow: 0 6px 18px rgb(15 23 42 / 8%);
   --row-alt-bg: rgb(15 23 42 / 4%);
   --thead-bg: rgb(15 23 42 / 6%);
@@ -13599,5 +13601,324 @@ select:not([multiple]):not([size]) {
 
   .so-race-note {
     margin-left: 0;
+  }
+}
+
+/* ---------- Second opinion on your losses (deck and matchup pages) ---------- */
+.lr-wrap {
+  padding: 8px 16px 16px;
+}
+
+.lr-body {
+  display: grid;
+  gap: 12px;
+}
+
+.lr-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.lr-desc b {
+  color: var(--text);
+}
+
+.lr-desc .so-link {
+  font-size: 0.8rem;
+  text-decoration: underline;
+}
+
+.lr-intro {
+  max-width: 78ch;
+  margin: 0;
+}
+
+.lr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lr-select select {
+  min-height: 30px;
+  padding: 4px 28px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background-color: var(--panel-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.lr-strip {
+  display: grid;
+  grid-template-columns: repeat(var(--lr-cols, 10), minmax(0, 1fr));
+  gap: 7px;
+}
+
+.lr-chip {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+  padding: 8px 8px 7px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.lr-chip:hover,
+.lr-chip:focus-visible {
+  border-color: color-mix(in srgb, var(--text) 35%, var(--border));
+}
+
+.lr-chip-dim {
+  opacity: 0.32;
+}
+
+.lr-chip-hot {
+  border-color: color-mix(in srgb, var(--ai) 70%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent);
+}
+
+.lr-chip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 22px;
+}
+
+.lr-letter {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--panel-strong);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.lr-chip-hot .lr-letter {
+  background: color-mix(in srgb, var(--ai) 22%, var(--panel-strong));
+  color: var(--ai-strong);
+}
+
+.lr-chip-opp {
+  display: -webkit-box;
+  min-height: 2.4em;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.lr-chip-end {
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.lr-life {
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lr-pd {
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 800;
+}
+
+.lr-pd-play {
+  border-color: color-mix(in srgb, var(--on-play) 50%, transparent);
+  color: var(--on-play);
+}
+
+.lr-pd-draw {
+  border-color: color-mix(in srgb, var(--on-draw) 50%, transparent);
+  color: var(--on-draw);
+}
+
+.lr-landbar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--panel-strong);
+}
+
+.lr-landbar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--land-seen);
+}
+
+.lr-landbar u {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--text);
+  text-decoration: none;
+}
+
+.lr-verdict .so-verdict-text {
+  font-size: 1.02rem;
+}
+
+.lr-patterns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lr-pattern {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  outline: none;
+}
+
+.lr-pattern-on {
+  border-color: color-mix(in srgb, var(--ai) 60%, var(--border));
+  background: color-mix(in srgb, var(--ai) 6%, var(--panel));
+}
+
+.lr-pattern:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ai) 55%, transparent);
+}
+
+.lr-pattern h4 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 4px;
+  font-size: 0.98rem;
+}
+
+.lr-pattern p {
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+}
+
+.lr-pattern .lr-advice {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.lr-pattern .lr-advice b {
+  color: var(--text);
+}
+
+.lr-pattern-games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 5px 0 7px;
+}
+
+.lr-pattern-games b {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ai) 20%, var(--panel-strong));
+  color: var(--ai-strong);
+  font-size: 0.72rem;
+}
+
+.lr-kind {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lr-luck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.lr-luck-text p {
+  margin: 0 0 10px;
+  font-size: 0.88rem;
+}
+
+.lr-luck-label {
+  color: var(--draw, var(--muted));
+}
+
+.lr-chart {
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+}
+
+.lr-chart-caption,
+.lr-chart-letter {
+  fill: var(--muted);
+  font-size: 9.5px;
+}
+
+.lr-chart-axis {
+  fill: var(--subtle);
+  font-size: 9px;
+}
+
+.lr-chart-grid {
+  stroke: var(--border);
+  stroke-dasharray: 2 4;
+}
+
+.lr-chart-bar {
+  fill: var(--land-seen);
+  fill-opacity: 0.8;
+}
+
+.lr-chart-mark {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.lr-note {
+  margin: 0;
+}
+
+@media (max-width: 1100px) {
+  .lr-strip {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .lr-patterns,
+  .lr-luck {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

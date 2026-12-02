@@ -61,6 +61,8 @@ export function AiSettingsGroup({
   const [gameError, setGameError] = useState<string | null>(null);
   const [sideboardBusy, setSideboardBusy] = useState(false);
   const [sideboardError, setSideboardError] = useState<string | null>(null);
+  const [lossesBusy, setLossesBusy] = useState(false);
+  const [lossesError, setLossesError] = useState<string | null>(null);
   const aiOn = ai?.enabled ?? true;
   const off = !aiOn;
 
@@ -85,7 +87,7 @@ export function AiSettingsGroup({
   }
 
   async function deleteReviews(
-    kind: 'game' | 'sideboard',
+    kind: 'game' | 'sideboard' | 'losses',
     setBusy: (busy: boolean) => void,
     setError: (error: string | null) => void,
   ) {
@@ -355,6 +357,36 @@ export function AiSettingsGroup({
                 </Section>
               </AiCard>
             ) : null}
+            {ai ? (
+              <AiCard off={off} label="Losses review">
+                <Section
+                  id="settings-losses-review"
+                  title="Losses review"
+                  badge={
+                    <FeatureSwitch
+                      busy={lossesBusy}
+                      checked={ai.losses_review}
+                      disabled={off}
+                      label="Losses review"
+                      onChange={(next) => void changeAi({ losses_review: next }, setLossesBusy, setLossesError)}
+                    />
+                  }
+                  description="Looks at your last losses with a deck together, on the deck and matchup pages. Only when you click."
+                >
+                  {off ? <AiOffNote /> : null}
+                  <div className="settings-ai-card-body" inert={off}>
+                    <ReviewDetails
+                      ai={ai}
+                      busy={lossesBusy}
+                      error={lossesError}
+                      kind="losses"
+                      provider={provider}
+                      onDelete={() => void deleteReviews('losses', setLossesBusy, setLossesError)}
+                    />
+                  </div>
+                </Section>
+              </AiCard>
+            ) : null}
           </div>
         </div>
       </div>
@@ -443,6 +475,7 @@ function AiMasterBody({
 const REVIEW_WORDS = {
   game: { one: 'second opinion', many: 'second opinions' },
   sideboard: { one: 'suggested plan', many: 'suggested plans' },
+  losses: { one: 'losses review', many: 'losses reviews' },
 } as const;
 
 function ReviewDetails({
@@ -454,7 +487,7 @@ function ReviewDetails({
   onDelete,
 }: {
   ai: AiSettings;
-  kind: 'game' | 'sideboard';
+  kind: 'game' | 'sideboard' | 'losses';
   provider: DeckAiProviderSettings | undefined;
   busy: boolean;
   error: string | null;
@@ -473,6 +506,12 @@ function ReviewDetails({
           <>
             Only when you click Get a second opinion on a game&apos;s page: one request {where}, with the game&apos;s log,
             its size and cost shown first. Never your name or your opponent&apos;s.
+          </>
+        ) : kind === 'losses' ? (
+          <>
+            Only when you click Get a second opinion under a deck&apos;s Matchups, or on a matchup page with your deck:
+            one request {where}, with a short summary of each of your last 5, 10 or 20 losses with it, its size and cost
+            shown first. Never your name or your opponents&apos;.
           </>
         ) : (
           <>

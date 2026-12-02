@@ -4,7 +4,10 @@
 for one own deck against an opponent group, each marked ``stale`` when the
 deck's newest list is no longer the one the plan was made from. Both carry
 ``images``: local cards.scryfall.io urls (``card_art.card_images``, from the
-id cache) for the cards the answers show. Read-only; no request is made.
+id cache) for the cards the answers show. ``losses_list`` gives the losses
+reviews for one own deck (every opponent, or one opponent deck), the losses
+in scope (the page shows the section from 3) and the rows of the losses the
+reviews read, by game id. Read-only; no request is made.
 """
 
 import re
@@ -72,6 +75,68 @@ def sideboard_list(db_path: Path, deck: str, group: str) -> Tuple[int, Dict[str,
         "reviews": reviews,
         "decklist_digest": digest,
         "images": _images(db_path, None, reviews, names),
+    }
+
+
+def losses_list(
+    db_path: Path, deck: str, group: str, names: List[str]
+) -> Tuple[int, Dict[str, Any]]:
+    """The losses reviews for ``deck`` against every opponent (no ``group``
+    or ``names``) or one opponent deck, newest first; ``loss_count`` and
+    ``record`` over the games in scope; ``loss_games`` the coach report's
+    rows of the losses the newest reviews read (names taken out), by game id."""
+    from .ai_losses import loss_rows, opponent_key, scoped_games
+
+    if not deck or len(deck) > MAX_NAME or len(group) > MAX_NAME:
+        return 400, {"error": "Say which deck.", "error_code": "bad_request"}
+    if any(len(name) > MAX_NAME for name in names):
+        return 400, {"error": "Say which opponent.", "error_code": "bad_request"}
+    opponent: Any = group or (names or None)
+    key = opponent_key(opponent)
+    ready = tables_ready(db_path)
+    reviews = (
+        [
+            review
+            for review in ai_reviews.list_reviews(
+                db_path, kind="losses", own_deck=deck, opponent=key
+            )
+            if (review.get("opponent") is None) == (key is None)
+        ]
+        if ready
+        else []
+    )
+    record = {"games": 0, "wins": 0, "losses": 0}
+    rows: Dict[str, Any] = {}
+    path = Path(db_path).expanduser()
+    if path.is_file():
+        try:
+            conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        except sqlite3.Error:
+            conn = None
+        if conn is not None:
+            try:
+                conn.execute("PRAGMA query_only = ON")
+                try:
+                    scope = scoped_games(conn, path, deck, opponent)
+                    record = {key_: scope[key_] for key_ in ("games", "wins", "losses")}
+                except LookupError:
+                    pass
+                wanted: List[str] = []
+                for review in reviews[:_IMAGE_REVIEWS]:
+                    for game_id in (review.get("scope") or {}).get("game_ids") or []:
+                        if str(game_id) not in wanted:
+                            wanted.append(str(game_id))
+                rows = {row["game_id"]: row for row in loss_rows(conn, wanted)}
+            except sqlite3.Error:
+                pass
+            finally:
+                conn.close()
+    return 200, {
+        "ready": ready,
+        "reviews": reviews,
+        "loss_count": record["losses"],
+        "record": record,
+        "loss_games": rows,
     }
 
 

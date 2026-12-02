@@ -79,6 +79,8 @@ import { SortableTable, type Column } from './SortableTable';
 import { TrendChart } from './TrendChart';
 import { TypeChip } from './TypeChip';
 import { WinRateBar } from './WinRateBar';
+import { LossesReviewSection } from '../ai/LossesReviewSection';
+import { lossOpponents } from '../ai/lossesReview';
 
 const DETAIL_REFRESH_MS = 20_000;
 
@@ -1394,6 +1396,13 @@ export function DeckDetailPage({
             </>
           ) : undefined
         }
+      />
+
+      <LossesReviewSection
+        deck={deckName}
+        id="deck-losses-review"
+        opponentOptions={lossOpponents(detail.matchups ?? [], detail.matchup_decks)}
+        returnHash={deckRouteHashWithFilters(deckName, filters)}
       />
 
       <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">

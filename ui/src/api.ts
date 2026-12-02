@@ -2400,6 +2400,81 @@ export interface AiSideboardReviews {
   decklist_digest?: string | null;
 }
 
+/** One pattern of a losses review: the games (by letter) that show it. */
+export interface AiLossPattern {
+  title: string;
+  /** Letters of the losses sent (A, B, ...); unknown letters were dropped. */
+  games: string[];
+  explanation: string;
+  /** Null when the model gave a kind outside the four. */
+  kind: 'play' | 'deck' | 'matchup' | 'luck' | null;
+  advice: string | null;
+}
+
+/** A losses review's answer as the model gave it, after the checks (ai_replies.py). */
+export interface AiLossesReply {
+  summary: string;
+  patterns: AiLossPattern[];
+  luck_note: string | null;
+  next_steps: string[];
+  confidence: 'high' | 'medium' | 'low' | null;
+  dropped?: string[];
+}
+
+/** What a losses review read: the losses' game ids, newest first (A, B, ...). */
+export interface AiLossesScope {
+  opponent?: string | null;
+  n?: number;
+  game_ids?: string[];
+  losses_sent?: number;
+  losses_total?: number;
+  games?: number;
+  wins?: number;
+  cut_text?: string | null;
+  dropped?: string[];
+}
+
+/** A saved losses review (kind "losses"). */
+export interface AiLossesReview extends Omit<AiSavedReview, 'reply' | 'scope'> {
+  own_deck: string | null;
+  /** The opponent deck asked for; null for every opponent. */
+  opponent: string | null;
+  reply: AiLossesReply | null;
+  scope: AiLossesScope | null;
+}
+
+/** One loss as the coach report reads it (its note and the opponent's deck name without names). */
+export interface AiLossGame {
+  game_id: string;
+  started_at: string | null;
+  format_label: string | null;
+  opponent_deck: string | null;
+  colors: string;
+  went_first: boolean | null;
+  mulligans: number;
+  total_turns: number | null;
+  outcome_reason: string;
+  player_life: number | null;
+  opponent_life: number | null;
+  lands_seen: number | null;
+  total_cards_seen: number | null;
+  expected_lands_seen: number | null;
+  flags: string[];
+  note: string;
+  tags: string[];
+}
+
+/** GET /api/ai-review?kind=losses&deck=[&group= | &opponent_deck=]. */
+export interface AiLossesReviews {
+  ready: boolean;
+  reviews: AiLossesReview[];
+  /** Losses in scope: the section shows from 3. */
+  loss_count: number;
+  record: { games: number; wins: number; losses: number };
+  /** The rows of the losses the newest reviews read, by game id. */
+  loss_games: Record<string, AiLossGame>;
+}
+
 /** GET /api/ai-review/status: the switches, the provider and the running job. */
 export interface AiReviewStatus {
   enabled: boolean;
@@ -2435,6 +2510,9 @@ export interface AiReviewEstimate {
   /** A sideboard plan's evidence (the card's confidence line) and the group it is saved under. */
   evidence?: { bo3_matches: number; post_games: number; games: number; cards_seen: number };
   plan_group?: string | null;
+  /** A losses review: how many losses it reads, of how many, over the games in scope. */
+  losses?: { n: number; losses_sent: number; losses_total: number; games: number; wins: number };
+  opponent?: string | null;
   cost: {
     about_usd: number | null;
     at_most_usd: number | null;
@@ -2465,7 +2543,7 @@ export interface AiReviewJob {
   error: string | null;
   error_code: string | null;
   error_hint: string | null;
-  review: AiSavedReview | AiSideboardReview | null;
+  review: AiSavedReview | AiSideboardReview | AiLossesReview | null;
 }
 
 export interface DeckFinderCreator {

@@ -12,6 +12,7 @@ import {
   type SnapshotFilters,
   type WinLoss,
 } from '../api';
+import { LossesReviewSection } from '../ai/LossesReviewSection';
 import { formatDate } from '../format';
 import { LOW_SAMPLE, rateOf, type Rate } from '../matchups';
 import { cellTint, SOURCE_LABELS } from '../opponentGrid';
@@ -679,6 +680,16 @@ export function MatchupFocus({
             {ownDecks ? <OwnDecksPanel opponentDeck={heading} rows={ownDecks} /> : null}
             <CardsPanel detail={detail} />
           </div>
+          {filters.deck && tabHash ? (
+            <LossesReviewSection
+              key={`${filters.deck}\u0000${group ? 'group' : 'name'}\u0000${opponentDeck}`}
+              deck={filters.deck}
+              group={group ? opponentDeck : undefined}
+              id="matchup-losses-review"
+              opponentDeck={group ? undefined : opponentDeck}
+              returnHash={selfHash}
+            />
+          ) : null}
           <LatestGamesPanel games={detail.recent} total={detail.games} group={group} returnHash={selfHash} />
         </>
       ) : null}

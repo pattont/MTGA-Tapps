@@ -1,6 +1,7 @@
 /** Settings → AI's requests: its switches, the price lookup and the usage log. */
 import type {
   AiGameReviews,
+  AiLossesReviews,
   AiSideboardReviews,
   AiPrices,
   AiReviewEstimate,
@@ -191,4 +192,47 @@ export async function previewSideboard(target: SideboardTarget): Promise<string>
 
 export async function startSideboard(target: SideboardTarget): Promise<AiReviewJob> {
   return reviewJson<AiReviewJob>(await post('/api/ai-review/start', sideboardBody(target)));
+}
+
+/** What a losses review reads: one of your decks, against every opponent or one opponent deck. */
+export interface LossesTarget {
+  deck: string;
+  /** An archetype group by its name, or an exact opponent deck name; neither for every opponent. */
+  group?: string;
+  opponent_deck?: string;
+}
+
+function lossesBody(target: LossesTarget, n: number): Record<string, string | number> {
+  const body: Record<string, string | number> = { kind: 'losses', deck: target.deck, n };
+  if (target.group) body.group = target.group;
+  else if (target.opponent_deck) body.opponent_deck = target.opponent_deck;
+  return body;
+}
+
+/** The losses reviews for a deck (and opponent deck), newest first, with the losses they read. */
+export async function fetchLossesReviews(target: LossesTarget, signal?: AbortSignal): Promise<AiLossesReviews> {
+  const query = new URLSearchParams({ kind: 'losses', deck: target.deck });
+  if (target.group) query.set('group', target.group);
+  else if (target.opponent_deck) query.set('opponent_deck', target.opponent_deck);
+  return reviewJson<AiLossesReviews>(await fetch(`/api/ai-review?${query.toString()}`, { signal, cache: 'no-store' }));
+}
+
+/** What a losses review would send and cost; the tracker makes no request for it. */
+export async function estimateLosses(target: LossesTarget, n: number, signal?: AbortSignal): Promise<AiReviewEstimate> {
+  const response = await fetch('/api/ai-review/estimate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(lossesBody(target, n)),
+    signal,
+  });
+  return reviewJson<AiReviewEstimate>(response);
+}
+
+export async function previewLosses(target: LossesTarget, n: number): Promise<string> {
+  const body = await reviewJson<{ text: string }>(await post('/api/ai-review/preview', lossesBody(target, n)));
+  return body.text;
+}
+
+export async function startLosses(target: LossesTarget, n: number): Promise<AiReviewJob> {
+  return reviewJson<AiReviewJob>(await post('/api/ai-review/start', lossesBody(target, n)));
 }

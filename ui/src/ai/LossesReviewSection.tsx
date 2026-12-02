@@ -1,0 +1,553 @@
+import { useMemo, useState } from 'react';
+import type { AiLossesReply, AiLossesReview } from '../api';
+import { ColorPips } from '../components/ColorPips';
+import { DeckModal } from '../components/DeckModal';
+import { Section } from '../components/Section';
+import { formatDate, formatDateTime } from '../format';
+import { gameRouteHash } from '../routes';
+import type { LossesTarget } from './aiApi';
+import { JobProgress } from './JobProgress';
+import {
+  DEFAULT_LOSSES,
+  KIND_LABELS,
+  LOSS_COUNTS,
+  MIN_LOSSES,
+  cardTone,
+  chartTop,
+  chipEnding,
+  firstLitPattern,
+  landBar,
+  lossCards,
+  lossesCostText,
+  lossesTitle,
+  lookAgainText,
+  patternGames,
+  savedScopeText,
+  type LossCard,
+  type LossCount,
+  type LossesOpponent,
+} from './lossesReview';
+import { SETTINGS_AI_HASH } from './ProviderMissing';
+import { CONFIDENCE_WIDTH, actualCostText, confidenceText, formatClock } from './secondOpinion';
+import { useLossesReview, type LossesReview } from './useLossesReview';
+
+const LEAVE_NOTE = 'You can leave this page. The answer is saved with this deck when it arrives.';
+const LIMITS =
+  'Read from short summaries of each loss, not the full game logs: it cannot see the hands, the order of either library or your reasons. Check a game before you take a pattern as fact.';
+
+function isLossCount(value: number): value is LossCount {
+  return (LOSS_COUNTS as readonly number[]).includes(value);
+}
+
+/** One loss in the strip: its letter, the opponent deck, play or draw, the end, and lands seen against expected. */
+function LossChip({ card, tone, returnHash }: { card: LossCard; tone: string; returnHash?: string }) {
+  const game = card.game;
+  const bar = landBar(game);
+  const title = game
+    ? `${card.letter}: ${game.started_at ? formatDate(game.started_at) : ''}${game.format_label ? ` · ${game.format_label}` : ''}`
+    : `${card.letter}: no longer in this database`;
+  return (
+    <a
+      className={`lr-chip${tone ? ` lr-chip-${tone}` : ''}`}
+      data-letter={card.letter}
+      href={gameRouteHash(card.gameId, returnHash)}
+      title={title}
+    >
+      <span className="lr-chip-top">
+        <span className="lr-letter">{card.letter}</span>
+        {game ? <ColorPips colors={game.colors} size={12} /> : null}
+      </span>
+      <span className="lr-chip-opp">{game ? (game.opponent_deck ?? 'Not named') : 'Game not found'}</span>
+      {game ? (
+        <>
+          <span className="lr-chip-top">
+            {game.went_first === null ? (
+              <span />
+            ) : (
+              <span className={game.went_first ? 'lr-pd lr-pd-play' : 'lr-pd lr-pd-draw'}>
+                {game.went_first ? 'Play' : 'Draw'}
+              </span>
+            )}
+            <span className="lr-life" title="Life at the end: you–opponent">
+              {game.player_life ?? '?'}–{game.opponent_life ?? '?'}
+            </span>
+          </span>
+          <span className="lr-chip-end">{chipEnding(game)}</span>
+          {bar ? (
+            <span
+              className="lr-landbar"
+              title={`Lands seen ${bar.seen} of ${bar.total}, expected ${bar.expected.toFixed(1)}`}
+            >
+              <i style={{ width: `${bar.seenPct}%` }} />
+              <u style={{ left: `calc(${bar.expectedPct}% - 1px)` }} />
+            </span>
+          ) : null}
+        </>
+      ) : null}
+    </a>
+  );
+}
+
+/** Lands seen (bars) against expected (marks) in each loss, by letter. */
+function LandChart({ cards }: { cards: LossCard[] }) {
+  const width = 300;
+  const height = 150;
+  const left = 22;
+  const bottom = 18;
+  const topPad = 16;
+  const max = chartTop(cards);
+  const step = (width - left - 6) / Math.max(1, cards.length);
+  const y = (value: number) => topPad + (1 - value / max) * (height - topPad - bottom);
+  const ticks = [0, max / 2, max];
+  return (
+    <svg
+      aria-label="Lands seen against expected in each loss"
+      className="lr-chart"
+      role="img"
+      viewBox={`0 0 ${width} ${height}`}
+    >
+      <text className="lr-chart-caption" x={left} y={10}>
+        Lands seen (bar) vs expected (line), per game
+      </text>
+      {ticks.map((tick) => (
+        <g key={tick}>
+          <line className="lr-chart-grid" x1={left} x2={width - 4} y1={y(tick)} y2={y(tick)} />
+          <text className="lr-chart-axis" x={2} y={y(tick) + 3}>
+            {tick}
+          </text>
+        </g>
+      ))}
+      {cards.map((card, index) => {
+        const bar = landBar(card.game);
+        const x0 = left + index * step + Math.min(4, step * 0.15);
+        const barWidth = Math.max(2, step - 2 * Math.min(4, step * 0.15));
+        return (
+          <g key={card.letter}>
+            {bar ? (
+              <>
+                <rect className="lr-chart-bar" height={y(0) - y(bar.seen)} rx={2} width={barWidth} x={x0} y={y(bar.seen)}>
+                  <title>{`${card.letter}: ${bar.seen} lands seen, ${bar.expected.toFixed(1)} expected`}</title>
+                </rect>
+                <line className="lr-chart-mark" x1={x0 - 2} x2={x0 + barWidth + 2} y1={y(bar.expected)} y2={y(bar.expected)} />
+              </>
+            ) : null}
+            <text className="lr-chart-letter" textAnchor="middle" x={x0 + barWidth / 2} y={height - 5}>
+              {card.letter}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Answer({
+  review,
+  reply,
+  cards,
+  returnHash,
+}: {
+  review: AiLossesReview;
+  reply: AiLossesReply;
+  cards: LossCard[];
+  returnHash?: string;
+}) {
+  const games = useMemo(() => patternGames(reply), [reply]);
+  const [lit, setLit] = useState<number | null>(() => firstLitPattern(reply));
+  const litLetters = lit === null ? null : (games[lit] ?? null);
+  const confidence = confidenceText(reply.confidence);
+  return (
+    <>
+      <div className="lr-strip" style={{ ['--lr-cols' as string]: Math.min(10, Math.max(1, cards.length)) }}>
+        {cards.map((card) => (
+          <LossChip key={card.letter} card={card} returnHash={returnHash} tone={cardTone(litLetters, card.letter)} />
+        ))}
+      </div>
+      <div className="so-verdict lr-verdict">
+        <div className="so-kicker">The short version</div>
+        <p className="so-verdict-text">{reply.summary || 'The model gave no short version.'}</p>
+        <div className="so-verdict-meta">
+          {confidence ? (
+            <>
+              <span
+                className="so-confidence"
+                style={{ ['--so-confidence' as string]: CONFIDENCE_WIDTH[reply.confidence ?? 'low'] }}
+              >
+                <i aria-hidden="true" />
+                {confidence}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <span>
+            An opinion from {review.model} ({review.provider_label}), from game summaries, not full logs
+          </span>
+        </div>
+      </div>
+      {reply.patterns.length ? (
+        <div className="lr-patterns">
+          {reply.patterns.map((pattern, index) => (
+            <div
+              className={lit === index ? 'lr-pattern lr-pattern-on' : 'lr-pattern'}
+              data-pattern={index}
+              key={index}
+              tabIndex={0}
+              onFocus={() => setLit(index)}
+              onMouseEnter={() => setLit(index)}
+            >
+              <h4>
+                {pattern.title || 'A pattern'}
+                {pattern.kind ? <span className="lr-kind">{KIND_LABELS[pattern.kind] ?? pattern.kind}</span> : null}
+              </h4>
+              <div className="lr-pattern-games">
+                {games[index].length ? (
+                  games[index].map((letter) => <b key={letter}>{letter}</b>)
+                ) : (
+                  <span className="so-fine">No games singled out</span>
+                )}
+              </div>
+              {pattern.explanation ? <p>{pattern.explanation}</p> : null}
+              {pattern.advice ? (
+                <p className="lr-advice">
+                  <b>Try:</b> {pattern.advice}
+                </p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="lr-luck">
+        <div className="lr-luck-text">
+          <span className="so-label lr-luck-label">Luck · draws and mana</span>
+          <p>{reply.luck_note ?? 'The model said nothing about draws and mana.'}</p>
+          {reply.next_steps.length ? (
+            <>
+              <span className="so-label">Next steps</span>
+              <ol className="so-takeaways">
+                {reply.next_steps.map((step, index) => (
+                  <li key={index}>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : null}
+        </div>
+        <LandChart cards={cards} />
+      </div>
+      <p className="so-opinion-note lr-note">
+        {LIMITS}
+        {reply.dropped?.length ? ` Left out of this answer: ${reply.dropped.join('; ')}.` : ''}
+      </p>
+    </>
+  );
+}
+
+function Controls({
+  ai,
+  n,
+  onN,
+  options,
+  choice,
+  onChoice,
+  saved,
+}: {
+  ai: LossesReview;
+  n: LossCount;
+  onN: (value: LossCount) => void;
+  options: readonly LossesOpponent[] | undefined;
+  choice: string;
+  onChoice: (value: string) => void;
+  saved: boolean;
+}) {
+  if (ai.job) return null;
+  const tooLong = ai.estimate !== null && !ai.estimate.fits;
+  return (
+    <div className="lr-controls">
+      <label className="lr-select">
+        <span className="so-visually-hidden">How many losses</span>
+        <select value={n} onChange={(event) => onN(Number(event.target.value) as LossCount)}>
+          {LOSS_COUNTS.map((count) => (
+            <option key={count} value={count}>
+              Last {count} losses
+            </option>
+          ))}
+        </select>
+      </label>
+      {options && options.length ? (
+        <label className="lr-select">
+          <span className="so-visually-hidden">Against</span>
+          <select value={choice} onChange={(event) => onChoice(event.target.value)}>
+            <option value="">Every opponent</option>
+            {options.map((option) => (
+              <option key={`${option.kind}:${option.value}`} value={`${option.kind}:${option.value}`}>
+                {option.value}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {ai.providerReady ? (
+        <button
+          className={saved ? 'so-button so-button-ai so-button-small' : 'so-button so-button-ai'}
+          disabled={ai.starting || tooLong}
+          type="button"
+          onClick={ai.start}
+        >
+          {ai.starting ? 'Starting…' : ai.failure ? 'Try again' : saved ? 'Look again' : '✦ Get a second opinion'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
+  if (!ai.providerReady) {
+    return (
+      <>
+        Needs an AI provider: your own key (OpenAI, Anthropic, Google, xAI) or a model on this computer.
+        {ai.providerMissing ? ` No ${ai.providerMissing} is set yet.` : ''} Set one up in{' '}
+        <a href={SETTINGS_AI_HASH}>Settings → AI</a>.
+      </>
+    );
+  }
+  if (ai.estimateError) return <>{ai.estimateError}</>;
+  if (!ai.estimate) return <span aria-busy="true">Working out the size and cost…</span>;
+  if (saved && ai.estimate.fits) {
+    return (
+      <>
+        Looking again: <b>{lookAgainText(ai.estimate)}</b>.{' '}
+        <button className="so-link" type="button" onClick={ai.showSent}>
+          What is sent
+        </button>
+      </>
+    );
+  }
+  if (!ai.estimate.fits) {
+    return (
+      <>
+        <b>Too long for this model.</b> Even cut down, it is about {ai.estimate.input_tokens.toLocaleString()} tokens
+        {ai.estimate.local ? `; your local model is set to ${ai.estimate.context_tokens.toLocaleString()}` : ''}. Pick
+        fewer losses, or raise the context size in Settings → AI provider if your model allows it.
+      </>
+    );
+  }
+  const { money, detail } = lossesCostText(ai.estimate);
+  return (
+    <>
+      <b>{money}</b>
+      {detail} Never your name or your opponents&apos;.{' '}
+      <button className="so-link" type="button" onClick={ai.showSent}>
+        What is sent
+      </button>
+    </>
+  );
+}
+
+/**
+ * A second opinion on the newest losses with one deck, read together: on the
+ * deck page (every opponent, or one opponent deck picked here) and on a
+ * matchup page's Overview tab (that opponent deck, for the deck in `deck=`).
+ * Not rendered while Settings → AI or Losses review is off, or with fewer
+ * than three losses.
+ */
+export function LossesReviewSection({
+  id,
+  deck,
+  group,
+  opponentDeck,
+  opponentOptions,
+  returnHash,
+}: {
+  id: string;
+  deck: string;
+  /** The matchup page's opponent: an archetype group by its name... */
+  group?: string;
+  /** ...or an exact opponent deck name. */
+  opponentDeck?: string;
+  /** The deck page's choices besides Every opponent. */
+  opponentOptions?: readonly LossesOpponent[];
+  /** The page a loss card's game page comes back to. */
+  returnHash?: string;
+}) {
+  const [choice, setChoice] = useState('');
+  const [picked, setPicked] = useState<LossCount | null>(null);
+  const pickedOpponent = opponentOptions?.find((option) => `${option.kind}:${option.value}` === choice) ?? null;
+  const chosen = pickedOpponent ? choice : '';
+  const fixed = group ?? opponentDeck ?? null;
+  const target = useMemo<LossesTarget>(() => {
+    if (group) return { deck, group };
+    if (opponentDeck) return { deck, opponent_deck: opponentDeck };
+    if (pickedOpponent) return pickedOpponent.kind === 'group' ? { deck, group: pickedOpponent.value } : { deck, opponent_deck: pickedOpponent.value };
+    return { deck };
+  }, [deck, group, opponentDeck, pickedOpponent]);
+  // Until the player picks, the number the saved review read (else 10).
+  const [n, setN] = useState<LossCount>(DEFAULT_LOSSES);
+  const ai = useLossesReview(target, n);
+  const savedN = ai.shown?.scope?.n;
+  const effective: LossCount = picked ?? (savedN && isLossCount(savedN) ? savedN : DEFAULT_LOSSES);
+  if (effective !== n) setN(effective);
+
+  if (!ai.enabled || !ai.loaded || ai.lossCount < MIN_LOSSES) return null;
+
+  const shown = ai.shown;
+  const running = ai.job !== null;
+  const reply = shown?.status === 'structured' ? shown.reply : null;
+  const cards = shown ? lossCards(shown.scope, ai.lossGames) : [];
+  const cost = shown ? actualCostText(shown) : null;
+  const opponent = fixed ?? pickedOpponent?.value ?? null;
+  const badge = (
+    <>
+      <span className="so-ai-tag">AI</span>
+      {shown && !running ? (
+        <>
+          {shown.status === 'plain' ? <span className="so-plain-tag">Plain text</span> : null}
+          <span className="so-saved">
+            <span>
+              Saved {formatDateTime(shown.created_at)}
+              {cost ? ` · ${cost}` : ''}
+            </span>
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+  const headingAction = running && ai.job ? (
+    <span className="so-clock" aria-label="Waiting for">
+      {formatClock(ai.job.elapsed)}
+    </span>
+  ) : shown ? (
+    <Controls
+      ai={ai}
+      choice={chosen}
+      n={n}
+      options={fixed ? undefined : opponentOptions}
+      saved
+      onChoice={setChoice}
+      onN={setPicked}
+    />
+  ) : undefined;
+
+  const failure = ai.failure ? (
+    <div className="so-error" role="alert">
+      <b>{ai.failure.message}.</b> {ai.failure.hint ?? ''}
+      {ai.failure.code === 'no_provider' ? (
+        <>
+          {' '}
+          <a href={SETTINGS_AI_HASH}>Settings → AI</a>
+        </>
+      ) : null}
+    </div>
+  ) : null;
+
+  let body;
+  if (running && ai.job) {
+    body = (
+      <JobProgress cancelling={ai.cancelling} job={ai.job} leaveNote={LEAVE_NOTE} subject="your losses" onCancel={ai.cancel} />
+    );
+  } else if (shown) {
+    const scopeText = savedScopeText(shown);
+    body = (
+      <div className="lr-body">
+        <p className="lr-desc" role="status">
+          {scopeText ? `${scopeText} ` : ''}
+          {reply && reply.patterns.length ? 'Point at a pattern to light up its games. ' : ''}
+          <CostText ai={ai} saved />
+        </p>
+        {failure}
+        {ai.notice ? (
+          <p className="so-fine" role="status">
+            {ai.notice}
+          </p>
+        ) : null}
+        {reply ? (
+          // A new answer starts with its own first pattern lit.
+          <Answer key={shown.id} cards={cards} reply={reply} returnHash={returnHash} review={shown} />
+        ) : (
+          <div className="so-plain">
+            <p className="so-fine">
+              The model didn&apos;t answer in the format Tapps asked for, so here is what it wrote.
+            </p>
+            <div className="so-raw">{shown.text}</div>
+          </div>
+        )}
+      </div>
+    );
+  } else {
+    body = (
+      <div className="so-ready lr-ready">
+        <p className="lr-intro">
+          Get an AI opinion on your last losses with {deck}
+          {opponent ? ` against ${opponent}` : ''}, read together: what keeps going wrong, what was in your hands and
+          what was luck. You have {ai.lossCount.toLocaleString()} {ai.lossCount === 1 ? 'loss' : 'losses'}
+          {opponent ? ' against it' : ' with it'}.
+        </p>
+        {failure}
+        {ai.estimate && ai.estimate.fits && ai.estimate.cut_level > 0 && ai.estimate.cut_text ? (
+          <div className="so-notice" role="note">
+            To fit {ai.estimate.local ? `your local model (${ai.estimate.context_tokens.toLocaleString()} tokens)` : 'the request'},
+            Tapps sends shorter summaries: {ai.estimate.cut_text.charAt(0).toLowerCase()}
+            {ai.estimate.cut_text.slice(1)}.
+          </div>
+        ) : null}
+        <p className="so-cost-line" role="status">
+          <CostText ai={ai} saved={false} />
+        </p>
+        <Controls
+          ai={ai}
+          choice={chosen}
+          n={n}
+          options={fixed ? undefined : opponentOptions}
+          saved={false}
+          onChoice={setChoice}
+          onN={setPicked}
+        />
+        {!ai.providerReady ? (
+          <div className="so-row">
+            <a className="so-button" href={SETTINGS_AI_HASH}>
+              Set up in Settings → AI
+            </a>
+            <span className="so-fine">Don&apos;t want AI? Turn it off there.</span>
+          </div>
+        ) : null}
+        {ai.notice ? (
+          <p className="so-fine" role="status">
+            {ai.notice}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <Section badge={badge} headingAction={headingAction} id={id} title={lossesTitle(opponent)}>
+      <div className="lr-wrap">{body}</div>
+      {ai.sent ? (
+        <DeckModal
+          busy={false}
+          className="so-sent-dialog"
+          returnFocus={null}
+          subtitle={
+            <span className="so-fine">
+              Exactly this text goes to {ai.estimate?.provider_label ?? 'your AI provider'}: a short summary of each loss,
+              with you and your opponents as &quot;You&quot; and &quot;Opponent&quot;. No names, account or game ids.
+            </span>
+          }
+          title="What is sent"
+          wide
+          onClose={ai.closeSent}
+        >
+          {ai.sent === 'loading' ? (
+            <p role="status">Loading…</p>
+          ) : 'error' in ai.sent ? (
+            <p className="so-error" role="alert">
+              {ai.sent.error}
+            </p>
+          ) : (
+            <pre className="so-sent-text">{ai.sent.text}</pre>
+          )}
+        </DeckModal>
+      ) : null}
+    </Section>
+  );
+}

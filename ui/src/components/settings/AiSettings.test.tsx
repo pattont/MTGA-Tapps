@@ -227,7 +227,7 @@ describe('Settings → AI', () => {
     await user.click(master);
     expect(calls.ai).toEqual([{ enabled: false }]);
     await waitFor(() => expect(master).toHaveAttribute('aria-checked', 'false'));
-    for (const name of ['AI provider', 'Deck AI', 'Game review', 'Sideboard plan']) {
+    for (const name of ['AI provider', 'Deck AI', 'Game review', 'Sideboard plan', 'Losses review']) {
       expect(card(name)).toHaveAttribute('aria-disabled', 'true');
       expect(within(card(name)).getByText('AI is off. Nothing is sent to any AI provider.')).toBeInTheDocument();
     }
@@ -347,6 +347,24 @@ describe('Settings → AI', () => {
     await user.click(within(plan).getByRole('button', { name: 'Delete' }));
     expect(calls.remove).toEqual([{ kind: 'sideboard' }]);
     // The game card keeps its own count and switch.
+    expect(within(card('Game review')).getByRole('switch', { name: 'Game review' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('switches Losses review on its own, and deletes only its saved reviews', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings({ review_counts: { game: 3, losses: 2 } })} />);
+    const losses = card('Losses review');
+    expect(within(losses).getByText(/Looks at your last losses with a deck together/u)).toBeInTheDocument();
+    expect(within(losses).getByText('2 saved losses reviews.')).toBeInTheDocument();
+    await user.click(within(losses).getByRole('switch', { name: 'Losses review' }));
+    expect(calls.ai).toEqual([{ losses_review: false }]);
+    await waitFor(() =>
+      expect(within(losses).getByRole('switch', { name: 'Losses review' })).toHaveAttribute('aria-checked', 'false'),
+    );
+    await user.click(within(losses).getByRole('button', { name: 'Delete saved losses reviews' }));
+    await user.click(within(losses).getByRole('button', { name: 'Delete' }));
+    expect(calls.remove).toEqual([{ kind: 'losses' }]);
     expect(within(card('Game review')).getByRole('switch', { name: 'Game review' })).toHaveAttribute('aria-checked', 'true');
   });
 

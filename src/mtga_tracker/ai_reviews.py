@@ -1,7 +1,8 @@
 """Saved Second Opinion answers (the ``ai_reviews`` table, migration 45).
 
-One row per answer: its kind (``game`` and ``sideboard`` now; ``losses``
-later), what it is about (a game id, or an own deck and an opponent), the
+One row per answer: its kind (``game``, ``sideboard`` or ``losses``), what it
+is about (a game id, or an own deck and an opponent; a losses review against
+every opponent has no opponent), the
 provider and model that wrote it, the prompt's version, size and cut level,
 the reply (``structured``: the validated JSON in ``reply_json``; ``plain``:
 the text as written) and the ``ai_usage`` row of the request.

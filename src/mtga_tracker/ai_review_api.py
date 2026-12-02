@@ -8,18 +8,24 @@ kind's switch is off; the dashboard takes local-origin JSON only for POSTs):
 - ``GET /api/ai-review?kind=game&game_id=``: ``{ready, reviews, images}``, newest
   first; ``kind=sideboard&deck=&group=`` lists the suggested plans for one own
   deck against an opponent group, each with ``stale`` (the deck's newest list
-  is no longer the one sent).
+  is no longer the one sent); ``kind=losses&deck=[&group= | &opponent_deck=]``
+  the losses reviews for one own deck (against every opponent, or one
+  opponent deck), with the losses in scope and their rows.
 - ``GET /api/ai-review/job?id=``: a job's state.
 - ``POST /api/ai-review/estimate``: the prompt's size and cost. No network.
 - ``POST /api/ai-review/preview``: ``{text}``, exactly what would be sent.
 - ``POST /api/ai-review/start``: 202 ``{job}``; 409 ``busy`` / ``no_provider`` /
-  ``NOT_READY``, 422 ``too_long`` / ``name_left`` / ``no_decklist``, 400.
+  ``NOT_READY``, 422 ``too_long`` / ``name_left`` / ``no_decklist`` /
+  ``too_few_losses``, 400.
 
 ``estimate``, ``preview`` and ``start`` take ``{kind: "game", game_id,
-question?}`` or ``{kind: "sideboard", deck, group | opponent_deck}``. A
-sideboard plan is saved under the own deck and the opponent's plan group (the
-key the player's own plans use); its ``scope`` keeps the decklist digest and
-the match ids it was made from.
+question?}``, ``{kind: "sideboard", deck, group | opponent_deck}`` or ``{kind:
+"losses", deck, n?, group? | opponent_deck?}`` (``n`` 5, 10 or 20; 10 when left
+out). A sideboard plan is saved under the own deck and the opponent's plan
+group (the key the player's own plans use); its ``scope`` keeps the decklist
+digest and the match ids it was made from. A losses review is saved under the
+own deck and the opponent deck asked for (NULL for every opponent); its
+``scope`` keeps the losses' game ids, newest first (A, B, C...).
 - ``POST /api/ai-review/cancel``: ends the job; nothing is stored.
 - ``POST /api/ai-review/remove``: ``{id}``, ``{kind}`` or ``{all: true}``.
 
@@ -39,12 +45,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from . import ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store
-from .ai_review_lists import MAX_NAME, game_list, sideboard_list
+from .ai_losses import DEFAULT_LOSSES, LOSS_COUNTS, TooFewLosses, letter
+from .ai_review_lists import MAX_NAME, game_list, losses_list, sideboard_list
 from .ai_review_lists import tables_ready as _tables_ready
 from .ai_sideboard import PRIVATE_SCOPE
 from .name_scrub import NameLeft
 
-KINDS = ("game", "sideboard")
+KINDS = ("game", "sideboard", "losses")
 #: Exact opponent deck names a sideboard request may list.
 MAX_NAMES = 50
 #: Seconds to wait for a cloud provider's review.
@@ -100,6 +107,11 @@ class NameRefused(Refused):
 class NoDecklist(Refused):
     status = 422
     code = "no_decklist"
+
+
+class TooFew(Refused):
+    status = 422
+    code = "too_few_losses"
 
 
 _JOBS: Dict[str, Dict[str, Any]] = {}
@@ -188,27 +200,36 @@ def _name(value: Any, label: str) -> str:
     return value
 
 
+def _opponent(payload: Dict[str, Any], deck: str) -> Dict[str, Any]:
+    """``{deck, group}`` or ``{deck, names}`` from a payload's opponent deck."""
+    if payload.get("group") is not None:
+        return {"deck": deck, "group": _name(payload["group"], "opponent: group")}
+    names = payload.get("opponent_deck")
+    names = [names] if isinstance(names, str) else names
+    if not isinstance(names, list) or not names or len(names) > MAX_NAMES:
+        raise Refused("Say which opponent: group or opponent_deck.")
+    return {"deck": deck, "names": [_name(n, "opponent: opponent_deck") for n in names]}
+
+
 def _clean_payload(payload: Any) -> Tuple[str, Dict[str, Any], Optional[str]]:
     """(kind, target, question): the target is ``{game_id}`` for a game,
-    ``{deck, group}`` or ``{deck, names}`` for a sideboard plan."""
+    ``{deck, group}`` or ``{deck, names}`` for a sideboard plan, and ``{deck,
+    n}`` with or without ``group`` / ``names`` for a losses review."""
     if not isinstance(payload, dict):
         raise Refused("Send a JSON object.")
     kind = str(payload.get("kind") or "game")
     if kind not in KINDS:
         raise Refused(f"Unknown review kind {kind!r}.")
     if kind == "sideboard":
+        return kind, _opponent(payload, _name(payload.get("deck"), "of your decks: deck")), None
+    if kind == "losses":
         deck = _name(payload.get("deck"), "of your decks: deck")
-        if payload.get("group") is not None:
-            return kind, {"deck": deck, "group": _name(payload["group"], "opponent: group")}, None
-        names = payload.get("opponent_deck")
-        names = [names] if isinstance(names, str) else names
-        if not isinstance(names, list) or not names or len(names) > MAX_NAMES:
-            raise Refused("Say which opponent: group or opponent_deck.")
-        return (
-            kind,
-            {"deck": deck, "names": [_name(n, "opponent: opponent_deck") for n in names]},
-            None,
-        )
+        n = payload.get("n", DEFAULT_LOSSES)
+        if isinstance(n, bool) or n not in LOSS_COUNTS:
+            raise Refused("n must be 5, 10 or 20.")
+        every = payload.get("group") is None and payload.get("opponent_deck") is None
+        target = {"deck": deck} if every else _opponent(payload, deck)
+        return kind, {**target, "n": int(n)}, None
     game_id = str(payload.get("game_id") or "").strip()
     if not game_id or len(game_id) > 200:
         raise Refused("Say which game: game_id.")
@@ -231,6 +252,16 @@ def _build(
     from .ai_sideboard import NoDecklist as MissingList
 
     try:
+        if kind == "losses":
+            return ai_prompts.build_losses_prompt(
+                Path(db_path),
+                target["deck"],
+                target.get("group") or target.get("names") or None,
+                target["n"],
+                budget_tokens=budget,
+                chars_per_token=chars_per_token,
+                max_tokens=max_tokens,
+            )
         if kind == "sideboard":
             return ai_prompts.build_sideboard_prompt(
                 Path(db_path),
@@ -250,7 +281,11 @@ def _build(
         )
     except MissingList as exc:
         raise NoDecklist(str(exc)) from exc
+    except TooFewLosses as exc:
+        raise TooFew(str(exc)) from exc
     except LookupError as exc:
+        if kind == "losses":
+            raise Refused("No games with that deck against that opponent deck.") from exc
         if kind == "sideboard":
             raise Refused("No constructed games against that deck in this database.") from exc
         raise Refused("That game is not in this database.") from exc
@@ -353,6 +388,13 @@ def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
             for key in ("bo3_matches", "post_games", "games", "cards_seen")
         }
         body["plan_group"] = prompt.scope.get("plan_group")
+    if kind == "losses":
+        # What the review reads: "the 10 newest of 19 losses".
+        body["losses"] = {
+            key: prompt.scope.get(key)
+            for key in ("n", "losses_sent", "losses_total", "games", "wins")
+        }
+        body["opponent"] = prompt.scope.get("opponent")
     return body
 
 
@@ -413,7 +455,9 @@ def start_job(db_path: Path, payload: Any) -> str:
             "kind": kind,
             "game_id": target.get("game_id"),
             "deck": target.get("deck"),
-            "opponent": prompt.scope.get("plan_group") if kind == "sideboard" else None,
+            "opponent": prompt.scope.get(
+                {"sideboard": "plan_group", "losses": "opponent"}.get(kind, "")
+            ),
             "state": "running",
             "step": "sending",
             "started": now,
@@ -576,6 +620,7 @@ def _run(
             total_turns=prompt.scope.get("total_turns"),
             known_cards=set(prompt.scope.get("opponent_cards" if sideboard else "cards") or []),
             decklist=prompt.scope.get("decklist") if sideboard else None,
+            letters=[letter(index) for index in range(len(prompt.scope.get("game_ids") or []))],
         )
         if parsed is None:
             _finish(
@@ -591,15 +636,15 @@ def _run(
             return
         scope = {key: value for key, value in prompt.scope.items() if key not in PRIVATE_SCOPE}
         scope.update(cut_text=prompt.cut_text, dropped=parsed.dropped)
-        about = (
-            {
+        about: Dict[str, Any] = {"game_id": target.get("game_id")}
+        if sideboard:
+            about = {
                 "own_deck": target["deck"],
                 "own_deck_id": prompt.scope.get("deck_id"),
                 "opponent": prompt.scope.get("plan_group"),
             }
-            if sideboard
-            else {"game_id": target["game_id"]}
-        )
+        elif kind == "losses":
+            about = {"own_deck": target["deck"], "opponent": prompt.scope.get("opponent")}
         review_id = ai_reviews.save_review(
             db_path,
             kind=kind,
@@ -777,6 +822,9 @@ def handle_get(
         return _refused(Disabled("Second opinion is off in Settings → AI."))
     if kind == "sideboard":
         return sideboard_list(db_path, _first(query, "deck"), _first(query, "group"))
+    if kind == "losses":
+        names = [str(name) for name in query.get("opponent_deck") or [] if str(name).strip()]
+        return losses_list(db_path, _first(query, "deck"), _first(query, "group"), names)
     return game_list(db_path, _first(query, "game_id"))
 
 

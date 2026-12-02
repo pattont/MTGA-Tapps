@@ -261,6 +261,7 @@ describe('Settings page layout', () => {
       'Deck AI',
       'Game review',
       'Sideboard plan',
+      'Losses review',
       'Stream Kit',
       'Backup & restore',
       'Export MTGA Collection',

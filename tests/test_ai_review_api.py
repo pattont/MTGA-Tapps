@@ -573,3 +573,141 @@ def test_the_status_names_a_running_sideboard_job(matchup, provider):
     }
     provider.hold.set()
     assert _wait(payload["job"])["state"] == "done"
+
+
+# --- the losses review --------------------------------------------------------------
+
+LOSSES_REPLY = {
+    "summary": "Most of these losses were races you fell behind in by turn 5.",
+    "patterns": [
+        {
+            "title": "Behind on board early",
+            "games": ["A", "C", "Z"],
+            "explanation": "Their two-drops hit for 6 by turn 5.",
+            "kind": "play",
+            "advice": "Keep removal for the first attacker.",
+        }
+    ],
+    "luck_note": "Lands were close to the deck's rate.",
+    "next_steps": ["Watch game A in the replay."],
+    "confidence": "medium",
+}
+LOSSES_BODY = {"kind": "losses", "deck": "Golgari Midrange", "n": 5}
+LOSSES_LIST = "/api/ai-review?kind=losses&deck=Golgari%20Midrange"
+
+
+@pytest.fixture
+def losses(tmp_path, monkeypatch):
+    from tests.test_ai_prompts import _losses_db
+
+    monkeypatch.setattr(deck_llm, "_load_config", lambda: None)
+    for name in ("CHATGPT_API_KEY", "OPENAI_API_KEY", "DECK_LLM_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    _settings()
+    yield _losses_db(tmp_path, monkeypatch)
+    ai_review_api._reset_for_tests()
+
+
+@pytest.mark.parametrize("ai", [{"enabled": False}, {"losses_review": False}])
+def test_losses_routes_answer_403_while_off(losses, provider, ai):
+    _settings(ai=ai)
+    for path in ("/api/ai-review/estimate", "/api/ai-review/preview", "/api/ai-review/start"):
+        status, payload = _post(losses, path, LOSSES_BODY)
+        assert status == 403 and payload["error_code"] == "disabled", path
+    status, _payload = _get(losses, LOSSES_LIST)
+    assert status == 403
+    assert provider.requests == []
+
+
+def test_a_losses_request_is_checked(losses, provider):
+    for body in (
+        {"kind": "losses"},
+        {"kind": "losses", "deck": "Golgari Midrange", "n": 7},
+        {"kind": "losses", "deck": "Golgari Midrange", "n": True},
+        {"kind": "losses", "deck": "Golgari Midrange", "opponent_deck": []},
+        {"kind": "losses", "deck": "Golgari Midrange", "group": "Elves"},
+    ):
+        status, payload = _post(losses, "/api/ai-review/start", body)
+        assert status == 400, (body, payload)
+    status, payload = _post(losses, "/api/ai-review/start", {**LOSSES_BODY, "deck": "Mono-Blue"})
+    assert status == 422 and payload["error_code"] == "too_few_losses"
+    assert "needs 3 losses" in payload["error"]
+    assert provider.requests == []
+
+
+def test_a_losses_estimate_says_what_it_reads(losses, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("no connection may be opened")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    estimate = ai_review_api.estimate_payload(losses, LOSSES_BODY)
+    assert estimate["kind"] == "losses" and estimate["fits"] is True
+    assert estimate["max_tokens"] == 1000 and estimate["budget_tokens"] == 6000
+    assert estimate["losses"] == {
+        "n": 5,
+        "losses_sent": 5,
+        "losses_total": 12,
+        "games": 16,
+        "wins": 4,
+    }
+    assert estimate["opponent"] is None
+    # Ten losses when the page sends no number.
+    ten = ai_review_api.estimate_payload(losses, {"kind": "losses", "deck": "Golgari Midrange"})
+    assert ten["losses"]["losses_sent"] == 10
+    status, preview = ai_review_api.handle_post(
+        "/api/ai-review/preview", {**LOSSES_BODY, "opponent_deck": "Mono-Red Aggro"}, losses
+    )
+    assert status == 200 and preview["text"].startswith(ai_prompts.SYSTEM_LOSSES)
+    assert "OPPONENT DECK: Mono-Red Aggro" in preview["text"]
+
+
+def test_a_losses_review_is_stored_and_listed_by_deck_and_opponent(losses, provider):
+    provider.reply = json.dumps(LOSSES_REPLY)
+    status, payload = _post(losses, "/api/ai-review/start", LOSSES_BODY)
+    assert status == 202 and payload["kind"] == "losses"
+    assert payload["deck"] == "Golgari Midrange" and payload["opponent"] is None
+    done = _wait(payload["job"])
+    assert done["state"] == "done", done
+    review = done["review"]
+    assert review["kind"] == "losses" and review["status"] == "structured"
+    assert review["own_deck"] == "Golgari Midrange" and review["opponent"] is None
+    assert review["reply"]["patterns"][0]["games"] == ["A", "C"]
+    assert review["reply"]["dropped"] == [
+        "game Z in Behind on board early, which is not one of these losses"
+    ]
+    scope = review["scope"]
+    assert len(scope["game_ids"]) == 5 and scope["losses_total"] == 12
+    assert _usage_rows(losses) == [("losses", "openai", "gpt-test-mini", 1, 2900, 700)]
+    [sent] = provider.requests
+    assert sent["body"]["max_completion_tokens"] == 1000
+    assert PLAYER_NAME not in json.dumps(sent["body"])
+    assert OPPONENT_NAME not in json.dumps(sent["body"])
+    # Listed for every opponent, with the losses it read; not for one opponent deck.
+    status, listed = _get(losses, LOSSES_LIST)
+    assert status == 200 and listed["ready"] is True
+    assert [row["id"] for row in listed["reviews"]] == [review["id"]]
+    assert listed["loss_count"] == 12
+    assert listed["record"] == {"games": 16, "wins": 4, "losses": 12}
+    assert set(listed["loss_games"]) == set(scope["game_ids"])
+    first = listed["loss_games"][scope["game_ids"][0]]
+    assert first["total_turns"] == 9 and first["outcome_reason"] == "You reached 0 life"
+    _status, other = _get(losses, LOSSES_LIST + "&opponent_deck=Mono-Red%20Aggro")
+    assert other["reviews"] == [] and other["loss_count"] == 4
+    _status, grouped = _get(losses, LOSSES_LIST + "&group=Lifegain")
+    assert grouped["reviews"] == [] and grouped["loss_count"] == 8
+
+
+def test_the_matchup_variant_sends_the_opponent_and_is_saved_under_it(losses, provider):
+    provider.reply = json.dumps(LOSSES_REPLY)
+    body = {**LOSSES_BODY, "group": "lifegain"}
+    _status, payload = _post(losses, "/api/ai-review/start", body)
+    assert payload["opponent"] == "lifegain"
+    review = _wait(payload["job"])["review"]
+    assert review["opponent"] == "lifegain"
+    [sent] = provider.requests
+    assert "OPPONENT DECK: lifegain" in sent["body"]["messages"][1]["content"]
+    # The group is matched without regard to case; every opponent lists nothing.
+    _status, listed = _get(losses, LOSSES_LIST + "&group=Lifegain")
+    assert [row["id"] for row in listed["reviews"]] == [review["id"]]
+    _status, every = _get(losses, LOSSES_LIST)
+    assert every["reviews"] == []
