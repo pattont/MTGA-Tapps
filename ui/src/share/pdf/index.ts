@@ -8,10 +8,11 @@
  *
  * It reads `/api/game` and `/api/game/share`, fetches card images (see
  * images.ts) and the bundled fonts, draws the PDF in the page and starts a
- * download. Nothing about the game leaves the machine: the only outside
+ * download. A saved second opinion comes in `options.review`, read by the
+ * Share dialog (no AI request is ever made for the report). Nothing about the game leaves the machine: the only outside
  * requests are Scryfall's card images.
  */
-import { GameNotFoundError, fetchGameDetail, fetchGameShare } from '../../api';
+import { GameNotFoundError, fetchGameDetail, fetchGameShare, type AiSavedReview } from '../../api';
 import { FONT_URLS } from './fontUrls';
 import { loadReportImages } from './images';
 import { buildReportModel, type GameShare } from './model';
@@ -20,6 +21,8 @@ import { renderReportBlob } from './render';
 export interface GameReportOptions {
   theme: 'light' | 'dark';
   hideOpponentName: boolean;
+  /** The game's newest saved second opinion, for its own pages; left out, the report has none. */
+  review?: AiSavedReview | null;
 }
 
 function startDownload(blob: Blob, fileName: string): void {

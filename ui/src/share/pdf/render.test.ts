@@ -10,7 +10,7 @@ import type { FontSources } from './fonts';
 import { registerReportFonts } from './fonts';
 import { buildReportModel, type ReportOptions } from './model';
 import { documentOf } from './render';
-import { baseDetail, baseShare, longGame, LONG_NOTE } from './testGames';
+import { baseDetail, baseShare, longGame, LONG_NOTE, savedReview } from './testGames';
 
 const file = (name: string) => decodeURIComponent(new URL(`./fonts/${name}`, import.meta.url).pathname);
 const FONTS: FontSources = {
@@ -79,6 +79,22 @@ describe('game report PDF', () => {
     const out = await render(detail);
     expect(out.pages).toBe(3);
     expect(out.links).toBe(3);
+  }, 30_000);
+
+  it('puts the saved second opinion on its own page between page 1 and the turn by turn, in both themes', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const out = await render(baseDetail(), baseShare(), { theme, hideOpponentName: true, review: savedReview() });
+      expect(out.pages).toBe(3);
+      expect(out.links).toBe(3);
+    }
+    const plain = await render(baseDetail(), baseShare(), {
+      theme: 'light',
+      hideOpponentName: false,
+      review: savedReview({ status: 'plain', reply: null, text: LONG_NOTE }),
+    });
+    // A long plain answer runs on to a second page of its own.
+    expect(plain.pages).toBe(4);
+    expect(plain.links).toBe(4);
   }, 30_000);
 
   it('makes a one-page report for a game with no timeline and no opening hand', async () => {

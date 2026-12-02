@@ -3,7 +3,8 @@
  * game payload (`/api/game`) and the report's extras (`/api/game/share`).
  * Pure: no React, no fetching. A section the data cannot support is left out.
  */
-import type { CardManaMap, GameDetail, GameShare as ApiGameShare } from '../../api';
+import type { AiSavedReview, CardManaMap, GameDetail, GameShare as ApiGameShare } from '../../api';
+import { turnOwner } from '../../ai/secondOpinion';
 import { normalizeColors } from '../../colorCombos';
 import { formatTurnDuration } from '../../format';
 import { cleanDeckName } from '../deckName';
@@ -11,6 +12,7 @@ import { scrubNames } from '../names';
 import { gameFileBase } from '../fileName';
 import { fileFactsOf, matchGameText, opponentColorsName, opponentDeckName, shownOpponentDeck, turnFacts } from '../shareGame';
 import { describeEnding, type ReportEnding } from './ending';
+import { gameReviewRow, paragraphsOf, type GameReviewRow } from './review';
 import { printable, printableName, mulliganText, queueText } from './text';
 import { biggestHit, buildTurns, lifeSeries, type EventFact, type TurnRow } from './turns';
 import type { ReportThemeName } from './theme';
@@ -21,6 +23,12 @@ export type GameShare = ApiGameShare<EventFact>;
 export interface ReportOptions {
   theme: ReportThemeName;
   hideOpponentName: boolean;
+  /**
+   * The game's newest saved second opinion (`GET /api/ai-review?kind=game`),
+   * printed on its own pages after page 1; left out (null or missing) the
+   * report is exactly what it was without one.
+   */
+  review?: AiSavedReview | null;
 }
 
 export interface ReportTile {
@@ -59,6 +67,8 @@ export interface ReportModel {
   compare: [string, string, string][];
   tiles: ReportTile[];
   note: { paragraphs: string[]; tags: string[] } | null;
+  /** The saved second opinion (AI) for its own pages; null when it is not included. */
+  review: GameReviewRow | null;
   turns: TurnRow[];
   /**
    * One plain line about the turn table when the event log disagrees with the
@@ -96,9 +106,12 @@ function plural(value: number, word: string): string {
   return `${value} ${word}${value === 1 ? '' : 's'}`;
 }
 
-/** The note and tags, with names out the way every shared text takes them (`share/names`). */
-function noteOf(detail: GameDetail, hideName: boolean): ReportModel['note'] {
-  const raw = String(detail.annotation?.note ?? '');
+/**
+ * Text the player or an AI wrote, with names out the way every shared text
+ * takes them (`share/names`): the player's own name always, the opponent's
+ * while hidden. Then only what the font draws.
+ */
+function nameScrubber(detail: GameDetail, hideName: boolean): (text: string) => string {
   const rules = {
     opponentName: detail.opponent.display_name,
     playerName: detail.player.display_name,
@@ -109,15 +122,16 @@ function noteOf(detail: GameDetail, hideName: boolean): ReportModel['note'] {
   // them when that differs, so no remnant of a name prints.
   const drawn = { ...rules, opponentName: printable(String(rules.opponentName ?? '')), playerName: printable(String(rules.playerName ?? '')) };
   const again = drawn.opponentName !== String(rules.opponentName ?? '').normalize('NFC') || drawn.playerName !== String(rules.playerName ?? '').normalize('NFC');
-  const scrub = (text: string) => {
+  return (text: string) => {
     const once = printable(scrubNames(text, rules));
     return again && (drawn.opponentName || drawn.playerName) ? scrubNames(once, drawn) : once;
   };
-  const paragraphs = raw
-    .replace(/\r\n?/g, '\n')
-    .split(/\n\s*\n/)
-    .map((part) => scrub(part.split('\n').map((line) => line.trim()).join('\n')))
-    .filter(Boolean);
+}
+
+/** The note and tags, with names out (`nameScrubber`). */
+function noteOf(detail: GameDetail, scrub: (text: string) => string): ReportModel['note'] {
+  const raw = String(detail.annotation?.note ?? '');
+  const paragraphs = paragraphsOf(raw, scrub);
   const tags = (detail.annotation?.tags ?? []).map((tag) => scrub(String(tag))).filter(Boolean);
   return paragraphs.length || tags.length ? { paragraphs, tags } : null;
 }
@@ -235,6 +249,11 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
   }
   if (game.total_turns) length.push(plural(game.total_turns, 'turn'));
 
+  const scrub = nameScrubber(detail, options.hideOpponentName);
+  // Whose turn each turn was, from the log's turn headers; unknown when the log is another game's.
+  const owner = (turn: number) => (turnsOf.logRunsPast ? null : turnOwner(timeline, turn));
+  const review = options.review ? gameReviewRow(options.review, scrub, owner) : null;
+
   const art = {
     player: share.art?.player ?? null,
     opponent: share.art?.opponent ?? null,
@@ -261,7 +280,8 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
     lifePoints,
     compare: compareRows(detail),
     tiles: tilesOf(detail, startingLife[1]),
-    note: noteOf(detail, options.hideOpponentName),
+    note: noteOf(detail, scrub),
+    review,
     turns,
     turnNote: turnsOf.logRunsPast
       ? 'Turn by turn is not available for this game.'

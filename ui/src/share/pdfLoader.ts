@@ -3,9 +3,13 @@
  * @react-pdf/renderer and its fonts) is its own chunk, loaded here the first
  * time Download PDF is clicked: never with the dialog or the game page.
  */
+import type { AiSavedReview } from '../api';
+
 export interface GameReportOptions {
   theme: 'light' | 'dark';
   hideOpponentName: boolean;
+  /** The game's newest saved second opinion, printed on its own pages; left out, the report has none. */
+  review?: AiSavedReview | null;
 }
 
 export const PDF_NOT_LOADED = 'Could not load the PDF maker. Reload the page and try again.';

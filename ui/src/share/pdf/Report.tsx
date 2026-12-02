@@ -1,8 +1,9 @@
-/** The game report document: page 1, then the turn by turn when the game has a timeline. */
+/** The game report document: page 1, the saved second opinion when included, then the turn by turn when the game has a timeline. */
 import { Document } from '@react-pdf/renderer';
 import type { ReportImages } from './images';
 import type { ReportModel } from './model';
 import { PageOne } from './PageOne';
+import { ReviewPages } from './ReviewPages';
 import { THEMES } from './theme';
 import { TurnPages } from './TurnPages';
 
@@ -12,6 +13,7 @@ export function GameReport({ model, images }: { model: ReportModel; images: Repo
   return (
     <Document title={model.title} author="Tapps Tracker" creator="Tapps Tracker" producer="Tapps Tracker" language="en">
       <PageOne t={t} m={model} images={images} withEnding={!hasTurns} />
+      {model.review ? <ReviewPages t={t} m={model} /> : null}
       {hasTurns ? <TurnPages t={t} m={model} /> : null}
     </Document>
   );

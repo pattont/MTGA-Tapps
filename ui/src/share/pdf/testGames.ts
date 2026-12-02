@@ -2,7 +2,7 @@
  * Invented games for the report's tests: every kind of game the report must
  * handle. No real player names.
  */
-import type { GameDetail, GameTimelineRow } from '../../api';
+import type { AiSavedReview, GameDetail, GameTimelineRow } from '../../api';
 import type { GameShare } from './model';
 
 type Lives = [number, number];
@@ -239,3 +239,55 @@ export const LONG_NOTE = Array.from(
     'and every attack was answered by a flash blocker or a removal spell at the end of the turn. ' +
     'I should have kept the counterspell for the planeswalker instead of the creature.',
 ).join('\n\n');
+
+/**
+ * A saved second opinion (`GET /api/ai-review?kind=game`) for baseDetail's
+ * game, as the tracker gives it after its checks. Invented words; `say` puts
+ * a phrase (a name, in the privacy tests) into every free-text field.
+ */
+export function savedReview(changes: Partial<AiSavedReview> = {}, say = ''): AiSavedReview {
+  const with_ = (text: string) => (say ? `${text} ${say}` : text);
+  return {
+    id: 7,
+    kind: 'game',
+    game_id: 'game-a',
+    question: with_('Should I have kept the two-lander?'),
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    local: false,
+    model: 'gpt-6-luna',
+    cut_level: 0,
+    status: 'structured',
+    reply: {
+      verdict: with_('A clean race: the burn spell on turn 6 closed it before Garruk mattered.'),
+      answer: with_('Yes. Two lands and two cheap spells on the play is a keep.'),
+      moments: [
+        {
+          turn: 3,
+          title: with_('Strike on the Elves'),
+          card: 'Lightning Strike',
+          what_happened: with_('You spent the burn spell on a mana creature.'),
+          assessment: 'good',
+          advice: null,
+        },
+        {
+          turn: 4,
+          title: with_('Pierce on Garruk'),
+          card: 'Spell Pierce',
+          what_happened: with_('Spell Pierce countered the planeswalker.'),
+          assessment: 'mistake',
+          advice: with_('Hold it one more turn when they have spare mana.'),
+        },
+      ],
+      takeaways: [with_('Burn the mana creature early.'), with_('Count their open mana before a soft counter.')],
+      confidence: 'medium',
+      limits: with_("The log does not show the opponent's hand on turn 4."),
+      dropped: [with_('a moment at turn 9 (the game had 6 turns)')],
+    },
+    text: '{}',
+    scope: { total_turns: 6 },
+    created_at: '2026-12-01T21:04:05',
+    usage: null,
+    ...changes,
+  };
+}

@@ -5,7 +5,8 @@ import { shareFileBase } from '../fileName';
 import { shareGameFromDetail } from '../shareGame';
 import { shareableNote } from '../templates';
 import { cleanCardName, printable, printableName, queueText, reportFileName } from './text';
-import { baseDetail, baseShare, longGame, row } from './testGames';
+import { containsName } from '../names';
+import { baseDetail, baseShare, longGame, row, savedReview } from './testGames';
 import { biggestHit, buildTurns } from './turns';
 
 const light = { theme: 'light' as const, hideOpponentName: false };
@@ -389,5 +390,119 @@ describe('report model: names', () => {
     detail.player.deck_name = "Marisol's Izzet";
     const m = buildReportModel(detail, baseShare(), { theme: 'light', hideOpponentName: true });
     expect(m.myDeck).toBe("Marisol's Izzet");
+  });
+});
+
+describe('report model: the saved second opinion', () => {
+  it('is left out unless the dialog passes one, and the rest of the report is unchanged by it', () => {
+    const without = buildReportModel(baseDetail(), baseShare(), light);
+    expect(without.review).toBeNull();
+    expect(buildReportModel(baseDetail(), baseShare(), { ...light, review: null }).review).toBeNull();
+    const withIt = buildReportModel(baseDetail(), baseShare(), { ...light, review: savedReview() });
+    expect({ ...withIt, review: null }).toEqual(without);
+  });
+
+  it('shapes the newest review: marked AI, with its model and date, moments with whose turn it was', () => {
+    const detail = baseDetail();
+    // Whose turn comes from the log's turn headers; turn 3 has none here.
+    detail.timeline.push(row(4, 'turn', null, "Turn 4 - OPPONENT'S TURN", [20, 20]));
+    const shaped = buildReportModel(detail, baseShare(), { ...light, review: savedReview() }).review!;
+    expect(shaped.mark).toBe('AI');
+    expect(shaped.label).toBe('An AI opinion from the game log, gpt-6-luna, 1 Dec 2026');
+    expect(shaped.question).toBe('Should I have kept the two-lander?');
+    expect(shaped.verdict).toBe('A clean race: the burn spell on turn 6 closed it before Garruk mattered.');
+    expect(shaped.answer).toBe('Yes. Two lands and two cheap spells on the play is a keep.');
+    expect(shaped.confidence).toBe('medium');
+    expect(shaped.moments).toEqual([
+      { turn: 3, owner: null, title: 'Strike on the Elves', assessment: 'good', tag: 'Good', whatHappened: 'You spent the burn spell on a mana creature.', advice: null },
+      {
+        turn: 4,
+        owner: 'opponent',
+        title: 'Pierce on Garruk',
+        assessment: 'mistake',
+        tag: 'Mistake',
+        whatHappened: 'Spell Pierce countered the planeswalker.',
+        advice: 'Hold it one more turn when they have spare mana.',
+      },
+    ]);
+    expect(shaped.takeaways).toEqual(['Burn the mana creature early.', 'Count their open mana before a soft counter.']);
+    expect(shaped.limits).toBe("The log does not show the opponent's hand on turn 4.");
+    expect(shaped.dropped).toEqual(['a moment at turn 9 (the game had 6 turns)']);
+    expect(shaped.text).toBeNull();
+  });
+
+  it('prints a plain answer as written, by paragraph, with the question', () => {
+    const review = savedReview({ status: 'plain', reply: null, text: 'You won the race.\n\nTurn 4 was the risk.' });
+    const row = buildReportModel(baseDetail(), baseShare(), { ...light, review }).review!;
+    expect(row.text).toEqual(['You won the race.', 'Turn 4 was the risk.']);
+    expect(row.question).toBe('Should I have kept the two-lander?');
+    expect(row.verdict).toBeNull();
+    expect(row.moments).toEqual([]);
+  });
+
+  it('reads an unknown assessment as unclear and drops what the font cannot draw', () => {
+    const review = savedReview();
+    review.reply!.moments[0] = { ...review.reply!.moments[0], assessment: 'great' as never, title: 'Strike ✨ on the Elves' };
+    const row = buildReportModel(baseDetail(), baseShare(), { ...light, review }).review!;
+    expect(row.moments[0]).toMatchObject({ assessment: 'unclear', tag: 'Unclear', title: 'Strike on the Elves' });
+  });
+
+  // [opponent name, how a review's text writes it]: the forms the share templates are held to.
+  const HOSTILE: Array<[string, string]> = [
+    ['山田', '昨日山田さんに負けた'],
+    ['김철수', '김철수가 이겼다'],
+    ['สมชาย', 'แพ้สมชายอีกแล้ว'],
+    ['José', 'GG José, well played'],
+    // Decomposed: e and a combining accent.
+    ['José', 'GG Jose\u0301 again'],
+    ["O'Neil", 'O’Neil topdecked'],
+    ['İlker', 'ilker topdecked'],
+    ['Kim Lee', 'Kim  Lee topdecked and then Kim\nLee won'],
+  ];
+
+  it("keeps every hostile form of the opponent's name out of every part of the review while hidden", () => {
+    for (const [name, said] of HOSTILE) {
+      const detail = baseDetail();
+      detail.opponent.display_name = name;
+      const row = buildReportModel(detail, baseShare(), { theme: 'dark', hideOpponentName: true, review: savedReview({}, said) }).review!;
+      const parts = [
+        row.question,
+        row.verdict,
+        row.answer,
+        row.limits,
+        ...row.moments.flatMap((moment) => [moment.title, moment.whatHappened, moment.advice]),
+        ...row.takeaways,
+        ...row.dropped,
+      ].filter((part): part is string => Boolean(part));
+      expect(parts).toHaveLength(12);
+      for (const text of parts) {
+        expect(containsName(text, name), `${name}: ${text}`).toBe(false);
+        expect(text.normalize('NFC').toLowerCase(), `${name}: ${text}`).not.toContain(name.normalize('NFC').toLowerCase());
+      }
+      // A plain answer too.
+      const plain = buildReportModel(detail, baseShare(), {
+        theme: 'light',
+        hideOpponentName: true,
+        review: savedReview({ status: 'plain', reply: null, text: `First. ${said}\n\nSecond, ${said}.` }, said),
+      }).review!;
+      for (const text of [...(plain.text ?? []), plain.question ?? '']) {
+        expect(containsName(text, name), `${name}: ${text}`).toBe(false);
+      }
+    }
+  });
+
+  it('says "my opponent" where their name was, and keeps it when the name is shown', () => {
+    const hidden = buildReportModel(baseDetail(), baseShare(), { ...light, hideOpponentName: true, review: savedReview({}, 'Quillfeather had it.') }).review!;
+    expect(hidden.verdict).toBe('A clean race: the burn spell on turn 6 closed it before Garruk mattered. My opponent had it.');
+    const shown = buildReportModel(baseDetail(), baseShare(), { ...light, review: savedReview({}, 'Quillfeather had it.') }).review!;
+    expect(shown.verdict).toContain('Quillfeather had it.');
+  });
+
+  it("takes the player's own name out always, the switch on or off", () => {
+    for (const hideOpponentName of [true, false]) {
+      const m = buildReportModel(baseDetail(), baseShare(), { theme: 'light', hideOpponentName, review: savedReview({}, "Marisol's call.") });
+      expect(JSON.stringify(m.review)).not.toMatch(/marisol/i);
+      expect(m.review!.takeaways[0]).toBe("Burn the mana creature early. My call.");
+    }
   });
 });
