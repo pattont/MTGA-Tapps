@@ -359,6 +359,35 @@ Primary code paths:
   by `match_results`' rule (`match_finished`), else it is `left_out`; `inferred_matches`
   counts the counted ones settled from a 1-0 stop. The matches with a
   game in view are picked first, then all their games read (a match is judged whole).
+- `src/mtga_tracker/coach_report.py`: the coach report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0`
+  (`handle_get`, through `cached_response`; read-only; `hide_names` defaults to 1). One deck
+  or every deck over `_games_filter`'s games (calendar days), from the pages' own readers so
+  the report never disagrees with them: the record and game length are `_games_summary` /
+  `_games_profile` (split out of `deck_detail`, which calls them too), the matchups
+  `_matchup_rows` merged over the player's decks (`MATCHUP_ROWS` 6, the rest summed in
+  `matchups_rest`), flood / screw games and losses `_deck_land_profile` (the deck page's
+  split; once more over the losses), each loss's lands seen against expected
+  `_draw_quality_batch` (losses only) and its colours `_opponent_letters`. `standouts` (at
+  most three, no AI: a play/draw gap of 10 points over 10+ decided games a side, the best
+  and toughest named matchup with 2+ decided games, what mana did to the losses) carry a
+  bold `title` and a `text`. The loss list is `loss_games` (the count stays `losses`),
+  newest first, every loss in view. No display name is ever in the payload: with
+  `hide_names` each loss's note, tags and opponent deck name pass through `name_scrub.scrub`
+  with that game's two display names, and the player's own name always. A period with no
+  games answers zeros, not 404. `reviews` is always `[]` until the game review lands.
+  `tests/test_scaling_tools.py` reads it over more games than SQLite binds, and
+  `scripts/dashboard_payloads.py` dumps it (`coach.deck`, `coach.days-30`).
+- `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
+  opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
+  `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,
+  whole words plus a possessive in spaced scripts, anywhere in unspaced ones; text in
+  `[...]` (a card name), links and domains, the product name and `@tappstracker` are never
+  touched (names.ts protects brackets too). The opponent's name becomes "Opponent" (its
+  possessive kept), the player's "you" / "your" (capital at a sentence start); a name under
+  two characters is ignored (names.ts does not ignore it). Both sides read
+  `tests/fixtures/name_rule_cases.json` (`expected` writes `{opponent}`, `{you}`, `{your}`,
+  each side in its own words); `ui/vite.config.ts` lets the vitest suite read that folder
+  (`server.fs.allow`). Change the rule in both, with a shared case.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
   Arena ends every match with one `MatchGameRoomStateChangedEvent` (`stateType`
   `MatchGameRoomStateType_MatchCompleted`) carrying `finalMatchResult`; its
@@ -824,6 +853,31 @@ Primary code paths:
     Mana symbol font cut to the cost symbols, in `ui/src/share/pdf/fonts/`, both SIL OFL
     1.1 with their licence files beside them; Vite emits them as separate assets fetched
     only when a report is made.
+- `ui/src/coach/`: the **Coach report** (no AI). `CoachReportDialog.tsx` (a `DeckModal`,
+  opened by a Coach report button beside Copy Arena Deck on the deck page and in All Games'
+  filter row): deck ("All decks" first), Period (7 / 30 / 90 / All / From–To, starting from
+  the page's filters; the page's format is passed through), Include (Summary and matchups;
+  Losses with notes and tags, all or only noted; each loss's turn table), Privacy (Hide
+  opponents' names, on every time it opens and never remembered; Show my name as
+  <nickname>), Light/Dark, Download PDF. Nothing in it is remembered. It reads
+  `/api/coach-report` (`coachApi.ts`) whenever the choices change and only the answer to
+  the choices on screen counts, so a PDF never carries names the switch hid. The file is
+  `share/fileName.coachFileBase({deck, until})`: `<deck>-coach-<yyyy-mm-dd>` (the deck's
+  tags kept), the period's last day. The PDF (`coach/pdf/`: `model.ts` pure
+  `coachReportModel`, `CoachPageOne.tsx`, `CoachLosses.tsx`, `chrome.tsx` footer and
+  running header, `CoachReport.tsx`, `render.ts`, `index.ts` `downloadCoachReport`)
+  reuses `share/pdf`'s theme, fonts, `parts` (`Wordmark` is exported for it) and
+  `TurnPages` (which takes `heading`, `chrome` and `top` for it; the game report passes
+  none). Letter, like the game report. Page 1: header, six tiles, What stands out, the
+  matchups with win bars beside the losses with notes (tinted cards), draw quality, the
+  ten newest losses; then every listed loss (head repeated on each page, a noted row tinted
+  among the others) and, when ticked, each loss's turn table read from `/api/game` and
+  `/api/game/share` (four at a time; an unreadable game loses its table only). Footer:
+  "Opponents' names hidden" (or shown) and "Tapps Tracker · tappstracker.com · n / N". No
+  links and no images anywhere: the dashboard is on this computer only. Keep
+  `coach/pdf/index.ts` reachable only through `coachPdfLoader.ts`'s dynamic `import()`
+  (`coach/chunk.test.ts` reads the sources to hold it; `model.ts` is pure and may be
+  imported statically, as the dialog does for `periodText`).
 - `ui/stream.html` + `ui/src/stream/`: the Stream Kit, OBS/Streamlabs browser-source
   widgets (`overlay`, `deck`, `scorebug`, `record`, `games`, `deckstats`, `matchup`,
   `opponent`, `lands`, `result`, `spotlight`, `break`) built as a second Vite entry and

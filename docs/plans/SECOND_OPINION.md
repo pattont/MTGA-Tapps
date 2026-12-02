@@ -1,6 +1,6 @@
 # Second Opinion
 
-Design for the AI review features and the coach report. Status: planned, not built. The
+Design for the AI review features and the coach report. Status: stage 1 (the coach report) built; the AI stages planned. The
 task-by-task build plan is [SECOND_OPINION_PLAN.md](SECOND_OPINION_PLAN.md).
 
 ## What it is

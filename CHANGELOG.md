@@ -49,6 +49,13 @@
 - **Export video** in the dialog opens the game's replay in a new tab with the video export already open at the right speed. The replay's video export gains a **Hide opponent's name** box (ticked when it comes from Share), which writes "Opponent" wherever their name would appear in the video.
 - **Exported videos are named after both decks and the date** ("gearwright-artifacts-vs-temur-battlecrier-2026-10-27.mp4") instead of the opponent's name, the PDF the same way, and the video's ending card now ends with a small **Tapps Tracker · tappstracker.com** line.
 
+### Coach report
+
+- **A PDF of a deck's results to share with a coach or a friend.** A **Coach report** button on each deck page (beside Copy Arena Deck) and on All Games opens a dialog: pick a deck or all decks and a period (7, 30 or 90 days, All, or From–To), what to include, and Light or Dark, then **Download PDF**. It needs no AI and is made on your computer.
+- **Page 1:** your record, ranked, on the play and on the draw, flood and screw games, and game length; **What stands out**, up to three lines worked out from your games (a play/draw gap, your best and toughest matchup, what mana did to your losses); your most-faced decks with a win bar each; a draw-quality paragraph; your losses with notes; and the ten newest losses.
+- **Then every loss**, newest first (or only those with notes), with its date, opponent deck, play or draw, mulligans, turns, how it ended, both life totals, lands seen against expected and your note and tags under it. Ticked, **Each loss's turn-by-turn table** adds a page per loss.
+- **Hide opponents' names** is on every time the dialog opens, and also takes their names out of your notes and tags; your own name is never in the report unless you type a nickname under **Show my name as**. The figures are the deck page's own, and the file is named after the deck and the period's last day ("gearwright-artifacts-x-coach-2026-11-23.pdf").
+
 ### Damage counted correctly
 
 - **Damage dealt is now damage to your opponent, counted once.** A combat hit was usually counted twice, damage to creatures and planeswalkers counted as damage dealt, and life you paid (a shock land, "pay 2 life") counted as damage you dealt yourself, so Damage dealt was often far more than the life your opponent lost. The tracker now counts damage only from Arena's own damage events.
