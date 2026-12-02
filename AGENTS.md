@@ -1206,7 +1206,27 @@ Primary code paths:
     without one is a named placeholder and the report works offline. The PDF tab's
     drawing (`SharePdfPreview.tsx`) is an illustration in the report's own palette
     (`THEMES`, as CSS variables) and shows only what the report will have for the game;
-    change it with the report.
+    change it with the report. `share/chunk.test.ts` reads the sources: only the loader
+    imports `share/pdf/index`, and nothing the dialog or the game page imports reaches
+    @react-pdf.
+  - The saved second opinion in the PDF: the dialog reads `GET
+    /api/ai-review?kind=game&game_id=` (`ai/aiApi.fetchGameReviews`) once as it opens, in
+    the background (4 s limit; a Download clicked first waits for it), and takes the
+    newest answer; any failure (403 while AI or Game review is off, 404, an empty list,
+    no reply) is none, and the dialog works as before. With one, the PDF tab shows a
+    **Second opinion** switch (marked AI), on every time the dialog opens and never
+    remembered; ticked, `downloadGameReport` gets `review` and the report adds
+    `ReviewPages.tsx` after page 1 and before the turn table (the verdict card with the
+    confidence meter, the question and its answer, a card per moment with its turn chip,
+    whose turn it was from the log's turn headers, and a good / mistake / unclear /
+    unlucky tag, the takeaways and what it could not see: the model's limits,
+    `ai/secondOpinion.LIMITS_TEXT` and `dropped`; a plain answer by paragraph), and the
+    drawing adds the page. Unticked or with none, the options and the report are what
+    they were before. `pdf/review.ts` (pure) shapes the row: every free-text part goes
+    through the note's name scrubber in `model.ts` (`nameScrubber`: `scrubNames`, then
+    `printable`). `pdf/reviewParts.tsx` draws a review and the coach report's Second
+    opinions pages use it too; the AI colour is the theme's `ai` / `aiTint` /
+    `aiBorder`, an unlucky tag `unlucky`. No AI request is made for the report.
   - react-pdf, worth knowing: `@react-pdf/renderer` is pinned to 4.9.0 exactly and
     `package.json` `overrides` hold its `@react-pdf/*` sub-packages and `jay-peg` at the
     August releases it shipped with (4.9.1/4.9.2 moved to fontkit 3 and pdfkit 0.21);
@@ -1245,7 +1265,8 @@ Primary code paths:
   ten newest losses (with saved second opinions included, the newest one's teaser under
   What stands out, `CoachReviews.tsx` `ReviewTeaser`); then every listed loss (head
   repeated on each page, a noted row tinted among the others), the Second opinions pages
-  (each headed with an AI mark and "An AI opinion from the game log, <model>, <date>"),
+  (each headed with an AI mark and "An AI opinion from the game log, <model>, <date>",
+  a game review drawn with the game report's `share/pdf/reviewParts.tsx`),
   and, when ticked, each loss's turn table read from `/api/game` and
   `/api/game/share` (four at a time; an unreadable game loses its table only). Footer:
   "Opponents' names hidden" (or shown) and "Tapps Tracker · tappstracker.com · n / N". No
@@ -2264,16 +2285,18 @@ Preserve these behaviors unless the user explicitly changes requirements:
   deletes them; deleting answers (Settings, `POST /api/ai-review/remove`) and a reset never
   delete `ai_usage` rows, and a backup merge never adds usage rows. The coach report needs no
   AI and works with every switch off; only its saved answers follow the switches. The
+  game report (Share → PDF) is the same: its saved second opinion is one local read,
+  printed only while Game review is on and the switch is ticked. The
   reference is `docs/SECOND_OPINION.md`; keep it current with these modules.
 - Settings → AI decides what each page shows and what each route answers (keep the pages,
   the routes and the guide's table in step):
 
-  | | Game Detail / Sideboard guide / deck and matchup pages | Coach report dialog | Deck AI | Routes |
-  | --- | --- | --- | --- | --- |
-  | Master off | no AI section or button; Settings' cards greyed and `inert` | no Saved second opinions | no request | every `/api/ai-review*` route but status 403; `deck-ai/models` 400; no price lookup |
-  | Master on, feature off | that feature's section or button gone | no option for that kind | its own switch | that kind's routes 403 (remove by id or all, and cancel, still answer) |
-  | Feature on, no provider | the section explains the feature and links to Settings → AI (the plan's button is that link) | offered when saved answers exist | "No API key" tag when on | lists and estimate 200 (`provider_ready: false`); start 409 `no_provider` |
-  | Feature on, provider ready | the cost line and the button | offered when saved answers exist | its own switch | start 202, or 409 `busy` / 422 refusals |
+  | | Game Detail / Sideboard guide / deck and matchup pages | Coach report dialog | Share → PDF | Deck AI | Routes |
+  | --- | --- | --- | --- | --- | --- |
+  | Master off | no AI section or button; Settings' cards greyed and `inert` | no Saved second opinions | no Second opinion switch | no request | every `/api/ai-review*` route but status 403; `deck-ai/models` 400; no price lookup |
+  | Master on, feature off | that feature's section or button gone | no option for that kind | no switch (Game review off) | its own switch | that kind's routes 403 (remove by id or all, and cancel, still answer) |
+  | Feature on, no provider | the section explains the feature and links to Settings → AI (the plan's button is that link) | offered when saved answers exist | offered when the game has one | "No API key" tag when on | lists and estimate 200 (`provider_ready: false`); start 409 `no_provider` |
+  | Feature on, provider ready | the cost line and the button | offered when saved answers exist | offered when the game has one | its own switch | start 202, or 409 `busy` / 422 refusals |
 
   The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard,
   and the losses section only with 3 or more losses in scope.

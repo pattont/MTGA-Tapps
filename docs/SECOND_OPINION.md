@@ -27,6 +27,9 @@ in [the plans index](plans/INDEX.md).
   the **Coach report** button on a deck page (beside Copy Arena Deck) and on All Games. It
   uses no AI and works with every AI switch off. Only its **Saved second opinions** option
   follows the AI switches (see [The coach report](#the-coach-report)).
+- **The game report.** Game Detail's **Share → PDF** prints a game's saved second opinion
+  on a page of its own when the game has one (see
+  [The game report](#the-game-report)).
 
 The three AI parts use the provider set up in Settings → AI → **AI provider**: your own key
 (OpenAI, Anthropic, Google or xAI) or a model on your computer (Ollama or LM Studio).
@@ -43,7 +46,8 @@ The **AI** group sits after Features on the Settings page
 The first card, **AI in Tapps Tracker**, has one switch for every AI feature. Off means:
 
 - no AI section or button on any page (Game Detail, the Sideboard guide, the deck and
-  matchup pages), and no Saved second opinions option in the coach report dialog;
+  matchup pages), no Saved second opinions option in the coach report dialog, and no
+  Second opinion switch on Share → PDF;
 - no automatic deck naming (Deck AI) after a game;
 - every Second Opinion route but `GET /api/ai-review/status` answers 403;
 - the Settings form asks the provider for nothing, not even its model list
@@ -76,12 +80,12 @@ nothing. Its routes answer 403 until it is on again.
 
 ### What each page shows
 
-| Case | Game Detail | Sideboard guide | Deck and matchup pages | Coach report dialog | After a game (Deck AI) |
-| --- | --- | --- | --- | --- | --- |
-| AI off | no section | no button, no card | no losses section | no Saved second opinions | no request |
-| AI on, that feature off | no section | no button, no card | no losses section | no option for that kind | as Deck AI's own switch says |
-| Feature on, no provider set up | the section explains the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | Deck AI shows a "No API key" tag |
-| Feature on, provider ready | question box, cost line, **✦ Get a second opinion** | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Get a second opinion** | offered when saved answers exist | as Deck AI's own switch says |
+| Case | Game Detail | Sideboard guide | Deck and matchup pages | Coach report dialog | Share → PDF | After a game (Deck AI) |
+| --- | --- | --- | --- | --- | --- | --- |
+| AI off | no section | no button, no card | no losses section | no Saved second opinions | no Second opinion switch | no request |
+| AI on, that feature off | no section | no button, no card | no losses section | no option for that kind | no Second opinion switch | as Deck AI's own switch says |
+| Feature on, no provider set up | the section explains the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | offered when a saved answer exists | Deck AI shows a "No API key" tag |
+| Feature on, provider ready | question box, cost line, **✦ Get a second opinion** | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Get a second opinion** | offered when saved answers exist | offered when a saved answer exists | as Deck AI's own switch says |
 
 The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard.
 The losses section shows only with 3 or more losses in scope. "Provider set up" means a
@@ -255,6 +259,8 @@ refused.
   scrubbed. They name the players only as "You" and "Opponent".
 
 The coach report uses the same rule for notes, tags and saved answers when it hides names.
+The game report uses the share dialog's rule (`ui/src/share/names.ts`) for its saved
+second opinion, as it does for the note.
 
 ## Cost
 
@@ -601,6 +607,37 @@ pages, headed "An AI opinion from game summaries, <model>, <date>", and each gam
 is headed "An AI opinion from the game log, <model>, <date>". Page 1 shows the newest game
 review's short version under What stands out, or the losses review's when no game review
 is included.
+
+## The game report
+
+Game Detail's **Share → PDF** (the game report, `ui/src/share/pdf/`) prints the game's
+saved second opinion when there is one. Nothing in it is asked of an AI provider: the
+dialog reads `GET /api/ai-review?kind=game&game_id=` once as it opens, in the background,
+and takes the newest answer (the first of `reviews`), structured or plain. Any failure is
+no answer: a 403 while Settings → AI or Game review is off, a 404 from an older tracker,
+an empty list, or no reply within 4 seconds. The dialog opens and works as before
+meanwhile; a **Download PDF** clicked before the read comes back waits for it.
+
+With an answer, the PDF tab shows a **Second opinion** switch (marked AI), on every time
+the dialog opens and never remembered, and its drawing of the report adds the page.
+Unticked, or with no answer, the report is exactly what it was before.
+
+The page comes after page 1 and before the turn by turn, headed **Second Opinion**, "An
+AI opinion from the game log, <model>, <date>" and the coach report's note that it is an
+opinion, not a ruling. A structured answer prints the short version with the confidence
+meter, your question with its answer, each key moment as a card (the turn, whose turn it
+was from the log's turn headers, the title, a good / mistake / unclear / unlucky tag in
+the dashboard's colours, what happened, and its advice as "Try:"), the takeaways as a
+numbered list, and what it could not see: the model's own limits, the standing limits
+Game Detail shows, and what the checks left out. A plain answer prints as written, with
+the question and the standing limits. It runs on to more pages when it is long, and the
+page count in the header follows.
+
+Every word of the answer (the question as typed, the verdict, the answer, each moment's
+title, what happened and advice, the takeaways, the limits, what was left out, a plain
+answer) goes through the share dialog's name rule as the note does: your own Arena name
+always comes out, your opponent's while **Hide opponent's name** is on. The coach report
+draws its saved game reviews with the same parts (`share/pdf/reviewParts.tsx`).
 
 ## Local models
 
