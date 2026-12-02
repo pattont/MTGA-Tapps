@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
-import type { Plugin } from 'vite';
+import { searchForWorkspaceRoot, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 /**
@@ -49,6 +49,11 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://127.0.0.1:8765',
+    },
+    // The name rule's cases are shared with the Python tests
+    // (tests/fixtures/name_rule_cases.json); the vitest suite reads them there.
+    fs: {
+      allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../tests/fixtures', import.meta.url))],
     },
   },
   test: {

@@ -1,10 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import { containsName, deckWithoutName, replaceOpponentName, scrubNames } from './names';
+// Shared with the Python rule (src/mtga_tracker/name_scrub.py, tests/test_name_scrub.py).
+import sharedCasesText from '../../../tests/fixtures/name_rule_cases.json?raw';
+
+interface SharedCase {
+  about: string;
+  text: string;
+  opponent: string;
+  player: string;
+  /** With {opponent}, {you} and {your} where a name was: each side words them its own way. */
+  expected: string;
+}
+
+const SHARED_CASES = JSON.parse(sharedCasesText) as SharedCase[];
+
+function opensSentence(before: string): boolean {
+  return before.trim() === '' || /[.!?]\s*$/.test(before) || /\n[ \t]*$/.test(before);
+}
+
+/** A shared case's expected text in this module's words: "my opponent", "me", "my". */
+function inShareWords(expected: string): string {
+  let out = '';
+  let last = 0;
+  for (const match of expected.matchAll(/\{(opponent|you|your)\}/g)) {
+    out += expected.slice(last, match.index);
+    const word = { opponent: 'my opponent', you: 'me', your: 'my' }[match[1] as 'opponent' | 'you' | 'your'];
+    out += opensSentence(out) ? word[0].toUpperCase() + word.slice(1) : word;
+    last = (match.index ?? 0) + match[0].length;
+  }
+  return out + expected.slice(last);
+}
 
 const hide = (name: string, text: string, playerName: string | null = 'Brightmoor') =>
   scrubNames(text, { opponentName: name, playerName, hideOpponentName: true });
 
 describe('the name rule', () => {
+  it.each(SHARED_CASES.map((item) => [item.about, item] as const))('agrees with the Python rule: %s', (_about, item) => {
+    const out = scrubNames(item.text, { opponentName: item.opponent, playerName: item.player, hideOpponentName: true });
+    expect(out).toBe(inShareWords(item.expected));
+    expect(containsName(out, item.opponent)).toBe(false);
+    expect(out.match(/\[[^\]]*\]/g) ?? []).toEqual(item.text.match(/\[[^\]]*\]/g) ?? []);
+  });
+
   it('finds names in unspaced scripts inside running text', () => {
     expect(hide('山田', '昨日山田さんと対戦した')).toBe('昨日my opponentさんと対戦した');
     expect(hide('김철수', '김철수가 이겼다')).toBe('My opponent가 이겼다');

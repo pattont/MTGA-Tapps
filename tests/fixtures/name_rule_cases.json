@@ -1,0 +1,107 @@
+[
+  {
+    "about": "a name that is also the start of an ordinary word",
+    "text": "Took my time; Tim was slow",
+    "opponent": "Tim",
+    "player": "Brightmoor",
+    "expected": "Took my time; {opponent} was slow"
+  },
+  {
+    "about": "a name that is a card word, inside a longer word",
+    "text": "Gain's lifegain deck beat me",
+    "opponent": "Gain",
+    "player": "Brightmoor",
+    "expected": "{opponent}'s lifegain deck beat me"
+  },
+  {
+    "about": "a name that starts longer words",
+    "text": "Pestilence and pests everywhere; Pest won",
+    "opponent": "Pest",
+    "player": "Brightmoor",
+    "expected": "Pestilence and pests everywhere; {opponent} won"
+  },
+  {
+    "about": "a name that is a card name: the card in brackets stays",
+    "text": "I cast Opt twice and opted out; [Opt] is fine",
+    "opponent": "Opt",
+    "player": "Brightmoor",
+    "expected": "I cast {opponent} twice and opted out; [Opt] is fine"
+  },
+  {
+    "about": "a card name in brackets holding the name",
+    "text": "[Tim's Gambit] was cast by Tim",
+    "opponent": "Tim",
+    "player": "Brightmoor",
+    "expected": "[Tim's Gambit] was cast by {opponent}"
+  },
+  {
+    "about": "an apostrophe in the name, written with another apostrophe",
+    "text": "O’Neil’s deck; o'neil again",
+    "opponent": "O'Neil",
+    "player": "Brightmoor",
+    "expected": "{opponent}’s deck; {opponent} again"
+  },
+  {
+    "about": "Turkish dotted and dotless i",
+    "text": "ipek and IPEK and ıpek played",
+    "opponent": "İpek",
+    "player": "Brightmoor",
+    "expected": "{opponent} and {opponent} and {opponent} played"
+  },
+  {
+    "about": "a Han name inside running text",
+    "text": "和王伟打了三局",
+    "opponent": "王伟",
+    "player": "Brightmoor",
+    "expected": "和{opponent}打了三局"
+  },
+  {
+    "about": "a name inside a link and a domain",
+    "text": "see https://example.com/Bob and bob.gg, Bob.",
+    "opponent": "Bob",
+    "player": "Brightmoor",
+    "expected": "see https://example.com/Bob and bob.gg, {opponent}."
+  },
+  {
+    "about": "the product name is never altered",
+    "text": "Tapps Tracker counted it. Tapps won, Lumen lost.",
+    "opponent": "Tapps",
+    "player": "Lumen",
+    "expected": "Tapps Tracker counted it. {opponent} won, {you} lost."
+  },
+  {
+    "about": "the player's own name, possessive and plain",
+    "text": "Lumen's mulligan was bad. Then Lumen’s draw saved Lumen",
+    "opponent": "Quillfeather",
+    "player": "Lumen",
+    "expected": "{your} mulligan was bad. Then {your} draw saved {you}"
+  },
+  {
+    "about": "the longer name wins, in one pass",
+    "text": "Bob's deck vs Bob  Smith",
+    "opponent": "Bob Smith",
+    "player": "Bob",
+    "expected": "{your} deck vs {opponent}"
+  },
+  {
+    "about": "a name of two words split over a line",
+    "text": "then Kim\nLee played",
+    "opponent": "Kim Lee",
+    "player": "Brightmoor",
+    "expected": "then {opponent} played"
+  },
+  {
+    "about": "a trailing apostrophe possessive",
+    "text": "Chris' deck was faster",
+    "opponent": "Chris",
+    "player": "Brightmoor",
+    "expected": "{opponent}' deck was faster"
+  },
+  {
+    "about": "decomposed accents in the text",
+    "text": "GG Jose\u0301, great game",
+    "opponent": "José",
+    "player": "Brightmoor",
+    "expected": "GG {opponent}, great game"
+  }
+]

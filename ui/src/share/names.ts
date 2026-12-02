@@ -10,7 +10,8 @@
  *   possessive ('s, ’s, a trailing '): "Bob's" goes, "Bobby" and "time" (for
  *   "Tim") stay. In unspaced scripts (Chinese, Japanese, Korean, Thai and
  *   their neighbours) the name matches anywhere.
- * - The product name, its X handle and any link or domain are never altered.
+ * - The product name, its X handle, any link or domain and a card name in
+ *   brackets ("[Opt]") are never altered.
  * - The opponent's name and the player's are replaced in one pass, so one
  *   replacement can never rewrite the other's output.
  *
@@ -51,9 +52,12 @@ function namePattern(name: string | null | undefined, group: string): string | n
   return `(?<!${WORD})(?<${group}>${body})(?<${group}s>[${APOSTROPHES}]s?)?(?!${WORD})`;
 }
 
-/** Text ranges never touched: the product name, the X handle, links and domains. */
+/** Text ranges never touched: the product name, the X handle, links and domains, card names in brackets. */
 function protectedRanges(text: string): Array<{ start: number; end: number }> {
   const ranges = findLinks(text);
+  for (const match of text.matchAll(/\[[^[\]\n]*\]/g)) {
+    ranges.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
+  }
   for (const fixed of [PRODUCT_NAME, X_HANDLE]) {
     for (const match of text.matchAll(new RegExp(escapeRegExp(fixed), 'gi'))) {
       ranges.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
