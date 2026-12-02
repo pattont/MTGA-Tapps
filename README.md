@@ -178,9 +178,11 @@ version and file locations. Below it:
   dashboard) and **Updates** (automatic checks, downloads and installs, plus
   **Check now**).
 - **Features**: on/off switches for the [in-game overlay](#in-game-overlay),
-  [Buy on Paper](#buy-on-paper), [Deck naming](#opponent-deck-names-and-matchups)
-  and [Deck AI](#ai-deck-identification-optional), and the creators
-  [Deck Finder](#deck-finder) follows.
+  [Buy on Paper](#buy-on-paper) and [Deck naming](#opponent-deck-names-and-matchups),
+  and the creators [Deck Finder](#deck-finder) follows.
+- **AI**: one switch for every AI feature, the AI provider (key, model and
+  prices), and a switch for [Deck AI](#ai-deck-identification-optional) and each
+  [Second Opinion](#second-opinion-optional) feature.
 - **Streaming**: a link to the [Stream Kit](#stream-kit-obs-widgets) page, which has
   its own icon at the top right.
 - **Your data**: [backup & restore](#backup--restore) and
@@ -764,6 +766,44 @@ no default model, because none suits every computer. The optional API key is onl
 for a server that asks for one. `python3 scripts/test_deck_ai.py` runs your
 recent games through the chosen model and prints how long each answer took.
 
+## Second Opinion (optional)
+
+An AI can give you a second opinion on your games, using the same provider as
+Deck AI: your own key (OpenAI, Anthropic, Google or xAI) or a model on your
+computer (Ollama or LM Studio). Nothing is sent until you click.
+
+- **On a game.** Game Detail has a **Second opinion** section. Ask a question if
+  you like ("Should I have kept this hand?") and click **Get a second opinion**.
+  The answer picks out the turns that decided the game, each with a link to
+  that turn in the timeline and in the replay, and is saved with the game.
+- **On your losses.** A deck's page (and an opponent deck's page, for your deck)
+  can read your last 5, 10 or 20 losses with it together and say what keeps
+  going wrong, which losses show it, and what was luck.
+- **A sideboard plan.** An opponent deck's **Sideboard guide** tab can suggest
+  cards in and out for your deck, checked against your list. It becomes your
+  plan only when you click **Use as my plan**.
+
+Before each click the page shows about what the request costs, how much it
+sends, and to which provider and model; **What is sent** shows the exact text.
+A model on your computer is free. Prices come from public price lists the app
+looks up itself, and **Settings → AI** shows this month's total and every
+request. The players are written as "You" and "Opponent": your name and your
+opponent's are taken out of your notes, tags and deck names, and if one is
+still there nothing is sent.
+
+It is optional. **Settings → AI** has one switch that turns every AI feature
+off (Deck AI included) and a switch for each feature; off, no AI button or
+section is shown and nothing is sent to any provider.
+
+**Coach report.** A **Coach report** button on each deck page and on All Games
+makes a PDF of a deck's results for a period, for a coach or a friend: your
+record, what stands out, your matchups and every loss with your notes. It needs
+no AI, hides opponents' names by default, and can include your saved second
+opinions.
+
+The [Second Opinion guide](docs/SECOND_OPINION.md) covers what is sent, what it
+costs, the checks on each answer and the settings.
+
 ## Quick start
 
 > [!CAUTION]
@@ -855,6 +895,12 @@ Network requests are limited to the features that use them:
   **Settings → Deck naming**).
 - Enabled AI deck identification sends revealed opponent card names to your
   chosen provider after a tracked game, with the retry exception described above.
+- [Second Opinion](#second-opinion-optional) sends one request to your chosen
+  provider each time you click for one, with no player names in it (the
+  [guide](docs/SECOND_OPINION.md) lists what is sent). While AI is on with a
+  hosted provider, model prices are looked up from the public models.dev list
+  (or LiteLLM's) at most once a day and when you pick a model; until your key is
+  saved, only your own pick looks one up. **Settings → AI** turns all of it off.
 - Share a game sends nothing by itself. **Open X**, **Open YouTube** and X's
   video help page open in a new tab only when you click them; the post's text
   travels in the **Open X** link's address, so X receives it only then. The PDF
@@ -935,10 +981,11 @@ passed for that run.
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
 `/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/opponents`,
-`/api/opponent`, `/api/matchup`, `/api/deck-types`, `/api/deck-renames`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
+`/api/opponent`, `/api/matchup`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
 actions save game notes/tags
 (`/api/game/annotation`), opponent deck names (`/api/game/deck-name`,
-`/api/deck-renames`, `/api/deck-renames/remove`) and settings (`/api/settings/*`), run Deck Finder
+`/api/deck-renames`, `/api/deck-renames/remove`) and settings (`/api/settings/*`), ask for
+or delete second opinions (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
 (`/api/deck-downloader/launch`), and start collection exports
 (`/api/collection/export`). `/api/db/reset` clears the analytics database
@@ -1041,6 +1088,7 @@ guidance lives.
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
 - [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the daily file
 - [Sideboard guide reference](docs/SIDEBOARD_GUIDE.md) — sideboard plans, the Bo3 evidence and the overlay's between-games plan
+- [Second Opinion guide](docs/SECOND_OPINION.md) — the AI reviews and the coach report: what is sent, cost, checks and settings
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 
 ## License

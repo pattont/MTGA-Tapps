@@ -1,0 +1,686 @@
+# Second Opinion
+
+What the AI review features and the coach report do, what they send, what they cost, and
+how their answers are checked and stored. Everything here is described from the code as
+built. The one piece of work left, testing local models, is listed at the end
+([Local-model validation: not run yet](#local-model-validation-not-run-yet)) and tracked
+in [the plans index](plans/INDEX.md).
+
+## The four parts
+
+- **Game review.** An AI opinion on one finished game, a win or a loss, with an optional
+  question ("Should I have kept this hand?"). It lives in Game Detail's **Second opinion**
+  section, directly under the game's summary and figures. The answer pins each point to a
+  turn, with **Show in timeline** and **Replay turn N** links, and is saved with the game.
+- **AI sideboard plan.** On an opponent deck's page, **Sideboard guide** tab: **✦ Suggest a
+  plan** (no plan yet) or **✦ Suggest changes** (a plan exists) asks for cards in and out
+  for one of your decks against that opponent deck. Nothing becomes your plan until you
+  click **Use as my plan** (or save it from the editor after **Edit first**). The tab's
+  details are in the [sideboard guide reference](SIDEBOARD_GUIDE.md#the-ai-suggestion).
+- **Losses review.** Your last 5, 10 or 20 losses with one deck, read together to answer
+  "what keeps going wrong". It lives on the deck page after Matchups (**Second opinion on
+  your losses**, against every opponent or one opponent deck), and on a matchup page's
+  Overview tab when the page's filters name your deck (**Second opinion on your losses to
+  <name>**, against that opponent deck only). It needs 3 or more losses in scope; with
+  fewer the section is not shown.
+- **Coach report.** A PDF made in the browser for a deck (or all decks) and a period, from
+  the **Coach report** button on a deck page (beside Copy Arena Deck) and on All Games. It
+  uses no AI and works with every AI switch off. Only its **Saved second opinions** option
+  follows the AI switches (see [The coach report](#the-coach-report)).
+
+The three AI parts use the provider set up in Settings → AI → **AI provider**: your own key
+(OpenAI, Anthropic, Google or xAI) or a model on your computer (Ollama or LM Studio).
+There is no Tapps server and no account: each request goes from this computer to the
+provider you picked, and only when you click.
+
+## Settings → AI
+
+The **AI** group sits after Features on the Settings page
+(`#/settings?section=settings-ai-group` scrolls to it).
+
+### The master switch
+
+The first card, **AI in Tapps Tracker**, has one switch for every AI feature. Off means:
+
+- no AI section or button on any page (Game Detail, the Sideboard guide, the deck and
+  matchup pages), and no Saved second opinions option in the coach report dialog;
+- no automatic deck naming (Deck AI) after a game;
+- every Second Opinion route but `GET /api/ai-review/status` answers 403;
+- the Settings form asks the provider for nothing, not even its model list
+  (`POST /api/settings/deck-ai/models` answers 400);
+- no price lookup.
+
+Your key, provider, models, saved answers and the usage log are kept. Deck AI's own switch
+is stored apart, so turning AI off and on again leaves Deck AI as it was. A missing `ai`
+section or key reads as its default, so AI is on for every install until you turn it off;
+a provider still has to be set up before anything is sent.
+
+While the master switch is off, every card under it is greyed out (`aria-disabled`, its
+body `inert`) and says "AI is off. Nothing is sent to any AI provider."
+
+### Each feature's switch
+
+Beside the provider card is a column of feature cards, each with its own switch:
+
+- **Deck AI**: automatic naming of the opponent's deck after each game (one small request
+  with the revealed card names). Off by default, as before.
+- **Game review**, **Sideboard plan**, **Losses review**: on by default.
+
+A feature is on only while the master switch and its own switch are both on. Each review
+card shows its saved answers ("3 saved second opinions"), this month's requests of that
+kind and their cost, and **Delete saved …** behind a confirmation ("The usage log keeps
+what they cost").
+
+Turning a feature off hides its section or button and its saved answers; it deletes
+nothing. Its routes answer 403 until it is on again.
+
+### What each page shows
+
+| Case | Game Detail | Sideboard guide | Deck and matchup pages | Coach report dialog | After a game (Deck AI) |
+| --- | --- | --- | --- | --- | --- |
+| AI off | no section | no button, no card | no losses section | no Saved second opinions | no request |
+| AI on, that feature off | no section | no button, no card | no losses section | no option for that kind | as Deck AI's own switch says |
+| Feature on, no provider set up | the section explains the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | Deck AI shows a "No API key" tag |
+| Feature on, provider ready | question box, cost line, **✦ Get a second opinion** | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Get a second opinion** | offered when saved answers exist | as Deck AI's own switch says |
+
+The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard.
+The losses section shows only with 3 or more losses in scope. "Provider set up" means a
+cloud provider with a key, or a local provider with a model chosen.
+
+### Restore defaults
+
+Restore defaults turns Deck AI's own switch off (as before) and, in its "AI" step, puts
+the three review switches back on, the local model context back to 4,096 tokens and the
+wait back to 600 seconds. It never changes the master switch: turning AI off is a consent
+choice, like the key. It also leaves the provider, keys, models, local server addresses,
+saved answers and the usage log as they are.
+
+### The AI provider card
+
+The provider, key, model and local server address (moved there from the old Deck AI card),
+shared by every AI feature. For a hosted provider it also holds the price table: each
+model's price per million tokens (in and out) and about what a typical game review would
+cost with it, with a line saying where the prices come from and when they were last looked
+up (see [Cost](#cost)). A model with no price found shows its size in tokens and a link to
+the provider's own model page.
+
+### Local-model limits
+
+For Ollama or LM Studio the form also shows:
+
+- **Local model context**: 4,096, 8,192, 16,384 or 32,768 tokens (default 4,096). Requests
+  are cut down to fit it (see [Budgets and cut levels](#budgets-and-cut-levels)). It
+  tells Tapps what size the server loads the model with; it does not change the server's
+  own setting.
+- **Wait for a local model**: 2, 5, 10 or 20 minutes (default 10). How long a Second
+  Opinion request waits for an answer.
+
+Both are saved as they change (`POST /api/settings/ai`).
+
+### The month total and the request list
+
+The master card shows this calendar month's total ("about 2¢", "Free" when every request
+ran locally, "No price found", or "Nothing yet") and what it was made of ("38 requests: 31
+deck names, 7 second opinions", with counts run locally and without a price).
+**See requests** opens a list of the month's requests, newest first (at most 200 shown),
+with each one's kind, provider and model, tokens and cost, "(estimated)" where the
+provider reported no counts; earlier months can be opened from it.
+
+### `settings.json`
+
+```json
+"deck_ai": { "DECK_LLM_ENABLED": false, "DECK_LLM_PROVIDER": "openai", "…": "…" },
+"ai": { "enabled": true, "game_review": true, "sideboard_plan": true, "losses_review": true,
+        "local_context_tokens": 4096, "local_timeout_seconds": 600 }
+```
+
+The provider, keys, models and Deck AI's own switch stay in `deck_ai`, so nothing migrated.
+An invalid value reads as its default; `POST /api/settings/ai` takes any subset of the
+`ai` keys and answers 400 for an unknown key or a bad value.
+
+## What is sent
+
+Each request is one system message (the rules and the reply shape, written for small
+models) and one user message (the record). **What is sent**, under every cost line, shows
+the exact text of both (`POST /api/ai-review/preview`).
+
+### A game review
+
+- the format, Best-of-1 or game N of a Best-of-3, play or draw, the result with its turn
+  and how it ended (the tracker's own words), and both final life totals;
+- your deck's name and size, and the opponent deck's shown name and colours, labelled "a
+  name from the tracker, not certain";
+- the submitted main deck and sideboard with counts (and the commander in Brawl), and in
+  game 2 or 3 the swaps from the game before;
+- mulligans, each hand sent back, the kept hand, cards put on the bottom, and the draws by
+  turn;
+- draw quality from the decklist: lands seen against expected, the longest run of land
+  draws, and the flood / mana screw / land streak flags;
+- the opponent's cards seen, with the turns they were played or seen;
+- the printed log (`game_events` rows with `visible = 1`) by turn, with both life totals
+  after each turn;
+- the rules text, cost and power/toughness of the cards seen in the game (hands, draws,
+  cards played, the opponent's cards, cards the log shows cast), from Arena's local card
+  database, with Arena's `{oT}` / `{o2oW}` symbols written as `{T}` / `{2}{W}` (basic
+  lands left out);
+- your note and tags for the game, and your question (at most 600 characters).
+
+### A sideboard plan
+
+It reads all your games, not the page's filters:
+
+- your deck's name, its format, and the opponent deck's name (the group or the exact
+  names asked for) with its colours, labelled "from the tracker, not certain";
+- your Best-of-3 record with this deck against it over finished matches (game 1, games 2
+  and 3, matches, each on the play and on the draw), with "thin evidence" under 3
+  matches;
+- your deck's newest registered main deck and sideboard with counts;
+- the opponent deck's cards seen across every constructed game against it, with any of
+  your decks (Best-of-1 included): the games each was seen in and its plays;
+- the swaps you made before, newest first: each finished match's date and result, and
+  each later game's result, play or draw, and the cards in and out against game 1;
+- your saved plan for this deck and group, when there is one (in, out and its note);
+- the rules text of your nonland main-deck cards, your sideboard and their cards.
+
+### A losses review
+
+It reads all of the deck's games, not the page's filters; against one opponent deck only
+constructed games count. A header gives your deck's name and record (and the opponent
+deck asked for, with your record against it), then "The N most recent losses of M". Each
+loss is one short block, lettered A (newest), B, C…:
+
+- its date, format (and game number in a Best-of-3), the opponent deck's name and colours;
+- play or draw and mulligans; the turn it ended, how (the tracker's words) and the final
+  life;
+- lands seen against expected, with the flags;
+- life totals at a few turns;
+- your spells by the turn each was first cast (from the printed log; an older game without
+  those rows lists the cards played, without turns);
+- the opponent's key cards (nonland, by plays);
+- your note and tags.
+
+### Never sent
+
+Player names (yours and your opponents'), account ids, Arena deck ids, game and match ids,
+file paths, raw log payloads and the database itself. Your API key goes only to the
+provider it belongs to, as that provider asks for it. Dates are sent where listed above
+(each loss, each earlier match's swaps); a game review sends none.
+
+### Names
+
+The prompt is assembled from structured fields, and no player name is inserted:
+
+- actors are written "You" and "Opponent", as the tracker's log already writes them;
+- card names come from the card table and decklists, never from a display name;
+- figures (life, lands, turns, counts) come from the games.
+
+The **free-text parts** are text the player can type, or that holds names the player
+chose:
+
+- game review: your note, your tags, your question, your deck's name and the opponent
+  deck's name;
+- sideboard plan: your deck's name, the opponent deck's name and your saved plan's note;
+- losses review: your deck's name, the opponent deck asked for, and for each loss the
+  opponent deck's name, how it ended, the note and the tags.
+
+Each free-text part has its links replaced by "(link)" and its square brackets turned into
+parentheses (the name rule never looks inside either, so neither can carry a name past
+it), then goes through `name_scrub.scrub` with the display names of the games behind the
+prompt: the game's two for a game review, every display name of the games read for a
+sideboard plan or a losses review. The opponent's name becomes "Opponent" and yours "you".
+Then `name_scrub.find_names` checks the same parts again. If any name is still found,
+nothing is sent: the request is refused with `name_left` ("A player's name is still in
+<part> after it was taken out; nothing was sent.").
+
+The name rule is the one the Share dialog uses (`ui/src/share/names.ts`, ported to
+`name_scrub.py`; both read `tests/fixtures/name_rule_cases.json`): text and name are
+composed (NFC), apostrophe forms and runs of whitespace match each other, case is ignored
+(with the Turkish İ and ı), a name must be a whole word (with a possessive) in spaced
+scripts and matches anywhere in unspaced ones (Chinese, Japanese, Korean, Thai and their
+neighbours). The tracker's placeholders for a name Arena never gave, "Opponent" and
+"You", are not treated as names; otherwise every note that says "my opponent" would be
+refused.
+
+**Known limits**, plainly:
+
+- The product name "Tapps Tracker" (and `@tappstracker`) is never altered. A display name
+  that is a word of the product name ("Tapps") is therefore left where it stands inside
+  "Tapps Tracker" in a note; anywhere else it is matched and replaced like any name.
+- Names shorter than two characters are ignored.
+- Only the display names stored for the games behind the request are known. A different
+  person named in a note (a friend, a streamer) is sent as written.
+- A display name that is an ordinary word ("Gain", "Opt") can also appear in a card's name
+  or rules text. That text is the card's, not the player's, and is sent as it is.
+- The printed log and the ending of a game review are the tracker's own text and are not
+  scrubbed. They name the players only as "You" and "Opponent".
+
+The coach report uses the same rule for notes, tags and saved answers when it hides names.
+
+## Cost
+
+Every figure is "about": the provider's own bill is what counts. A local model shows
+"Free, runs on this computer".
+
+### Where prices come from
+
+No price file is bundled with the app or kept by anyone. The app looks prices up itself,
+only for the models it needs, from public lists:
+
+1. **xAI's own model list**, when the Settings page loads it for Grok: its rows carry
+   prices in US cents per 100 million tokens (20,000 is $2.00 per million). These win over
+   the public lists.
+2. **models.dev** (`https://models.dev/api.json`): providers are top-level keys (OpenAI
+   `openai`, Anthropic `anthropic`, Google `google`, xAI `xai`); each model's input and
+   output prices per million tokens, its cached-input price and its first context tier.
+3. **LiteLLM's list**
+   (`https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`),
+   for a model models.dev lacks or when models.dev fails: the provider-prefixed key, else
+   the bare id when the list says it is that provider's; prices per token, times
+   1,000,000.
+
+Both lists are stream-parsed, only the needed entries are read, a list over 16 MB is
+refused, and a price must be a number from 0 to 1,000 per million or it counts as no
+price. The request sends nothing but itself: a GET with a generic User-Agent
+(`TappsTracker (prices)`) and Accept, no query string. A failed lookup keeps the prices
+already cached and is never an error on a page.
+
+The cache, `<data dir>/ai_prices/prices.json`, keeps only each cloud provider's configured
+model, the models of the last model list loaded in Settings and a model just picked, at
+most 200 entries, each with its source and lookup time. The large lists are never kept. A
+model id matches exactly, or with a trailing date removed (`-2026-11-03`, `-20261103`).
+
+### When a lookup runs
+
+Always on a background thread, never on a request's thread or in the tracker loop, and
+only for models without a price younger than a day (a model no list had is not asked for
+again within the hour):
+
+- when you pick a model in the form or load the model list;
+- when you save the provider form;
+- when Settings' AI section is read;
+- when AI is switched on;
+- otherwise at most once a day (one background thread wakes hourly).
+
+It runs only while the master switch is on, a hosted provider is chosen, and
+`MTGA_TRACKER_DISABLE_UPDATES` is not `1`. Every lookup but your own pick of a model or
+load of the model list also needs that provider's key: until a key is saved, nothing is
+fetched unless you do one of those two in the form yourself. An install that never set AI
+up downloads no price list.
+
+### The estimate
+
+Before each click the page asks `POST /api/ai-review/estimate`, which builds the real
+prompt from the database and reads only cached prices (no network):
+
+- **Input tokens**: the characters of the system and user messages ÷ characters per
+  token (3.8 until the model has history; see calibration).
+- **About**: input × input price + expected output × output price, prices per million
+  (the long-context prices when the prompt reaches the model's first context tier).
+  Expected output is the model's median reply for that kind, else 800 tokens for a game
+  review, 600 for a losses review and 500 for a sideboard plan. For a model that may bill
+  hidden reasoning, the median reasoning (else 600 tokens) is added.
+- **At most**, only for such a model: input × 2 × input price + (the reply cap + 4,000) ×
+  output price, the most a request and its one token-starvation retry can bill.
+
+A model "may bill hidden reasoning" when a price list says it can reason, or when the app
+asks it for low reasoning effort (OpenAI reasoning-class models, and Grok models other
+than the `-non-reasoning` ones). Never Claude: the app never turns its thinking on.
+
+Shown as "under 0.1¢", "about 0.4¢", "about 2¢" or "about $1.25", ", at most …" for a
+reasoning model, "Free, runs on this computer" for a local one, and with Google "(free if
+your Google key has no billing)" as a note, never a price. With no price found the line
+gives the size in tokens and a link to the provider's prices.
+
+The Settings price table prices "a typical game review" the same way: 3,000 tokens in, 800
+out, 600 reasoning and a 1,500 reply cap, or the model's own medians once it has five
+reported game reviews (marked as measured from your own reviews).
+
+### Calibration
+
+From a model's own requests (`ai_usage` rows the provider counted and answered, the newest
+200 of that provider, model and kind): characters per token is the median of characters
+sent ÷ input tokens, the expected reply is the median visible output, and the reasoning
+allowance is the median reasoning. Each replaces its default once 5 rows have it. The
+characters-per-token figure also decides how much of a prompt fits the budget.
+
+### The usage log
+
+Every AI request, Deck AI's included, writes one `ai_usage` row: the kind (`deck_name`,
+`game`, `sideboard`, `losses`), provider, model, local or not, characters sent, input,
+output (every billed output token, hidden reasoning included), reasoning and cached
+tokens, whether the provider reported them, the prices per million as used, the cost,
+whether an answer came back, and the local time. When the provider reports no counts the
+row holds an estimate (input and reply characters ÷ 3.8) and is marked estimated. The
+cost is empty for a local model, a model with no price, and a failed request that counted
+nothing. A failed write prints one line and is dropped; it never costs the answer or the
+deck name. A saved answer shows its own cost: "cost about 0.1¢ (OpenAI counted 3,512
+tokens in, 1,684 out)", or "(estimated)".
+
+## Requests
+
+- **Only from a click**, while that feature is on and a provider is set up. Nothing is
+  queued, repeated or retried on its own, and there is no automatic retry after a
+  failure: **Try again** is another click.
+- **One request per click**, with two exceptions on the OpenAI-style path (OpenAI, Grok and
+  local servers): an empty reply cut off because hidden reasoning used the whole reply
+  cap is retried once with 4,000 output tokens; and a hosted model that refuses the low
+  reasoning-effort parameter with HTTP 400 gets the request once more without it. Claude
+  and Gemini answer in one request. The counts of every request of a click are added
+  into one usage row.
+- **One job at a time.** `POST /api/ai-review/start` builds the prompt on the request's
+  thread (a local read, so `too_long`, `name_left`, `no_decklist` and `too_few_losses`
+  answer at once), then one background thread sends it. A second start while one runs
+  answers 409 `busy`. The job never runs on the tracker thread and never holds up the
+  dashboard handler.
+- **Progress.** A job's steps are `sending`, `reading`, `writing` (with the characters
+  received, on the streamed OpenAI-style path) and `saving`; its state `running`, `done`,
+  `error` or `cancelled`. The page polls `GET /api/ai-review/job` every 1.5 s while it is
+  visible and picks a running job up again from `GET /api/ai-review/status` when it loads,
+  so you can leave the page. A finished job is kept for 15 minutes.
+- **Cancel** closes the connection (the socket is shut, also while waiting for headers or
+  a streamed reply). The job ends `cancelled` and nothing is saved; a usage row is
+  written only if the provider had already reported its counts.
+- **Timeouts**: 120 seconds for a hosted provider; for a local one the **Wait for a local
+  model** setting (600 seconds by default). Deck AI's own timeouts are unchanged.
+- **Failures** are worded for the page, with a next step, and save nothing: "OpenAI did not
+  accept the API key (401)", "… says too many requests, or no credit left (429)", "… does
+  not know the model …", "No answer from LM Studio at localhost:1234 after 10 minutes",
+  "Could not reach …", "The model's reply had no answer in it".
+- **Updates** wait: while a job runs, `updater_gate.busy_reasons("auto")` includes
+  `second-opinion`, so an automatic install holds off. A manual install is not blocked.
+
+### What is stored, and where
+
+All in the tracker's SQLite database (migration 45, also in the schema baseline):
+
+- `ai_reviews`, one row per saved answer: its kind; what it is about (a game id; or your
+  deck's name, its Arena id for a sideboard plan, and the opponent: the plan group for a
+  sideboard plan, the group or exact name asked for a losses review, several names joined
+  with " / ", empty for every opponent); your question as typed; the provider and model;
+  the prompt's version, size and cut level; `structured` or `plain`; the checked JSON and
+  the reply's text; a `scope`; and the link to its usage row.
+- `scope` holds no names: for a game the turns, the turns sent as one line, whether a
+  question was asked; for a sideboard plan the plan group, the deck's list digest, the
+  match ids it read, the Best-of-3 matches, games and cards behind it, whether a plan
+  existed; for a losses review the game ids of its letters in order, how many losses were
+  sent of how many, and the record. Every kind adds the cut's description and what the
+  reply check left out.
+- `ai_usage`, the usage log above.
+
+Nothing is stored for a failed or cancelled request except, where described, its usage
+row. A sideboard suggestion made from an older list is marked stale when the deck's newest
+list differs from the one sent.
+
+**Reset tracker data** deletes the saved answers (they describe games a reset deletes) and
+keeps the usage log (money already spent). A **backup** file holds both tables and the
+`ai` settings; restoring it replaces them. **Merging** a backup adds the backup's answers
+this database lacks (same kind, game, deck, opponent, time and model is a duplicate, and
+the local copy wins), without their usage rows; the usage log is never merged. Deleting
+answers from Settings never deletes their usage rows. The dashboard never creates the
+tables: without them the pages show no saved answers, writes answer 409 `NOT_READY`, and
+the request list says it starts once the tracker has opened the database.
+
+## Budgets and cut levels
+
+| Request | Hosted input budget | Local input budget | Reply cap (hosted / local) |
+| --- | --- | --- | --- |
+| Game review | 12,000 tokens | context − 1,400 | 1,500 / 1,000 |
+| Sideboard plan | 6,000 tokens | context − 1,400 | 800 / 800 |
+| Losses review | 6,000 tokens | context − 1,400 | 1,000 / 1,000 |
+
+The local budget keeps 1,000 tokens for the reply and 400 for the system message, so the
+default 4,096 context leaves 2,696 tokens for the record. The budget is measured on the
+user message at the model's characters per token. A prompt is built at cut level 0 and cut
+one level at a time until it fits:
+
+**Game review** (levels 0 to 6):
+
+1. resolved stack lines dropped, and long rules text inside log lines shortened to
+   "[Card] ability";
+2. the opponent's "drew a card" lines dropped, and repeated lines merged ("(x3)");
+3. less card text: mana-only lands and cards seen only in a mulligan left out;
+4. the middle turns written as one line each (the cards played), keeping the first 4
+   turns, the last 6 and any turn where a life total moved by 5 or more;
+5. card text only for the opponent's cards and the cards cast;
+6. no draws by turn.
+
+**Sideboard plan** (levels 0 to 4): at most 60 of their cards at level 0; then their lands
+left out and at most 40; then cards they showed only once left out, swaps of only the 5
+newest matches and at most 30; then shorter card text and at most 20; then no card text
+for your main deck and at most 15.
+
+**Losses review** (levels 0 to 3): per loss, 7 life points, 12 spells, 6 of their cards
+and the whole note; then 4 life points, 8 spells and 5 cards; then the final life only, 5
+spells, 4 cards and notes cut to 300 characters; then no spell lists, 3 cards and notes
+cut to 160.
+
+Sizes measured once while the features were built, on a copy of one real history of 1,362
+games: the sideboard plan's prompt for 304 own deck and group pairs had a median of about
+17,600 characters (about 4,600 tokens) and a largest of 22,300, all within the hosted
+budget at level 0, and all fitting a 4,096 context at levels 0 to 3. Every deck's losses
+review (82 decks with 3 or more losses) fit a 4,096 context, 3 of them at level 2.
+
+A cut prompt says so before the click ("To fit your local model (4,096 tokens), Tapps
+sends a shorter log: …"). A prompt that still does not fit at the last level is **too
+long**: the estimate answers `fits: false`, the page says "Too long for this model" with
+its size (and the local context) and disables the button, and a start answers 422
+`too_long` with the hint to raise the local model's context if the model allows it.
+
+## Replies and their checks
+
+Every system message asks for JSON only. A reply is read the same way for every kind:
+`<think>` blocks are removed (a reply that opens one and never closes it has nothing
+usable; a lone `</think>` drops what comes before it), then code fences, then the first
+`{` through its matching `}` is read as JSON. Each text field is trimmed and kept to 2,000
+characters.
+
+- **Game review**: `{verdict, answer, moments: [{turn, title, card, what_happened,
+  assessment, advice}], takeaways, confidence, limits}`. A moment whose turn is not from 1
+  to the game's total turns is dropped, and so is one naming a card that was not in the
+  game (matched by name or either face, case aside). An assessment other than good,
+  mistake, unclear or unlucky becomes unclear. At most 6 moments and 3 takeaways.
+- **Sideboard plan**: `{summary, in: [{card, count, why}], out: [...], on_play_vs_draw,
+  watch_for: [{card, why}], confidence}`. A card brought in must be in the sideboard and a
+  card taken out in the main deck (written back as the list spells it); a card's lines on
+  one side are added up, and more copies than the list holds drops the line; a card on
+  both sides is dropped from both; a watch-for card they were never seen with is dropped.
+  At most 15 lines a side and 3 watch-for notes. The totals in and out are kept as given:
+  an unbalanced plan is shown, never evened out.
+- **Losses review**: `{summary, patterns: [{title, games, explanation, kind, advice}],
+  luck_note, next_steps, confidence}`. A pattern's game letter that was not sent is
+  dropped ("Game C" reads as C); a kind other than play, deck, matchup or luck becomes
+  empty (the card shows no kind tag). At most 5 patterns and 3 next steps.
+
+What a check drops is listed with the answer ("Left out of this answer: …"). A reply with
+JSON that has nothing usable left, or that is text without JSON, is saved as **plain**:
+shown as written, marked Plain text, with "turn N" linked in a game review. An empty
+reply, or one that is only unfinished thinking, saves nothing ("The model's reply had no
+answer in it").
+
+The pages never let the model write facts: a game review's log lines under each moment are
+the game's own printed rows; a sideboard plan's confidence line ("Low confidence: 1 match
+with this deck, 3 games against them, 28 cards of theirs seen"; low under 3 matches and 10
+games, high from 8 matches and 15 games) and its comparison with your last boarded game are
+worked out from the evidence; the losses strip reads each loss from the database by its
+letter.
+
+## Limits of an answer
+
+Every answer is marked AI and labelled as an opinion, written from the tracker's record. The
+record cannot show the opponent's hand, the order of either library, why the player made a
+play, or the whole board (whether a creature was tapped is known only when the log says
+so). Models can misread a rule (which is why card text is sent), get sequencing, mana and
+combat math wrong, and invent cards; the checks above remove the worst of these, not all.
+A losses review reads short summaries, not whole games. Not built: a view of the hand on
+each turn, and any link to a coaching or marketplace service.
+
+## Routes
+
+Second Opinion's routes (`ai_review_api.py`). POSTs take local-origin JSON of at most 64 KB:
+another origin or another content type answers 403, a body that is not JSON or is too
+large 400. Errors answer `{error, error_code, hint?}`.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/ai-review/status` | Always 200: `{enabled, features, provider, provider_label, model, local, provider_ready, provider_missing, base_url, context_tokens, timeout_seconds, job}`; `job` is the running job's id, kind and its game or deck and opponent, or null. |
+| `GET /api/ai-review?kind=game&game_id=` | `{ready, reviews, images}`, newest first; 400 without `game_id`. |
+| `GET /api/ai-review?kind=sideboard&deck=&group=` | `{ready, reviews, decklist_digest, images}`, each review with `stale`; 400 without both. |
+| `GET /api/ai-review?kind=losses&deck=[&group= \| &opponent_deck=]` | `{ready, reviews, loss_count, record, loss_games}`; 400 without `deck`. |
+| `GET /api/ai-review/job?id=` | The job: `{id, kind, state, step, elapsed, tokens_sent, chars_received, provider, model, local, error, error_code, error_hint, review, …}`; 404 `unknown_job`. |
+| `POST /api/ai-review/estimate` | `{kind, input_tokens, input_chars, cut_level, cut_text, fits, budget_tokens, max_tokens, folded_turns, provider, model, local, provider_ready, provider_missing, context_tokens, cost}`; a sideboard estimate adds `evidence` and `plan_group`, a losses estimate `losses` and `opponent`. No network. |
+| `POST /api/ai-review/preview` | `{text, fits}`: exactly what would be sent. |
+| `POST /api/ai-review/start` | 202 with the new job. |
+| `POST /api/ai-review/cancel` | `{job}` or `{id}` (or nothing: any running job); `{cancelled}`. |
+| `POST /api/ai-review/remove` | `{id}`, `{kind}` or `{all: true}`; `{removed, counts}`. |
+
+`estimate`, `preview` and `start` take `{kind: "game", game_id, question?}`, `{kind:
+"sideboard", deck, group | opponent_deck}` (`opponent_deck` one name or a list of up to
+50) or `{kind: "losses", deck, n?, group? | opponent_deck?}` (`n` 5, 10 or 20, 10 when left
+out; neither opponent field means every opponent).
+
+| Status | `error_code` | When |
+| --- | --- | --- |
+| 400 | `bad_request` | A malformed body; an unknown kind; no game, deck or opponent; `n` not 5, 10 or 20; a game not in the database; no games against that opponent deck. |
+| 403 | `disabled` | The master switch or that kind's switch is off: every route but status (cancel and removing by id or all check the master switch only). |
+| 404 | `unknown_job` | A job id the tracker does not know (finished more than 15 minutes ago, or before a restart). |
+| 409 | `NOT_READY` | The database has no AI tables yet (the tracker has not opened it since the update), or no database. |
+| 409 | `no_provider` | No API key, or a local provider with no model. |
+| 409 | `busy` | A job is already running. |
+| 422 | `too_long` | The prompt does not fit at the last cut level. |
+| 422 | `name_left` | A display name is still in a free-text part after the scrub. Nothing is sent. |
+| 422 | `no_decklist` | Sideboard plan: the deck has no recorded list, or its newest list has no sideboard. |
+| 422 | `too_few_losses` | Losses review: fewer than 3 losses in scope. |
+| 503 | `db_busy` | The database stayed busy for a write (remove). |
+
+A job that fails reports one of `auth`, `rate_limited`, `http`, `timeout`, `network`,
+`no_provider`, `disabled`, `empty`, `cancelled`, `NOT_READY`, `db_busy` or `error` in its
+`error_code`, with the headline in `error` and the next step in `error_hint`.
+
+Related routes: `GET /api/ai-usage?month=YYYY-MM` (the month's requests, read-only; 400
+for a bad month), `POST /api/settings/ai` (any subset of the `ai` section; local-origin
+JSON only), `POST /api/settings/ai/prices {provider, model}` (a model picked in the form:
+its price is looked up in the background, and the answer is the prices as they are now,
+with `running`), and `GET /api/settings`, whose `ai` carries the section, `provider_ready`
+/ `provider_missing`, this month's `usage_month`, `prices` and `review_counts`.
+
+Only removing answers and saving one clear the dashboard's response cache (the coach
+report reads saved answers); estimates, previews and jobs leave every cached page alone.
+
+## The coach report
+
+`GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0` gives
+the report's data; nothing in it is written by an AI. With `hide_names` (the default) each
+loss's note, tags and opponent deck name have that game's names taken out; your own name
+is always taken out.
+
+Saved answers are added only while their feature is on:
+
+- **Game reviews** (Game review on): `reviews_available` counts the losses in view with a
+  saved game review, and is left out at 0. With `reviews=1`, `reviews` lists the newest
+  saved review of each such loss, in the losses' order: `game_id`, `started_at`,
+  `opponent_deck`, `colors`, `provider`, `provider_label`, `model`, `created_at`,
+  `status`, `question`, `verdict`, `answer`, `moments` (`turn`, `title`, `what_happened`,
+  `assessment`, `advice`), `takeaways`, and `text` for a plain answer. Without
+  `reviews=1`, `reviews` is `[]`.
+- **The losses review** (Losses review on, one deck only): `losses_review_available` is 1
+  when the deck has a losses review against every opponent, and is left out otherwise.
+  With `reviews=1`, `losses_review` holds the newest: `provider`, `provider_label`,
+  `model`, `created_at`, `status`, `losses_sent`, `losses_total`, `summary`, `patterns`
+  (`title`, `games` as letters, `explanation`, `kind`, `advice`), `luck_note`,
+  `next_steps`, `text` for a plain answer, and `games` (each letter's `game_id`,
+  `started_at`, `opponent_deck`, `colors`, `went_first`, `total_turns`,
+  `outcome_reason`, read from the database now).
+
+The words of saved answers pass through the same name rule, with the names of the games
+they came from. A history with no saved answers gives exactly the payload it gave before
+these fields existed.
+
+The dialog offers **Saved second opinions** (marked AI, unticked until you tick it) only
+when either is there. In the PDF, the losses review comes first on the Second opinions
+pages, headed "An AI opinion from game summaries, <model>, <date>", and each game review
+is headed "An AI opinion from the game log, <model>, <date>". Page 1 shows the newest game
+review's short version under What stands out, or the losses review's when no game review
+is included.
+
+## Local models
+
+Pick **Ollama (local)** or **LM Studio (local)** in Settings → AI → AI provider. A notice
+first says what to expect (it must be running with a model downloaded, small models are
+rougher, a computer without a graphics card or Apple silicon is slow, and thinking models
+take far longer). The **Server address** defaults to `http://localhost:11434/v1` (Ollama)
+or `http://localhost:1234/v1` (LM Studio) and may point at another computer; **Load models**
+lists what the server has downloaded (no default model is chosen for you); an API key is
+sent only when you set one. A local provider counts as set up once a model is chosen.
+
+What is different for a local model:
+
+- requests use the OpenAI-style chat path with `max_tokens` and a temperature of 0.2, no
+  reasoning-effort parameter, and streaming;
+- the input budget is the **Local model context** setting less 1,400 tokens, and the reply
+  cap is 1,000 tokens for a game review, 1,000 for a losses review and 800 for a sideboard
+  plan;
+- the wait is the **Wait for a local model** setting;
+- the cost is "Free, runs on this computer", and its usage rows carry no cost;
+- a reply's `<think>` blocks are removed before it is read.
+
+The context setting does not change the server: Ollama and LM Studio load a model with
+their own context size, and a prompt larger than that may be cut by the server without a
+word. Set it to what the server uses.
+
+### Local-model validation: not run yet
+
+Nothing in this checklist has been run. Every request path was tested only against fake
+servers in the test suite and a fake OpenAI-shaped server on 127.0.0.1. Run each item on
+macOS (Apple silicon) and on a Windows PC, with Ollama and with LM Studio:
+
+- [ ] The tracker connects to the server at its default address and at another address.
+- [ ] **Load models** lists the downloaded models.
+- [ ] A game review completes at each context size: 4,096, 8,192, 16,384 and 32,768
+      tokens. Note the cut level, the total time and whether the answer refers to turns
+      that were cut.
+- [ ] JSON success rate: over 10 games for each model, how many replies are structured
+      rather than plain or empty. Models to try: Llama 3.1 8B, Qwen3 8B and Gemma 3.
+- [ ] How accurate the moments are (turns, cards and what happened, against the log).
+- [ ] Thinking models: is there an answer left within the reply cap once `<think>` is
+      removed?
+- [ ] Whether Ollama's `/v1` endpoint silently truncates a prompt above its context, and
+      whether `options.num_ctx` on `/api/chat` is needed.
+- [ ] LM Studio with its "Require API key" option on, with a key set in Settings.
+- [ ] **Cancel** ends the job at once, and the server stops generating.
+- [ ] **Timeout**: with a short wait and a slow model, the job ends with "No answer from …
+      after N minutes" and saves nothing.
+- [ ] A second click while a job runs is refused (`busy`).
+- [ ] The sideboard plan on a small model, at prompts of about 8,000 to 11,700
+      characters: are the In and Out lines in the sideboard and main deck, within the
+      list's counts, or dropped by the check?
+- [ ] The losses review at 5, 10 and 20 losses: the JSON success rate, and whether the
+      pattern letters stay within the losses sent.
+- [ ] The total time on an M-series Mac and on a mid-range Windows PC.
+
+Then adjust, each with its own commit and its tests:
+
+1. the default **Local model context** (4,096);
+2. the timeouts (the **Wait** choices and its 600-second default; 120 seconds for hosted
+   providers);
+3. the reply caps (1,000 / 1,000 / 800 tokens locally);
+4. the local cut levels (the 1,000-token reply reserve and 400-token system reserve, and
+   each kind's levels).
+
+## Never checked with a real provider
+
+- No Second Opinion request (game review, sideboard plan or losses review) has been sent
+  to a real provider with a real key. Every path ran against fakes: per-provider response
+  shapes in the tests and an OpenAI-shaped server on 127.0.0.1.
+- So unchecked are: the real usage counts for each provider (OpenAI's reasoning tokens,
+  Gemini's thinking tokens, Anthropic's counts), streaming with `include_usage` on OpenAI
+  and xAI, the system message in Anthropic's `system` and Gemini's `systemInstruction`
+  fields, cancel against a real connection, the HTTP error wordings (401, 404, 429, 5xx),
+  the token-starvation retry and the reasoning-effort resend, and the real cost of a
+  review against the estimate.
+- The model-list links for xAI and Gemini (`PROVIDERS.models_url`) were left as they were
+  and have not been checked.
+- The price lookup was run once against the real models.dev list while it was built; the
+  LiteLLM fallback and xAI's price fields have only been read from recorded slices in the
+  tests.
+- Windows has not been checked for any of it, and no local model has been run (see
+  above). Deck AI's own requests with real providers are unchanged from before.
