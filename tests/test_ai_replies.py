@@ -264,3 +264,86 @@ def test_a_sideboard_reply_with_nothing_usable_is_plain():
     parsed = _parse_plan(json.dumps({"confidence": "low", "in": [], "out": []}))
     assert parsed.status == "plain"
     assert _parse_plan("Bring in Torpor Orb, take out Salt Vampire.").status == "plain"
+
+
+# --- losses reviews ---------------------------------------------------------------
+
+LETTERS = ["A", "B", "C", "D", "E"]
+
+
+def _losses_reply(**changes):
+    body = {
+        "summary": "Long games against control end in concessions at high life.",
+        "patterns": [
+            {
+                "title": "Full life, no way through",
+                "games": ["B", "C", "D"],
+                "explanation": "You conceded at 20 life after long games.",
+                "kind": "matchup",
+                "advice": "Keep a threat back for after the sweeper.",
+            },
+            {
+                "title": "Short on lands",
+                "games": ["A", "E"],
+                "explanation": "Two games saw fewer lands than expected.",
+                "kind": "luck",
+                "advice": None,
+            },
+        ],
+        "luck_note": "Lands ran a little under the deck's rate.",
+        "next_steps": ["Watch game D in the replay."],
+        "confidence": "medium",
+    }
+    body.update(changes)
+    return json.dumps(body)
+
+
+def test_a_losses_review_parses():
+    parsed = parse_reply(_losses_reply(), "losses", letters=LETTERS)
+    assert parsed.status == "structured" and parsed.dropped == []
+    assert [pattern["games"] for pattern in parsed.data["patterns"]] == [
+        ["B", "C", "D"],
+        ["A", "E"],
+    ]
+    assert parsed.data["patterns"][1]["advice"] is None
+    assert parsed.data["luck_note"] == "Lands ran a little under the deck's rate."
+    assert parsed.data["confidence"] == "medium"
+
+
+def test_an_unknown_letter_in_a_pattern_is_dropped_and_listed():
+    patterns = [
+        {
+            "title": "Wide boards",
+            "games": ["a", "Game C", "Q", "C", "F."],
+            "explanation": "x",
+            "kind": "play",
+        }
+    ]
+    parsed = parse_reply(_losses_reply(patterns=patterns), "losses", letters=LETTERS)
+    assert parsed.data["patterns"][0]["games"] == ["A", "C"]
+    assert parsed.dropped == [
+        "game Q in Wide boards, which is not one of these losses",
+        "game F in Wide boards, which is not one of these losses",
+    ]
+
+
+def test_a_pattern_kind_outside_the_list_has_none_and_limits_hold():
+    patterns = [
+        {"title": f"p{index}", "games": ["A"], "explanation": "x", "kind": "tilt"}
+        for index in range(7)
+    ]
+    parsed = parse_reply(
+        _losses_reply(patterns=patterns, next_steps=["a", "b", "c", "d"], confidence="sure"),
+        "losses",
+        letters=LETTERS,
+    )
+    assert len(parsed.data["patterns"]) == 5
+    assert {pattern["kind"] for pattern in parsed.data["patterns"]} == {None}
+    assert parsed.data["next_steps"] == ["a", "b", "c"]
+    assert parsed.data["confidence"] is None
+    assert "2 patterns past the first 5" in parsed.dropped
+
+
+def test_a_losses_reply_with_nothing_usable_is_plain():
+    parsed = parse_reply('{"patterns": []}', "losses", letters=LETTERS)
+    assert parsed.status == "plain"

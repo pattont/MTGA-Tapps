@@ -510,3 +510,237 @@ def test_a_deck_without_a_sideboard_is_refused(tmp_path, monkeypatch):
         _sideboard_prompt(db_path)
     with pytest.raises(LookupError):
         _sideboard_prompt(db_path, target="Mono-Red Aggro")
+
+
+# --- the losses review prompt -------------------------------------------------------
+
+LOSSES_DECK = "Golgari Midrange"
+
+
+def _losses_db(tmp_path, monkeypatch, losses=12, wins=4, opponent_name=OPPONENT_NAME):
+    """``losses`` Best-of-1 losses and ``wins`` wins with LOSSES_DECK, one a day
+    (newest last), against "Azorius Lifegain" (every third loss "Mono-Red
+    Aggro"), each with cards played, a printed log and made-up display names."""
+    matches = []
+    outcomes = ["loss"] * losses + ["win"] * wins
+    # Spread the wins among the losses so the newest game is a loss.
+    outcomes = sorted(outcomes, key=lambda outcome: (outcome == "loss",))
+    for index, outcome in enumerate(outcomes):
+        opp = "Mono-Red Aggro" if index % 3 == 2 else "Azorius Lifegain"
+        day = f"2026-06-{index + 1:02d}"
+        matches.append((f"b{index:02d}", "Ladder", 1, day, [_game(1, outcome, index % 2, opp=opp)]))
+    db_path = _build(tmp_path, matches, deck=LOSSES_DECK)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE participants SET display_name = CASE role WHEN 'player' THEN ? ELSE ? END",
+            (PLAYER_NAME, opponent_name),
+        )
+        conn.execute(
+            "UPDATE games SET total_turns = 9, outcome_reason = CASE outcome "
+            "WHEN 'loss' THEN 'You reached 0 life' ELSE 'Opponent conceded' END"
+        )
+        conn.execute("UPDATE participants SET ending_life = 0 WHERE role = 'player'")
+        conn.execute("UPDATE participants SET ending_life = 12 WHERE role = 'opponent'")
+        for (game_id,) in conn.execute("SELECT id FROM games").fetchall():
+            for seat, name, kind, plays in (
+                ("p", "Llanowar Elves", "Creature", 1),
+                ("p", "Forest (Land)", "Land", 3),
+                ("o", "Lightning Helix (Instant)", "Instant", 2),
+                ("o", "Gideon Test", "Creature", 1),
+                ("o", "Card #4242", None, 1),
+            ):
+                conn.execute(
+                    "INSERT INTO game_card_summary (game_id, participant_id, display_name, "
+                    "type_category, played_count) VALUES (?, ?, ?, ?, ?)",
+                    (game_id, f"{seat}-{game_id}", name, kind, plays),
+                )
+            for turn, role, kind, text, you, opp in (
+                (1, "player", "turn", "Turn 1 - YOUR TURN", 20, 20),
+                (1, "player", "cast", "[0:10] You: cast [Llanowar Elves]", None, None),
+                (2, "opponent", "cast", "[0:40] Opponent: cast [Lightning Helix] -> You", 17, 23),
+                (3, "player", "cast", "[1:10] You: cast [Cut Down] -> [Gideon Test]", None, None),
+                (5, "opponent", "combat_damage", "[2:10] Opponent: 6 damage", 11, 23),
+                (9, "opponent", "combat_damage", "[4:10] Opponent: 11 damage", 0, 23),
+            ):
+                conn.execute(
+                    "INSERT INTO game_events (session_id, game_id, event_time, turn_number, "
+                    "actor_role, event_type, text, player_life, opponent_life, visible) "
+                    "VALUES ('s', ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                    (game_id, f"2026-06-01T00:0{turn}:00", turn, role, kind, text, you, opp),
+                )
+            conn.execute(
+                "INSERT INTO game_events (session_id, game_id, event_time, turn_number, "
+                "actor_role, event_type, text, visible) VALUES "
+                "('s', ?, '2026-06-01T00:01:30', 1, 'player', 'cast', '[Silent Card]', 0)",
+                (game_id,),
+            )
+    write_card_db(tmp_path / "Raw", [("Llanowar Elves", False), ("Forest", True)])
+    use_card_db(monkeypatch, tmp_path / "Raw")
+    return db_path
+
+
+def _losses_prompt(db_path, n=10, opponent=None, budget=6000, level=None, deck=LOSSES_DECK):
+    return ai_prompts.build_losses_prompt(
+        db_path,
+        deck,
+        opponent,
+        n,
+        budget_tokens=budget,
+        chars_per_token=3.8,
+        max_tokens=1000,
+        level=level,
+    )
+
+
+def _newest_losses(db_path, count):
+    with sqlite3.connect(db_path) as conn:
+        return [
+            row[0]
+            for row in conn.execute(
+                "SELECT id FROM games WHERE outcome = 'loss' ORDER BY started_at DESC LIMIT ?",
+                (count,),
+            )
+        ]
+
+
+def test_the_losses_prompt_letters_the_newest_losses(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch)
+    prompt = _losses_prompt(db_path)
+    user = prompt.user
+    assert prompt.system == ai_prompts.SYSTEM_LOSSES and prompt.fits and prompt.cut_level == 0
+    assert prompt.max_tokens == 1000
+    blocks = [block for block in user.split("\n\n") if block.startswith("Game ")]
+    assert [block.split(" ", 2)[1] for block in blocks] == list("ABCDEFGHIJ")
+    newest = _newest_losses(db_path, 10)
+    assert prompt.scope["game_ids"] == newest
+    dates = [block.split("(", 1)[1][:10] for block in blocks]
+    assert dates == sorted(dates, reverse=True)
+    assert user.startswith(
+        "DECK: Golgari Midrange. Your record with it: 4-12 in 16 games.\n"
+        "The 10 most recent losses of 12, newest first."
+    )
+    first = blocks[0]
+    assert "vs Azorius Lifegain" in first or "vs Mono-Red Aggro" in first
+    assert "Lost on turn 9: You reached 0 life. Final life 0-12." in first
+    assert "Life (you-opp): T1 20-20, T2 17-23, T3 17-23, T5 11-23, T9 0-23" in first
+    # The printed log's casts only (a silent replay row is not one), by first turn.
+    assert "Your spells by first turn cast: Llanowar Elves T1, Cut Down T3" in first
+    assert "Silent Card" not in user
+    # Their nonland cards by plays; lands and "Card #N" labels are not key cards.
+    assert "Opponent's key cards: Lightning Helix, Gideon Test" in first
+    assert "Card #4242" not in user
+    scope = prompt.scope
+    assert scope["n"] == 10 and scope["losses_sent"] == 10 and scope["losses_total"] == 12
+    assert scope["opponent"] is None and scope["asked"] is None
+    assert scope["games"] == 16 and scope["wins"] == 4
+
+
+def test_fewer_than_three_losses_is_refused(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch, losses=2, wins=3)
+    with pytest.raises(ValueError, match="needs 3 losses"):
+        _losses_prompt(db_path)
+    with pytest.raises(ValueError):
+        _losses_prompt(db_path, n=7)
+
+
+def test_each_loss_reads_as_the_coach_report_reads_it(tmp_path, monkeypatch):
+    from mtga_tracker import ai_losses, coach_report
+
+    db_path = _losses_db(tmp_path, monkeypatch)
+    _note(db_path, _newest_losses(db_path, 1)[0], "Flooded again", "mana, tilt")
+    facts = ai_losses.losses_facts(db_path, LOSSES_DECK, None, 10)
+    report = coach_report.coach_report(db_path, deck=LOSSES_DECK)
+    by_id = {row["game_id"]: row for row in report["loss_games"]}
+    keys = set(report["loss_games"][0])
+    for row in facts["losses"]:
+        assert {key: row[key] for key in keys} == by_id[row["game_id"]]
+    first = _losses_prompt(db_path).user.split("Game B", 1)[0]
+    assert "Your note: Flooded again Tags: mana; tilt" in first
+
+
+def test_against_one_opponent_deck_only_its_constructed_games_count(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch)
+    prompt = _losses_prompt(db_path, n=5, opponent=["Mono-Red Aggro"])
+    assert "vs Azorius Lifegain" not in prompt.user
+    assert prompt.user.count("vs Mono-Red Aggro") == prompt.scope["losses_sent"]
+    assert "OPPONENT DECK: Mono-Red Aggro (a name from the tracker, not certain)." in prompt.user
+    assert prompt.scope["opponent"] == "Mono-Red Aggro"
+    assert prompt.scope["asked"] == {"names": ["Mono-Red Aggro"]}
+    grouped = _losses_prompt(db_path, n=5, opponent="Lifegain")
+    assert "vs Mono-Red Aggro" not in grouped.user
+    assert grouped.scope["opponent"] == "Lifegain"
+    with pytest.raises(LookupError):
+        _losses_prompt(db_path, opponent="Elves")
+
+
+def test_the_losses_prompt_names_nobody(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch)
+    newest = _newest_losses(db_path, 2)
+    _note(
+        db_path, newest[0], f"{OPPONENT_NAME} had it again; {PLAYER_NAME}'s draws.", OPPONENT_NAME
+    )
+    _note(db_path, newest[1], f"See https://example.com/{OPPONENT_NAME} [{PLAYER_NAME}]")
+    sent = ai_prompts.preview_text(_losses_prompt(db_path))
+    assert PLAYER_NAME not in sent and OPPONENT_NAME not in sent
+    assert "----- the losses -----" in sent
+    assert "Your note: Opponent had it again; your draws. Tags: Opponent" in sent
+
+
+def test_a_name_left_in_the_losses_free_text_stops_it(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch)
+    deck = f"{OPPONENT_NAME} Crusher"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE participants SET deck_name = ? WHERE role = 'player'", (deck,))
+    assert "DECK: Opponent Crusher." in _losses_prompt(db_path, deck=deck).user
+    monkeypatch.setattr(name_scrub, "scrub", lambda text, **_names: text)
+    with pytest.raises(name_scrub.NameLeft):
+        _losses_prompt(db_path, deck=deck)
+
+
+def test_losses_cut_levels_shrink_and_the_last_may_not_fit(tmp_path, monkeypatch):
+    from mtga_tracker import ai_losses
+
+    db_path = _losses_db(tmp_path, monkeypatch)
+    lengths = [
+        len(_losses_prompt(db_path, n=20, level=level).user)
+        for level in range(ai_losses.MAX_CUT_LEVEL + 1)
+    ]
+    assert all(later < earlier for earlier, later in zip(lengths, lengths[1:]))
+    level3 = _losses_prompt(db_path, n=20, level=3)
+    assert "Your spells" not in level3.user and "Life (you-opp)" not in level3.user
+    assert level3.cut_text.startswith("The final life only")
+    tight = _losses_prompt(db_path, budget=20)
+    assert tight.cut_level == ai_losses.MAX_CUT_LEVEL and tight.fits is False
+
+
+def test_the_losses_prompt_reads_in_a_fixed_number_of_statements(tmp_path, monkeypatch):
+    """However many losses: the picks, the loss rows, the cards and the log
+    each take a statement or a few, never one per game."""
+    from mtga_tracker import game_derived
+
+    db_path = _losses_db(tmp_path, monkeypatch, losses=22, wins=2)
+    real_connect = sqlite3.connect
+    counted = []
+
+    def counting_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        conn.set_trace_callback(counted.append)
+        return conn
+
+    def reads(n):
+        counted.clear()
+        _losses_prompt(db_path, n=n)
+        # Statements that read the games (not a pragma or a look at the schema).
+        data = [sql for sql in counted if sql.startswith("SELECT") and "sqlite_master" not in sql]
+        return len(counted), len(data)
+
+    monkeypatch.setattr(sqlite3, "connect", counting_connect)
+    # Before the background pass has stored the games' derived rows...
+    assert reads(5) == reads(20)
+    # ...and after it, as a history normally is.
+    with real_connect(db_path) as conn:
+        ids = [row[0] for row in conn.execute("SELECT id FROM participants WHERE role = 'player'")]
+        game_derived.store(conn, ids)
+    five, twenty = reads(5), reads(20)
+    assert five == twenty
+    assert twenty[1] < 12, counted

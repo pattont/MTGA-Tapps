@@ -20,6 +20,13 @@ A sideboard plan is checked against the deck's newest list (``decklist``):
 - every dropped line is listed; the totals in and out are kept as they are
   (``in_total``, ``out_total``), never evened out.
 
+A losses review is checked against the losses sent (``letters``: A, B, C...):
+
+- a pattern's game letter that is not one of them is dropped (and listed);
+- a pattern's kind outside play / deck / matchup / luck becomes null (shown
+  without a kind);
+- at most 5 patterns and 3 next steps.
+
 A reply that is text but not JSON is kept as ``plain`` (shown as written,
 with "turn N" linked). An empty reply or an unclosed ``<think>`` block gives
 None: nothing usable, nothing is saved. There is no retry.
@@ -28,7 +35,7 @@ None: nothing usable, nothing is saved. There is no retry.
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .sideboard_plans import clean_card_name
 
@@ -42,10 +49,14 @@ MAX_FIELD_CHARS = 2000
 #: is 40; a sideboard holds 15 cards).
 MAX_SWAP_LINES = 15
 MAX_WATCH_FOR = 3
+MAX_PATTERNS = 5
+MAX_NEXT_STEPS = 3
+PATTERN_KINDS = ("play", "deck", "matchup", "luck")
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _FENCE = re.compile(r"^\s*```[a-zA-Z0-9_-]*\s*$", re.MULTILINE)
 _TURN = re.compile(r"^\s*(?:turn|t)?\s*(\d{1,3})\s*$", re.IGNORECASE)
+_LETTER = re.compile(r"^\s*(?:game\s+)?([a-z]{1,2})\s*[.)]?\s*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -321,6 +332,71 @@ def _usable_sideboard(data: Dict[str, Any]) -> bool:
     return bool(data["summary"] or data["in"] or data["out"])
 
 
+def _letters(raw: Any, title: str, known: Optional[Set[str]], dropped: List[str]) -> List[str]:
+    """A pattern's game letters, upper case, each once, only those sent."""
+    out: List[str] = []
+    items = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+    for item in items:
+        if isinstance(item, (dict, list)) or item is None:
+            continue
+        match = _LETTER.match(str(item))
+        value = match.group(1).upper() if match else str(item).strip()
+        if not match or (known is not None and value not in known):
+            dropped.append(
+                f"game {value or '?'} in {title or 'a pattern'}, which is not one of these losses"
+            )
+            continue
+        if value not in out:
+            out.append(value)
+    return out
+
+
+def _losses(data: Dict[str, Any], letters: Optional[Sequence[str]]) -> Dict[str, Any]:
+    dropped: List[str] = []
+    known = {str(letter).upper() for letter in letters} if letters is not None else None
+    patterns: List[Dict[str, Any]] = []
+    raw_patterns = data.get("patterns")
+    for raw in raw_patterns if isinstance(raw_patterns, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        title = _text(raw.get("title")) or ""
+        explanation = _text(raw.get("explanation")) or ""
+        if not title and not explanation:
+            continue
+        kind = str(raw.get("kind") or "").strip().lower()
+        patterns.append(
+            {
+                "title": title,
+                "games": _letters(raw.get("games"), title, known, dropped),
+                "explanation": explanation,
+                "kind": kind if kind in PATTERN_KINDS else None,
+                "advice": _text(raw.get("advice")),
+            }
+        )
+    if len(patterns) > MAX_PATTERNS:
+        dropped.append(f"{len(patterns) - MAX_PATTERNS} patterns past the first {MAX_PATTERNS}")
+        patterns = patterns[:MAX_PATTERNS]
+    raw_steps = data.get("next_steps")
+    steps = [
+        text
+        for text in (_text(item) for item in (raw_steps if isinstance(raw_steps, list) else []))
+        if text
+    ][:MAX_NEXT_STEPS]
+    confidence = str(data.get("confidence") or "").strip().lower()
+    return {
+        "summary": _text(data.get("summary")) or "",
+        "patterns": patterns,
+        "luck_note": _text(data.get("luck_note")),
+        "next_steps": steps,
+        "confidence": confidence if confidence in CONFIDENCE else None,
+        "dropped": dropped,
+    }
+
+
+def _usable_losses(data: Dict[str, Any]) -> bool:
+    return bool(data["summary"] or data["patterns"] or data["luck_note"] or data["next_steps"])
+
+
 def parse_reply(
     raw: Optional[str],
     kind: str,
@@ -328,12 +404,14 @@ def parse_reply(
     total_turns: Optional[int] = None,
     known_cards: Optional[Set[str]] = None,
     decklist: Optional[dict] = None,
+    letters: Optional[Sequence[str]] = None,
 ) -> Optional[ParsedReply]:
     """The reply as ``structured`` (checked JSON in ``data``) or ``plain``
     (its text); None when nothing usable came back. ``known_cards`` are the
     card names in the game (any spelling ``card_keys`` accepts), or for a
     sideboard plan the opponent's cards seen; ``decklist`` is the sideboard
-    plan's list, ``{"main": [...], "sideboard": [...]}`` of ``{name, quantity}``."""
+    plan's list, ``{"main": [...], "sideboard": [...]}`` of ``{name, quantity}``;
+    ``letters`` the losses review's game letters (A, B, ...)."""
     text = strip_thinking(raw)
     if not text:
         return None
@@ -353,6 +431,11 @@ def parse_reply(
         known = card_keys(known_cards) if known_cards is not None else None
         checked = _sideboard(data, decklist, known)
         if not _usable_sideboard(checked):
+            return ParsedReply("plain", None, unfenced, [])
+        return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
+    if kind == "losses":
+        checked = _losses(data, letters)
+        if not _usable_losses(checked):
             return ParsedReply("plain", None, unfenced, [])
         return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
     return ParsedReply("structured", data, unfenced, [])

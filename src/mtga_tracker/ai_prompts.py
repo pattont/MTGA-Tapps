@@ -89,6 +89,23 @@ Reply with JSON only, no other text:
  "confidence": "high" | "medium" | "low"}
 Give at most 3 watch_for entries."""
 
+SYSTEM_LOSSES = """You coach a Magic: The Gathering Arena player by looking at several of their recent losses with one deck together. The player is "You"; each opponent is "Opponent".
+Each loss is a short summary the tracker wrote, lettered A, B, C...: the opponent's deck, play or draw, mulligans, how it ended, life by turn, lands seen against what the deck should draw, the player's spells by the turn first cast, the opponent's key cards, and the player's own note when there is one.
+
+Rules:
+- Look for what repeats across games, not what happened once. Name the games (by their letter) that show each pattern.
+- Separate what the player controls (mulligans, sequencing, sideboarding, deck choices) from luck (draws, the opponent's deck). Both are worth saying, labelled.
+- The land figures are computed from the decklist; trust them over impressions.
+- These are summaries, not full game logs: say "maybe" when a pattern could have another cause. Do not invent details the summaries do not contain.
+
+Reply with JSON only, no other text:
+{"summary": "<two sentences>",
+ "patterns": [{"title": "<6 words or fewer>", "games": ["A", "C"], "explanation": "<why it repeats>", "kind": "play" | "deck" | "matchup" | "luck", "advice": "<what to try, or null>"}],
+ "luck_note": "<one sentence on draws and mana across these games>",
+ "next_steps": ["<at most 3 short steps>"],
+ "confidence": "high" | "medium" | "low"}
+Give at most 4 patterns."""
+
 
 @dataclass(frozen=True)
 class Prompt:
@@ -746,20 +763,54 @@ def build_sideboard_prompt(
     )
 
 
+def build_losses_prompt(
+    db_path: Path,
+    deck: str,
+    opponent: Any,
+    n: int,
+    *,
+    budget_tokens: int,
+    chars_per_token: float,
+    max_tokens: int,
+    level: Optional[int] = None,
+) -> Prompt:
+    """A losses review's prompt: the newest ``n`` losses with ``deck`` against
+    every opponent (``opponent`` None), an archetype group (a string) or exact
+    names (a sequence). Built in ``ai_losses``, cut until it fits. Raises
+    ``ai_losses.TooFewLosses`` (a ValueError) under 3 losses, LookupError for
+    a group with no name among the deck's games, and ``NameLeft``."""
+    from .ai_losses import build_losses_prompt as build
+
+    return build(
+        db_path,
+        deck,
+        opponent,
+        n,
+        budget_tokens=budget_tokens,
+        chars_per_token=chars_per_token,
+        max_tokens=max_tokens,
+        level=level,
+    )
+
+
 def preview_text(prompt: Prompt) -> str:
     """Exactly what is sent, as one text: the system message, then the user's."""
-    what = "the matchup" if prompt.system == SYSTEM_SIDEBOARD else "the game"
+    what = {SYSTEM_SIDEBOARD: "the matchup", SYSTEM_LOSSES: "the losses"}.get(
+        prompt.system, "the game"
+    )
     return f"{prompt.system}\n\n----- {what} -----\n\n{prompt.user}"
 
 
 __all__ = [
     "PROMPT_VERSION",
     "SYSTEM_GAME",
+    "SYSTEM_LOSSES",
     "SYSTEM_SIDEBOARD",
     "Prompt",
     "NameLeft",
     "budget_for",
     "build_game_prompt",
+    "build_losses_prompt",
     "build_sideboard_prompt",
     "clean_question",
     "preview_text",
