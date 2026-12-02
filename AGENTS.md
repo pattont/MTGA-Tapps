@@ -503,7 +503,9 @@ Primary code paths:
   1,000. Names: actors are the tracker's "You"/"Opponent", card names come from the card
   table and lists; the free-text parts (note, tags, question, both deck names) lose links
   and brackets, go through `name_scrub.scrub` with the game's two display names, then
-  `find_names`, and a name left raises `NameLeft` (nothing is sent). Known limit: a name
+  `find_names`, and a name left raises `NameLeft` (nothing is sent). A stored name that is
+  the tracker's placeholder ("Opponent", "You": Arena never gave one) is not a name
+  (`_real_names`), or every note saying "my opponent" would be refused. Known limit: a name
   that is a word of the product name is never matched. The question is capped at 600.
   Card text is `CardDatabase.rules_text_by_name(names)` (`CardText`: cost, power,
   toughness, texts, land): Arena's local card DB only, read-only, a " (Type)" suffix and a

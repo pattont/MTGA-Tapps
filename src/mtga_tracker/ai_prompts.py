@@ -13,7 +13,9 @@ parts are the note, the tags, the question and the two deck names (the player
 can type a deck name or a rename). They lose their links and brackets (both
 are places the name rule never looks), pass through ``name_scrub.scrub`` with
 the game's two display names, and are then checked with ``find_names``; a name
-still there raises ``NameLeft`` and nothing is sent. Known limit: a name that
+still there raises ``NameLeft`` and nothing is sent. The tracker's own
+placeholders for a name Arena never gave ("Opponent", "You") are not names.
+Known limit: a name that
 is a word of the product name ("Tapps") is never matched, so it can pass
 through a note (``name_scrub`` never touches the product name).
 
@@ -309,6 +311,17 @@ def _check_names(parts: Sequence[Tuple[str, str]], names: Sequence[str]) -> None
             )
 
 
+#: What the tracker stores when Arena never gave a name. They are the words the
+#: scrub itself writes ("Opponent", "you"), so as names they would refuse every
+#: note or question that says "my opponent".
+_PLACEHOLDER_NAMES = {"opponent", "you"}
+
+
+def _real_names(value: Any) -> List[str]:
+    name = str(value or "").strip()
+    return [name] if name and name.casefold() not in _PLACEHOLDER_NAMES else []
+
+
 def clean_question(question: Optional[str]) -> Optional[str]:
     text = " ".join(str(question or "").split())
     return text[:QUESTION_MAX] if text else None
@@ -424,8 +437,8 @@ def game_prompt_from_detail(
     game = detail.get("game") or {}
     me = detail.get("player") or {}
     opp = detail.get("opponent") or {}
-    opponent_names = [str(opp["display_name"])] if opp.get("display_name") else []
-    player_names = [str(me["display_name"])] if me.get("display_name") else []
+    opponent_names = _real_names(opp.get("display_name"))
+    player_names = _real_names(me.get("display_name"))
     question = clean_question(question)
     annotation = detail.get("annotation") or {}
 

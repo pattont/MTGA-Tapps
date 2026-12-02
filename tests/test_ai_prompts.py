@@ -175,6 +175,20 @@ def test_the_note_tags_question_and_deck_names_are_scrubbed(game):
     assert "Opponent's deck: Opponent Ramp" in text
 
 
+def test_a_placeholder_name_is_not_a_name(tmp_path, monkeypatch):
+    """The tracker stores "Opponent" / "You" when Arena never gave a name. Those
+    are the words the scrub itself writes, so they must not stop a request."""
+    write_card_db(tmp_path / "Raw", fixture_cards(RECORDED))
+    use_card_db(monkeypatch, tmp_path / "Raw")
+    db_path = tmp_path / "t.sqlite3"
+    game_id = load_replay_fixture(db_path, RECORDED, player_name="You", opponent_name="Opponent")
+    _note(db_path, game_id, "My opponent kept removal up. Should you hold the counter?", "opponent")
+    prompt = _build_prompt(db_path, game_id, "Did my opponent have it when you attacked?")
+    assert "My opponent kept removal up. Should you hold the counter?" in prompt.user
+    assert "Did my opponent have it when you attacked?" in prompt.user
+    assert "Tags: opponent" in prompt.user
+
+
 @pytest.mark.parametrize("where", ["note", "question", "deck"])
 def test_a_name_left_after_the_scrub_stops_the_request(game, monkeypatch, where):
     db_path, game_id = game
