@@ -1,5 +1,13 @@
 /** Settings → AI's requests: its switches, the price lookup and the usage log. */
-import type { AiPrices, AiSettings, AiUsageMonth } from '../api';
+import type {
+  AiGameReviews,
+  AiPrices,
+  AiReviewEstimate,
+  AiReviewJob,
+  AiReviewStatus,
+  AiSettings,
+  AiUsageMonth,
+} from '../api';
 
 async function jsonOrError<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -52,4 +60,97 @@ export async function lookupModelPrice(provider: string, model = ''): Promise<Ai
 export async function fetchAiUsage(month?: string, signal?: AbortSignal): Promise<AiUsageMonth> {
   const query = month ? `?month=${encodeURIComponent(month)}` : '';
   return jsonOrError<AiUsageMonth>(await fetch(`/api/ai-usage${query}`, { signal }));
+}
+
+/** A refused Second opinion request: the route's status, code and hint. */
+export class ReviewRequestError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly hint: string | null;
+
+  constructor(status: number, message: string, code: string | null, hint: string | null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.hint = hint;
+  }
+}
+
+async function reviewJson<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let message = `The tracker answered ${response.status}`;
+    let code: string | null = null;
+    let hint: string | null = null;
+    try {
+      const body = (await response.json()) as { error?: string; error_code?: string; hint?: string };
+      if (body.error) message = body.error;
+      code = body.error_code ?? null;
+      hint = body.hint ?? null;
+    } catch {
+      // keep the status message
+    }
+    throw new ReviewRequestError(response.status, message, code, hint);
+  }
+  return (await response.json()) as T;
+}
+
+/** The switches, the provider and any running job; null from a tracker without Second opinion. */
+export async function fetchReviewStatus(signal?: AbortSignal): Promise<AiReviewStatus | null> {
+  const response = await fetch('/api/ai-review/status', { signal, cache: 'no-store' });
+  if (response.status === 404) return null;
+  return reviewJson<AiReviewStatus>(response);
+}
+
+/** A game's saved answers, newest first, with the local images of their cards. */
+export async function fetchGameReviews(gameId: string, signal?: AbortSignal): Promise<AiGameReviews> {
+  const query = new URLSearchParams({ kind: 'game', game_id: gameId });
+  return reviewJson<AiGameReviews>(await fetch(`/api/ai-review?${query.toString()}`, { signal, cache: 'no-store' }));
+}
+
+function reviewBody(gameId: string, question: string): { kind: 'game'; game_id: string; question?: string } {
+  const trimmed = question.trim();
+  return trimmed ? { kind: 'game', game_id: gameId, question: trimmed } : { kind: 'game', game_id: gameId };
+}
+
+/** What a review of this game would send and cost; the tracker makes no request for it. */
+export async function estimateGameReview(gameId: string, question: string, signal?: AbortSignal): Promise<AiReviewEstimate> {
+  const response = await fetch('/api/ai-review/estimate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(reviewBody(gameId, question)),
+    signal,
+  });
+  return reviewJson<AiReviewEstimate>(response);
+}
+
+/** Exactly what would be sent. */
+export async function previewGameReview(gameId: string, question: string): Promise<string> {
+  const body = await reviewJson<{ text: string }>(await post('/api/ai-review/preview', reviewBody(gameId, question)));
+  return body.text;
+}
+
+/** Start a review; the job as it starts. */
+export async function startGameReview(gameId: string, question: string): Promise<AiReviewJob> {
+  return reviewJson<AiReviewJob>(await post('/api/ai-review/start', reviewBody(gameId, question)));
+}
+
+export async function fetchReviewJob(jobId: string, signal?: AbortSignal): Promise<AiReviewJob | null> {
+  const response = await fetch(`/api/ai-review/job?id=${encodeURIComponent(jobId)}`, { signal, cache: 'no-store' });
+  if (response.status === 404) return null;
+  return reviewJson<AiReviewJob>(response);
+}
+
+export async function cancelReviewJob(jobId: string): Promise<boolean> {
+  const body = await reviewJson<{ cancelled: boolean }>(await post('/api/ai-review/cancel', { job: jobId }));
+  return body.cancelled;
+}
+
+/** Delete saved answers: one, a kind's, or all. The saved counts after. */
+export async function removeReviews(
+  target: { id: number } | { kind: string } | { all: true },
+): Promise<Record<string, number>> {
+  const body = await reviewJson<{ removed: number; counts: Record<string, number> }>(
+    await post('/api/ai-review/remove', target),
+  );
+  return body.counts;
 }

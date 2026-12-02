@@ -317,6 +317,55 @@ def calibration(db_path: Path, provider: str, model: str, kind: str) -> Dict[str
         return figures
     finally:
         conn.close()
+    return _figures(rows)
+
+
+def calibrations(db_path: Path, kind: str) -> Dict[Tuple[str, str], Dict[str, Optional[float]]]:
+    """``calibration``'s figures for every model with reported rows of a kind,
+    by ``(provider, model)``, read in one statement (Settings' price table),
+    plus ``median_input`` (input tokens). Models under five rows are left out."""
+    try:
+        conn = _read(db_path)
+    except sqlite3.Error:
+        return {}
+    if conn is None:
+        return {}
+    try:
+        if not ai_store.tables_ready(conn):
+            return {}
+        rows = conn.execute(
+            "SELECT provider, model, input_chars, input_tokens, output_tokens, reasoning_tokens "
+            "FROM ai_usage WHERE kind = ? AND reported = 1 AND ok = 1 ORDER BY id DESC",
+            (kind,),
+        ).fetchall()
+    except sqlite3.Error:
+        return {}
+    finally:
+        conn.close()
+    grouped: Dict[Tuple[str, str], List[Tuple[Any, ...]]] = {}
+    for provider, model, *values in rows:
+        group = grouped.setdefault((str(provider), str(model)), [])
+        if len(group) < 200:
+            group.append(tuple(values))
+    found: Dict[Tuple[str, str], Dict[str, Optional[float]]] = {}
+    for key, values in grouped.items():
+        if len(values) < CALIBRATION_MIN_ROWS:
+            continue
+        figures = _figures(values)
+        inputs = [tokens for _c, tokens, _o, _r in values if tokens]
+        figures["median_input"] = (
+            float(statistics.median(inputs)) if len(inputs) >= CALIBRATION_MIN_ROWS else None
+        )
+        found[key] = figures
+    return found
+
+
+def _figures(rows: List[Tuple[Any, ...]]) -> Dict[str, Optional[float]]:
+    figures: Dict[str, Optional[float]] = {
+        "chars_per_token": None,
+        "median_output": None,
+        "median_reasoning": None,
+    }
     ratios = [chars / tokens for chars, tokens, _o, _r in rows if chars and tokens]
     visible = [out - (reasoning or 0) for _c, _i, out, reasoning in rows if out is not None]
     reasoning = [value for _c, _i, _o, value in rows if value is not None]

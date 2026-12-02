@@ -688,7 +688,68 @@ def handle_get(
         return 400, {"error": "Say which game: game_id.", "error_code": "bad_request"}
     ready = _tables_ready(db_path)
     reviews = ai_reviews.list_reviews(db_path, kind=kind, game_id=game_id) if ready else []
-    return 200, {"ready": ready, "reviews": reviews}
+    return 200, {"ready": ready, "reviews": reviews, "images": _images(db_path, game_id, reviews)}
+
+
+#: Saved answers whose cards get images (the page shows the newest; older
+#: ones are opened from "Earlier").
+_IMAGE_REVIEWS = 10
+
+
+def _images(db_path: Path, game_id: str, reviews: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Local image urls (cards.scryfall.io, from the id cache) for the cards a
+    review shows: each moment's card and the hands. No request is made; a card
+    nothing local knows has none, and the page draws its name instead."""
+    from . import card_art
+
+    names: List[str] = []
+    for review in reviews[:_IMAGE_REVIEWS]:
+        for moment in ((review.get("reply") or {}).get("moments") or [])[:6]:
+            if moment.get("card"):
+                names.append(str(moment["card"]))
+    arena_ids: Dict[str, Optional[int]] = {}
+    path = Path(db_path).expanduser()
+    if path.is_file():
+        try:
+            conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        except sqlite3.Error:
+            conn = None
+        if conn is not None:
+            try:
+                for table in ("game_opening_hand_cards", "game_mulligan_hands"):
+                    try:
+                        names.extend(
+                            str(row[0])
+                            for row in conn.execute(
+                                f"SELECT h.display_name FROM {table} h JOIN participants p "
+                                "ON p.id = h.participant_id AND p.role = 'player' "
+                                "WHERE h.game_id = ?",
+                                (game_id,),
+                            )
+                            if row[0]
+                        )
+                    except sqlite3.Error:
+                        continue
+                wanted = sorted({re.sub(r"\s+\([^()]*\)$", "", name).strip() for name in names})
+                for name in wanted[:80]:
+                    row = conn.execute(
+                        "SELECT arena_id FROM cards WHERE (name = ? OR name LIKE ? || ' (%') "
+                        "AND arena_id IS NOT NULL ORDER BY id LIMIT 1",
+                        (name, name),
+                    ).fetchone()
+                    arena_ids[name] = int(row[0]) if row and row[0] is not None else None
+            except sqlite3.Error:
+                pass
+            finally:
+                conn.close()
+    images: Dict[str, Any] = {}
+    for name, arena_id in arena_ids.items():
+        try:
+            found = card_art.card_images(arena_id, name)
+        except Exception:  # noqa: BLE001 - no image is a name tile, never an error
+            continue
+        images[name] = {"image_url": found.get("image_url"), "art_url": found.get("art_url")}
+    return images
 
 
 def handle_post(path: str, payload: Any, db_path: Path) -> Optional[Tuple[int, Dict[str, Any]]]:

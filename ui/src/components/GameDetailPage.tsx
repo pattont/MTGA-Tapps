@@ -59,6 +59,7 @@ import { isNewDamageCount } from '../damageCount';
 import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
+import { SecondOpinionSection } from '../ai/SecondOpinionSection';
 import { typeToneClass } from '../cardTypes';
 import { TypeChip } from './TypeChip';
 
@@ -502,6 +503,12 @@ export function GameDetailPage({
   }, [gameId]);
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
+  // Second opinion's "Show in timeline": the Timeline scrolls to the turn and highlights it.
+  const [timelineTurn, setTimelineTurn] = useState<{ turn: number; token: number } | null>(null);
+  const showTimelineTurn = useCallback(
+    (turn: number) => setTimelineTurn((current) => ({ turn, token: (current?.token ?? 0) + 1 })),
+    [],
+  );
   const [drawTurnPageState, setDrawTurnPageState] = useState({ gameId, page: 0 });
   const drawTurnPage = drawTurnPageState.gameId === gameId ? drawTurnPageState.page : 0;
   const setDrawTurnPage = (page: number) => setDrawTurnPageState({ gameId, page });
@@ -1158,6 +1165,13 @@ export function GameDetailPage({
         )}
       </section>
 
+      <SecondOpinionSection
+        key={detail.game.game_id}
+        detail={detail}
+        returnHash={currentGameHash}
+        onShowTurn={showTimelineTurn}
+      />
+
       <Section
         id="game-turn-timing"
         title="Turn Timing"
@@ -1570,6 +1584,7 @@ export function GameDetailPage({
       >
         <TimelineList
           cardReturnHash={timelineReturnHash}
+          highlightTurn={timelineTurn}
           rows={detail.timeline}
           timings={detail.turns}
           replayHref={timelineReplayHref}

@@ -9,7 +9,7 @@ import {
   type DeckAiProviderSettings,
   type DeckAiSettings,
 } from '../../api';
-import { lookupModelPrice, saveAiSettings } from '../../ai/aiApi';
+import { lookupModelPrice, removeReviews, saveAiSettings, type AiSettingsChange } from '../../ai/aiApi';
 import { FREE_TIER_TEXT, LOCAL_COST_TEXT, formatCost, formatPerMillion, usageSummary, usageTotal } from '../../ai/aiCost';
 import { localServerName } from '../../deckAiLocal';
 import { formatDateTime } from '../../format';
@@ -57,8 +57,44 @@ export function AiSettingsGroup({
   const [deckAiBusy, setDeckAiBusy] = useState(false);
   const [deckAiError, setDeckAiError] = useState<string | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [gameBusy, setGameBusy] = useState(false);
+  const [gameError, setGameError] = useState<string | null>(null);
   const aiOn = ai?.enabled ?? true;
   const off = !aiOn;
+
+  // A review feature's own switch (and the local limits): saved at once.
+  async function changeAi(change: AiSettingsChange, setBusy: (busy: boolean) => void, setError: (error: string | null) => void) {
+    if (!ai) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await saveAiSettings(change);
+      onAiChange({
+        ...next,
+        usage_month: next.usage_month ?? ai.usage_month,
+        prices: next.prices ?? ai.prices,
+        review_counts: next.review_counts ?? ai.review_counts,
+      });
+    } catch (exc: unknown) {
+      setError(exc instanceof Error ? exc.message : 'The setting could not be changed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteGameReviews() {
+    if (!ai) return;
+    setGameBusy(true);
+    setGameError(null);
+    try {
+      const counts = await removeReviews({ kind: 'game' });
+      onAiChange({ ...ai, review_counts: counts });
+    } catch (exc: unknown) {
+      setGameError(exc instanceof Error ? exc.message : 'The saved answers could not be deleted');
+    } finally {
+      setGameBusy(false);
+    }
+  }
 
   async function changeMaster(enabled: boolean) {
     if (!ai) return;
@@ -67,7 +103,12 @@ export function AiSettingsGroup({
     try {
       const next = await saveAiSettings({ enabled });
       // A save does not read the usage log: keep this month's figures.
-      onAiChange({ ...next, usage_month: next.usage_month ?? ai.usage_month, prices: next.prices ?? ai.prices });
+      onAiChange({
+        ...next,
+        usage_month: next.usage_month ?? ai.usage_month,
+        prices: next.prices ?? ai.prices,
+        review_counts: next.review_counts ?? ai.review_counts,
+      });
     } catch (exc: unknown) {
       setMasterError(exc instanceof Error ? exc.message : 'AI could not be changed');
     } finally {
@@ -155,7 +196,7 @@ export function AiSettingsGroup({
   const deckAiWarning = deckAi?.enabled && aiOn ? missing : null;
 
   return (
-    <div className="settings-group settings-ai-group">
+    <div className="settings-group settings-ai-group" id="settings-ai-group">
       <h2 className="settings-group-heading">AI</h2>
       <div className="settings-ai-layout">
         {/* A tracker older than Settings → AI sends no "ai": no master card. */}
@@ -203,6 +244,8 @@ export function AiSettingsGroup({
                       aiOn={aiOn}
                       enabled={deckAi!.enabled}
                       initial={deckAi!}
+                      limits={ai}
+                      onLimitsChange={(change, setBusy, setError) => void changeAi(change, setBusy, setError)}
                       prices={ai?.prices ?? null}
                       onPriceLookup={(target, model) => void lookUpPrices(target, model)}
                       onSaved={onDeckAiChange}
@@ -246,6 +289,35 @@ export function AiSettingsGroup({
                 </div>
               </Section>
             </AiCard>
+            {ai ? (
+              <AiCard off={off} label="Game review">
+                <Section
+                  id="settings-game-review"
+                  title="Game review"
+                  badge={
+                    <FeatureSwitch
+                      busy={gameBusy}
+                      checked={ai.game_review}
+                      disabled={off}
+                      label="Game review"
+                      onChange={(next) => void changeAi({ game_review: next }, setGameBusy, setGameError)}
+                    />
+                  }
+                  description="A second opinion on one finished game, from its page: what turned it, and what to try next time."
+                >
+                  {off ? <AiOffNote /> : null}
+                  <div className="settings-ai-card-body" inert={off}>
+                    <GameReviewDetails
+                      ai={ai}
+                      busy={gameBusy}
+                      error={gameError}
+                      provider={provider}
+                      onDelete={() => void deleteGameReviews()}
+                    />
+                  </div>
+                </Section>
+              </AiCard>
+            ) : null}
           </div>
         </div>
       </div>
@@ -330,6 +402,72 @@ function AiMasterBody({
   );
 }
 
+function GameReviewDetails({
+  ai,
+  provider,
+  busy,
+  error,
+  onDelete,
+}: {
+  ai: AiSettings;
+  provider: DeckAiProviderSettings | undefined;
+  busy: boolean;
+  error: string | null;
+  onDelete: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const saved = ai.review_counts ? (ai.review_counts.game ?? 0) : null;
+  const month = ai.usage_month?.ready ? (ai.usage_month.by_kind.game ?? 0) : null;
+  const cost = ai.usage_month?.cost_by_kind?.game;
+  const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
+  return (
+    <div className="feature-body">
+      <p className="feature-text">
+        Only when you click Get a second opinion on a game&apos;s page: one request {where}, with the game&apos;s log, its
+        size and cost shown first. Never your name or your opponent&apos;s.
+      </p>
+      <p className="feature-keys">
+        {saved === null
+          ? 'Saved answers appear once the tracker has opened this database.'
+          : saved === 0
+            ? 'No saved second opinions.'
+            : `${saved.toLocaleString()} saved ${saved === 1 ? 'second opinion' : 'second opinions'}.`}
+        {month ? ` This month: ${month.toLocaleString()}${provider?.local ? ', free' : cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''}.` : ''}
+      </p>
+      {saved ? (
+        confirming ? (
+          <div className="settings-ai-confirm" role="group" aria-label="Delete saved second opinions">
+            <span>Delete all {saved.toLocaleString()}? The usage log keeps what they cost.</span>
+            <button
+              className="danger-zone-button"
+              disabled={busy}
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                onDelete();
+              }}
+            >
+              Delete
+            </button>
+            <button className="quick-filter" type="button" onClick={() => setConfirming(false)}>
+              Keep them
+            </button>
+          </div>
+        ) : (
+          <button className="settings-inline-link" disabled={busy} type="button" onClick={() => setConfirming(true)}>
+            Delete saved second opinions
+          </button>
+        )
+      ) : null}
+      {error ? (
+        <p className="collection-export-status collection-export-fail" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function DeckAiDetails({
   month,
   provider,
@@ -375,16 +513,28 @@ interface ModelList {
 }
 
 /** The provider form: which provider, its key or local address, and the model. */
+const CONTEXT_CHOICES = [4096, 8192, 16384, 32768];
+const TIMEOUT_CHOICES = [120, 300, 600, 1200];
+
 export function DeckAiForm({
   aiOn,
   enabled,
   initial,
   prices,
+  limits = null,
+  onLimitsChange,
   onPriceLookup,
   onSaved,
 }: {
   /** While AI is off nothing is asked of the provider, not even its model list. */
   aiOn: boolean;
+  /** Settings → AI's local-model limits (context and wait), saved as they change. */
+  limits?: AiSettings | null;
+  onLimitsChange?: (
+    change: AiSettingsChange,
+    setBusy: (busy: boolean) => void,
+    setError: (error: string | null) => void,
+  ) => void;
   /** Deck AI's own switch: it sits on the Deck AI card, and Save keeps it as it is. */
   enabled: boolean;
   initial: DeckAiSettings;
@@ -406,6 +556,8 @@ export function DeckAiForm({
   );
   const [showKey, setShowKey] = useState(false);
   const [status, setStatus] = useState<SaveStatus>('idle');
+  const [limitsBusy, setLimitsBusy] = useState(false);
+  const [limitsError, setLimitsError] = useState<string | null>(null);
   // The local-model notice: when picking a local provider (confirm), or read again.
   const [notice, setNotice] = useState<{ provider: string; confirm: boolean } | null>(null);
   const providerInfo = (target: string) => initial.providers.find((entry) => entry.key === target);
@@ -664,6 +816,48 @@ export function DeckAiForm({
         </p>
       )}
 
+      {isLocal && limits && onLimitsChange ? (
+        <div className="settings-ai-local-limits">
+          <label className="settings-field">
+            <span>Local model context</span>
+            <select
+              disabled={limitsBusy}
+              value={limits.local_context_tokens}
+              onChange={(event) =>
+                onLimitsChange({ local_context_tokens: Number(event.target.value) }, setLimitsBusy, setLimitsError)
+              }
+            >
+              {CONTEXT_CHOICES.map((value) => (
+                <option key={value} value={value}>
+                  {value.toLocaleString()} tokens
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="settings-field">
+            <span>Wait for a local model</span>
+            <select
+              disabled={limitsBusy}
+              value={limits.local_timeout_seconds}
+              onChange={(event) =>
+                onLimitsChange({ local_timeout_seconds: Number(event.target.value) }, setLimitsBusy, setLimitsError)
+              }
+            >
+              {TIMEOUT_CHOICES.map((value) => (
+                <option key={value} value={value}>
+                  {value / 60} minutes
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="settings-hint settings-ai-local-hint">
+            Set the context to what {serverName} loads the model with: a game is cut down to fit it. A second opinion waits
+            this long for an answer.
+            {limitsError ? ` ${limitsError}` : ''}
+          </p>
+        </div>
+      ) : null}
+
       {isLocal ? (
         <p className="settings-hint">
           {LOCAL_COST_TEXT}: requests go to {serverName} at {addressOf(provider)}, so nothing leaves this computer unless
@@ -801,6 +995,7 @@ function ModelPriceTable({
         {typical
           ? ` A typical review is about ${typical.input_tokens.toLocaleString()} tokens in and ${typical.expected_output.toLocaleString()} out.`
           : ''}
+        {chosenPrice?.calibrated ? ` For ${chosen} it is measured from your own game reviews.` : ''}
         {chosenPrice?.counts_reasoning
           ? ` ${chosen} also thinks before answering, which ${name} bills as output, so a review can cost more.`
           : ''}

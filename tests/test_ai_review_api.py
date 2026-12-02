@@ -388,3 +388,22 @@ def test_the_updater_waits_for_a_review_only_when_unattended(tmp_path, monkeypat
     assert "second-opinion" in h.manager.busy_reasons("auto")
     assert "second-opinion" not in h.manager.busy_reasons("manual")
     assert "second-opinion" not in h.manager.busy_reasons("forced")
+
+
+def test_the_list_carries_local_card_images_and_makes_no_request(game, provider, monkeypatch):
+    db_path, game_id = game
+    _status, payload = _post(db_path, "/api/ai-review/start", {"kind": "game", "game_id": game_id})
+    _wait(payload["job"])
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("no connection may be opened")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    status, listed = ai_review_api.handle_get(
+        "/api/ai-review", {"kind": ["game"], "game_id": [game_id]}, db_path
+    )
+    assert status == 200
+    # The moment's card and the hand's cards, each with its local urls (or none).
+    assert "Gran-Gran" in listed["images"]
+    assert "Riverpyre Verge" in listed["images"]
+    assert set(listed["images"]["Gran-Gran"]) == {"image_url", "art_url"}

@@ -589,6 +589,17 @@ export function SettingsPage() {
     };
   }, [generation]);
 
+  // "#/settings?section=<id>" (Second opinion's "Set up in Settings → AI"):
+  // once the cards are there, scroll to that group.
+  const scrolledTo = useRef(false);
+  useEffect(() => {
+    if (scrolledTo.current || trackerInfo === null) return;
+    const section = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('section');
+    if (!section) return;
+    scrolledTo.current = true;
+    document.getElementById(section)?.scrollIntoView?.({ block: 'start' });
+  }, [trackerInfo]);
+
   // Every card shows the load error, or a spinner until its settings arrive.
   function settingsBody<T>(value: T | null, render: (loaded: T) => ReactNode): ReactNode {
     if (error) return <p className="empty-state deckfinder-state">{error}</p>;

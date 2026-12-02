@@ -18,6 +18,7 @@ backup merge adds the backup's answers once (``merge_reviews``), keyed by
 """
 
 import json
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -233,7 +234,8 @@ def _row_body(values: Iterable[Any]) -> Dict[str, Any]:
         "opponent": opponent,
         "question": question,
         "provider": provider,
-        "provider_label": deck_llm.provider_label(str(provider)),
+        # "OpenAI", not "OpenAI (ChatGPT)": the page says "OpenAI counted ...".
+        "provider_label": re.sub(r"\s*\(.*\)$", "", deck_llm.provider_label(str(provider))),
         "local": bool(local) if local is not None else bool(info and info.local),
         "model": model,
         "prompt_version": prompt_version,

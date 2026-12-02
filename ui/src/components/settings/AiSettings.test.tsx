@@ -97,13 +97,24 @@ const DECK_AI: DeckAiSettings = {
 };
 
 function stub({ models = ['gpt-6-luna', 'gpt-5-mini', 'gpt-6-luna-preview'] } = {}) {
-  const calls = { ai: [] as unknown[], deckAi: [] as unknown[], prices: [] as unknown[], modelLists: [] as unknown[], usage: [] as string[] };
+  const calls = {
+    ai: [] as unknown[],
+    deckAi: [] as unknown[],
+    prices: [] as unknown[],
+    modelLists: [] as unknown[],
+    usage: [] as string[],
+    remove: [] as unknown[],
+  };
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url);
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (path === '/api/settings/ai') {
       calls.ai.push(body);
       return json({ ai: aiSettings({ ...body, usage_month: null }) });
+    }
+    if (path === '/api/ai-review/remove') {
+      calls.remove.push(body);
+      return json({ removed: 3, counts: {} });
     }
     if (path === '/api/settings/deck-ai') {
       calls.deckAi.push(body);
@@ -216,7 +227,7 @@ describe('Settings → AI', () => {
     await user.click(master);
     expect(calls.ai).toEqual([{ enabled: false }]);
     await waitFor(() => expect(master).toHaveAttribute('aria-checked', 'false'));
-    for (const name of ['AI provider', 'Deck AI']) {
+    for (const name of ['AI provider', 'Deck AI', 'Game review']) {
       expect(card(name)).toHaveAttribute('aria-disabled', 'true');
       expect(within(card(name)).getByText('AI is off. Nothing is sent to any AI provider.')).toBeInTheDocument();
     }
@@ -300,5 +311,37 @@ describe('Settings → AI', () => {
     expect(within(provider).getByText(/Free, runs on this computer/)).toBeInTheDocument();
     expect(within(provider).queryByRole('table')).toBeNull();
     expect(within(card('Deck AI')).getByText(/to Ollama on this computer/)).toBeInTheDocument();
+  });
+
+  it('switches Game review on its own, and deletes its saved answers', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings({ review_counts: { game: 3 } })} />);
+    const game = card('Game review');
+    expect(within(game).getByText('3 saved second opinions. This month: 7, about 1¢.')).toBeInTheDocument();
+    await user.click(within(game).getByRole('switch', { name: 'Game review' }));
+    expect(calls.ai).toEqual([{ game_review: false }]);
+    await waitFor(() =>
+      expect(within(game).getByRole('switch', { name: 'Game review' })).toHaveAttribute('aria-checked', 'false'),
+    );
+
+    await user.click(within(game).getByRole('button', { name: 'Delete saved second opinions' }));
+    await user.click(within(game).getByRole('button', { name: 'Delete' }));
+    expect(calls.remove).toEqual([{ kind: 'game' }]);
+    expect(await within(game).findByText(/No saved second opinions\./u)).toBeInTheDocument();
+  });
+
+  it("sets a local model's context and wait, and only for a local provider", async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness ai={aiSettings()} />);
+    expect(within(card('AI provider')).queryByRole('combobox', { name: 'Local model context' })).toBeNull();
+    unmount();
+    render(<Harness ai={aiSettings({ provider: 'ollama', local: true })} deckAi={{ ...DECK_AI, provider: 'ollama' }} />);
+    const provider = card('AI provider');
+    await user.selectOptions(within(provider).getByRole('combobox', { name: 'Local model context' }), '8192');
+    await user.selectOptions(within(provider).getByRole('combobox', { name: 'Wait for a local model' }), '1200');
+    expect(calls.ai).toEqual([{ local_context_tokens: 8192 }, { local_timeout_seconds: 1200 }]);
+    expect(within(provider).getByRole('option', { name: '20 minutes' })).toBeInTheDocument();
   });
 });

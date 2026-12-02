@@ -273,3 +273,69 @@ def test_settings_carry_this_months_total_without_rows(tmp_path):
     assert month["ready"] is True and month["requests"] == 1
     assert month["by_kind"] == {"deck_name": 1} and "rows" not in month
     assert settings_api._ai_usage_month(None) is None
+
+
+def test_the_settings_price_table_uses_a_models_own_game_reviews(tmp_path, monkeypatch):
+    from mtga_tracker import ai_prices, settings_api
+
+    path = _store(tmp_path)
+    for index in range(5):
+        _insert(
+            path,
+            "game",
+            f"2026-11-0{index + 1}T10:00:00",
+            chars=20000,
+            input_tokens=5000,
+            output=2600,
+            reasoning=600,
+        )
+    figures = ai_usage.calibrations(path, "game")
+    assert figures[("openai", "gpt-6-luna")]["median_input"] == 5000.0
+    assert figures[("openai", "gpt-6-luna")]["median_output"] == 2000.0
+    assert ai_usage.calibrations(path, "losses") == {}
+
+    monkeypatch.setattr(
+        ai_prices,
+        "status",
+        lambda: {
+            "looked_up": None,
+            "source": None,
+            "error": None,
+            "running": False,
+            "models": {
+                "openai": {
+                    "gpt-6-luna": {
+                        "input": 0.1,
+                        "output": 0.5,
+                        "cached_input": None,
+                        "reasoning": True,
+                        "long_from": None,
+                        "long_input": None,
+                        "long_output": None,
+                        "source": "models.dev",
+                        "looked_up": "2026-12-01T00:00:00",
+                    }
+                }
+            },
+        },
+    )
+    measured = settings_api._ai_prices_payload(path)["models"]["openai"]["gpt-6-luna"]
+    typical = settings_api._ai_prices_payload(None)["models"]["openai"]["gpt-6-luna"]
+    assert measured["calibrated"] is True and typical["calibrated"] is False
+    # 5,000 in and 2,000 + 600 out against 3,000 in and 800 + 600 out.
+    assert measured["typical_usd"] == pytest.approx((5000 * 0.1 + 2600 * 0.5) / 1e6)
+    assert typical["typical_usd"] == pytest.approx((3000 * 0.1 + 1400 * 0.5) / 1e6)
+
+
+def test_settings_carry_the_saved_answer_counts(tmp_path):
+    from mtga_tracker import settings_api
+
+    path = _store(tmp_path)
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "INSERT INTO ai_reviews (kind, game_id, provider, model, prompt_version, status, "
+            "reply_text, created_at) VALUES ('game', 'g1', 'openai', 'm', 1, 'plain', 'x', "
+            "'2026-11-01T00:00:00')"
+        )
+    assert settings_api._ai_payload(path)["review_counts"] == {"game": 1}
+    assert settings_api._ai_payload(None)["review_counts"] is None

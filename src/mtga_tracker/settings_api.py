@@ -158,10 +158,24 @@ def _ai_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
             "local": bool(status.get("local")),
             # This month's requests (ai_usage), without the rows.
             "usage_month": _ai_usage_month(db_path),
-            "prices": _ai_prices_payload(),
+            "prices": _ai_prices_payload(db_path),
+            # Saved Second opinions per kind (each review card's count).
+            "review_counts": _ai_review_counts(db_path),
         }
     )
     return payload
+
+
+def _ai_review_counts(db_path: Optional[Path]) -> Optional[Dict[str, int]]:
+    """Saved answers per kind; None when the database is not known here."""
+    if db_path is None:
+        return None
+    from . import ai_reviews
+
+    try:
+        return ai_reviews.counts(Path(db_path))
+    except Exception:  # pragma: no cover - the counts never cost the Settings page
+        return None
 
 
 def _ai_usage_month(db_path: Optional[Path]) -> Optional[Dict[str, Any]]:
@@ -184,28 +198,40 @@ def _ai_settings_read(db_path: Optional[Path]) -> Dict[str, Any]:
     return payload
 
 
-def _ai_prices_payload() -> Dict[str, Any]:
+def _ai_prices_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
     """The cached model prices, each with what a typical game review would
-    cost. Reads only the cache: a lookup runs on its own thread."""
-    from . import ai_prices
+    cost: the measured sizes, or a model's own medians once it has five
+    reported game reviews (``ai_usage.calibrations``; ``calibrated`` says so).
+    Reads only the cache: a lookup runs on its own thread."""
+    from . import ai_prices, ai_usage
 
     try:
         status = ai_prices.status()
     except Exception:  # pragma: no cover - a broken cache is "no prices", never an error
         return {"looked_up": None, "source": None, "error": None, "running": False, "models": {}}
     typical = ai_prices.TYPICAL_GAME_REVIEW
+    measured: Dict[Any, Dict[str, Optional[float]]] = {}
+    if db_path is not None:
+        try:
+            measured = ai_usage.calibrations(Path(db_path), "game")
+        except Exception:  # pragma: no cover - no history means the measured sizes
+            measured = {}
     for provider, entries in status["models"].items():
         for model, entry in entries.items():
             price = ai_prices.ModelPrice(**entry)
+            own = measured.get((provider, model)) or {}
             cost = ai_prices.estimate_with(
                 provider,
                 model,
                 price,
-                typical["input_tokens"],
+                int(own.get("median_input") or typical["input_tokens"]),
                 max_tokens=typical["max_tokens"],
-                expected_output=typical["expected_output"],
-                reasoning_allowance=typical["reasoning_allowance"],
+                expected_output=int(own.get("median_output") or typical["expected_output"]),
+                reasoning_allowance=int(
+                    own.get("median_reasoning") or typical["reasoning_allowance"]
+                ),
             )
+            entry["calibrated"] = any(value is not None for value in own.values())
             entry["typical_usd"] = cost.about_usd
             entry["typical_at_most_usd"] = cost.at_most_usd
             entry["counts_reasoning"] = ai_prices.counts_reasoning(provider, model, price)

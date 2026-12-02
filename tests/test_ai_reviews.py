@@ -76,7 +76,7 @@ def test_round_trip_with_the_usage_join(tmp_path):
     assert row["status"] == "structured"
     assert row["question"] == "Keep or mulligan?"
     assert row["scope"] == {"turns": 9}
-    assert row["provider_label"] == "OpenAI (ChatGPT)"
+    assert row["provider_label"] == "OpenAI"
     assert row["local"] is False
     assert row["usage"]["input_tokens"] == 3512
     assert row["usage"]["output_tokens"] == 1684

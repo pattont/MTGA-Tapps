@@ -2216,6 +2216,8 @@ export interface AiModelPrice {
   /** A reasoning model's ceiling for that review. */
   typical_at_most_usd?: number | null;
   counts_reasoning?: boolean;
+  /** The typical review is this model's own: five or more reported game reviews. */
+  calibrated?: boolean;
 }
 
 export interface AiPrices {
@@ -2277,6 +2279,134 @@ export interface AiSettings {
   local: boolean;
   usage_month: AiUsageMonth | null;
   prices: AiPrices | null;
+  /** Saved answers per kind ("game", ...); missing from trackers before the game review. */
+  review_counts?: Record<string, number>;
+}
+
+/** One turning point of a game review (ai_replies.py, checked against the game). */
+export interface AiReviewMoment {
+  turn: number;
+  title: string;
+  card: string | null;
+  what_happened: string;
+  assessment: 'good' | 'mistake' | 'unclear' | 'unlucky';
+  advice: string | null;
+}
+
+/** A game review's answer as the model gave it, after the checks. */
+export interface AiGameReviewReply {
+  verdict: string;
+  answer: string | null;
+  moments: AiReviewMoment[];
+  takeaways: string[];
+  confidence: 'high' | 'medium' | 'low' | null;
+  limits: string | null;
+  /** What the checks left out (a turn outside the game, a card not in it). */
+  dropped?: string[];
+}
+
+/** The request behind a saved answer, as the provider counted it (ai_usage). */
+export interface AiReviewUsage {
+  input_tokens: number | null;
+  output_tokens: number | null;
+  reasoning_tokens: number | null;
+  reported: boolean;
+  cost_usd: number | null;
+}
+
+/** A saved Second opinion (ai_reviews.py). */
+export interface AiSavedReview {
+  id: number;
+  kind: string;
+  game_id: string | null;
+  question: string | null;
+  provider: string;
+  provider_label: string;
+  local: boolean;
+  model: string;
+  cut_level: number | null;
+  /** "structured": `reply` holds the checked answer; "plain": `text` as written. */
+  status: 'structured' | 'plain';
+  reply: AiGameReviewReply | null;
+  text: string;
+  scope: { total_turns?: number | null; folded_turns?: number[]; cut_text?: string | null } | null;
+  created_at: string;
+  usage: AiReviewUsage | null;
+}
+
+/** A card's local image urls (cards.scryfall.io), both null when nothing local knows it. */
+export interface AiCardImage {
+  image_url: string | null;
+  art_url: string | null;
+}
+
+export interface AiGameReviews {
+  ready: boolean;
+  reviews: AiSavedReview[];
+  images?: Record<string, AiCardImage>;
+}
+
+/** GET /api/ai-review/status: the switches, the provider and the running job. */
+export interface AiReviewStatus {
+  enabled: boolean;
+  features: Record<string, boolean>;
+  provider: string | null;
+  provider_label: string | null;
+  model: string | null;
+  local: boolean;
+  provider_ready: boolean;
+  provider_missing: string | null;
+  context_tokens: number;
+  timeout_seconds: number;
+  job: { id: string; kind: string; game_id: string | null } | null;
+}
+
+/** POST /api/ai-review/estimate: what a request would send and cost (no network). */
+export interface AiReviewEstimate {
+  input_tokens: number;
+  input_chars: number;
+  cut_level: number;
+  cut_text: string | null;
+  fits: boolean;
+  budget_tokens: number;
+  max_tokens: number;
+  folded_turns: number[];
+  provider: string | null;
+  provider_label: string | null;
+  model: string | null;
+  local: boolean;
+  provider_ready: boolean;
+  provider_missing: string | null;
+  context_tokens: number;
+  cost: {
+    about_usd: number | null;
+    at_most_usd: number | null;
+    priced: boolean;
+    local: boolean;
+    free_tier: boolean;
+    pricing_url: string | null;
+    source: string | null;
+  };
+}
+
+/** A review job: GET /api/ai-review/job?id=. */
+export interface AiReviewJob {
+  id: string;
+  kind: string;
+  game_id: string | null;
+  state: 'running' | 'done' | 'error' | 'cancelled';
+  step: 'sending' | 'reading' | 'writing' | 'saving' | 'done';
+  elapsed: number;
+  tokens_sent: number;
+  chars_received: number;
+  provider: string | null;
+  provider_label: string | null;
+  model: string | null;
+  local: boolean;
+  error: string | null;
+  error_code: string | null;
+  error_hint: string | null;
+  review: AiSavedReview | null;
 }
 
 export interface DeckFinderCreator {

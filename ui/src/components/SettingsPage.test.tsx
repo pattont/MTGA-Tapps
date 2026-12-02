@@ -259,6 +259,7 @@ describe('Settings page layout', () => {
       'AI in Tapps Tracker',
       'AI provider',
       'Deck AI',
+      'Game review',
       'Stream Kit',
       'Backup & restore',
       'Export MTGA Collection',

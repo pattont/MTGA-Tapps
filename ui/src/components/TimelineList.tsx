@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameTimelineRow, GameTurnTimingRow, TimelineTextSegment } from '../api';
 import { formatCardName, formatTurnDuration } from '../format';
 import { CardLink } from './CardLink';
@@ -292,6 +292,7 @@ export function TimelineList({
   cardReturnHash,
   showFilters = true,
   replayHref,
+  highlightTurn = null,
 }: {
   rows: GameTimelineRow[];
   timings?: GameTurnTimingRow[];
@@ -300,10 +301,29 @@ export function TimelineList({
   replayHref?: (row: GameTimelineRow) => string | null;
   /** False hides the filter bar (search, event type, actor). */
   showFilters?: boolean;
+  /**
+   * A turn to scroll to and highlight (Second opinion's "Show in timeline");
+   * a new `token` asks again for the same turn. Filters that would hide it are cleared.
+   */
+  highlightTurn?: { turn: number; token: number } | null;
 }) {
   const [eventType, setEventType] = useState('');
   const [actor, setActor] = useState('');
   const [search, setSearch] = useState('');
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [shownHighlight, setShownHighlight] = useState<{ turn: number; token: number } | null>(null);
+  if (highlightTurn && highlightTurn.token !== shownHighlight?.token) {
+    // Asked for a turn: show every event again so the turn is there to scroll to.
+    setShownHighlight(highlightTurn);
+    setEventType('');
+    setActor('');
+    setSearch('');
+  }
+  useEffect(() => {
+    if (!shownHighlight) return;
+    const target = wrapRef.current?.querySelector(`[data-turn="${shownHighlight.turn}"]`);
+    target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [shownHighlight]);
   const needle = search.trim().toLocaleLowerCase();
 
   const visibleRows = useMemo(
@@ -339,7 +359,7 @@ export function TimelineList({
   }
 
   return (
-    <div className="timeline-wrap">
+    <div className="timeline-wrap" ref={wrapRef}>
       {showFilters ? (
       <div className="timeline-filter" role="group" aria-label="Timeline filters">
         <label>
@@ -383,7 +403,15 @@ export function TimelineList({
           {groups.map((group, groupIndex) => {
             const life = lastLife(group.events);
             return (
-              <li key={`${group.turnLabel}-${groupIndex}`} className="timeline-turn">
+              <li
+                key={`${group.turnLabel}-${groupIndex}`}
+                className={
+                  shownHighlight && group.turnNumber === shownHighlight.turn
+                    ? 'timeline-turn timeline-turn-highlight'
+                    : 'timeline-turn'
+                }
+                data-turn={group.turnNumber ?? undefined}
+              >
                 <div className="timeline-turn-header">
                   <strong>{group.turnLabel}</strong>
                   <div className="timeline-turn-meta">

@@ -589,7 +589,8 @@ def _fixed_sections(
     if number and int(number) > 1 and (swaps.get("added") or swaps.get("removed")):
         added = "; ".join(_plain(str(x)) for x in swaps.get("added") or []) or "nothing"
         removed = "; ".join(_plain(str(x)) for x in swaps.get("removed") or []) or "nothing"
-        list_lines.append(f"Swaps after game 1: in {added}. Out {removed}.")
+        # The game payload compares with the match's game before this one.
+        list_lines.append(f"Swaps from game {int(number) - 1}: in {added}. Out {removed}.")
     opening = ["OPENING", f"Mulligans: {int(me.get('mulligans') or 0)}."]
     hands = detail.get("mulligan_hands") or []
     mulligans = int(me.get("mulligans") or 0)

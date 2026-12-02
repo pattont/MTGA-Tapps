@@ -218,9 +218,9 @@ def test_bo3_game_two_lists_the_swaps(tmp_path):
     )
     prompt = _build_prompt(db_path, "m1-2")
     assert "Game 2 of a Best-of-3." in prompt.user
-    assert "Swaps after game 1: in " in prompt.user
+    assert "Swaps from game 1: in " in prompt.user
     game_one = _build_prompt(db_path, "m1-1")
-    assert "Swaps after game 1" not in game_one.user
+    assert "Swaps from game" not in game_one.user
 
 
 def test_a_reconstructed_game_builds(tmp_path):
