@@ -1,0 +1,489 @@
+"""The coach report's data: one deck (or every deck) over one period, for the
+PDF the dashboard makes in the browser. No AI: every line is computed.
+
+``GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0``
+goes through ``dashboard.cached_response``. The games are the dashboard's own
+filter (``dashboard._games_filter``: "last N days" are calendar days), and the
+figures come from the readers the pages use, so the report never disagrees
+with them: the record and the game length are the deck page's
+(``_games_summary``, ``_games_profile``), the matchups are the Matchups rows
+(``_matchup_rows``), the flood / screw games are the deck page's land split
+(``_deck_land_profile``), and each loss's draw numbers are Game Detail's
+(``_draw_quality_batch``).
+
+No player name is ever in the payload. With ``hide_names`` (the default) each
+loss's note, tags and opponent deck name pass through ``name_scrub.scrub``
+with that game's two display names; without it the player's own name is still
+taken out, as the Share dialog does.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlencode
+
+from . import dashboard, deck_names_games
+from .format_normalizer import format_label
+from .name_scrub import scrub
+
+PATH = "/api/coach-report"
+
+_QUEUE_TAG = re.compile(r"\s*\((?:Ranked|Unranked)\)$")
+
+#: Matchup rows the report lists; the rest are summed in ``matchups_rest``.
+MATCHUP_ROWS = 6
+#: The fewest decided games a matchup needs to be called best or worst.
+STANDOUT_MATCHUP_GAMES = 2
+#: The play / draw standout: a gap of this many points, over this many decided games a side.
+PLAY_DRAW_GAP = 10.0
+PLAY_DRAW_GAMES = 10
+#: Under this many decided games a standout matchup says it is a small sample.
+SMALL_SAMPLE = 5
+MAX_STANDOUTS = 3
+
+
+def _record(wins: int, losses: int) -> Dict[str, Any]:
+    return {"wins": wins, "losses": losses, "win_rate": dashboard._win_rate(wins, losses)}
+
+
+def _wl(row: Dict[str, Any]) -> str:
+    return f"{row['wins']}–{row['losses']}"
+
+
+def _pct(rate: Optional[float]) -> str:
+    return "–" if rate is None else f"{rate:g}%"
+
+
+def _split_rows(conn: sqlite3.Connection, where: str, params: List[Any]) -> List[Tuple[Any, ...]]:
+    """Wins and losses by queue, on the play and on the draw, and the first
+    and last game, grouped by format (a short list)."""
+    return conn.execute(
+        f"""
+        SELECT
+          m.format,
+          COALESCE(m.best_of, 1),
+          SUM(g.outcome = 'win'),
+          SUM(g.outcome = 'loss'),
+          SUM(g.outcome = 'win' AND p.went_first = 1),
+          SUM(g.outcome = 'loss' AND p.went_first = 1),
+          SUM(g.outcome = 'win' AND p.went_first = 0),
+          SUM(g.outcome = 'loss' AND p.went_first = 0),
+          MIN(COALESCE(g.started_at, g.ended_at)),
+          MAX(COALESCE(g.started_at, g.ended_at))
+        FROM games g
+        CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+        LEFT JOIN matches m ON m.id = g.match_id
+        WHERE {where}
+        GROUP BY m.format, COALESCE(m.best_of, 1)
+        """,
+        params,
+    ).fetchall()
+
+
+def _matchups(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """The Matchups rows merged over the player's decks, most faced first (a
+    deck with no name last), the first ``MATCHUP_ROWS`` and the rest summed."""
+    merged: Dict[Optional[str], Dict[str, Any]] = {}
+    for row in rows:
+        entry = merged.setdefault(
+            row["opponent_deck"],
+            {"opponent_deck": row["opponent_deck"], "games": 0, "wins": 0, "losses": 0},
+        )
+        for key in ("games", "wins", "losses"):
+            entry[key] += int(row.get(key) or 0)
+    ordered = sorted(
+        merged.values(),
+        key=lambda row: (
+            row["opponent_deck"] is None,
+            -row["games"],
+            (row["opponent_deck"] or "").casefold(),
+        ),
+    )
+    for row in ordered:
+        row["win_rate"] = dashboard._win_rate(row["wins"], row["losses"])
+    shown, rest = ordered[:MATCHUP_ROWS], ordered[MATCHUP_ROWS:]
+    return shown, {
+        "decks": len(rest),
+        "games": sum(row["games"] for row in rest),
+        "wins": sum(row["wins"] for row in rest),
+        "losses": sum(row["losses"] for row in rest),
+    }
+
+
+def _standouts(
+    play: Dict[str, Any],
+    draw: Dict[str, Any],
+    matchups: List[Dict[str, Any]],
+    losses: int,
+    flood_losses: int,
+    screw_losses: int,
+) -> List[Dict[str, str]]:
+    """At most three computed lines: a play / draw gap, the best and the worst
+    matchup, and what mana did to the losses."""
+    out: List[Dict[str, str]] = []
+    play_games = play["wins"] + play["losses"]
+    draw_games = draw["wins"] + draw["losses"]
+    if (
+        play_games >= PLAY_DRAW_GAMES
+        and draw_games >= PLAY_DRAW_GAMES
+        and play["win_rate"] is not None
+        and draw["win_rate"] is not None
+        and abs(play["win_rate"] - draw["win_rate"]) >= PLAY_DRAW_GAP
+    ):
+        better_draw = draw["win_rate"] > play["win_rate"]
+        first, second = ("draw", "play") if better_draw else ("play", "draw")
+        rates = {"play": play["win_rate"], "draw": draw["win_rate"]}
+        counts = {"play": play_games, "draw": draw_games}
+        out.append(
+            {
+                "kind": "play_draw",
+                "title": f"Better on the {first}.",
+                "text": (
+                    f"{_pct(rates[first])} on the {first} against {_pct(rates[second])} on the "
+                    f"{second}, over {counts[first]} and {counts[second]} games."
+                ),
+            }
+        )
+    named = [
+        row
+        for row in matchups
+        if row["opponent_deck"] and row["wins"] + row["losses"] >= STANDOUT_MATCHUP_GAMES
+    ]
+    most_faced = named[0]["opponent_deck"] if named else None
+    if named:
+        best_rate = max(row["win_rate"] for row in named)
+        worst_rate = min(row["win_rate"] for row in named)
+        best = sorted(
+            (row for row in named if row["win_rate"] == best_rate), key=lambda row: -row["games"]
+        )[0]
+        if best_rate >= 50:
+            if best["opponent_deck"] == most_faced:
+                text = "the most-faced deck."
+            elif best["wins"] + best["losses"] < SMALL_SAMPLE:
+                text = "A small sample."
+            else:
+                text = f"Your best matchup over {best['games']} games."
+            out.append(
+                {
+                    "kind": "best_matchup",
+                    "title": f"{_wl(best)} against {best['opponent_deck']},",
+                    "text": text,
+                }
+            )
+        if worst_rate < 50 and worst_rate < best_rate:
+            worst = sorted(
+                (row for row in named if row["win_rate"] == worst_rate),
+                key=lambda row: -row["games"],
+            )
+            same = [row for row in worst if _wl(row) == _wl(worst[0])][:2]
+            names = " and ".join(row["opponent_deck"] for row in same)
+            small = all(row["wins"] + row["losses"] < SMALL_SAMPLE for row in same)
+            if same[0]["opponent_deck"] == most_faced:
+                text = "the most-faced deck."
+            elif small:
+                text = "Small samples." if len(same) > 1 else "A small sample."
+            else:
+                text = f"Your toughest matchup over {same[0]['games']} games."
+            out.append(
+                {"kind": "worst_matchup", "title": f"{_wl(same[0])} against {names}.", "text": text}
+            )
+    if losses:
+        mana = flood_losses + screw_losses
+        if mana:
+            parts = []
+            if flood_losses:
+                parts.append(f"flood in {flood_losses}")
+            if screw_losses:
+                parts.append(f"mana screw in {screw_losses}")
+            out.append(
+                {
+                    "kind": "mana",
+                    "title": f"Mana in {mana} of {losses} loss{'es' if losses != 1 else ''}:",
+                    "text": " and ".join(parts) + ".",
+                }
+            )
+        else:
+            out.append(
+                {
+                    "kind": "mana",
+                    "title": "No flood or screw",
+                    "text": f"in any of the {losses} loss{'es' if losses != 1 else ''}.",
+                }
+            )
+    return out[:MAX_STANDOUTS]
+
+
+def _loss_rows(
+    conn: sqlite3.Connection, where: str, params: List[Any], hide_names: bool
+) -> List[Dict[str, Any]]:
+    """Every loss in view, newest first, with its notes and its draw numbers."""
+    has_columns, has_renames = deck_names_games.name_sql_flags(conn)
+    shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
+    has_notes = dashboard._table_exists(conn, "game_annotations")
+    notes_join = "LEFT JOIN game_annotations a ON a.game_id = g.id" if has_notes else ""
+    notes_columns = "a.note, a.tags" if has_notes else "NULL, NULL"
+    rows = conn.execute(
+        f"""
+        SELECT
+          g.id,
+          COALESCE(g.started_at, g.ended_at),
+          g.total_turns,
+          g.outcome_reason,
+          m.format,
+          COALESCE(m.best_of, 1),
+          g.game_number,
+          p.id,
+          p.deck_size,
+          COALESCE(p.deck_name, '(unknown)'),
+          p.went_first,
+          p.mulligans,
+          p.ending_life,
+          po.ending_life,
+          {shown_sql},
+          p.display_name,
+          po.display_name,
+          {notes_columns}
+        FROM games g
+        CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+        LEFT JOIN matches m ON m.id = g.match_id
+        LEFT JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
+        {notes_join}
+        WHERE {where} AND g.outcome = 'loss'
+        ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
+        """,
+        params,
+    ).fetchall()
+    if not rows:
+        return []
+    letters = dashboard._opponent_letters(conn, (row[0] for row in rows))
+    quality = dashboard._draw_quality_batch(conn, [(row[7], row[8]) for row in rows])
+    out: List[Dict[str, Any]] = []
+    for (
+        game_id,
+        started_at,
+        total_turns,
+        reason,
+        raw_format,
+        best_of,
+        game_number,
+        participant_id,
+        _deck_size,
+        deck_name,
+        went_first,
+        mulligans,
+        player_life,
+        opponent_life,
+        opponent_deck,
+        player_name,
+        opponent_name,
+        note,
+        tags,
+    ) in rows:
+        opponents = [str(opponent_name)] if hide_names and opponent_name else []
+        players = [str(player_name)] if player_name else []
+
+        def clean(text: Any) -> str:
+            return scrub(str(text or ""), opponent_names=opponents, player_names=players)
+
+        revealed, commander = letters.get(str(game_id), ("", ""))
+        draw = quality.get(participant_id)
+        seen = draw if draw and draw.get("total_cards_seen") else None
+        flags = []
+        if seen:
+            flags = [
+                flag
+                for flag, key in (
+                    ("flood", "is_flood"),
+                    ("screw", "is_screw"),
+                    ("land_streak", "is_land_streak"),
+                )
+                if seen.get(key)
+            ]
+        out.append(
+            {
+                "game_id": str(game_id),
+                "started_at": started_at,
+                "deck": deck_name,
+                "format_label": format_label(raw_format, default_best_of=int(best_of or 1)),
+                "game_number": game_number,
+                "best_of": int(best_of or 1),
+                "opponent_deck": (clean(opponent_deck) or None) if opponent_deck else None,
+                "colors": dashboard._display_opponent_colors(raw_format, revealed, commander),
+                "went_first": None if went_first is None else bool(went_first),
+                "mulligans": int(mulligans or 0),
+                "total_turns": total_turns,
+                "outcome_reason": dashboard._normalize_outcome_reason(reason),
+                "player_life": player_life,
+                "opponent_life": opponent_life,
+                "lands_seen": seen.get("lands_seen") if seen else None,
+                "total_cards_seen": seen.get("total_cards_seen") if seen else None,
+                "expected_lands_seen": seen.get("expected_lands_seen") if seen else None,
+                "flags": flags,
+                "note": clean(note).strip(),
+                "tags": [clean(tag).strip() for tag in str(tags or "").split(",") if tag.strip()],
+            }
+        )
+    return out
+
+
+def coach_report(
+    db_path: Path,
+    deck: Optional[str] = None,
+    fmt: Optional[str] = None,
+    days: Optional[int] = None,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    hide_names: bool = True,
+    reviews: bool = False,
+) -> Dict[str, Any]:
+    """The coach report's payload. A period with no games gives zeros, not an
+    error, so the dialog can say so. ``reviews`` is read from stage 3 on (the
+    saved AI answers); until then ``reviews`` is always empty."""
+    del reviews  # Saved second opinions arrive with the game review.
+    db_path = Path(db_path).expanduser()
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Dashboard database not found: {db_path}")
+    where, params = dashboard._games_filter(deck, fmt, days, since, until, db_path=db_path)
+    db_uri = db_path.resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(db_uri, uri=True) as conn:
+        conn.execute("PRAGMA query_only = ON")
+        summary = dashboard._games_summary(conn, where, params)
+        profile = dashboard._games_profile(conn, where, params)
+        split_rows = _split_rows(conn, where, params)
+        matchup_rows = dashboard._matchup_rows(conn, where, params)
+        land = dashboard._deck_land_profile(conn, where, params)
+        loss_land = dashboard._deck_land_profile(conn, f"{where} AND g.outcome = 'loss'", params)
+        losses = _loss_rows(conn, where, params, hide_names)
+        deck_colors = dashboard._deck_color_map(conn, [deck]).get(deck, "") if deck else ""
+
+    ranked = [0, 0]
+    unranked = [0, 0]
+    play = [0, 0]
+    draw = [0, 0]
+    labels = set()
+    first: Optional[str] = None
+    last: Optional[str] = None
+    for raw_format, best_of, wins, losses_count, pw, pl, dw, dl, start, end in split_rows:
+        side = ranked if dashboard._is_constructed_ranked_format(raw_format) else unranked
+        side[0] += int(wins or 0)
+        side[1] += int(losses_count or 0)
+        play[0] += int(pw or 0)
+        play[1] += int(pl or 0)
+        draw[0] += int(dw or 0)
+        draw[1] += int(dl or 0)
+        labels.add(format_label(raw_format, default_best_of=int(best_of or 1)))
+        if start and (first is None or start < first):
+            first = start
+        if end and (last is None or end > last):
+            last = end
+    if fmt:
+        labels = {format_label(fmt)}
+    if len(labels) > 1:
+        # Ranked and casual games of one format: the format alone.
+        labels = {_QUEUE_TAG.sub("", text) for text in labels}
+    label = next(iter(labels)) if len(labels) == 1 else None
+
+    play_record = _record(*play)
+    draw_record = _record(*draw)
+    matchups, matchups_rest = _matchups(matchup_rows)
+    flood_losses = int(loss_land.get("flood_games") or 0)
+    screw_losses = int(loss_land.get("screw_games") or 0)
+    return {
+        "deck": deck,
+        "deck_colors": deck_colors,
+        "format": fmt,
+        "format_label": label,
+        "period": {"since": since, "until": until, "days": days, "first": first, "last": last},
+        "games": summary["games"],
+        "wins": summary["wins"],
+        "losses": summary["losses"],
+        "draws": summary["draws"],
+        "win_rate": summary["win_rate"],
+        "ranked": _record(*ranked),
+        "unranked": _record(*unranked),
+        "play": play_record,
+        "draw": draw_record,
+        "flood_games": int(land.get("flood_games") or 0),
+        "screw_games": int(land.get("screw_games") or 0),
+        "normal_games": int(land.get("normal_games") or 0),
+        "classified_games": int(land.get("classified_games") or 0),
+        "flood_losses": flood_losses,
+        "screw_losses": screw_losses,
+        # The deck's land count from its newest registered list (one deck only).
+        "deck_lands": land.get("lands") if deck else None,
+        "deck_size": land.get("deck_size") if deck else None,
+        "avg_turns": profile["avg_turns"],
+        "standouts": _standouts(
+            play_record,
+            draw_record,
+            matchups,
+            summary["losses"],
+            flood_losses,
+            screw_losses,
+        ),
+        "matchups": matchups,
+        "matchups_rest": matchups_rest,
+        "loss_games": losses,
+        "reviews": [],
+    }
+
+
+def _flag(query: Dict[str, List[str]], key: str, default: bool) -> bool:
+    value = (query.get(key) or [""])[0].strip().lower()
+    if value in ("0", "false", "no", "off"):
+        return False
+    if value in ("1", "true", "yes", "on"):
+        return True
+    return default
+
+
+def handle_get(
+    path: str, query: Dict[str, List[str]], db_path: Path
+) -> Optional[Tuple[int, bytes]]:
+    """``GET /api/coach-report``: (status, JSON body), the body cached by
+    ``dashboard.cached_response`` like the other read pages; None for another path."""
+    if path != PATH:
+        return None
+    common = dashboard._parse_common_filters(query)
+    hide_names = _flag(query, "hide_names", True)
+    reviews = _flag(query, "reviews", False)
+    key = urlencode(
+        sorted(
+            (name, value)
+            for name, value in {
+                "deck": common["deck"],
+                "format": common["fmt"],
+                "days": common["days"],
+                "since": common["since"],
+                "until": common["until"],
+                "hide_names": int(hide_names),
+                "reviews": int(reviews),
+            }.items()
+            if value is not None
+        )
+    )
+    try:
+        body = dashboard.cached_response(
+            db_path,
+            path,
+            key,
+            lambda: dashboard.render_snapshot_json(
+                coach_report(
+                    db_path,
+                    deck=common["deck"],
+                    fmt=common["fmt"],
+                    days=common["days"],
+                    since=common["since"],
+                    until=common["until"],
+                    hide_names=hide_names,
+                    reviews=reviews,
+                )
+            ),
+        )
+    except FileNotFoundError as exc:
+        return 404, json.dumps({"error": str(exc)}).encode("utf-8")
+    return 200, body

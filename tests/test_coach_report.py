@@ -1,0 +1,221 @@
+"""The coach report's data (coach_report.py, GET /api/coach-report) over small
+hand-built histories."""
+
+import json
+import sqlite3
+from datetime import datetime, timedelta
+
+from mtga_tracker import coach_report, dashboard
+from tests.test_matchup_sideboard import BO3, _build, _game
+
+DECK = "Golgari Midrange"
+PLAYER = "Brightmoor"
+OPPONENT = "Quillfeather"
+
+
+def _history(tmp_path):
+    """Twelve Bo1 games and two Bo3 matches with one deck, a few with notes."""
+    bo1 = []
+    for day in range(12):
+        outcome = "win" if day % 3 else "loss"
+        opp = "Azorius Lifegain" if day % 2 else "Mono-Red Aggro"
+        bo1.append(
+            (
+                f"b{day}",
+                "Ladder",
+                1,
+                f"2026-06-{day + 1:02d}",
+                [_game(1, outcome, day % 2, opp=opp)],
+            )
+        )
+    matches = bo1 + [
+        ("m1", BO3, 3, "2026-06-20", [_game(1, "win"), _game(2, "loss", 0), _game(3, "win")]),
+        ("m2", BO3, 3, "2026-06-21", [_game(1, "loss", 0), _game(2, "loss", 1)]),
+    ]
+    db_path = _build(tmp_path, matches, deck=DECK)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE participants SET display_name = CASE role WHEN 'player' THEN ? ELSE ? END",
+            (PLAYER, OPPONENT),
+        )
+        conn.execute("UPDATE games SET total_turns = 9, outcome_reason = 'You conceded'")
+        conn.execute(
+            "INSERT INTO game_annotations (game_id, note, tags, updated_at) VALUES "
+            "('b0-1', ?, ?, '2026-06-01T10:00:00')",
+            (
+                f"{OPPONENT} drew [Quillfeather's Charm] three times; {PLAYER}'s hand was slow.",
+                f"Shuffler,{OPPONENT} again",
+            ),
+        )
+    return db_path
+
+
+def _walk(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _walk(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _walk(item)
+    else:
+        yield value
+
+
+def test_totals_and_the_deck_page_agree(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    detail = dashboard.deck_detail(db_path, DECK)
+    summary = detail["summary"]
+    assert (report["games"], report["wins"], report["losses"], report["win_rate"]) == (
+        summary["games"],
+        summary["wins"],
+        summary["losses"],
+        summary["win_rate"],
+    )
+    assert report["avg_turns"] == detail["profile"]["avg_turns"]
+    assert report["flood_games"] == detail["land_profile"]["flood_games"]
+    assert report["screw_games"] == detail["land_profile"]["screw_games"]
+    assert len(report["loss_games"]) == summary["losses"]
+    # Newest first.
+    starts = [row["started_at"] for row in report["loss_games"]]
+    assert starts == sorted(starts, reverse=True)
+    # The Matchups rows, most faced first.
+    assert [row["games"] for row in report["matchups"]] == sorted(
+        (row["games"] for row in report["matchups"]), reverse=True
+    )
+    assert sum(row["games"] for row in report["matchups"]) + report["matchups_rest"][
+        "games"
+    ] == sum(row["games"] for row in detail["matchups"])
+    assert report["reviews"] == []
+
+
+def test_play_and_draw_follow_went_first(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    with sqlite3.connect(db_path) as conn:
+        counts = dict(
+            conn.execute(
+                "SELECT p.went_first || g.outcome, COUNT(*) FROM games g "
+                "JOIN participants p ON p.game_id = g.id AND p.role = 'player' GROUP BY 1"
+            ).fetchall()
+        )
+    assert report["play"]["wins"] == counts.get("1win", 0)
+    assert report["play"]["losses"] == counts.get("1loss", 0)
+    assert report["draw"]["wins"] == counts.get("0win", 0)
+    assert report["draw"]["losses"] == counts.get("0loss", 0)
+    assert report["ranked"]["wins"] + report["unranked"]["wins"] == report["wins"]
+
+
+def test_names_are_hidden_and_never_in_the_payload(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK, hide_names=True)
+    noted = next(row for row in report["loss_games"] if row["note"])
+    assert noted["note"] == (
+        "Opponent drew [Quillfeather's Charm] three times; your hand was slow."
+    )
+    assert noted["tags"] == ["Shuffler", "Opponent again"]
+    for value in _walk(report):
+        if isinstance(value, str):
+            assert PLAYER not in value
+            # Only the card name in brackets keeps the word.
+            assert OPPONENT not in value.replace("[Quillfeather's Charm]", "")
+
+    shown = coach_report.coach_report(db_path, deck=DECK, hide_names=False)
+    noted = next(row for row in shown["loss_games"] if row["note"])
+    assert noted["note"].startswith(f"{OPPONENT} drew")
+    # The player's own name never.
+    assert PLAYER not in json.dumps(shown, ensure_ascii=False)
+
+
+def test_last_days_are_calendar_days(tmp_path):
+    db_path = _history(tmp_path)
+    now = datetime.now()
+    start = dashboard._day_window_start(7, now)
+    inside = start + timedelta(minutes=5)
+    outside = start - timedelta(minutes=5)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE games SET started_at = ? WHERE id = 'b0-1'",
+            (inside.isoformat(timespec="seconds"),),
+        )
+        conn.execute(
+            "UPDATE games SET started_at = ? WHERE id = 'b3-1'",
+            (outside.isoformat(timespec="seconds"),),
+        )
+    report = coach_report.coach_report(db_path, deck=DECK, days=7)
+    assert report["games"] == 1
+    assert [row["game_id"] for row in report["loss_games"]] == ["b0-1"]
+    assert report["period"]["days"] == 7
+
+
+def test_standouts_are_computed_and_at_most_three(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    kinds = [item["kind"] for item in report["standouts"]]
+    assert 0 < len(kinds) <= 3
+    assert len(set(kinds)) == len(kinds)
+    assert all(item["title"] and item["text"] for item in report["standouts"])
+
+    play = {"wins": 9, "losses": 9, "win_rate": 50.0}
+    draw = {"wins": 18, "losses": 10, "win_rate": 64.3}
+    rows = [
+        {
+            "opponent_deck": "Azorius Lifegain",
+            "games": 7,
+            "wins": 7,
+            "losses": 0,
+            "win_rate": 100.0,
+        },
+        {"opponent_deck": "Mono-Red Aggro", "games": 4, "wins": 2, "losses": 2, "win_rate": 50.0},
+        {"opponent_deck": "Dimir Doomsday", "games": 2, "wins": 0, "losses": 2, "win_rate": 0.0},
+        {"opponent_deck": "Temur Kona", "games": 2, "wins": 0, "losses": 2, "win_rate": 0.0},
+        {"opponent_deck": None, "games": 9, "wins": 0, "losses": 9, "win_rate": 0.0},
+    ]
+    out = coach_report._standouts(play, draw, rows, 19, 1, 0)
+    assert [item["kind"] for item in out] == ["play_draw", "best_matchup", "worst_matchup"]
+    assert out[0]["title"] == "Better on the draw."
+    assert out[0]["text"] == "64.3% on the draw against 50% on the play, over 28 and 18 games."
+    assert out[1]["title"] == "7–0 against Azorius Lifegain,"
+    assert out[1]["text"] == "the most-faced deck."
+    assert out[2]["title"] == "0–2 against Dimir Doomsday and Temur Kona."
+    assert out[2]["text"] == "Small samples."
+    # Too few games on a side: no play / draw line, and the mana line takes its place.
+    out = coach_report._standouts({"wins": 0, "losses": 9, "win_rate": 0.0}, draw, rows, 19, 1, 0)
+    assert [item["kind"] for item in out] == ["best_matchup", "worst_matchup", "mana"]
+    assert out[2]["title"] == "Mana in 1 of 19 losses:"
+
+
+def test_a_period_with_no_games_gives_zeros(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK, since="2030-01-01")
+    assert report["games"] == 0
+    assert report["loss_games"] == [] and report["matchups"] == []
+    assert report["standouts"] == []
+
+
+def test_every_deck_and_one_format_label(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path)
+    assert report["deck"] is None and report["deck_lands"] is None
+    assert report["games"] == 17
+    assert report["format_label"] is None
+    bo1 = coach_report.coach_report(db_path, fmt="Ladder")
+    assert bo1["games"] == 12
+    assert bo1["format_label"] == "Standard Best-of-1 (Ranked)"
+
+
+def test_http_route(tmp_path):
+    from tests.test_sideboard_plans import _request
+
+    db_path = _history(tmp_path)
+    status, body = _request(db_path, "GET", f"/api/coach-report?deck={DECK.replace(' ', '%20')}")
+    assert status == 200
+    assert body["games"] == 17 and body["loss_games"][0]["note"] == ""
+    noted = next(row for row in body["loss_games"] if row["note"])
+    assert noted["note"].startswith("Opponent drew")
+    status, body = _request(
+        db_path, "GET", f"/api/coach-report?deck={DECK.replace(' ', '%20')}&hide_names=0"
+    )
+    noted = next(row for row in body["loss_games"] if row["note"])
+    assert noted["note"].startswith(OPPONENT)

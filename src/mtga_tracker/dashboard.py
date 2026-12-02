@@ -4442,6 +4442,55 @@ def dashboard_snapshot(
     }
 
 
+def _games_summary(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
+    """Games, wins, losses, draws and win rate of the games in view: the deck
+    page's summary, and the coach report's record (the two never disagree)."""
+    row = conn.execute(
+        f"""
+        SELECT
+          COUNT(*) AS games,
+          SUM(g.outcome = 'win') AS wins,
+          SUM(g.outcome = 'loss') AS losses,
+          SUM(g.outcome = 'draw') AS draws,
+          ROUND(100.0 * SUM(g.outcome = 'win') / NULLIF(SUM(g.outcome IN ('win', 'loss')), 0), 1) AS win_rate
+        FROM games g
+        WHERE {where}
+        """,
+        params,
+    ).fetchone()
+    return {
+        "games": int(row[0] or 0),
+        "wins": int(row[1] or 0),
+        "losses": int(row[2] or 0),
+        "draws": int(row[3] or 0),
+        "win_rate": row[4],
+    }
+
+
+def _games_profile(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
+    """Average length, turns and mulligans, and the share of games on the
+    play, of the games in view (the deck page's profile)."""
+    row = conn.execute(
+        f"""
+        SELECT
+          ROUND(AVG(g.duration_seconds), 0) AS avg_duration_seconds,
+          ROUND(AVG(g.total_turns), 1) AS avg_turns,
+          ROUND(AVG(COALESCE(p.mulligans, 0)), 2) AS avg_mulligans,
+          ROUND(100.0 * SUM(p.went_first = 1) / NULLIF(SUM(p.went_first IN (0, 1)), 0), 1) AS on_play_pct
+        FROM games g
+        JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+        WHERE {where}
+        """,
+        params,
+    ).fetchone()
+    return {
+        "avg_duration_seconds": row[0],
+        "avg_turns": row[1],
+        "avg_mulligans": row[2],
+        "on_play_pct": row[3],
+    }
+
+
 def deck_detail(
     db_path: Path = DEFAULT_DB_PATH,
     deck_name: str = "(unknown)",
@@ -4461,20 +4510,8 @@ def deck_detail(
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
-        summary = conn.execute(
-            f"""
-            SELECT
-              COUNT(*) AS games,
-              SUM(g.outcome = 'win') AS wins,
-              SUM(g.outcome = 'loss') AS losses,
-              SUM(g.outcome = 'draw') AS draws,
-              ROUND(100.0 * SUM(g.outcome = 'win') / NULLIF(SUM(g.outcome IN ('win', 'loss')), 0), 1) AS win_rate
-            FROM games g
-            WHERE {where}
-            """,
-            params,
-        ).fetchone()
-        if not summary or not summary[0]:
+        summary = _games_summary(conn, where, params)
+        if not summary["games"]:
             raise LookupError(f"No recorded games for deck: {deck_name}")
         # Last played ignores the page filters: it describes the deck itself.
         deck_where, deck_params = _games_filter(deck_name, None, None, db_path=db_path)
@@ -4482,19 +4519,7 @@ def deck_detail(
             f"SELECT MAX(COALESCE(g.started_at, g.ended_at)) FROM games g WHERE {deck_where}",
             deck_params,
         ).fetchone()[0]
-        profile = conn.execute(
-            f"""
-            SELECT
-              ROUND(AVG(g.duration_seconds), 0) AS avg_duration_seconds,
-              ROUND(AVG(g.total_turns), 1) AS avg_turns,
-              ROUND(AVG(COALESCE(p.mulligans, 0)), 2) AS avg_mulligans,
-              ROUND(100.0 * SUM(p.went_first = 1) / NULLIF(SUM(p.went_first IN (0, 1)), 0), 1) AS on_play_pct
-            FROM games g
-            JOIN participants p ON p.game_id = g.id AND p.role = 'player'
-            WHERE {where}
-            """,
-            params,
-        ).fetchone()
+        profile = _games_profile(conn, where, params)
         combat_rows = _combat_deck_rows(conn, where, params)
         combat_profile = combat_rows[0] if combat_rows else None
         interaction_profile = _interaction_deck_profile(conn, where, params)
@@ -4896,19 +4921,8 @@ def deck_detail(
         "deck_colors": deck_colors,
         "last_played": last_played,
         "deck_export": deck_export,
-        "summary": {
-            "games": int(summary[0] or 0),
-            "wins": int(summary[1] or 0),
-            "losses": int(summary[2] or 0),
-            "draws": int(summary[3] or 0),
-            "win_rate": summary[4],
-        },
-        "profile": {
-            "avg_duration_seconds": profile[0],
-            "avg_turns": profile[1],
-            "avg_mulligans": profile[2],
-            "on_play_pct": profile[3],
-        },
+        "summary": summary,
+        "profile": profile,
         "combat_profile": combat_profile,
         "interaction_profile": interaction_profile,
         "played_mana": played_mana,
@@ -9670,6 +9684,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 json.dumps(body_json).encode("utf-8"),
                 "application/json; charset=utf-8",
                 {"Cache-Control": "no-store"},
+            )
+            return
+        if request_path == "/api/coach-report":
+            # The coach report's data (coach_report.py), cached like the pages.
+            from . import coach_report
+
+            try:
+                status, body = coach_report.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, b'{"error": "Not found"}')
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                status = 500
+                body = json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode("utf-8")
+            _send_bytes(
+                self, status, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
             )
             return
         if request_path == "/api/matchup/sideboard":

@@ -239,6 +239,18 @@ def build_requests(
         requests.append(
             (f"typed.{_slug(text)}", lambda text=text: d.search_cards(db_path, text, 25))
         )
+    # The coach report (a checkout from before it has none), over one deck and
+    # over every deck in the last 30 days.
+    try:
+        from mtga_tracker import coach_report
+    except ImportError:
+        coach_report = None
+    if coach_report is not None:
+        if top_deck:
+            requests.append(
+                ("coach.deck", lambda: coach_report.coach_report(db_path, deck=top_deck))
+            )
+        requests.append(("coach.days-30", lambda: coach_report.coach_report(db_path, days=30)))
     # Distinct names can share a slug; keep every request.
     seen: Dict[str, int] = {}
     unique: List[Tuple[str, Callable[[], Any]]] = []

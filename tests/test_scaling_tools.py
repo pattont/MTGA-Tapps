@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mtga_tracker import dashboard
+from mtga_tracker import coach_report, dashboard
 from tests.test_dashboard import _sample_dashboard_db
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -142,6 +142,8 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "opponents": dashboard.opponents_list(db_path),
                     "matchup": dashboard.matchup_detail(db_path, "Red Burn"),
                     "search": dashboard.global_search(db_path, "Boros", 8),
+                    "coach": coach_report.coach_report(db_path, deck="Boros Mouse"),
+                    "coach_all": coach_report.coach_report(db_path),
                 },
                 sort_keys=True,
                 default=str,
@@ -164,6 +166,9 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     assert read_everything() == unlimited
     assert unlimited["games"]["total"] > limit
     assert unlimited["matchup"]["games"] > limit
+    assert unlimited["coach_all"]["games"] > limit
+    # The coach report's losses are read in more than one slice of ids.
+    assert len(unlimited["coach_all"]["loss_games"]) > 40
     assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
 
 
