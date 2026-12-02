@@ -47,6 +47,14 @@ type Answer = { key: string; data: CoachReportData } | { key: string; message: s
 
 type Load = { state: 'loading' } | { state: 'ready'; data: CoachReportData } | { state: 'error'; message: string };
 
+/** What the saved second opinions box holds: game reviews of losses in view, the deck's losses review, or both. */
+function savedOpinionsText(games: number, losses: boolean): string {
+  const gamesText = games === 1 ? 'One loss has one' : `${games} losses have one`;
+  if (games > 0 && losses) return `${gamesText}, and your losses review. Each is marked as an AI opinion in the report`;
+  if (losses) return 'Your losses review. Marked as an AI opinion in the report';
+  return games === 1 ? 'One loss has one. Marked as an AI opinion in the report' : `${gamesText}. Each is marked as an AI opinion in the report`;
+}
+
 export function CoachReportDialog({
   decks,
   start = {},
@@ -120,7 +128,8 @@ export function CoachReportDialog({
   const fileBase = coachFileBase({ deck: deck || null, until: rangeUntil ?? data?.period.last ?? null });
   // The last answer's count keeps the box in place while a new answer is read.
   const reviewsAvailable = answer && 'data' in answer ? (answer.data.reviews_available ?? 0) : 0;
-  const includeReviews = withReviews && reviewsAvailable > 0;
+  const lossesReviewAvailable = answer && 'data' in answer ? Boolean(answer.data.losses_review_available) : false;
+  const includeReviews = withReviews && (reviewsAvailable > 0 || lossesReviewAvailable);
   const nothingIncluded = !summary && lossesChoice === 'none' && !includeReviews;
   const ready = Boolean(data?.games);
 
@@ -238,16 +247,12 @@ export function CoachReportDialog({
               <small>{listed ? `Adds about 1 page per loss (${listed})` : 'Adds about 1 page per loss'}</small>
             </span>
           </label>
-          {reviewsAvailable > 0 ? (
+          {reviewsAvailable > 0 || lossesReviewAvailable ? (
             <label className="coach-check">
               <input type="checkbox" checked={withReviews} onChange={(event) => setWithReviews(event.target.checked)} />
               <span>
                 Saved second opinions <span className="so-ai-tag coach-ai-tag">AI</span>
-                <small>
-                  {reviewsAvailable === 1
-                    ? 'One loss has one. Marked as an AI opinion in the report'
-                    : `${reviewsAvailable} losses have one. Each is marked as an AI opinion in the report`}
-                </small>
+                <small>{savedOpinionsText(reviewsAvailable, lossesReviewAvailable)}</small>
               </span>
             </label>
           ) : null}

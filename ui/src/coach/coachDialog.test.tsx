@@ -114,6 +114,19 @@ describe('CoachReportDialog', () => {
     expect(screen.queryByRole('checkbox', { name: /Saved second opinions/ })).toBeNull();
   });
 
+  it("offers the deck's losses review on its own", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        asked.push(String(input));
+        return Response.json(coachData({ losses_review_available: 1 }));
+      }),
+    );
+    await open();
+    expect(screen.getByRole('checkbox', { name: /Saved second opinions/ })).not.toBeChecked();
+    expect(screen.getByText(/Your losses review\. Marked as an AI opinion in the report/)).toBeInTheDocument();
+  });
+
   it('offers the saved second opinions when there are some, and asks for them when ticked', async () => {
     vi.stubGlobal(
       'fetch',

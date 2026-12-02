@@ -308,3 +308,72 @@ def test_a_plain_saved_review_keeps_its_text(tmp_path):
     [review] = coach_report.coach_report(db_path, deck=DECK, reviews=True)["reviews"]
     assert review["status"] == "plain" and review["text"] == "You lost."
     assert review["verdict"] is None and review["moments"] == []
+
+
+def _save_losses_review(db_path, game_ids, opponent=None, **extra):
+    from mtga_tracker import ai_reviews
+
+    reply = {
+        "summary": f"{OPPONENT} raced you in most of these.",
+        "patterns": [
+            {
+                "title": "Behind early",
+                "games": ["A", "B"],
+                "explanation": f"{PLAYER}'s hands were slow.",
+                "kind": "play",
+                "advice": "Mulligan slow hands.",
+            }
+        ],
+        "luck_note": "Lands were normal.",
+        "next_steps": ["Watch game A."],
+        "confidence": "medium",
+    }
+    values = dict(
+        kind="losses",
+        provider="openai",
+        model="gpt-6-luna",
+        prompt_version=1,
+        status="structured",
+        reply_text="{}",
+        reply_json=reply,
+        input_chars=7_000,
+        cut_level=0,
+        usage_id=None,
+        own_deck=DECK,
+        opponent=opponent,
+        scope={"game_ids": game_ids, "losses_total": 6, "n": 5},
+    )
+    values.update(extra)
+    return ai_reviews.save_review(db_path, **values)
+
+
+def test_the_decks_losses_review_needs_the_feature_and_the_ask(tmp_path):
+    from mtga_tracker import ai_settings, deck_llm
+
+    db_path = _history(tmp_path)
+    before = coach_report.coach_report(db_path, deck=DECK, reviews=True)
+    assert "losses_review" not in before and "losses_review_available" not in before
+    losses = [row["game_id"] for row in before["loss_games"]][:2]
+    _save_losses_review(db_path, losses)
+    # One for one opponent deck only is not the deck's.
+    _save_losses_review(db_path, losses, opponent="Lifegain")
+    report = coach_report.coach_report(db_path, deck=DECK, reviews=True)
+    assert report["losses_review_available"] == 1
+    review = report["losses_review"]
+    assert review["model"] == "gpt-6-luna" and review["losses_sent"] == 2
+    assert [game["letter"] for game in review["games"]] == ["A", "B"]
+    assert [game["game_id"] for game in review["games"]] == losses
+    assert review["games"][0]["total_turns"] == 9
+    assert review["patterns"][0]["games"] == ["A", "B"]
+    # Names out, as in the notes.
+    assert review["summary"] == "Opponent raced you in most of these."
+    assert review["patterns"][0]["explanation"] == "Your hands were slow."
+    assert PLAYER not in json.dumps(review) and OPPONENT not in json.dumps(review)
+    # Not asked for: only that there is one. Every deck: none.
+    plain = coach_report.coach_report(db_path, deck=DECK)
+    assert "losses_review" not in plain and plain["losses_review_available"] == 1
+    assert "losses_review_available" not in coach_report.coach_report(db_path, reviews=True)
+    # The feature off: nothing.
+    ai_settings.save({"losses_review": False}, deck_llm.settings_path())
+    off = coach_report.coach_report(db_path, deck=DECK, reviews=True)
+    assert "losses_review" not in off and "losses_review_available" not in off

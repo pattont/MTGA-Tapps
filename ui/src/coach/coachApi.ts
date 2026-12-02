@@ -69,6 +69,34 @@ export interface CoachReview {
   text: string | null;
 }
 
+/** The deck's newest losses review (Second opinion on your losses), names already out. */
+export interface CoachLossesReview {
+  provider: string;
+  provider_label: string;
+  model: string;
+  created_at: string;
+  status: 'structured' | 'plain';
+  losses_sent: number;
+  losses_total: number | null;
+  summary: string | null;
+  patterns: Array<{ title: string; games: string[]; explanation: string; kind: string | null; advice: string | null }>;
+  luck_note: string | null;
+  next_steps: string[];
+  /** A plain reply's text (null for a structured one). */
+  text: string | null;
+  /** The losses it read, lettered A (newest) on. */
+  games: Array<{
+    letter: string;
+    game_id: string;
+    started_at: string | null;
+    opponent_deck: string | null;
+    colors: string;
+    went_first: boolean | null;
+    total_turns: number | null;
+    outcome_reason: string | null;
+  }>;
+}
+
 export interface CoachReportData {
   deck: string | null;
   deck_colors: string;
@@ -101,6 +129,10 @@ export interface CoachReportData {
   reviews: CoachReview[];
   /** Losses in view with a saved game review, while Game review is on; absent at 0. */
   reviews_available?: number;
+  /** The deck's newest losses review, when asked for (`reviews=1`) and Losses review is on. */
+  losses_review?: CoachLossesReview;
+  /** 1 when the deck has a losses review and Losses review is on; absent otherwise. */
+  losses_review_available?: number;
 }
 
 export interface CoachReportParams {

@@ -359,10 +359,15 @@ def coach_report(
     """The coach report's payload. A period with no games gives zeros, not an
     error, so the dialog can say so. ``reviews`` asks for the saved game
     reviews of the losses in view (only while Settings → AI and Game review
-    are on; ``reviews_available`` counts them either way)."""
+    are on; ``reviews_available`` counts them either way) and, for one deck,
+    its newest losses review against every opponent (only while Losses review
+    is on; ``losses_review_available`` says there is one either way). Both
+    counts are left out when there is nothing, so a history without saved
+    answers reads exactly as before."""
     from . import ai_settings, deck_llm
 
     reviews_on = ai_settings.feature_enabled("game", deck_llm.settings_path())
+    losses_on = ai_settings.feature_enabled("losses", deck_llm.settings_path())
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
@@ -379,6 +384,7 @@ def coach_report(
         names: Dict[str, Tuple[List[str], List[str]]] = {}
         losses = _loss_rows(conn, where, params, hide_names, names)
         saved = _saved_reviews(conn, losses, names) if reviews_on else []
+        losses_review = _saved_losses_review(conn, deck, hide_names) if losses_on and deck else None
         deck_colors = dashboard._deck_color_map(conn, [deck]).get(deck, "") if deck else ""
 
     ranked = [0, 0]
@@ -455,7 +461,78 @@ def coach_report(
         # Losses in view with a saved game review, while the feature is on (left
         # out at 0, so a history without any reads exactly as before).
         payload["reviews_available"] = len(saved)
+    if losses_review:
+        payload["losses_review_available"] = 1
+        if reviews:
+            payload["losses_review"] = losses_review
     return payload
+
+
+def _saved_losses_review(
+    conn: sqlite3.Connection, deck: str, hide_names: bool
+) -> Optional[Dict[str, Any]]:
+    """The deck's newest losses review against every opponent, its words
+    through the name rule with the names of the losses it read, and those
+    losses by letter (A newest), read as the report reads its losses."""
+    from . import ai_reviews
+    from .ai_losses import letter
+
+    review = ai_reviews.latest_losses(conn, deck)
+    if review is None:
+        return None
+    scope = review.get("scope") or {}
+    game_ids = [str(game_id) for game_id in scope.get("game_ids") or []]
+    names: Dict[str, Tuple[List[str], List[str]]] = {}
+    rows: Dict[str, Dict[str, Any]] = {}
+    for marks, chunk in dashboard._in_chunks(game_ids):
+        for row in _loss_rows(conn, f"g.id IN ({marks})", list(chunk), hide_names, names):
+            rows[row["game_id"]] = row
+    opponents = sorted({name for pair in names.values() for name in pair[0]})
+    players = sorted({name for pair in names.values() for name in pair[1]})
+
+    def clean(text: Any) -> str:
+        return scrub(str(text or ""), opponent_names=opponents, player_names=players).strip()
+
+    reply = review.get("reply") or {}
+    structured = review.get("status") == "structured" and bool(reply)
+    return {
+        "provider": review["provider"],
+        "provider_label": review["provider_label"],
+        "model": review["model"],
+        "created_at": review["created_at"],
+        "status": review["status"],
+        "losses_sent": len(game_ids),
+        "losses_total": scope.get("losses_total"),
+        "summary": clean(reply.get("summary")) if structured else None,
+        "patterns": [
+            {
+                "title": clean(pattern.get("title")),
+                "games": [str(item) for item in pattern.get("games") or []],
+                "explanation": clean(pattern.get("explanation")),
+                "kind": pattern.get("kind"),
+                "advice": clean(pattern.get("advice")) or None,
+            }
+            for pattern in (reply.get("patterns") or [] if structured else [])
+        ],
+        "luck_note": (clean(reply.get("luck_note")) or None) if structured else None,
+        "next_steps": [
+            clean(item) for item in (reply.get("next_steps") or [] if structured else [])
+        ],
+        "text": None if structured else clean(review.get("text")),
+        "games": [
+            {
+                "letter": letter(index),
+                "game_id": game_id,
+                "started_at": (rows.get(game_id) or {}).get("started_at"),
+                "opponent_deck": (rows.get(game_id) or {}).get("opponent_deck"),
+                "colors": (rows.get(game_id) or {}).get("colors") or "",
+                "went_first": (rows.get(game_id) or {}).get("went_first"),
+                "total_turns": (rows.get(game_id) or {}).get("total_turns"),
+                "outcome_reason": (rows.get(game_id) or {}).get("outcome_reason"),
+            }
+            for index, game_id in enumerate(game_ids)
+        ],
+    }
 
 
 def _saved_reviews(

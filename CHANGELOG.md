@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Matchups section shows your record against each deck, with each of yours, any game can be shared: a post for X, a YouTube upload or a PDF report, and an AI can give you a second opinion on any game and suggest a sideboard plan against any deck, with your own key or a model on your computer.**
+**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Matchups section shows your record against each deck, with each of yours, any game can be shared: a post for X, a YouTube upload or a PDF report, and an AI can give you a second opinion on any game, read your last losses with a deck together and suggest a sideboard plan against any deck, with your own key or a model on your computer.**
 
 ### Opponent deck names
 
@@ -82,6 +82,14 @@
 - **Checked against your list.** A card brought in must be in your sideboard and a card taken out in your main deck, never more copies than you have. Anything else is left out, and the card says what was. A plan that brings in more than it takes out is shown that way, not fixed.
 - **Yours only when you say so.** **Use as my plan** saves it as your plan, which the overlay shows between games, with the note "Suggested by AI" and its date; **Edit first** opens it in the editor; **Ask again** asks once more. A suggestion is never saved as your plan by itself. When your list changes after a suggestion, the card says so.
 - **Never your name or your opponent's**, as with the game review. Suggestions are saved with the deck and the opponent deck; **Settings → AI** has a **Sideboard plan** card to turn it off, count them and delete them.
+
+### Second opinion on your losses
+
+- **What keeps going wrong with a deck.** A deck's page has a **Second opinion on your losses** section after Matchups. Pick your **last 5, 10 or 20 losses** with it, against every opponent or one opponent deck, and click **Get a second opinion**: your AI provider reads a short summary of each loss together (the opponent's deck and colors, play or draw, mulligans, how it ended, life every few turns, lands seen against what the deck should draw, your spells by the turn you cast them, their key cards, and your note and tags) and looks for what repeats. It needs at least three losses; with fewer the section stays away.
+- **On a matchup page too.** An opponent deck's Overview tab has the same section for your deck in the page's filters, against that deck only ("Second opinion on your losses to Lifegain").
+- **The answer:** a strip of your losses lettered A, B, C… (each opens its game), the short version, the patterns it found, each tagged play, deck, matchup or luck with the games that show it (point at one and its losses light up), a luck card with a chart of lands seen against expected in each game, and next steps. A pattern that names a game it was not sent loses that letter, and the answer says so.
+- **The cost before you click and after the answer**, as with the game review, and **What is sent** shows the exact text. Never your name or your opponents'. Saved with the deck; **Look again** asks once more with the number of losses you pick. **Settings → AI** has a **Losses review** card to turn it off, count the saved reviews and delete them.
+- **In the coach report.** For one deck, **Saved second opinions** also includes the deck's newest losses review, marked as an AI opinion from game summaries, with its patterns, next steps and the losses it read by letter.
 
 ### Damage counted correctly
 

@@ -9,7 +9,7 @@ import { endReason } from '../../share/endReason';
 import { num } from '../../share/pdf/layout';
 import { printable, printableName } from '../../share/pdf/text';
 import type { ReportThemeName } from '../../share/pdf/theme';
-import type { CoachLoss, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
+import type { CoachLoss, CoachLossesReview, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
 
 export type LossesChoice = 'all' | 'notes' | 'none';
 
@@ -91,6 +91,22 @@ export interface CoachReviewRow {
   text: string | null;
 }
 
+/** The deck's losses review as the report prints it: marked AI, its losses by letter. */
+export interface CoachLossesReviewRow {
+  mark: 'AI';
+  /** "Your 10 newest losses of 19, read together". */
+  heading: string;
+  /** "An AI opinion from game summaries, gpt-6-luna, 1 Dec 2026". */
+  label: string;
+  summary: string | null;
+  patterns: Array<{ title: string; games: string; kind: string | null; text: string }>;
+  luck: string | null;
+  nextSteps: string[];
+  /** "A  23 Nov · vs Selesnya Counters · turn 18". */
+  key: Array<{ letter: string; text: string }>;
+  text: string | null;
+}
+
 export interface CoachReportModel {
   theme: ReportThemeName;
   /** The document's title metadata. */
@@ -128,6 +144,8 @@ export interface CoachReportModel {
   reviews: CoachReviewRow[];
   /** Page 1's teaser: the newest of them. */
   reviewTeaser: CoachReviewRow | null;
+  /** The deck's losses review, printed before the game reviews (null when left out). */
+  lossesReview: CoachLossesReviewRow | null;
 }
 
 /** Losses on page 1's table; the rest are on page 2. */
@@ -303,6 +321,39 @@ function reviewRow(review: CoachReview): CoachReviewRow {
   };
 }
 
+const KIND_WORDS: Record<string, string> = { play: 'Play', deck: 'Deck', matchup: 'Matchup', luck: 'Luck' };
+
+function lossesReviewRow(review: CoachLossesReview): CoachLossesReviewRow {
+  const made = parsed(review.created_at);
+  const sent = review.losses_sent;
+  const total = review.losses_total ?? sent;
+  return {
+    mark: 'AI',
+    heading:
+      total > sent
+        ? `Your ${plural(sent, 'newest loss', 'newest losses')} of ${total}, read together`
+        : `Your ${plural(sent, 'loss', 'losses')}, read together`,
+    label: `An AI opinion from game summaries, ${printable(review.model)}, ${made ? DAY_YEAR.format(made) : '–'}`,
+    summary: review.summary ? printable(review.summary) : null,
+    patterns: review.patterns.map((pattern) => ({
+      title: printable(pattern.title),
+      games: pattern.games.join(' '),
+      kind: pattern.kind ? (KIND_WORDS[pattern.kind] ?? null) : null,
+      text: printable([pattern.explanation, pattern.advice ? `Try: ${pattern.advice}` : ''].filter(Boolean).join(' ')),
+    })),
+    luck: review.luck_note ? printable(review.luck_note) : null,
+    nextSteps: review.next_steps.map((item) => printable(item)).filter(Boolean),
+    key: review.games.map((game) => {
+      const opponent = game.opponent_deck ? printableName(game.opponent_deck, '') : '';
+      const against = opponent || colorComboLabel(game.colors) || 'Unknown deck';
+      const parts = [shortDate(game.started_at), `vs ${against}`];
+      if (game.total_turns) parts.push(`turn ${game.total_turns}`);
+      return { letter: game.letter, text: parts.join(' · ') };
+    }),
+    text: review.text ? printable(review.text) : null,
+  };
+}
+
 /** The report's model. Losses are listed newest first, as the payload gives them. */
 export function coachReportModel(data: CoachReportData, options: CoachReportOptions): CoachReportModel {
   const deckTitle = data.deck ? printableName(data.deck, 'Unknown deck') : 'All decks';
@@ -337,7 +388,8 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
         : `Page 2: the ${plural(listed.length, 'loss', 'losses')} with your notes.`;
     if (options.include.turnTables) pageNote += ' Then each loss turn by turn.';
   }
-  const reviewCount = options.include.reviews ? (data.reviews ?? []).length : 0;
+  const lossesReview = options.include.reviews && data.losses_review ? lossesReviewRow(data.losses_review) : null;
+  const reviewCount = options.include.reviews ? (data.reviews ?? []).length + (lossesReview ? 1 : 0) : 0;
   if (reviewCount) {
     const said = `${plural(reviewCount, 'saved second opinion')} (AI) in full`;
     pageNote = pageNote ? `${pageNote} ${said.charAt(0).toUpperCase()}${said.slice(1)} after the losses.` : `${said.charAt(0).toUpperCase()}${said.slice(1)} on the next pages.`;
@@ -362,5 +414,6 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     turnGameIds: options.include.turnTables ? listed.map((row) => row.gameId) : [],
     reviews,
     reviewTeaser: reviews[0] ?? null,
+    lossesReview,
   };
 }

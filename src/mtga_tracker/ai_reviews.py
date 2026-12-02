@@ -312,6 +312,18 @@ def latest_for_games(conn: sqlite3.Connection, game_ids: Iterable[str]) -> Dict[
     return found
 
 
+def latest_losses(conn: sqlite3.Connection, own_deck: str) -> Optional[Dict[str, Any]]:
+    """The newest losses review of ``own_deck`` against every opponent (the
+    coach report), on the caller's connection; None without one or the tables."""
+    if not ai_store.tables_ready(conn):
+        return None
+    row = conn.execute(
+        _select("r.kind = 'losses' AND r.own_deck = ? AND r.opponent IS NULL") + " LIMIT 1",
+        (own_deck,),
+    ).fetchone()
+    return _row_body(row) if row else None
+
+
 def counts(db_path: Path) -> Dict[str, int]:
     """Saved answers per kind (Settings' cards); empty without the tables."""
     conn = _read(db_path)

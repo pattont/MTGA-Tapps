@@ -381,7 +381,17 @@ Primary code paths:
   review (`ai_reviews.latest_for_games`; verdict, answer, moments, takeaways or a plain
   text, question, model and date), through the same name rule as the notes;
   `reviews_available` counts them while the feature is on and is left out at 0, so a
-  history without reviews answers byte for byte as before.
+  history without reviews answers byte for byte as before. For one deck, while Losses
+  review is on, `losses_review_available` (1, else left out) says the deck has a losses
+  review against every opponent (`ai_reviews.latest_losses`), and with `reviews=1`
+  `losses_review` holds the newest: summary, patterns with their game letters, luck note,
+  next steps (or a plain text), model and date, and `games` (each letter's date, opponent
+  deck, colours, play/draw, turns and ending, read by `_loss_rows`), its words through the
+  name rule with the names of the losses it read. The dialog offers "Saved second
+  opinions" when either is there; the PDF prints the losses review first on the Second
+  opinions page (its heading "Your N newest losses of M, read together", "An AI opinion
+  from game summaries, <model>, <date>", the patterns, luck, next steps and the key to the
+  letters), and on page 1 when no game review is in it.
   `tests/test_scaling_tools.py` reads it over more games than SQLite binds, and
   `scripts/dashboard_payloads.py` dumps it (`coach.deck`, `coach.days-30`).
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
@@ -414,15 +424,13 @@ Primary code paths:
   "AI in Tapps Tracker" with the month's total and See requests,
   `AiUsageDialog.tsx`; then the AI provider card, the old Deck AI form moved there as
   `DeckAiForm`, with the model price table, beside a column of AI feature cards, Deck
-  AI first, then Game review and Sideboard plan (`ReviewDetails`, one per kind: its
+  AI first, then Game review, Sideboard plan and Losses review (`ReviewDetails`, one per kind: its
   switch, `review_counts.<kind>` saved answers, this month's requests and cost, and Delete
   through `POST /api/ai-review/remove {kind}`)). For a local provider the form
   shows Local model context and Wait for a local model (saved at once through `POST
   /api/settings/ai`). With the master off every card under it is `aria-disabled`, its body
   `inert`, and it says "AI is off. Nothing is sent to any AI provider."; the form asks
-  the provider for nothing, not even its model list. The Losses review switch has no card
-  yet: it arrives with its feature (stage 5 of `docs/plans/SECOND_OPINION_PLAN.md`), so no
-  switch controls nothing. `GET
+  the provider for nothing, not even its model list. `GET
   /api/settings` `ai` also carries `review_counts` (saved answers per kind), and each
   price entry's typical review uses the model's own medians once it has five reported
   game reviews (`ai_usage.calibrations`, `calibrated: true`). `#/settings?section=<id>`
@@ -491,7 +499,9 @@ Primary code paths:
   opponent=)` (`opponent` is `COLLATE NOCASE`; newest first, each
   with `reply` (the checked JSON), `text`, `scope` and `usage` from its `ai_usage` row,
   `provider_label` short: "OpenAI"), `latest_for_games(conn, ids)` (the coach report,
-  `_in_chunks`) and `counts` read only when the tables exist.
+  `_in_chunks`), `latest_losses(conn, deck)` (the deck's newest losses review against
+  every opponent, `opponent IS NULL`; the coach report) and `counts` read only when the
+  tables exist.
 - `src/mtga_tracker/ai_prompts.py`: what a game review sends. `build_game_prompt(db,
   game_id, question, budget_tokens=, chars_per_token=, max_tokens=)` reads
   `dashboard.game_detail` and `game_deck_cards` into one user message (GAME, YOUR LIST with
@@ -522,6 +532,33 @@ Primary code paths:
   on_play_vs_draw, at most 3 watch_for `{card, why}`, confidence) and
   `build_sideboard_prompt(db, deck, group_or_names, ...)` (a string is a group, a list exact
   names), built in `ai_sideboard.py`; `preview_text` heads it "the matchup".
+  `SYSTEM_LOSSES` (JSON reply: summary, patterns of title, games (letters), explanation,
+  kind play / deck / matchup / luck, advice; luck_note, next_steps, confidence; at most 4
+  patterns asked) and `build_losses_prompt(db, deck, opponent, n, ...)` (`opponent` None
+  for every opponent, a string for a group, a list for exact names), built in
+  `ai_losses.py`; `preview_text` heads it "the losses".
+- `src/mtga_tracker/ai_losses.py`: what a losses review sends. `scoped_games` picks the
+  deck's games (`_games_filter` on the deck, no page filter) and, against one opponent
+  deck, only constructed games against it through `_matchup_scopes` (a group with no
+  name among them raises LookupError); the record and the losses newest first. Under
+  `MIN_LOSSES` (3) `TooFewLosses` (a ValueError, "needs 3 losses"; 422
+  `too_few_losses`). The newest `n` (`LOSS_COUNTS` 5 / 10 / 20, default 10) are read in a
+  fixed number of statements, never per game: the coach report's `_loss_rows` (so each
+  loss reads exactly as its `loss_games` row), `game_card_summary` for both seats and the
+  printed `game_events` casts and life rows, all through `_in_chunks`. Each loss is a
+  block lettered A (newest) on (`letter`): date, format, opponent deck and colours, play
+  or draw, mulligans, the end and final life, lands seen against expected with the flags,
+  life every few turns, the player's spells by the turn first cast (the log's `cast`
+  rows; an older game without them lists its played cards without turns), the opponent's
+  nonland cards by plays ("Card #N" and lands left out), the note and tags. Free text (the
+  deck's name, the opponent deck asked for, each loss's opponent deck name and ending,
+  notes, tags) goes through `_free_text` with every real display name of the losses sent,
+  then `_check_names`. Cut levels to `MAX_CUT_LEVEL` 3 (`LIFE_POINTS`, `SPELLS`,
+  `OPPONENT_CARDS`, `NOTE_CHARS` per level); over budget at 3 `fits` is False. `scope`
+  carries `opponent` (`opponent_key`: the group, the name, several joined " / ", None for
+  every opponent), `asked`, `n`, `game_ids` (the letters' order), `losses_sent`,
+  `losses_total`, `games`, `wins`. Measured on a real 1,362-game copy: 10 losses about
+  1,500 tokens, 20 about 3,100 (2,500 at cut level 2).
 - `src/mtga_tracker/ai_sideboard.py`: what an AI sideboard plan sends. `sideboard_facts`
   reads `matchup_sideboard.matchup_sideboard` with no page filter (the deck's newest
   registered list, its Bo3 record before and after boarding, each finished match's swaps
@@ -554,23 +591,33 @@ Primary code paths:
   written back as the list spells it), adds up a card's lines and drops one over the
   list's copies, drops a card on both sides and a watch-for card they were never seen
   with, lists every drop in `dropped`, and keeps `in_total` / `out_total` as given (an
-  unbalanced plan is shown, never evened out); nothing usable is `plain`.
+  unbalanced plan is shown, never evened out); nothing usable is `plain`. A losses reply
+  (`letters=` the losses sent, A, B, ...) keeps a pattern's game letters only when they
+  were sent (upper case, each once; "Game C" reads as C) and lists the others in
+  `dropped`; a kind outside play / deck / matchup / luck becomes null; at most 5 patterns
+  and 3 next steps.
 - `src/mtga_tracker/ai_review_api.py`: Second Opinion's routes and its one job, for the
-  kinds `game` (`{kind, game_id, question?}`) and `sideboard` (`{kind, deck, group |
-  opponent_deck}`). `GET
+  kinds `game` (`{kind, game_id, question?}`), `sideboard` (`{kind, deck, group |
+  opponent_deck}`) and `losses` (`{kind, deck, n?, group? | opponent_deck?}`, `n` 5, 10
+  or 20, 10 when left out; neither opponent field for every opponent). `GET
   /api/ai-review/status` (always answers: switches, provider, `context_tokens`,
   `timeout_seconds`, the running `job` with its `game_id` or `deck` / `opponent`), `GET
   /api/ai-review?kind=game&game_id=` (`{ready,
   reviews, images}`: local cards.scryfall.io urls from `card_art.card_images` for each
   moment's card and the hands, no request) and `?kind=sideboard&deck=&group=` (the
   suggestions for that deck and plan group, each `stale` when the deck's newest list
-  digest is not the one in its `scope`; images of the cards they name); both lists live in
-  `ai_review_lists.py`. `GET /api/ai-review/job?id=`, `POST
+  digest is not the one in its `scope`; images of the cards they name) and
+  `?kind=losses&deck=[&group= | &opponent_deck=]` (`losses_list`: the reviews for that deck
+  and opponent key, every opponent's only without one; `loss_count` and `record` over the
+  games in scope; `loss_games`, the coach report's rows of the losses the newest reviews
+  read, by game id); the lists live in `ai_review_lists.py`. `GET /api/ai-review/job?id=`,
+  `POST
   .../estimate` (size, cut and `cost` from cached prices and `ai_usage.calibration`; no
   network; a sideboard estimate adds `evidence` (`bo3_matches`, `post_games`, `games`,
-  `cards_seen`) and `plan_group`), `.../preview` (`{text}`, exactly what is sent),
-  `.../start` (202; 409 `busy` / `no_provider` / `NOT_READY`, 422 `too_long` /
-  `name_left` / `no_decklist`), `.../cancel`, `.../remove`.
+  `cards_seen`) and `plan_group`; a losses estimate `losses` (`n`, `losses_sent`,
+  `losses_total`, `games`, `wins`) and `opponent`), `.../preview` (`{text}`, exactly what
+  is sent), `.../start` (202; 409 `busy` / `no_provider` / `NOT_READY`, 422 `too_long` /
+  `name_left` / `no_decklist` / `too_few_losses`), `.../cancel`, `.../remove`.
   Every route but status answers 403 while the master or the kind's switch is off; POSTs
   are local-origin JSON of at most 64 KB (`dashboard.py`), and only remove and a saved
   answer clear the response cache (the coach report reads answers). `start_job` builds the
@@ -579,7 +626,8 @@ Primary code paths:
   provider, `ai.local_timeout_seconds` for a local one; `ai_usage.log_usage` when a request
   went out (after a cancel only if the provider counted tokens); `parse_reply`;
   `ai_reviews.save_review` (a sideboard plan under `own_deck`, `own_deck_id` and the
-  plan group as `opponent`, the key the player's plans use; never a plan itself). Errors
+  plan group as `opponent`, the key the player's plans use; never a plan itself; a losses
+  review under `own_deck` and the opponent key, NULL for every opponent). Errors
   are worded for the page (`user_error`: "OpenAI did not
   accept the API key (401)", "No answer from LM Studio at localhost:1234 after 10
   minutes"). One job at a time; a finished job is kept 15 minutes. `job_running()` adds
@@ -618,6 +666,25 @@ Primary code paths:
   (`planFromSuggestion`: one `POST /api/sideboard-plans`, the note "Suggested by AI,
   <date>." first, capped at 2,000), Edit first (the editor with the lines) and Ask again;
   a stale suggestion says the list changed. `JobProgress` takes `subject` and `leaveNote`.
+  The losses review (`LossesReviewSection.tsx`, `useLossesReview.ts`, pure
+  `lossesReview.ts`; the pure module's name differs from the component's in more than case,
+  which macOS would not tell apart): on the deck page after Matchups (`deck-losses-review`,
+  with an Against select of Every opponent and the opponent groups of the deck's Matchups
+  rows with 3 or more losses, `lossOpponents`) and on a matchup page's Overview tab when
+  the filters name your deck (`matchup-losses-review`, that group or name, titled "Second
+  opinion on your losses to <name>"). Absent while Losses review is off or with fewer than
+  3 losses in scope. A Last 5 / 10 / 20 losses select (the saved review's number until
+  changed); ready (what it reads, the cost line, What is sent, ✦ Get a second opinion);
+  running (`JobProgress`, "your losses"); saved: the badge with the date and actual cost,
+  the selects and Look again in the header, "The 10 newest of 19 losses, as short
+  summaries. Point at a pattern to light up its games. Looking again: <cost>", the strip of
+  loss cards lettered A on (`lossCards`: opponent deck, colours, play/draw, final life,
+  turn and ending, lands seen against expected; each a link to its game page), the short
+  version with the confidence, the pattern cards (kind tag, game letters, explanation,
+  Try:) whose hover or focus lights their cards and dims the rest (`patternGames`,
+  `cardTone`; the first pattern with games lit at first), the luck card with next steps
+  and a lands-seen-against-expected chart per letter, and what it cannot see with what the
+  checks left out.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
   Arena ends every match with one `MatchGameRoomStateChangedEvent` (`stateType`
   `MatchGameRoomStateType_MatchCompleted`) carrying `finalMatchResult`; its
@@ -1988,7 +2055,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   fainter, fading out before the figures, which sit above it; a CSS background, so a
   failed load leaves the plain header). Then "Your decks against it" (sortable, from
   `decks`) beside "What they played against you" ("N of M games"); when the filters name
-  your deck the cards take that row alone, in two columns above a 900 px container. Then
+  your deck the cards take that row alone, in two columns above a 900 px container. When
+  the filters name your deck, the losses review against this opponent deck follows (see
+  `ui/src/ai/` above; absent while Losses review is off or under 3 losses). Then
   "Latest games" on a full-width row: a `SortableTable` of `recent` with the Overview's
   Recent Games columns from `ui/src/recentGameColumns.tsx` (`makeRecentGameColumns`, which
   the Overview uses too; one row a game, no Bo3 rollup, so every column sorts), game and
@@ -2012,7 +2081,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   suggestions use the page's Format filter, else Standard. Settings → Deck naming lists
   the rules (`DeckRenameRules.tsx`, nothing with none). Deck page: one Matchups section
   `deck-opponents` after Formats (one `deckNavItems` entry; the old ids `deck-matchups`
-  and `deck-opponent-colors` are empty anchors inside it), the same `OpponentsSection` in
+  and `deck-opponent-colors` are empty anchors inside it; the losses review,
+  `deck-losses-review`, follows it with no nav entry), the same `OpponentsSection` in
   its single-deck mode (`deck` prop): the same tiles, view switch, search, grouping switch,
   notes and grid, over this deck's `matchups` / `matchup_decks` / `opponent_colors`.
   Views: Decks, Colors, and Commanders only when `faced_commanders` has rows (the table
@@ -2129,8 +2199,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.
-  Built: the game review and the sideboard plan (`ai_review_api.py`); the losses review
-  comes later. A suggested sideboard plan never becomes the player's plan on its own:
+  Built: the game review, the sideboard plan and the losses review (`ai_review_api.py`).
+  A suggested sideboard plan never becomes the player's plan on its own:
   only their click saves it, through `POST /api/sideboard-plans`.
 - The AI price lookup (`ai_prices.py`) fetches only `MODELS_DEV_URL` and, when that fails
   or lacks a model, `LITELLM_URL`: public price lists, read on a daemon thread when a model

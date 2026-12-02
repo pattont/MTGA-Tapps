@@ -481,6 +481,11 @@ export function LossesReviewSection({
           {opponent ? ` against ${opponent}` : ''}, read together: what keeps going wrong, what was in your hands and
           what was luck. You have {ai.lossCount.toLocaleString()} {ai.lossCount === 1 ? 'loss' : 'losses'}
           {opponent ? ' against it' : ' with it'}.
+          {ai.providerReady
+            ? ''
+            : ` It needs an AI provider: your own key (OpenAI, Anthropic, Google, xAI) or a model on this computer (Ollama, LM Studio).${
+                ai.providerMissing ? ` No ${ai.providerMissing} is set yet.` : ''
+              }`}
         </p>
         {failure}
         {ai.estimate && ai.estimate.fits && ai.estimate.cut_level > 0 && ai.estimate.cut_text ? (
@@ -490,18 +495,22 @@ export function LossesReviewSection({
             {ai.estimate.cut_text.slice(1)}.
           </div>
         ) : null}
-        <p className="so-cost-line" role="status">
-          <CostText ai={ai} saved={false} />
-        </p>
-        <Controls
-          ai={ai}
-          choice={chosen}
-          n={n}
-          options={fixed ? undefined : opponentOptions}
-          saved={false}
-          onChoice={setChoice}
-          onN={setPicked}
-        />
+        {ai.providerReady ? (
+          <>
+            <p className="so-cost-line" role="status">
+              <CostText ai={ai} saved={false} />
+            </p>
+            <Controls
+              ai={ai}
+              choice={chosen}
+              n={n}
+              options={fixed ? undefined : opponentOptions}
+              saved={false}
+              onChoice={setChoice}
+              onN={setPicked}
+            />
+          </>
+        ) : null}
         {!ai.providerReady ? (
           <div className="so-row">
             <a className="so-button" href={SETTINGS_AI_HASH}>

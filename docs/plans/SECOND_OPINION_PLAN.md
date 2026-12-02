@@ -1180,6 +1180,77 @@ Game Detail.
 
 ## Stage 5: Losses review
 
+**Built** (commits after `00d99ca` on `second-opinion`, one per task). The tasks below are
+kept as a record; the "As built" notes give the differences stage 6 depends on.
+
+**As built.**
+
+- The builder is `ai_losses.py` (`losses_facts`, `losses_prompt_from_facts`,
+  `scoped_games`, `loss_rows`, `letter`, `opponent_key`, `TooFewLosses`); `ai_prompts`
+  holds `SYSTEM_LOSSES` and `build_losses_prompt`, which calls it (`ai_prompts.py` would
+  have passed 900 lines). The opponent argument is `opponent: Any`, as the sideboard
+  builder's: None for every opponent, a string for an archetype group, a sequence for
+  exact names. `TooFewLosses` is a ValueError ("needs 3 losses"); the route answers 422
+  `too_few_losses`.
+- It reads all of the deck's games, not the page's filters (as the sideboard plan does).
+  Against one opponent deck it reads the matchup page's scopes (`_matchup_scopes`) and
+  constructed games only; a group with no name among the deck's games is a LookupError
+  (400).
+- Each loss reads as the coach report's `loss_games` row: `coach_report._loss_rows` is
+  called on the picked ids. Spells by first turn come from the printed `cast` rows
+  (`_timeline_card_turns`); an older game without them lists its played nonland cards
+  without turns. Their key cards are their nonland `game_card_summary` cards by plays.
+  Free text also includes each loss's ending (`outcome_reason`), scrubbed and checked
+  with the rest.
+- Cut levels 0 to 3 (`ai_losses.MAX_CUT_LEVEL`, not the game's 6): fewer life points and
+  spells; the final life only, 5 spells and notes cut to 300 characters; no spell lists,
+  3 of their cards and notes cut to 160.
+- Measured on the real 1,362-game copy (82 decks with 3 or more losses, every
+  opponent): 10 losses median about 720 tokens, the largest 1,670; 20 losses the largest
+  3,140. At a 4,096 local context all fit (3 at cut level 2).
+- The statement test counts statements with a trace callback on every connection: the
+  same count for 5 and 20 losses, and once the background pass has stored the games'
+  `game_derived` rows, under 12 that read data (pragmas and schema lookups aside). Before
+  that pass the reused readers compute colours and draw quality live, a few statements
+  more, still the same for any `n`.
+- Reply check: an unknown letter is dropped and listed; a kind outside the four becomes
+  null (the card shows no kind tag) instead of dropping the pattern; at most 5 patterns
+  (the system message asks for 4) and 3 next steps.
+- Routes: `{kind: "losses", deck, n?, group? | opponent_deck?}`, `n` 5, 10 or 20 (10 when
+  left out, 400 otherwise). Saved under `own_deck` and `opponent` = the opponent key
+  (the group as asked, the exact name, several joined " / "; NULL for every opponent).
+  `GET /api/ai-review?kind=losses&deck=[&group= | &opponent_deck=]` answers the reviews,
+  `loss_count` and `record` over the games in scope, and `loss_games` (the coach report's
+  rows of the losses the newest reviews read, by game id: the strip reads current data,
+  never the model). The estimate adds `losses` (`n`, `losses_sent`, `losses_total`,
+  `games`, `wins`) and `opponent`; the status job carries `deck` and `opponent`.
+- UI: the component is `LossesReviewSection.tsx`, not `LossesReview.tsx`: macOS's file
+  system does not tell `LossesReview` from `lossesReview` (the pure module the plan names),
+  and TypeScript refuses two imports that differ only in case. With it
+  `useLossesReview.ts`. The deck page's "one opponent deck" choices are archetype groups
+  (as the Matchups grid groups them) with 3 or more losses in the page's Matchups rows,
+  most losses first (`lossOpponents`; exact names from a tracker without groups). The
+  matchup page shows the section on the Overview tab only when the filters name your
+  deck, after "Your decks / What they played" and before Latest games. Neither page has a
+  sidebar entry for it.
+- Departures from the mock-up: the selects and Look again sit in the section header only
+  once a review is saved; before that they sit under the cost line with ✦ Get a second
+  opinion. The saved line reads "The 10 newest of 19 losses, as short summaries. Point at
+  a pattern to light up its games. Looking again: <cost> (about N tokens to <provider>,
+  <model>). What is sent". The lands chart's top is worked out from the games (an even
+  number), not a fixed 14. The strip is ten cards a row (twenty losses wrap to two rows)
+  and fills by width under 1,100 px. A note under the answer says it was read from
+  summaries and lists what the check left out. The first pattern with games is lit when
+  the answer opens, as in the mock.
+- Coach report (5.3): for one deck, while Losses review is on, `losses_review_available`
+  (1, else left out) and, with `reviews=1`, `losses_review` (the deck's newest losses
+  review against every opponent, `ai_reviews.latest_losses`, scrubbed with the names of
+  the losses it read, its losses by letter). Every existing payload is unchanged when
+  there is none. The dialog's Saved second opinions box shows when either kind is there;
+  the PDF prints the losses review first on the Second opinions page and as page 1's
+  teaser when no game review is included.
+- Not checked: a real provider with a real key; Windows; a local model.
+
 ### 5.1 Loss summaries and the prompt
 
 **Files.**

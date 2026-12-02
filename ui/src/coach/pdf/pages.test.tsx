@@ -135,4 +135,35 @@ describe('coach report pages', () => {
     expect(pages[2]).toContain('T6The race  MISTAKE');
     expect(pages[2]).toContain('1. Block earlier.');
   });
+
+  it("prints the deck's losses review, marked AI, when it is the only second opinion", () => {
+    const data = coachData({ losses_review: {
+        provider: 'openai',
+        provider_label: 'OpenAI',
+        model: 'gpt-6-luna',
+        created_at: '2026-12-01T21:52:00',
+        status: 'structured' as const,
+        losses_sent: 2,
+        losses_total: 19,
+        summary: 'Control decks outlast you.',
+        patterns: [{ title: 'Full life, no way through', games: ['A', 'B'], explanation: 'You conceded at high life.', kind: 'matchup', advice: 'Keep a threat back.' }],
+        luck_note: 'Lands were close to the rate.',
+        next_steps: ['Watch game A in the replay.'],
+        text: null,
+        games: [
+          { letter: 'A', game_id: 'game-0', started_at: '2026-11-23T20:10:00', opponent_deck: 'Selesnya Counters', colors: 'GW', went_first: null, total_turns: 8, outcome_reason: 'You conceded' },
+          { letter: 'B', game_id: 'game-1', started_at: '2026-11-22T20:11:00', opponent_deck: null, colors: 'BR', went_first: false, total_turns: null, outcome_reason: 'You reached 0 life' },
+        ],
+      } });
+    const include = { summary: true, losses: 'all' as const, turnTables: false, reviews: true };
+    const pages = pagesOf(coachReportModel(data, options({ include })));
+    expect(pages).toHaveLength(3);
+    expect(pages[0]).toContain('AIYour 2 newest losses of 19, read together');
+    expect(pages[0]).toContain('Control decks outlast you.');
+    expect(pages[2]).toContain('An AI opinion from game summaries, gpt-6-luna, 1 Dec 2026');
+    expect(pages[2]).toContain('the losses review from a short summary of each loss');
+    expect(pages[2]).toContain('A BFull life, no way through  MATCHUP');
+    expect(pages[2]).toContain('1. Watch game A in the replay.');
+    expect(pages[2]).toContain('A  23 Nov · vs Selesnya Counters · turn 8');
+  });
 });

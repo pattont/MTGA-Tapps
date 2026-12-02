@@ -160,4 +160,39 @@ describe('saved second opinions', () => {
     expect(model.reviews).toEqual([]);
     expect(model.reviewTeaser).toBeNull();
   });
+
+  it("marks the deck's losses review AI, with its losses by letter, and only when asked for", () => {
+    const losses_review = {
+        provider: 'openai',
+        provider_label: 'OpenAI',
+        model: 'gpt-6-luna',
+        created_at: '2026-12-01T21:52:00',
+        status: 'structured' as const,
+        losses_sent: 2,
+        losses_total: 19,
+        summary: 'Control decks outlast you.',
+        patterns: [{ title: 'Full life, no way through', games: ['A', 'B'], explanation: 'You conceded at high life.', kind: 'matchup', advice: 'Keep a threat back.' }],
+        luck_note: 'Lands were close to the rate.',
+        next_steps: ['Watch game A in the replay.'],
+        text: null,
+        games: [
+          { letter: 'A', game_id: 'game-0', started_at: '2026-11-23T20:10:00', opponent_deck: 'Selesnya Counters', colors: 'GW', went_first: null, total_turns: 8, outcome_reason: 'You conceded' },
+          { letter: 'B', game_id: 'game-1', started_at: '2026-11-22T20:11:00', opponent_deck: null, colors: 'BR', went_first: false, total_turns: null, outcome_reason: 'You reached 0 life' },
+        ],
+      };
+    const model = coachReportModel(coachData({ losses_review }), opts(true));
+    const row = model.lossesReview!;
+    expect(row.mark).toBe('AI');
+    expect(row.heading).toBe('Your 2 newest losses of 19, read together');
+    expect(row.label).toBe('An AI opinion from game summaries, gpt-6-luna, 1 Dec 2026');
+    expect(row.patterns).toEqual([
+      { title: 'Full life, no way through', games: 'A B', kind: 'Matchup', text: 'You conceded at high life. Try: Keep a threat back.' },
+    ]);
+    expect(row.key).toEqual([
+      { letter: 'A', text: '23 Nov · vs Selesnya Counters · turn 8' },
+      { letter: 'B', text: '22 Nov · vs Rakdos' },
+    ]);
+    expect(model.pageNote).toContain('1 saved second opinion (AI) in full after the losses.');
+    expect(coachReportModel(coachData({ losses_review }), opts(false)).lossesReview).toBeNull();
+  });
 });
