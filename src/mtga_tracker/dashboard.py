@@ -4975,6 +4975,8 @@ RESET_TABLES = (
     "maintenance_state",
     "game_derived",
     "deck_name_renames",
+    # Saved Second Opinion answers: they describe games a reset deletes.
+    "ai_reviews",
 )
 
 #: Tables a reset leaves alone, on purpose. Every table in the schema is in
@@ -4996,6 +4998,8 @@ RESET_KEPT_TABLES = (
     # The player's own sideboard plans: their writing, not tracked history.
     "sideboard_plans",
     "sideboard_plan_cards",
+    # The AI usage log: money already spent, which a reset must not hide.
+    "ai_usage",
 )
 
 
@@ -9664,6 +9668,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             try:
                 status, body_json = deck_name_edits.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, {"error": "Not found"})
+            except Exception as exc:  # noqa: BLE001
+                status, body_json = 500, {"error": f"{type(exc).__name__}: {exc}"}
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body_json).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if request_path == "/api/ai-usage":
+            # Settings → AI's request log (ai_usage.py): read-only, uncached.
+            from . import ai_usage
+
+            try:
+                status, body_json = ai_usage.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path
                 ) or (404, {"error": "Not found"})
             except Exception as exc:  # noqa: BLE001

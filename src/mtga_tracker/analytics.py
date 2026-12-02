@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import game_derived, match_results, sideboard_plans
+from . import ai_store, game_derived, match_results, sideboard_plans
 from .date_repair import repair_swapped_log_dates
 from .log_sanitize import scrub_raw_log
 from .payload_codec import compress_payload, decode_payload
@@ -618,6 +618,9 @@ class AnalyticsStore:
         # The player's sideboard plans (sideboard_plans.py); migration 43 adds
         # them to an older database. Both paths are idempotent.
         sideboard_plans.create_tables(conn)
+        # The AI usage log and saved answers (ai_store.py); migration 45 adds
+        # them to an older database.
+        ai_store.create_tables(conn)
         # How each match ended (match_results.py); migration 44 adds them and
         # settles the history.
         match_results.add_columns(conn)
@@ -807,6 +810,7 @@ class AnalyticsStore:
             (42, AnalyticsStore._migrate_v42_damage_from_annotations),
             (43, AnalyticsStore._migrate_v43_sideboard_plans),
             (44, AnalyticsStore._migrate_v44_match_results),
+            (45, AnalyticsStore._migrate_v45_ai_tables),
         )
 
     @staticmethod
@@ -1424,6 +1428,12 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v45_ai_tables(conn: sqlite3.Connection) -> None:
+        """Add the AI tables (``ai_store``): the usage log of every AI request
+        and the saved Second Opinion answers. Both start empty."""
+        ai_store.create_tables(conn)
 
     @staticmethod
     def _migrate_v44_match_results(conn: sqlite3.Connection) -> None:

@@ -36,6 +36,9 @@ describe('ResetPage', () => {
     const kept = screen.getByRole('heading', { name: 'What stays' }).parentElement!;
     expect(within(kept).getByText(/Deck Manager's saved decks/)).toBeInTheDocument();
     expect(within(kept).getByText(/A reset never touches Arena/)).toBeInTheDocument();
+    // The AI answers describe deleted games; the usage log is money already spent.
+    expect(within(deleted).getByText(/Second opinions \(AI answers about your games\)/)).toBeInTheDocument();
+    expect(within(kept).getByText(/AI usage log/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Settings → Backup & restore' })).toHaveAttribute(
       'href',
       '#/settings',

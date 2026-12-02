@@ -828,7 +828,8 @@ def counts_reasoning(provider: str, model: str, price: Optional[ModelPrice]) -> 
     )
 
 
-def _rates(price: ModelPrice, input_tokens: int) -> Tuple[float, float]:
+def rates(price: ModelPrice, input_tokens: int) -> Tuple[float, float]:
+    """The prices per million tokens (in, out) for a prompt this long."""
     if price.long_from and input_tokens >= price.long_from:
         return (
             price.long_input if price.long_input is not None else price.input,
@@ -839,7 +840,7 @@ def _rates(price: ModelPrice, input_tokens: int) -> Tuple[float, float]:
 
 def cost_usd(price: ModelPrice, input_tokens: int, output_tokens: int) -> float:
     """Dollars for a request's tokens (output includes any hidden reasoning)."""
-    rate_in, rate_out = _rates(price, input_tokens)
+    rate_in, rate_out = rates(price, input_tokens)
     return (max(0, input_tokens) * rate_in + max(0, output_tokens) * rate_out) / 1_000_000
 
 
@@ -890,7 +891,7 @@ def estimate_with(
     about = cost_usd(price, input_tokens, output)
     at_most = None
     if reasoning:
-        rate_in, rate_out = _rates(price, input_tokens)
+        rate_in, rate_out = rates(price, input_tokens)
         at_most = (input_tokens * 2 * rate_in + (max_tokens + 4000) * rate_out) / 1_000_000
     return CostEstimate(about, at_most, True, False, free_tier, _models_url(provider), price.source)
 

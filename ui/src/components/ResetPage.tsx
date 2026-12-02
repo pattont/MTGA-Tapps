@@ -13,11 +13,13 @@ const DELETED = [
   'Rank history',
   "Live Scoreboard's log of past games",
   'Opponent deck names you set and your renames (Settings → Deck naming)',
+  'Second opinions (AI answers about your games)',
 ];
 
 const KEPT = [
   "Deck Manager's saved decks, their revisions and collections",
   'Your sideboard plans (the Sideboard guide on each matchup page)',
+  'AI usage log (Settings → AI: the requests sent and what they cost)',
   'Your Arena account and the decks in Arena. A reset never touches Arena.',
   'Your settings: Deck AI keys, overlay, Stream Kit links, startup and backup folder',
   'The last wildcard, gold and gem counts the tracker saw',

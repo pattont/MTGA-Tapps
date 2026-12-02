@@ -153,12 +153,24 @@ def _ai_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
             "provider": status.get("provider"),
             "model": status.get("model"),
             "local": bool(status.get("local")),
-            # This month's requests (ai_usage).
-            "usage_month": None,
+            # This month's requests (ai_usage), without the rows.
+            "usage_month": _ai_usage_month(db_path),
             "prices": _ai_prices_payload(),
         }
     )
     return payload
+
+
+def _ai_usage_month(db_path: Optional[Path]) -> Optional[Dict[str, Any]]:
+    """This month's AI requests and cost; None when the log cannot be read."""
+    if db_path is None:
+        return None
+    from . import ai_usage
+
+    try:
+        return ai_usage.month_summary(Path(db_path), include_rows=False)
+    except Exception:  # pragma: no cover - the log never costs the Settings page
+        return None
 
 
 def _ai_settings_read(db_path: Optional[Path]) -> Dict[str, Any]:
