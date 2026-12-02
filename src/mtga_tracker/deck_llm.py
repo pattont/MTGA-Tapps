@@ -1259,6 +1259,16 @@ def _get_json(url: str, headers: Dict[str, str], timeout: float = 15) -> Any:
         return json.loads(resp.read().decode())
 
 
+def _note_xai_prices(rows: List[Dict[str, Any]]) -> None:
+    """xAI's model list carries each model's prices: keep them (ai_prices)."""
+    try:
+        from . import ai_prices
+
+        ai_prices.note_api_prices("grok", rows)
+    except Exception:  # noqa: BLE001 - prices never cost the model list
+        pass
+
+
 def _fetch_models(provider: str, api_key: str, base_url: str = "") -> List[Dict[str, str]]:
     info = _PROVIDER_BY_KEY.get(provider)
     if info is not None and info.local:
@@ -1275,6 +1285,8 @@ def _fetch_models(provider: str, api_key: str, base_url: str = "") -> List[Dict[
         data = _get_json(f"{base}/v1/models", {"Authorization": f"Bearer {api_key}"})
         rows = [row for row in data.get("data", []) if isinstance(row, dict) and row.get("id")]
         rows.sort(key=lambda row: row.get("created") or 0, reverse=True)
+        if provider == "grok":
+            _note_xai_prices(rows)
         models = []
         for row in rows:
             model_id = str(row["id"])

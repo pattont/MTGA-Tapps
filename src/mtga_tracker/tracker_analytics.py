@@ -2287,6 +2287,14 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             deck_names_file.start_updates(lambda: deck_names_games.start_rematch(path))
         except Exception:
             return
+        try:
+            # AI model prices, at most daily, on their own thread; nothing is
+            # fetched while Settings → AI is off or a local model is chosen.
+            from . import ai_prices
+
+            ai_prices.start_daily()
+        except Exception:
+            return
 
     @staticmethod
     def _tell_dashboard_values_ready(path: Any) -> None:

@@ -4,7 +4,14 @@ from datetime import datetime
 
 import pytest
 
-from mtga_tracker import dashboard, deck_names_file, deck_names_games, log_timestamp, settings
+from mtga_tracker import (
+    ai_prices,
+    dashboard,
+    deck_names_file,
+    deck_names_games,
+    log_timestamp,
+    settings,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -47,3 +54,20 @@ def _private_deck_names_folder(tmp_path, monkeypatch):
     yield
     deck_names_games._reset_for_tests()
     deck_names_file._reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def _private_ai_prices(tmp_path, monkeypatch):
+    """Each test keeps AI prices in its own folder, and no price list is ever
+    fetched: a lookup that is not given a fake fetch fails at once, and the
+    daily lookup never starts."""
+
+    def no_network(url):
+        raise OSError(f"tests never fetch {url}")
+
+    ai_prices._reset_for_tests()
+    monkeypatch.setattr(ai_prices, "_cache_dir", lambda: tmp_path / "ai_prices")
+    monkeypatch.setattr(ai_prices, "_default_fetch", no_network)
+    monkeypatch.setattr(ai_prices, "start_daily", lambda: False)
+    yield
+    ai_prices._reset_for_tests()

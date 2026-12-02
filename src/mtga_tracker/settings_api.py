@@ -24,6 +24,9 @@ Endpoints (all under /api/settings):
 - POST /api/settings/ai        -> any subset of settings.json's "ai" section
                                   (the master switch, the review switches, the
                                   local-model limits); 400 on an unknown key
+- POST /api/settings/ai/prices -> {provider, model} a model picked in the form:
+                                  its price is looked up in the background;
+                                  answers the prices as they are now
 """
 
 from __future__ import annotations
@@ -109,6 +112,8 @@ def _save_deck_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
                 raise ValueError(f"{info.label} server address: {exc}") from exc
             values[info.url_setting] = "" if address == info.default_url else address
     deck_llm.save_settings(values)
+    # The saved models' prices, if not known yet.
+    _start_price_lookup("model saved")
     return _deck_ai_payload()
 
 
@@ -117,10 +122,18 @@ def _list_deck_ai_models(payload: Dict[str, Any]) -> Dict[str, Any]:
     page has not saved yet; it goes only to that provider."""
     from . import deck_llm
 
+    from . import ai_prices
+
     provider = str(payload.get("provider") or "").strip().lower()
     api_key = str(payload.get("api_key") or "").strip() or None
     base_url = str(payload.get("base_url") or "").strip() or None
-    return {"provider": provider, "models": deck_llm.list_models(provider, api_key, base_url)}
+    models = deck_llm.list_models(provider, api_key, base_url)
+    if provider in ai_prices.CLOUD_PROVIDERS:
+        # The price table lists these models: keep (and look up) their prices.
+        ids = [str(entry["id"]) for entry in models]
+        ai_prices.note_model_list(provider, ids)
+        _start_price_lookup("model list", {provider: set(ids)})
+    return {"provider": provider, "models": models}
 
 
 def _ai_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
@@ -140,19 +153,81 @@ def _ai_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
             "provider": status.get("provider"),
             "model": status.get("model"),
             "local": bool(status.get("local")),
-            # This month's requests (ai_usage) and the models' prices (ai_prices).
+            # This month's requests (ai_usage).
             "usage_month": None,
-            "prices": None,
+            "prices": _ai_prices_payload(),
         }
     )
     return payload
+
+
+def _ai_settings_read(db_path: Optional[Path]) -> Dict[str, Any]:
+    """The AI section as Settings opens it; prices older than a day are
+    looked up again in the background."""
+    payload = _ai_payload(db_path)
+    _start_price_lookup("settings")
+    return payload
+
+
+def _ai_prices_payload() -> Dict[str, Any]:
+    """The cached model prices, each with what a typical game review would
+    cost. Reads only the cache: a lookup runs on its own thread."""
+    from . import ai_prices
+
+    try:
+        status = ai_prices.status()
+    except Exception:  # pragma: no cover - a broken cache is "no prices", never an error
+        return {"looked_up": None, "source": None, "error": None, "running": False, "models": {}}
+    typical = ai_prices.TYPICAL_GAME_REVIEW
+    for provider, entries in status["models"].items():
+        for model, entry in entries.items():
+            price = ai_prices.ModelPrice(**entry)
+            cost = ai_prices.estimate_with(
+                provider,
+                model,
+                price,
+                typical["input_tokens"],
+                max_tokens=typical["max_tokens"],
+                expected_output=typical["expected_output"],
+                reasoning_allowance=typical["reasoning_allowance"],
+            )
+            entry["typical_usd"] = cost.about_usd
+            entry["typical_at_most_usd"] = cost.at_most_usd
+            entry["counts_reasoning"] = ai_prices.counts_reasoning(provider, model, price)
+    status["typical"] = dict(typical)
+    return status
+
+
+def _start_price_lookup(reason: str, models: Optional[Dict[str, Any]] = None) -> None:
+    """Look prices up in the background (never on this request's thread)."""
+    from . import ai_prices
+
+    try:
+        ai_prices.refresh_async(reason, models=models)
+    except Exception:  # pragma: no cover - a lookup never costs a page
+        pass
 
 
 def _save_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
     from . import ai_settings, deck_llm
 
     ai_settings.save(payload, deck_llm.settings_path())
+    if payload.get("enabled") is True:
+        _start_price_lookup("ai on")
     return _ai_payload()
+
+
+def _lookup_model_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """A model picked in Settings: look its price up (in the background) and
+    answer with the prices as they are now; the page asks again while
+    ``running``."""
+    from . import ai_prices
+
+    provider = str(payload.get("provider") or "").strip().lower()
+    model = str(payload.get("model") or "").strip()
+    if provider in ai_prices.CLOUD_PROVIDERS and model and len(model) <= 200:
+        _start_price_lookup("model", {provider: {model}})
+    return _ai_prices_payload()
 
 
 def _tilde(value: Any) -> Optional[str]:
@@ -478,7 +553,7 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
         return 200, {
             "tracker": _tracker_info(db_path),
             "deck_ai": _deck_ai_payload(),
-            "ai": _ai_payload(db_path),
+            "ai": _ai_settings_read(db_path),
             "deck_finder": read_creator_config(),
             # Drives the collection-export section: the macOS admin-prompt
             # warning shows only on darwin, and export is offered only where
@@ -501,6 +576,8 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
             return 200, {"deck_ai": _save_deck_ai(payload)}
         if path == "/api/settings/ai":
             return 200, {"ai": _save_ai(payload)}
+        if path == "/api/settings/ai/prices":
+            return 200, {"prices": _lookup_model_prices(payload)}
         if path == "/api/settings/deck-ai/models":
             return 200, _list_deck_ai_models(payload)
         if path == "/api/settings/deck-finder":

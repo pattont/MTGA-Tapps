@@ -8831,7 +8831,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Web Settings page (Deck AI + Deck Finder creators).
             from . import settings_api
 
-            if parsed.path in ("/api/settings/restore-defaults", "/api/settings/ai"):
+            if parsed.path in (
+                "/api/settings/restore-defaults",
+                "/api/settings/ai",
+                "/api/settings/ai/prices",
+            ):
                 # Changes many settings at once (the login item, the overlay),
                 # or Settings → AI's consent switch: only the local dashboard
                 # may ask, like updates.
