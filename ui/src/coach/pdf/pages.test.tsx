@@ -1,0 +1,104 @@
+/**
+ * What the report's pages say, read as text: react-pdf's primitives are
+ * stood in for by plain elements, so the words each page draws can be
+ * checked without decoding a PDF.
+ */
+import { createElement, type ReactNode } from 'react';
+import { render } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@react-pdf/renderer', () => {
+  type Props = { children?: ReactNode; render?: (page: { pageNumber: number; totalPages: number; subPageNumber: number }) => ReactNode };
+  const box =
+    (tag: string) =>
+    ({ children, render: draw }: Props) =>
+      createElement(tag, null, draw ? draw({ pageNumber: 1, totalPages: 3, subPageNumber: 1 }) : children);
+  const nothing = () => null;
+  return {
+    Document: box('div'),
+    Page: box('section'),
+    View: box('div'),
+    Text: box('span'),
+    Link: box('a'),
+    Svg: nothing,
+    Image: nothing,
+    Rect: nothing,
+    Path: nothing,
+    Circle: nothing,
+    Line: nothing,
+    Defs: nothing,
+    LinearGradient: nothing,
+    Stop: nothing,
+    Font: { register: vi.fn(), registerHyphenationCallback: vi.fn() },
+    pdf: vi.fn(),
+  };
+});
+
+import { CoachReport } from './CoachReport';
+import { coachReportModel, type CoachReportOptions } from './model';
+import { coachData, coachLoss } from './testData';
+
+const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
+  theme: 'light',
+  hideNames: true,
+  include: { summary: true, losses: 'all', turnTables: false },
+  fileBase: 'x',
+  madeAt: new Date(2026, 11, 1),
+  ...extra,
+});
+
+function pagesOf(model: ReturnType<typeof coachReportModel>) {
+  const { container } = render(<CoachReport model={model} />);
+  return [...container.querySelectorAll('section')].map((page) => page.textContent ?? '');
+}
+
+describe('coach report pages', () => {
+  it('draws the tiles, the standouts and the matchups on page 1', () => {
+    const [pageOne] = pagesOf(coachReportModel(coachData(), options()));
+    for (const text of ['COACH REPORT', 'Gearwright Artifacts (X)', '27–19', '58.7% · 46 games', 'ON THE DRAW', '18–10', '2 · 1', '13.2']) {
+      expect(pageOne).toContain(text);
+    }
+    expect(pageOne).toContain('Better on the draw. 64.3% on the draw against 50% on the play, over 28 and 18 games.');
+    expect(pageOne).toContain('7–0 against Mono-White Auras, the most-faced deck.');
+    expect(pageOne).toContain('0–2 against Dimir Doomsday and Temur Kona. Small samples.');
+    expect(pageOne).toContain('Mono-Green Landfall');
+    expect(pageOne).toContain('29 more decks, 29 games: 16–13');
+    expect(pageOne).toContain('LATEST LOSSES (10 OF 19)');
+    expect(pageOne).toContain('“Three burn spells in a row on the last turn. Opponent had it every time.”');
+    expect(pageOne).toContain("Opponents' names hidden · Game dates are local time");
+    expect(pageOne).toContain('Tapps Tracker · tappstracker.com · 1 / 3');
+  });
+
+  it('lists every loss on the losses page', () => {
+    const data = coachData();
+    const pages = pagesOf(coachReportModel(data, options()));
+    expect(pages).toHaveLength(2);
+    expect(pages[1]).toContain('Every loss');
+    expect(pages[1]).toContain('19 losses · newest first');
+    // Each loss once: its headline facts in order, its note under it.
+    const opponents = data.loss_games.map((loss) => loss.opponent_deck ?? 'Rakdos');
+    let from = 0;
+    for (const name of opponents.slice(0, 6)) {
+      const at = pages[1].indexOf(name, from);
+      expect(at).toBeGreaterThanOrEqual(from);
+      from = at;
+    }
+    expect(pages[1].match(/conceded|reached 0 life/g)).toHaveLength(data.loss_games.length);
+    expect(pages[1]).toContain('“Doomsday into a win from nowhere.”');
+  });
+
+  it('keeps what the server hid hidden, and says so', () => {
+    const data = coachData();
+    data.loss_games[0] = coachLoss(0, { note: 'Opponent kept seven.', tags: ['Opponent'] });
+    const pages = pagesOf(coachReportModel(data, options()));
+    expect(pages.join(' ')).toContain('“Opponent kept seven.”');
+    expect(pages.join(' ')).not.toContain('player not named ·');
+    expect(pages[0]).toContain('player not named');
+  });
+
+  it('has no losses page without losses, and says when the period has none', () => {
+    const pages = pagesOf(coachReportModel(coachData({ losses: 0, loss_games: [] }), options()));
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain('No losses in this period.');
+  });
+});

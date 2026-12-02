@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { coachReportModel, LATEST_LOSSES, periodText, type CoachReportOptions } from './model';
+import { coachData, coachLoss } from './testData';
+
+const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
+  theme: 'light',
+  hideNames: true,
+  include: { summary: true, losses: 'all', turnTables: false },
+  fileBase: 'gearwright-artifacts-x-coach-2026-11-23',
+  madeAt: new Date(2026, 11, 1, 9, 30),
+  ...extra,
+});
+
+describe('coach report model', () => {
+  it('fills the six tiles from the payload', () => {
+    const model = coachReportModel(coachData(), options());
+    expect(model.summary?.tiles.map((tile) => [tile.label, tile.value, tile.extra])).toEqual([
+      ['Record', '27–19', '58.7% · 46 games'],
+      ['Ranked', '25–18', '58.1%'],
+      ['On the play', '9–9', '50%'],
+      ['On the draw', '18–10', '64.3%'],
+      ['Mana', '2 · 1', 'Flood · screw games'],
+      ['Game length', '13.2', 'turns on average'],
+    ]);
+  });
+
+  it('shows the casual record when no game was ranked', () => {
+    const model = coachReportModel(coachData({ ranked: { wins: 0, losses: 0, win_rate: null } }), options());
+    expect(model.summary?.tiles[1]).toMatchObject({ label: 'Casual', value: '2–1' });
+  });
+
+  it('heads the report with the deck, the period and who made it', () => {
+    const model = coachReportModel(coachData(), options());
+    expect(model.deckTitle).toBe('Gearwright Artifacts (X)');
+    expect(model.subLine).toBe('Standard Best-of-1 · 26 Oct – 23 Nov 2026 · 46 games');
+    expect(model.madeLine).toBe('Made 1 Dec 2026 · player not named');
+    expect(model.title).toBe('Coach report – Gearwright Artifacts (X)');
+    expect(model.fileName).toBe('gearwright-artifacts-x-coach-2026-11-23.pdf');
+    expect(model.footerNote).toBe("Opponents' names hidden · Game dates are local time");
+    expect(coachReportModel(coachData(), options({ nickname: '  Coach Pip  ' })).madeLine).toBe('Made 1 Dec 2026 · Coach Pip');
+    expect(coachReportModel(coachData({ deck: null, format_label: null }), options()).deckTitle).toBe('All decks');
+  });
+
+  it('keeps the computed standouts and the matchups with their bars', () => {
+    const model = coachReportModel(coachData(), options());
+    expect(model.summary?.standouts.map((item) => item.title)).toEqual([
+      'Better on the draw.',
+      '7–0 against Mono-White Auras,',
+      '0–2 against Dimir Doomsday and Temur Kona.',
+    ]);
+    expect(model.summary?.matchups.map((row) => [row.name, row.record, row.winShare])).toEqual([
+      ['Mono-White Auras', '7–0', 1],
+      ['Mono-Green Landfall', '2–2', 0.5],
+      ['Dimir Doomsday', '0–2', 0],
+      ['Not named', '1–2', 1 / 3],
+    ]);
+    expect(model.summary?.matchupsRest).toBe('29 more decks, 29 games: 16–13');
+    expect(model.summary?.drawText).toBe(
+      "Lands seen per game against the deck's expected rate (23 lands in 60): flood in 2 games (a loss), mana screw in 1 game (no loss), no flag in the other 43 games. Mana explains at most 1 of the 19 losses.",
+    );
+  });
+
+  it('lists every loss, newest first, ten of them on page 1', () => {
+    const data = coachData();
+    const model = coachReportModel(data, options());
+    expect(model.losses).toHaveLength(data.loss_games.length);
+    expect(model.losses.map((row) => row.gameId)).toEqual(data.loss_games.map((loss) => loss.game_id));
+    expect(model.latestLosses).toHaveLength(LATEST_LOSSES);
+    expect(model.pageNote).toBe('Page 2: all 19 losses.');
+    expect(model.notedLosses?.map((row) => row.gameId)).toEqual(['game-1', 'game-4']);
+    const row = model.losses[1];
+    expect(row).toMatchObject({
+      date: '22 Nov',
+      opponent: 'Rakdos Aggro',
+      colors: 'BR',
+      order: 'Draw',
+      ending: 'reached 0 life',
+      life: '0–13',
+      lands: '5 / 6.3',
+      headline: '22 Nov · vs Rakdos Aggro · turn 9 · you reached 0 life',
+      tags: ['Shuffler'],
+    });
+    // A loss without a deck name reads as its colours' name.
+    expect(model.losses[5].opponent).toBe('Rakdos');
+    expect(model.losses[5].flags).toEqual(['Screw', 'Streak']);
+  });
+
+  it('lists only the noted losses, or none, as chosen', () => {
+    const notes = coachReportModel(coachData(), options({ include: { summary: true, losses: 'notes', turnTables: true } }));
+    expect(notes.losses.map((row) => row.gameId)).toEqual(['game-1', 'game-4']);
+    expect(notes.pageNote).toBe('Page 2: the 2 losses with your notes. Then each loss turn by turn.');
+    expect(notes.turnGameIds).toEqual(['game-1', 'game-4']);
+    const none = coachReportModel(coachData(), options({ include: { summary: true, losses: 'none', turnTables: true } }));
+    expect(none.losses).toEqual([]);
+    expect(none.notedLosses).toBeNull();
+    expect(none.turnGameIds).toEqual([]);
+    const noSummary = coachReportModel(coachData(), options({ include: { summary: false, losses: 'all', turnTables: false } }));
+    expect(noSummary.summary).toBeNull();
+  });
+
+  it('never adds a name: what the server hid stays hidden', () => {
+    const data = coachData();
+    data.loss_games[0] = coachLoss(0, { note: 'Opponent kept seven and curved out.', tags: ['Opponent'] });
+    const model = coachReportModel(data, options());
+    const text = JSON.stringify(model);
+    expect(model.losses[0].note).toBe('Opponent kept seven and curved out.');
+    expect(text).not.toMatch(/player_name|display_name/);
+    expect(coachReportModel(data, options({ hideNames: false })).footerNote).toBe("Opponents' names shown · Game dates are local time");
+  });
+
+  it('writes a period across a year in full', () => {
+    expect(periodText('2025-12-30T10:00:00', '2026-01-02T10:00:00')).toBe('30 Dec 2025 – 2 Jan 2026');
+    expect(periodText('2026-11-02T10:00:00', '2026-11-02T22:00:00')).toBe('2 Nov 2026');
+    expect(periodText(null, null)).toBe('');
+  });
+});

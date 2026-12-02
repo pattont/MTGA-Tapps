@@ -106,7 +106,7 @@ export function ManaCost({ cost, size }: { cost: string | undefined; size: numbe
 }
 
 /** "Tapps Tracker" with the sidebar's gradient, as real (selectable) text. */
-function Wordmark({ t, size }: { t: ReportTheme; size: number }) {
+export function Wordmark({ t, size }: { t: ReportTheme; size: number }) {
   const width = size * 7.3;
   const height = size * 1.3;
   const id = `wordmark-${t.name}`;

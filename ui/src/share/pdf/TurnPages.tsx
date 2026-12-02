@@ -1,4 +1,5 @@
 /** Page 2 onward: the game turn by turn, closing with how it ended. */
+import type { ReactNode } from 'react';
 import { Page, Text, View } from '@react-pdf/renderer';
 import { TEXT_FONT } from './fonts';
 import { COLS, CONTENT_W, MARGIN, PAGE_BOTTOM, PAGE_TOP, num, shortName, signed } from './layout';
@@ -274,7 +275,24 @@ export function TurnNote({ t, text }: { t: ReportTheme; text: string }) {
   return <Text style={{ fontSize: 8.5, color: t.muted, marginTop: 8 }}>{text}</Text>;
 }
 
-export function TurnPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
+/**
+ * The turn pages. The coach report reuses them for each loss with its own
+ * `heading`, page `chrome` (header and footer) and top margin (`top`); the
+ * game report keeps its brand header and footer.
+ */
+export function TurnPages({
+  t,
+  m,
+  heading = 'Turn by Turn',
+  chrome,
+  top = PAGE_TOP,
+}: {
+  t: ReportTheme;
+  m: ReportModel;
+  heading?: string;
+  chrome?: ReactNode;
+  top?: number;
+}) {
   const rows = m.turns;
   const last = rows[rows.length - 1];
   // The game's turns, when the log agrees with them; else no count at all.
@@ -282,11 +300,11 @@ export function TurnPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
   if (m.turnOrder) sub.push(m.turnOrder === 'play' ? 'on the play' : 'on the draw');
   sub.push('life at the end of each turn');
   return (
-    <Page size="LETTER" style={{ backgroundColor: t.bg, color: t.text, fontFamily: TEXT_FONT, paddingTop: PAGE_TOP, paddingBottom: PAGE_BOTTOM, paddingHorizontal: MARGIN }}>
+    <Page size="LETTER" style={{ backgroundColor: t.bg, color: t.text, fontFamily: TEXT_FONT, paddingTop: top, paddingBottom: PAGE_BOTTOM, paddingHorizontal: MARGIN }}>
       <View fixed style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 9 }}>
         <Text
-          style={{ fontSize: 16.5, fontWeight: 800, color: t.text, letterSpacing: -0.3 }}
-          render={({ subPageNumber }) => (subPageNumber > 1 ? 'Turn by Turn, continued' : 'Turn by Turn')}
+          style={{ fontSize: 16.5, fontWeight: 800, color: t.text, letterSpacing: -0.3, flexShrink: 1, paddingRight: 10 }}
+          render={({ subPageNumber }) => (subPageNumber > 1 ? `${heading}, continued` : heading)}
         />
         <Text style={{ fontSize: 8.5, color: t.muted }}>{sub.join(' · ')}</Text>
       </View>
@@ -301,8 +319,12 @@ export function TurnPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
         <Legend t={t} m={m} />
         {m.turnNote ? <TurnNote t={t} text={m.turnNote} /> : null}
       </View>
-      <Footer t={t} />
-      <Header t={t} dateText={m.dateText} />
+      {chrome ?? (
+        <>
+          <Footer t={t} />
+          <Header t={t} dateText={m.dateText} />
+        </>
+      )}
     </Page>
   );
 }
