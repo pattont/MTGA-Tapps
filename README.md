@@ -899,8 +899,8 @@ Network requests are limited to the features that use them:
   provider each time you click for one, with no player names in it (the
   [guide](docs/SECOND_OPINION.md) lists what is sent). While AI is on with a
   hosted provider, model prices are looked up from the public models.dev list
-  (or LiteLLM's) at most once a day and when you pick a model; until your key is
-  saved, only your own pick looks one up. **Settings → AI** turns all of it off.
+  (or LiteLLM's) when you open Settings or pick a model, at most once a day for a
+  price already known; until your key is saved, only your own pick looks one up. **Settings → AI** turns all of it off.
 - Share a game sends nothing by itself. **Open X**, **Open YouTube** and X's
   video help page open in a new tab only when you click them; the post's text
   travels in the **Open X** link's address, so X receives it only then. The PDF

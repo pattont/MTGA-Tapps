@@ -362,7 +362,9 @@ Primary code paths:
   counts the counted ones settled from a 1-0 stop. The matches with a
   game in view are picked first, then all their games read (a match is judged whole).
 - `src/mtga_tracker/coach_report.py`: the coach report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0`
-  (`handle_get`, through `cached_response`; read-only; `hide_names` defaults to 1). One deck
+  (`handle_get` answers `(status, bytes)`: the body is encoded once, through
+  `cached_response`; read-only; `hide_names` defaults to 1). No AI: it works with every AI
+  switch off, and only its saved answers follow the switches. One deck
   or every deck over `_games_filter`'s games (calendar days), from the pages' own readers so
   the report never disagrees with them: the record and game length are `_games_summary` /
   `_games_profile` (split out of `deck_detail`, which calls them too), the matchups
@@ -401,10 +403,15 @@ Primary code paths:
   `[...]` (a card name), links and domains, the product name and `@tappstracker` are never
   touched (names.ts protects brackets too). The opponent's name becomes "Opponent" (its
   possessive kept), the player's "you" / "your" (capital at a sentence start); a name under
-  two characters is ignored (names.ts does not ignore it). Both sides read
+  two characters is ignored (names.ts does not ignore it). `find_names(text, names)` gives
+  the names still in a text under the same rule, outside the same protected ranges, so a
+  name that is a word of the product name is left only where it stands inside "Tapps
+  Tracker" (elsewhere it is matched, as the fixture's "Tapps won" case shows). Callers that
+  fail closed (the AI prompts' `_check_names`) raise `NameLeft`. Both sides read
   `tests/fixtures/name_rule_cases.json` (`expected` writes `{opponent}`, `{you}`, `{your}`,
   each side in its own words); `ui/vite.config.ts` lets the vitest suite read that folder
-  (`server.fs.allow`). Change the rule in both, with a shared case.
+  (`server.fs.allow`). Change the rule in both, with a shared case. Reference:
+  `docs/SECOND_OPINION.md` (Names).
 - `src/mtga_tracker/ai_settings.py`: Settings → AI, settings.json section `"ai"`
   (`DEFAULTS`: `enabled`, `game_review`, `sideboard_plan`, `losses_review` on;
   `local_context_tokens` 4096 of `CONTEXT_CHOICES`, `local_timeout_seconds` 600 of
@@ -439,7 +446,10 @@ Primary code paths:
   `ui/src/ai/aiCost.ts` (`formatCost`: "under 0.1¢", "about 0.4¢", "about 2¢", "about
   $1.25", ", at most …", "Free, runs on this computer") and `ui/src/ai/aiModel.ts`
   (`priceOf`, which matches as `ai_prices.price_for` does); requests in
-  `ui/src/ai/aiApi.ts`.
+  `ui/src/ai/aiApi.ts`. The Settings page's shared helpers live in
+  `ui/src/components/settings/` (`settingsShared.ts`, `StatusBadge.tsx`), and
+  `FeatureSwitch` takes `disabled`. Reference for the whole feature (the four parts,
+  what is sent, cost, checks, routes, local models): `docs/SECOND_OPINION.md`.
 - `src/mtga_tracker/ai_prices.py`: what AI requests cost, from public price lists; no
   price file is bundled or kept by anyone. Sources per model: xAI's own model list when
   Settings loads it (`note_api_prices`, cents per 100 million tokens: 20000 is $2.00 per
@@ -468,7 +478,9 @@ Primary code paths:
   hourly wake) is started beside the deck-names updater (`tracker_analytics._start_deck_name_work`).
   A lookup nobody asked for (Settings read, AI switched on, the daily check) also needs the
   chosen provider's key (`provider_set_up`); the form's own acts pass `asked=True`.
-  `estimate` / `estimate_with` / `cost_usd`: about = input × in + (expected output, plus
+  `estimate` / `estimate_with` (a price already read: a page pricing many models) /
+  `cost_usd` / `rates` (the per-million rates as used, the long tier from `long_from`):
+  about = input × in + (expected output, plus
   the reasoning allowance for a reasoning model) × out; "at most" (reasoning models only)
   = input × 2 × in + (max_tokens + 4,000) × out; the long tier from `long_from`; a local
   provider is free; `free_tier` for Gemini is a note; no price is `priced=False` with
@@ -519,8 +531,12 @@ Primary code paths:
   and brackets, go through `name_scrub.scrub` with the game's two display names, then
   `find_names`, and a name left raises `NameLeft` (nothing is sent). A stored name that is
   the tracker's placeholder ("Opponent", "You": Arena never gave one) is not a name
-  (`_real_names`), or every note saying "my opponent" would be refused. Known limit: a name
-  that is a word of the product name is never matched. The question is capped at 600.
+  (`_real_names`), or every note saying "my opponent" would be refused. Known limits
+  (stated in the guide): a name that is a word of the product name is left where it stands
+  inside "Tapps Tracker"; a person named in a note who is not one of the game's players is
+  not known; the printed log and the game's ending are the tracker's own text and are not
+  scrubbed. The question is capped at 600 (whitespace collapsed; stored as typed, sent
+  scrubbed).
   Card text is `CardDatabase.rules_text_by_name(names)` (`CardText`: cost, power,
   toughness, texts, land): Arena's local card DB only, read-only, a " (Type)" suffix and a
   back face allowed, `{oT}`/`{o2oW}` written as `{T}`/`{2}{W}`, CARDNAME replaced; it never
@@ -536,7 +552,11 @@ Primary code paths:
   kind play / deck / matchup / luck, advice; luck_note, next_steps, confidence; at most 4
   patterns asked) and `build_losses_prompt(db, deck, opponent, n, ...)` (`opponent` None
   for every opponent, a string for a group, a list for exact names), built in
-  `ai_losses.py`; `preview_text` heads it "the losses".
+  `ai_losses.py`; `preview_text` heads it "the losses". `budget_for(kind, local=,
+  context_tokens=, ...)` (`_BUDGETS`): hosted game 12,000 in / 1,500 out, sideboard 6,000 /
+  800, losses 6,000 / 1,000; local the context less `LOCAL_REPLY_RESERVE` (1,000) and
+  `LOCAL_SYSTEM_RESERVE` (400), replies 1,000 / 800 / 1,000. A builder's `fits` compares
+  the user message's tokens at the model's characters per token with that budget.
 - `src/mtga_tracker/ai_losses.py`: what a losses review sends. `scoped_games` picks the
   deck's games (`_games_filter` on the deck, no page filter) and, against one opponent
   deck, only constructed games against it through `_matchup_scopes` (a group with no
@@ -557,8 +577,8 @@ Primary code paths:
   `OPPONENT_CARDS`, `NOTE_CHARS` per level); over budget at 3 `fits` is False. `scope`
   carries `opponent` (`opponent_key`: the group, the name, several joined " / ", None for
   every opponent), `asked`, `n`, `game_ids` (the letters' order), `losses_sent`,
-  `losses_total`, `games`, `wins`. Measured on a real 1,362-game copy: 10 losses about
-  1,500 tokens, 20 about 3,100 (2,500 at cut level 2).
+  `losses_total`, `games`, `wins`. Its statement test counts statements on every
+  connection: the same number for 5 and 20 losses.
 - `src/mtga_tracker/ai_sideboard.py`: what an AI sideboard plan sends. `sideboard_facts`
   reads `matchup_sideboard.matchup_sideboard` with no page filter (the deck's newest
   registered list, its Bo3 record before and after boarding, each finished match's swaps
@@ -580,8 +600,9 @@ Primary code paths:
   `no_decklist`. `scope` carries `plan_group`, `deck_id`, `asked`, `decklist_digest`,
   `match_ids`, `bo3_matches`, `post_games`, `games`, `cards_seen`, `had_plan`, and
   `decklist` / `opponent_cards` for the reply check (`PRIVATE_SCOPE`, never stored).
-- `src/mtga_tracker/ai_replies.py`: `parse_reply(raw, kind, total_turns=, known_cards=)`
-  strips `<think>` blocks (an unclosed one, or a lone `</think>` cut), code fences, takes
+- `src/mtga_tracker/ai_replies.py`: `parse_reply(raw, kind, total_turns=, known_cards=,
+  decklist=, letters=) -> Optional[ParsedReply]` (`status` `structured` / `plain`, `data`,
+  `text`, `dropped`) strips `<think>` blocks (an unclosed one, or a lone `</think>` cut), code fences, takes
   the first `{` through its matching `}`; a game reply's moments outside turns 1 to
   `total_turns`, or naming a `card` not in the game (`clean_card_name`, case folded, each
   face), are dropped and listed in `dropped`; an unknown assessment becomes "unclear"; at
@@ -595,7 +616,8 @@ Primary code paths:
   (`letters=` the losses sent, A, B, ...) keeps a pattern's game letters only when they
   were sent (upper case, each once; "Game C" reads as C) and lists the others in
   `dropped`; a kind outside play / deck / matchup / luck becomes null; at most 5 patterns
-  and 3 next steps.
+  and 3 next steps. Every text field is cut to `MAX_FIELD_CHARS` (2,000); JSON with
+  nothing usable left after the checks is `plain`. Nothing retries.
 - `src/mtga_tracker/ai_review_api.py`: Second Opinion's routes and its one job, for the
   kinds `game` (`{kind, game_id, question?}`), `sideboard` (`{kind, deck, group |
   opponent_deck}`) and `losses` (`{kind, deck, n?, group? | opponent_deck?}`, `n` 5, 10
@@ -618,12 +640,22 @@ Primary code paths:
   `losses_total`, `games`, `wins`) and `opponent`), `.../preview` (`{text}`, exactly what
   is sent), `.../start` (202; 409 `busy` / `no_provider` / `NOT_READY`, 422 `too_long` /
   `name_left` / `no_decklist` / `too_few_losses`), `.../cancel`, `.../remove`.
-  Every route but status answers 403 while the master or the kind's switch is off; POSTs
-  are local-origin JSON of at most 64 KB (`dashboard.py`), and only remove and a saved
-  answer clear the response cache (the coach report reads answers). `start_job` builds the
-  prompt on the request's thread (a local read), then one daemon thread sends it:
-  `deck_llm.complete(purpose="game")` streamed with a `CancelToken`, 120 s for a cloud
-  provider, `ai.local_timeout_seconds` for a local one; `ai_usage.log_usage` when a request
+  Every route but status answers 403 while the master or the kind's switch is off (cancel,
+  and remove by id or all, check the master only; `job` checks the job's kind); POSTs
+  are local-origin JSON of at most 64 KB (`dashboard.py`: 403 for another origin or
+  content type, 400 for a bad body), and only remove and a saved
+  answer clear the response cache (the coach report reads answers). Refusals are
+  `Refused` subclasses with `status` and `code` (`Disabled` 403 `disabled`, `Busy` 409
+  `busy`, `NoProvider` 409 `no_provider`, `NotReady` 409 `NOT_READY`, `TooLong` 422
+  `too_long`, `NameRefused` 422 `name_left`, `NoDecklist` 422 `no_decklist`, `TooFew` 422
+  `too_few_losses`, `Refused` itself 400 `bad_request`), answered as `{error, error_code,
+  hint?}`; `ai_reviews.NotReady` / `DatabaseBusy` answer 409 / 503. `start_job` checks the
+  tables, builds the prompt on the request's thread (a local read, so a refusal answers at
+  once), then checks the provider, the fit and a running job, and one daemon thread sends it:
+  `deck_llm.complete(purpose=<kind>)` streamed with a `CancelToken`, `CLOUD_TIMEOUT` (120 s)
+  for a cloud provider, `ai.local_timeout_seconds` for a local one. Job steps `sending`,
+  `reading`, `writing` (with `chars_received`), `saving`, `done`; states `running`, `done`,
+  `error`, `cancelled`. `ai_usage.log_usage` when a request
   went out (after a cancel only if the provider counted tokens); `parse_reply`;
   `ai_reviews.save_review` (a sideboard plan under `own_deck`, `own_deck_id` and the
   plan group as `opponent`, the key the player's plans use; never a plan itself; a losses
@@ -632,6 +664,21 @@ Primary code paths:
   accept the API key (401)", "No answer from LM Studio at localhost:1234 after 10
   minutes"). One job at a time; a finished job is kept 15 minutes. `job_running()` adds
   `second-opinion` to `updater_gate.busy_reasons("auto")` only.
+- `src/mtga_tracker/ai_review_lists.py`: the saved answers as the pages read them (`GET
+  /api/ai-review`), read-only, no request made. `game_list(db, game_id)` (400 without an
+  id): `{ready, reviews, images}`. `sideboard_list(db, deck, group)` (400 without both, or
+  a name over `MAX_NAME` 200): `{ready, reviews, decklist_digest, images}`, each review
+  `stale` when its `scope.decklist_digest` and the deck's newest list digest
+  (`matchup_sideboard._newest_decklist`) are both known and differ. `losses_list(db, deck,
+  group, names)`: the reviews saved under `ai_losses.opponent_key` (every opponent's only
+  when no opponent is asked), `loss_count` and `record` from `ai_losses.scoped_games` (a
+  group with no name in scope leaves them 0), and `loss_games`, the coach report's rows
+  (`ai_losses.loss_rows`) of the losses the newest reviews read, by game id, so the strip
+  shows current data, never the model's. `images` are local cards.scryfall.io urls
+  (`card_art.card_images` by Arena id from the `cards` table, at most 80 names from the
+  newest 10 reviews: each moment's card and the game's hands, or the cards a plan names).
+  `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
+  false`.
 - `ui/src/ai/`: Game Detail's Second opinion section (`SecondOpinionSection.tsx`, after the
   game's metric cards; not rendered while `status.features.game` is false). States: no
   provider (`ProviderMissing`, a link to `#/settings?section=settings-ai-group`); ready
@@ -671,7 +718,8 @@ Primary code paths:
   which macOS would not tell apart): on the deck page after Matchups (`deck-losses-review`,
   with an Against select of Every opponent and the opponent groups of the deck's Matchups
   rows with 3 or more losses, `lossOpponents`) and on a matchup page's Overview tab when
-  the filters name your deck (`matchup-losses-review`, that group or name, titled "Second
+  the filters name your deck, after "Your decks against it" / "What they played" and
+  before Latest games (`matchup-losses-review`, that group or name, titled "Second
   opinion on your losses to <name>"). Absent while Losses review is off or with fewer than
   3 losses in scope. A Last 5 / 10 / 20 losses select (the saved review's number until
   changed); ready (what it reads, the cost line, What is sent, ✦ Get a second opinion);
@@ -787,8 +835,12 @@ Primary code paths:
   `_complete_raw` is `complete(purpose="deck_name").text`, and
   `identify_deck(..., on_usage=)` hands the request's `Completion` to the caller once,
   which `_start_opponent_archetype_lookup` logs (`ai_usage.log_usage`, priced from
-  `ai_prices.price_for`) on the same thread after the name is stored. Reasoning-class OpenAI models (gpt-5/o-series) get
-  `reasoning_effort: low` and a retry on token-starved empty replies.
+  `ai_prices.price_for`) on the same thread after the name is stored (through a
+  thread-local record of the last `_complete_raw` call, so tests that replace
+  `_complete_raw` keep working). Reasoning-class OpenAI models (gpt-5/o-series) and
+  Grok models other than `-non-reasoning` ones get `reasoning_effort: low` (a model
+  that refuses it with HTTP 400 gets the request once more without it) and a retry on
+  token-starved empty replies (`finish_reason` length), on the OpenAI-style path only.
   The prompt lists each seen card's color identity (the live scoreboard's
   `_live_card_identity`) and names no sample archetypes: models copied the old
   examples ("Selesnya Enchantments" for a W/U/R game). It asks for "<color word>
@@ -2194,14 +2246,37 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`shown_name`; a rename rule on it shows the rule's name), with the plain
   color label as fallback. Its usage is logged (`ai_usage`) after the name, on its thread;
   a failed log write never costs the name.
-  **User-started (Second Opinion):** only from a click while that feature's switch is on.
-  One request per click (plus the same retry), never queued, repeated or retried on its own.
+  **User-started (Second Opinion: the game review, the sideboard plan and the losses
+  review, `ai_review_api.py`):** only from a click while that feature's switch is on.
+  One request per click (plus the same retry, and the one resend without
+  `reasoning_effort` when a model refuses it), never queued, repeated or retried on its own.
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.
-  Built: the game review, the sideboard plan and the losses review (`ai_review_api.py`).
   A suggested sideboard plan never becomes the player's plan on its own:
   only their click saves it, through `POST /api/sideboard-plans`.
+- Second Opinion's answers and usage: a reply is checked before it is saved (turns, cards,
+  the decklist, the losses' letters; `ai_replies.py`) and what the check drops is listed
+  with it; a page never shows a fact the model wrote where the database has it (a moment's
+  log lines, a plan's confidence, a loss's figures come from the games). A failed,
+  cancelled or empty reply saves no answer (a request that went out is still logged; a
+  cancelled one only when the provider had counted it). Turning a feature off hides its answers and never
+  deletes them; deleting answers (Settings, `POST /api/ai-review/remove`) and a reset never
+  delete `ai_usage` rows, and a backup merge never adds usage rows. The coach report needs no
+  AI and works with every switch off; only its saved answers follow the switches. The
+  reference is `docs/SECOND_OPINION.md`; keep it current with these modules.
+- Settings → AI decides what each page shows and what each route answers (keep the pages,
+  the routes and the guide's table in step):
+
+  | | Game Detail / Sideboard guide / deck and matchup pages | Coach report dialog | Deck AI | Routes |
+  | --- | --- | --- | --- | --- |
+  | Master off | no AI section or button; Settings' cards greyed and `inert` | no Saved second opinions | no request | every `/api/ai-review*` route but status 403; `deck-ai/models` 400; no price lookup |
+  | Master on, feature off | that feature's section or button gone | no option for that kind | its own switch | that kind's routes 403 (remove by id or all, and cancel, still answer) |
+  | Feature on, no provider | the section explains the feature and links to Settings → AI (the plan's button is that link) | offered when saved answers exist | "No API key" tag when on | lists and estimate 200 (`provider_ready: false`); start 409 `no_provider` |
+  | Feature on, provider ready | the cost line and the button | offered when saved answers exist | its own switch | start 202, or 409 `busy` / 422 refusals |
+
+  The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard,
+  and the losses section only with 3 or more losses in scope.
 - The AI price lookup (`ai_prices.py`) fetches only `MODELS_DEV_URL` and, when that fails
   or lacks a model, `LITELLM_URL`: public price lists, read on a daemon thread when a model
   is picked or saved, when Settings' AI section opens, or at most daily. It runs only while
