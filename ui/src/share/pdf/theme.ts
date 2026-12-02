@@ -48,6 +48,13 @@ export interface ReportTheme {
   placeholder: string;
   /** The dark header's backdrop colour behind the card art. */
   heroBase: string;
+  /** AI answers only (the dashboard's `--ai`): the AI mark, the second opinion's cards. */
+  ai: string;
+  aiTint: string;
+  aiBorder: string;
+  /** A moment the second opinion calls unlucky (the dashboard's `--draw`). */
+  unlucky: string;
+  unluckyBg: string;
 }
 
 export const THEMES: Record<ReportThemeName, ReportTheme> = {
@@ -91,6 +98,11 @@ export const THEMES: Record<ReportThemeName, ReportTheme> = {
     linkBorder: '#e2c08f',
     placeholder: '#eef1f5',
     heroBase: '#ffffff',
+    ai: '#2f5fc4',
+    aiTint: '#f2f6fd',
+    aiBorder: '#a9bde6',
+    unlucky: '#155fd0',
+    unluckyBg: '#edf3fc',
   },
   dark: {
     name: 'dark',
@@ -132,6 +144,11 @@ export const THEMES: Record<ReportThemeName, ReportTheme> = {
     linkBorder: '#d7aa49',
     placeholder: '#1c232b',
     heroBase: '#0c1014',
+    ai: '#8fb3ff',
+    aiTint: '#161d2a',
+    aiBorder: '#3a4d75',
+    unlucky: '#8ab4f8',
+    unluckyBg: '#172133',
   },
 };
 

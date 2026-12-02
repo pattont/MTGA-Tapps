@@ -7,6 +7,7 @@
 import { colorComboLabel, normalizeColors } from '../../colorCombos';
 import { endReason } from '../../share/endReason';
 import { num } from '../../share/pdf/layout';
+import { assessmentOf, assessmentWord, paragraphsOf, reviewLabel, type GameReviewRow } from '../../share/pdf/review';
 import { printable, printableName } from '../../share/pdf/text';
 import type { ReportThemeName } from '../../share/pdf/theme';
 import type { CoachLoss, CoachLossesReview, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
@@ -74,21 +75,11 @@ export interface CoachLossRow {
   tags: string[];
 }
 
-/** A saved second opinion as the report prints it: always marked AI. */
-export interface CoachReviewRow {
+/** A saved second opinion as the report prints it (`share/pdf/review`): always marked AI. */
+export interface CoachReviewRow extends GameReviewRow {
   gameId: string;
-  mark: 'AI';
   /** "23 Nov · vs Rakdos Aggro". */
   heading: string;
-  /** "An AI opinion from the game log, gpt-6-luna, 1 Dec 2026". */
-  label: string;
-  question: string | null;
-  verdict: string | null;
-  answer: string | null;
-  moments: Array<{ turn: string; title: string; text: string; assessment: string }>;
-  takeaways: string[];
-  /** A reply that was not in the asked format, as written. */
-  text: string | null;
 }
 
 /** The deck's losses review as the report prints it: marked AI, its losses by letter. */
@@ -296,35 +287,42 @@ function matchupRows(data: CoachReportData): { rows: CoachMatchupRow[]; rest: st
   return { rows, rest: restText };
 }
 
-const ASSESSMENT_WORDS: Record<string, string> = { good: 'Good', mistake: 'Mistake', unclear: 'Unclear', unlucky: 'Unlucky' };
-
 function reviewRow(review: CoachReview): CoachReviewRow {
   const opponent = review.opponent_deck ? printableName(review.opponent_deck, '') : '';
   const against = opponent || colorComboLabel(review.colors) || 'Unknown deck';
-  const made = parsed(review.created_at);
+  const text = (value: string | null | undefined) => (value ? printable(value) || null : null);
+  const plain = review.status === 'plain' || Boolean(review.text);
   return {
     gameId: review.game_id,
     mark: 'AI',
     heading: `${shortDate(review.started_at)} · vs ${against}`,
-    label: `An AI opinion from the game log, ${printable(review.model)}, ${made ? DAY_YEAR.format(made) : '–'}`,
-    question: review.question ? printable(review.question) : null,
-    verdict: review.verdict ? printable(review.verdict) : null,
-    answer: review.answer ? printable(review.answer) : null,
-    moments: review.moments.map((moment) => ({
-      turn: `T${moment.turn}`,
-      title: printable(moment.title),
-      text: printable([moment.what_happened, moment.advice].filter(Boolean).join(' ')),
-      assessment: ASSESSMENT_WORDS[moment.assessment] ?? 'Unclear',
-    })),
+    label: reviewLabel('game log', review.model, review.created_at),
+    question: text(review.question),
+    verdict: text(review.verdict),
+    answer: text(review.answer),
+    confidence: null,
+    moments: review.moments.map((moment) => {
+      const assessment = assessmentOf(moment.assessment);
+      return {
+        turn: moment.turn,
+        owner: null,
+        title: printable(moment.title) || `Turn ${moment.turn}`,
+        assessment,
+        tag: assessmentWord(assessment),
+        whatHappened: printable(moment.what_happened ?? ''),
+        advice: text(moment.advice),
+      };
+    }),
     takeaways: review.takeaways.map((item) => printable(item)).filter(Boolean),
-    text: review.text ? printable(review.text) : null,
+    limits: null,
+    dropped: [],
+    text: plain ? paragraphsOf(String(review.text ?? ''), printable) : null,
   };
 }
 
 const KIND_WORDS: Record<string, string> = { play: 'Play', deck: 'Deck', matchup: 'Matchup', luck: 'Luck' };
 
 function lossesReviewRow(review: CoachLossesReview): CoachLossesReviewRow {
-  const made = parsed(review.created_at);
   const sent = review.losses_sent;
   const total = review.losses_total ?? sent;
   return {
@@ -333,7 +331,7 @@ function lossesReviewRow(review: CoachLossesReview): CoachLossesReviewRow {
       total > sent
         ? `Your ${plural(sent, 'newest loss', 'newest losses')} of ${total}, read together`
         : `Your ${plural(sent, 'loss', 'losses')}, read together`,
-    label: `An AI opinion from game summaries, ${printable(review.model)}, ${made ? DAY_YEAR.format(made) : '–'}`,
+    label: reviewLabel('game summaries', review.model, review.created_at),
     summary: review.summary ? printable(review.summary) : null,
     patterns: review.patterns.map((pattern) => ({
       title: printable(pattern.title),

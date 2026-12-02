@@ -132,8 +132,9 @@ describe('coach report pages', () => {
     expect(pages[0]).toContain('You lost the race on turn 6.');
     expect(pages[2]).toContain('Second opinions');
     expect(pages[2]).toContain('An opinion written from the game log, not a ruling');
-    expect(pages[2]).toContain('T6The race  MISTAKE');
-    expect(pages[2]).toContain('1. Block earlier.');
+    // The game report's drawing of a review (share/pdf/reviewParts): turn chip, title, tag, takeaways.
+    expect(pages[2]).toContain('T61.  The raceMISTAKEThey attacked for 5.');
+    expect(pages[2]).toContain('TAKE AWAY1Block earlier.');
   });
 
   it("prints the deck's losses review, marked AI, when it is the only second opinion", () => {

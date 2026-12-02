@@ -149,8 +149,11 @@ describe('saved second opinions', () => {
       expect(row.label).toBe('An AI opinion from the game log, gpt-6-luna, 1 Dec 2026');
     }
     expect(model.reviews[0].heading).toBe('22 Nov · vs Rakdos Aggro');
-    expect(model.reviews[0].moments).toEqual([{ turn: 'T6', title: 'The race', text: 'They attacked for 5. Block.', assessment: 'Mistake' }]);
-    expect(model.reviews[1].text).toBe('Plain words.');
+    expect(model.reviews[0].moments).toEqual([
+      { turn: 6, owner: null, title: 'The race', assessment: 'mistake', tag: 'Mistake', whatHappened: 'They attacked for 5.', advice: 'Block.' },
+    ]);
+    expect(model.reviews[0].text).toBeNull();
+    expect(model.reviews[1].text).toEqual(['Plain words.']);
     expect(model.reviewTeaser).toBe(model.reviews[0]);
     expect(model.pageNote).toContain('2 saved second opinions (AI) in full after the losses.');
   });
