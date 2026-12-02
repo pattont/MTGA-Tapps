@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the deck-names file the tracker downloads, check it, and optionally upload it.
 
-Run by the maintainer (weekly, from launchd: see
+Run by the maintainer (daily, through scripts/deck_names_job.py from launchd: see
 ``scripts/com.tappstracker.decknames.plist.example``), never by CI or a tracker.
 
     venv/bin/python scripts/build_deck_names.py                     # ./deck_names.json

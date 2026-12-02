@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""The weekly deck-names job: run the builder with ``--publish``, retry, alert by Pushover.
+"""The daily deck-names job: run the builder with ``--publish``, retry, alert by Pushover.
 
-launchd runs this on the builder's machine on Friday, Saturday and Sunday at 06:00
+launchd runs this on the builder's machine every day at 06:00
 (``scripts/com.tappstracker.decknames.plist.example``; guide: docs/DECK_NAMES.md). It
 is not a service: each run takes a minute or two and exits.
 
-- A week counts from Friday 00:00 local time. Once a run has published this week, the
-  later runs of the week print one line and exit (``--force`` runs anyway).
-- A failed build is tried three times in a run, 15 minutes and then an hour apart. A
-  setup problem (the builder's exit 2) is not retried in the run.
+- Once a run has published today (local date), a later run that day prints one line
+  and exits (``--force`` runs anyway).
+- A failed build is tried three times in a run (``--tries``), 15 minutes and then an
+  hour apart; the next day's run is the next retry. A setup problem (the builder's
+  exit 2) is not retried in the run.
 - Pushover alerts, from ``<state dir>/pushover.env`` (``PUSHOVER_TOKEN``,
   ``PUSHOVER_USER``, optional ``PUSHOVER_PRIORITY`` and ``PUSHOVER_ALERTS``). The kinds
   (``ALERT_KINDS``): ``success`` (every publish), ``notes`` (a quiet note when a format
@@ -19,7 +20,7 @@ is not a service: each run takes a minute or two and exits.
   one message: recovered, else success, else notes. ``--test-alert`` always sends.
 
     venv/bin/python scripts/deck_names_job.py               # what launchd runs
-    venv/bin/python scripts/deck_names_job.py --force       # publish again this week
+    venv/bin/python scripts/deck_names_job.py --force       # publish again today
     venv/bin/python scripts/deck_names_job.py --test-alert  # check the Pushover settings
     venv/bin/python scripts/deck_names_job.py -- --repo ~/elsewhere   # builder arguments
 
@@ -37,17 +38,16 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 SCRIPTS = Path(__file__).resolve().parent
 BUILDER = SCRIPTS / "build_deck_names.py"
 
-RETRY_WAITS = (15 * 60, 60 * 60)  # three tries in a run
+RETRY_WAITS = (15 * 60, 60 * 60)  # the waits before the second and third tries
 BUILD_TIMEOUT = 30 * 60
 SETUP_EXIT = 2
-FRIDAY, SATURDAY, SUNDAY = 4, 5, 6  # datetime.weekday(); keep the plist's days in step
 
 PUSHOVER_URL = "https://api.pushover.net/1/messages.json"
 PUSHOVER_TIMEOUT = 30
@@ -77,13 +77,7 @@ def default_state_dir() -> Path:
 
 
 # --------------------------------------------------------------------------
-# The week, and what the last run left
-
-
-def week_start(now: datetime) -> datetime:
-    """Friday 00:00 of the job's week holding ``now`` (local, naive)."""
-    days = (now.weekday() - FRIDAY) % 7
-    return (now - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+# What the last run left
 
 
 def read_state(path: Path) -> dict:
@@ -101,8 +95,8 @@ def write_state(path: Path, state: dict) -> None:
     os.replace(temp, path)
 
 
-def published_this_week(state: dict, now: datetime) -> Optional[str]:
-    """The last success's time when it falls in this week, else None."""
+def published_today(state: dict, now: datetime) -> Optional[str]:
+    """The last success's time when it falls on ``now``'s local date, else None."""
     last = state.get("last_success")
     if not isinstance(last, str):
         return None
@@ -110,7 +104,7 @@ def published_this_week(state: dict, now: datetime) -> Optional[str]:
         when = datetime.fromisoformat(last)
     except ValueError:
         return None
-    return last if when >= week_start(now) else None
+    return last if when.date() == now.date() else None
 
 
 # --------------------------------------------------------------------------
@@ -273,16 +267,15 @@ def notes(output: str) -> List[str]:
     ]
 
 
-def next_try(now: datetime) -> str:
-    if now.weekday() in (FRIDAY, SATURDAY):
-        return "launchd tries again tomorrow at 06:00."
-    return "No more tries this week; run scripts/deck_names_job.py --force by hand."
+def next_try() -> str:
+    return "The next daily run tries again tomorrow."
 
 
 def run_job(
     state_dir: Path,
     force: bool = False,
     builder_args: Sequence[str] = (),
+    tries: int = len(RETRY_WAITS) + 1,
     run: Runner = run_builder,
     sleep: Callable[[float], None] = time.sleep,
     post: Poster = _post,
@@ -292,9 +285,9 @@ def run_job(
     state_path = state_dir / STATE_NAME
     state = read_state(state_path)
     started = now()
-    done_at = published_this_week(state, started)
+    done_at = published_today(state, started)
     if done_at and not force:
-        log(f"Already published this week ({done_at}); nothing to do.")
+        log(f"Already published today ({done_at}); nothing to do.")
         return 0
 
     pushover = read_pushover(state_dir / PUSHOVER_NAME, log=log)
@@ -311,7 +304,7 @@ def run_job(
         str(state_dir / "deck_names.json"),
         *builder_args,
     ]
-    tries = len(RETRY_WAITS) + 1
+    tries = max(1, min(tries, len(RETRY_WAITS) + 1))
     code, output = 1, ""
     for attempt in range(1, tries + 1):
         log(f"=== {now().isoformat(timespec='seconds')} deck names, try {attempt} of {tries}")
@@ -348,7 +341,7 @@ def run_job(
     else:
         kind, title = "failure", "Tapps deck names: build failed"
         first = f"Attempt {attempt} of {tries} failed (exit {code})."
-    alert(kind, title, "\n".join([first, next_try(now()), ""] + reasons(output)))
+    alert(kind, title, "\n".join([first, next_try(), ""] + reasons(output)))
     return code
 
 
@@ -364,8 +357,14 @@ def main(
     if "--" in argv:
         split = argv.index("--")
         argv, builder_args = argv[:split], argv[split + 1 :]
-    parser = argparse.ArgumentParser(description="The weekly deck-names job.")
-    parser.add_argument("--force", action="store_true", help="run even if published this week")
+    parser = argparse.ArgumentParser(description="The daily deck-names job.")
+    parser.add_argument("--force", action="store_true", help="run even if published today")
+    parser.add_argument(
+        "--tries",
+        type=int,
+        default=len(RETRY_WAITS) + 1,
+        help=f"tries in this run, 1 to {len(RETRY_WAITS) + 1} (default {len(RETRY_WAITS) + 1})",
+    )
     parser.add_argument("--test-alert", action="store_true", help="send one test notification")
     parser.add_argument("--state-dir", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -384,7 +383,14 @@ def main(
 
     try:
         return run_job(
-            state_dir, args.force, builder_args, run=run, sleep=sleep, post=post, now=now
+            state_dir,
+            args.force,
+            builder_args,
+            tries=args.tries,
+            run=run,
+            sleep=sleep,
+            post=post,
+            now=now,
         )
     except Exception as exc:  # the job must never fail silently
         traceback.print_exc()

@@ -21,16 +21,15 @@ def _load_script(name):
 
 job = _load_script("deck_names_job")
 
-FRIDAY = datetime(2026, 12, 4, 6, 0)
-SATURDAY = datetime(2026, 12, 5, 6, 0)
-SUNDAY = datetime(2026, 12, 6, 6, 0)
-THURSDAY = datetime(2026, 12, 3, 6, 0)
+TODAY = datetime(2026, 12, 4, 6, 0)
+LATER_TODAY = datetime(2026, 12, 4, 21, 0)
+TOMORROW = datetime(2026, 12, 5, 6, 0)
 
 
 class Fake:
     """The builder's results in turn, and what the job slept and sent."""
 
-    def __init__(self, *results, now=FRIDAY):
+    def __init__(self, *results, now=TODAY):
         self.results = list(results)
         self.commands = []
         self.sleeps = []
@@ -123,7 +122,7 @@ def test_three_failures_send_one_alert_with_the_reason_and_the_next_try(tmp_path
     sent = fake.sent[0]
     assert sent["title"] == "Tapps deck names: build failed"
     assert sent["message"].startswith("Attempt 3 of 3 failed (exit 1).")
-    assert "launchd tries again tomorrow at 06:00." in sent["message"]
+    assert "The next daily run tries again tomorrow." in sent["message"]
     assert "Build refused: standard lost half its names" in sent["message"]
     assert "Fetching" not in sent["message"]
     assert sent["token"] == "tok" and sent["user"] == "usr" and sent["priority"] == "0"
@@ -131,14 +130,26 @@ def test_three_failures_send_one_alert_with_the_reason_and_the_next_try(tmp_path
     assert "tok" not in capsys.readouterr().out
 
 
-def test_sundays_failure_says_no_more_tries_this_week(tmp_path):
+def test_a_traceback_alert_ends_with_the_error(tmp_path):
     _pushover(tmp_path)
     failed = (1, "Traceback (most recent call last):\n  ...\nOSError: no route\n")
-    fake = Fake(failed, failed, failed, now=SUNDAY)
+    fake = Fake(failed, failed, failed)
     assert fake.main(tmp_path) == 1
     message = fake.sent[0]["message"]
-    assert "No more tries this week" in message and "--force" in message
+    assert "tries again tomorrow" in message
     assert message.rstrip().endswith("OSError: no route")
+
+
+def test_tries_sets_how_many_tries_a_run_gets(tmp_path):
+    _pushover(tmp_path)
+    failed = (1, "Build refused: x\n")
+    fake = Fake(failed)
+    assert fake.main(tmp_path, "--tries", "1") == 1
+    assert len(fake.commands) == 1 and fake.sleeps == []
+    assert fake.sent[0]["message"].startswith("Attempt 1 of 1 failed (exit 1).")
+    fake = Fake(failed, failed, failed)
+    assert fake.main(tmp_path, "--tries", "9") == 1
+    assert len(fake.commands) == 3
 
 
 def test_a_setup_problem_is_not_retried_and_says_so(tmp_path):
@@ -150,19 +161,19 @@ def test_a_setup_problem_is_not_retried_and_says_so(tmp_path):
     assert "uncommitted changes" in fake.sent[0]["message"]
 
 
-def test_a_week_already_published_is_skipped_unless_forced(tmp_path, capsys):
+def test_a_day_already_published_is_skipped_unless_forced(tmp_path, capsys):
     (tmp_path / job.STATE_NAME).write_text(
         json.dumps({"last_success": "2026-12-04T06:01:00", "failing": False}), encoding="utf-8"
     )
-    fake = Fake((0, "Pushed.\n"), now=SATURDAY)
+    fake = Fake((0, "Pushed.\n"), now=LATER_TODAY)
     assert fake.main(tmp_path) == 0
     assert fake.commands == []
-    assert "Already published this week (2026-12-04T06:01:00)" in capsys.readouterr().out
+    assert "Already published today (2026-12-04T06:01:00)" in capsys.readouterr().out
     assert fake.main(tmp_path, "--force") == 0
     assert len(fake.commands) == 1
 
 
-def test_last_weeks_success_does_not_skip_this_week(tmp_path):
+def test_yesterdays_success_does_not_skip_today(tmp_path):
     (tmp_path / job.STATE_NAME).write_text(
         json.dumps({"last_success": "2026-12-03T23:59:00"}), encoding="utf-8"
     )
@@ -172,16 +183,17 @@ def test_last_weeks_success_does_not_skip_this_week(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "now, start",
+    "last, now, skipped",
     [
-        (FRIDAY, datetime(2026, 12, 4)),
-        (SUNDAY, datetime(2026, 12, 4)),
-        (THURSDAY, datetime(2026, 11, 27)),
-        (datetime(2026, 12, 4, 0, 0), datetime(2026, 12, 4)),
+        ("2026-12-04T00:00:00", TODAY, True),
+        ("2026-12-04T23:59:00", TODAY, True),
+        ("2026-12-03T23:59:59", TODAY, False),
+        ("2026-12-04T06:00:00", TOMORROW, False),
+        ("not a time", TODAY, False),
     ],
 )
-def test_week_start_is_the_last_friday_midnight(now, start):
-    assert job.week_start(now) == start
+def test_published_today_compares_local_dates(last, now, skipped):
+    assert bool(job.published_today({"last_success": last}, now)) is skipped
 
 
 def test_a_success_after_a_failure_says_published_again(tmp_path):
@@ -189,7 +201,7 @@ def test_a_success_after_a_failure_says_published_again(tmp_path):
     (tmp_path / job.STATE_NAME).write_text(
         json.dumps({"last_success": "2026-11-27T06:00:00", "failing": True}), encoding="utf-8"
     )
-    fake = Fake((0, "Pushed.\n"), now=SATURDAY)
+    fake = Fake((0, "Pushed.\n"), now=TOMORROW)
     assert fake.main(tmp_path) == 0
     assert [s["title"] for s in fake.sent] == ["Tapps deck names: published again"]
     assert _state(tmp_path)["failing"] is False

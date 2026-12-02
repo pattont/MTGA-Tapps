@@ -1,6 +1,6 @@
 """Build the published deck-names file (``deck_names.json``, schema 1).
 
-Maintainer-side only: run weekly by ``scripts/build_deck_names.py`` on the
+Maintainer-side only: run daily by ``scripts/build_deck_names.py`` on the
 maintainer's machine, never shipped in the app and never run by it.
 
 The file is built from the open ladder period of every Arena format (deck lists and

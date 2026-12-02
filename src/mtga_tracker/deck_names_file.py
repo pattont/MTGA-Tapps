@@ -28,7 +28,7 @@ from . import deck_names
 from .deck_names import DeckFile
 from .paths import DATA_DIR
 
-# Published by the maintainer's weekly build (scripts/build_deck_names.py --publish).
+# Published by the maintainer's daily build (scripts/build_deck_names.py --publish).
 DECK_NAMES_URL = (
     "https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json"
 )

@@ -1039,7 +1039,7 @@ guidance lives.
 - [Card database discovery](docs/MTGA_INSTALL_DISCOVERY.md) — resolution and troubleshooting
 - [Replay data contract](docs/REPLAY_FORMAT.md) — capture, stream and playback fields
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
-- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the weekly file
+- [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the daily file
 - [Sideboard guide reference](docs/SIDEBOARD_GUIDE.md) — sideboard plans, the Bo3 evidence and the overlay's between-games plan
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 

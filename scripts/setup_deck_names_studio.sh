@@ -1,5 +1,5 @@
 #!/bin/bash
-# Set up the Mac Studio to build and publish deck_names.json every week
+# Set up the Mac Studio to build and publish deck_names.json every day
 # (guide: docs/DECK_NAMES.md, "Setting up the Mac Studio (once)").
 #
 # Run it from the tracker checkout on the Studio:
@@ -126,14 +126,14 @@ if [[ -f "$CLONE/deck_names.json" ]]; then
   ok "the clone already holds a published file"
 else
   echo "   Building from the bundled copy and pushing (a minute or two)."
-  "$PY" "$CHECKOUT/scripts/build_deck_names.py" --publish \
-    --previous "$CHECKOUT/src/mtga_tracker/assets/deck_names.json" \
-    --out "$CONFIG/deck_names.json" \
+  # Through the job, so it records today's publish and alerts like any other run.
+  "$PY" "$CHECKOUT/scripts/deck_names_job.py" --force --tries 1 \
+    -- --previous "$CHECKOUT/src/mtga_tracker/assets/deck_names.json" \
     || die "the first build did not publish (its reason is above). Rerun once it is fixed."
   ok "published"
 fi
 
-step "Weekly job"
+step "Daily job"
 mkdir -p "$(dirname "$PLIST")"
 sed -e "s#/Users/USERNAME/path/to/MTGA-Tapps#$CHECKOUT#g" \
     -e "s#/Users/USERNAME#$HOME#g" \
@@ -141,14 +141,12 @@ sed -e "s#/Users/USERNAME/path/to/MTGA-Tapps#$CHECKOUT#g" \
 plutil -lint "$PLIST" >/dev/null || die "$PLIST did not come out valid."
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-launchctl kickstart -k "gui/$(id -u)/$LABEL"
-sleep 3
-ok "loaded; it runs Friday, Saturday and Sunday at 06:00"
-echo "   The run just started should say it already published this week:"
-tail -n 3 "$CONFIG/deck-names.log" 2>/dev/null | sed 's/^/     /' || true
+launchctl print "gui/$(id -u)/$LABEL" >/dev/null || die "launchd did not load $PLIST."
+ok "loaded; it runs every day at 06:00, in the background"
 
 step "Done"
 echo "   Log:       $CONFIG/deck-names.log"
+echo "   Check it:  launchctl print gui/\$(id -u)/$LABEL | grep -E 'state|runs|last exit code'"
 echo "   Run now:   $PY $CHECKOUT/scripts/deck_names_job.py --force"
 echo "   Alerts:    $PUSHOVER (PUSHOVER_ALERTS picks which)"
 echo "   Also: System Settings > Energy > Prevent automatic sleeping, and open Arena"

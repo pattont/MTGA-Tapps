@@ -3,10 +3,11 @@
 Tapps names the opponent's deck from the cards they showed, using one published
 file of deck names, and keeps a record of your games against each name. It needs
 no AI key and no account, and nothing about your games leaves your computer. The
-file is built by the maintainer once a week; trackers download it.
+file is built by the maintainer every day; trackers download it.
 
-Not done yet: the file is not published. Until the repository below exists, every
-tracker uses the copy bundled with the app, and the daily download fails quietly.
+Not done yet: the file is published, but its repository stays private until release.
+Until it is public, every tracker uses the copy bundled with the app, and the daily
+download fails quietly.
 Nothing has been checked in a running app during real games yet. The Matchups
 section on the Overview and on the deck page was checked with tests and on a copy of a
 real database: the Overview section in headless Chrome (1440 px, both themes) and
@@ -377,10 +378,10 @@ how the file is made is open.
 
 ```bash
 venv/bin/python scripts/build_deck_names.py --previous none   # first run, ./deck_names.json
-venv/bin/python scripts/build_deck_names.py                   # weekly, from the published file
+venv/bin/python scripts/build_deck_names.py                   # from the published file
 venv/bin/python scripts/build_deck_names.py --bundle --out /tmp/deck_names.json  # the app's copy
 venv/bin/python scripts/build_deck_names.py --publish         # and push it
-venv/bin/python scripts/deck_names_job.py                     # the weekly job: retries, alerts
+venv/bin/python scripts/deck_names_job.py                     # the daily job: retries, alerts
 ```
 
 - `--previous` is the file the build starts from: a path, a URL, or `none` for a
@@ -410,8 +411,8 @@ What a run reads:
 - untapped.gg's ladder data for each format's open period, Bronze to Platinum, Bo1 and
   Bo3 events, through the Deck Finder's ladder scraper: the periods list, the tags,
   and per event the archetypes and the deck lists, one second apart. That is 26
-  requests on a weekly run. When the starting file lacks the period that just ended
-  (a first run, or the week a period changes), it reads that period too: 46 requests.
+  requests a run. When the starting file lacks the period that just ended (a first
+  run, or the first run after a period changes), it reads that period too: 46 requests.
 - MTGOFormatData's repository as one zip (rules, role lists and card colours for
   Standard, Pioneer, Modern, Legacy, Vintage and Pauper), MIT licence.
 - `deck_rules/` in this repository.
@@ -520,14 +521,16 @@ It does steps 2 to 7 below: makes the venv and the deploy key (adding it with `g
 when `gh` is signed in, else printing it and waiting while you add it on GitHub),
 clones and configures the publish clone, asks for the Pushover token and user key
 (hidden as you type) and sends a test alert, makes the first publish from the bundled
-copy, and installs and starts the launchd job. Run again, it skips what is done, so
-it also repairs a half-finished setup. The steps it takes, for reference or by hand:
+copy through the job (so the job records it and Pushover reports it), and installs
+the launchd job without starting a run. Run again, it skips what is done, so it also
+repairs a half-finished setup, and after a `git pull` it installs the current launchd
+job. The steps it takes, for reference or by hand:
 
 The file lives in its own public repository, `pattont/MTGA-Tapps-DeckNames`, and
 trackers read it from GitHub's raw file host. Nothing there is billed: GitHub does
 not charge for these downloads, and heavy use is rate-limited, not invoiced (a
 refused check keeps the tracker's last good file). It is not the app's repository so
-that the key that pushes it can write to nothing else, and a weekly 630 KB commit
+that the key that pushes it can write to nothing else, and a daily 675 KB commit
 stays out of the app's history. It must be public: a private repository's raw files
 need a login.
 
@@ -590,10 +593,17 @@ need a login.
      `PUSHOVER_ALERTS=failure,setup,crash,recovered,notes`.
    - `PUSHOVER_PRIORITY` (−2 to 2, default 0): how loud alerts are; 1 sounds even
      during the phone's quiet hours. A held-back note is always quiet (−1).
-6. **First publish and check.** Run the builder with `--publish` and
-   `--previous src/mtga_tracker/assets/deck_names.json` (nothing is published yet;
-   without `--previous` the empty clone stops the run with exit 2).
-   It pulls the clone (fast-forward only), copies `deck_names.json` and `SOURCES.txt`
+6. **First publish and check.** Run the job once, starting from the bundled copy
+   (nothing is published yet; without `--previous` the empty clone stops the run with
+   exit 2):
+
+   ```bash
+   venv/bin/python scripts/deck_names_job.py --force --tries 1 \
+     -- --previous src/mtga_tracker/assets/deck_names.json
+   ```
+
+   Through the job, the publish is recorded (so the day's scheduled run skips) and
+   Pushover reports it. The builder pulls the clone (fast-forward only), copies `deck_names.json` and `SOURCES.txt`
    (the sources and MTGOFormatData's licence) into it, commits
    "deck_names.json built <date>" and pushes; a run whose file is unchanged commits
    nothing. Then:
@@ -602,8 +612,8 @@ need a login.
    curl -sI https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json
    ```
 
-   should answer 200 with an `ETag`, and the same request with
-   `-H 'If-None-Match: <that ETag>'` should answer 304. The tracker's daily request
+   should answer 200 with an `ETag` (404 while the repository is private), and the
+   same request with `-H 'If-None-Match: <that ETag>'` should answer 304. The tracker's daily request
    depends on that. GitHub caches the file for five minutes, so a push takes up to
    that long to show.
 7. **Schedule it** (below).
@@ -615,38 +625,49 @@ its last good one otherwise.
 
 ### Scheduling it
 
-The weekly job is `scripts/deck_names_job.py`, started by launchd. It is not a
-service: a run builds, checks and pushes in a minute or two and exits, and nothing
-runs between runs. `scripts/com.tappstracker.decknames.plist.example` starts it on
-Friday, Saturday and Sunday at 06:00. Ladder periods start on Tuesdays at 16:00 UTC,
-so by Friday a new period has a few days of lists behind it (a Wednesday run could
-meet one under a day old). Copy it to `~/Library/LaunchAgents/`, replace the
-placeholder paths with the checkout and the account (launchd does not expand `~`),
-then:
+The daily job is `scripts/deck_names_job.py`, started by launchd every day at 06:00
+(`scripts/com.tappstracker.decknames.plist.example`; the setup script installs it).
+It is not a service: a run builds, checks and pushes in a minute or two and exits,
+and nothing runs between runs. Nothing appears on screen: launchd runs it in the
+background at low CPU and disk priority, so it never competes with the machine's
+other work, and it reads Arena's card database read-only and never starts Arena.
+
+Why daily: ladder periods start on Tuesdays at 16:00 UTC and their lists fill in
+through the week, so each day's file names more decks, and a new period reaches
+trackers as soon as it passes the checks. A new period that is still thin is held
+back (its format keeps the previous periods) until a later day's run finds it full
+enough. Each tracker still downloads at most once a day.
+
+By hand (launchd does not expand `~`, so replace the placeholder paths with the
+checkout and the account):
 
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tappstracker.decknames.plist
-launchctl kickstart -k gui/$(id -u)/com.tappstracker.decknames   # run it now, to check
+launchctl kickstart -k gui/$(id -u)/com.tappstracker.decknames   # run it now
+launchctl print gui/$(id -u)/com.tappstracker.decknames | grep -E 'state|runs|last exit code'
 ```
 
-It starts from the published file in the clone, so load it only after the first
-publish. Each run:
+The last line is how to check it is installed: launchd lists the job, how many times
+it has run and its last exit code (0 is a publish or a skip). Between runs its state
+is "not running", as it should be. The job is a per-user launchd job: it runs while
+the account is logged in, so the Studio logs in automatically after a restart.
 
-- **Skips** when a run has already published this week (a week starts Friday at 00:00
-  local time), printing one line. So Friday's success makes Saturday's and Sunday's
-  runs do nothing, and they are there only to catch up. `--force` runs anyway.
+Each run:
+
+- **Skips** when a run has already published today (local date), printing one line.
+  `--force` runs anyway.
 - **Runs the builder** with `--publish`, writing the file to
   `~/.config/tapps-tracker/deck_names.json`, and **tries again** after 15 minutes and
-  then after an hour if it fails: three tries a run. A setup problem (the builder's
-  exit 2: the clone is missing or has uncommitted changes) is not tried again in the
-  run, since waiting fixes nothing.
+  then after an hour if it fails: three tries a run (`--tries` sets fewer). The next
+  day's run is the next retry. A setup problem (the builder's exit 2: the clone is
+  missing or has uncommitted changes) is not tried again in the run, since waiting
+  fixes nothing.
 - **Alerts by Pushover** (`~/.config/tapps-tracker/pushover.env`, step 5 above), each
-  kind on unless `PUSHOVER_ALERTS` leaves it out:
+  kind on unless `PUSHOVER_ALERTS` leaves it out, at most one failure alert a day:
   - `success`, every publish: "published", with what was written and pushed and any
     format held back or left out;
-  - `failure`, all three tries failed: "build failed", with the builder's reason and whether
-    launchd tries again tomorrow (Friday, Saturday) or not this week (Sunday: run
-    `venv/bin/python scripts/deck_names_job.py --force` once it is fixed);
+  - `failure`, all of a run's tries failed: "build failed", with the builder's reason;
+    the next day's run tries again;
   - `setup`, a setup problem: "setup problem", with the reason;
   - `crash`, the job itself crashed: "job crashed", with the error;
   - `recovered`, the first publish after a failure: "published again" (sent instead
@@ -658,12 +679,17 @@ publish. Each run:
   A publish sends one message at most. Without `pushover.env` the job runs as before
   and says in the log that alerts are off. `--test-alert` always sends.
 
-Everything goes to `~/.config/tapps-tracker/deck-names.log`; the job remembers the
-last success in `~/.config/tapps-tracker/deck-names-job.json`. A refused or failed
-run changes nothing online. If the Studio is asleep at 06:00, launchd runs the job
-when it wakes. If it is switched off, or launchd never starts the job, nothing runs
-and nothing alerts: a quiet week shows only as the published file's `built` date
-falling behind.
+**The log** is `~/.config/tapps-tracker/deck-names.log` (launchd writes to it, line by
+line as the run prints). Each try starts with a timestamped header and ends with its
+exit code; between them is everything the builder printed: per format the lists read
+and any that failed to decode, the known-answer results, what was held back or left
+out, the file's size and the push, or the reason a build was refused, and a crash's
+full traceback. A skipped run is one line. `tail -n 60` shows the latest runs. The job
+remembers the last success in `~/.config/tapps-tracker/deck-names-job.json`, and the
+DeckNames repository's history lists every publish. A refused or failed run changes
+nothing online. If the Studio is asleep at 06:00, launchd runs the job when it wakes;
+if it is switched off, nothing runs and nothing alerts, and the published file's
+`built` date falls behind.
 
 ### Adding a rule or an alias
 

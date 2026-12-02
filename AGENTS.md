@@ -551,7 +551,7 @@ Primary code paths:
   backup merge calls `merge_rules` (the local rule wins). `GET /api/deck-types?format=`
   (`dashboard.py`, no database) gives the editor `deck_types` for the format's pool:
   `[]` for none, the six roles without a file.
-- `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's weekly
+- `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's daily
   builder of `deck_names.json` (untapped.gg ladder lists through the Deck Finder's
   `UntappedScraper`, paced a second apart; MTGOFormatData's zip; `deck_rules/`). Never
   run by a tracker or CI, never packaged. Only `fetch_ladder`, `download_formatdata`,
@@ -565,19 +565,20 @@ Primary code paths:
   uploads nothing, exit 1) when no non-Brawl pool has a new period with decks, a pool's
   same period loses over half its names, over 5% of lists fail to decode or of card
   entries have no name, (no previous periods) unnamed lists hold over half the play, or
-  the tracker's reader (`parse_bytes`, 8 MB cap) refuses the text. The example launchd job
-  runs on Fridays (periods start Tuesdays 16:00 UTC). `--bundle` writes the app's copy
+  the tracker's reader (`parse_bytes`, 8 MB cap) refuses the text. `--bundle` writes the app's copy
   (run before tagging; commit only that asset), `--publish` commits the file
   and `SOURCES.txt` to a clone of the public `pattont/MTGA-Tapps-DeckNames` repository
   (`--repo`, default `~/.config/tapps-tracker/MTGA-Tapps-DeckNames`, pushed with a
   deploy key) and pushes; GitHub serves it, so nothing can bill for downloads.
-  `scripts/deck_names_job.py` is what launchd runs (Fri, Sat, Sun 06:00; a run exits in
-  minutes): the builder with `--publish`, three tries 15 min / 1 h apart (exit 2, a setup
-  problem, is not retried), skipped once this week (from Friday 00:00) has published
+  `scripts/deck_names_job.py` is what launchd runs (daily at 06:00, in the background at low
+  priority, `PYTHONUNBUFFERED` for the log; a run exits in minutes): the builder with
+  `--publish`, three tries 15 min / 1 h apart (`--tries`; exit 2, a setup problem, is not
+  retried; the next day is the next retry), skipped once today (local date) has published
   (`deck-names-job.json`; `--force`), Pushover alerts from `~/.config/tapps-tracker/pushover.env`
   by kind (`success`, `notes`, `recovered`, `failure`, `setup`, `crash`; `PUSHOVER_ALERTS` picks,
   all by default) (`--test-alert`); stdlib only. `scripts/setup_deck_names_studio.sh` sets
-  the Studio up (venv, deploy key, clone, Pushover, first publish, launchd), skipping what is done. `scripts/deck_names_report.py` names a database's matches read-only
+  the Studio up (venv, deploy key, clone, Pushover, first publish through the job with
+  `--tries 1`, launchd job installed without a run), skipping what is done. `scripts/deck_names_report.py` names a database's matches read-only
   and prints the shares; `deck_rules/` holds our own rules and `aliases.json`.
 - `src/mtga_tracker/replay_capture.py` / `replay_capture_events.py`: live replay capture.
   Tracker mixins attach a `ReplayFact` to the lines they already print and write silent

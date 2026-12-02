@@ -1487,9 +1487,8 @@ def test_previous_file_deep_copies_are_left_alone(tmp_path):
     assert previous == before
 
 
-def test_the_example_schedule_runs_the_job_friday_to_sunday():
-    # Ladder periods start on Tuesdays at 16:00 UTC: by Friday a new one has days of play.
-    # Saturday and Sunday only catch up (the job skips a week already published).
+def test_the_example_schedule_runs_the_job_daily_in_the_background():
+    # A run that has already published today skips (deck_names_job.published_today).
     import plistlib
 
     path = (
@@ -1498,9 +1497,7 @@ def test_the_example_schedule_runs_the_job_friday_to_sunday():
     with path.open("rb") as stream:
         plist = plistlib.load(stream)
     assert plist["ProgramArguments"][-1].endswith("scripts/deck_names_job.py")
-    schedule = plist["StartCalendarInterval"]
-    assert [(entry["Weekday"], entry["Hour"], entry["Minute"]) for entry in schedule] == [
-        (5, 6, 0),
-        (6, 6, 0),
-        (0, 6, 0),
-    ]
+    assert plist["StartCalendarInterval"] == {"Hour": 6, "Minute": 0}
+    assert plist["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"
+    assert plist["ProcessType"] == "Background"
+    assert plist["LowPriorityIO"] is True and plist["Nice"] == 10
