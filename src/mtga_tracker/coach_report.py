@@ -54,6 +54,11 @@ def _wl(row: Dict[str, Any]) -> str:
     return f"{row['wins']}–{row['losses']}"
 
 
+def _title_end(text: str) -> str:
+    """A standout's title runs into a lower-case remark and stops before a sentence."""
+    return "," if text[:1].islower() else "."
+
+
 def _pct(rate: Optional[float]) -> str:
     return "–" if rate is None else f"{rate:g}%"
 
@@ -170,7 +175,7 @@ def _standouts(
             out.append(
                 {
                     "kind": "best_matchup",
-                    "title": f"{_wl(best)} against {best['opponent_deck']},",
+                    "title": f"{_wl(best)} against {best['opponent_deck']}{_title_end(text)}",
                     "text": text,
                 }
             )
@@ -189,7 +194,11 @@ def _standouts(
             else:
                 text = f"Your toughest matchup over {same[0]['games']} games."
             out.append(
-                {"kind": "worst_matchup", "title": f"{_wl(same[0])} against {names}.", "text": text}
+                {
+                    "kind": "worst_matchup",
+                    "title": f"{_wl(same[0])} against {names}{_title_end(text)}",
+                    "text": text,
+                }
             )
     if losses:
         mana = flood_losses + screw_losses

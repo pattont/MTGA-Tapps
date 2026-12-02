@@ -186,6 +186,12 @@ def test_standouts_are_computed_and_at_most_three(tmp_path):
     assert out[2]["title"] == "Mana in 1 of 19 losses:"
 
 
+def test_a_standout_title_stops_before_a_full_sentence():
+    assert coach_report._title_end("the most-faced deck.") == ","
+    assert coach_report._title_end("Your best matchup over 5 games.") == "."
+    assert coach_report._title_end("A small sample.") == "."
+
+
 def test_a_period_with_no_games_gives_zeros(tmp_path):
     db_path = _history(tmp_path)
     report = coach_report.coach_report(db_path, deck=DECK, since="2030-01-01")
