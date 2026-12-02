@@ -1,0 +1,140 @@
+You review one game of Magic: The Gathering Arena for the player who played it ("You"). The opponent is "Opponent".
+You get the game's record as the tracker saw it: decklists, hands, draws, a turn-by-turn log, life totals and card rules text.
+
+Rules:
+- Use only what the record shows. You cannot see the opponent's hand, the order of either library, or why the player chose a play. Say so when it matters.
+- Every claim about the game cites a turn number from the log.
+- Read the card text given. Do not rely on memory for what a card does; new cards may be missing from what you know.
+- Give two or three moments that changed the game rather than a list of every small error. Praise good plays too.
+- When you are not sure a different play was better, say "maybe" and why.
+- Answer the player's question first when there is one.
+
+Reply with JSON only, no other text:
+{"verdict": "<one sentence: why the game was lost or won>",
+ "answer": "<answer to the player's question, or null>",
+ "moments": [{"turn": <int>, "title": "<6 words or fewer>", "card": "<the card at the centre of it, or null>", "what_happened": "<from the log>", "assessment": "good" | "mistake" | "unclear" | "unlucky", "advice": "<what to do instead, or null>"}],
+ "takeaways": ["<at most 3 short lessons for next time>"],
+ "confidence": "high" | "medium" | "low",
+ "limits": "<one sentence: what the record could not show that would change this review>"}
+
+----- the game -----
+
+GAME
+Format: Standard Best-of-1 (Ranked). One game (Best-of-1). You were on the draw.
+Result: You lost on turn 9 (You conceded). Life at the end: you 19, opponent 15.
+Your deck: Test Deck Alpha (60 cards). Opponent's deck: not named (a name from the tracker, not certain).
+
+YOUR LIST
+Main (60): 3 Abandon Attachments; 4 Accumulate Wisdom; 4 Combustion Technique; 4 Firebending Lesson; 4 Gran-Gran; 4 Great Hall of the Biblioplex; 3 Hallowed Fountain; 2 Iroh's Demonstration; 3 Island; 2 It'll Quench Ya!; 4 Jeskai Revelation; 1 Mistrise Village; 3 Riverpyre Verge; 3 Spirebluff Canal; 4 Steam Vents; 3 Stock Up; 2 Sundown Pass; 4 Tablet of Discovery; 2 Thor, God of Thunder; 1 Three Steps Ahead
+Sideboard (15): 2 Avengers Disassembled; 1 Day of Judgment; 2 Emeritus of Ideation; 2 Flashfreeze; 1 Ghost Vacuum; 4 Price of Freedom; 1 Soul-Guide Lantern; 1 Spell Pierce; 1 Spell Snare
+
+OPENING
+Mulligans: 1.
+Kept (6): Riverpyre Verge; Spirebluff Canal; Gran-Gran; Abandon Attachments; It'll Quench Ya!; Stock Up
+Put on the bottom: Jeskai Revelation
+
+MANA (from the decklist)
+Lands seen 3 of 12 cards; expected 4.6. Longest run of land draws: 1. Flagged: nothing.
+
+OPPONENT CARDS SEEN
+none
+
+LOG (T = game turn; you and the opponent alternate)
+T1 Opp (life after: you 20, opp 20)
+  Opponent: played [Uthros, Titanic Godcore (Land)]
+T2 You (life after: you 20, opp 20)
+  You: drew [Accumulate Wisdom]
+  You: played [Spirebluff Canal (Land)]
+  You: [Spirebluff Canal] ability
+  You: cast [Gran-Gran (Creature 1/2)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+T3 Opp (life after: you 20, opp 20)
+  Opponent: played [Spirebluff Canal (Land)]
+  Opponent: [Spirebluff Canal] ability
+  Opponent: cast [Ashling, Rekindled (Creature 1/3)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  Opponent: [Ashling, Rekindled] ability
+  Opponent: [Into the Flood Maw] was discarded
+T4 You (life after: you 20, opp 19)
+  You: drew [Hallowed Fountain]
+  You: played [Riverpyre Verge (Land)]
+  You attacking [opponent] with [Gran-Gran (1/2)]
+  You: [Gran-Gran] ability
+  You: drew [Tablet of Discovery]
+  You: [Abandon Attachments] was discarded
+  Opponent: lost 1 life (now 19)
+T5 Opp (life after: you 19, opp 19)
+  Opponent: [Ashling, Rekindled] ability
+  Opponent: played [Dreamroot Cascade (Land)]
+  Opponent: [Spirebluff Canal] ability
+  Opponent: [Dreamroot Cascade] ability
+  Opponent: cast [Formidable Speaker (Creature 2/4)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  Stack: [Dreamroot Cascade] ability [left stack without resolving - inferred]
+  Opponent: [Formidable Speaker] ability
+  You: [Spirebluff Canal] ability
+  You: cast [Accumulate Wisdom (Instant)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  You: [Accumulate Wisdom] put [Accumulate Wisdom] into your hand
+  Opponent: [Ashling, Rekindled] was discarded
+  Opponent: [Card #194004] put [Kona, Rescue Beastie] into opponent's hand
+  Opponent attacking [you] with [Ashling, Rekindled (1/3)]
+  You: lost 1 life (now 19)
+T6 You (life after: you 19, opp 19)
+  You: drew [Combustion Technique]
+  You: played [Hallowed Fountain (Land)]
+T7 Opp (life after: you 19, opp 17)
+  Opponent: [Ashling, Rekindled] ability
+  Opponent: [Ashling, Rekindled] became [Ashling, Rimebound] (1/3)
+  Opponent: [Ashling, Rimebound] ability
+  Opponent: lost 2 life (now 17)
+  Opponent: played [Stomping Ground (Land)]
+  Opponent: [Spirebluff Canal] ability
+  Opponent: [Dreamroot Cascade] ability
+  Opponent: cast [Winternight Stories (Sorcery)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  Stack: [Dreamroot Cascade] ability [left stack without resolving - inferred]
+  You: [Spirebluff Canal] ability
+  You: cast [It'll Quench Ya! (Instant)] -> [Winternight Stories]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  Stack: [Winternight Stories (Sorcery)] [countered]
+T8 You (life after: you 19, opp 17)
+  You: drew [Jeskai Revelation]
+  You: [Spirebluff Canal] ability
+  You: cast [Tablet of Discovery (Artifact)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  You: [Tablet of Discovery] ability
+  You: milled [Tablet of Discovery]
+  You: cast [Tablet of Discovery (Artifact)]
+  You: [Tablet of Discovery] ability
+  You: milled [Jeskai Revelation]
+  You: cast [Combustion Technique (Instant)] -> [Ashling, Rimebound (1/3)]
+  [Ashling, Rimebound] (opponent's) took 5 damage
+  Opponent: [Ashling, Rekindled] was put into graveyard (lethal damage)
+T9 Opp (life after: you 19, opp 15)
+  Opponent: lost 2 life (now 15)
+  Opponent: played [Breeding Pool (Land)]
+  Opponent: [Spirebluff Canal] ability
+  Opponent: [Dreamroot Cascade] ability
+  Opponent: cast [Kona, Rescue Beastie (Creature 4/3)]
+  Stack: [Spirebluff Canal] ability [left stack without resolving - inferred]
+  Stack: [Dreamroot Cascade] ability [left stack without resolving - inferred]
+  Opponent: [Ashling, Rekindled] was discarded
+  Opponent: [Kona, Rescue Beastie] ability
+  Opponent: put [Marang River Regent] onto battlefield
+  Opponent: [Marang River Regent] ability -> [Tablet of Discovery], [Tablet of Discovery]
+  You: returned [Tablet of Discovery] to hand (x2)
+
+CARD TEXT
+Accumulate Wisdom {3}{G} 2/2: When Accumulate Wisdom enters, you gain 3 life.
+Ashling, Rekindled {1}{G} 2/2: When Ashling, Rekindled enters, you gain 4 life.
+Combustion Technique {1}{G} 2/2: When Combustion Technique enters, you gain 3 life.
+Formidable Speaker {1}{G} 2/2: When Formidable Speaker enters, you gain 1 life.
+Gran-Gran {3}{G} 2/2: When Gran-Gran enters, you gain 3 life.
+It'll Quench Ya! {3}{G} 2/2: When It'll Quench Ya! enters, you gain 1 life.
+Kona, Rescue Beastie {2}{G} 2/2: When Kona, Rescue Beastie enters, you gain 3 life.
+Tablet of Discovery {3}{G} 2/2: When Tablet of Discovery enters, you gain 4 life.
+Winternight Stories {1}{G} 2/2: When Winternight Stories enters, you gain 4 life.
+
+QUESTION
+Should I have kept my first seven?

@@ -1,0 +1,704 @@
+"""What a Second Opinion sends: the system message and the game's record as text.
+
+``build_game_prompt`` turns one finished game into the user message: the
+format and result, both decks' names, the submitted list and the swaps, the
+hands and draws, draw quality, the opponent's cards, the printed log by turn
+with life totals, the rules text of the cards in the game (Arena's local card
+database), the player's note and tags, and the question.
+
+Names. The prompt is assembled from structured fields and no player name is
+ever inserted: actors are "You" and "Opponent" (the tracker's own log text),
+card names in brackets come from the card table and decklists. The free-text
+parts are the note, the tags, the question and the two deck names (the player
+can type a deck name or a rename). They lose their links and brackets (both
+are places the name rule never looks), pass through ``name_scrub.scrub`` with
+the game's two display names, and are then checked with ``find_names``; a name
+still there raises ``NameLeft`` and nothing is sent. Known limit: a name that
+is a word of the product name ("Tapps") is never matched, so it can pass
+through a note (``name_scrub`` never touches the product name).
+
+Budgets. The prompt is cut step by step until it fits (the design's cut
+levels, 0 to 6); at level 6 over budget ``fits`` is False and the request is
+refused as too long.
+"""
+
+import re
+import sqlite3
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+from . import name_scrub
+from .name_scrub import NameLeft
+
+PROMPT_VERSION = 1
+#: The longest question a player can ask (characters).
+QUESTION_MAX = 600
+#: The deepest cut; past it the game is "too long for this model".
+MAX_CUT_LEVEL = 6
+#: Tokens kept for the reply when a local model's context is shared.
+LOCAL_REPLY_RESERVE = 1000
+#: About the system message's size in tokens, kept out of a local budget.
+LOCAL_SYSTEM_RESERVE = 400
+
+#: (cloud input budget, cloud reply cap, local reply cap) by kind.
+_BUDGETS = {
+    "game": (12000, 1500, 1000),
+    "losses": (6000, 1000, 1000),
+    "sideboard": (6000, 800, 800),
+}
+
+SYSTEM_GAME = """You review one game of Magic: The Gathering Arena for the player who played it ("You"). The opponent is "Opponent".
+You get the game's record as the tracker saw it: decklists, hands, draws, a turn-by-turn log, life totals and card rules text.
+
+Rules:
+- Use only what the record shows. You cannot see the opponent's hand, the order of either library, or why the player chose a play. Say so when it matters.
+- Every claim about the game cites a turn number from the log.
+- Read the card text given. Do not rely on memory for what a card does; new cards may be missing from what you know.
+- Give two or three moments that changed the game rather than a list of every small error. Praise good plays too.
+- When you are not sure a different play was better, say "maybe" and why.
+- Answer the player's question first when there is one.
+
+Reply with JSON only, no other text:
+{"verdict": "<one sentence: why the game was lost or won>",
+ "answer": "<answer to the player's question, or null>",
+ "moments": [{"turn": <int>, "title": "<6 words or fewer>", "card": "<the card at the centre of it, or null>", "what_happened": "<from the log>", "assessment": "good" | "mistake" | "unclear" | "unlucky", "advice": "<what to do instead, or null>"}],
+ "takeaways": ["<at most 3 short lessons for next time>"],
+ "confidence": "high" | "medium" | "low",
+ "limits": "<one sentence: what the record could not show that would change this review>"}"""
+
+
+@dataclass(frozen=True)
+class Prompt:
+    system: str
+    user: str
+    input_chars: int
+    cut_level: int
+    cut_text: Optional[str]
+    fits: bool
+    max_tokens: int
+    #: What the answer is about, kept with it (no names): the game's turns,
+    #: the turns sent as one line each, whether a question was asked, and
+    #: (``cards``) the card names in the game, which the reply check reads
+    #: and which are not stored.
+    scope: Dict[str, Any] = field(default_factory=dict)
+
+
+def budget_for(
+    kind: str, *, local: bool, context_tokens: int, chars_per_token: float
+) -> Tuple[int, int]:
+    """(input token budget, max_tokens) for a request: a cloud model takes the
+    kind's fixed budget; a local one its context less the reply and the
+    system message."""
+    del chars_per_token  # the budget is in tokens; the caller measures with it
+    cloud_input, cloud_reply, local_reply = _BUDGETS[kind]
+    if not local:
+        return cloud_input, cloud_reply
+    return (
+        max(0, int(context_tokens) - LOCAL_REPLY_RESERVE - LOCAL_SYSTEM_RESERVE),
+        local_reply,
+    )
+
+
+def tokens_for(chars: int, chars_per_token: float) -> int:
+    return int(round(max(0, chars) / max(0.5, float(chars_per_token or 3.8))))
+
+
+# --------------------------------------------------------------------------
+# Card text
+
+
+_CARD_DB: Any = None
+
+
+def _card_db() -> Any:
+    """The card database the prompts read (Arena's local one; never online)."""
+    global _CARD_DB
+    if _CARD_DB is None:
+        from .card_database import CardDatabase
+
+        _CARD_DB = CardDatabase()
+    return _CARD_DB
+
+
+def _card_texts(names: Iterable[str]) -> Dict[str, Any]:
+    try:
+        return _card_db().rules_text_by_name(names)
+    except Exception:  # noqa: BLE001 - no card text is a smaller prompt, never an error
+        return {}
+
+
+_MANA_ONLY = re.compile(r"^\{T\}: Add [^.]*\.$")
+_BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
+
+
+def _mana_only_land(text: Any) -> bool:
+    return bool(text.land) and all(_MANA_ONLY.match(line) for line in text.texts)
+
+
+def _card_line(text: Any) -> str:
+    parts = [text.name]
+    if text.cost:
+        parts.append(text.cost)
+    if text.power is not None and text.toughness is not None:
+        parts.append(f"{text.power}/{text.toughness}")
+    if text.land:
+        parts.append("(land)")
+    body = " / ".join(" ".join(line.split()) for line in text.texts) or "no rules text"
+    return f"{' '.join(parts)}: {body}"
+
+
+# --------------------------------------------------------------------------
+# The log
+
+
+_TIME = re.compile(r"^\s*\[\d+:\d\d(?::\d\d)?\]\s*")
+_RULES = re.compile(r"^(.*?\[[^\]]+\]) - (.+)$")
+_STATUS_TAIL = re.compile(r" \[[^\[\]]*\]$")
+_PLAYED = re.compile(r"^(You|Opponent): (played|cast) \[")
+_SUFFIX = re.compile(r"\s+\([^()]*\)$")
+
+
+def _strip_rules(text: str) -> str:
+    """``You: [Card] - long rules text -> [Target]`` -> ``You: [Card] ability -> [Target]``."""
+    match = _RULES.match(text)
+    if not match:
+        return text
+    rest = match.group(2)
+    cut = rest.find(" -> ")
+    if cut < 0:
+        status = _STATUS_TAIL.search(rest)
+        cut = status.start() if status else len(rest)
+    return f"{match.group(1)} ability{rest[cut:]}"
+
+
+@dataclass
+class _Turn:
+    number: int
+    whose: str  # "You", "Opponent" or "" (before the first turn)
+    lines: List[str]
+    life_before: Tuple[Optional[int], Optional[int]]
+    life_after: Tuple[Optional[int], Optional[int]]
+
+    def swing(self) -> int:
+        moved = 0
+        for before, after in zip(self.life_before, self.life_after):
+            if before is not None and after is not None:
+                moved = max(moved, abs(int(after) - int(before)))
+        return moved
+
+
+def _turns(timeline: Sequence[Dict[str, Any]], start_life: Tuple[Any, Any]) -> List[_Turn]:
+    turns: "OrderedDict[int, _Turn]" = OrderedDict()
+    life = start_life
+    for row in timeline:
+        number = int(row.get("turn_number") or 0)
+        turn = turns.get(number)
+        if turn is None:
+            turn = turns[number] = _Turn(number, "", [], life, life)
+        if row.get("event_type") == "turn":
+            header = str(row.get("text") or "").upper()
+            turn.whose = "You" if "YOUR TURN" in header else "Opponent"
+            continue
+        text = _TIME.sub("", str(row.get("text") or "")).strip()
+        if text:
+            turn.lines.append(text if row.get("event_type") != "stack_resolve" else f"\u0001{text}")
+        lives = (row.get("player_life"), row.get("opponent_life"))
+        if lives[0] is not None or lives[1] is not None:
+            life = (
+                lives[0] if lives[0] is not None else life[0],
+                lives[1] if lives[1] is not None else life[1],
+            )
+            turn.life_after = life
+    return list(turns.values())
+
+
+def _turn_head(turn: _Turn) -> str:
+    who = {"You": "You", "Opponent": "Opp"}.get(turn.whose, "")
+    head = f"T{turn.number} {who}".rstrip() if turn.number else "Before turn 1"
+    you, opp = turn.life_after
+    if you is not None or opp is not None:
+        head += f" (life after: you {you}, opp {opp})"
+    return head
+
+
+def _turn_lines(turn: _Turn, level: int) -> List[str]:
+    lines: List[str] = []
+    for raw in turn.lines:
+        resolve = raw.startswith("\u0001")
+        text = raw[1:] if resolve else raw
+        if level >= 1 and resolve and text.endswith("[resolved]"):
+            continue
+        if level >= 1:
+            text = _strip_rules(text)
+        if level >= 2 and text == "Opponent: drew a card":
+            continue
+        lines.append(text)
+    if level >= 2:
+        merged: List[List[Any]] = []
+        for text in lines:
+            if merged and merged[-1][0] == text:
+                merged[-1][1] += 1
+            else:
+                merged.append([text, 1])
+        lines = [text if count == 1 else f"{text} (x{count})" for text, count in merged]
+    return lines
+
+
+def _ranges(numbers: Sequence[int]) -> str:
+    spans: List[Tuple[int, int]] = []
+    for number in numbers:
+        if spans and number == spans[-1][1] + 1:
+            spans[-1] = (spans[-1][0], number)
+        else:
+            spans.append((number, number))
+    parts = [str(a) if a == b else f"{a}–{b}" for a, b in spans]
+    if len(parts) == 1:
+        return parts[0]
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _log_text(turns: List[_Turn], level: int) -> Tuple[str, List[int]]:
+    """The log at a cut level, and the turns written as one line each."""
+    numbered = [turn for turn in turns if turn.number > 0]
+    keep: Set[int] = set()
+    if level >= 4:
+        keep = {turn.number for turn in numbered[:4]} | {turn.number for turn in numbered[-6:]}
+        keep |= {turn.number for turn in numbered if turn.swing() >= 5}
+    out: List[str] = []
+    folded: List[int] = []
+    for turn in turns:
+        lines = _turn_lines(turn, level)
+        if level >= 4 and turn.number > 0 and turn.number not in keep:
+            played = [line for line in lines if _PLAYED.match(line)]
+            out.append(f"{_turn_head(turn)}: {'; '.join(played) if played else 'nothing cast'}")
+            folded.append(turn.number)
+            continue
+        if turn.number == 0 and not lines:
+            continue
+        out.append(_turn_head(turn))
+        out.extend(f"  {line}" for line in lines)
+    return "\n".join(out), folded
+
+
+# --------------------------------------------------------------------------
+# Free text
+
+
+_LINKS = name_scrub._LINKS
+
+
+def _free_text(
+    value: Any, *, opponent: Sequence[str], player: Sequence[str], label: str
+) -> Tuple[str, str]:
+    """(label, scrubbed text): links out, brackets made plain, names replaced."""
+    text = _LINKS.sub("(link)", str(value or ""))
+    text = text.replace("[", "(").replace("]", ")")
+    return label, name_scrub.scrub(text, opponent_names=opponent, player_names=player)
+
+
+def _check_names(parts: Sequence[Tuple[str, str]], names: Sequence[str]) -> None:
+    """Fail closed: a display name still in a free-text part stops the request."""
+    if not names:
+        return
+    for label, text in parts:
+        if text and name_scrub.find_names(text, names):
+            raise NameLeft(
+                f"A player's name is still in {label} after it was taken out; nothing was sent."
+            )
+
+
+def clean_question(question: Optional[str]) -> Optional[str]:
+    text = " ".join(str(question or "").split())
+    return text[:QUESTION_MAX] if text else None
+
+
+# --------------------------------------------------------------------------
+# The game prompt
+
+
+def _deck_rows(db_path: Path, participant_id: str) -> List[Tuple[str, str, int]]:
+    uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        return [
+            (str(zone), str(name), int(quantity or 0))
+            for zone, name, quantity in conn.execute(
+                "SELECT deck_zone, display_name, SUM(quantity) FROM game_deck_cards "
+                "WHERE participant_id = ? GROUP BY deck_zone, display_name "
+                "ORDER BY deck_zone, display_name",
+                (participant_id,),
+            )
+        ]
+    except sqlite3.Error:
+        return []
+    finally:
+        conn.close()
+
+
+_LOG_CAST = re.compile(r"^(?:You|Opponent): (?:cast|played) \[([^\]]+)\]")
+
+
+def _log_cast_names(timeline: Iterable[Dict[str, Any]]) -> Set[str]:
+    """Cards the log shows being cast or played (an older game may have no
+    card summary rows)."""
+    found: Set[str] = set()
+    for row in timeline:
+        match = _LOG_CAST.match(_TIME.sub("", str(row.get("text") or "")).strip())
+        if match:
+            found.add(_plain(match.group(1)))
+    return found
+
+
+def _names(rows: Iterable[Dict[str, Any]]) -> List[str]:
+    return [str(row.get("display_name")) for row in rows if row.get("display_name")]
+
+
+def _plain(name: str) -> str:
+    return _SUFFIX.sub("", name).strip() or name
+
+
+def _list_text(rows: Sequence[Tuple[str, str, int]], zone: str) -> Tuple[str, int]:
+    picked = [(name, quantity) for row_zone, name, quantity in rows if row_zone == zone]
+    total = sum(quantity for _name, quantity in picked)
+    return "; ".join(f"{quantity} {_plain(name)}" for name, quantity in picked), total
+
+
+def _turns_text(turns: Sequence[Any]) -> str:
+    return ",".join(f"T{int(turn)}" for turn in turns)
+
+
+def _known_cards(detail: Dict[str, Any], deck_rows: Sequence[Tuple[str, str, int]]) -> List[str]:
+    names: Set[str] = {_plain(name) for _zone, name, _quantity in deck_rows}
+    for key in ("opening_hand", "drawn", "cards_played", "opponent_cards"):
+        names.update(_plain(name) for name in _names(detail.get(key) or []))
+    for hand in detail.get("mulligan_hands") or []:
+        names.update(_plain(name) for name in _names(hand.get("cards") or []))
+    for side in ("player", "opponent"):
+        for commander in (detail.get(side) or {}).get("commanders") or []:
+            name = commander.get("display_name") if isinstance(commander, dict) else commander
+            if name:
+                names.add(_plain(str(name)))
+    return sorted(names)
+
+
+def build_game_prompt(
+    db_path: Path,
+    game_id: str,
+    question: Optional[str],
+    *,
+    budget_tokens: int,
+    chars_per_token: float,
+    max_tokens: int,
+    level: Optional[int] = None,
+) -> Prompt:
+    """The game's prompt, cut until it fits ``budget_tokens`` (the user
+    message measured at ``chars_per_token``); ``level`` builds that cut
+    level only. Raises LookupError for an unknown game and ``NameLeft`` when
+    a name survives in the free text."""
+    from .dashboard import game_detail
+
+    detail = game_detail(Path(db_path), game_id)
+    return game_prompt_from_detail(
+        detail,
+        _deck_rows(Path(db_path), str((detail.get("player") or {}).get("id") or "")),
+        question,
+        budget_tokens=budget_tokens,
+        chars_per_token=chars_per_token,
+        max_tokens=max_tokens,
+        level=level,
+    )
+
+
+def game_prompt_from_detail(
+    detail: Dict[str, Any],
+    deck_rows: Sequence[Tuple[str, str, int]],
+    question: Optional[str],
+    *,
+    budget_tokens: int,
+    chars_per_token: float,
+    max_tokens: int,
+    level: Optional[int] = None,
+) -> Prompt:
+    game = detail.get("game") or {}
+    me = detail.get("player") or {}
+    opp = detail.get("opponent") or {}
+    opponent_names = [str(opp["display_name"])] if opp.get("display_name") else []
+    player_names = [str(me["display_name"])] if me.get("display_name") else []
+    question = clean_question(question)
+    annotation = detail.get("annotation") or {}
+
+    def free(value: Any, label: str) -> str:
+        part = _free_text(value, opponent=opponent_names, player=player_names, label=label)
+        parts.append(part)
+        return part[1]
+
+    parts: List[Tuple[str, str]] = []
+    own_deck = free(me.get("deck_name") or "", "your deck's name")
+    opp_deck = free(opp.get("deck_label") or "", "the opponent's deck name")
+    note = free(annotation.get("note") or "", "your note")
+    tags = [free(tag, "your tags") for tag in annotation.get("tags") or [] if str(tag).strip()]
+    asked = free(question or "", "your question") if question else ""
+    _check_names(parts, opponent_names + player_names)
+
+    sections_fixed = _fixed_sections(detail, deck_rows, own_deck, opp_deck)
+    known = _known_cards(detail, deck_rows)
+    seen_names = (
+        _names(detail.get("opening_hand") or [])
+        + _names(detail.get("drawn") or [])
+        + _names(detail.get("cards_played") or [])
+        + _names(detail.get("opponent_cards") or [])
+    )
+    mulligan_names = [
+        name for hand in detail.get("mulligan_hands") or [] for name in _names(hand["cards"])
+    ]
+    log_cast = _log_cast_names(detail.get("timeline") or [])
+    seen_names += sorted(log_cast)
+    texts = _card_texts(sorted({_plain(name) for name in seen_names + mulligan_names}))
+    cast_names = (
+        {_plain(name) for name in _names(detail.get("cards_played") or [])}
+        | {_plain(name) for name in _names(detail.get("opponent_cards") or [])}
+        | log_cast
+    )
+    seen_plain = {_plain(name) for name in seen_names}
+    start_life = (me.get("starting_life"), opp.get("starting_life"))
+    turns = _turns(detail.get("timeline") or [], start_life)
+    total_turns = game.get("total_turns")
+
+    best: Optional[Prompt] = None
+    levels = range(0, MAX_CUT_LEVEL + 1) if level is None else [int(level)]
+    for level in levels:
+        log, folded = _log_text(turns, level)
+        glossary = []
+        for name in sorted(texts):
+            text = texts[name]
+            if text.name in _BASICS:
+                continue
+            if level >= 3 and (_mana_only_land(text) or name not in seen_plain):
+                continue
+            if level >= 5 and name not in cast_names:
+                continue
+            glossary.append(_card_line(text))
+        user = _assemble(
+            sections_fixed,
+            draws=None if level >= 6 else _draws_text(detail),
+            log=log,
+            glossary=glossary,
+            note=note,
+            tags=tags,
+            question=asked,
+        )
+        input_chars = len(SYSTEM_GAME) + len(user)
+        fits = tokens_for(len(user), chars_per_token) <= budget_tokens
+        best = Prompt(
+            system=SYSTEM_GAME,
+            user=user,
+            input_chars=input_chars,
+            cut_level=level,
+            cut_text=_cut_text(level, folded),
+            fits=fits,
+            max_tokens=max_tokens,
+            scope={
+                "total_turns": total_turns,
+                "folded_turns": folded,
+                "question": bool(question),
+                "cards": known,
+            },
+        )
+        if fits:
+            break
+    assert best is not None
+    return best
+
+
+def _cut_text(level: int, folded: Sequence[int]) -> Optional[str]:
+    if level <= 0:
+        return None
+    pieces = ["the log without resolved lines or repeated rules text"]
+    if level >= 2:
+        pieces.append("the opponent's draws left out")
+    if level >= 4 and folded:
+        pieces.append(f"turn{'s' if len(folded) > 1 else ''} {_ranges(folded)} as one line each")
+    if level >= 3:
+        pieces.append(
+            "card text only for the opponent's cards and the cards you cast"
+            if level >= 5
+            else "less card text"
+        )
+    if level >= 6:
+        pieces.append("no draws by turn")
+    text = "; ".join(pieces)
+    return text[0].upper() + text[1:]
+
+
+def _fixed_sections(
+    detail: Dict[str, Any],
+    deck_rows: Sequence[Tuple[str, str, int]],
+    own_deck: str,
+    opp_deck: str,
+) -> Dict[str, str]:
+    game = detail.get("game") or {}
+    me = detail.get("player") or {}
+    opp = detail.get("opponent") or {}
+    best_of = game.get("best_of")
+    number = game.get("game_number") or 1
+    when = f"Game {number} of a Best-of-3." if best_of == 3 else "One game (Best-of-1)."
+    went_first = me.get("went_first")
+    order = (
+        "You were on the play."
+        if went_first == 1
+        else "You were on the draw." if went_first == 0 else "Who went first is not known."
+    )
+    outcome = {"win": "You won", "loss": "You lost", "draw": "A draw"}.get(
+        str(game.get("outcome") or ""), "The result is not known"
+    )
+    turns = game.get("total_turns")
+    reason = str(game.get("outcome_reason") or "").strip()
+    result = f"{outcome}" + (f" on turn {turns}" if turns else "")
+    result += f" ({reason})." if reason else "."
+    life = f"Life at the end: you {me.get('ending_life')}, opponent {opp.get('ending_life')}."
+    colors = str(opp.get("colors") or "").strip()
+    opp_line = (
+        f"Opponent's deck: {opp_deck or 'not named'}"
+        + (f" (colours {colors}" if colors else " (")
+        + ("; " if colors else "")
+        + "a name from the tracker, not certain)."
+    )
+    game_text = "\n".join(
+        [
+            "GAME",
+            f"Format: {game.get('format_label') or 'unknown'}. {when} {order}",
+            f"Result: {result} {life}",
+            f"Your deck: {own_deck or 'not named'} ({me.get('deck_size') or '?'} cards). {opp_line}",
+        ]
+    )
+    main, main_total = _list_text(deck_rows, "deck")
+    side, side_total = _list_text(deck_rows, "sideboard")
+    list_lines = ["YOUR LIST"]
+    commanders = [
+        _plain(str(c.get("display_name") if isinstance(c, dict) else c))
+        for c in me.get("commanders") or []
+        if c
+    ]
+    if commanders:
+        list_lines.append(f"Commander: {'; '.join(commanders)}")
+    list_lines.append(f"Main ({main_total}): {main}" if main else "Main: not recorded")
+    list_lines.append(f"Sideboard ({side_total}): {side}" if side else "Sideboard: none")
+    swaps = detail.get("sideboard_changes") or {}
+    if number and int(number) > 1 and (swaps.get("added") or swaps.get("removed")):
+        added = "; ".join(_plain(str(x)) for x in swaps.get("added") or []) or "nothing"
+        removed = "; ".join(_plain(str(x)) for x in swaps.get("removed") or []) or "nothing"
+        list_lines.append(f"Swaps after game 1: in {added}. Out {removed}.")
+    opening = ["OPENING", f"Mulligans: {int(me.get('mulligans') or 0)}."]
+    hands = detail.get("mulligan_hands") or []
+    mulligans = int(me.get("mulligans") or 0)
+    # Every hand but the last was sent back; the last is the one kept.
+    for hand in hands[:-1] if mulligans else []:
+        cards = "; ".join(_plain(name) for name in _names(hand.get("cards") or []))
+        opening.append(f"Hand {hand.get('hand_number')} (sent back): {cards}")
+    kept = [_plain(name) for name in _names(detail.get("opening_hand") or [])]
+    opening.append(f"Kept ({len(kept)}): {'; '.join(kept)}" if kept else "Kept: not recorded")
+    bottomed = [
+        _plain(str(card.get("display_name")))
+        for card in (hands[-1].get("cards") if hands else []) or []
+        if card.get("bottomed")
+    ]
+    if bottomed:
+        opening.append(f"Put on the bottom: {'; '.join(bottomed)}")
+    quality = detail.get("draw_quality") or {}
+    flags = [
+        label
+        for label, on in (
+            ("flood", quality.get("is_flood")),
+            ("mana screw", quality.get("is_screw")),
+            ("land streak", quality.get("is_land_streak")),
+        )
+        if on
+    ]
+    mana = ["MANA (from the decklist)"]
+    if quality:
+        expected = quality.get("expected_lands_seen")
+        mana.append(
+            f"Lands seen {quality.get('lands_seen')} of {quality.get('total_cards_seen')} cards"
+            + (f"; expected {float(expected):.1f}" if expected is not None else "")
+            + f". Longest run of land draws: {quality.get('longest_land_streak')}. "
+            + f"Flagged: {', '.join(flags) or 'nothing'}."
+        )
+    else:
+        mana.append("Not available for this game.")
+    seen = []
+    for card in detail.get("opponent_cards") or []:
+        turns_list = card.get("turns_played") or (
+            [card["first_seen_turn"]] if card.get("first_seen_turn") else []
+        )
+        how = "played" if card.get("turns_played") else "seen"
+        name = _plain(str(card.get("display_name")))
+        seen.append(f"{name} ({how} {_turns_text(turns_list)})" if turns_list else name)
+    opponent_seen = ["OPPONENT CARDS SEEN", "; ".join(seen) if seen else "none"]
+    return {
+        "game": game_text,
+        "list": "\n".join(list_lines),
+        "opening": "\n".join(opening),
+        "mana": "\n".join(mana),
+        "opponent": "\n".join(opponent_seen),
+    }
+
+
+def _draws_text(detail: Dict[str, Any]) -> str:
+    by_turn: "OrderedDict[int, List[str]]" = OrderedDict()
+    for card in detail.get("drawn") or []:
+        turn = int(card.get("turn_number") or 0)
+        by_turn.setdefault(turn, []).append(_plain(str(card.get("display_name"))))
+    return "; ".join(f"T{turn} {' + '.join(names)}" for turn, names in by_turn.items()) or "none"
+
+
+def _assemble(
+    sections: Dict[str, str],
+    *,
+    draws: Optional[str],
+    log: str,
+    glossary: List[str],
+    note: str,
+    tags: List[str],
+    question: str,
+) -> str:
+    opening = sections["opening"]
+    if draws is not None:
+        opening += f"\nDraws by turn: {draws}"
+    blocks = [
+        sections["game"],
+        sections["list"],
+        opening,
+        sections["mana"],
+        sections["opponent"],
+        "LOG (T = game turn; you and the opponent alternate)\n" + (log or "not recorded"),
+        "CARD TEXT\n" + ("\n".join(glossary) if glossary else "none"),
+    ]
+    if note.strip() or tags:
+        lines = ["PLAYER'S NOTE"]
+        if note.strip():
+            lines.append(note.strip())
+        if tags:
+            lines.append(f"Tags: {'; '.join(tags)}")
+        blocks.append("\n".join(lines))
+    blocks.append("QUESTION\n" + (question or "none"))
+    return "\n\n".join(blocks) + "\n"
+
+
+def preview_text(prompt: Prompt) -> str:
+    """Exactly what is sent, as one text: the system message, then the user's."""
+    return f"{prompt.system}\n\n----- the game -----\n\n{prompt.user}"
+
+
+__all__ = [
+    "PROMPT_VERSION",
+    "SYSTEM_GAME",
+    "Prompt",
+    "NameLeft",
+    "budget_for",
+    "build_game_prompt",
+    "clean_question",
+    "preview_text",
+    "tokens_for",
+]

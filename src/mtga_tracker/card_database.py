@@ -9,8 +9,9 @@ import json
 import time
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any, Iterable, List, Tuple
 import urllib.request
 import urllib.error
 from .paths import DATA_DIR, get_mtga_raw_card_db_folders
@@ -54,6 +55,21 @@ CAST_FROM_EXILE_TEXT = {
         re.IGNORECASE | re.DOTALL,
     ),
 }
+
+
+@dataclass(frozen=True)
+class CardText:
+    """A card as printed, from Arena's local card database (Second Opinion
+    sends it so a model reads the card, not its memory of it)."""
+
+    name: str  # Arena's title
+    cost: Optional[str]  # "{2}{W}", or None (lands)
+    power: Optional[str]
+    toughness: Optional[str]
+    texts: Tuple[str, ...]  # each ability's rules text, symbols as printed
+    land: bool = False
+
+
 #: Cards.LinkedFaceType of a back face: a transforming card's back, a modal
 #: double-faced card's back.
 TRANSFORM_BACK_FACE_TYPE = 1
@@ -1057,6 +1073,153 @@ class CardDatabase:
         if by_id:
             self._list_type_indexes = (by_id, by_name)
         return by_id, by_name
+
+    def _rules_title_index(self) -> Dict[str, Tuple[Any, ...]]:
+        """casefolded title -> (title, cost, power, toughness, ability ids,
+        types) of the card's first printing: not a token, the primary
+        printing first. Built once per database (Second Opinion's card text)."""
+        if getattr(self, "_rules_index", None) is not None:
+            return self._rules_index
+        index: Dict[str, Tuple[Any, ...]] = {}
+        db_path = self._resolve_mtga_db_path()
+        if db_path:
+            tag_pattern = re.compile(r"<[^>]+>")
+            try:
+                conn = self._connect_mtga_db(db_path)
+                try:
+                    cur = conn.cursor()
+                    cur.execute('PRAGMA table_info("Cards")')
+                    columns = {str(row[1]) for row in cur.fetchall()}
+
+                    def column(name: str) -> str:
+                        return f'c."{name}"' if name in columns else "NULL"
+
+                    rows = self._title_join_rows(
+                        cur,
+                        'l."Loc", '
+                        + ", ".join(
+                            column(name)
+                            for name in (
+                                "OldSchoolManaText",
+                                "Power",
+                                "Toughness",
+                                "AbilityIds",
+                                "Types",
+                                "IsToken",
+                                "IsPrimaryCard",
+                            )
+                        ),
+                        "1 = 1",
+                    )
+                finally:
+                    conn.close()
+            except Exception:
+                rows = []
+            ranked = sorted(
+                rows,
+                key=lambda row: (
+                    1 if str(row[6] or "0") not in ("", "0") else 0,  # tokens last
+                    0 if str(row[7] or "0") not in ("", "0") else 1,  # primary first
+                ),
+            )
+            for name, cost, power, toughness, abilities, types, _token, _primary in ranked:
+                title = tag_pattern.sub("", str(name or "")).strip()
+                if title:
+                    index.setdefault(
+                        title.casefold(), (title, cost, power, toughness, abilities, types)
+                    )
+        if index:
+            self._rules_index = index
+        return index
+
+    @staticmethod
+    def _rules_symbols(text: str) -> str:
+        """Arena's symbols as printed: ``{oT}`` -> ``{T}``, ``{o2oW}`` -> ``{2}{W}``."""
+
+        def replace(match: "re.Match[str]") -> str:
+            body = match.group(1)
+            parsed = CardDatabase.parse_arena_mana_cost(body)
+            if parsed is not None and parsed[0]:
+                return parsed[0]
+            parts = [part for part in re.split(r"o(?=[A-Z0-9(])", body) if part]
+            return "".join("{%s}" % part.strip("()") for part in parts) or match.group(0)
+
+        return re.sub(r"\{(o[^{}]*)\}", replace, text)
+
+    def rules_text_by_name(self, names: Iterable[str]) -> Dict[str, "CardText"]:
+        """Printed cost, power/toughness and rules text from Arena's local card
+        database, by the names given (a tracker name, a " (Type)" suffix and a
+        back face allowed: the whole name is tried, then its front face).
+        Symbols are rewritten as printed and CARDNAME becomes the card's name.
+        Read-only, local only: never the 17lands, Scryfall or MTGJSON paths.
+        Names Arena's database does not know are left out."""
+        wanted: Dict[str, List[str]] = {}
+        for raw in names:
+            name = str(raw or "").strip()
+            if not name or name in wanted:
+                continue
+            base = re.sub(r"\s+\([^()]*\)$", "", name).strip() or name
+            front = base.split(" // ", 1)[0].strip()
+            wanted[name] = [base] if front == base else [base, front]
+        if not wanted:
+            return {}
+        index = self._rules_title_index()
+        found: Dict[str, Tuple[Any, ...]] = {}
+        for name, candidates in wanted.items():
+            row = next(
+                (index[key.casefold()] for key in candidates if key.casefold() in index), None
+            )
+            if row is not None:
+                found[name] = row
+        if not found:
+            return {}
+        loc_ids: Dict[str, List[int]] = {}
+        for name, row in found.items():
+            loc_ids[name] = list(self._parse_ability_mapping(row[4]).values())
+        texts: Dict[int, str] = {}
+        every = sorted({loc for locs in loc_ids.values() for loc in locs})
+        db_path = self._resolve_mtga_db_path()
+        if every and db_path:
+            tag_pattern = re.compile(r"<[^>]+>")
+            try:
+                conn = self._connect_mtga_db(db_path)
+                try:
+                    cur = conn.cursor()
+                    cur.execute('PRAGMA table_info("Localizations_enUS")')
+                    has_format = "Formatted" in {str(row[1]) for row in cur.fetchall()}
+                    order = ' ORDER BY "Formatted"' if has_format else ""
+                    for start in range(0, len(every), 500):
+                        chunk = every[start : start + 500]
+                        marks = ",".join("?" * len(chunk))
+                        for loc_id, text in cur.execute(
+                            f'SELECT "LocId", "Loc" FROM "Localizations_enUS" '
+                            f'WHERE "LocId" IN ({marks}){order}',
+                            chunk,
+                        ):
+                            # The plain form (Formatted 0) first; tags stripped anyway.
+                            if text and int(loc_id) not in texts:
+                                texts[int(loc_id)] = tag_pattern.sub("", str(text)).strip()
+                finally:
+                    conn.close()
+            except Exception:
+                texts = {}
+        result: Dict[str, CardText] = {}
+        for name, (title, cost, power, toughness, _abilities, types) in found.items():
+            parsed = self.parse_arena_mana_cost(cost) if cost else None
+            lines = []
+            for loc in loc_ids[name]:
+                text = texts.get(loc)
+                if text:
+                    lines.append(self._rules_symbols(text.replace("CARDNAME", title)))
+            result[name] = CardText(
+                name=title,
+                cost=parsed[0] if parsed else None,
+                power=str(power).strip() if power not in (None, "") else None,
+                toughness=str(toughness).strip() if toughness not in (None, "") else None,
+                texts=tuple(lines),
+                land="5" in {code.strip() for code in str(types or "").split(",")},
+            )
+        return result
 
     def export_index_by_arena_id(self) -> Dict[int, Tuple[str, str, str]]:
         """Build ``arena_id -> (name, set_code, collector_number)`` from

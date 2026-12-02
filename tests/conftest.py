@@ -6,6 +6,7 @@ import pytest
 
 from mtga_tracker import (
     ai_prices,
+    ai_prompts,
     dashboard,
     deck_names_file,
     deck_names_games,
@@ -71,3 +72,15 @@ def _private_ai_prices(tmp_path, monkeypatch):
     monkeypatch.setattr(ai_prices, "start_daily", lambda: False)
     yield
     ai_prices._reset_for_tests()
+
+
+class _NoCardText:
+    def rules_text_by_name(self, names):
+        return {}
+
+
+@pytest.fixture(autouse=True)
+def _no_arena_card_text(monkeypatch):
+    """Second Opinion prompts never read this machine's Arena card database in
+    a test; tests of card text point it at a made-up one."""
+    monkeypatch.setattr(ai_prompts, "_card_db", lambda: _NoCardText())
