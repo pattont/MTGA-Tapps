@@ -6,7 +6,8 @@
  */
 import { Check, Copy, Download, FileText } from 'lucide-react';
 import { use, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ReplayUnavailableError, fetchReplay, type GameDetail, type GameShare } from '../api';
+import { ReplayUnavailableError, fetchReplay, type AiSavedReview, type GameDetail, type GameShare } from '../api';
+import { fetchGameReviews } from '../ai/aiApi';
 import { DeckModal } from '../components/DeckModal';
 import { FeatureSwitch } from '../components/FeatureSwitch';
 import { outcomeTone } from '../format';
@@ -15,7 +16,7 @@ import { replayRouteHash } from '../routes';
 import { loadPrefs } from '../replay/prefs';
 import { gameFileBase } from './fileName';
 import { downloadGameReport } from './pdfLoader';
-import { SharePdfPreview, type PdfPreviewFacts, type PdfPreviewLife } from './SharePdfPreview';
+import { SharePdfPreview, type PdfPreviewFacts, type PdfPreviewLife, type PdfPreviewReview } from './SharePdfPreview';
 import { fileFactsOf, handCardKind, mentionsName, shareGameFromDetail, turnFacts } from './shareGame';
 import { loadSharePref, saveSharePref } from './sharePrefs';
 import { ShareVideoBlock, type ShareVideo } from './ShareVideoBlock';
@@ -42,6 +43,48 @@ import './share.css';
 
 type Tab = 'x' | 'youtube' | 'pdf';
 const TABS: readonly Tab[] = ['x', 'youtube', 'pdf'];
+
+/** How long the dialog waits for the game's saved second opinion before the report goes without it. */
+const REVIEW_READ_TIMEOUT_MS = 4000;
+
+/**
+ * The game's newest saved second opinion (one local read: never a request to
+ * an AI provider), or null. Any failure counts as none: the route answers 403
+ * while Settings → AI or Game review is off, 404 from a tracker without it.
+ */
+function readSavedReview(gameId: string): { promise: Promise<AiSavedReview | null>; cancel: () => void } {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), REVIEW_READ_TIMEOUT_MS);
+  const promise = fetchGameReviews(gameId, controller.signal)
+    .then((body) => {
+      const review = Array.isArray(body?.reviews) ? body.reviews[0] : undefined;
+      if (!review || review.kind !== 'game') return null;
+      const usable = review.status === 'structured' ? Boolean(review.reply) : Boolean(String(review.text ?? '').trim());
+      return usable ? review : null;
+    })
+    .catch(() => null)
+    .finally(() => window.clearTimeout(timer));
+  return { promise, cancel: () => controller.abort() };
+}
+
+const DAY_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "gpt-6-luna, 1 Dec 2026". */
+function reviewByline(review: AiSavedReview): string {
+  const made = new Date(review.created_at);
+  return Number.isNaN(made.getTime()) ? review.model : `${review.model}, ${DAY_YEAR.format(made)}`;
+}
+
+/** What the PDF tab's drawing needs to know of the review: its shape, never its words. */
+function previewOf(review: AiSavedReview): PdfPreviewReview {
+  const reply = review.status === 'structured' ? review.reply : null;
+  return {
+    plain: !reply,
+    question: Boolean(review.question),
+    moments: (reply?.moments ?? []).map((moment) => ({ turn: moment.turn, assessment: moment.assessment })),
+    takeaways: reply?.takeaways.length ?? 0,
+  };
+}
 
 const X_PATH =
   'M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z';
@@ -219,6 +262,23 @@ export default function ShareDialog({
 
   // PDF
   const [pdfTheme, setPdfTheme] = useState<'light' | 'dark'>('dark');
+  // The saved second opinion, read as the dialog opens; its switch is on every time the dialog opens.
+  const [review, setReview] = useState<{ done: boolean; review: AiSavedReview | null }>({ done: false, review: null });
+  const reviewRead = useRef<Promise<AiSavedReview | null>>(Promise.resolve(null));
+  const [withReview, setWithReview] = useState(true);
+  useEffect(() => {
+    let live = true;
+    const read = readSavedReview(game.gameId);
+    reviewRead.current = read.promise;
+    read.promise.then((found) => {
+      if (live) setReview({ done: true, review: found });
+    });
+    return () => {
+      live = false;
+      read.cancel();
+    };
+  }, [game.gameId]);
+  const reviewIncluded = review.review !== null && withReview;
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -338,7 +398,13 @@ export default function ShareDialog({
   function downloadPdf() {
     setPdfBusy(true);
     setPdfError(null);
-    downloadGameReport(game.gameId, { theme: pdfTheme, hideOpponentName: hideName }).then(
+    const base = { theme: pdfTheme, hideOpponentName: hideName };
+    const withIt = withReview;
+    // Unticked, or with no saved review, the report is made exactly as it was before second opinions.
+    const make = (found: AiSavedReview | null) => downloadGameReport(game.gameId, found && withIt ? { ...base, review: found } : base);
+    // Clicked before the read came back: wait for it (it gives up after REVIEW_READ_TIMEOUT_MS).
+    const made = review.done ? make(review.review) : reviewRead.current.then(make);
+    made.then(
       () => {
         if (mounted.current) setPdfBusy(false);
       },
@@ -562,6 +628,7 @@ export default function ShareDialog({
             <p>
               The result and both decks, opening hand, life by turn, the game&apos;s numbers and draw status
               {game.note ? ' and your notes' : ''}
+              {reviewIncluded ? ', the second opinion saved for this game' : ''}
               {extras.pdf.hasTurns ? ', then every turn of the game.' : '.'}
             </p>
             <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF theme">
@@ -576,13 +643,35 @@ export default function ShareDialog({
               {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}
             </button>
           </div>
+          {review.review ? (
+            <div className="share-pdf-opinion">
+              <div className="share-pdf-opinion-text">
+                <span className="share-pdf-opinion-title">
+                  <b id="share-review-label">Second opinion</b>
+                  <span className="so-ai-tag share-ai-tag">AI</span>
+                </span>
+                <small>
+                  {withReview
+                    ? `The answer saved for this game (${reviewByline(review.review)}), on its own page after page 1`
+                    : 'Left out of the PDF'}
+                </small>
+              </div>
+              <FeatureSwitch label="Second opinion" labelledBy="share-review-label" checked={withReview} busy={pdfBusy} onChange={setWithReview} />
+            </div>
+          ) : null}
           {pdfError ? (
             <p className="share-warn" role="alert">
               {pdfError}
             </p>
           ) : null}
           <div className="share-grow share-pdf-preview">
-            <SharePdfPreview theme={pdfTheme} game={game} facts={extras.pdf} hideName={hideName} />
+            <SharePdfPreview
+              theme={pdfTheme}
+              game={game}
+              facts={extras.pdf}
+              hideName={hideName}
+              review={reviewIncluded && review.review ? previewOf(review.review) : null}
+            />
           </div>
         </section>
       </div>

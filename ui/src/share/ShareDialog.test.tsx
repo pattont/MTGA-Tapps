@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GameDetail, GameShare } from '../api';
+import type { AiSavedReview, GameDetail, GameShare } from '../api';
 import { makeSampleStream } from '../replay/fixtures/sampleStream';
 import { downloadGameReport } from './pdfLoader';
 import ShareDialog from './ShareDialog';
@@ -53,6 +53,54 @@ function stubFetch(replay: () => Response = () => new Response(JSON.stringify(ma
   const fetchMock = vi.fn(async (url: string) => (String(url).startsWith('/api/replay') ? replay() : new Response('', { status: 404 })));
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
+}
+
+/** A saved second opinion for game-7 (invented words). */
+function savedReview(changes: Partial<AiSavedReview> = {}): AiSavedReview {
+  return {
+    id: 3,
+    kind: 'game',
+    game_id: 'game-7',
+    question: null,
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    local: false,
+    model: 'gpt-6-luna',
+    cut_level: 0,
+    status: 'structured',
+    reply: {
+      verdict: 'A close race won on turn 14.',
+      answer: null,
+      moments: [{ turn: 6, title: 'The block', card: null, what_happened: 'You blocked.', assessment: 'good', advice: null }],
+      takeaways: ['Block early.'],
+      confidence: 'low',
+      limits: null,
+    },
+    text: '{}',
+    scope: null,
+    created_at: '2026-12-01T21:04:05',
+    usage: null,
+    ...changes,
+  };
+}
+
+/** The replay as stubFetch gives it, and the game's saved second opinions from `reviews`. */
+function stubWithReviews(reviews: () => Response | Promise<Response>) {
+  const fetchMock = vi.fn(async (url: string) => {
+    const path = String(url);
+    if (path.startsWith('/api/replay')) return new Response(JSON.stringify(makeSampleStream()), { status: 200 });
+    if (path.startsWith('/api/ai-review?')) return reviews();
+    return new Response('', { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+const reviewSwitch = () => screen.queryByRole('switch', { name: /^Second opinion/ });
+const pdfPreview = () => screen.getByRole('img', { name: /Preview of the/ });
+
+function replayCalls(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/replay'));
 }
 
 async function open(detail = makeDetail(), share: GameShare | null = null) {
@@ -127,7 +175,8 @@ describe('ShareDialog', () => {
     const fetchMock = stubFetch(() => new Response(JSON.stringify(makeSampleStream()), { status: 200 }));
     await open();
     await screen.findByText('suggested');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The replay once (the other read is the game's saved second opinion, for the PDF).
+    expect(replayCalls(fetchMock)).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith('/api/replay?id=game-7', expect.anything());
     // The sample game fits at 1×, so 1× is suggested and the export opens at 1×.
     expect(screen.getByRole('tabpanel', { name: 'X' })).toHaveTextContent("Fits X's 2:20 limit at 1×.");
@@ -148,7 +197,7 @@ describe('ShareDialog', () => {
     expect(within(screen.getByRole('tabpanel', { name: 'X' })).getByText('No video for this game')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Export video/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'YouTube' }));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(replayCalls(fetchMock)).toEqual([]);
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Gearwright Artifacts vs Temur Battlecrier: won at 1 life | MTG Arena Standard Ranked');
     // No "Watch it": the post can't offer a video.
     fireEvent.click(screen.getByRole('tab', { name: 'X' }));
@@ -334,5 +383,101 @@ describe('ShareDialog', () => {
     const { onClose } = await open();
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  describe('the saved second opinion in the PDF', () => {
+    it('is offered, ticked, when the game has one, and the report prints it', async () => {
+      const review = savedReview();
+      const fetchMock = stubWithReviews(() => Response.json({ ready: true, reviews: [review, savedReview({ id: 2 })] }));
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(reviewSwitch()).toHaveAttribute('aria-checked', 'true');
+      expect(reviewSwitch()).toHaveAccessibleName('Second opinion On');
+      const panel = screen.getByRole('tabpanel', { name: 'PDF' });
+      expect(panel).toHaveTextContent('The answer saved for this game (gpt-6-luna, 1 Dec 2026), on its own page after page 1');
+      expect(panel).toHaveTextContent('the second opinion saved for this game');
+      expect([...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Page 1', 'Second opinion']);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      // The newest one.
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, review });
+      // One local read of the saved answers; nothing is asked of an AI provider.
+      const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => !url.startsWith('/api/replay'));
+      expect(reads).toEqual(['/api/ai-review?kind=game&game_id=game-7']);
+    });
+
+    it('unticked, the report and its drawing are what they were without one', async () => {
+      stubWithReviews(() => Response.json({ ready: true, reviews: [savedReview()] }));
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      fireEvent.click(reviewSwitch()!);
+      expect(reviewSwitch()).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByRole('tabpanel', { name: 'PDF' })).toHaveTextContent('Left out of the PDF');
+      expect(screen.getByRole('tabpanel', { name: 'PDF' })).not.toHaveTextContent('the second opinion saved for this game');
+      expect([...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Page 1']);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true });
+    });
+
+    it('is ticked again every time the dialog opens', async () => {
+      stubWithReviews(() => Response.json({ ready: true, reviews: [savedReview()] }));
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      fireEvent.click(reviewSwitch()!);
+      expect(reviewSwitch()).toHaveAttribute('aria-checked', 'false');
+      cleanup();
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(reviewSwitch()).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it.each([
+      ['AI or Game review is off (403)', () => Response.json({ error: 'Game review is off.', error_code: 'disabled' }, { status: 403 })],
+      ['a tracker without second opinions (404)', () => new Response('', { status: 404 })],
+      ['no saved answer', () => Response.json({ ready: true, reviews: [] })],
+      ['no AI tables yet', () => Response.json({ ready: false, reviews: [] })],
+      ['a broken answer', () => new Response('not json', { status: 200 })],
+      [
+        'the dashboard gone',
+        () => {
+          throw new TypeError('Failed to fetch');
+        },
+      ],
+    ])('is not offered with %s, and the report is made as before', async (_case, answer) => {
+      stubWithReviews(answer);
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(reviewSwitch()).toBeNull();
+      expect([...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Page 1']);
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true });
+    });
+
+    it('opens at once while the read is slow, and a Download clicked meanwhile waits for it', async () => {
+      let answer: (response: Response) => void = () => {};
+      stubWithReviews(() => new Promise<Response>((resolve) => (answer = resolve)));
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      vi.mocked(downloadGameReport).mockClear();
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(reviewSwitch()).toBeNull();
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(screen.getByRole('button', { name: /Preparing PDF/ })).toBeDisabled();
+      expect(downloadGameReport).not.toHaveBeenCalled();
+      const review = savedReview({ status: 'plain', reply: null, text: 'Plain words.' });
+      await act(async () => answer(Response.json({ ready: true, reviews: [review] })));
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, review });
+      expect(reviewSwitch()).toHaveAttribute('aria-checked', 'true');
+    });
   });
 });

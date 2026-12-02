@@ -1223,6 +1223,202 @@
 .share-pdf-final-loss { border-color: var(--pg-loss-border); background: var(--pg-loss-bg); }
 .share-pdf-final-loss b { color: var(--pg-loss); }
 
+/* The Second Opinion page (a saved AI review), drawn in the report's AI blue. */
+.share-pdf-pages.share-pdf-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.share-pdf-ai-line {
+  display: flex;
+  align-items: center;
+  gap: 1.6cqi;
+  margin-top: -0.8cqi;
+}
+
+.share-pdf-ai-line b {
+  padding: 0.1cqi 1.2cqi;
+  border: 0.3cqi solid var(--pg-ai);
+  border-radius: 99px;
+  background: var(--pg-ai-tint);
+  color: var(--pg-ai);
+  font-size: 1.9cqi;
+  font-weight: 800;
+}
+
+.share-pdf-ai-line i,
+.share-pdf-verdict i,
+.share-pdf-asked i,
+.share-pdf-moment i,
+.share-pdf-takeaways i,
+.share-pdf-review-boxes > .share-pdf-box > i {
+  display: block;
+  height: 1.5cqi;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--pg-muted) 32%, transparent);
+}
+
+.share-pdf-verdict {
+  display: grid;
+  gap: 1.2cqi;
+  padding: 2cqi 2.4cqi;
+  border: 0.3cqi solid var(--pg-ai-border);
+  border-left: 0.8cqi solid var(--pg-ai);
+  border-radius: 1.4cqi;
+  background: var(--pg-ai-tint);
+}
+
+.share-pdf-verdict > i {
+  height: 2.1cqi;
+  background: color-mix(in srgb, var(--pg-text) 50%, transparent);
+}
+
+.share-pdf-plain > i {
+  height: 1.6cqi;
+  background: color-mix(in srgb, var(--pg-text) 36%, transparent);
+}
+
+.share-pdf-plain .share-pdf-gap {
+  height: 0.6cqi;
+}
+
+.share-pdf-verdict small {
+  display: flex;
+  align-items: center;
+  gap: 1.4cqi;
+  margin-top: 0.4cqi;
+}
+
+.share-pdf-verdict small u {
+  width: 9cqi;
+  height: 1cqi;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--pg-ai) 60%, color-mix(in srgb, var(--pg-muted) 30%, transparent) 60%);
+}
+
+.share-pdf-asked {
+  background: var(--pg-surface);
+}
+
+.share-pdf-moments {
+  display: grid;
+  gap: 1.2cqi;
+}
+
+.share-pdf-moment {
+  --tone: var(--pg-unclear);
+  display: grid;
+  grid-template-columns: 6.4cqi minmax(0, 1fr) 9cqi;
+  align-items: center;
+  gap: 1.8cqi;
+  padding: 1.5cqi 2cqi;
+  border: 0.3cqi solid var(--pg-border);
+  border-left: 0.8cqi solid var(--tone);
+  border-radius: 1.2cqi;
+  background: var(--pg-panel);
+}
+
+.share-pdf-moment > b {
+  display: grid;
+  place-items: center;
+  height: 5cqi;
+  border: 0.3cqi solid var(--pg-border);
+  border-radius: 1cqi;
+  background: var(--pg-surface);
+  font-size: 2.1cqi;
+  font-weight: 800;
+}
+
+.share-pdf-moment > span {
+  display: grid;
+  gap: 1cqi;
+}
+
+.share-pdf-moment > span i:first-child {
+  background: color-mix(in srgb, var(--pg-text) 50%, transparent);
+}
+
+.share-pdf-moment > em {
+  height: 2.6cqi;
+  border: 0.3cqi solid var(--tone);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+
+.share-pdf-tone-good { --tone: var(--pg-win); }
+.share-pdf-tone-mistake { --tone: var(--pg-loss); }
+.share-pdf-tone-unlucky { --tone: var(--pg-unlucky); }
+.share-pdf-tone-unclear { --tone: var(--pg-unclear); }
+
+.share-pdf-review-boxes .share-pdf-box {
+  background: var(--pg-surface);
+}
+
+.share-pdf-review-boxes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.share-pdf-takeaways span {
+  display: grid;
+  grid-template-columns: 2.4cqi minmax(0, 1fr);
+  align-items: center;
+  gap: 1.2cqi;
+}
+
+.share-pdf-takeaways b {
+  height: 2.4cqi;
+  border: 0.3cqi solid var(--pg-ai-border);
+  border-radius: 50%;
+  background: var(--pg-ai-tint);
+}
+
+/* The PDF tab's Second opinion switch: the Hide opponent's name row's look, in AI blue. */
+.share-pdf-opinion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--ai) 40%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ai) 7%, var(--panel));
+}
+
+.share-pdf-opinion-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.share-pdf-opinion-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.share-pdf-opinion-title b {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.share-pdf-opinion-text small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.share-pdf-opinion .settings-switch {
+  flex: none;
+}
+
+.share-ai-tag {
+  min-height: 18px;
+  padding: 0 7px;
+  font-size: 0.66rem;
+}
+
 /* Phones: the dialog fills the screen and the tab body scrolls. */
 @media (max-width: 560px) {
   .share-modal { --share-pad: 14px; }

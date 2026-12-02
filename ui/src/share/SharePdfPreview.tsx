@@ -36,6 +36,16 @@ export interface PdfPreviewFacts {
   hasDraws: boolean;
 }
 
+/** The shape of the saved second opinion the report will print (never its words); null when it is left out. */
+export interface PdfPreviewReview {
+  /** A reply that was not in the asked format: printed as text. */
+  plain: boolean;
+  question: boolean;
+  /** Each key moment's turn and assessment, in order. */
+  moments: Array<{ turn: number; assessment: string }>;
+  takeaways: number;
+}
+
 /** The report's palette as CSS variables, so the drawing can never drift from it. */
 function palette(theme: 'light' | 'dark'): CSSProperties {
   const t = THEMES[theme];
@@ -78,6 +88,11 @@ function palette(theme: 'light' | 'dark'): CSSProperties {
     '--pg-link-border': t.linkBorder,
     '--pg-placeholder': t.placeholder,
     '--pg-hero': t.heroBase,
+    '--pg-ai': t.ai,
+    '--pg-ai-tint': t.aiTint,
+    '--pg-ai-border': t.aiBorder,
+    '--pg-unclear': t.accentStrong,
+    '--pg-unlucky': t.unlucky,
   };
   return vars as CSSProperties;
 }
@@ -150,16 +165,99 @@ function LifeChart({ life }: { life: PdfPreviewLife[] }) {
   );
 }
 
+const TONES = new Set(['good', 'mistake', 'unlucky', 'unclear']);
+
+/** The Second Opinion page: the verdict card, the question, the moments and the takeaways, as the report lays them out. */
+function ReviewSheet({ game, review, page }: { game: ShareGame; review: PdfPreviewReview; page: number }) {
+  // The page holds about four moment cards; the drawing shows at most that many.
+  const moments = review.moments.slice(0, 4);
+  return (
+    <div className="share-pdf-page">
+      <Header game={game} page={page} />
+      <span className="share-pdf-heading">Second Opinion</span>
+      <span className="share-pdf-ai-line">
+        <b>AI</b>
+        <i style={{ width: '46%' }} />
+      </span>
+      {review.plain ? (
+        <>
+          {review.question ? (
+            <div className="share-pdf-box share-pdf-asked">
+              <i style={{ width: '60%' }} />
+            </div>
+          ) : null}
+          <div className="share-pdf-verdict share-pdf-plain">
+            {[92, 86, 95, 64, 0, 90, 78, 88, 52].map((width, i) =>
+              width ? <i key={i} style={{ width: `${width}%` }} /> : <span key={i} className="share-pdf-gap" />,
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="share-pdf-verdict">
+            <i style={{ width: '94%' }} />
+            <i style={{ width: '70%' }} />
+            <small>
+              <u />
+              <i style={{ width: '22%' }} />
+            </small>
+          </div>
+          {review.question ? (
+            <div className="share-pdf-box share-pdf-asked">
+              <i style={{ width: '58%' }} />
+              <i style={{ width: '88%' }} />
+            </div>
+          ) : null}
+          {moments.length ? (
+            <div className="share-pdf-moments">
+              {moments.map((moment, i) => (
+                <span key={i} className={`share-pdf-moment share-pdf-tone-${TONES.has(moment.assessment) ? moment.assessment : 'unclear'}`}>
+                  <b>T{moment.turn}</b>
+                  <span>
+                    <i style={{ width: bar(i + 2, 35, 30) }} />
+                    <i style={{ width: bar(i + 5, 70, 25) }} />
+                  </span>
+                  <em />
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </>
+      )}
+      <div className={`share-pdf-split${!review.plain && review.takeaways ? '' : ' share-pdf-split-one'} share-pdf-review-boxes`}>
+        {!review.plain && review.takeaways ? (
+          <div className="share-pdf-box share-pdf-takeaways">
+            {Array.from({ length: Math.min(3, review.takeaways) }, (_, i) => (
+              <span key={i}>
+                <b />
+                <i style={{ width: bar(i + 4, 55, 35) }} />
+              </span>
+            ))}
+          </div>
+        ) : null}
+        <div className="share-pdf-box">
+          <i style={{ width: '84%' }} />
+          <i style={{ width: '62%' }} />
+        </div>
+      </div>
+      <Footer />
+    </div>
+  );
+}
+
 export function SharePdfPreview({
   theme,
   game,
   facts,
   hideName,
+  review = null,
 }: {
   theme: 'light' | 'dark';
   game: ShareGame;
   facts: PdfPreviewFacts;
   hideName: boolean;
+  /** The saved second opinion's page, when the report will have it. */
+  review?: PdfPreviewReview | null;
 }) {
   const tone = game.outcome === 'win' ? 'win' : game.outcome === 'loss' ? 'loss' : 'other';
   const word = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: 'Unknown' }[game.outcome];
@@ -170,7 +268,7 @@ export function SharePdfPreview({
   const opponent = hideName ? 'Opponent' : (game.opponentName ?? 'Opponent');
   const shownDeck = shownOpponentDeck(game.theirDeck, game.theirColors, game.opponentName, hideName);
   const theirDeck = shownDeck ? cleanDeckName(shownDeck) : null;
-  const pages = facts.hasTurns ? 2 : 1;
+  const pages = 1 + (review ? 1 : 0) + (facts.hasTurns ? 1 : 0);
   const length = [
     game.durationSeconds ? `${Math.max(1, Math.round(game.durationSeconds / 60))} min` : null,
     game.turns ? `${game.turns} turns` : null,
@@ -189,7 +287,7 @@ export function SharePdfPreview({
   );
   return (
     <div
-      className={`share-pdf-pages share-pdf-${theme}${pages === 1 ? ' share-pdf-one' : ''}`}
+      className={`share-pdf-pages share-pdf-${theme}${pages === 1 ? ' share-pdf-one' : pages === 3 ? ' share-pdf-three' : ''}`}
       style={palette(theme)}
       aria-label={`Preview of the ${theme} report`}
       role="img"
@@ -271,11 +369,19 @@ export function SharePdfPreview({
         </div>
         <figcaption>Page 1</figcaption>
       </figure>
+      {review ? (
+        <figure className="share-pdf-review-figure">
+          <div className="share-pdf-sheet">
+            <ReviewSheet game={game} review={review} page={2} />
+          </div>
+          <figcaption>Second opinion</figcaption>
+        </figure>
+      ) : null}
       {facts.hasTurns ? (
         <figure>
           <div className="share-pdf-sheet">
             <div className="share-pdf-page">
-              <Header game={game} page={2} />
+              <Header game={game} page={review ? 3 : 2} />
               <span className="share-pdf-heading">Turn by Turn</span>
               <div className="share-pdf-turns">
                 <span className="share-pdf-turn share-pdf-turn-head">
