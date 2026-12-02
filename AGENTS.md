@@ -566,7 +566,8 @@ Primary code paths:
   same period loses over half its names, over 5% of lists fail to decode or of card
   entries have no name, (no previous periods) unnamed lists hold over half the play, or
   the tracker's reader (`parse_bytes`, 8 MB cap) refuses the text. `--bundle` writes the app's copy
-  (run before tagging; commit only that asset), `--publish` commits the file
+  (the release workflow instead bundles the published file:
+  `scripts/fetch_deck_names_bundle.py`, a warning and the committed copy on any failure), `--publish` commits the file
   and `SOURCES.txt` to a clone of the public `pattont/MTGA-Tapps-DeckNames` repository
   (`--repo`, default `~/.config/tapps-tracker/MTGA-Tapps-DeckNames`, pushed with a
   deploy key) and pushes; GitHub serves it, so nothing can bill for downloads.

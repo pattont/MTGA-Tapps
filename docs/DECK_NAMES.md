@@ -5,9 +5,6 @@ file of deck names, and keeps a record of your games against each name. It needs
 no AI key and no account, and nothing about your games leaves your computer. The
 file is built by the maintainer every day; trackers download it.
 
-Not done yet: the file is published, but its repository stays private until release.
-Until it is public, every tracker uses the copy bundled with the app, and the daily
-download fails quietly.
 Nothing has been checked in a running app during real games yet. The Matchups
 section on the Overview and on the deck page was checked with tests and on a copy of a
 real database: the Overview section in headless Chrome (1440 px, both themes) and
@@ -179,9 +176,12 @@ ignored.
   or offline check shows nothing to the player and is retried the next day. The copy lives in
   `<data dir>/deck_names/` with a small `state.json` (time of the last check, ETag).
 - **Bundled copy**: `src/mtga_tracker/assets/deck_names.json`, shipped in every
-  build. The tracker uses whichever valid copy has the newer `built` date, so an app
-  update with a newer bundled file wins over an old download, and a damaged download
-  falls back to the bundled copy.
+  build. The release build replaces it with the file published that day
+  (`scripts/fetch_deck_names_bundle.py`, see [RELEASING.md](RELEASING.md)). It is
+  what a tracker uses before its first download, offline, or with Deck naming
+  switched off. The tracker uses whichever valid copy has the newer `built` date, so
+  an app update with a newer bundled file wins over an old download, and a damaged
+  download falls back to the bundled copy.
 - **What the app sends**: one GET request for that file, with a fixed User-Agent and
   the stored ETag. Nothing about your games, decks or account.
 
@@ -386,16 +386,16 @@ venv/bin/python scripts/deck_names_job.py                     # the daily job: r
 
 - `--previous` is the file the build starts from: a path, a URL, or `none` for a
   fresh start. The default is the published file: with `--publish`, the publish
-  clone's own `deck_names.json` after a pull (no download, so it works while the
-  repository is private); without it, a download from GitHub. A missing or failing
+  clone's own `deck_names.json` after a pull (no download); without it, a download from GitHub. A missing or failing
   `--previous` stops the run, so the very first run says `none`, and a publish clone
   that holds no file yet stops with exit 2 until the first publish names one. Until
   the file is published, start from the bundled copy:
   `--previous src/mtga_tracker/assets/deck_names.json`.
 - `--out` is where the file is written (default `./deck_names.json`). `--bundle` also
-  writes `src/mtga_tracker/assets/deck_names.json`; run it before tagging a release
-  (see [RELEASING.md](RELEASING.md)) with `--out` pointing outside the checkout (for
-  example `--out /tmp/deck_names.json`), and commit only the bundled asset.
+  writes `src/mtga_tracker/assets/deck_names.json` (with `--out` pointing outside the
+  checkout, for example `--out /tmp/deck_names.json`). Releases no longer need it:
+  the release build bundles the published file itself (see
+  [RELEASING.md](RELEASING.md)).
 - `--publish` commits the file to the publish clone and pushes it (below); `--repo`
   names the clone when it is not at `~/.config/tapps-tracker/MTGA-Tapps-DeckNames`.
 
@@ -612,7 +612,7 @@ need a login.
    curl -sI https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json
    ```
 
-   should answer 200 with an `ETag` (404 while the repository is private), and the
+   should answer 200 with an `ETag`, and the
    same request with `-H 'If-None-Match: <that ETag>'` should answer 304. The tracker's daily request
    depends on that. GitHub caches the file for five minutes, so a push takes up to
    that long to show.

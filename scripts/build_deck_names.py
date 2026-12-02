@@ -154,8 +154,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     source = args.previous
     if source is None and repo is not None:
-        # The clone holds the published file: no download, and it works while the
-        # repository is private.
+        # The clone holds the published file: no download needed.
         try:
             builder.update_clone(repo)
         except RuntimeError as exc:

@@ -161,23 +161,21 @@ update, so rotate before that can happen:
 If the private key leaks, do the same immediately and treat every release
 signed after the leak as suspect.
 
-## Before tagging: the bundled deck-names file
+## The bundled deck-names file
 
 Every build ships `src/mtga_tracker/assets/deck_names.json`, the copy of the
-opponent deck-names file a tracker uses before its first download (see the
-[deck names guide](DECK_NAMES.md)). Before tagging, refresh it on the
-maintainer's Mac (with Arena installed, for its card database) and commit it:
-
-```bash
-venv/bin/python scripts/build_deck_names.py --bundle --out /tmp/deck_names.json
-```
-
-`--out` keeps the plain copy outside the checkout (its default is `./deck_names.json`);
-commit only `src/mtga_tracker/assets/deck_names.json`.
-
-The build starts from the published file. Until the bucket is set up, add
-`--previous src/mtga_tracker/assets/deck_names.json`. A refused build writes
-nothing and says why; fix that or ship the bundled copy as it is.
+opponent deck-names file a tracker uses before its first download, offline, or with
+Deck naming switched off (see the [deck names guide](DECK_NAMES.md)). Nothing needs
+doing before tagging: each release build runs `scripts/fetch_deck_names_bundle.py`
+before packaging. It downloads the file published that day (built daily on the Mac
+Studio), checks it with the tracker's own reader and puts it in place when its
+`built` date is not older than the committed copy. When the download fails, the
+reader refuses the file or the file is older, the build ships the committed copy and
+the run shows a warning annotation; the release goes on, since every tracker
+downloads the current file at its first launch. The workflow's "Tracked files the
+build changed" step lists the asset when it was replaced; the committed copy is not
+updated in git (commit a fresh one now and then with `build_deck_names.py --bundle`,
+or by copying the published file, so source runs stay close).
 
 ## Checks before publishing
 

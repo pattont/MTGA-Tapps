@@ -92,6 +92,11 @@ jobs:
       - name: Install Python build dependencies
         run: python3 -m pip install -e ".[gui,build]"
 
+      # Ship the deck-names file published that day (built daily on the Mac Studio,
+      # docs/DECK_NAMES.md). A failure keeps the committed copy, with a warning.
+      - name: Bundle the published deck-names file
+        run: python3 scripts/fetch_deck_names_bundle.py
+
       # One stable, self-signed code-signing identity for every release
       # (scripts/create_macos_signing_identity.sh). It keeps the app's
       # designated requirement the same across versions, so macOS privacy
