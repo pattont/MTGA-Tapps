@@ -1009,6 +1009,9 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         from .sideboard_plans import merge_plans
 
         counts["sideboard_plans"] = merge_plans(conn, "src")
+        from .ai_reviews import merge_reviews
+
+        counts["ai_reviews"] = merge_reviews(conn, "src")
         # Merged rows are older than every startup watermark: the next launch
         # must run its repair passes over everything once more.
         if conn.execute(

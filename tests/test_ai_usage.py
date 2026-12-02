@@ -243,7 +243,9 @@ def test_reset_and_merge_treatment():
     assert {"ai_usage", "ai_reviews"} <= backup.MERGE_SKIP_TABLES
 
 
-def test_a_merge_skips_both_tables(tmp_path):
+def test_a_merge_skips_the_usage_log_and_merges_answers_by_key(tmp_path):
+    # The answers are added by merge_reviews (tests/test_ai_reviews.py), not
+    # copied as rows; the usage log is never merged.
     local = _store(tmp_path, "local.sqlite3")
     snapshot = _store(tmp_path, "snapshot.sqlite3")
     _insert(snapshot, "deck_name", "2026-11-01T00:00:00")
@@ -257,7 +259,7 @@ def test_a_merge_skips_both_tables(tmp_path):
     try:
         backup.merge_snapshot_into(conn, snapshot)
         assert conn.execute("SELECT COUNT(*) FROM ai_usage").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM ai_reviews").fetchone()[0] == 0
+        assert conn.execute("SELECT usage_id FROM ai_reviews").fetchall() == [(None,)]
     finally:
         conn.close()
 
