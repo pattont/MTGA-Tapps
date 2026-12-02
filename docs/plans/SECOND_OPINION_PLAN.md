@@ -1037,6 +1037,72 @@ affordances are.
 
 ## Stage 4: AI sideboard plan
 
+**Built** (commits after `e8a3523` on `second-opinion`, one per task). The tasks below are
+kept as a record; the "As built" notes give the differences later stages depend on.
+
+**As built.**
+
+- The builder is `ai_sideboard.py` (`sideboard_facts`, `sideboard_prompt_from_facts`,
+  `NoDecklist`, `PRIVATE_SCOPE`); `ai_prompts.SYSTEM_SIDEBOARD` and
+  `ai_prompts.build_sideboard_prompt` (which calls it) are the names this plan gave.
+  `ai_prompts.py` would have passed 900 lines. `group_or_names` is a string for a group
+  and a list for exact names.
+- It reads all of the player's games, not the page's filters (a plan is not filtered
+  either). The record and swaps are the chosen deck's (`matchup_sideboard`); the
+  opponent's cards come from every constructed game against the opponent deck with any
+  of the player's decks, Best-of-1 included (what they play does not depend on the
+  player's deck). The names scrubbed are every real display name of those games.
+- Sections: MATCHUP (format pool, colours, the record, "thin evidence" under 3 matches),
+  YOUR MAIN DECK, YOUR SIDEBOARD, OPPONENT CARDS SEEN (games, plays), SWAPS YOU MADE
+  BEFORE (newest first, with each game's result and play/draw), YOUR SAVED PLAN (when
+  there is one; the system message asks for changes to it), CARD TEXT. Cut levels 0 to 4
+  (`ai_sideboard.MAX_CUT_LEVEL`, not the game's 6): their lands out and at most 40 of
+  their cards (60 at level 0), cards shown once and swaps past the 5 newest matches out,
+  shorter card text, no main-deck text (15 of their cards).
+- Measured on a real 1,362-game copy, 304 own deck and group pairs with a sideboard:
+  the cloud prompt's median is about 17,600 characters (about 4,600 tokens; the design's
+  2,500 sent less card text), the largest 22,300, all within 6,000 tokens at level 0;
+  at a 4,096 local context all 304 fit, at levels 0 to 3.
+- `watch_for` is `[{card, why}]` (the design had strings; a string is still accepted, as
+  `{card: null, why}`). The reply check drops a line over the list's copies (no clamp)
+  after adding up a card's lines, drops a card on both sides and a watch-for card never
+  seen, keeps at most 15 lines a side and 3 watch-for, and keeps `in_total` /
+  `out_total` as given.
+- Routes: `_clean_payload` returns `(kind, target, question)`, the target `{game_id}` or
+  `{deck, group | names}`. A sideboard review is saved with `own_deck`, `own_deck_id` and
+  the plan group as `opponent` (`COLLATE NOCASE`). `scope` stores `plan_group`, `deck_id`,
+  `asked`, `decklist_digest`, `match_ids`, `bo3_matches`, `post_games`, `games`,
+  `cards_seen`, `had_plan`, `swap_matches_sent`, `cut_text`, `dropped`. `stale` compares
+  the digest only. A deck with no list or no sideboard answers 422 `no_decklist`; an
+  opponent with no games 400. The estimate adds `evidence` and `plan_group`. The status
+  job carries `deck` and `opponent`. The listing and image code moved to
+  `ai_review_lists.py` (`game_list`, `sideboard_list`, `tables_ready`), so
+  `ai_review_api.py` stays near 830 lines.
+- UI: `useSideboardSuggestion.ts` (status read per deck and group, so a running job is
+  followed), `SuggestedPlan.tsx` (`SuggestButton`, `SuggestCostLine`, `SuggestedPlan`,
+  `WhatIsSent`), pure `sideboardSuggestion.ts` (`planFromSuggestion`,
+  `draftFromSuggestion`, `suggestedNote`, `suggestionDiff`, `confidenceOf`, `cardsAfter`,
+  `planMatches`, `sideboardCostText`). `confidenceOf`: low under 3 matches and 10 games,
+  high from 8 matches and 15 games, else medium. The note is "Suggested by AI, <date>."
+  then the summary, the play/draw line and the cards to watch for by name (the overlay has
+  little room), then the player's own earlier note unless it was a suggestion too.
+- Departures from the mock-up: the built tab already had the plan and the record side by
+  side and the ledger below; with the card shown the guide becomes two columns (plan,
+  record, ledger on the left, the card on the right, `.sbg-with-ai`, one column under a
+  1000 px container) as in the mock. The card's head puts the confidence and the date and
+  cost on a second line, with × to hide the card. After Use as my plan the card says "✓
+  This is your plan". The comparison line is worked out from the swaps (which cards both
+  move, which only one does), not written by the model, so it does not say why.
+- Settings: Game review and Sideboard plan share `ReviewDetails` (`kind`,
+  `REVIEW_WORDS`).
+- Not checked: a real provider with a real key; Windows; a local model.
+
+**For stage 5.** Add the losses kind where the sideboard kind went: `_clean_payload`'s
+target, `_build`, `_run`'s `about` and reply check, `ai_review_lists` for its list,
+`REVIEW_WORDS` and a third `ReviewDetails` card, `JobProgress`'s `subject` /
+`leaveNote`. `useSideboardSuggestion` is the pattern for a page section that is not
+Game Detail.
+
 ### 4.1 Sideboard prompt and validation
 
 **Files.**

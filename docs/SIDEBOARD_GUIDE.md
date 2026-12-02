@@ -44,6 +44,53 @@ replaces the address, so Back still leaves the page.
 Without the plan tables (a database the tracker has not opened since the update) the
 evidence still shows and the plan card says "Open the tracker once to save plans here."
 
+## The AI suggestion
+
+While Settings → AI and its **Sideboard plan** switch are on, and the deck's newest list
+has a sideboard, the tab can ask your AI provider for a plan (the design is
+[Second Opinion](plans/SECOND_OPINION.md); the provider, prices and usage log are
+shared with the game review).
+
+- **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan;
+  **✦ Suggest changes** in the plan's header when there is one. Under the plan, the cost
+  before the click: "About 0.1¢ with <model>: your deck, sideboard and their N cards
+  seen, about N tokens", or "Free, runs on this computer" for a local model, with **What
+  is sent** opening the exact text. Without a provider the button links to Settings →
+  AI. One request per click, one at a time; nothing is sent otherwise.
+- **What is sent** (`ai_sideboard.py`): the deck's newest list (main deck and sideboard
+  with counts), the Best-of-3 record before and after boarding with this deck, the swaps
+  of each finished match with their results, the opponent deck's cards seen across every
+  constructed game against it (with any of your decks: games seen in and plays), your
+  saved plan when there is one, and the rules text of your nonland cards, your sideboard
+  and their cards from Arena's own card database. It reads all your games, not the page's
+  filters. The players are "You" and "Opponent"; the deck names and the plan's note have
+  every display name of those games taken out, and if one is still there nothing is
+  sent. A small local model gets a shorter request: fewer of their cards, swaps of the 5
+  newest matches, shorter card text, no text for your main deck.
+- **The Suggested plan card** sits beside the evidence (the plan, record and What you
+  boarded move to the left; one column on a narrow page). Its confidence line comes from
+  the evidence sent, never from the model: "Low confidence: 1 match with this deck, 3
+  games against them, 28 cards of theirs seen" (low under 3 matches and 10 games, high
+  from 8 matches and 15 games). Then the date and what it cost, the summary, the cards in
+  and out (art, count, cost and the reason), "N cards after swaps", a comparison with your
+  last boarded game ("Compared with your game 2 on Nov 30: both take out 2 Salt
+  Vampire. ..."), what to watch for, and what the checks left out.
+- **The checks.** A card brought in must be in the sideboard and a card taken out in the
+  main deck, never more copies than the list holds; a card on both sides and a watch-for
+  card they were never seen with are dropped. Dropped lines are listed on the card. An
+  unbalanced plan is shown as it is ("3 in, 2 out"), never evened out.
+- **Using it.** Nothing becomes your plan on its own. **Use as my plan** saves it through
+  `POST /api/sideboard-plans` (replacing the plan saved now) with the note "Suggested by
+  AI, <date>." followed by its summary, its play/draw line and the cards to watch for
+  (your own earlier note kept after it), within 2,000 characters. **Edit first** opens
+  the editor with those lines and that note. **Ask again** sends a new request; × hides
+  the card until the next one. A suggestion made from an older list says "Your list
+  changed after this was suggested."
+- **Saved** with the deck and the plan group (`ai_reviews`, kind `sideboard`), like a
+  game review: backups carry them, a reset deletes them, the usage log keeps their cost.
+  Settings → AI → **Sideboard plan** turns the feature off (the routes answer 403 and the
+  tab shows none of it), counts the saved suggestions and deletes them.
+
 ## In the overlay
 
 Between game 1 and game 2, and between game 2 and game 3, of a Best-of-3 match, the
@@ -114,6 +161,10 @@ the local plan winning a clash (`sideboard_plans.merge_plans`).
   64 KB or a field out of bounds, 409 without the tables, 503 when the database stays
   busy. One `BEGIN IMMEDIATE` transaction under `game_derived.WRITE_LOCK`; a save does
   not clear the response cache.
+- The AI suggestion's routes are Second Opinion's: `POST /api/ai-review/estimate`,
+  `/preview` and `/start` with `{kind: "sideboard", deck, group | opponent_deck}`, and
+  `GET /api/ai-review?kind=sideboard&deck=&group=` (each saved suggestion with `stale`).
+  See `ai_review_api.py`.
 - `GET /api/overlay` carries `sideboard_plan` (`live_api._overlay_sideboard_plan`), null
   outside the games of an open Bo3. Its memo key adds the frozen match's opponent rows
   and, so that every save shows, the process's plan-write counter

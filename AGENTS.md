@@ -350,7 +350,9 @@ Primary code paths:
   sides, note 2,000), 409 without the tables, `WRITE_LOCK` + `BEGIN IMMEDIATE` (503 when
   busy). Plan POSTs do not clear the response cache (no cached body reads plans). A
   backup merge calls `merge_plans` (the local plan wins). Card names are cleaned as
-  decklists are. Reference: `docs/SIDEBOARD_GUIDE.md`.
+  decklists are. An AI suggested plan (`ai_sideboard.py`) is saved here only by the
+  player's click (Use as my plan, or Save in the editor after Edit first), through this
+  same POST: nothing writes a plan on its own. Reference: `docs/SIDEBOARD_GUIDE.md`.
 - `src/mtga_tracker/matchup_sideboard.py`: the Sideboard guide's evidence, `GET
   /api/matchup/sideboard?opponent_deck=|group=&deck=&...` through `cached_response`.
   Names resolve through `dashboard._matchup_asked` / `_matchup_scopes`, which
@@ -412,14 +414,15 @@ Primary code paths:
   "AI in Tapps Tracker" with the month's total and See requests,
   `AiUsageDialog.tsx`; then the AI provider card, the old Deck AI form moved there as
   `DeckAiForm`, with the model price table, beside a column of AI feature cards, Deck
-  AI first, then Game review: its switch, `review_counts.game` saved answers and Delete
-  through `POST /api/ai-review/remove {kind: "game"}`). For a local provider the form
+  AI first, then Game review and Sideboard plan (`ReviewDetails`, one per kind: its
+  switch, `review_counts.<kind>` saved answers, this month's requests and cost, and Delete
+  through `POST /api/ai-review/remove {kind}`)). For a local provider the form
   shows Local model context and Wait for a local model (saved at once through `POST
   /api/settings/ai`). With the master off every card under it is `aria-disabled`, its body
   `inert`, and it says "AI is off. Nothing is sent to any AI provider."; the form asks
-  the provider for nothing, not even its model list. The Sideboard plan and Losses review
-  switches have no card yet: each arrives with its feature (stages 4 and 5 of
-  `docs/plans/SECOND_OPINION_PLAN.md`), so no switch controls nothing. `GET
+  the provider for nothing, not even its model list. The Losses review switch has no card
+  yet: it arrives with its feature (stage 5 of `docs/plans/SECOND_OPINION_PLAN.md`), so no
+  switch controls nothing. `GET
   /api/settings` `ai` also carries `review_counts` (saved answers per kind), and each
   price entry's typical review uses the model's own medians once it has five reported
   game reviews (`ai_usage.calibrations`, `calibrated: true`). `#/settings?section=<id>`
@@ -484,7 +487,8 @@ Primary code paths:
   `merge_reviews` (a backup merge adds answers it lacks by `(kind, game_id, own_deck,
   opponent, created_at, model)`, usage_id NULL; called from `backup.merge_snapshot_into`)
   write under `WRITE_LOCK` with `BEGIN IMMEDIATE`, raising `NotReady` (409) without the
-  tables and `DatabaseBusy` (503). `list_reviews(db, kind=, game_id=)` (newest first, each
+  tables and `DatabaseBusy` (503). `list_reviews(db, kind=, game_id=, own_deck=,
+  opponent=)` (`opponent` is `COLLATE NOCASE`; newest first, each
   with `reply` (the checked JSON), `text`, `scope` and `usage` from its `ai_usage` row,
   `provider_label` short: "OpenAI"), `latest_for_games(conn, ids)` (the coach report,
   `_in_chunks`) and `counts` read only when the tables exist.
@@ -514,20 +518,59 @@ Primary code paths:
   (`tests/conftest.py`) and load the anonymized replay fixtures into a database with
   made-up names (`tests/ai_game_fixtures.py`); `tests/fixtures/ai_prompts/` holds one
   snapshot per cut level (rewrite with `UPDATE_AI_PROMPT_SNAPSHOTS=1`).
+  `SYSTEM_SIDEBOARD` (JSON reply: summary, in / out lines of card, count, why,
+  on_play_vs_draw, at most 3 watch_for `{card, why}`, confidence) and
+  `build_sideboard_prompt(db, deck, group_or_names, ...)` (a string is a group, a list exact
+  names), built in `ai_sideboard.py`; `preview_text` heads it "the matchup".
+- `src/mtga_tracker/ai_sideboard.py`: what an AI sideboard plan sends. `sideboard_facts`
+  reads `matchup_sideboard.matchup_sideboard` with no page filter (the deck's newest
+  registered list, its Bo3 record before and after boarding, each finished match's swaps
+  against game 1), the opponent's `game_card_summary` over every constructed game against
+  the opponent deck, any of the player's decks (`_matchup_scopes`, one statement per name
+  slice; cards by games seen and plays, "Card #N" dropped), both seats' display names of
+  those games, the name's colours (`_matchup_deck_info`) and the saved plan
+  (`sideboard_plans.read_plan`). The user message: MATCHUP (format pool, opponent name
+  "from the tracker, not certain", the record, "thin evidence" under 3 matches), YOUR MAIN
+  DECK / YOUR SIDEBOARD with counts, OPPONENT CARDS SEEN (games, plays), SWAPS YOU MADE
+  BEFORE (newest first, each later game's result and play/draw), YOUR SAVED PLAN (when
+  one exists; asked to suggest changes), CARD TEXT (nonland main deck, sideboard, their
+  cards; no basics or mana-only lands). Free text is the own deck's name, the opponent
+  deck's name and the plan's note: scrubbed with every real display name of those games
+  (`_real_names`), then `_check_names` (`NameLeft`). Cut levels to `MAX_CUT_LEVEL` 4:
+  their lands out and at most 40 of their cards (60 at level 0), cards shown once out and
+  swaps of the 5 newest matches, shorter card text, no main-deck text (15 cards); over
+  budget at 4 `fits` is False. `NoDecklist` (no list, or no sideboard) answers 422
+  `no_decklist`. `scope` carries `plan_group`, `deck_id`, `asked`, `decklist_digest`,
+  `match_ids`, `bo3_matches`, `post_games`, `games`, `cards_seen`, `had_plan`, and
+  `decklist` / `opponent_cards` for the reply check (`PRIVATE_SCOPE`, never stored).
 - `src/mtga_tracker/ai_replies.py`: `parse_reply(raw, kind, total_turns=, known_cards=)`
   strips `<think>` blocks (an unclosed one, or a lone `</think>` cut), code fences, takes
   the first `{` through its matching `}`; a game reply's moments outside turns 1 to
   `total_turns`, or naming a `card` not in the game (`clean_card_name`, case folded, each
   face), are dropped and listed in `dropped`; an unknown assessment becomes "unclear"; at
-  most 6 moments and 3 takeaways. Text that is not JSON is `plain`; empty is None.
-- `src/mtga_tracker/ai_review_api.py`: Second Opinion's routes and its one job. `GET
+  most 6 moments and 3 takeaways. Text that is not JSON is `plain`; empty is None. A
+  sideboard reply (`decklist=`, `known_cards=` the opponent's cards) keeps a card in only
+  from the sideboard and out only from the main deck (by name, any face, case aside;
+  written back as the list spells it), adds up a card's lines and drops one over the
+  list's copies, drops a card on both sides and a watch-for card they were never seen
+  with, lists every drop in `dropped`, and keeps `in_total` / `out_total` as given (an
+  unbalanced plan is shown, never evened out); nothing usable is `plain`.
+- `src/mtga_tracker/ai_review_api.py`: Second Opinion's routes and its one job, for the
+  kinds `game` (`{kind, game_id, question?}`) and `sideboard` (`{kind, deck, group |
+  opponent_deck}`). `GET
   /api/ai-review/status` (always answers: switches, provider, `context_tokens`,
-  `timeout_seconds`, the running `job`), `GET /api/ai-review?kind=game&game_id=` (`{ready,
+  `timeout_seconds`, the running `job` with its `game_id` or `deck` / `opponent`), `GET
+  /api/ai-review?kind=game&game_id=` (`{ready,
   reviews, images}`: local cards.scryfall.io urls from `card_art.card_images` for each
-  moment's card and the hands, no request), `GET /api/ai-review/job?id=`, `POST
+  moment's card and the hands, no request) and `?kind=sideboard&deck=&group=` (the
+  suggestions for that deck and plan group, each `stale` when the deck's newest list
+  digest is not the one in its `scope`; images of the cards they name); both lists live in
+  `ai_review_lists.py`. `GET /api/ai-review/job?id=`, `POST
   .../estimate` (size, cut and `cost` from cached prices and `ai_usage.calibration`; no
-  network), `.../preview` (`{text}`, exactly what is sent), `.../start` (202; 409 `busy` /
-  `no_provider` / `NOT_READY`, 422 `too_long` / `name_left`), `.../cancel`, `.../remove`.
+  network; a sideboard estimate adds `evidence` (`bo3_matches`, `post_games`, `games`,
+  `cards_seen`) and `plan_group`), `.../preview` (`{text}`, exactly what is sent),
+  `.../start` (202; 409 `busy` / `no_provider` / `NOT_READY`, 422 `too_long` /
+  `name_left` / `no_decklist`), `.../cancel`, `.../remove`.
   Every route but status answers 403 while the master or the kind's switch is off; POSTs
   are local-origin JSON of at most 64 KB (`dashboard.py`), and only remove and a saved
   answer clear the response cache (the coach report reads answers). `start_job` builds the
@@ -535,7 +578,9 @@ Primary code paths:
   `deck_llm.complete(purpose="game")` streamed with a `CancelToken`, 120 s for a cloud
   provider, `ai.local_timeout_seconds` for a local one; `ai_usage.log_usage` when a request
   went out (after a cancel only if the provider counted tokens); `parse_reply`;
-  `ai_reviews.save_review`. Errors are worded for the page (`user_error`: "OpenAI did not
+  `ai_reviews.save_review` (a sideboard plan under `own_deck`, `own_deck_id` and the
+  plan group as `opponent`, the key the player's plans use; never a plan itself). Errors
+  are worded for the page (`user_error`: "OpenAI did not
   accept the API key (401)", "No answer from LM Studio at localhost:1234 after 10
   minutes"). One job at a time; a finished job is kept 15 minutes. `job_running()` adds
   `second-opinion` to `updater_gate.busy_reasons("auto")` only.
@@ -557,6 +602,22 @@ Primary code paths:
   `secondOpinion.ts`; card pictures in `cardImages.ts` (the local url, else one lookup
   through the replay's `scryfallResolver`, spaced by `scryfallFetch`). `--ai` (soft blue,
   both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
+  The Sideboard guide's suggestion (`useSideboardSuggestion.ts`: the status per deck and
+  group, the saved suggestions, the estimate, the job; `SuggestedPlan.tsx`; pure
+  `sideboardSuggestion.ts`): with Sideboard plan on and a list with a sideboard,
+  "✦ Suggest a plan" sits beside Start empty (no plan) and "✦ Suggest changes" in the plan
+  header, the cost line under the plan ("About 0.1¢ with <model>: your deck, sideboard and
+  their N cards seen, about N tokens", What is sent), a link to Settings → AI without a
+  provider. The Suggested plan card (running, failed, plain or the newest suggestion, with
+  × to hide it) sits beside the evidence: the guide then lays out plan, record and ledger
+  on the left and the card on the right (`.sbg-with-ai`, one column under a 1000 px
+  container). The card: confidence from the evidence sent (`confidenceOf`, never the
+  model's), the date and actual cost, the summary, In / Out lines with art, count, cost and
+  why, "N cards after swaps" (an unbalanced plan says so), the comparison with the last
+  boarded game (`suggestionDiff`), Watch for, what the checks left out, then Use as my plan
+  (`planFromSuggestion`: one `POST /api/sideboard-plans`, the note "Suggested by AI,
+  <date>." first, capped at 2,000), Edit first (the editor with the lines) and Ask again;
+  a stale suggestion says the list changed. `JobProgress` takes `subject` and `leaveNote`.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
   Arena ends every match with one `MatchGameRoomStateChangedEvent` (`stateType`
   `MatchGameRoomStateType_MatchCompleted`) carrying `finalMatchResult`; its
@@ -1861,7 +1922,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `location.replace`, so Back still leaves the page). The guide
   (`components/SideboardGuide.tsx`, pure helpers in `ui/src/sideboardGuide.ts`, fetches
   in `ui/src/sideboardApi.ts`) reads `/api/matchup/sideboard` and `/api/sideboard-plans`;
-  its deck picker writes `deck=`. A picked deck with a plan but no games against it
+  its deck picker writes `deck=`. With Settings → AI and Sideboard plan on it also offers
+  the AI suggestion (see `ui/src/ai/` above). A picked deck with a plan but no games against it
   makes `/api/matchup` answer 404: the header then keeps empty figures ("No games",
   "No games with this deck") and the Overview tab says "No constructed games with
   <deck> against <name> in view." while the guide shows the plan. The
@@ -2067,8 +2129,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.
-  Built: the game review (`ai_review_api.py`); the sideboard plan and losses review come
-  later.
+  Built: the game review and the sideboard plan (`ai_review_api.py`); the losses review
+  comes later. A suggested sideboard plan never becomes the player's plan on its own:
+  only their click saves it, through `POST /api/sideboard-plans`.
 - The AI price lookup (`ai_prices.py`) fetches only `MODELS_DEV_URL` and, when that fails
   or lacks a model, `LITELLM_URL`: public price lists, read on a daemon thread when a model
   is picked or saved, when Settings' AI section opens, or at most daily. It runs only while

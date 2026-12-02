@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Matchups section shows your record against each deck, with each of yours, any game can be shared: a post for X, a YouTube upload or a PDF report, and an AI can give you a second opinion on any game, with your own key or a model on your computer.**
+**Your opponent's deck gets a real name, for free, which you can fix when it is wrong, a new Matchups section shows your record against each deck, with each of yours, any game can be shared: a post for X, a YouTube upload or a PDF report, and an AI can give you a second opinion on any game and suggest a sideboard plan against any deck, with your own key or a model on your computer.**
 
 ### Opponent deck names
 
@@ -74,6 +74,14 @@
 - **Settings → AI** gets a **Game review** card with its own switch, the count of saved answers and a way to delete them, and, for a model on your computer, **Local model context** and **Wait for a local model**. Off, the section is gone from every game page. The price table's typical review uses the size of your own reviews once a model has five.
 - **The coach report can include them.** While Game review is on and some of the period's losses have a saved second opinion, the coach report dialog offers **Saved second opinions**: page 1 then shows the newest, and each one follows the losses in full, every one marked as an AI opinion from the game log, with its model and date. Opponents' names are taken out of them when the report hides names.
 - Saved answers stay on your computer. Backups carry them (a merge adds the ones you do not have), and Reset tracker data deletes them; the usage log keeps what they cost. An automatic update waits while an answer is being written.
+
+### AI sideboard plan
+
+- **Ask for a sideboard plan against a deck.** On an opponent deck's **Sideboard guide** tab, **✦ Suggest a plan** (or **✦ Suggest changes** once you have a plan) asks your AI provider which cards to bring in and take out. It reads your deck's newest list and sideboard, your Best-of-3 record against that deck before and after sideboarding, what you boarded before and how those games went, the cards that deck has shown against you, your plan if you have one, and the rules text of the cards from Arena's own card database. The line under the plan says about what it costs and how much it sends before you click, and **What is sent** shows the exact text.
+- **The suggestion sits beside your evidence**: the cards in and out, each with its art, cost and reason, how many cards your deck has after the swaps, how it differs from what you boarded last time, what to watch for, and how much it rests on ("Low confidence: 1 match with this deck, 3 games against them, 28 cards of theirs seen"), worked out from your games, not by the model.
+- **Checked against your list.** A card brought in must be in your sideboard and a card taken out in your main deck, never more copies than you have. Anything else is left out, and the card says what was. A plan that brings in more than it takes out is shown that way, not fixed.
+- **Yours only when you say so.** **Use as my plan** saves it as your plan, which the overlay shows between games, with the note "Suggested by AI" and its date; **Edit first** opens it in the editor; **Ask again** asks once more. A suggestion is never saved as your plan by itself. When your list changes after a suggestion, the card says so.
+- **Never your name or your opponent's**, as with the game review. Suggestions are saved with the deck and the opponent deck; **Settings → AI** has a **Sideboard plan** card to turn it off, count them and delete them.
 
 ### Damage counted correctly
 
