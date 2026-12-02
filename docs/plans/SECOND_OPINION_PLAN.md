@@ -249,6 +249,66 @@ are, "Tapps Tracker · tappstracker.com · n / N". No links.
 
 ## Stage 2: The provider layer, the AI Settings group, price lookup and usage
 
+**Built** (commits on `second-opinion` after `5f91df5`, one per task). The tasks below are
+kept as a record; the "As built" notes give the differences later stages depend on.
+
+**As built.**
+
+- `deck_llm.Completion` has five more fields: `provider`, `model`, `local`, `requests`
+  (HTTP requests sent; 0 when nothing went out) and `input_chars`. `output_tokens` is every
+  billed output token: Gemini's `thoughtsTokenCount` is added to `candidatesTokenCount`,
+  and `reasoning_tokens` is the reasoning part. After the token-starvation retry the counts
+  are both requests' together, and `complete()` returns one `Completion` per call.
+- Requests stay on `urllib`: without `cancel` they go through `urllib.request.urlopen`
+  exactly as before (proxies, TLS, the existing tests' patches); with `cancel` through an
+  opener whose connection factory registers each `http.client` connection with the
+  `CancelToken`, which shuts the socket (kept aside at connect, since urllib drops
+  `conn.sock` once headers arrive). Cancel ends within a second while streaming and while
+  waiting for headers.
+- The retry budget is Deck AI's 2,048 tokens for `deck_name` and 4,000 for a review (the
+  "at most" formula's allowance).
+- `deck_llm.deck_ai_switch()` is Deck AI's own switch as saved; `is_deck_llm_enabled()`
+  is the master AND it. The Settings card and the Qt dialog show and save the own switch,
+  so the master off never rewrites `DECK_LLM_ENABLED`. `deck_llm.ai_enabled()` and
+  `deck_llm.feature_enabled(kind)` read `ai_settings` from deck_llm's own settings path.
+- `identify_deck(..., on_usage=)` is fed through a thread-local record of the last
+  `_complete_raw` call (tests that replace `_complete_raw` keep working). The tracker
+  logs the usage after storing the name, on the same thread.
+- `PROVIDERS.models_url` were left as they were: the new xAI and Gemini addresses could
+  not be checked (no network beyond the price lookup in this stage). Check them before
+  stage 6.
+- xAI's prices are cents per 100 million tokens, so dollars per million is the value
+  ÷ 10,000 (20000 → $2.00), not ÷ 100. They are read from the rows `/v1/models` already
+  returns for the model list when they carry price fields; the list endpoint was not
+  changed to `/v1/language-models`.
+- Both lists' reasoning flags mean "can reason". `ai_prices.counts_reasoning` counts a
+  model as reasoning when the list says so or `_wants_low_effort` is true, and never for
+  Claude (the app never turns thinking on). Haiku therefore has no "at most".
+- `ai_prices.estimate_with(...)` takes an already-read price (a page pricing many models);
+  `ai_prices.rates(price, input_tokens)` gives the per-million rates as used (long tier).
+  `TYPICAL_GAME_REVIEW` (3,000 in, 800 out, 600 reasoning, 1,500 cap) prices the
+  Settings table; calibration is not applied there yet (no game rows exist before stage 3).
+- Lookups skip a model with a price under 24 h old and a model no list had within the
+  hour, so reading Settings fetches at most daily. `POST /api/settings/ai/prices
+  {provider, model?}` starts one for a model picked in the form and answers the prices
+  as they are now (with `running`); the page polls it. `start_daily()` starts beside the
+  deck-names updater in `tracker_analytics._start_deck_name_work`, not in `app.py`.
+- `/api/settings/ai` and `/api/settings/ai/prices` take local-origin JSON only, like
+  restore-defaults. `POST /api/settings/deck-ai/models` answers 400 while AI is off.
+- `ai_usage.month_summary` also returns `cost_by_kind`, `local` and `estimated`, and
+  takes `include_rows=False` (the Settings payload). `unpriced` counts cloud rows that were
+  answered or counted but have no price; a failed request that counted nothing is not
+  charged. `log_usage` waits at most 10 s for `WRITE_LOCK`, then drops the row.
+- `ai_reviews` is in `MERGE_SKIP_TABLES` with no merge yet: `merge_reviews` comes with
+  3.1.
+- The Settings AI group in stage 2 has the master card, the AI provider card and the Deck
+  AI card. The local context and wait selects are not shown yet: like the review
+  switches, they control nothing until stage 3, which adds them to the provider card.
+  The Restore defaults dialog already lists "AI: Game review, Sideboard plan, Losses
+  review back on; ...", as this plan says.
+- The shared Settings helpers moved to `ui/src/components/settings/` (`settingsShared.ts`,
+  `StatusBadge.tsx`), and `FeatureSwitch` takes `disabled`.
+
 When this stage lands:
 
 - Settings has the AI group: the master switch, the provider card with the price table, the

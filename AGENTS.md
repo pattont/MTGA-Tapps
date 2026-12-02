@@ -388,6 +388,81 @@ Primary code paths:
   `tests/fixtures/name_rule_cases.json` (`expected` writes `{opponent}`, `{you}`, `{your}`,
   each side in its own words); `ui/vite.config.ts` lets the vitest suite read that folder
   (`server.fs.allow`). Change the rule in both, with a shared case.
+- `src/mtga_tracker/ai_settings.py`: Settings → AI, settings.json section `"ai"`
+  (`DEFAULTS`: `enabled`, `game_review`, `sideboard_plan`, `losses_review` on;
+  `local_context_tokens` 4096 of `CONTEXT_CHOICES`, `local_timeout_seconds` 600 of
+  `TIMEOUT_CHOICES`). `load` fills defaults and reads a bad value as its default; `save`
+  takes any subset and raises ValueError on an unknown key or bad value (`POST
+  /api/settings/ai`, local-origin JSON only, 400 otherwise). `master_enabled` and
+  `feature_enabled(kind)` (`"game"`/`"sideboard"`/`"losses"`: the master and its own
+  key). The provider, keys, models and Deck AI's own switch stay in `"deck_ai"`: nothing
+  migrates, and a missing section means AI on. Restore defaults' "AI" step
+  (`restore_defaults`) never touches `enabled`. `GET /api/settings` carries `ai`: the
+  section plus `provider_ready` / `provider_missing` (`deck_llm.diagnose()`), this month's
+  `usage_month` (`ai_usage.month_summary` without rows) and `prices`
+  (`ai_prices.status()`, each entry with `typical_usd` / `typical_at_most_usd` for a
+  typical game review, `TYPICAL_GAME_REVIEW`). While AI is off `POST
+  /api/settings/deck-ai/models` answers 400 (a model list is a request to the provider).
+  The page: `components/settings/AiSettings.tsx` (`AiSettingsGroup`: the master card
+  "AI in Tapps Tracker" with the month's total and See requests,
+  `AiUsageDialog.tsx`; then the AI provider card, the old Deck AI form moved there as
+  `DeckAiForm`, with the model price table, beside a column of AI feature cards, Deck
+  AI first). With the master off every card under it is `aria-disabled`, its body
+  `inert`, and it says "AI is off. Nothing is sent to any AI provider."; the form asks
+  the provider for nothing, not even its model list. The review switches and the local
+  limits have no card yet: each arrives with its feature (stage 3 to 5 of
+  `docs/plans/SECOND_OPINION_PLAN.md`), so no switch controls nothing. Pure helpers in
+  `ui/src/ai/aiCost.ts` (`formatCost`: "under 0.1¢", "about 0.4¢", "about 2¢", "about
+  $1.25", ", at most …", "Free, runs on this computer") and `ui/src/ai/aiModel.ts`
+  (`priceOf`, which matches as `ai_prices.price_for` does); requests in
+  `ui/src/ai/aiApi.ts`.
+- `src/mtga_tracker/ai_prices.py`: what AI requests cost, from public price lists; no
+  price file is bundled or kept by anyone. Sources per model: xAI's own model list when
+  Settings loads it (`note_api_prices`, cents per 100 million tokens: 20000 is $2.00 per
+  million; wins over the lists), `MODELS_DEV_URL` (providers mapped by
+  `MODELS_DEV_PROVIDERS`, `cost.input` / `.output` per million, `cache_read`, the first
+  context `tiers` entry as `long_from` / `long_input` / `long_output`), then
+  `LITELLM_URL` for a model models.dev fails or lacks (the `openai/`, `anthropic/`,
+  `gemini/`, `xai/` key, else the bare id only when its `litellm_provider` is the
+  provider's own; per-token prices × 1,000,000, `input_cost_per_token_above_<N>k_tokens`
+  as the long tier). Both lists' reasoning flags (`reasoning`, `supports_reasoning`) say a
+  model CAN reason; `counts_reasoning` counts it only where the request lets it (never
+  Claude, which reasons only when asked; always when `deck_llm._wants_low_effort`).
+  Stream-parsed with ijson (only the wanted providers or keys are built; models.dev stops
+  once it has them), `MAX_BYTES` 16 MB, a price must be a number from 0 to 1,000 per
+  million. `open_list` sends a GET with only a generic User-Agent (`TappsTracker
+  (prices)`) and Accept, no query string. The cache `<data dir>/ai_prices/prices.json`
+  (gitignored for source runs) keeps only each cloud provider's configured model, the
+  last loaded Settings model list (`note_model_list`) and a just-picked model, at most
+  `MAX_ENTRIES`, each `{input, output, cached_input, reasoning, long_from, long_input,
+  long_output, source, looked_up}`; a failed list keeps the old prices, and a model no
+  list had is not asked for again for an hour (`missed`). `price_for` matches the exact id,
+  then the id without a trailing date. `refresh_async` (a daemon thread, one at a time,
+  only models without a price under 24 h old) runs when Settings is read, on `POST
+  /api/settings/ai/prices {provider, model}` (a pick in the form; the page polls it while
+  `running`), when a model list loads or a provider is saved; `start_daily` (one thread,
+  hourly wake) is started beside the deck-names updater (`tracker_analytics._start_deck_name_work`).
+  `estimate` / `estimate_with` / `cost_usd`: about = input × in + (expected output, plus
+  the reasoning allowance for a reasoning model) × out; "at most" (reasoning models only)
+  = input × 2 × in + (max_tokens + 4,000) × out; the long tier from `long_from`; a local
+  provider is free; `free_tier` for Gemini is a note; no price is `priced=False` with
+  the provider's `models_url`. Tests never fetch: `tests/conftest.py` replaces
+  `_default_fetch` and `start_daily` and gives each test its own cache folder; fixtures are
+  slices of the real lists in `tests/fixtures/ai_prices/`.
+- `src/mtga_tracker/ai_store.py` / `ai_usage.py`: the AI tables (migration 45, also in the
+  schema baseline; `tables_ready(conn)` checks both) and the usage log. `log_usage(db,
+  kind=, provider=, model=, local=, completion=, input_chars=, price=)` writes one
+  `ai_usage` row per request (kinds `deck_name`/`game`/`losses`/`sideboard`) under
+  `game_derived.WRITE_LOCK` with `BEGIN IMMEDIATE`, waiting at most
+  `WRITE_WAIT_SECONDS`; it never raises (one stderr line, the row dropped) and writes
+  nothing without the tables. A reported row stores the provider's counts; otherwise
+  `reported = 0` and input tokens are characters / 3.8. Cost is NULL for a local model,
+  for no price, and for a failed request that counted nothing. `created_at` is local time
+  without a zone, so `month_summary(db, "YYYY-MM")` is the calendar month (`requests`,
+  `by_kind`, `cost_by_kind`, `cost_usd`, `unpriced`, `local`, `estimated`, the newest 200
+  `rows`; `ready: false` without the tables), served read-only at `GET
+  /api/ai-usage?month=`. `calibration(db, provider, model, kind)`: characters per token,
+  median visible reply and median reasoning from reported rows, None under 5.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
   Arena ends every match with one `MatchGameRoomStateChangedEvent` (`stateType`
   `MatchGameRoomStateType_MatchCompleted`) carrying `finalMatchResult`; its
@@ -469,7 +544,28 @@ Primary code paths:
   only when the Settings page asks, never by the tracker).
   Config resolution order: `settings.json` ("deck_ai" section) → `config.py` → env. One cheap
   call per completed game, fired from `_start_opponent_archetype_lookup` on a daemon thread —
-  it must NEVER block live tracking. Reasoning-class OpenAI models (gpt-5/o-series) get
+  it must NEVER block live tracking. Every request goes through `complete(prompt, *,
+  purpose, system=None, max_tokens=1024, timeout=None, stream_progress=None,
+  cancel=None) -> Completion` (never raises): `purpose` is one of `PURPOSES`;
+  `"deck_name"` needs `is_deck_llm_enabled()` (Settings → AI on AND Deck AI's own switch,
+  `deck_ai_switch()`, which the Settings card and the Qt dialog show and save, so turning
+  AI off and on leaves Deck AI as it was), a review purpose `feature_enabled(kind)`;
+  otherwise nothing is sent and `error` is `"deck LLM disabled"` / `"disabled"`. The system
+  message goes in each provider's field (OpenAI-style first message, Claude `system`,
+  Gemini `systemInstruction`). `Completion` carries the provider's counts (`output_tokens`
+  is every billed output token, Gemini's `thoughtsTokenCount` added in;
+  `reasoning_tokens` the reasoning part; both requests summed after the token-starvation
+  retry), `reported`, `finish_reason`, `requests`, `input_chars`, provider and model.
+  `stream_progress` streams the OpenAI-style path (`stream_options.include_usage`).
+  `CancelToken.set()` shuts the connection's socket (urllib's opener, so proxies and TLS
+  are unchanged; the socket is kept aside because urllib drops `conn.sock` once headers
+  arrive) and the call ends `"cancelled"`. Without `cancel` requests still go through
+  `urllib.request.urlopen`, and Deck AI's bodies, URLs, headers, timeouts and retry
+  (2,048 tokens) are what they were; a review's retry budget is 4,000.
+  `_complete_raw` is `complete(purpose="deck_name").text`, and
+  `identify_deck(..., on_usage=)` hands the request's `Completion` to the caller once,
+  which `_start_opponent_archetype_lookup` logs (`ai_usage.log_usage`, priced from
+  `ai_prices.price_for`) on the same thread after the name is stored. Reasoning-class OpenAI models (gpt-5/o-series) get
   `reasoning_effort: low` and a retry on token-starved empty replies.
   The prompt lists each seen card's color identity (the live scoreboard's
   `_live_card_identity`) and names no sample archetypes: models copied the old
@@ -937,7 +1033,7 @@ Primary code paths:
   builds register the app/executable; source runs register the active Python environment.
   `--login-start` marks OS launches so an already-running app exits quietly; it does not override
   the saved browser preference.
-- `src/mtga_tracker/settings_api.py`: dashboard settings for Deck AI, Deck Finder creators,
+- `src/mtga_tracker/settings_api.py`: dashboard settings for Settings → AI and Deck AI, Deck Finder creators,
   startup behavior, the saved game modes, overlay control, platform capabilities, and resolved tracker paths. The menu
   "Tracker Settings" action opens this dashboard page. `settings_dialog.py` retains
   the PyQt Deck AI settings implementation.
@@ -948,26 +1044,28 @@ Primary code paths:
   anything themselves, and `ResetPage.tsx` lists what a reset deletes and keeps); there is no
   Database Health section), then `SettingsGroup`s General (Startup beside Updates), Tracking (the full-width Saved game modes card,
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
-  two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, Deck AI, creators),
+  two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, creators),
+  AI (`components/settings/AiSettings.tsx`, see `ai_settings.py` below),
   Streaming (a Stream Kit card that only links to `#/stream-kit`) and
   Your data (Backup beside Export at 60/40, `columns="split"`, stacking under 1240px), then
   Defaults: Restore defaults (`RestoreDefaults.tsx`, a confirmation listing what goes back and
   what stays) posts `POST /api/settings/restore-defaults` `{"confirm": true}`
   (`settings_api._restore_defaults`, local origin and JSON only). It puts startup,
-  update preferences, saved game modes, the overlay, Buy on Paper, Deck naming and the
-  Deck AI switch back to their defaults, step by step (a failing step is listed in
-  `errors`, the rest still run), and keeps Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder and
+  update preferences, saved game modes, the overlay, Buy on Paper, Deck naming, the
+  Deck AI switch and the AI section's review switches and local-model limits (step "AI",
+  `ai_settings.restore_defaults`) back to their defaults, step by step (a failing step is listed in
+  `errors`, the rest still run), and keeps Settings → AI's switch (a consent choice), Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder and
   Stream Kit choices. Change a default and keep the dialog's lists in step. The page then reads
   the settings again and rebuilds every card above Defaults from them (`cardsKey`).
   Two-column groups drop to one under 940px of group width (container queries).
   Each card's state tag is `Section`'s `badge`; forms report saves upward
-  (`onChange`/`onSaved`) so the tags stay current. The overlay, Buy on Paper, Deck naming
-  and Deck AI use a `FeatureSwitch` (role="switch") in that slot, and the page owns their
-  saves. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
+  (`onChange`/`onSaved`) so the tags stay current. The overlay, Buy on Paper and Deck naming
+  use a `FeatureSwitch` (role="switch") in that slot, and the page owns their
+  saves (the AI group saves its own and reports upward). Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
   {enabled}`) switches only the daily download and shows the file's date and sources;
   under it the player's rename rules ("Renamed decks", each with its games and Remove).
   The Deck AI switch saves only on/off with the last saved provider, keys and models
-  (its form has no enable checkbox; Save keeps the switch's state), and a "No API key"
+  (the provider form has no enable checkbox; Save keeps the switch's state), and a "No API key"
   tag sits beside it while it is on without a key. A finished update check that found
   no update file (the newest release predates the updater) reads as up to date.
 - `src/mtga_tracker/deck_manager.py` / `deck_manager_api.py`: general local deck library,
@@ -1853,14 +1951,30 @@ Preserve these behaviors unless the user explicitly changes requirements:
   attaches and untracked modes get none. The capture hook adds no parsing pass and no
   per-row commit, and must never block live tracking.
 - Unhandled annotations go to the text diagnostics log, not SQLite.
-- AI deck identification starts at most ONE identification job per game, only after the game
-  completes, only for tracked matches, and always on a background thread. Normally it makes
-  one request; the existing OpenAI token-starvation retry is the sole exception. The result lands in
+- AI calls happen only while Settings → AI is on, and are of two kinds; nothing else calls an
+  AI provider.
+  **Automatic (Deck AI):** at most ONE identification job per game, only after the game
+  completes, only for tracked matches, only while Deck AI is on, always on a background
+  thread. Normally one request; the OpenAI token-starvation retry is the sole exception.
+  Keep it cheap. The result lands in
   `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type after a
   name the player set and a `list`/`rule` deck name and before a `role`/`makeup` one
   (`shown_name`; a rename rule on it shows the rule's name), with the plain
-  color label as fallback. Keep calls cheap — no extra calls, no retries beyond the existing
-  token-starvation retry.
+  color label as fallback. Its usage is logged (`ai_usage`) after the name, on its thread;
+  a failed log write never costs the name.
+  **User-started (Second Opinion):** only from a click while that feature's switch is on.
+  One request per click (plus the same retry), never queued, repeated or retried on its own.
+  One job at a time on a background job thread, never on the tracker thread or the dashboard
+  handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
+  size and estimated cost are shown before the click, and the reported usage is logged after.
+  (Stage 2 built the switches, the provider layer and the log; the features come later.)
+- The AI price lookup (`ai_prices.py`) fetches only `MODELS_DEV_URL` and, when that fails
+  or lacks a model, `LITELLM_URL`: public price lists, read on a daemon thread when a model
+  is picked or saved, when Settings' AI section opens, or at most daily. It runs only while
+  Settings → AI is on, a cloud provider is chosen, and `MTGA_TRACKER_DISABLE_UPDATES` is
+  not set. It sends nothing but the request and keeps only the prices of the models in
+  use. It is a separate, optional fetch of public price data: the deck-names rule below
+  ("The tracker fetches exactly one URL") is about the deck-names file and is unchanged.
 - Opponent deck names (`deck_names*.py`): under three nonland cards seen, no name (the colour
   label stays). A name is stored per match (written to every opponent row of it, never
   recomputed on read) and never weakened (`list` > `rule` > `role` > `makeup` > `none`).
@@ -2068,6 +2182,14 @@ Important tables:
   transaction. In `RESET_KEPT_TABLES` (the player's writing; the Reset page's kept list
   says so) and `MERGE_SKIP_TABLES` (merged by key through `merge_plans`). Readers check
   the tables exist; the dashboard never creates them.
+- `ai_usage` / `ai_reviews`: the AI tables (migration 45, also in the baseline; see
+  `ai_store.py` / `ai_usage.py` above). `ai_usage` is one row per AI request with the
+  provider's counts, the prices used and `cost_usd`; it is in `RESET_KEPT_TABLES` (money
+  already spent, which a reset must not hide; the Reset page's kept list says so).
+  `ai_reviews` holds saved Second Opinion answers (empty until the game review is built);
+  it is in `RESET_TABLES` (the answers describe games a reset deletes). Both are in
+  `MERGE_SKIP_TABLES` (usage is never merged; reviews get their own merge with the
+  feature). Readers check the tables exist; the dashboard never creates them.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.

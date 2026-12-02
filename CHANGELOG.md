@@ -56,6 +56,14 @@
 - **Then every loss**, newest first (or only those with notes), with its date, opponent deck, play or draw, mulligans, turns, how it ended, both life totals, lands seen against expected and your note and tags under it. Ticked, **Each loss's turn-by-turn table** adds a page per loss.
 - **Hide opponents' names** is on every time the dialog opens, and also takes their names out of your notes and tags; your own name is never in the report unless you type a nickname under **Show my name as**. The figures are the deck page's own, and the file is named after the deck and the period's last day ("gearwright-artifacts-x-coach-2026-11-23.pdf").
 
+### AI settings
+
+- **One switch for all AI.** Settings has a new **AI** group. Its first card, **AI in Tapps Tracker**, turns every AI feature off at once: no automatic deck naming, and nothing is sent to any AI provider, not even a request for the model list. Your key, provider and settings are kept, and Deck AI's own switch comes back as you left it. AI is on unless you turn it off, so nothing changes for anyone who never opens Settings; a provider still has to be set up before anything is sent.
+- **The AI provider has its own card.** The provider, key, model and local server address moved out of the Deck AI card into **AI provider**, which every AI feature uses. **Deck AI** sits beside it with its own switch.
+- **What each model costs.** The provider card lists your models with their price per million tokens (in and out) and about what a typical game review would cost ("about 0.1¢, at most 0.3¢" for a model that also thinks before answering). Prices are looked up from public lists (models.dev, and LiteLLM's list when a model is missing there), only for the models you use, when you open Settings, pick a model, or at most once a day, and only while AI is on with a hosted provider. A model with no price found shows its size in tokens and a link to the provider's prices. A model on your computer is free.
+- **A monthly total.** The AI card shows what this month's requests cost, about, and how many there were ("15 requests: 15 deck names"); **See requests** lists them with their tokens and cost. Deck AI's automatic requests are logged with the provider's own token counts. The log stays on your computer; Reset tracker data keeps it, and backups do not carry it.
+- **Restore defaults leaves the AI switch alone**: turning AI off is your choice, like your key.
+
 ### Damage counted correctly
 
 - **Damage dealt is now damage to your opponent, counted once.** A combat hit was usually counted twice, damage to creatures and planeswalkers counted as damage dealt, and life you paid (a shock land, "pay 2 life") counted as damage you dealt yourself, so Damage dealt was often far more than the life your opponent lost. The tracker now counts damage only from Arena's own damage events.
@@ -75,7 +83,7 @@
 
 ### Deck AI and Buy on Paper
 
-- **Deck AI can run on your own computer.** Settings → Deck AI now offers **Ollama (local)** and **LM Studio (local)** besides the hosted providers: no API key, no bill, and the opponent's card names never leave your machine. Picking one first shows what to expect (it must be running with a model downloaded, small models give rougher labels, and a computer without a graphics card or Apple silicon can take 30 seconds or more per game). **Load models** lists the models you have downloaded and picks the first; the **Server address** can point at another computer on your network.
+- **Deck AI can run on your own computer.** Settings → AI → AI provider now offers **Ollama (local)** and **LM Studio (local)** besides the hosted providers: no API key, no bill, and the opponent's card names never leave your machine. Picking one first shows what to expect (it must be running with a model downloaded, small models give rougher labels, and a computer without a graphics card or Apple silicon can take 30 seconds or more per game). **Load models** lists the models you have downloaded and picks the first; the **Server address** can point at another computer on your network.
 - **Buy on Paper: CoolStuffInc is gone from the store list.** It was only ever listed as coming soon. StarCityGames stays listed as coming soon.
 - **Buy on Paper: one commission note for every store.** The dialog used to name only the selected store; it now says that buying through any of the listed stores earns Tapps Tracker a small commission at no cost to you.
 - **Buy on Paper: Card Kingdom's deck builder link follows their format.** Cards are now separated the way Card Kingdom's builder requires (a Windows line break), with spaces written as `%20`, as in their partner instructions.
