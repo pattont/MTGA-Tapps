@@ -407,3 +407,169 @@ def test_the_list_carries_local_card_images_and_makes_no_request(game, provider,
     assert "Gran-Gran" in listed["images"]
     assert "Riverpyre Verge" in listed["images"]
     assert set(listed["images"]["Gran-Gran"]) == {"image_url", "art_url"}
+
+
+# --- the sideboard kind ----------------------------------------------------------
+
+SB_REPLY = {
+    "summary": "Their deck gains life with cheap creatures.",
+    "in": [{"card": "Duress", "count": 2, "why": "Takes Helix."}],
+    "out": [
+        {"card": "Cut Down", "count": 2, "why": "Few targets."},
+        {"card": "Wrath of Test", "count": 1, "why": "not in the deck"},
+    ],
+    "on_play_vs_draw": None,
+    "watch_for": [{"card": "Lightning Helix", "why": "Keep life above 3."}],
+    "confidence": "low",
+}
+
+
+@pytest.fixture
+def matchup(tmp_path, monkeypatch):
+    from tests.test_ai_prompts import _sideboard_db
+
+    monkeypatch.setattr(deck_llm, "_load_config", lambda: None)
+    for name in ("CHATGPT_API_KEY", "OPENAI_API_KEY", "DECK_LLM_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    _settings()
+    yield _sideboard_db(tmp_path, monkeypatch)
+    ai_review_api._reset_for_tests()
+
+
+SB_BODY = {"kind": "sideboard", "deck": "Golgari Midrange", "group": "Lifegain"}
+SB_LIST = "/api/ai-review?kind=sideboard&deck=Golgari%20Midrange&group=Lifegain"
+
+
+@pytest.mark.parametrize("ai", [{"enabled": False}, {"sideboard_plan": False}])
+def test_sideboard_routes_answer_403_while_off(matchup, provider, ai):
+    _settings(ai=ai)
+    for path in ("/api/ai-review/estimate", "/api/ai-review/preview", "/api/ai-review/start"):
+        status, payload = _post(matchup, path, SB_BODY)
+        assert status == 403 and payload["error_code"] == "disabled", path
+    status, _payload = _get(matchup, SB_LIST)
+    assert status == 403
+    assert provider.requests == []
+
+
+def test_a_sideboard_estimate_carries_its_evidence(matchup, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("no connection may be opened")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    estimate = ai_review_api.estimate_payload(matchup, SB_BODY)
+    assert estimate["kind"] == "sideboard" and estimate["fits"] is True
+    assert estimate["max_tokens"] == 800
+    assert estimate["evidence"] == {"bo3_matches": 2, "post_games": 2, "games": 5, "cards_seen": 3}
+    assert estimate["plan_group"] == "Lifegain"
+    status, preview = ai_review_api.handle_post(
+        "/api/ai-review/preview",
+        {"kind": "sideboard", "deck": "Golgari Midrange", "opponent_deck": "Azorius Lifegain"},
+        matchup,
+    )
+    assert status == 200 and preview["text"].startswith(ai_prompts.SYSTEM_SIDEBOARD)
+
+
+def test_a_sideboard_request_needs_a_deck_and_an_opponent(matchup, provider):
+    for body in (
+        {"kind": "sideboard", "group": "Lifegain"},
+        {"kind": "sideboard", "deck": "Golgari Midrange"},
+        {"kind": "sideboard", "deck": "Golgari Midrange", "opponent_deck": []},
+        {"kind": "sideboard", "deck": "x" * 201, "group": "Lifegain"},
+    ):
+        status, payload = _post(matchup, "/api/ai-review/start", body)
+        assert status == 400, body
+    status, payload = _post(
+        matchup, "/api/ai-review/start", {**SB_BODY, "deck": "A Deck Never Played"}
+    )
+    assert status == 422 and payload["error"] == "No decklist recorded for A Deck Never Played yet."
+    status, payload = _post(matchup, "/api/ai-review/start", {**SB_BODY, "group": "Nobody"})
+    assert status == 400 and payload["error"].startswith("No constructed games")
+    assert provider.requests == []
+
+
+def test_a_suggested_plan_is_stored_and_listed_by_deck_and_group(matchup, provider):
+    provider.reply = json.dumps(SB_REPLY)
+    status, payload = _post(matchup, "/api/ai-review/start", SB_BODY)
+    assert status == 202 and payload["kind"] == "sideboard"
+    assert payload["deck"] == "Golgari Midrange" and payload["opponent"] == "Lifegain"
+    done = _wait(payload["job"])
+    assert done["state"] == "done", done
+    review = done["review"]
+    assert review["kind"] == "sideboard" and review["status"] == "structured"
+    assert review["own_deck"] == "Golgari Midrange" and review["opponent"] == "Lifegain"
+    assert review["own_deck_id"] == "arena-1"
+    assert review["reply"]["in"] == [{"card": "Duress", "count": 2, "why": "Takes Helix."}]
+    assert [line["card"] for line in review["reply"]["out"]] == ["Cut Down"]
+    assert review["reply"]["dropped"] == ["1 Wrath of Test, which is not in your main deck"]
+    scope = review["scope"]
+    assert scope["decklist_digest"] and sorted(scope["match_ids"]) == ["m1", "m2"]
+    # What the reply check read is not stored.
+    assert "decklist" not in scope and "opponent_cards" not in scope
+    assert _usage_rows(matchup) == [("sideboard", "openai", "gpt-test-mini", 1, 2900, 700)]
+    [sent] = provider.requests
+    assert sent["body"]["max_completion_tokens"] == 800
+    assert PLAYER_NAME not in json.dumps(sent["body"])
+    assert OPPONENT_NAME not in json.dumps(sent["body"])
+    # Listed by deck and group (the group without regard to case), and nowhere else.
+    status, listed = _get(matchup, SB_LIST)
+    assert status == 200 and listed["ready"] is True
+    assert [row["id"] for row in listed["reviews"]] == [review["id"]]
+    assert listed["reviews"][0]["stale"] is False
+    assert {"Duress", "Cut Down", "Lightning Helix"} <= set(listed["images"])
+    _status, other = _get(matchup, "/api/ai-review?kind=sideboard&deck=Other&group=Lifegain")
+    assert other["reviews"] == []
+    _status, folded = _get(matchup, SB_LIST.replace("Lifegain", "lifegain"))
+    assert len(folded["reviews"]) == 1
+    # The player's own plan is untouched: a suggestion is never saved as a plan.
+    with sqlite3.connect(matchup) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM sideboard_plans").fetchone()[0] == 0
+
+
+def test_a_new_decklist_marks_the_suggestion_stale(matchup, provider):
+    provider.reply = json.dumps(SB_REPLY)
+    _status, payload = _post(matchup, "/api/ai-review/start", SB_BODY)
+    assert _wait(payload["job"])["state"] == "done"
+    # A newer game 1 with another list: the deck's newest list changed.
+    with sqlite3.connect(matchup) as conn:
+        conn.execute(
+            "INSERT INTO games (id, session_id, match_id, game_number, started_at, outcome) "
+            "VALUES ('m9-1', 's', 'm1', 1, '2026-07-01T01:00:00', 'win')"
+        )
+        conn.execute(
+            "INSERT INTO participants (id, game_id, seat_id, role, display_name, deck_name) "
+            "VALUES ('p-m9-1', 'm9-1', 1, 'player', 'x', 'Golgari Midrange')"
+        )
+        for zone, name, quantity in (("deck", "Llanowar Elves", 4), ("sideboard", "Duress", 1)):
+            conn.execute(
+                "INSERT INTO game_deck_cards (game_id, participant_id, arena_id, display_name, deck_zone, "
+                "quantity) VALUES ('m9-1', 'p-m9-1', 1, ?, ?, ?)",
+                (name, zone, quantity),
+            )
+    _status, listed = _get(matchup, SB_LIST)
+    assert listed["reviews"][0]["stale"] is True
+    assert listed["decklist_digest"] != listed["reviews"][0]["scope"]["decklist_digest"]
+
+
+def test_a_deck_without_a_sideboard_answers_422(matchup, provider):
+    with sqlite3.connect(matchup) as conn:
+        conn.execute("DELETE FROM game_deck_cards WHERE deck_zone = 'sideboard'")
+    status, payload = _post(matchup, "/api/ai-review/start", SB_BODY)
+    assert status == 422 and payload["error_code"] == "no_decklist"
+    assert provider.requests == []
+
+
+def test_the_status_names_a_running_sideboard_job(matchup, provider):
+    provider.hold.clear()
+    provider.reply = json.dumps(SB_REPLY)
+    _status, payload = _post(matchup, "/api/ai-review/start", SB_BODY)
+    assert provider.started.wait(5)
+    _status, state = _get(matchup, "/api/ai-review/status")
+    assert state["job"] == {
+        "id": payload["job"],
+        "kind": "sideboard",
+        "game_id": None,
+        "deck": "Golgari Midrange",
+        "opponent": "Lifegain",
+    }
+    provider.hold.set()
+    assert _wait(payload["job"])["state"] == "done"

@@ -5,12 +5,21 @@ kind's switch is off; the dashboard takes local-origin JSON only for POSTs):
 
 - ``GET /api/ai-review/status``: switches, provider, local limits, the
   running job.
-- ``GET /api/ai-review?kind=game&game_id=``: ``{ready, reviews}``, newest first.
+- ``GET /api/ai-review?kind=game&game_id=``: ``{ready, reviews, images}``, newest
+  first; ``kind=sideboard&deck=&group=`` lists the suggested plans for one own
+  deck against an opponent group, each with ``stale`` (the deck's newest list
+  is no longer the one sent).
 - ``GET /api/ai-review/job?id=``: a job's state.
 - ``POST /api/ai-review/estimate``: the prompt's size and cost. No network.
 - ``POST /api/ai-review/preview``: ``{text}``, exactly what would be sent.
 - ``POST /api/ai-review/start``: 202 ``{job}``; 409 ``busy`` / ``no_provider`` /
-  ``NOT_READY``, 422 ``too_long`` / ``name_left``, 400.
+  ``NOT_READY``, 422 ``too_long`` / ``name_left`` / ``no_decklist``, 400.
+
+``estimate``, ``preview`` and ``start`` take ``{kind: "game", game_id,
+question?}`` or ``{kind: "sideboard", deck, group | opponent_deck}``. A
+sideboard plan is saved under the own deck and the opponent's plan group (the
+key the player's own plans use); its ``scope`` keeps the decklist digest and
+the match ids it was made from.
 - ``POST /api/ai-review/cancel``: ends the job; nothing is stored.
 - ``POST /api/ai-review/remove``: ``{id}``, ``{kind}`` or ``{all: true}``.
 
@@ -22,7 +31,6 @@ thread or holds up the dashboard handler. A finished job is kept 15 minutes.
 """
 
 import re
-import sqlite3
 import threading
 import time
 import uuid
@@ -31,9 +39,14 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from . import ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store
+from .ai_review_lists import MAX_NAME, game_list, sideboard_list
+from .ai_review_lists import tables_ready as _tables_ready
+from .ai_sideboard import PRIVATE_SCOPE
 from .name_scrub import NameLeft
 
-KINDS = ("game",)
+KINDS = ("game", "sideboard")
+#: Exact opponent deck names a sideboard request may list.
+MAX_NAMES = 50
 #: Seconds to wait for a cloud provider's review.
 CLOUD_TIMEOUT = 120
 #: Finished jobs are forgotten after this long (seconds).
@@ -82,6 +95,11 @@ class TooLong(Refused):
 class NameRefused(Refused):
     status = 422
     code = "name_left"
+
+
+class NoDecklist(Refused):
+    status = 422
+    code = "no_decklist"
 
 
 _JOBS: Dict[str, Dict[str, Any]] = {}
@@ -139,26 +157,18 @@ def status_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
     with _JOBS_LOCK:
         for job in _JOBS.values():
             if job["state"] == "running":
-                payload["job"] = {"id": job["id"], "kind": job["kind"], "game_id": job["game_id"]}
+                payload["job"] = {
+                    "id": job["id"],
+                    "kind": job["kind"],
+                    "game_id": job["game_id"],
+                    "deck": job["deck"],
+                    "opponent": job["opponent"],
+                }
     return payload
 
 
 # --------------------------------------------------------------------------
 # The prompt and its cost
-
-
-def _tables_ready(db_path: Path) -> bool:
-    path = Path(db_path).expanduser()
-    if not path.is_file():
-        return False
-    try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-    except sqlite3.Error:
-        return False
-    try:
-        return ai_store.tables_ready(conn)
-    finally:
-        conn.close()
 
 
 def _calibration(db_path: Path, provider: Dict[str, Any], kind: str) -> Dict[str, Any]:
@@ -172,24 +182,89 @@ def _calibration(db_path: Path, provider: Dict[str, Any], kind: str) -> Dict[str
         return {"chars_per_token": None, "median_output": None, "median_reasoning": None}
 
 
-def _clean_payload(payload: Any) -> Tuple[str, str, Optional[str]]:
+def _name(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_NAME:
+        raise Refused(f"Say which {label}.")
+    return value
+
+
+def _clean_payload(payload: Any) -> Tuple[str, Dict[str, Any], Optional[str]]:
+    """(kind, target, question): the target is ``{game_id}`` for a game,
+    ``{deck, group}`` or ``{deck, names}`` for a sideboard plan."""
     if not isinstance(payload, dict):
         raise Refused("Send a JSON object.")
     kind = str(payload.get("kind") or "game")
     if kind not in KINDS:
         raise Refused(f"Unknown review kind {kind!r}.")
+    if kind == "sideboard":
+        deck = _name(payload.get("deck"), "of your decks: deck")
+        if payload.get("group") is not None:
+            return kind, {"deck": deck, "group": _name(payload["group"], "opponent: group")}, None
+        names = payload.get("opponent_deck")
+        names = [names] if isinstance(names, str) else names
+        if not isinstance(names, list) or not names or len(names) > MAX_NAMES:
+            raise Refused("Say which opponent: group or opponent_deck.")
+        return (
+            kind,
+            {"deck": deck, "names": [_name(n, "opponent: opponent_deck") for n in names]},
+            None,
+        )
     game_id = str(payload.get("game_id") or "").strip()
     if not game_id or len(game_id) > 200:
         raise Refused("Say which game: game_id.")
     question = payload.get("question")
     if question is not None and not isinstance(question, str):
         raise Refused("The question must be text.")
-    return kind, game_id, ai_prompts.clean_question(question)
+    return kind, {"game_id": game_id}, ai_prompts.clean_question(question)
 
 
-def _prompt(db_path: Path, payload: Any) -> Tuple[str, str, Optional[str], Any, Dict[str, Any]]:
-    """(kind, game id, question, Prompt, request facts) for a payload."""
-    kind, game_id, question = _clean_payload(payload)
+def _build(
+    db_path: Path,
+    kind: str,
+    target: Dict[str, Any],
+    question: Optional[str],
+    budget: int,
+    chars_per_token: float,
+    max_tokens: int,
+) -> Any:
+    """The kind's prompt; the route's errors for what cannot be built."""
+    from .ai_sideboard import NoDecklist as MissingList
+
+    try:
+        if kind == "sideboard":
+            return ai_prompts.build_sideboard_prompt(
+                Path(db_path),
+                target["deck"],
+                target.get("group") or target.get("names") or [],
+                budget_tokens=budget,
+                chars_per_token=chars_per_token,
+                max_tokens=max_tokens,
+            )
+        return ai_prompts.build_game_prompt(
+            Path(db_path),
+            target["game_id"],
+            question,
+            budget_tokens=budget,
+            chars_per_token=chars_per_token,
+            max_tokens=max_tokens,
+        )
+    except MissingList as exc:
+        raise NoDecklist(str(exc)) from exc
+    except LookupError as exc:
+        if kind == "sideboard":
+            raise Refused("No constructed games against that deck in this database.") from exc
+        raise Refused("That game is not in this database.") from exc
+    except FileNotFoundError as exc:
+        raise NotReady(str(exc)) from exc
+    except NameLeft as exc:
+        raise NameRefused(str(exc)) from exc
+
+
+def _prompt(
+    db_path: Path, payload: Any
+) -> Tuple[str, Dict[str, Any], Optional[str], Any, Dict[str, Any]]:
+    """(kind, target, question, Prompt, request facts) for a payload."""
+    kind, target, question = _clean_payload(payload)
     if not _feature_on(kind):
         raise Disabled("Second opinion is off in Settings → AI.")
     provider = _provider_status()
@@ -201,28 +276,14 @@ def _prompt(db_path: Path, payload: Any) -> Tuple[str, str, Optional[str], Any, 
         context_tokens=provider["context_tokens"],
         chars_per_token=chars_per_token,
     )
-    try:
-        prompt = ai_prompts.build_game_prompt(
-            Path(db_path),
-            game_id,
-            question,
-            budget_tokens=budget,
-            chars_per_token=chars_per_token,
-            max_tokens=max_tokens,
-        )
-    except LookupError as exc:
-        raise Refused("That game is not in this database.") from exc
-    except FileNotFoundError as exc:
-        raise NotReady(str(exc)) from exc
-    except NameLeft as exc:
-        raise NameRefused(str(exc)) from exc
+    prompt = _build(db_path, kind, target, question, budget, chars_per_token, max_tokens)
     facts = {
         "provider": provider,
         "calibration": calibration,
         "chars_per_token": chars_per_token,
         "budget_tokens": budget,
     }
-    return kind, game_id, question, prompt, facts
+    return kind, target, question, prompt, facts
 
 
 def _cost(kind: str, prompt: Any, facts: Dict[str, Any]) -> Dict[str, Any]:
@@ -264,9 +325,9 @@ def _cost(kind: str, prompt: Any, facts: Dict[str, Any]) -> Dict[str, Any]:
 def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
     """The prompt's size, cut and cost (``POST /api/ai-review/estimate``). It
     builds the prompt from the database and reads cached prices: no network."""
-    kind, _game_id, _question, prompt, facts = _prompt(db_path, payload)
+    kind, _target, _question, prompt, facts = _prompt(db_path, payload)
     provider = facts["provider"]
-    return {
+    body = {
         "kind": kind,
         "input_tokens": ai_prompts.tokens_for(prompt.input_chars, facts["chars_per_token"]),
         "input_chars": prompt.input_chars,
@@ -285,6 +346,14 @@ def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
         "context_tokens": provider["context_tokens"],
         "cost": _cost(kind, prompt, facts),
     }
+    if kind == "sideboard":
+        # What the suggestion rests on (the card's confidence line), never the model's say.
+        body["evidence"] = {
+            key: prompt.scope.get(key)
+            for key in ("bo3_matches", "post_games", "games", "cards_seen")
+        }
+        body["plan_group"] = prompt.scope.get("plan_group")
+    return body
 
 
 # --------------------------------------------------------------------------
@@ -321,7 +390,7 @@ def start_job(db_path: Path, payload: Any) -> str:
     db_path = Path(db_path)
     if not _tables_ready(db_path):
         raise NotReady(ai_store.NOT_READY)
-    kind, game_id, question, prompt, facts = _prompt(db_path, payload)
+    kind, target, question, prompt, facts = _prompt(db_path, payload)
     provider = facts["provider"]
     if not provider["provider_ready"]:
         raise NoProvider(
@@ -342,7 +411,9 @@ def start_job(db_path: Path, payload: Any) -> str:
         _JOBS[job_id] = {
             "id": job_id,
             "kind": kind,
-            "game_id": game_id,
+            "game_id": target.get("game_id"),
+            "deck": target.get("deck"),
+            "opponent": prompt.scope.get("plan_group") if kind == "sideboard" else None,
             "state": "running",
             "step": "sending",
             "started": now,
@@ -361,7 +432,7 @@ def start_job(db_path: Path, payload: Any) -> str:
         }
     thread = threading.Thread(
         target=_run,
-        args=(job_id, db_path, kind, game_id, question, prompt, facts, cancel),
+        args=(job_id, db_path, kind, target, question, prompt, facts, cancel),
         name=f"second-opinion-{job_id[:8]}",
         daemon=True,
     )
@@ -447,7 +518,7 @@ def _run(
     job_id: str,
     db_path: Path,
     kind: str,
-    game_id: str,
+    target: Dict[str, Any],
     question: Optional[str],
     prompt: Any,
     facts: Dict[str, Any],
@@ -498,11 +569,13 @@ def _run(
             _finish(job_id, "error", error=headline, hint=hint, code=code)
             return
         _set(job_id, step="saving")
+        sideboard = kind == "sideboard"
         parsed = ai_replies.parse_reply(
             completion.text,
             kind,
             total_turns=prompt.scope.get("total_turns"),
-            known_cards=set(prompt.scope.get("cards") or []),
+            known_cards=set(prompt.scope.get("opponent_cards" if sideboard else "cards") or []),
+            decklist=prompt.scope.get("decklist") if sideboard else None,
         )
         if parsed is None:
             _finish(
@@ -516,8 +589,17 @@ def _run(
                 code="empty",
             )
             return
-        scope = {key: value for key, value in prompt.scope.items() if key != "cards"}
+        scope = {key: value for key, value in prompt.scope.items() if key not in PRIVATE_SCOPE}
         scope.update(cut_text=prompt.cut_text, dropped=parsed.dropped)
+        about = (
+            {
+                "own_deck": target["deck"],
+                "own_deck_id": prompt.scope.get("deck_id"),
+                "opponent": prompt.scope.get("plan_group"),
+            }
+            if sideboard
+            else {"game_id": target["game_id"]}
+        )
         review_id = ai_reviews.save_review(
             db_path,
             kind=kind,
@@ -530,19 +612,27 @@ def _run(
             input_chars=prompt.input_chars,
             cut_level=prompt.cut_level,
             usage_id=usage_id,
-            game_id=game_id,
             question=question,
             scope=scope,
+            **about,
         )
         _cleared()
         review = next(
             (
                 row
-                for row in ai_reviews.list_reviews(db_path, kind=kind, game_id=game_id)
+                for row in ai_reviews.list_reviews(
+                    db_path,
+                    kind=kind,
+                    game_id=about.get("game_id"),
+                    own_deck=about.get("own_deck"),
+                    opponent=about.get("opponent"),
+                )
                 if row["id"] == review_id
             ),
             None,
         )
+        if review is not None and sideboard:
+            review["stale"] = False
         _finish(job_id, "done", review=review)
     except (ai_reviews.NotReady, ai_reviews.DatabaseBusy) as exc:
         _finish(job_id, "error", error=str(exc), code=exc.code, hint="The answer was not saved.")
@@ -596,6 +686,8 @@ def job_payload(job_id: str) -> Optional[Dict[str, Any]]:
                 "id",
                 "kind",
                 "game_id",
+                "deck",
+                "opponent",
                 "state",
                 "step",
                 "tokens_sent",
@@ -683,73 +775,9 @@ def handle_get(
         return 400, {"error": f"Unknown review kind {kind!r}.", "error_code": "bad_request"}
     if not _feature_on(kind):
         return _refused(Disabled("Second opinion is off in Settings → AI."))
-    game_id = _first(query, "game_id")
-    if not game_id:
-        return 400, {"error": "Say which game: game_id.", "error_code": "bad_request"}
-    ready = _tables_ready(db_path)
-    reviews = ai_reviews.list_reviews(db_path, kind=kind, game_id=game_id) if ready else []
-    return 200, {"ready": ready, "reviews": reviews, "images": _images(db_path, game_id, reviews)}
-
-
-#: Saved answers whose cards get images (the page shows the newest; older
-#: ones are opened from "Earlier").
-_IMAGE_REVIEWS = 10
-
-
-def _images(db_path: Path, game_id: str, reviews: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Local image urls (cards.scryfall.io, from the id cache) for the cards a
-    review shows: each moment's card and the hands. No request is made; a card
-    nothing local knows has none, and the page draws its name instead."""
-    from . import card_art
-
-    names: List[str] = []
-    for review in reviews[:_IMAGE_REVIEWS]:
-        for moment in ((review.get("reply") or {}).get("moments") or [])[:6]:
-            if moment.get("card"):
-                names.append(str(moment["card"]))
-    arena_ids: Dict[str, Optional[int]] = {}
-    path = Path(db_path).expanduser()
-    if path.is_file():
-        try:
-            conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-        except sqlite3.Error:
-            conn = None
-        if conn is not None:
-            try:
-                for table in ("game_opening_hand_cards", "game_mulligan_hands"):
-                    try:
-                        names.extend(
-                            str(row[0])
-                            for row in conn.execute(
-                                f"SELECT h.display_name FROM {table} h JOIN participants p "
-                                "ON p.id = h.participant_id AND p.role = 'player' "
-                                "WHERE h.game_id = ?",
-                                (game_id,),
-                            )
-                            if row[0]
-                        )
-                    except sqlite3.Error:
-                        continue
-                wanted = sorted({re.sub(r"\s+\([^()]*\)$", "", name).strip() for name in names})
-                for name in wanted[:80]:
-                    row = conn.execute(
-                        "SELECT arena_id FROM cards WHERE (name = ? OR name LIKE ? || ' (%') "
-                        "AND arena_id IS NOT NULL ORDER BY id LIMIT 1",
-                        (name, name),
-                    ).fetchone()
-                    arena_ids[name] = int(row[0]) if row and row[0] is not None else None
-            except sqlite3.Error:
-                pass
-            finally:
-                conn.close()
-    images: Dict[str, Any] = {}
-    for name, arena_id in arena_ids.items():
-        try:
-            found = card_art.card_images(arena_id, name)
-        except Exception:  # noqa: BLE001 - no image is a name tile, never an error
-            continue
-        images[name] = {"image_url": found.get("image_url"), "art_url": found.get("art_url")}
-    return images
+    if kind == "sideboard":
+        return sideboard_list(db_path, _first(query, "deck"), _first(query, "group"))
+    return game_list(db_path, _first(query, "game_id"))
 
 
 def handle_post(path: str, payload: Any, db_path: Path) -> Optional[Tuple[int, Dict[str, Any]]]:
@@ -761,7 +789,7 @@ def handle_post(path: str, payload: Any, db_path: Path) -> Optional[Tuple[int, D
         if path == "/api/ai-review/estimate":
             return 200, estimate_payload(db_path, payload)
         if path == "/api/ai-review/preview":
-            _kind, _game, _question, prompt, _facts = _prompt(db_path, payload)
+            _kind, _target, _question, prompt, _facts = _prompt(db_path, payload)
             return 200, {"text": ai_prompts.preview_text(prompt), "fits": prompt.fits}
         if path == "/api/ai-review/start":
             job_id = start_job(db_path, payload)
