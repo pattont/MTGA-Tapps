@@ -5,10 +5,15 @@ export function JobProgress({
   job,
   cancelling,
   onCancel,
+  subject = 'the game',
+  leaveNote = 'You can leave this page. The answer is saved with the game when it arrives.',
 }: {
   job: AiReviewJob;
   cancelling: boolean;
   onCancel: () => void;
+  /** What the model reads: "the game", "the matchup". */
+  subject?: string;
+  leaveNote?: string;
 }) {
   const where = job.provider_label ?? 'the provider';
   const reading = job.step === 'reading' || job.step === 'sending';
@@ -23,7 +28,7 @@ export function JobProgress({
           {job.step === 'sending' ? 'Sending' : 'Sent'} {job.tokens_sent.toLocaleString()} tokens to {where}
         </li>
         <li className={reading ? 'so-now' : 'so-done'}>
-          Model is reading the game.
+          Model is reading {subject}.
           {reading && job.local ? ' On a slow computer this can take several minutes.' : ''}
         </li>
         <li className={writing ? 'so-now' : 'so-todo'}>
@@ -35,7 +40,7 @@ export function JobProgress({
         <button className="so-button so-button-small" disabled={cancelling} type="button" onClick={onCancel}>
           {cancelling ? 'Cancelling…' : 'Cancel'}
         </button>
-        <span className="so-fine">You can leave this page. The answer is saved with the game when it arrives.</span>
+        <span className="so-fine">{leaveNote}</span>
       </div>
     </div>
   );

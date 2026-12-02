@@ -1,6 +1,7 @@
 /** Settings → AI's requests: its switches, the price lookup and the usage log. */
 import type {
   AiGameReviews,
+  AiSideboardReviews,
   AiPrices,
   AiReviewEstimate,
   AiReviewJob,
@@ -153,4 +154,41 @@ export async function removeReviews(
     await post('/api/ai-review/remove', target),
   );
   return body.counts;
+}
+
+/** What a sideboard suggestion is about: one of your decks against an opponent group or exact name. */
+export type SideboardTarget = { deck: string; group: string } | { deck: string; opponent_deck: string };
+
+function sideboardBody(target: SideboardTarget): Record<string, string> {
+  return { kind: 'sideboard', ...target };
+}
+
+/** The suggested plans for a deck against a group, newest first, each marked stale or not. */
+export async function fetchSideboardSuggestions(
+  deck: string,
+  group: string,
+  signal?: AbortSignal,
+): Promise<AiSideboardReviews> {
+  const query = new URLSearchParams({ kind: 'sideboard', deck, group });
+  return reviewJson<AiSideboardReviews>(await fetch(`/api/ai-review?${query.toString()}`, { signal, cache: 'no-store' }));
+}
+
+/** What a suggestion would send and cost; the tracker makes no request for it. */
+export async function estimateSideboard(target: SideboardTarget, signal?: AbortSignal): Promise<AiReviewEstimate> {
+  const response = await fetch('/api/ai-review/estimate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sideboardBody(target)),
+    signal,
+  });
+  return reviewJson<AiReviewEstimate>(response);
+}
+
+export async function previewSideboard(target: SideboardTarget): Promise<string> {
+  const body = await reviewJson<{ text: string }>(await post('/api/ai-review/preview', sideboardBody(target)));
+  return body.text;
+}
+
+export async function startSideboard(target: SideboardTarget): Promise<AiReviewJob> {
+  return reviewJson<AiReviewJob>(await post('/api/ai-review/start', sideboardBody(target)));
 }

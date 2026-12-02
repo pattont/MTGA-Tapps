@@ -2346,6 +2346,60 @@ export interface AiGameReviews {
   images?: Record<string, AiCardImage>;
 }
 
+/** One line of a suggested sideboard plan, spelled as the decklist spells it. */
+export interface AiSwapLine {
+  card: string;
+  count: number;
+  why: string | null;
+}
+
+/** A suggested sideboard plan as the model gave it, after the checks (ai_replies.py). */
+export interface AiSideboardReply {
+  summary: string;
+  in: AiSwapLine[];
+  out: AiSwapLine[];
+  /** Kept as the model gave them: an unbalanced plan is shown, never evened out. */
+  in_total: number;
+  out_total: number;
+  on_play_vs_draw: string | null;
+  watch_for: { card: string | null; why: string | null }[];
+  confidence: 'high' | 'medium' | 'low' | null;
+  /** Lines the checks left out (not in the list, too many copies, ...). */
+  dropped?: string[];
+}
+
+/** What a suggested plan rests on: the evidence sent, never the model's say. */
+export interface AiSideboardScope {
+  plan_group?: string;
+  decklist_digest?: string | null;
+  match_ids?: string[];
+  bo3_matches?: number;
+  post_games?: number;
+  games?: number;
+  cards_seen?: number;
+  had_plan?: boolean;
+  cut_text?: string | null;
+  dropped?: string[];
+}
+
+/** A saved sideboard suggestion (kind "sideboard"). */
+export interface AiSideboardReview extends Omit<AiSavedReview, 'reply' | 'scope'> {
+  own_deck: string | null;
+  opponent: string | null;
+  reply: AiSideboardReply | null;
+  scope: AiSideboardScope | null;
+  /** The deck's newest list is no longer the one it was made from. */
+  stale?: boolean;
+}
+
+/** GET /api/ai-review?kind=sideboard&deck=&group=. */
+export interface AiSideboardReviews {
+  ready: boolean;
+  reviews: AiSideboardReview[];
+  images?: Record<string, AiCardImage>;
+  decklist_digest?: string | null;
+}
+
 /** GET /api/ai-review/status: the switches, the provider and the running job. */
 export interface AiReviewStatus {
   enabled: boolean;
@@ -2358,7 +2412,7 @@ export interface AiReviewStatus {
   provider_missing: string | null;
   context_tokens: number;
   timeout_seconds: number;
-  job: { id: string; kind: string; game_id: string | null } | null;
+  job: { id: string; kind: string; game_id: string | null; deck?: string | null; opponent?: string | null } | null;
 }
 
 /** POST /api/ai-review/estimate: what a request would send and cost (no network). */
@@ -2378,6 +2432,9 @@ export interface AiReviewEstimate {
   provider_ready: boolean;
   provider_missing: string | null;
   context_tokens: number;
+  /** A sideboard plan's evidence (the card's confidence line) and the group it is saved under. */
+  evidence?: { bo3_matches: number; post_games: number; games: number; cards_seen: number };
+  plan_group?: string | null;
   cost: {
     about_usd: number | null;
     at_most_usd: number | null;
@@ -2394,6 +2451,8 @@ export interface AiReviewJob {
   id: string;
   kind: string;
   game_id: string | null;
+  deck?: string | null;
+  opponent?: string | null;
   state: 'running' | 'done' | 'error' | 'cancelled';
   step: 'sending' | 'reading' | 'writing' | 'saving' | 'done';
   elapsed: number;
@@ -2406,7 +2465,7 @@ export interface AiReviewJob {
   error: string | null;
   error_code: string | null;
   error_hint: string | null;
-  review: AiSavedReview | null;
+  review: AiSavedReview | AiSideboardReview | null;
 }
 
 export interface DeckFinderCreator {

@@ -92,13 +92,21 @@ export function madeText(swaps: readonly SwapRow[], direction: Direction, name: 
   return swap ? `made ${swap.games} of ${postGames}` : 'never';
 }
 
+/** The newest boarded game: its swaps, its game number and its match's date. */
+export interface BoardedGame {
+  in: CardCount[];
+  out: CardCount[];
+  number: number | null;
+  date: string | null;
+}
+
 /** The newest match with a later game's swaps: its game 2 (or its first later game). */
-function lastBoardedGame(evidence: SideboardEvidence): { in: CardCount[]; out: CardCount[] } | null {
+export function lastBoardedGame(evidence: Pick<SideboardEvidence, 'matches'>): BoardedGame | null {
   for (const match of evidence.matches) {
     const later = match.games
       .filter((game) => (game.number ?? 0) >= 2 && (game.in.length > 0 || game.out.length > 0))
       .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
-    if (later.length > 0) return later[0];
+    if (later.length > 0) return { in: later[0].in, out: later[0].out, number: later[0].number, date: match.date };
   }
   return null;
 }

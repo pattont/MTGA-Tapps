@@ -1,6 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
-import { MatchupNotFoundError, snapshotQueryString, type SnapshotFilters } from '../api';
+import { MatchupNotFoundError, snapshotQueryString, type AiSideboardReply, type AiSideboardReview, type SnapshotFilters } from '../api';
+import { SuggestButton, SuggestCostLine, SuggestedPlan, WhatIsSent } from '../ai/SuggestedPlan';
+import { draftFromSuggestion, planFromSuggestion } from '../ai/sideboardSuggestion';
+import { useSideboardSuggestion, type SideboardSuggestion } from '../ai/useSideboardSuggestion';
 import { formatDate } from '../format';
 import type { CardManaInfo } from '../manaCosts';
 import { rateOf } from '../matchups';
@@ -13,6 +16,7 @@ import {
   SideboardUnavailableError,
   type DecklistLine,
   type PlanLine,
+  type PlanSave,
   type SideboardEvidence,
   type SideboardPlan,
   type SwapRow,
@@ -589,6 +593,7 @@ function PlanCard({
   data,
   plan,
   ownerLine,
+  ai,
   editing,
   draft,
   setDraft,
@@ -602,6 +607,8 @@ function PlanCard({
   data: Loaded;
   plan: SideboardPlan | null;
   ownerLine: string | null;
+  /** The AI suggestion's button and cost line, while Settings → AI and Sideboard plan are on. */
+  ai: SideboardSuggestion | null;
   editing: boolean;
   draft: PlanDraft;
   setDraft: (draft: PlanDraft) => void;
@@ -661,11 +668,13 @@ function PlanCard({
               >
                 Start empty
               </button>
+              {ai ? <SuggestButton ai={ai} label="Suggest a plan" /> : null}
             </div>
           ) : (
             <p className="sbg-hint">{NOT_READY_TEXT}</p>
           )}
           {sentence ? <p className="sbg-hint">{sentence}</p> : null}
+          {ai && data.ready ? <SuggestCostLine ai={ai} /> : null}
         </div>
       </>
     );
@@ -682,6 +691,7 @@ function PlanCard({
               <b>{count.total} cards</b> after swaps
             </span>
           ) : null}
+          {ai && data.ready ? <SuggestButton ai={ai} label="Suggest changes" small /> : null}
           <button
             type="button"
             className="sbg-btn sbg-btn-small"
@@ -709,6 +719,7 @@ function PlanCard({
           <p className="sbg-hint sbg-changed">Your list changed after you saved this plan.</p>
         ) : null}
         {!data.ready ? <p className="sbg-hint">{NOT_READY_TEXT}</p> : null}
+        {ai && data.ready ? <SuggestCostLine ai={ai} /> : null}
       </>
     );
   }
@@ -754,6 +765,15 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
     }
     return { evidence, ready: plansRead.ready, plans: plansRead.plans, deck };
   });
+
+  const loaded = state.status === 'loaded' ? state.data : null;
+  const aiDeck = loaded?.deck ?? null;
+  const ai = useSideboardSuggestion(
+    aiDeck ? (group ? { deck: aiDeck, group: opponentDeck } : { deck: aiDeck, opponent_deck: opponentDeck }) : null,
+    loaded?.evidence.plan_group ?? null,
+  );
+  const [using, setUsing] = useState(false);
+  const [useError, setUseError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -804,6 +824,10 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
   const sameName = !several && evidence.names[0]?.toLowerCase() === evidence.plan_group.toLowerCase();
   const ownerLine = (!group || several) && !sameName ? `Plan for every ${evidence.plan_group} deck` : null;
   const noBo3 = evidence.bo3_matches === 0 && evidence.left_out === 0;
+  // Settings → AI and Sideboard plan on, and a list with a sideboard to suggest from.
+  const aiOn = ai.enabled && evidence.decklist.sideboard.length > 0;
+  // The Suggested plan card sits beside the evidence while it has something to show.
+  const aiCard = aiOn && Boolean(ai.job || ai.shown || ai.failure);
 
   function start(next: PlanDraft) {
     setDraft(next);
@@ -811,12 +835,19 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
     setEditing(true);
   }
 
+  function keepSaved(saved: SideboardPlan) {
+    setState({
+      status: 'loaded',
+      data: { ...data, plans: [saved, ...data.plans.filter((entry) => entry !== plan && entry.own_deck !== saved.own_deck)] },
+    });
+  }
+
   async function save() {
     if (!deck) return;
     setSaving(true);
     setError(null);
     try {
-      const saved = await saveSideboardPlan({
+      const body: PlanSave = {
         deck,
         deck_id: evidence.deck_id,
         opponent: evidence.plan_group,
@@ -827,17 +858,40 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
         decklist_digest: evidence.decklist.digest,
         cards_in: draft.in,
         cards_out: draft.out,
-      });
-      setState({
-        status: 'loaded',
-        data: { ...data, plans: [saved, ...data.plans.filter((entry) => entry !== plan && entry.own_deck !== saved.own_deck)] },
-      });
+      };
+      keepSaved(await saveSideboardPlan(body));
       setEditing(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Saving failed');
     } finally {
       setSaving(false);
     }
+  }
+
+  // "Use as my plan": the suggestion saved through the plans route, on this click only.
+  async function applySuggestion(review: AiSideboardReview, reply: AiSideboardReply) {
+    if (!deck) return;
+    setUsing(true);
+    setUseError(null);
+    try {
+      const body = planFromSuggestion(reply, evidence.decklist, {
+        deck,
+        deckId: evidence.deck_id,
+        opponent: evidence.plan_group,
+        createdAt: review.created_at,
+        earlierNote: plan?.note ?? null,
+      });
+      keepSaved(await saveSideboardPlan(body));
+      setEditing(false);
+    } catch (reason) {
+      setUseError(reason instanceof Error ? reason.message : 'Saving failed');
+    } finally {
+      setUsing(false);
+    }
+  }
+
+  function editSuggestion(review: AiSideboardReview, reply: AiSideboardReply) {
+    start(draftFromSuggestion(reply, evidence.decklist, review.created_at, plan?.note ?? null));
   }
 
   async function remove() {
@@ -878,11 +932,12 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
         </span>
         <span className="sbg-hint">{evidenceHint(evidence)}</span>
       </div>
-      <div className="sbg-top">
+      <div className={aiCard ? 'sbg-with-ai' : 'sbg-top'}>
         <PlanCard
           data={data}
           plan={plan}
           ownerLine={ownerLine}
+          ai={aiOn ? ai : null}
           editing={editing}
           draft={draft}
           setDraft={setDraft}
@@ -896,6 +951,17 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
           }}
           onRemove={() => void remove()}
         />
+        {aiCard ? (
+          <SuggestedPlan
+            ai={ai}
+            evidence={evidence}
+            plan={plan}
+            saving={using}
+            useError={useError}
+            onEdit={editSuggestion}
+            onUse={(review, reply) => void applySuggestion(review, reply)}
+          />
+        ) : null}
         {noBo3 ? (
           <section className="sbg-box sbg-record sbg-record-empty">
             <p className="sbg-empty">
@@ -905,8 +971,10 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
         ) : (
           <RecordSplit evidence={evidence} />
         )}
+        {aiCard && !noBo3 ? <Ledger evidence={evidence} plan={plan} canAdd={data.ready} onAdd={addFromLedger} /> : null}
       </div>
-      {noBo3 ? null : <Ledger evidence={evidence} plan={plan} canAdd={data.ready} onAdd={addFromLedger} />}
+      {noBo3 || aiCard ? null : <Ledger evidence={evidence} plan={plan} canAdd={data.ready} onAdd={addFromLedger} />}
+      {aiOn ? <WhatIsSent ai={ai} /> : null}
     </div>
   );
 }

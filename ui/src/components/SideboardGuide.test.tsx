@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiReviewEstimate, AiReviewStatus, AiSideboardReview } from '../api';
 import type { SideboardEvidence, SideboardPlan } from '../sideboardApi';
 import { SideboardGuide } from './SideboardGuide';
 
@@ -80,10 +81,20 @@ function savedPlan(overrides: Partial<SideboardPlan> = {}): SideboardPlan {
   };
 }
 
+interface AiServer {
+  status: AiReviewStatus;
+  reviews: AiSideboardReview[];
+  /** What the next list read gives (after a job finished). */
+  after?: AiSideboardReview[];
+  started: Record<string, unknown>[];
+}
+
 interface Server {
   evidence: SideboardEvidence | 'html404' | 'missing';
   plans: { ready: boolean; plans: SideboardPlan[] } | 'fail';
   post?: (path: string, body: Record<string, unknown>) => Response;
+  /** Second opinion's routes; absent = a tracker without them (404). */
+  ai?: AiServer;
 }
 
 let server: Server;
@@ -98,6 +109,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
     const url = new URL(input, 'http://localhost');
+    if (url.pathname.startsWith('/api/ai-review')) return aiRoute(url, init);
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       return server.post ? server.post(url.pathname, body) : json({ error: 'no' }, 500);
@@ -120,6 +132,99 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+function aiStatus(features: Partial<Record<string, boolean>> = {}): AiReviewStatus {
+  return {
+    enabled: true,
+    features: { game: true, sideboard: true, losses: true, ...features },
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    model: 'gpt-6-luna',
+    local: false,
+    provider_ready: true,
+    provider_missing: null,
+    context_tokens: 4096,
+    timeout_seconds: 600,
+    job: null,
+  };
+}
+
+const ESTIMATE: AiReviewEstimate = {
+  input_tokens: 2500,
+  input_chars: 9500,
+  cut_level: 0,
+  cut_text: null,
+  fits: true,
+  budget_tokens: 6000,
+  max_tokens: 800,
+  folded_turns: [],
+  provider: 'openai',
+  provider_label: 'OpenAI',
+  model: 'gpt-6-luna',
+  local: false,
+  provider_ready: true,
+  provider_missing: null,
+  context_tokens: 4096,
+  evidence: { bo3_matches: 1, post_games: 1, games: 2, cards_seen: 22 },
+  plan_group: 'Lifegain',
+  cost: { about_usd: 0.001, at_most_usd: null, priced: true, local: false, free_tier: false, pricing_url: null, source: null },
+};
+
+function suggestion(overrides: Partial<AiSideboardReview> = {}): AiSideboardReview {
+  return {
+    id: 7,
+    kind: 'sideboard',
+    game_id: null,
+    own_deck: 'Golgari Midrange',
+    opponent: 'Lifegain',
+    question: null,
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    local: false,
+    model: 'gpt-6-luna',
+    cut_level: 0,
+    status: 'structured',
+    reply: {
+      summary: 'They gain life with cheap creatures. Trade card draw for removal.',
+      in: [{ card: 'Duress', count: 3, why: 'Takes their removal.' }],
+      out: [{ card: 'Cut Down', count: 3, why: 'Few targets.' }],
+      in_total: 3,
+      out_total: 3,
+      on_play_vs_draw: null,
+      watch_for: [{ card: 'Lightning Helix', why: 'Keep life above 3.' }],
+      // The model's own say: never shown as the confidence line.
+      confidence: 'high',
+      dropped: ['1 Fatal Push, which is not in your sideboard'],
+    },
+    text: '{}',
+    scope: { plan_group: 'Lifegain', decklist_digest: 'abc', bo3_matches: 1, post_games: 1, games: 2, cards_seen: 22 },
+    created_at: '2026-12-01T21:52:00',
+    usage: { input_tokens: 2600, output_tokens: 500, reasoning_tokens: 0, reported: true, cost_usd: 0.0012 },
+    stale: false,
+    ...overrides,
+  };
+}
+
+function aiRoute(url: URL, init?: RequestInit): Response {
+  const ai = server.ai;
+  if (!ai) return new Response('', { status: 404 });
+  const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+  if (url.pathname === '/api/ai-review/status') return json(ai.status);
+  if (url.pathname === '/api/ai-review') {
+    if (!ai.status.features.sideboard) return json({ error: 'off' }, 403);
+    return json({ ready: true, reviews: ai.reviews, images: {} });
+  }
+  if (url.pathname === '/api/ai-review/estimate') return json(ESTIMATE);
+  if (url.pathname === '/api/ai-review/start') {
+    ai.started.push(body);
+    return json({ id: 'job-1', kind: 'sideboard', state: 'running', step: 'sending', elapsed: 0, tokens_sent: 2500, chars_received: 0, provider: 'openai', provider_label: 'OpenAI', model: 'gpt-6-luna', local: false, error: null, error_code: null, error_hint: null, review: null, game_id: null }, 202);
+  }
+  if (url.pathname === '/api/ai-review/job') {
+    if (ai.after) ai.reviews = ai.after;
+    return json({ id: 'job-1', kind: 'sideboard', state: 'done', step: 'done', elapsed: 3, tokens_sent: 2500, chars_received: 900, provider: 'openai', provider_label: 'OpenAI', model: 'gpt-6-luna', local: false, error: null, error_code: null, error_hint: null, review: null, game_id: null });
+  }
+  return new Response('', { status: 404 });
+}
 
 function open(props: Partial<Parameters<typeof SideboardGuide>[0]> = {}) {
   const onDeckChange = vi.fn();
@@ -296,5 +401,108 @@ describe('SideboardGuide', () => {
     server.evidence = 'missing';
     open();
     expect(await screen.findByText('No constructed games against Azorius Lifegain in view.')).toBeTruthy();
+  });
+
+  describe('the AI suggestion', () => {
+    it('offers it with its cost before the click, and starts it for this deck and opponent', async () => {
+      server.ai = { status: aiStatus(), reviews: [], after: [suggestion()], started: [] };
+      open();
+      const button = await screen.findByRole('button', { name: '✦ Suggest a plan' });
+      expect(await screen.findByText(/your deck, sideboard and their 22 cards seen, about 2,500 tokens/)).toBeTruthy();
+      fireEvent.click(button);
+      expect(await screen.findByText('Use as my plan')).toBeTruthy();
+      expect(server.ai.started).toEqual([{ kind: 'sideboard', deck: 'Golgari Midrange', opponent_deck: 'Azorius Lifegain' }]);
+      // A suggestion is never saved as a plan on its own.
+      expect(fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/sideboard-plans' && init?.method === 'POST')).toBe(false);
+    });
+
+    it('is absent with the feature off, and with AI off', async () => {
+      server.ai = { status: aiStatus({ sideboard: false }), reviews: [suggestion()], started: [] };
+      const { unmount } = render(
+        <SideboardGuide opponentDeck="Azorius Lifegain" group={false} filters={{}} onDeckChange={vi.fn()} />,
+      );
+      expect(await screen.findByRole('button', { name: 'Start empty' })).toBeTruthy();
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/ai-review/status')).toBe(true));
+      expect(screen.queryByRole('button', { name: /Suggest/ })).toBeNull();
+      expect(screen.queryByText('Suggested plan')).toBeNull();
+      unmount();
+      server.ai = { status: { ...aiStatus({ game: false, sideboard: false, losses: false }), enabled: false }, reviews: [], started: [] };
+      open();
+      expect(await screen.findByRole('button', { name: 'Start empty' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Suggest/ })).toBeNull();
+    });
+
+    it('uses it as the plan with one post, and shows the saved plan', async () => {
+      server.ai = { status: aiStatus(), reviews: [suggestion()], started: [] };
+      const posts: Record<string, unknown>[] = [];
+      server.post = (path, body) => {
+        expect(path).toBe('/api/sideboard-plans');
+        posts.push(body);
+        return json({
+          ready: true,
+          plan: savedPlan({
+            note: String(body.note),
+            cards_in: [{ name: 'Duress', quantity: 3, arena_id: 5 }],
+            cards_out: [{ name: 'Cut Down', quantity: 3, arena_id: 2 }],
+          }),
+        });
+      };
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Use as my plan' }));
+      expect(await screen.findByText('✓ This is your plan')).toBeTruthy();
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({
+        deck: 'Golgari Midrange',
+        deck_id: 'arena-1',
+        opponent: 'Lifegain',
+        kind: 'group',
+        side: 'any',
+        decklist_digest: 'abc',
+        cards_in: [{ name: 'Duress', quantity: 3, arena_id: 5 }],
+        cards_out: [{ name: 'Cut Down', quantity: 3, arena_id: 2 }],
+      });
+      expect(String(posts[0].note)).toMatch(/^Suggested by AI, /u);
+      // The plan card now shows the saved plan.
+      const plan = screen.getByRole('region', { name: 'Your plan' });
+      expect(within(plan).getByText(/^saved /u)).toBeTruthy();
+      expect(within(plan).getByText(/^Suggested by AI/u)).toBeTruthy();
+    });
+
+    it('opens the editor with its lines on Edit first', async () => {
+      server.ai = { status: aiStatus(), reviews: [suggestion()], started: [] };
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit first' }));
+      expect(screen.getByText('editing')).toBeTruthy();
+      expect(screen.getByText('60 +3 −3 = 60 cards')).toBeTruthy();
+      expect((screen.getByPlaceholderText(/A note for between games/) as HTMLTextAreaElement).value).toMatch(/^Suggested by AI/u);
+    });
+
+    it('takes its confidence line from the evidence, not from the model', async () => {
+      server.ai = { status: aiStatus(), reviews: [suggestion()], started: [] };
+      open();
+      const card = await screen.findByRole('region', { name: 'Suggested plan' });
+      expect(within(card).getByText('Low confidence: 1 match with this deck, 2 games against them, 22 cards of theirs seen')).toBeTruthy();
+      expect(within(card).queryByText(/High confidence/)).toBeNull();
+      expect(within(card).getByText(/Left out of this suggestion: 1 Fatal Push/)).toBeTruthy();
+      expect(within(card).getByText('60 cards after swaps')).toBeTruthy();
+    });
+
+    it('says so when the list changed after the suggestion', async () => {
+      server.ai = { status: aiStatus(), reviews: [suggestion({ stale: true })], started: [] };
+      open();
+      expect(await screen.findByText('Your list changed after this was suggested. Ask again for a plan that fits it.')).toBeTruthy();
+    });
+
+    it('links to Settings without a provider', async () => {
+      server.ai = {
+        status: { ...aiStatus(), provider_ready: false, provider_missing: 'API key' },
+        reviews: [],
+        started: [],
+      };
+      open();
+      const link = await screen.findByRole('link', { name: '✦ Suggest a plan' });
+      expect(link.getAttribute('href')).toBe('#/settings?section=settings-ai-group');
+      expect(screen.getByText(/No API key is set yet/)).toBeTruthy();
+    });
   });
 });

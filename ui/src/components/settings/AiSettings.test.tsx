@@ -227,7 +227,7 @@ describe('Settings → AI', () => {
     await user.click(master);
     expect(calls.ai).toEqual([{ enabled: false }]);
     await waitFor(() => expect(master).toHaveAttribute('aria-checked', 'false'));
-    for (const name of ['AI provider', 'Deck AI', 'Game review']) {
+    for (const name of ['AI provider', 'Deck AI', 'Game review', 'Sideboard plan']) {
       expect(card(name)).toHaveAttribute('aria-disabled', 'true');
       expect(within(card(name)).getByText('AI is off. Nothing is sent to any AI provider.')).toBeInTheDocument();
     }
@@ -329,6 +329,25 @@ describe('Settings → AI', () => {
     await user.click(within(game).getByRole('button', { name: 'Delete' }));
     expect(calls.remove).toEqual([{ kind: 'game' }]);
     expect(await within(game).findByText(/No saved second opinions\./u)).toBeInTheDocument();
+  });
+
+  it('switches Sideboard plan on its own, and deletes only its saved suggestions', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings({ review_counts: { game: 3, sideboard: 1 } })} />);
+    const plan = card('Sideboard plan');
+    expect(within(plan).getByText(/Suggests cards in and out on a matchup's Sideboard guide tab/u)).toBeInTheDocument();
+    expect(within(plan).getByText('1 saved suggested plan.')).toBeInTheDocument();
+    await user.click(within(plan).getByRole('switch', { name: 'Sideboard plan' }));
+    expect(calls.ai).toEqual([{ sideboard_plan: false }]);
+    await waitFor(() =>
+      expect(within(plan).getByRole('switch', { name: 'Sideboard plan' })).toHaveAttribute('aria-checked', 'false'),
+    );
+    await user.click(within(plan).getByRole('button', { name: 'Delete saved suggested plans' }));
+    await user.click(within(plan).getByRole('button', { name: 'Delete' }));
+    expect(calls.remove).toEqual([{ kind: 'sideboard' }]);
+    // The game card keeps its own count and switch.
+    expect(within(card('Game review')).getByRole('switch', { name: 'Game review' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it("sets a local model's context and wait, and only for a local provider", async () => {

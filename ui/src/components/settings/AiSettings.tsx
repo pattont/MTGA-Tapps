@@ -59,6 +59,8 @@ export function AiSettingsGroup({
   const [usageOpen, setUsageOpen] = useState(false);
   const [gameBusy, setGameBusy] = useState(false);
   const [gameError, setGameError] = useState<string | null>(null);
+  const [sideboardBusy, setSideboardBusy] = useState(false);
+  const [sideboardError, setSideboardError] = useState<string | null>(null);
   const aiOn = ai?.enabled ?? true;
   const off = !aiOn;
 
@@ -82,17 +84,21 @@ export function AiSettingsGroup({
     }
   }
 
-  async function deleteGameReviews() {
+  async function deleteReviews(
+    kind: 'game' | 'sideboard',
+    setBusy: (busy: boolean) => void,
+    setError: (error: string | null) => void,
+  ) {
     if (!ai) return;
-    setGameBusy(true);
-    setGameError(null);
+    setBusy(true);
+    setError(null);
     try {
-      const counts = await removeReviews({ kind: 'game' });
+      const counts = await removeReviews({ kind });
       onAiChange({ ...ai, review_counts: counts });
     } catch (exc: unknown) {
-      setGameError(exc instanceof Error ? exc.message : 'The saved answers could not be deleted');
+      setError(exc instanceof Error ? exc.message : 'The saved answers could not be deleted');
     } finally {
-      setGameBusy(false);
+      setBusy(false);
     }
   }
 
@@ -307,12 +313,43 @@ export function AiSettingsGroup({
                 >
                   {off ? <AiOffNote /> : null}
                   <div className="settings-ai-card-body" inert={off}>
-                    <GameReviewDetails
+                    <ReviewDetails
                       ai={ai}
                       busy={gameBusy}
                       error={gameError}
+                      kind="game"
                       provider={provider}
-                      onDelete={() => void deleteGameReviews()}
+                      onDelete={() => void deleteReviews('game', setGameBusy, setGameError)}
+                    />
+                  </div>
+                </Section>
+              </AiCard>
+            ) : null}
+            {ai ? (
+              <AiCard off={off} label="Sideboard plan">
+                <Section
+                  id="settings-sideboard-plan"
+                  title="Sideboard plan"
+                  badge={
+                    <FeatureSwitch
+                      busy={sideboardBusy}
+                      checked={ai.sideboard_plan}
+                      disabled={off}
+                      label="Sideboard plan"
+                      onChange={(next) => void changeAi({ sideboard_plan: next }, setSideboardBusy, setSideboardError)}
+                    />
+                  }
+                  description="Suggests cards in and out on a matchup's Sideboard guide tab. Only when you click."
+                >
+                  {off ? <AiOffNote /> : null}
+                  <div className="settings-ai-card-body" inert={off}>
+                    <ReviewDetails
+                      ai={ai}
+                      busy={sideboardBusy}
+                      error={sideboardError}
+                      kind="sideboard"
+                      provider={provider}
+                      onDelete={() => void deleteReviews('sideboard', setSideboardBusy, setSideboardError)}
                     />
                   </div>
                 </Section>
@@ -402,43 +439,62 @@ function AiMasterBody({
   );
 }
 
-function GameReviewDetails({
+/** What each review card says about its saved answers. */
+const REVIEW_WORDS = {
+  game: { one: 'second opinion', many: 'second opinions' },
+  sideboard: { one: 'suggested plan', many: 'suggested plans' },
+} as const;
+
+function ReviewDetails({
   ai,
+  kind,
   provider,
   busy,
   error,
   onDelete,
 }: {
   ai: AiSettings;
+  kind: 'game' | 'sideboard';
   provider: DeckAiProviderSettings | undefined;
   busy: boolean;
   error: string | null;
   onDelete: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const saved = ai.review_counts ? (ai.review_counts.game ?? 0) : null;
-  const month = ai.usage_month?.ready ? (ai.usage_month.by_kind.game ?? 0) : null;
-  const cost = ai.usage_month?.cost_by_kind?.game;
+  const words = REVIEW_WORDS[kind];
+  const saved = ai.review_counts ? (ai.review_counts[kind] ?? 0) : null;
+  const month = ai.usage_month?.ready ? (ai.usage_month.by_kind[kind] ?? 0) : null;
+  const cost = ai.usage_month?.cost_by_kind?.[kind];
   const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
   return (
     <div className="feature-body">
       <p className="feature-text">
-        Only when you click Get a second opinion on a game&apos;s page: one request {where}, with the game&apos;s log, its
-        size and cost shown first. Never your name or your opponent&apos;s.
+        {kind === 'game' ? (
+          <>
+            Only when you click Get a second opinion on a game&apos;s page: one request {where}, with the game&apos;s log,
+            its size and cost shown first. Never your name or your opponent&apos;s.
+          </>
+        ) : (
+          <>
+            Only when you click Suggest a plan on a matchup&apos;s Sideboard guide: one request {where}, with your list,
+            the cards they showed and your earlier swaps, its size and cost shown first. It never saves a plan for you:
+            Use as my plan does. Never your name or your opponent&apos;s.
+          </>
+        )}
       </p>
       <p className="feature-keys">
         {saved === null
           ? 'Saved answers appear once the tracker has opened this database.'
           : saved === 0
-            ? 'No saved second opinions.'
-            : `${saved.toLocaleString()} saved ${saved === 1 ? 'second opinion' : 'second opinions'}.`}
+            ? `No saved ${words.many}.`
+            : `${saved.toLocaleString()} saved ${saved === 1 ? words.one : words.many}.`}
         {month
           ? ` This month: ${month.toLocaleString()} ${month === 1 ? 'request' : 'requests'}${cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''}.`
           : ''}
       </p>
       {saved ? (
         confirming ? (
-          <div className="settings-ai-confirm" role="group" aria-label="Delete saved second opinions">
+          <div className="settings-ai-confirm" role="group" aria-label={`Delete saved ${words.many}`}>
             <span>Delete all {saved.toLocaleString()}? The usage log keeps what they cost.</span>
             <button
               className="danger-zone-button"
@@ -458,7 +514,7 @@ function GameReviewDetails({
         ) : (
           <p className="feature-keys">
             <button className="settings-inline-link" disabled={busy} type="button" onClick={() => setConfirming(true)}>
-              Delete saved second opinions
+              Delete saved {words.many}
             </button>
           </p>
         )
