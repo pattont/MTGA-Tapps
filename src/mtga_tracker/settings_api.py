@@ -21,6 +21,9 @@ Endpoints (all under /api/settings):
                                   price downloads and deletes the saved lists
 - POST /api/settings/deck-names -> {enabled} the daily deck-names download;
                                   off keeps naming with the file in use
+- POST /api/settings/ai        -> any subset of settings.json's "ai" section
+                                  (the master switch, the review switches, the
+                                  local-model limits); 400 on an unknown key
 """
 
 from __future__ import annotations
@@ -118,6 +121,38 @@ def _list_deck_ai_models(payload: Dict[str, Any]) -> Dict[str, Any]:
     api_key = str(payload.get("api_key") or "").strip() or None
     base_url = str(payload.get("base_url") or "").strip() or None
     return {"provider": provider, "models": deck_llm.list_models(provider, api_key, base_url)}
+
+
+def _ai_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Settings → AI: the section's values, and whether the provider is set up."""
+    from . import ai_settings, deck_llm
+
+    payload: Dict[str, Any] = dict(ai_settings.load(deck_llm.settings_path()))
+    try:
+        status = deck_llm.diagnose()
+    except Exception:  # pragma: no cover - defensive surface
+        status = {}
+    missing = status.get("missing")
+    payload.update(
+        {
+            "provider_ready": bool(status) and missing is None,
+            "provider_missing": missing,
+            "provider": status.get("provider"),
+            "model": status.get("model"),
+            "local": bool(status.get("local")),
+            # This month's requests (ai_usage) and the models' prices (ai_prices).
+            "usage_month": None,
+            "prices": None,
+        }
+    )
+    return payload
+
+
+def _save_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
+    from . import ai_settings, deck_llm
+
+    ai_settings.save(payload, deck_llm.settings_path())
+    return _ai_payload()
 
 
 def _tilde(value: Any) -> Optional[str]:
@@ -347,16 +382,17 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Settings → Restore defaults: put the page's preferences back as shipped.
 
     Startup, update preferences, saved game modes, the
-    overlay, Buy on Paper, deck naming updates and the Deck AI switch go back
-    to their defaults.
-    What is the user's own (Deck AI keys, provider and models, Deck Finder
-    creators, the backup folder, Stream Kit links, games and decks) stays.
+    overlay, Buy on Paper, deck naming updates, the Deck AI switch and the
+    AI review switches and local-model limits go back to their defaults.
+    What is the user's own (Settings → AI's switch, Deck AI keys, provider and
+    models, Deck Finder creators, the backup folder, Stream Kit links, games
+    and decks) stays.
     Each setting is restored on its own, so one failure (an overlay that
     cannot start) does not leave the rest unrestored; failures are listed.
     """
     if payload.get("confirm") is not True:
         raise ValueError('Restoring defaults needs {"confirm": true}')
-    from . import dashboard, deck_llm, deck_names_file, paper_prices
+    from . import ai_settings, dashboard, deck_llm, deck_names_file, paper_prices
     from .overlay_launcher import OVERLAY_ENABLED_DEFAULT, OVERLAY_PANELS_DEFAULT, get_manager
     from .settings import (
         DEFAULT_OPEN_DASHBOARD_ON_LAUNCH,
@@ -416,6 +452,8 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
         ("Buy on Paper", buy_on_paper),
         ("Deck naming", deck_names),
         ("Deck AI", deck_ai),
+        # The review switches and local limits; never the AI switch itself.
+        ("AI", lambda: ai_settings.restore_defaults(deck_llm.settings_path())),
     )
     errors = []
     for name, step in steps:
@@ -440,6 +478,7 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
         return 200, {
             "tracker": _tracker_info(db_path),
             "deck_ai": _deck_ai_payload(),
+            "ai": _ai_payload(db_path),
             "deck_finder": read_creator_config(),
             # Drives the collection-export section: the macOS admin-prompt
             # warning shows only on darwin, and export is offered only where
@@ -460,6 +499,8 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
     try:
         if path == "/api/settings/deck-ai":
             return 200, {"deck_ai": _save_deck_ai(payload)}
+        if path == "/api/settings/ai":
+            return 200, {"ai": _save_ai(payload)}
         if path == "/api/settings/deck-ai/models":
             return 200, _list_deck_ai_models(payload)
         if path == "/api/settings/deck-finder":

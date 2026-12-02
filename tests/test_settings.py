@@ -344,6 +344,7 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
                 },
                 "backup": {"folder": "/keep/me"},
                 "deck_names": {"update": False},
+                "ai": {"enabled": False, "game_review": False, "local_context_tokens": 8192},
             }
         ),
         encoding="utf-8",
@@ -413,3 +414,12 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
     }
     assert document["backup"] == {"folder": "/keep/me"}
     assert document["deck_names"] == {"update": True}
+    # AI: the review switches and local limits go back; the AI switch is the user's.
+    assert document["ai"] == {
+        "enabled": False,
+        "game_review": True,
+        "sideboard_plan": True,
+        "losses_review": True,
+        "local_context_tokens": 4096,
+        "local_timeout_seconds": 600,
+    }

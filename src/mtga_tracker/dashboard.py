@@ -8831,9 +8831,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Web Settings page (Deck AI + Deck Finder creators).
             from . import settings_api
 
-            if parsed.path == "/api/settings/restore-defaults":
-                # Changes many settings at once (the login item, the overlay):
-                # only the local dashboard may ask, like updates.
+            if parsed.path in ("/api/settings/restore-defaults", "/api/settings/ai"):
+                # Changes many settings at once (the login item, the overlay),
+                # or Settings → AI's consent switch: only the local dashboard
+                # may ask, like updates.
                 origin = urlparse(self.headers.get("Origin") or "")
                 content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
                 if (
@@ -8842,7 +8843,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     _send_bytes(
                         self,
                         403,
-                        b'{"error":"Use the local dashboard to restore defaults."}',
+                        (
+                            b'{"error":"Use the local dashboard to restore defaults."}'
+                            if parsed.path.endswith("restore-defaults")
+                            else b'{"error":"Use the local dashboard to change AI settings."}'
+                        ),
                         "application/json",
                         {"Cache-Control": "no-store"},
                     )
