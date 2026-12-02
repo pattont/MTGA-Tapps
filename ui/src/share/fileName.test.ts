@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanDeckName } from './deckName';
-import { shareFileBase, slugPart } from './fileName';
+import { coachFileBase, shareFileBase, slugPart } from './fileName';
 
 describe('share file names', () => {
   it('names the video after both decks and the date', () => {
@@ -36,5 +36,17 @@ describe('share file names', () => {
     expect(cleanDeckName('Rakdos (Midrange) Demons')).toBe('Rakdos (Midrange) Demons');
     expect(cleanDeckName('(X)')).toBe('(X)');
     expect(cleanDeckName(null)).toBe('');
+  });
+});
+
+describe('coach report file names', () => {
+  it('names the report after the deck as named, then the last day of the period', () => {
+    expect(coachFileBase({ deck: 'Gearwright Artifacts (X)', until: '2026-11-23T21:40:00' })).toBe('gearwright-artifacts-x-coach-2026-11-23');
+    expect(coachFileBase({ deck: 'Café Combo', until: '2026-11-23' })).toBe('cafe-combo-coach-2026-11-23');
+  });
+
+  it('says all decks without a deck, and leaves out a missing date', () => {
+    expect(coachFileBase({ deck: null, until: '2026-01-02' })).toBe('all-decks-coach-2026-01-02');
+    expect(coachFileBase({ deck: '日本語', until: null })).toBe('all-decks-coach');
   });
 });

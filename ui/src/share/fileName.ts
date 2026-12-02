@@ -69,3 +69,15 @@ export function safeFileBase(value: string | null | undefined): string | null {
     .replace(/-+$/g, '');
   return out || null;
 }
+
+/**
+ * A coach report's name, without the extension: `<deck>-coach-<yyyy-mm-dd>`,
+ * the deck as it is named (its tags kept: "kanister-artifacts-x"),
+ * "all-decks" for every deck, and the period's last day. Never a player's
+ * name: the deck is the player's own.
+ */
+export function coachFileBase({ deck, until }: { deck: string | null | undefined; until: string | null | undefined }): string {
+  const name = slugPart(deck) || 'all-decks';
+  const date = /^\d{4}-\d{2}-\d{2}/.exec(until ?? '')?.[0];
+  return safeFileBase([name, 'coach', date].filter(Boolean).join('-')) ?? 'coach-report';
+}

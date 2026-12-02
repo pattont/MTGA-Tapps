@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChartNoAxesCombined,
   Check,
+  ClipboardList,
   Clock,
   Copy,
   Crosshair,
@@ -67,6 +68,7 @@ import { DeckVisual } from './DeckVisual';
 import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
+import { CoachReportDialog } from '../coach/CoachReportDialog';
 import { parseDeckFinderImport } from '../deckFinderImport';
 import { ManaReadinessTable } from './ManaReadinessTable';
 import { OpponentsSection } from './OpponentsSection';
@@ -648,6 +650,7 @@ export function DeckDetailPage({
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [buyingOpener, setBuyingOpener] = useState<HTMLElement | null>(null);
+  const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -843,11 +846,20 @@ export function DeckDetailPage({
     </button>
   );
 
-  // Page actions at the top right: Buy on Paper first, then the Arena copy.
+  // Page actions at the top right: Buy on Paper first, then the Arena copy and the coach report.
   const deckActions = (
     <>
       <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
       {copyDeckButton}
+      <button
+        className="deck-export-button"
+        type="button"
+        title="A PDF of this deck's results and losses to share with a coach or friend"
+        onClick={(event) => setCoachOpener(event.currentTarget)}
+      >
+        <ClipboardList aria-hidden="true" />
+        Coach report
+      </button>
     </>
   );
 
@@ -1446,6 +1458,14 @@ export function DeckDetailPage({
             sections={buySections}
             onClose={() => setBuyingOpener(null)}
             returnFocus={buyingOpener}
+          />
+        ) : null}
+        {coachOpener ? (
+          <CoachReportDialog
+            decks={[deckName]}
+            start={{ deck: deckName, format: filters.format, days: filters.days, since: filters.since, until: filters.until }}
+            onClose={() => setCoachOpener(null)}
+            returnFocus={coachOpener}
           />
         ) : null}
       </Section>

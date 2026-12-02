@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ClipboardList } from 'lucide-react';
 import {
   fetchAllGames,
   type AllGamesResponse,
@@ -19,6 +20,7 @@ import { ReplayLink } from './ReplayLink';
 import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { SortableTable, type Column } from './SortableTable';
+import { CoachReportDialog } from '../coach/CoachReportDialog';
 
 const REFRESH_MS = 60_000;
 
@@ -128,6 +130,7 @@ export function GamesPage({
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [quickFilter, setQuickFilter] = useState(() => normalizeQuickFilterId(filters.quick));
   const [retryToken, setRetryToken] = useState(0);
+  const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
 
   // Bookmarkable quick filter: the chip is read from the URL on mount and
   // written back on click, so a bookmarked ?q=bo3 view survives refresh.
@@ -263,6 +266,17 @@ export function GamesPage({
             wideDeck
             onChange={onFiltersChange}
             options={filterOptions}
+            trailing={
+              <button
+                className="deck-export-button"
+                type="button"
+                title="A PDF of your results and losses to share with a coach or friend"
+                onClick={(event) => setCoachOpener(event.currentTarget)}
+              >
+                <ClipboardList aria-hidden="true" />
+                Coach report
+              </button>
+            }
           />
         ) : null}
         {filters.colors ? (
@@ -288,6 +302,14 @@ export function GamesPage({
           </p>
         ) : null}
         <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />
+        {coachOpener ? (
+          <CoachReportDialog
+            decks={filterOptions.decks}
+            start={{ deck: filters.deck, format: filters.format, days: filters.days, since: filters.since, until: filters.until }}
+            onClose={() => setCoachOpener(null)}
+            returnFocus={coachOpener}
+          />
+        ) : null}
         <SortableTable
           caption="All games"
           columns={tableColumns}

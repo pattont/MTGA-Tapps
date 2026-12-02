@@ -27,7 +27,7 @@ function Head({ t, flags }: { t: ReportTheme; flags: boolean }) {
   );
 }
 
-function Row({ t, row, flags, withNote }: { t: ReportTheme; row: CoachLossRow; flags: boolean; withNote: boolean }) {
+function Row({ t, row, flags, withNote, tint }: { t: ReportTheme; row: CoachLossRow; flags: boolean; withNote: boolean; tint: boolean }) {
   const cell = { fontSize: 8, color: t.text } as const;
   const noted = withNote && (row.note || row.tags.length);
   return (
@@ -38,7 +38,7 @@ function Row({ t, row, flags, withNote }: { t: ReportTheme; row: CoachLossRow; f
         borderBottomColor: t.rowLine,
         paddingVertical: 3.4,
         paddingHorizontal: 5,
-        backgroundColor: noted ? t.dangerBg : undefined,
+        backgroundColor: noted && tint ? t.dangerBg : undefined,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -100,6 +100,8 @@ export function Tag({ t, text }: { t: ReportTheme; text: string }) {
  */
 export function LossTable({ t, rows, withNotes, runsOn = false }: { t: ReportTheme; rows: CoachLossRow[]; withNotes: boolean; runsOn?: boolean }) {
   const flags = rows.some((row) => row.flags.length);
+  // A noted loss is tinted among the others; a list of noted losses only is not.
+  const tint = rows.some((row) => !row.note && !row.tags.length);
   const frame = runsOn ? { borderTopWidth: 0.75, borderTopColor: t.border } : { borderWidth: 0.75, borderColor: t.border, borderRadius: 5 };
   return (
     <View style={frame}>
@@ -107,7 +109,7 @@ export function LossTable({ t, rows, withNotes, runsOn = false }: { t: ReportThe
         <Head t={t} flags={flags} />
       </View>
       {rows.map((row) => (
-        <Row key={row.gameId} t={t} row={row} flags={flags} withNote={withNotes} />
+        <Row key={row.gameId} t={t} row={row} flags={flags} withNote={withNotes} tint={tint} />
       ))}
     </View>
   );

@@ -1,0 +1,233 @@
+/* The coach report dialog: one column of fields over the DeckModal frame. */
+.deck-manager-modal.coach-modal {
+  width: min(520px, calc(100% - 32px));
+  padding: 0;
+}
+
+.coach-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.coach-modal .deck-manager-modal-heading {
+  margin: 0;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.coach-form {
+  display: grid;
+  gap: 16px;
+  padding: 16px 22px 18px;
+  overflow-y: auto;
+}
+
+.coach-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.coach-field > label,
+.coach-field-label {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.coach-modal .coach-field select {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.coach-segments {
+  justify-self: start;
+}
+
+.coach-segments button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel-strong));
+  color: var(--text);
+}
+
+.coach-segments button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.84rem;
+}
+
+.coach-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.coach-range label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.coach-modal .coach-range input {
+  width: auto;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+.coach-fine {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.coach-checks {
+  gap: 8px;
+}
+
+.coach-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.coach-check span {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.coach-check small {
+  display: block;
+  margin-top: 1px;
+  font-weight: 400;
+  color: var(--subtle);
+  font-size: 0.76rem;
+}
+
+.coach-modal .coach-check input[type='checkbox'],
+.coach-modal .coach-sub input[type='radio'] {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.coach-check:has(input:disabled) {
+  color: var(--subtle);
+  cursor: default;
+}
+
+.coach-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -2px 0 2px 24px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.coach-sub label {
+  display: inline-flex;
+  font-weight: 400;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.coach-modal .coach-sub input[type='radio'] {
+  margin: 0;
+}
+
+.coach-nickname {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.coach-nickname label {
+  cursor: pointer;
+}
+
+.coach-modal .coach-nickname input[type='checkbox'] {
+  margin: 0;
+}
+
+.coach-modal .coach-nickname input[type='text'] {
+  flex: 1 1 140px;
+  width: auto;
+  min-width: 0;
+  max-width: 220px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.coach-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.coach-foot .coach-fine {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.coach-warn {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.coach-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--accent-strong) 30%, transparent);
+  border-top-color: var(--accent-strong);
+  border-radius: 50%;
+  animation: coach-spin 0.8s linear infinite;
+}
+
+@keyframes coach-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach-spinner {
+    animation-duration: 2.4s;
+  }
+}
