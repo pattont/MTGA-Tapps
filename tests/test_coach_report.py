@@ -225,3 +225,86 @@ def test_http_route(tmp_path):
     )
     noted = next(row for row in body["loss_games"] if row["note"])
     assert noted["note"].startswith(OPPONENT)
+
+
+def _save_review(db_path, game_id, **extra):
+    from mtga_tracker import ai_reviews
+
+    reply = {
+        "verdict": f"{OPPONENT} raced you; turn 6 decided it.",
+        "answer": None,
+        "moments": [
+            {
+                "turn": 6,
+                "title": "The race",
+                "card": None,
+                "what_happened": f"{OPPONENT} attacked for 5.",
+                "assessment": "unlucky",
+                "advice": None,
+            }
+        ],
+        "takeaways": ["Block earlier."],
+        "confidence": "low",
+        "limits": None,
+    }
+    values = dict(
+        kind="game",
+        provider="openai",
+        model="gpt-6-luna",
+        prompt_version=1,
+        status="structured",
+        reply_text="{}",
+        reply_json=reply,
+        input_chars=10_000,
+        cut_level=0,
+        usage_id=None,
+        game_id=game_id,
+        question=f"Was {OPPONENT} lucky?",
+    )
+    values.update(extra)
+    return ai_reviews.save_review(db_path, **values)
+
+
+def test_saved_reviews_need_the_feature_and_the_ask(tmp_path):
+    from mtga_tracker import ai_settings, deck_llm
+
+    db_path = _history(tmp_path)
+    loss = coach_report.coach_report(db_path, deck=DECK)["loss_games"][0]["game_id"]
+    _save_review(db_path, loss)
+    _save_review(db_path, "not-a-loss-in-view")
+    # Asked for, with the feature on: the newest review of each loss.
+    report = coach_report.coach_report(db_path, deck=DECK, reviews=True)
+    assert report["reviews_available"] == 1
+    [review] = report["reviews"]
+    assert review["game_id"] == loss and review["model"] == "gpt-6-luna"
+    assert review["provider_label"] == "OpenAI"
+    assert review["moments"][0]["turn"] == 6
+    # Not asked for: only the count, for the dialog's checkbox.
+    plain = coach_report.coach_report(db_path, deck=DECK)
+    assert plain["reviews"] == [] and plain["reviews_available"] == 1
+    # The feature off: nothing, not even the count.
+    ai_settings.save({"game_review": False}, deck_llm.settings_path())
+    off = coach_report.coach_report(db_path, deck=DECK, reviews=True)
+    assert off["reviews"] == [] and "reviews_available" not in off
+
+
+def test_saved_reviews_lose_the_names(tmp_path):
+    db_path = _history(tmp_path)
+    loss = coach_report.coach_report(db_path, deck=DECK)["loss_games"][0]["game_id"]
+    _save_review(db_path, loss)
+    [review] = coach_report.coach_report(db_path, deck=DECK, reviews=True)["reviews"]
+    assert review["verdict"] == "Opponent raced you; turn 6 decided it."
+    assert review["moments"][0]["what_happened"] == "Opponent attacked for 5."
+    assert review["question"] == "Was Opponent lucky?"
+    shown = coach_report.coach_report(db_path, deck=DECK, reviews=True, hide_names=False)
+    assert shown["reviews"][0]["verdict"].startswith(OPPONENT)
+    assert PLAYER not in json.dumps(shown, ensure_ascii=False)
+
+
+def test_a_plain_saved_review_keeps_its_text(tmp_path):
+    db_path = _history(tmp_path)
+    loss = coach_report.coach_report(db_path, deck=DECK)["loss_games"][0]["game_id"]
+    _save_review(db_path, loss, status="plain", reply_json=None, reply_text=f"{PLAYER} lost.")
+    [review] = coach_report.coach_report(db_path, deck=DECK, reviews=True)["reviews"]
+    assert review["status"] == "plain" and review["text"] == "You lost."
+    assert review["verdict"] is None and review["moments"] == []

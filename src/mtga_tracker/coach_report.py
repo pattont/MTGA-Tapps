@@ -227,9 +227,14 @@ def _standouts(
 
 
 def _loss_rows(
-    conn: sqlite3.Connection, where: str, params: List[Any], hide_names: bool
+    conn: sqlite3.Connection,
+    where: str,
+    params: List[Any],
+    hide_names: bool,
+    names: Optional[Dict[str, Tuple[List[str], List[str]]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Every loss in view, newest first, with its notes and its draw numbers."""
+    """Every loss in view, newest first, with its notes and its draw numbers.
+    ``names`` collects each game's names to take out (opponent's, player's)."""
     has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
@@ -294,6 +299,8 @@ def _loss_rows(
     ) in rows:
         opponents = [str(opponent_name)] if hide_names and opponent_name else []
         players = [str(player_name)] if player_name else []
+        if names is not None:
+            names[str(game_id)] = (opponents, players)
 
         def clean(text: Any) -> str:
             return scrub(str(text or ""), opponent_names=opponents, player_names=players)
@@ -350,9 +357,12 @@ def coach_report(
     reviews: bool = False,
 ) -> Dict[str, Any]:
     """The coach report's payload. A period with no games gives zeros, not an
-    error, so the dialog can say so. ``reviews`` is read from stage 3 on (the
-    saved AI answers); until then ``reviews`` is always empty."""
-    del reviews  # Saved second opinions arrive with the game review.
+    error, so the dialog can say so. ``reviews`` asks for the saved game
+    reviews of the losses in view (only while Settings → AI and Game review
+    are on; ``reviews_available`` counts them either way)."""
+    from . import ai_settings, deck_llm
+
+    reviews_on = ai_settings.feature_enabled("game", deck_llm.settings_path())
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
@@ -366,7 +376,9 @@ def coach_report(
         matchup_rows = dashboard._matchup_rows(conn, where, params)
         land = dashboard._deck_land_profile(conn, where, params)
         loss_land = dashboard._deck_land_profile(conn, f"{where} AND g.outcome = 'loss'", params)
-        losses = _loss_rows(conn, where, params, hide_names)
+        names: Dict[str, Tuple[List[str], List[str]]] = {}
+        losses = _loss_rows(conn, where, params, hide_names, names)
+        saved = _saved_reviews(conn, losses, names) if reviews_on else []
         deck_colors = dashboard._deck_color_map(conn, [deck]).get(deck, "") if deck else ""
 
     ranked = [0, 0]
@@ -401,7 +413,7 @@ def coach_report(
     matchups, matchups_rest = _matchups(matchup_rows)
     flood_losses = int(loss_land.get("flood_games") or 0)
     screw_losses = int(loss_land.get("screw_games") or 0)
-    return {
+    payload = {
         "deck": deck,
         "deck_colors": deck_colors,
         "format": fmt,
@@ -437,8 +449,68 @@ def coach_report(
         "matchups": matchups,
         "matchups_rest": matchups_rest,
         "loss_games": losses,
-        "reviews": [],
+        "reviews": saved if reviews else [],
     }
+    if saved:
+        # Losses in view with a saved game review, while the feature is on (left
+        # out at 0, so a history without any reads exactly as before).
+        payload["reviews_available"] = len(saved)
+    return payload
+
+
+def _saved_reviews(
+    conn: sqlite3.Connection,
+    losses: List[Dict[str, Any]],
+    names: Dict[str, Tuple[List[str], List[str]]],
+) -> List[Dict[str, Any]]:
+    """The newest saved game review of each loss, in the losses' order (newest
+    first), its words through the same name rule as the notes."""
+    from . import ai_reviews
+
+    found = ai_reviews.latest_for_games(conn, [loss["game_id"] for loss in losses])
+    out: List[Dict[str, Any]] = []
+    for loss in losses:
+        review = found.get(loss["game_id"])
+        if review is None:
+            continue
+        opponents, players = names.get(loss["game_id"], ([], []))
+
+        def clean(text: Any) -> str:
+            return scrub(str(text or ""), opponent_names=opponents, player_names=players).strip()
+
+        reply = review.get("reply") or {}
+        structured = review.get("status") == "structured" and bool(reply)
+        out.append(
+            {
+                "game_id": loss["game_id"],
+                "started_at": loss["started_at"],
+                "opponent_deck": loss["opponent_deck"],
+                "colors": loss["colors"],
+                "provider": review["provider"],
+                "provider_label": review["provider_label"],
+                "model": review["model"],
+                "created_at": review["created_at"],
+                "status": review["status"],
+                "question": clean(review.get("question")) or None,
+                "verdict": clean(reply.get("verdict")) if structured else None,
+                "answer": clean(reply.get("answer")) or None if structured else None,
+                "moments": [
+                    {
+                        "turn": moment.get("turn"),
+                        "title": clean(moment.get("title")),
+                        "what_happened": clean(moment.get("what_happened")),
+                        "assessment": moment.get("assessment"),
+                        "advice": clean(moment.get("advice")) or None,
+                    }
+                    for moment in (reply.get("moments") or [] if structured else [])
+                ],
+                "takeaways": [
+                    clean(item) for item in (reply.get("takeaways") or [] if structured else [])
+                ],
+                "text": None if structured else clean(review.get("text")),
+            }
+        )
+    return out
 
 
 def _flag(query: Dict[str, List[str]], key: str, default: bool) -> bool:

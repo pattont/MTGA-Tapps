@@ -10,6 +10,7 @@ import { ColorPips, Wordmark } from '../../share/pdf/parts';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachFooter, FOOTER_SPACE, Label, PAGE_ONE_TOP } from './chrome';
 import { LossTable, Tag } from './CoachLosses';
+import { ReviewTeaser } from './CoachReviews';
 import type { CoachMatchupRow, CoachReportModel } from './model';
 import { NOTED_ON_PAGE_ONE } from './model';
 
@@ -232,6 +233,7 @@ export function CoachPageOne({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
       <View style={{ marginTop: 13, gap: 13 }}>
         <Tiles t={t} m={m} />
         <Standouts t={t} m={m} />
+        <ReviewTeaser t={t} m={m} />
         {summary || hasRight ? (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             {summary ? (

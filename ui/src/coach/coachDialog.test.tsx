@@ -108,8 +108,33 @@ describe('CoachReportDialog', () => {
     expect(screen.getByText('Choose something to include.')).toBeInTheDocument();
   });
 
-  it('says nothing about AI in this version', async () => {
+  it('says nothing about AI while no second opinion is saved (or Game review is off)', async () => {
     const { container } = await open();
     expect(container.ownerDocument.body.textContent).not.toMatch(/\bAI\b|second opinion/i);
+    expect(screen.queryByRole('checkbox', { name: /Saved second opinions/ })).toBeNull();
+  });
+
+  it('offers the saved second opinions when there are some, and asks for them when ticked', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        asked.push(String(input));
+        return Response.json(coachData({ reviews_available: 2 }));
+      }),
+    );
+    await open();
+    const box = screen.getByRole('checkbox', { name: /Saved second opinions/ });
+    expect(box).not.toBeChecked();
+    expect(screen.getByText(/2 losses have one/)).toBeInTheDocument();
+    expect(asked.at(-1)).not.toContain('reviews=1');
+    fireEvent.click(box);
+    await waitFor(() => expect(asked.at(-1)).toContain('reviews=1'));
+    await screen.findByText(/Every game with this deck/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+    });
+    expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({
+      include: { reviews: true },
+    });
   });
 });

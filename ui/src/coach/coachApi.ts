@@ -49,6 +49,26 @@ export interface CoachLoss {
   tags: string[];
 }
 
+/** A loss's newest saved game review (Second opinion), names already out. */
+export interface CoachReview {
+  game_id: string;
+  started_at: string | null;
+  opponent_deck: string | null;
+  colors: string;
+  provider: string;
+  provider_label: string;
+  model: string;
+  created_at: string;
+  status: 'structured' | 'plain';
+  question: string | null;
+  verdict: string | null;
+  answer: string | null;
+  moments: Array<{ turn: number; title: string; what_happened: string; assessment: string; advice: string | null }>;
+  takeaways: string[];
+  /** A plain reply's text (null for a structured one). */
+  text: string | null;
+}
+
 export interface CoachReportData {
   deck: string | null;
   deck_colors: string;
@@ -77,8 +97,10 @@ export interface CoachReportData {
   matchups: CoachMatchup[];
   matchups_rest: { decks: number; games: number; wins: number; losses: number };
   loss_games: CoachLoss[];
-  /** Saved AI answers; always empty until the game review exists. */
-  reviews: unknown[];
+  /** The losses' saved game reviews, when asked for (`reviews=1`) and Game review is on. */
+  reviews: CoachReview[];
+  /** Losses in view with a saved game review, while Game review is on; absent at 0. */
+  reviews_available?: number;
 }
 
 export interface CoachReportParams {
@@ -88,6 +110,8 @@ export interface CoachReportParams {
   since?: string | null;
   until?: string | null;
   hideNames: boolean;
+  /** Ask for the saved second opinions too. */
+  reviews?: boolean;
 }
 
 /** The query string for the endpoint, `hide_names` always stated. */
@@ -99,6 +123,7 @@ export function coachReportQuery(params: CoachReportParams): string {
   if (params.since) query.set('since', params.since);
   if (params.until) query.set('until', params.until);
   query.set('hide_names', params.hideNames ? '1' : '0');
+  if (params.reviews) query.set('reviews', '1');
   return query.toString();
 }
 

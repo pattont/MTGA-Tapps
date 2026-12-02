@@ -69,6 +69,8 @@ export function CoachReportDialog({
   const [losses, setLosses] = useState(true);
   const [onlyNoted, setOnlyNoted] = useState(false);
   const [turnTables, setTurnTables] = useState(false);
+  // Saved second opinions (AI): off until asked for, and offered only when there are some.
+  const [withReviews, setWithReviews] = useState(false);
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
   const [showNickname, setShowNickname] = useState(false);
@@ -91,8 +93,8 @@ export function CoachReportDialog({
   const format = start.format ?? null;
 
   const params = useMemo(
-    () => ({ deck: deck || null, format, days, since: rangeSince, until: rangeUntil, hideNames }),
-    [deck, format, days, rangeSince, rangeUntil, hideNames],
+    () => ({ deck: deck || null, format, days, since: rangeSince, until: rangeUntil, hideNames, reviews: withReviews }),
+    [deck, format, days, rangeSince, rangeUntil, hideNames, withReviews],
   );
   const key = JSON.stringify(params);
 
@@ -116,7 +118,10 @@ export function CoachReportDialog({
   const lossesChoice: LossesChoice = !losses ? 'none' : onlyNoted ? 'notes' : 'all';
   const listed = lossesChoice === 'all' ? lossCount : lossesChoice === 'notes' ? notedCount : 0;
   const fileBase = coachFileBase({ deck: deck || null, until: rangeUntil ?? data?.period.last ?? null });
-  const nothingIncluded = !summary && lossesChoice === 'none';
+  // The last answer's count keeps the box in place while a new answer is read.
+  const reviewsAvailable = answer && 'data' in answer ? (answer.data.reviews_available ?? 0) : 0;
+  const includeReviews = withReviews && reviewsAvailable > 0;
+  const nothingIncluded = !summary && lossesChoice === 'none' && !includeReviews;
   const ready = Boolean(data?.games);
 
   const scope = deck ? 'Every game with this deck' : 'Every game';
@@ -138,7 +143,12 @@ export function CoachReportDialog({
         theme,
         hideNames,
         nickname: showNickname ? nickname : null,
-        include: { summary, losses: lossesChoice, turnTables: lossesChoice !== 'none' && turnTables },
+        include: {
+          summary,
+          losses: lossesChoice,
+          turnTables: lossesChoice !== 'none' && turnTables,
+          reviews: includeReviews,
+        },
         fileBase,
       });
     } catch (reason) {
@@ -228,6 +238,19 @@ export function CoachReportDialog({
               <small>{listed ? `Adds about 1 page per loss (${listed})` : 'Adds about 1 page per loss'}</small>
             </span>
           </label>
+          {reviewsAvailable > 0 ? (
+            <label className="coach-check">
+              <input type="checkbox" checked={withReviews} onChange={(event) => setWithReviews(event.target.checked)} />
+              <span>
+                Saved second opinions <span className="so-ai-tag coach-ai-tag">AI</span>
+                <small>
+                  {reviewsAvailable === 1
+                    ? 'One loss has one. Marked as an AI opinion in the report'
+                    : `${reviewsAvailable} losses have one. Each is marked as an AI opinion in the report`}
+                </small>
+              </span>
+            </label>
+          ) : null}
         </fieldset>
 
         <fieldset className="coach-field coach-checks" disabled={busy}>

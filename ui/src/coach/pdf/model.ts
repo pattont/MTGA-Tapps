@@ -9,7 +9,7 @@ import { endReason } from '../../share/endReason';
 import { num } from '../../share/pdf/layout';
 import { printable, printableName } from '../../share/pdf/text';
 import type { ReportThemeName } from '../../share/pdf/theme';
-import type { CoachLoss, CoachRecord, CoachReportData } from '../coachApi';
+import type { CoachLoss, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
 
 export type LossesChoice = 'all' | 'notes' | 'none';
 
@@ -26,6 +26,8 @@ export interface CoachReportOptions {
     losses: LossesChoice;
     /** A turn-by-turn table for each listed loss (read from the game pages when made). */
     turnTables: boolean;
+    /** The losses' saved second opinions (AI), when the payload carries them. */
+    reviews?: boolean;
   };
   /** The file name without `.pdf` (`share/fileName.coachFileBase`). */
   fileBase: string;
@@ -72,6 +74,23 @@ export interface CoachLossRow {
   tags: string[];
 }
 
+/** A saved second opinion as the report prints it: always marked AI. */
+export interface CoachReviewRow {
+  gameId: string;
+  mark: 'AI';
+  /** "23 Nov · vs Rakdos Aggro". */
+  heading: string;
+  /** "An AI opinion from the game log, gpt-6-luna, 1 Dec 2026". */
+  label: string;
+  question: string | null;
+  verdict: string | null;
+  answer: string | null;
+  moments: Array<{ turn: string; title: string; text: string; assessment: string }>;
+  takeaways: string[];
+  /** A reply that was not in the asked format, as written. */
+  text: string | null;
+}
+
 export interface CoachReportModel {
   theme: ReportThemeName;
   /** The document's title metadata. */
@@ -105,6 +124,10 @@ export interface CoachReportModel {
   pageNote: string | null;
   /** The games whose turn tables follow, newest first. */
   turnGameIds: string[];
+  /** The saved second opinions printed in full (their own pages), newest first. */
+  reviews: CoachReviewRow[];
+  /** Page 1's teaser: the newest of them. */
+  reviewTeaser: CoachReviewRow | null;
 }
 
 /** Losses on page 1's table; the rest are on page 2. */
@@ -255,6 +278,31 @@ function matchupRows(data: CoachReportData): { rows: CoachMatchupRow[]; rest: st
   return { rows, rest: restText };
 }
 
+const ASSESSMENT_WORDS: Record<string, string> = { good: 'Good', mistake: 'Mistake', unclear: 'Unclear', unlucky: 'Unlucky' };
+
+function reviewRow(review: CoachReview): CoachReviewRow {
+  const opponent = review.opponent_deck ? printableName(review.opponent_deck, '') : '';
+  const against = opponent || colorComboLabel(review.colors) || 'Unknown deck';
+  const made = parsed(review.created_at);
+  return {
+    gameId: review.game_id,
+    mark: 'AI',
+    heading: `${shortDate(review.started_at)} · vs ${against}`,
+    label: `An AI opinion from the game log, ${printable(review.model)}, ${made ? DAY_YEAR.format(made) : '–'}`,
+    question: review.question ? printable(review.question) : null,
+    verdict: review.verdict ? printable(review.verdict) : null,
+    answer: review.answer ? printable(review.answer) : null,
+    moments: review.moments.map((moment) => ({
+      turn: `T${moment.turn}`,
+      title: printable(moment.title),
+      text: printable([moment.what_happened, moment.advice].filter(Boolean).join(' ')),
+      assessment: ASSESSMENT_WORDS[moment.assessment] ?? 'Unclear',
+    })),
+    takeaways: review.takeaways.map((item) => printable(item)).filter(Boolean),
+    text: review.text ? printable(review.text) : null,
+  };
+}
+
 /** The report's model. Losses are listed newest first, as the payload gives them. */
 export function coachReportModel(data: CoachReportData, options: CoachReportOptions): CoachReportModel {
   const deckTitle = data.deck ? printableName(data.deck, 'Unknown deck') : 'All decks';
@@ -289,7 +337,13 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
         : `Page 2: the ${plural(listed.length, 'loss', 'losses')} with your notes.`;
     if (options.include.turnTables) pageNote += ' Then each loss turn by turn.';
   }
+  const reviewCount = options.include.reviews ? (data.reviews ?? []).length : 0;
+  if (reviewCount) {
+    const said = `${plural(reviewCount, 'saved second opinion')} (AI) in full`;
+    pageNote = pageNote ? `${pageNote} ${said.charAt(0).toUpperCase()}${said.slice(1)} after the losses.` : `${said.charAt(0).toUpperCase()}${said.slice(1)} on the next pages.`;
+  }
   const names = options.hideNames ? "Opponents' names hidden" : "Opponents' names shown";
+  const reviews = options.include.reviews ? (data.reviews ?? []).map(reviewRow) : [];
   return {
     theme: options.theme,
     title: `Coach report – ${deckTitle}`,
@@ -306,5 +360,7 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     lossCount: all.length,
     pageNote,
     turnGameIds: options.include.turnTables ? listed.map((row) => row.gameId) : [],
+    reviews,
+    reviewTeaser: reviews[0] ?? null,
   };
 }

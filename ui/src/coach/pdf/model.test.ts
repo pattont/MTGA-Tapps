@@ -114,3 +114,50 @@ describe('coach report model', () => {
     expect(periodText(null, null)).toBe('');
   });
 });
+
+describe('saved second opinions', () => {
+  const review = {
+    game_id: 'game-1',
+    started_at: '2026-11-22T20:11:00',
+    opponent_deck: 'Rakdos Aggro',
+    colors: 'BR',
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    model: 'gpt-6-luna',
+    created_at: '2026-12-01T21:40:00',
+    status: 'structured' as const,
+    question: 'Keep or mulligan?',
+    verdict: 'You lost the race on turn 6.',
+    answer: 'Keep.',
+    moments: [{ turn: 6, title: 'The race', what_happened: 'They attacked for 5.', assessment: 'mistake', advice: 'Block.' }],
+    takeaways: ['Block earlier.'],
+    text: null,
+  };
+  const opts = (reviews: boolean) => ({
+    theme: 'light' as const,
+    hideNames: true,
+    include: { summary: true, losses: 'all' as const, turnTables: false, reviews },
+    fileBase: 'x',
+    madeAt: new Date(2026, 11, 1),
+  });
+
+  it('marks each one AI, with its model and date', () => {
+    const model = coachReportModel(coachData({ reviews: [review, { ...review, game_id: 'game-2', status: 'plain', verdict: null, moments: [], takeaways: [], text: 'Plain words.' }] }), opts(true));
+    expect(model.reviews).toHaveLength(2);
+    for (const row of model.reviews) {
+      expect(row.mark).toBe('AI');
+      expect(row.label).toBe('An AI opinion from the game log, gpt-6-luna, 1 Dec 2026');
+    }
+    expect(model.reviews[0].heading).toBe('22 Nov · vs Rakdos Aggro');
+    expect(model.reviews[0].moments).toEqual([{ turn: 'T6', title: 'The race', text: 'They attacked for 5. Block.', assessment: 'Mistake' }]);
+    expect(model.reviews[1].text).toBe('Plain words.');
+    expect(model.reviewTeaser).toBe(model.reviews[0]);
+    expect(model.pageNote).toContain('2 saved second opinions (AI) in full after the losses.');
+  });
+
+  it('leaves them out unless asked for', () => {
+    const model = coachReportModel(coachData({ reviews: [review] }), opts(false));
+    expect(model.reviews).toEqual([]);
+    expect(model.reviewTeaser).toBeNull();
+  });
+});

@@ -101,4 +101,38 @@ describe('coach report pages', () => {
     expect(pages).toHaveLength(1);
     expect(pages[0]).toContain('No losses in this period.');
   });
+
+  it('marks the saved second opinions AI, on page 1 and on their own page', () => {
+    const data = coachData({
+      reviews: [
+        {
+          game_id: 'game-1',
+          started_at: '2026-11-22T20:11:00',
+          opponent_deck: 'Rakdos Aggro',
+          colors: 'BR',
+          provider: 'openai',
+          provider_label: 'OpenAI',
+          model: 'gpt-6-luna',
+          created_at: '2026-12-01T21:40:00',
+          status: 'structured',
+          question: null,
+          verdict: 'You lost the race on turn 6.',
+          answer: null,
+          moments: [{ turn: 6, title: 'The race', what_happened: 'They attacked for 5.', assessment: 'mistake', advice: null }],
+          takeaways: ['Block earlier.'],
+          text: null,
+        },
+      ],
+    });
+    const include = { summary: true, losses: 'all' as const, turnTables: false, reviews: true };
+    const pages = pagesOf(coachReportModel(data, options({ include })));
+    expect(pages).toHaveLength(3);
+    expect(pages[0]).toContain('AI22 Nov · vs Rakdos Aggro');
+    expect(pages[0]).toContain('An AI opinion from the game log, gpt-6-luna, 1 Dec 2026');
+    expect(pages[0]).toContain('You lost the race on turn 6.');
+    expect(pages[2]).toContain('Second opinions');
+    expect(pages[2]).toContain('An opinion written from the game log, not a ruling');
+    expect(pages[2]).toContain('T6The race  MISTAKE');
+    expect(pages[2]).toContain('1. Block earlier.');
+  });
 });
