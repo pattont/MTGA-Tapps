@@ -315,3 +315,198 @@ def test_middle_turns_fold_into_one_line_each_except_big_life_swings():
     assert "T5 Opp (life after: you 20, opp 20): You: cast [Card 5 (Creature 1/1)]" in log
     assert "T8 You (life after: you 14, opp 20)\n  You: cast [Card 8" in log
     assert ai_prompts._cut_text(4, folded).count("turns 5–7 as one line each") == 1
+
+
+# --- the sideboard plan prompt ---------------------------------------------------
+
+SIDEBOARD_DECK = "Golgari Midrange"
+#: The opponent's cards in each game of the matchup, with plays.
+THEIR_CARDS = {"Lightning Helix (Instant)": 1, "Sacred Foundry (Land)": 1, "Card #4242": 0}
+
+
+def _sideboard_db(tmp_path, monkeypatch, matches=None, opponent_name=OPPONENT_NAME):
+    """Best-of-3 matches against "Azorius Lifegain" with made-up display names,
+    the opponent's cards seen, and card text for every card."""
+    db_path = _build(
+        tmp_path,
+        matches
+        or [
+            ("m1", BO3, 3, "2026-06-01", [_game(1, "win"), _game(2, "win", 0, BOARDED)]),
+            ("m2", BO3, 3, "2026-06-02", [_game(1, "loss", 0), _game(2, "loss", 1, BOARDED)]),
+            ("b1", "Ladder", 1, "2026-06-03", [_game(1, "win")]),
+        ],
+        deck=SIDEBOARD_DECK,
+    )
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE participants SET display_name = CASE role WHEN 'player' THEN ? ELSE ? END",
+            (PLAYER_NAME, opponent_name),
+        )
+        for (game_id,) in conn.execute("SELECT id FROM games").fetchall():
+            for name, plays in THEIR_CARDS.items():
+                conn.execute(
+                    "INSERT INTO game_card_summary (game_id, participant_id, display_name, "
+                    "type_category, played_count) VALUES (?, ?, ?, ?, ?)",
+                    (game_id, f"o-{game_id}", name, "Land" if "Land" in name else "Instant", plays),
+                )
+        conn.execute(
+            "INSERT INTO game_card_summary (game_id, participant_id, display_name, "
+            "type_category, played_count) VALUES ('m1-1', 'o-m1-1', 'Gideon Test', 'Creature', 2)"
+        )
+    names = {"Llanowar Elves", "Cut Down", "Requiting Hex", "Duress", "Pick Your Poison"}
+    names |= {"Lightning Helix", "Gideon Test", "Opt"}
+    cards = [(name, False) for name in sorted(names)]
+    cards += [("Forest", True), ("Sacred Foundry", True)]
+    write_card_db(tmp_path / "Raw", cards, extra={"Sacred Foundry": "{oT}: Add {oR} or {oW}."})
+    use_card_db(monkeypatch, tmp_path / "Raw")
+    return db_path
+
+
+def _sideboard_prompt(db_path, budget=6000, level=None, target="Lifegain"):
+    return ai_prompts.build_sideboard_prompt(
+        db_path,
+        SIDEBOARD_DECK,
+        target,
+        budget_tokens=budget,
+        chars_per_token=3.8,
+        max_tokens=800,
+        level=level,
+    )
+
+
+def test_the_sideboard_prompt_holds_both_lists_and_their_cards(tmp_path, monkeypatch):
+    db_path = _sideboard_db(tmp_path, monkeypatch)
+    prompt = _sideboard_prompt(db_path)
+    user = prompt.user
+    assert prompt.system == ai_prompts.SYSTEM_SIDEBOARD and prompt.fits
+    assert prompt.cut_level == 0 and prompt.max_tokens == 800
+    # Every main-deck and sideboard line with its count.
+    assert "YOUR MAIN DECK (30)\n4 Llanowar Elves; 2 Cut Down; 2 Requiting Hex; 22 Forest" in user
+    assert "YOUR SIDEBOARD (5)\n3 Duress; 2 Pick Your Poison" in user
+    # The opponent's cards in every constructed game against it (Bo1 too), with plays;
+    # "Card #N" labels are not cards.
+    assert "OPPONENT CARDS SEEN in 5 games against this deck" in user
+    assert "Lightning Helix (Instant): 5 games, 5 plays" in user
+    assert "Sacred Foundry (Land): 5 games, 5 plays" in user
+    assert "Gideon Test (Creature): 1 game, 2 plays" in user
+    assert "Card #4242" not in user
+    # Earlier swaps with their results, newest first.
+    swaps = user.split("SWAPS YOU MADE BEFORE", 1)[1].split("\n\n", 1)[0]
+    assert swaps.index("2026-06-02, match lost") < swaps.index("2026-06-01, match won")
+    assert "game 2 (won, on the draw): in 2 Duress; 2 Opt; out 2 Cut Down; 2 Requiting Hex" in swaps
+    # Card text: nonland main cards, the sideboard and their cards; no basic or mana land.
+    text = user.split("CARD TEXT\n", 1)[1]
+    for name in ("Llanowar Elves", "Cut Down", "Duress", "Pick Your Poison", "Lightning Helix"):
+        assert f"\n{name} " in f"\n{text}"
+    assert "Forest" not in text and "Sacred Foundry" not in text
+    assert "(Standard)" in user and "against Lifegain" in user
+    scope = prompt.scope
+    assert scope["plan_group"] == "Lifegain" and scope["asked"] == {"group": "Lifegain"}
+    assert scope["bo3_matches"] == 2 and scope["games"] == 5 and scope["cards_seen"] == 3
+    assert sorted(scope["match_ids"]) == ["m1", "m2"] and scope["decklist_digest"]
+    assert {line["name"] for line in scope["decklist"]["sideboard"]} == {
+        "Duress",
+        "Pick Your Poison",
+    }
+    assert set(scope["opponent_cards"]) == {"Lightning Helix", "Sacred Foundry", "Gideon Test"}
+
+
+def test_a_thin_matchup_states_its_record(tmp_path, monkeypatch):
+    db_path = _sideboard_db(
+        tmp_path,
+        monkeypatch,
+        [("m1", BO3, 3, "2026-06-01", [_game(1, "win"), _game(2, "win", 0, BOARDED)])],
+    )
+    user = _sideboard_prompt(db_path, target=["Azorius Lifegain"]).user
+    assert (
+        "Record over 1 finished Best-of-3 match: game 1 1-0 (on the play 1-0); "
+        "games 2-3 1-0 (on the draw 1-0); matches 1-0." in user
+    )
+    assert "Only 1 match: thin evidence." in user
+
+
+def test_no_bo3_match_says_so(tmp_path, monkeypatch):
+    db_path = _sideboard_db(
+        tmp_path, monkeypatch, [("b1", "Ladder", 1, "2026-06-03", [_game(1, "win")])]
+    )
+    prompt = _sideboard_prompt(db_path)
+    assert "no finished Best-of-3 match with this deck against it yet" in prompt.user
+    assert prompt.scope["bo3_matches"] == 0
+
+
+def test_the_sideboard_prompt_names_nobody(tmp_path, monkeypatch):
+    db_path = _sideboard_db(tmp_path, monkeypatch)
+    from mtga_tracker import sideboard_plans
+
+    sideboard_plans.save_plan(
+        db_path,
+        {
+            "deck": SIDEBOARD_DECK,
+            "opponent": "Lifegain",
+            "kind": "group",
+            "side": "any",
+            "note": f"{OPPONENT_NAME} always holds Helix; {PLAYER_NAME}'s plan.",
+            "cards_in": [{"name": "Duress", "quantity": 2}],
+            "cards_out": [{"name": "Cut Down", "quantity": 2}],
+        },
+    )
+    prompt = _sideboard_prompt(db_path)
+    sent = ai_prompts.preview_text(prompt)
+    assert PLAYER_NAME not in sent and OPPONENT_NAME not in sent
+    assert "----- the matchup -----" in sent
+    plan = sent.split("YOUR SAVED PLAN", 1)[1].split("\n\n", 1)[0]
+    assert "In: 2 Duress\nOut: 2 Cut Down" in plan
+    assert "Note: Opponent always holds Helix; your plan." in plan
+    assert prompt.scope["had_plan"] is True
+
+
+def test_a_name_left_in_the_sideboard_free_text_stops_it(tmp_path, monkeypatch):
+    db_path = _sideboard_db(tmp_path, monkeypatch)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE participants SET deck_name = ? WHERE role = 'player'",
+            (f"{OPPONENT_NAME} Crusher",),
+        )
+    deck = f"{OPPONENT_NAME} Crusher"
+    prompt = ai_prompts.build_sideboard_prompt(
+        db_path, deck, "Lifegain", budget_tokens=6000, chars_per_token=3.8, max_tokens=800
+    )
+    assert "Your deck: Opponent Crusher" in prompt.user
+    monkeypatch.setattr(name_scrub, "scrub", lambda text, **_names: text)
+    with pytest.raises(name_scrub.NameLeft):
+        ai_prompts.build_sideboard_prompt(
+            db_path, deck, "Lifegain", budget_tokens=6000, chars_per_token=3.8, max_tokens=800
+        )
+
+
+def test_sideboard_cut_levels_shrink_and_the_last_may_not_fit(tmp_path, monkeypatch):
+    from mtga_tracker import ai_sideboard
+
+    db_path = _sideboard_db(tmp_path, monkeypatch)
+    lengths = [
+        len(_sideboard_prompt(db_path, level=level).user)
+        for level in range(ai_sideboard.MAX_CUT_LEVEL + 1)
+    ]
+    assert all(later <= earlier for earlier, later in zip(lengths, lengths[1:]))
+    assert lengths[-1] < lengths[0]
+    level1 = _sideboard_prompt(db_path, level=1)
+    assert "Sacred Foundry" not in level1.user
+    assert level1.cut_text.startswith("Their 40 most seen cards without lands")
+    level4 = _sideboard_prompt(db_path, level=4)
+    assert "Llanowar Elves " not in level4.user.split("CARD TEXT\n", 1)[1]
+    tight = _sideboard_prompt(db_path, budget=20)
+    assert tight.cut_level == ai_sideboard.MAX_CUT_LEVEL and tight.fits is False
+
+
+def test_a_deck_without_a_sideboard_is_refused(tmp_path, monkeypatch):
+    from mtga_tracker import ai_sideboard
+
+    db_path = _sideboard_db(
+        tmp_path,
+        monkeypatch,
+        [("m1", BO3, 3, "2026-06-01", [_game(1, "win", side={}), _game(2, "win", side={})])],
+    )
+    with pytest.raises(ai_sideboard.NoDecklist, match="has no sideboard"):
+        _sideboard_prompt(db_path)
+    with pytest.raises(LookupError):
+        _sideboard_prompt(db_path, target="Mono-Red Aggro")

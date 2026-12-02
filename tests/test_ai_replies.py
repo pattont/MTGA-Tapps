@@ -122,3 +122,145 @@ def test_more_than_six_moments_are_cut_to_six_and_three_takeaways():
 def test_json_with_nothing_usable_is_kept_as_plain_text():
     parsed = _parse('{"note": "nothing here"}')
     assert parsed.status == "plain"
+
+
+# --- sideboard plans -------------------------------------------------------------
+
+DECKLIST = {
+    "main": [
+        {"name": "Llanowar Elves", "quantity": 4},
+        {"name": "Salt Vampire", "quantity": 2},
+        {"name": "Unholy Annex // Ritual Chamber", "quantity": 4},
+        {"name": "Forest", "quantity": 20},
+    ],
+    "sideboard": [
+        {"name": "Duress", "quantity": 3},
+        {"name": "Torpor Orb", "quantity": 2},
+        {"name": "Day of Black Sun", "quantity": 1},
+    ],
+}
+THEIRS = {"Not on My Watch", "Captain America, Super-Soldier"}
+
+
+def _plan(**overrides):
+    plan = {
+        "summary": "A creature deck with first strike.",
+        "in": [{"card": "Torpor Orb", "count": 2, "why": "Stops their enter triggers."}],
+        "out": [{"card": "Salt Vampire", "count": 2, "why": "Trades badly."}],
+        "on_play_vs_draw": "Same plan.",
+        "watch_for": [{"card": "Not on My Watch", "why": "Attack with the lesser creature."}],
+        "confidence": "low",
+    }
+    plan.update(overrides)
+    return json.dumps(plan)
+
+
+def _parse_plan(raw):
+    return parse_reply(raw, "sideboard", known_cards=THEIRS, decklist=DECKLIST)
+
+
+def test_a_sideboard_plan_parses_and_keeps_the_lists_spelling():
+    parsed = _parse_plan(
+        _plan(
+            **{
+                "in": [{"card": "torpor orb", "count": "2", "why": "x"}],
+                "out": [{"card": "Unholy Annex", "count": 2}],
+            }
+        )
+    )
+    assert parsed.status == "structured"
+    assert parsed.data["in"] == [{"card": "Torpor Orb", "count": 2, "why": "x"}]
+    assert parsed.data["out"] == [
+        {"card": "Unholy Annex // Ritual Chamber", "count": 2, "why": None}
+    ]
+    assert parsed.data["in_total"] == 2 and parsed.data["out_total"] == 2
+    assert parsed.data["watch_for"] == [
+        {"card": "Not on My Watch", "why": "Attack with the lesser creature."}
+    ]
+    assert parsed.dropped == []
+
+
+def test_cards_not_in_the_sideboard_or_too_many_copies_are_dropped_and_listed():
+    parsed = _parse_plan(
+        _plan(
+            **{
+                "in": [
+                    {"card": "Torpor Orb", "count": 2},
+                    {"card": "Llanowar Elves", "count": 1},  # a main-deck card
+                    {"card": "Day of Black Sun", "count": 2},  # the sideboard has 1
+                ],
+                "out": [
+                    {"card": "Salt Vampire", "count": 2},
+                    {"card": "Duress", "count": 1},  # a sideboard card
+                ],
+            }
+        )
+    )
+    assert [line["card"] for line in parsed.data["in"]] == ["Torpor Orb"]
+    assert [line["card"] for line in parsed.data["out"]] == ["Salt Vampire"]
+    assert parsed.dropped == [
+        "1 Llanowar Elves, which is not in your sideboard",
+        "2 Day of Black Sun: your sideboard has 1",
+        "1 Duress, which is not in your main deck",
+    ]
+    assert parsed.data["dropped"] == parsed.dropped
+
+
+def test_lines_of_one_card_add_up_before_the_copies_check():
+    parsed = _parse_plan(
+        _plan(**{"in": [{"card": "Duress", "count": 2}, {"card": "Duress", "count": 2}]})
+    )
+    assert parsed.data["in"] == []
+    assert parsed.dropped == ["4 Duress: your sideboard has 3"]
+
+
+def test_an_unbalanced_plan_is_kept_as_it_is():
+    parsed = _parse_plan(
+        _plan(
+            **{
+                "in": [{"card": "Duress", "count": 3}],
+                "out": [{"card": "Salt Vampire", "count": 2}],
+            }
+        )
+    )
+    assert parsed.data["in_total"] == 3
+    assert parsed.data["out_total"] == 2
+    assert parsed.dropped == []
+
+
+def test_a_card_on_both_sides_and_an_unseen_watch_card_are_dropped():
+    # One Duress in the main deck too: in and out are each possible alone.
+    decklist = {**DECKLIST, "main": [*DECKLIST["main"], {"name": "Duress", "quantity": 1}]}
+    parsed = parse_reply(
+        _plan(
+            **{
+                "in": [{"card": "Duress", "count": 1}],
+                "out": [{"card": "Duress", "count": 1}, {"card": "Salt Vampire", "count": 1}],
+                "watch_for": [
+                    {"card": "Wrath of Test", "why": "never seen"},
+                    "Keep mana up for their tricks.",
+                    {"card": "Not on My Watch", "why": "a"},
+                    {"card": "Not on My Watch", "why": "b"},
+                    {"card": "Not on My Watch", "why": "c"},
+                ],
+            }
+        ),
+        "sideboard",
+        known_cards=THEIRS,
+        decklist=decklist,
+    )
+    assert parsed.data["in"] == []
+    assert parsed.data["out"] == [{"card": "Salt Vampire", "count": 1, "why": None}]
+    assert parsed.data["watch_for"][0] == {"card": None, "why": "Keep mana up for their tricks."}
+    assert len(parsed.data["watch_for"]) == 3
+    assert parsed.dropped == [
+        "Duress, which it put both in and out",
+        "watching for Wrath of Test, which they were never seen with",
+        "1 watch-for notes past the first 3",
+    ]
+
+
+def test_a_sideboard_reply_with_nothing_usable_is_plain():
+    parsed = _parse_plan(json.dumps({"confidence": "low", "in": [], "out": []}))
+    assert parsed.status == "plain"
+    assert _parse_plan("Bring in Torpor Orb, take out Salt Vampire.").status == "plain"

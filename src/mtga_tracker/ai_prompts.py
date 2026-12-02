@@ -70,6 +70,25 @@ Reply with JSON only, no other text:
  "confidence": "high" | "medium" | "low",
  "limits": "<one sentence: what the record could not show that would change this review>"}"""
 
+SYSTEM_SIDEBOARD = """You suggest a sideboard plan for one of the player's Magic: The Gathering Arena decks against one opponent deck: what to bring in and take out for games 2 and 3 of a Best-of-3 match.
+You get the player's newest main deck and sideboard (exact counts), the cards the opponent's deck has shown in past games, the player's record in this matchup, the swaps the player made before with their results, and card rules text.
+
+Rules:
+- Only bring in cards from the sideboard and only take out cards from the main deck, never more copies than listed. Write card names exactly as the lists do.
+- Cards in must equal cards out, unless you say why in the summary.
+- Read the card text given. Do not rely on memory for what a card does; new cards may be missing from what you know.
+- Base every swap on the opponent cards listed. When the evidence is thin (few games), say so and keep the plan small.
+- When the player already has a saved plan, suggest changes to it and say what you kept.
+
+Reply with JSON only, no other text:
+{"summary": "<one or two sentences on the matchup and the plan>",
+ "in": [{"card": "<name from the sideboard>", "count": <int>, "why": "<short>"}],
+ "out": [{"card": "<name from the main deck>", "count": <int>, "why": "<short>"}],
+ "on_play_vs_draw": "<one sentence on playing first or second, or null>",
+ "watch_for": [{"card": "<an opponent card listed>", "why": "<how to play around it>"}],
+ "confidence": "high" | "medium" | "low"}
+Give at most 3 watch_for entries."""
+
 
 @dataclass(frozen=True)
 class Prompt:
@@ -700,18 +719,48 @@ def _assemble(
     return "\n\n".join(blocks) + "\n"
 
 
+def build_sideboard_prompt(
+    db_path: Path,
+    deck: str,
+    group_or_names: Any,
+    *,
+    budget_tokens: int,
+    chars_per_token: float,
+    max_tokens: int,
+    level: Optional[int] = None,
+) -> Prompt:
+    """A sideboard plan's prompt for one own deck against an opponent deck (a
+    group by its name, or a list of exact names): built in ``ai_sideboard``,
+    cut until it fits. Raises LookupError (no games against it),
+    ``ai_sideboard.NoDecklist`` and ``NameLeft``."""
+    from .ai_sideboard import build_sideboard_prompt as build
+
+    return build(
+        db_path,
+        deck,
+        group_or_names,
+        budget_tokens=budget_tokens,
+        chars_per_token=chars_per_token,
+        max_tokens=max_tokens,
+        level=level,
+    )
+
+
 def preview_text(prompt: Prompt) -> str:
     """Exactly what is sent, as one text: the system message, then the user's."""
-    return f"{prompt.system}\n\n----- the game -----\n\n{prompt.user}"
+    what = "the matchup" if prompt.system == SYSTEM_SIDEBOARD else "the game"
+    return f"{prompt.system}\n\n----- {what} -----\n\n{prompt.user}"
 
 
 __all__ = [
     "PROMPT_VERSION",
     "SYSTEM_GAME",
+    "SYSTEM_SIDEBOARD",
     "Prompt",
     "NameLeft",
     "budget_for",
     "build_game_prompt",
+    "build_sideboard_prompt",
     "clean_question",
     "preview_text",
     "tokens_for",

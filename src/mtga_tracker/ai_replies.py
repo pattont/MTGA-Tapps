@@ -9,6 +9,17 @@ the game:
 - an assessment outside good / mistake / unclear / unlucky becomes "unclear";
 - at most 6 moments and 3 takeaways.
 
+A sideboard plan is checked against the deck's newest list (``decklist``):
+
+- a card brought in must be in the sideboard, a card taken out in the main
+  deck (by name, either face, case aside), written back as the list spells it;
+- a card's lines on one side add up, and more copies than the list holds
+  drops the line;
+- a card on both sides is dropped from both;
+- a watch-for card the opponent was never seen with is dropped;
+- every dropped line is listed; the totals in and out are kept as they are
+  (``in_total``, ``out_total``), never evened out.
+
 A reply that is text but not JSON is kept as ``plain`` (shown as written,
 with "turn N" linked). An empty reply or an unclosed ``<think>`` block gives
 None: nothing usable, nothing is saved. There is no retry.
@@ -17,7 +28,7 @@ None: nothing usable, nothing is saved. There is no retry.
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .sideboard_plans import clean_card_name
 
@@ -27,6 +38,10 @@ ASSESSMENTS = ("good", "mistake", "unclear", "unlucky")
 CONFIDENCE = ("high", "medium", "low")
 #: The longest piece of text kept from one field.
 MAX_FIELD_CHARS = 2000
+#: A sideboard plan's lines on one side at most (``sideboard_plans.MAX_LINES``
+#: is 40; a sideboard holds 15 cards).
+MAX_SWAP_LINES = 15
+MAX_WATCH_FOR = 3
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _FENCE = re.compile(r"^\s*```[a-zA-Z0-9_-]*\s*$", re.MULTILINE)
@@ -184,6 +199,128 @@ def _usable_game(data: Dict[str, Any]) -> bool:
     return bool(data["verdict"] or data["answer"] or data["moments"] or data["takeaways"])
 
 
+def _count(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    text = str(value or "").strip().lower().rstrip("x").strip()
+    return int(text) if text.isdigit() else None
+
+
+def _pool(lines: Any) -> Dict[str, Tuple[str, int]]:
+    """A list's cards by every key a reply may name them by: card key -> (the
+    list's spelling, copies). ``lines`` is ``[{name, quantity}]`` or ``{name: copies}``."""
+    items = (
+        lines.items()
+        if isinstance(lines, dict)
+        else (
+            (line.get("name"), line.get("quantity"))
+            for line in lines or []
+            if isinstance(line, dict)
+        )
+    )
+    copies: Dict[str, int] = {}
+    for name, quantity in items:
+        if name:
+            spelled = clean_card_name(str(name))
+            copies[spelled] = copies.get(spelled, 0) + int(quantity or 0)
+    pool: Dict[str, Tuple[str, int]] = {}
+    for name, count in copies.items():
+        for key in card_keys([name]):
+            pool.setdefault(key, (name, count))
+    return pool
+
+
+def _swap_side(
+    raw_lines: Any, pool: Dict[str, Tuple[str, int]], where: str, dropped: List[str]
+) -> List[Dict[str, Any]]:
+    """One side's lines, checked against ``pool`` (the sideboard or the main deck)."""
+    merged: Dict[str, Dict[str, Any]] = {}
+    for raw in raw_lines if isinstance(raw_lines, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        card = _text(raw.get("card") or raw.get("name"))
+        if not card:
+            continue
+        count = _count(raw.get("count", raw.get("quantity")))
+        if count is None or count < 1:
+            dropped.append(f"{card}: no number of copies")
+            continue
+        found = pool.get(_card_key(card))
+        if found is None:
+            dropped.append(f"{count} {card}, which is not in your {where}")
+            continue
+        name, _copies = found
+        line = merged.get(name)
+        if line is None:
+            merged[name] = {"card": name, "count": count, "why": _text(raw.get("why"))}
+        else:
+            line["count"] += count
+            line["why"] = line["why"] or _text(raw.get("why"))
+    kept = []
+    for name, line in merged.items():
+        copies = pool[_card_key(name)][1]
+        if line["count"] > copies:
+            dropped.append(f"{line['count']} {name}: your {where} has {copies}")
+            continue
+        kept.append(line)
+    if len(kept) > MAX_SWAP_LINES:
+        dropped.append(f"{len(kept) - MAX_SWAP_LINES} lines past the first {MAX_SWAP_LINES}")
+        kept = kept[:MAX_SWAP_LINES]
+    return kept
+
+
+def _sideboard(
+    data: Dict[str, Any], decklist: Optional[dict], known: Optional[Set[str]]
+) -> Dict[str, Any]:
+    dropped: List[str] = []
+    decklist = decklist or {}
+    cards_in = _swap_side(data.get("in"), _pool(decklist.get("sideboard")), "sideboard", dropped)
+    cards_out = _swap_side(data.get("out"), _pool(decklist.get("main")), "main deck", dropped)
+    both = {line["card"] for line in cards_in} & {line["card"] for line in cards_out}
+    for name in sorted(both):
+        dropped.append(f"{name}, which it put both in and out")
+    cards_in = [line for line in cards_in if line["card"] not in both]
+    cards_out = [line for line in cards_out if line["card"] not in both]
+    watch: List[Dict[str, Any]] = []
+    raw_watch = data.get("watch_for")
+    for raw in raw_watch if isinstance(raw_watch, list) else []:
+        if isinstance(raw, dict):
+            card, why = _text(raw.get("card")), _text(raw.get("why"))
+        else:
+            card, why = None, _text(raw)
+        if not card and not why:
+            continue
+        if card and known is not None and _card_key(card) not in known:
+            dropped.append(f"watching for {card}, which they were never seen with")
+            continue
+        watch.append({"card": card, "why": why})
+    if len(watch) > MAX_WATCH_FOR:
+        dropped.append(
+            f"{len(watch) - MAX_WATCH_FOR} watch-for notes past the first {MAX_WATCH_FOR}"
+        )
+        watch = watch[:MAX_WATCH_FOR]
+    confidence = str(data.get("confidence") or "").strip().lower()
+    return {
+        "summary": _text(data.get("summary")) or "",
+        "in": cards_in,
+        "out": cards_out,
+        "in_total": sum(line["count"] for line in cards_in),
+        "out_total": sum(line["count"] for line in cards_out),
+        "on_play_vs_draw": _text(data.get("on_play_vs_draw")),
+        "watch_for": watch,
+        "confidence": confidence if confidence in CONFIDENCE else None,
+        "dropped": dropped,
+    }
+
+
+def _usable_sideboard(data: Dict[str, Any]) -> bool:
+    return bool(data["summary"] or data["in"] or data["out"])
+
+
 def parse_reply(
     raw: Optional[str],
     kind: str,
@@ -194,9 +331,9 @@ def parse_reply(
 ) -> Optional[ParsedReply]:
     """The reply as ``structured`` (checked JSON in ``data``) or ``plain``
     (its text); None when nothing usable came back. ``known_cards`` are the
-    card names in the game (any spelling ``card_keys`` accepts);
-    ``decklist`` is for the sideboard kind (stage 4)."""
-    del decklist  # read by the sideboard kind's checks
+    card names in the game (any spelling ``card_keys`` accepts), or for a
+    sideboard plan the opponent's cards seen; ``decklist`` is the sideboard
+    plan's list, ``{"main": [...], "sideboard": [...]}`` of ``{name, quantity}``."""
     text = strip_thinking(raw)
     if not text:
         return None
@@ -210,6 +347,12 @@ def parse_reply(
         known = card_keys(known_cards) if known_cards is not None else None
         checked = _game(data, total_turns, known)
         if not _usable_game(checked):
+            return ParsedReply("plain", None, unfenced, [])
+        return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
+    if kind == "sideboard":
+        known = card_keys(known_cards) if known_cards is not None else None
+        checked = _sideboard(data, decklist, known)
+        if not _usable_sideboard(checked):
             return ParsedReply("plain", None, unfenced, [])
         return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
     return ParsedReply("structured", data, unfenced, [])
