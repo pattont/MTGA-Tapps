@@ -21,6 +21,7 @@ import {
   quickToFold,
   repeatsDescription,
   shortFormat,
+  shownWeeks,
   sideText,
   sidesBeforeText,
   stripDensity,
@@ -233,6 +234,10 @@ describe('What repeats', () => {
     expect(deltaOf(3, 3)).toEqual({ text: 'same', tone: 'same' });
     expect(deltaOf(3, null)).toEqual({ text: '', tone: 'none' });
     expect(weekTitles([{ first: '2026-11-26', last: '2026-12-02' }], [4])).toEqual(['Nov 26 to Dec 2: 4']);
+    const many = Array.from({ length: 30 }, (_, index) => ({ first: `w${index}`, last: `w${index}` }));
+    const shown = shownWeeks(many, many.map((_, index) => index));
+    expect(shown.counts).toEqual([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+    expect(shown.weeks[0].first).toBe('w18');
   });
 
   it('leaves out a tracker row at 0 now and 0 before', () => {

@@ -10,6 +10,7 @@ import {
   offeredChips,
   shortDate,
   sideText,
+  shownWeeks,
   sidesBeforeText,
   tagGroupLabel,
   trackerRows,
@@ -34,9 +35,10 @@ function DeltaText({ count, before }: { count: number; before: number | null }) 
 }
 
 /** One small bar per week, oldest on the left. */
-function WeekBars({ data, counts }: { data: Pick<ReviewData, 'weeks'>; counts: readonly number[] }) {
+function WeekBars({ data, counts: all }: { data: Pick<ReviewData, 'weeks'>; counts: readonly number[] }) {
+  const { weeks, counts } = shownWeeks(data.weeks, all);
   const top = Math.max(1, ...counts);
-  const titles = weekTitles(data.weeks, counts);
+  const titles = weekTitles(weeks, counts);
   return (
     <span aria-label={`By week: ${titles.join('; ')}`} className="review-spark" role="img">
       {counts.map((count, index) => (
@@ -91,18 +93,18 @@ function CountRow({
       </span>
       <span className="review-row-count">{row.count}</span>
       <DeltaText before={row.before} count={row.count} />
-      <WeekBars counts={row.by_week} data={data} />
+      {data.weeks.length > 1 ? <WeekBars counts={row.by_week} data={data} /> : null}
     </button>
   );
 }
 
-function ColumnHeads({ first, hasBefore }: { first: string; hasBefore: boolean }) {
+function ColumnHeads({ first, hasBefore, weeks }: { first: string; hasBefore: boolean; weeks: boolean }) {
   return (
     <div aria-hidden="true" className="review-cols">
       <span>{first}</span>
       <span>Losses</span>
       <span>{hasBefore ? 'Before' : ''}</span>
-      <span>By week</span>
+      {weeks ? <span>By week</span> : null}
     </div>
   );
 }
@@ -316,6 +318,9 @@ export function WhatRepeats({
       ? candidate.kind === 'reason' && filter.label === candidate.label
       : candidate.kind === 'fact' && filter.key === candidate.key);
   const toggle = (candidate: LossFilter) => onFilter(isPressed(candidate) ? null : candidate);
+  // One week has nothing to chart: the column goes.
+  const weeks = data.weeks.length > 1;
+  const rowsClass = weeks ? 'review-rows' : 'review-rows review-rows-one-week';
 
   return (
     <div className="review-repeats">
@@ -325,15 +330,12 @@ export function WhatRepeats({
           <span>{data.with_reason ? `${lossesWord(data.with_reason)} with a reason` : 'reasons you pick'}</span>
         </div>
         {!data.ready ? (
-          <p className="review-plain">
-            Reasons need one tracker restart: it adds what this page stores to your database. Notes and tags
-            already count as reviewed.
-          </p>
+          <p className="review-plain">Reasons arrive after one tracker restart.</p>
         ) : empty ? (
           <EmptySaid actions={actions} data={data} />
         ) : (
-          <div className="review-rows">
-            <ColumnHeads first="Reason" hasBefore={hasBefore} />
+          <div className={rowsClass}>
+            <ColumnHeads first="Reason" hasBefore={hasBefore} weeks={weeks} />
             {said.map((row) => {
               const candidate: LossFilter = { kind: 'reason', label: row.label };
               return (
@@ -412,8 +414,8 @@ export function WhatRepeats({
           </div>
         ) : null}
         {rows.length ? (
-          <div className="review-rows">
-            <ColumnHeads first={`Of ${lossesWord(data.losses)}`} hasBefore={hasBefore} />
+          <div className={rowsClass}>
+            <ColumnHeads first={`Of ${lossesWord(data.losses)}`} hasBefore={hasBefore} weeks={weeks} />
             {rows.map((row) => {
               const candidate: LossFilter = { kind: 'fact', key: row.key, label: row.label };
               return (

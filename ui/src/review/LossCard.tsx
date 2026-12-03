@@ -266,18 +266,19 @@ export function LossCard({
               Nothing to learn
             </button>
           ) : null}
-          <span className="review-grow" />
-          <a aria-describedby={titleId} className="review-link" href={gameRouteHash(loss.game_id, returnHash)}>
-            Game page
-          </a>
-          <a
-            aria-describedby={titleId}
-            className="review-link review-replay-link replay-wide-only"
-            href={replayRouteHash(loss.game_id, { returnHash })}
-          >
-            <Play aria-hidden="true" />
-            Replay
-          </a>
+          <span className="review-card-links">
+            <a aria-describedby={titleId} className="review-link" href={gameRouteHash(loss.game_id, returnHash)}>
+              Game page
+            </a>
+            <a
+              aria-describedby={titleId}
+              className="review-link review-replay-link replay-wide-only"
+              href={replayRouteHash(loss.game_id, { returnHash })}
+            >
+              <Play aria-hidden="true" />
+              Replay
+            </a>
+          </span>
         </div>
       </div>
     </article>

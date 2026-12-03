@@ -14533,6 +14533,14 @@ select:not([multiple]):not([size]) {
   flex: 1;
 }
 
+/* Game page and Replay stay together at the right, wrapping as one. */
+.review-card-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
 .review-saved-line {
   display: inline-flex;
   align-items: center;
@@ -14942,6 +14950,11 @@ select:not([multiple]):not([size]) {
   grid-template-columns: minmax(0, 1fr) 34px 58px 64px;
   gap: 4px 10px;
   align-items: center;
+}
+
+.review-rows-one-week .review-cols,
+.review-rows-one-week .review-row {
+  grid-template-columns: minmax(0, 1fr) 34px 58px;
 }
 
 .review-cols {

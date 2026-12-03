@@ -448,6 +448,18 @@ export function deltaOf(count: number, before: number | null): Delta {
   return change > 0 ? { text: `${change} more`, tone: 'up' } : { text: `${-change} fewer`, tone: 'down' };
 }
 
+/** The most weeks a row draws: a longer period shows its newest 12. */
+export const MAX_WEEK_BARS = 12;
+
+/** The weeks a row's bars draw (the newest `MAX_WEEK_BARS`), with their counts. */
+export function shownWeeks(
+  weeks: readonly { first: string; last: string }[],
+  counts: readonly number[],
+): { weeks: { first: string; last: string }[]; counts: number[] } {
+  const from = Math.max(0, counts.length - MAX_WEEK_BARS);
+  return { weeks: weeks.slice(from), counts: counts.slice(from) };
+}
+
 /** The bars' tooltips: "Nov 26 to Dec 2: 4". */
 export function weekTitles(weeks: readonly { first: string; last: string }[], counts: readonly number[]): string[] {
   return counts.map((count, index) => {
