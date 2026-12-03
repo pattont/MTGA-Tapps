@@ -6,7 +6,7 @@ import pytest
 import requests
 
 from mtga_deck_downloader.config import AppConfig, DEFAULT_YOUTUBE_CREATORS, load_config
-from mtga_deck_downloader.models import MatchFormat
+from mtga_deck_downloader.models import DeckEntry, MatchFormat
 from mtga_deck_downloader.providers.youtube import YouTubeProvider
 from mtga_deck_downloader.scrapers.common import ScrapeError
 from mtga_deck_downloader.scrapers.youtube import (
@@ -21,6 +21,9 @@ from mtga_deck_downloader.scrapers.youtube import (
 from mtga_deck_downloader.scrapers.youtube_decklist import (
     clean_video_title,
     import_deck_name,
+    moxfield_deck_url,
+    moxfield_from_notes,
+    moxfield_note,
     parse_description,
 )
 from mtga_deck_downloader.youtube_channels import channel_videos_url
@@ -465,3 +468,181 @@ def test_embedded_json_decodes_full_multiline_description():
         )
         == value
     )
+
+
+MOXFIELD_URL = "https://moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Decklist:\nhttps://moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ",
+        "List: http://www.moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ/primer?utm_source=yt",
+        "(moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ/)",
+        "Deck https://WWW.Moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ#main",
+        "https://moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ?b=1 then "
+        "https://moxfield.com/decks/SecondDeck000000000000",
+    ],
+)
+def test_moxfield_deck_link_forms(text):
+    assert moxfield_deck_url(text) == MOXFIELD_URL
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Follow me https://moxfield.com/users/mtgjace",
+        "https://www.moxfield.com/users/mtgjace/decks",
+        "https://notmoxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ",
+        "https://evil.example/moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ",
+        "https://cdn.moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ",
+        "Browse https://moxfield.com/decks/public",
+        "No link at all",
+    ],
+)
+def test_profiles_and_other_hosts_are_not_deck_links(text):
+    assert moxfield_deck_url(text) is None
+
+
+def test_profile_link_is_skipped_for_a_later_deck_link():
+    text = "https://moxfield.com/users/mtgjace\nhttps://moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ"
+    assert moxfield_deck_url(text) == MOXFIELD_URL
+
+
+def video(video_id, title, description):
+    return {
+        "videoDetails": {
+            "videoId": video_id,
+            "channelId": CHANNEL_ID,
+            "title": title,
+            "shortDescription": description,
+        }
+    }
+
+
+def fetch_videos(monkeypatch, videos):
+    scraper = YouTubeScraper()
+    monkeypatch.setattr(
+        scraper,
+        "_listing",
+        lambda *args: ChannelListing(list(videos), CHANNEL_ID, "Hello Good Game", {}),
+    )
+    monkeypatch.setattr(
+        scraper, "_metadata", lambda session, video_id, *args: video(video_id, *videos[video_id])
+    )
+    return scraper.fetch_creator_decks(DEFAULT_YOUTUBE_CREATORS[0])
+
+
+def test_description_list_wins_over_a_moxfield_link(monkeypatch):
+    decks = fetch_videos(
+        monkeypatch,
+        {"video000000": ("Ramp | Standard", f"Deck\n60 Forest\n\nAlso on {MOXFIELD_URL}")},
+    )
+    assert decks[0].deck_text == "About\nName Ramp (HGG)\n\nDeck\n60 Forest"
+    assert "Moxfield" not in decks[0].notes
+
+
+class StubMoxfield:
+    def __init__(self, text=None, error=None):
+        self.text, self.error, self.urls = text, error, []
+
+    def fetch_deck_text(self, url):
+        self.urls.append(url)
+        if self.error:
+            raise self.error
+        return self.text
+
+
+def youtube_provider(monkeypatch, moxfield):
+    monkeypatch.setattr("mtga_deck_downloader.providers.youtube.load_config", lambda: AppConfig(()))
+    provider = YouTubeProvider()
+    provider._moxfield = moxfield
+    return provider
+
+
+def test_link_only_video_lists_without_a_request_and_opens_the_moxfield_deck(monkeypatch):
+    description = (FIXTURES / "moxfield_link.txt").read_text()
+    decks = fetch_videos(
+        monkeypatch,
+        {
+            "6exGAW07WKk": ("New Way to Play Dimir Control in Standard!", description),
+            "video000001": ("Talk show", "No deck in this one"),
+        },
+    )
+    assert len(decks) == 1 and not decks.warnings
+    deck = decks[0]
+    assert deck.deck_text is None
+    assert deck.source_url == "https://www.youtube.com/watch?v=6exGAW07WKk"
+    assert deck.format_label == "Standard"
+    assert deck.name == "New Way to Play Dimir Control in Standard!"
+
+    moxfield = StubMoxfield("About\nName TRK - Dimir Gift\n\nDeck\n4 Demonic Pact\n56 Island")
+    hydrated = youtube_provider(monkeypatch, moxfield).hydrate_deck(deck)
+    assert moxfield.urls == [MOXFIELD_URL]
+    assert hydrated.deck_text == (
+        "About\nName New Way to Play Dimir Control in Standard! (HGG)\n\n"
+        "Deck\n4 Demonic Pact\n56 Island"
+    )
+    assert hydrated.source_url == deck.source_url and hydrated.name == deck.name
+
+
+def test_board_lines_without_an_arena_export_get_the_import_name(monkeypatch):
+    decks = fetch_videos(monkeypatch, {"video000000": ("Gift", f"List {MOXFIELD_URL}")})
+    provider = youtube_provider(monkeypatch, StubMoxfield("Deck\n60 Island"))
+    assert provider.hydrate_deck(decks[0]).deck_text == "About\nName Gift (HGG)\n\nDeck\n60 Island"
+
+
+def test_rejected_list_falls_back_to_the_link_and_still_fails_without_one(monkeypatch):
+    decks = fetch_videos(
+        monkeypatch,
+        {
+            "video000000": ("Linked", f"Deck\n59 Forest\n\n{MOXFIELD_URL}"),
+            "video000001": ("Broken", "Deck\n59 Forest"),
+        },
+    )
+    assert [deck.name for deck in decks] == ["Linked"]
+    assert decks[0].deck_text is None
+    assert decks.warnings and not decks.cacheable
+
+
+@pytest.mark.parametrize(
+    "moxfield",
+    [
+        StubMoxfield(error=requests.HTTPError("404 Client Error")),
+        StubMoxfield(error=ScrapeError("Cloudflare")),
+        StubMoxfield(text=None),
+    ],
+)
+def test_failed_moxfield_fetch_only_fails_that_deck(monkeypatch, moxfield):
+    decks = fetch_videos(
+        monkeypatch,
+        {
+            "video000000": ("Private deck", f"Deck: {MOXFIELD_URL}"),
+            "video000001": ("Ramp", "Deck\n60 Forest"),
+        },
+    )
+    assert [deck.name for deck in decks] == ["Private deck", "Ramp"]
+    assert decks.cacheable and not decks.warnings
+    provider = youtube_provider(monkeypatch, moxfield)
+    with pytest.raises(ScrapeError, match="Moxfield deck linked from this video"):
+        provider.hydrate_deck(decks[0])
+    assert provider.hydrate_deck(decks[1]) is decks[1]
+
+
+def test_hydration_only_follows_a_moxfield_note(monkeypatch):
+    moxfield = StubMoxfield("Deck\n60 Island")
+    provider = youtube_provider(monkeypatch, moxfield)
+    plain = DeckEntry(
+        name="Talk",
+        source_site="youtube.com",
+        source_url="https://www.youtube.com/watch?v=video000000",
+        format_label="Unknown",
+        notes="Creator: HGG | Video title: Talk https://moxfield.com/decks/49aqOK71g0uxaK-aGyCTFQ",
+    )
+    assert provider.hydrate_deck(plain) is plain
+    assert moxfield_from_notes(moxfield_note("x", "https://moxfield.com/decks/public", "N")) is None
+    assert moxfield_from_notes(moxfield_note("A | B", MOXFIELD_URL, "Gift (HGG)")) == (
+        MOXFIELD_URL,
+        "Gift (HGG)",
+    )
+    assert moxfield.urls == []

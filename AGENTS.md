@@ -1710,6 +1710,15 @@ Primary code paths:
   imported when it contains at least ten card rows. Headerless Brawl lists are
   skipped because the commander cannot be identified. Strip title emoji with
   the bundled `emoji` dependency.
+  One or the other per video: a list the parser accepts wins; otherwise the
+  first Moxfield deck link (`moxfield_deck_url`: `moxfield.com/decks/<id>`, never
+  a `/users/` profile) lists the video with no `deck_text`, the link and import
+  name carried in `notes` (`moxfield_note` / `moxfield_from_notes`), and
+  `YouTubeProvider.hydrate_deck` fetches it only when the deck is opened, through
+  the Moxfield provider's `MoxfieldScraper.fetch_deck_text` (no second client),
+  so listing a creator makes no Moxfield request. A failed fetch raises
+  `ScrapeError` on open and the Source link (the video) stays. A video with
+  neither is skipped (a rejected list raises its error, as before).
   Reuse the existing 10-minute dashboard memory cache; failed/partial fetches
   show warnings and are not cached. UI uses a simple loading message, no progress
   bar. The README covers creator setup; regression fixtures live in

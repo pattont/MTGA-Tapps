@@ -19,6 +19,8 @@ from mtga_deck_downloader.scrapers.youtube_decklist import (
     clean_video_title,
     format_from_video,
     import_deck_name,
+    moxfield_deck_url,
+    moxfield_note,
     parse_description,
 )
 from mtga_deck_downloader.youtube_channels import channel_videos_url
@@ -269,13 +271,23 @@ class YouTubeScraper:
                 title = details["title"]
                 description = details["shortDescription"]
                 label = format_from_video(title, description)
-                parsed = parse_description(description, label)
-                if parsed is None:
+                try:
+                    parsed = parse_description(description, label)
+                    rejected = None
+                except ValueError as exc:
+                    parsed, rejected = None, exc
+                # A list in the description wins; otherwise its Moxfield deck,
+                # fetched only when the deck is opened (YouTubeProvider.hydrate_deck).
+                moxfield_url = None if parsed else moxfield_deck_url(description)
+                if parsed is None and moxfield_url is None:
+                    if rejected:
+                        raise rejected
                     return None
                 display_name = listing.name or creator.name
                 name = clean_video_title(title)
                 imported = import_deck_name(title, creator.short_name or display_name)
                 date = payload.get("microformat", {}).get("playerMicroformatRenderer", {})
+                notes = f"Creator: {display_name} | Video title: {title}"
                 return DeckEntry(
                     name=name,
                     source_site="youtube.com",
@@ -284,8 +296,8 @@ class YouTubeScraper:
                     player_name=display_name,
                     event_date=(date.get("publishDate") or date.get("uploadDate") or "")[:10]
                     or None,
-                    deck_text=f"About\nName {imported}\n\n{parsed.text}",
-                    notes=f"Creator: {display_name} | Video title: {title}",
+                    deck_text=f"About\nName {imported}\n\n{parsed.text}" if parsed else None,
+                    notes=moxfield_note(notes, moxfield_url, imported) if moxfield_url else notes,
                 )
 
             decks = {}

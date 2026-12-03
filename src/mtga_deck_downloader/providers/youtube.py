@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
+from importlib import import_module
+from threading import Lock
 
 from mtga_deck_downloader.config import load_config
 from mtga_deck_downloader.models import DeckEntry, DeckFetchResult, DeckSource, MatchFormat
@@ -14,6 +17,25 @@ class YouTubeProvider(DeckProvider):
     homepage = "https://www.youtube.com/"
 
     _scraper_path = "mtga_deck_downloader.scrapers.youtube.YouTubeScraper"
+    _moxfield_path = "mtga_deck_downloader.scrapers.moxfield.MoxfieldScraper"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._moxfield_instance = None
+        self._moxfield_lock = Lock()
+
+    @property
+    def _moxfield(self):
+        """The Moxfield provider's scraper, built on the first linked deck opened."""
+        with self._moxfield_lock:
+            if self._moxfield_instance is None:
+                module_name, class_name = self._moxfield_path.rsplit(".", 1)
+                self._moxfield_instance = getattr(import_module(module_name), class_name)()
+            return self._moxfield_instance
+
+    @_moxfield.setter
+    def _moxfield(self, value) -> None:
+        self._moxfield_instance = value
 
     @property
     def source_picker_title(self) -> str:
@@ -61,11 +83,38 @@ class YouTubeProvider(DeckProvider):
             creator or random.choice(creators), limit=min(limit, 15)
         )
 
+    def hydrate_deck(self, deck: DeckEntry) -> DeckEntry:
+        """A video with no list in its description lists its Moxfield deck, fetched here."""
+        if deck.source_site != "youtube.com" or deck.deck_text:
+            return deck
+        from mtga_deck_downloader.providers.moxfield import MoxfieldProvider
+        from mtga_deck_downloader.scrapers.common import ScrapeError
+        from mtga_deck_downloader.scrapers.youtube_decklist import moxfield_from_notes
+
+        linked = moxfield_from_notes(deck.notes)
+        if linked is None:
+            return deck
+        deck_url, import_name = linked
+        try:
+            deck_text = self._moxfield.fetch_deck_text(deck_url)
+        except Exception as exc:
+            raise ScrapeError(
+                f"The Moxfield deck linked from this video could not be loaded ({exc})."
+            ) from exc
+        if not deck_text:
+            raise ScrapeError("The Moxfield deck linked from this video has no cards.")
+        return replace(
+            deck, deck_text=MoxfieldProvider._with_import_deck_name(deck_text, import_name)
+        )
+
     def result_view_config(self, source=None, *, variants=False, parent=None) -> ResultViewConfig:
         return ResultViewConfig(
             title="Creator Decks",
             show_notes=False,
-            helper_text="Decklists from the latest 15 video descriptions. Videos without a complete list are skipped.",
+            helper_text=(
+                "Decklists from the latest 15 video descriptions, or the Moxfield deck a"
+                " description links to. Videos with neither are skipped."
+            ),
         )
 
 

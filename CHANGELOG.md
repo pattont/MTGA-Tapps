@@ -107,6 +107,10 @@ An AI can now give you a second opinion on a game, read your last losses with a 
 - **Stream Kit: Copy link and Preview sit at the bottom of every widget card.** Each widget's link and buttons now line up with the card beside it instead of following that widget's options.
 - **Buy on Paper: truer Card Kingdom prices.** A printing counts as in stock only while Card Kingdom has near-mint copies, since the price shown is the near-mint price; a cheaper printing with only played copies left no longer sets the total.
 
+### Deck Finder
+
+- **YouTube videos that link a Moxfield deck.** A creator video with no decklist in its description but a link to a Moxfield deck (public or unlisted) now shows up, and opening it loads that deck's cards from Moxfield. A list written in the description still comes first. If the linked deck cannot be loaded, the video's Source link still opens it on YouTube.
+
 ## 0.7.8
 
 **An opponent panel in the overlay, records that count today instead of a "session", a Challenges page for games with friends, and pages that stay quick with tens of thousands of games.**

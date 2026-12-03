@@ -25,6 +25,15 @@ _FORMATS = (
     "Draft",
     "Sealed",
 )
+# A deck page on moxfield.com or www.moxfield.com, never a /users/ profile or another host.
+_MOXFIELD_DECK = re.compile(
+    r"(?<![\w./@-])(?:https?://)?(?:www\.)?moxfield\.com/decks/([A-Za-z0-9_-]{4,64})(?![\w-])",
+    re.IGNORECASE,
+)
+_MOXFIELD_PAGES = {"public", "personal"}  # Moxfield's own deck listings
+_MOXFIELD_NOTE = re.compile(
+    r" \| Moxfield deck: https://moxfield\.com/decks/([A-Za-z0-9_-]{4,64}) \| Import name: ([^\n]+)\Z"
+)
 
 
 @dataclass(frozen=True)
@@ -92,6 +101,26 @@ def clean_video_title(title: str) -> str:
         else:
             break
     return re.sub(r"\s+", " ", " | ".join(part.strip() for part in parts)).strip(" |–—-")
+
+
+def moxfield_deck_url(description: str) -> str | None:
+    """The first Moxfield deck link in a description, as a canonical URL."""
+    for match in _MOXFIELD_DECK.finditer(description):
+        if match[1].lower() not in _MOXFIELD_PAGES:
+            return f"https://moxfield.com/decks/{match[1]}"
+    return None
+
+
+def moxfield_note(notes: str, deck_url: str, import_name: str) -> str:
+    """Carry the linked deck and its import name to hydration on the entry itself."""
+    return f"{notes} | Moxfield deck: {deck_url} | Import name: {import_name}"
+
+
+def moxfield_from_notes(notes: str | None) -> tuple[str, str] | None:
+    match = _MOXFIELD_NOTE.search(notes or "")
+    if not match or match[1].lower() in _MOXFIELD_PAGES or not match[2].strip():
+        return None
+    return f"https://moxfield.com/decks/{match[1]}", match[2].strip()
 
 
 def import_deck_name(title: str, creator_label: str) -> str:

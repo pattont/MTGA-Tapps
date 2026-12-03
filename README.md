@@ -438,7 +438,8 @@ setup.
 YouTube's **Creators** picker starts with **Hello Good Game** and **Sloth**.
 It reads decklists from the latest 15 video descriptions without an API key,
 cleans title emojis and set/platform suffixes, and adds `(HGG)` or `(Sloth)`
-to the imported deck name. Add another channel URL or `@handle` in Settings,
+to the imported deck name. A video whose description has no list but links a
+Moxfield deck shows that deck instead, loaded from Moxfield when you open it. Add another channel URL or `@handle` in Settings,
 one creator per line.
 
 ![Deck Finder in the dashboard](docs/images/deck-finder.png)
