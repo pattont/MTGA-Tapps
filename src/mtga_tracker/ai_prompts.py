@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from . import name_scrub
+from . import name_scrub, review_store
 from .name_scrub import NameLeft
 
 PROMPT_VERSION = 1
@@ -487,7 +487,14 @@ def game_prompt_from_detail(
     own_deck = free(me.get("deck_name") or "", "your deck's name")
     opp_deck = free(opp.get("deck_label") or "", "the opponent's deck name")
     note = free(annotation.get("note") or "", "your note")
-    tags = [free(tag, "your tags") for tag in annotation.get("tags") or [] if str(tag).strip()]
+    # The tags, then the reasons picked on the Review page that no tag says.
+    tags = [
+        free(tag, "your tags")
+        for tag in review_store.tags_with_reasons(
+            annotation.get("tags") or [], detail.get("reasons") or []
+        )
+        if str(tag).strip()
+    ]
     asked = free(question or "", "your question") if question else ""
     _check_names(parts, opponent_names + player_names)
 

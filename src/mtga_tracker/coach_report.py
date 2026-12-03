@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
-from . import dashboard, deck_names_games
+from . import dashboard, deck_names_games, review_store
 from .format_normalizer import format_label
 from .name_scrub import scrub
 
@@ -232,9 +232,13 @@ def _loss_rows(
     params: List[Any],
     hide_names: bool,
     names: Optional[Dict[str, Tuple[List[str], List[str]]]] = None,
+    with_reasons: bool = True,
 ) -> List[Dict[str, Any]]:
     """Every loss in view, newest first, with its notes and its draw numbers.
-    ``names`` collects each game's names to take out (opponent's, player's)."""
+    ``names`` collects each game's names to take out (opponent's, player's).
+    ``tags`` holds the game's tags, then the reasons picked on the Review page
+    that no tag already says (``review_store.tags_with_reasons``), through the
+    same name rule; ``with_reasons=False`` leaves the reasons out."""
     has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
@@ -275,6 +279,7 @@ def _loss_rows(
         return []
     letters = dashboard._opponent_letters(conn, (row[0] for row in rows))
     quality = dashboard._draw_quality_batch(conn, [(row[7], row[8]) for row in rows])
+    picked = review_store.reasons_by_game(conn, (row[0] for row in rows)) if with_reasons else {}
     out: List[Dict[str, Any]] = []
     for (
         game_id,
@@ -340,7 +345,13 @@ def _loss_rows(
                 "expected_lands_seen": seen.get("expected_lands_seen") if seen else None,
                 "flags": flags,
                 "note": clean(note).strip(),
-                "tags": [clean(tag).strip() for tag in str(tags or "").split(",") if tag.strip()],
+                "tags": [
+                    clean(tag).strip()
+                    for tag in review_store.tags_with_reasons(
+                        [tag for tag in str(tags or "").split(",") if tag.strip()],
+                        picked.get(str(game_id), []),
+                    )
+                ],
             }
         )
     return out

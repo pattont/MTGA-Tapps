@@ -251,6 +251,17 @@ def build_requests(
                 ("coach.deck", lambda: coach_report.coach_report(db_path, deck=top_deck))
             )
         requests.append(("coach.days-30", lambda: coach_report.coach_report(db_path, days=30)))
+    # The Review page (a checkout from before it has none): all time, the last
+    # 30 days, and one deck.
+    try:
+        from mtga_tracker import review
+    except ImportError:
+        review = None
+    if review is not None:
+        requests.append(("review.all", lambda: review.review_payload(db_path)))
+        requests.append(("review.days-30", lambda: review.review_payload(db_path, days=30)))
+        if top_deck:
+            requests.append(("review.deck", lambda: review.review_payload(db_path, deck=top_deck)))
     # Distinct names can share a slug; keep every request.
     seen: Dict[str, int] = {}
     unique: List[Tuple[str, Callable[[], Any]]] = []

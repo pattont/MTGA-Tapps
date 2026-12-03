@@ -46,7 +46,7 @@ from .draw_quality import (
 )
 from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
-from . import deck_names_file, deck_names_games, game_derived
+from . import deck_names_file, deck_names_games, game_derived, review_store
 from .deck_names import deck_types as _deck_types
 from .deck_names import group_of as _deck_group
 from . import match_results as match_rules
@@ -4977,6 +4977,9 @@ RESET_TABLES = (
     "deck_name_renames",
     # Saved Second Opinion answers: they describe games a reset deletes.
     "ai_reviews",
+    # The Review page's reasons and nothing-to-learn flags, per game.
+    "game_reasons",
+    "game_review_state",
 )
 
 #: Tables a reset leaves alone, on purpose. Every table in the schema is in
@@ -5000,6 +5003,8 @@ RESET_KEPT_TABLES = (
     "sideboard_plan_cards",
     # The AI usage log: money already spent, which a reset must not hide.
     "ai_usage",
+    # The player's own review reasons: their words, offered on later losses.
+    "review_reasons",
 )
 
 
@@ -5966,7 +5971,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     )
     opponent_payload.setdefault("deck_match", None)
     opponent_payload.setdefault("deck_match_source", None)
-    return {
+    payload = {
         "game": game,
         "match_games": match_games,
         "multi_account": int(distinct_accounts or 0) > 1,
@@ -5989,6 +5994,12 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
         "timeline": timeline,
         "life_curve": life_curve,
     }
+    # The Review page's reasons (review_store): only with its tables, so an
+    # older database's payload is what it was.
+    review_fields = review_store.game_fields(db_path, game_id, draw_quality)
+    if review_fields is not None:
+        payload.update(review_fields)
+    return payload
 
 
 def opponent_detail(
@@ -8119,6 +8130,18 @@ _FINGERPRINT_DECK_MATCH_SQL = """,
    FROM participants)"""
 
 
+#: The Review page's tables (``review_store``), every row in key order.
+_FINGERPRINT_REVIEW_SQL = """
+SELECT
+  (SELECT GROUP_CONCAT(game_id || char(30) || reason, char(31))
+   FROM (SELECT game_id, reason FROM game_reasons ORDER BY game_id, reason)),
+  (SELECT GROUP_CONCAT(game_id || char(30) || nothing_to_learn, char(31))
+   FROM (SELECT game_id, nothing_to_learn FROM game_review_state ORDER BY game_id)),
+  (SELECT GROUP_CONCAT(label || char(30) || hidden, char(31))
+   FROM (SELECT label, hidden FROM review_reasons ORDER BY id))
+"""
+
+
 def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional[Tuple[Any, ...]]:
     """Cheap snapshot of "has anything the read endpoints depend on changed?".
     None when it cannot be computed (missing table on an old DB) — callers
@@ -8140,6 +8163,11 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                 if deck_match and _table_exists(conn, deck_names_games.RENAMES_TABLE)
                 else []
             )
+            review = (
+                conn.execute(_FINGERPRINT_REVIEW_SQL).fetchone()
+                if review_store.tables_ready(conn)
+                else None
+            )
         if row is None:
             return None
         values = tuple(row)
@@ -8152,6 +8180,13 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                 text += "\x1c" + "\x1f".join(f"{source}\x1e{target}" for source, target in renames)
             names = text.encode("utf-8", "surrogatepass")
             values = values[:-1] + (hashlib.blake2b(names, digest_size=16).hexdigest(),)
+        if review is not None:
+            # The Review page's reasons, flags and own reasons (migration 46),
+            # as one digest, before the deck-name term; a database without the
+            # tables adds nothing.
+            text = "\x1c".join(str(part or "") for part in review).encode("utf-8", "surrogatepass")
+            term = (hashlib.blake2b(text, digest_size=16).hexdigest(),)
+            values = values[:-1] + term + values[-1:] if deck_match else values + term
         # The games a page hides follow Settings → Saved game modes.
         return values + (_hidden_mode_keys(),)
     except (sqlite3.Error, OSError):
@@ -9021,6 +9056,52 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
+        if parsed.path in review_store.POST_PATHS:
+            # The Review page's reasons and flags. Same guard as the other
+            # writes: only the local dashboard, JSON only, at most 64 KB.
+            origin = urlparse(self.headers.get("Origin") or "")
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or content_type != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard to review games."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65_536:
+                    raise ValueError("Invalid body size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Body must be a JSON object of at most 64 KB."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                handled = review_store.handle_post(parsed.path, payload, self.db_path)
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
+            status, body = handled or (404, {"error": "Unknown review action."})
+            # The write is committed: drop what was built before it.
+            clear_response_cache()
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
         if parsed.path in ("/api/sideboard-plans", "/api/sideboard-plans/remove"):
             # The player's sideboard plans. Same guard as the other writes:
             # only the local dashboard, and JSON only. Plans are read outside
@@ -9792,6 +9873,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             try:
                 status, body = coach_report.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, b'{"error": "Not found"}')
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                status = 500
+                body = json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode("utf-8")
+            _send_bytes(
+                self, status, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
+            return
+        if request_path == "/api/review":
+            # The Review page's data (review.py), cached like the pages.
+            from . import review
+
+            try:
+                status, body = review.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path
                 ) or (404, b'{"error": "Not found"}')
             except Exception as exc:  # noqa: BLE001

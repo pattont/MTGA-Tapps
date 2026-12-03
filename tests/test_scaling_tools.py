@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mtga_tracker import coach_report, dashboard
+from mtga_tracker import coach_report, dashboard, review, review_store
 from tests.test_dashboard import _sample_dashboard_db
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -125,6 +125,19 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
         )
     games_before = _counts(source)["games"]
     limit = 100
+    # A reason, a flag and older tags on every loss, for the Review page.
+    with sqlite3.connect(source) as conn:
+        losses = [row[0] for row in conn.execute("SELECT id FROM games WHERE outcome = 'loss'")]
+        conn.executemany(
+            "INSERT INTO game_reasons (game_id, reason, created_at) VALUES (?, 'Misplay', '2026-01-01')",
+            [(game_id,) for game_id in losses],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO game_annotations (game_id, note, tags, updated_at) "
+            "VALUES (?, 'Noted.', 'Shuffler', '2026-01-01 10:00:00')",
+            [(game_id,) for game_id in losses],
+        )
+    assert losses
     factor = limit // games_before + 20
     db_path = tmp_path / "scaled.sqlite3"
     build_scaled_db.scale_database(source, db_path, factor)
@@ -144,6 +157,8 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "search": dashboard.global_search(db_path, "Boros", 8),
                     "coach": coach_report.coach_report(db_path, deck="Boros Mouse"),
                     "coach_all": coach_report.coach_report(db_path),
+                    "review": review.review_payload(db_path),
+                    "review_deck": review.review_payload(db_path, deck="Boros Mouse"),
                 },
                 sort_keys=True,
                 default=str,
@@ -170,6 +185,16 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     # The coach report's losses are read in more than one slice of ids.
     assert len(unlimited["coach_all"]["loss_games"]) > 40
     assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
+    # The Review page reads every loss, its reasons and its tags in slices.
+    assert unlimited["review"]["losses"] > 40
+    assert unlimited["review"]["with_reason"] == unlimited["review"]["losses"]
+    assert unlimited["review"]["older_tags"][0]["games"] == unlimited["review"]["losses"]
+    conn = sqlite3.connect(db_path)
+    try:
+        many = [row[0] for row in conn.execute("SELECT id FROM games WHERE outcome = 'loss'")]
+        assert len(review_store.reasons_by_game(conn, many)) == len(many) > 40
+    finally:
+        conn.close()
 
 
 def test_in_chunks_puts_every_id_in_exactly_one_slice(monkeypatch):
