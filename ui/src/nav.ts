@@ -26,12 +26,11 @@ export const dashboardNavItems: AppNavItem[] = [
 ];
 // The Review page is not in this list: it is a launcher tile above Replay in AppShell.
 
-// The Review page (#/review): its three sections.
+// The Review page (#/review): the way back and the list. Your losses and What
+// repeats sit on either side of it on the page, so they need no entry.
 export const reviewNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'review-losses', label: 'Your losses' },
   { id: 'review-queue', label: 'To review' },
-  { id: 'review-repeats', label: 'What repeats' },
 ];
 
 export const challengesNavItems: AppNavItem[] = [

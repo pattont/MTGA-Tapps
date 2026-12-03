@@ -30,14 +30,12 @@ describe('dashboardNavItems', () => {
 });
 
 describe('reviewNavItems', () => {
-  it('is not in the dashboard section list (a sidebar tile opens it) and lists its sections', () => {
+  it('is not in the dashboard section list (a sidebar tile opens it) and holds the way back and the list', () => {
     expect(dashboardNavItems.some((item) => item.id === 'review')).toBe(false);
     expect(dashboardNavItems.at(-1)).toEqual({ id: 'all-games', label: 'All Games', route: '#/games' });
-    expect(reviewNavItems.map((item) => item.label)).toEqual([
-      '← Back to dashboard',
-      'Your losses',
-      'To review',
-      'What repeats',
+    expect(reviewNavItems).toEqual([
+      { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
+      { id: 'review-queue', label: 'To review' },
     ]);
   });
 });
