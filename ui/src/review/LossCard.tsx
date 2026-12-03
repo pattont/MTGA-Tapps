@@ -304,7 +304,9 @@ export function SharePill({
 export function LossFacts({ loss }: { loss: ReviewLoss }) {
   const lands = landBar(loss);
   const verdict = landVerdict(loss.flags);
-  const mulligan = mulliganText(loss.mulligans);
+  const flags = worthTexts(loss);
+  // A win flagged for its mulligan says so once, in the flag.
+  const mulligan = flags.some((flag) => flag.key === 'mulligan') ? null : mulliganText(loss.mulligans);
   return (
     <div className="review-facts">
       {loss.went_first === null ? null : loss.went_first ? (
@@ -342,7 +344,7 @@ export function LossFacts({ loss }: { loss: ReviewLoss }) {
       {verdict === 'land_streak' ? <Badge tone="streak">Land streak</Badge> : null}
       {mulligan ? <Badge tone="mull">{mulligan}</Badge> : null}
       {loss.after_two_losses ? <span className="review-fact">After two losses in a row</span> : null}
-      {worthTexts(loss).map((flag) => (
+      {flags.map((flag) => (
         <span key={flag.key} className="review-fact review-worth" title="Why the tracker hands this win over for a look">
           <Eye aria-hidden="true" />
           {flag.text}

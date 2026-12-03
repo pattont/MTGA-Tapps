@@ -41,15 +41,24 @@ export function lossesSaw(data: Pick<ReviewData, 'result' | 'tracker_saw'>): Tra
   return isWins(data) ? null : (data.tracker_saw as TrackerSaw);
 }
 
-/** A win's flags as its pills say them: "Won at 3 life", "After a mulligan", "Against your toughest matchup". */
-export function worthTexts(loss: Pick<ReviewLoss, 'worth_a_look' | 'player_life'>): { key: WorthKey; text: string }[] {
+/**
+ * A win's flags as its pills say them: "Won at 3 life", "After a mulligan"
+ * ("After a mulligan to 5" for two or more), "Against your toughest matchup".
+ * The mulligan flag stands in for the card's Mulligan badge.
+ */
+export function worthTexts(
+  loss: Pick<ReviewLoss, 'worth_a_look' | 'player_life'> & Partial<Pick<ReviewLoss, 'mulligans'>>,
+): { key: WorthKey; text: string }[] {
+  const mulligans = loss.mulligans ?? 0;
   return (loss.worth_a_look ?? []).map((key) => ({
     key,
     text:
       key === 'low_life'
         ? `Won at ${loss.player_life ?? 'low'} life`
         : key === 'mulligan'
-          ? 'After a mulligan'
+          ? mulligans >= 2
+            ? `After a mulligan to ${Math.max(0, 7 - mulligans)}`
+            : 'After a mulligan'
           : 'Against your toughest matchup',
   }));
 }

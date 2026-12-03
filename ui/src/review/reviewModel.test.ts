@@ -325,6 +325,7 @@ describe('the wins', () => {
     expect(worthTexts(wins[1]).map((flag) => flag.text)).toEqual(['After a mulligan', 'Against your toughest matchup']);
     expect(worthTexts(wins[0]).map((flag) => flag.text)).toEqual(['Won at 3 life']);
     expect(worthTexts(loss('a'))).toEqual([]);
+    expect(worthTexts(win('m', { worth_a_look: ['mulligan'], mulligans: 2 })).map((flag) => flag.text)).toEqual(['After a mulligan to 5']);
   });
 
   it('counts the wins’ tracker facts as review.py does', () => {

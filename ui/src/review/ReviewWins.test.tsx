@@ -123,6 +123,8 @@ describe('the Wins list', () => {
     expect(within(card('Azorius Lifegain')).getByText(/^Won with/)).toBeInTheDocument();
     expect(within(card('Mono-Red Aggro')).getByText('After a mulligan')).toBeInTheDocument();
     expect(within(card('Mono-Red Aggro')).getByText('Against your toughest matchup')).toBeInTheDocument();
+    // The mulligan flag stands in for the Mulligan badge: said once.
+    expect(within(card('Mono-Red Aggro')).queryByText('Mulligan')).toBeNull();
     // A quick win folds into one row, cleared at once.
     expect(screen.getByText('1 quick win')).toBeInTheDocument();
     await user.click(within(tabs).getByRole('button', { name: /All wins/ }));
