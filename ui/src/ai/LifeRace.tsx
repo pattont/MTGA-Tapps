@@ -2,7 +2,7 @@ import type { AiReviewMoment } from '../api';
 import type { LifePoint } from './secondOpinion';
 
 const W = 760;
-const H = 160;
+const TALL = 160;
 const LEFT = 30;
 const RIGHT = 14;
 const TOP = 24;
@@ -10,9 +10,23 @@ const BOTTOM = 22;
 
 /**
  * Life by turn for both players, with a numbered pin on each moment's turn
- * (the numbers of the moment cards below).
+ * (the numbers of the moment cards below). Without moments (the Review page's
+ * game recap) it is the two lines alone.
  */
-export function LifeRace({ points, moments }: { points: LifePoint[]; moments: AiReviewMoment[] }) {
+export function LifeRace({
+  points,
+  moments = [],
+  titled = true,
+  height = TALL,
+}: {
+  points: LifePoint[];
+  moments?: AiReviewMoment[];
+  /** False where a heading above already says "Life by turn". */
+  titled?: boolean;
+  /** The chart's height in its 760-wide drawing (a shorter one where space is tight). */
+  height?: number;
+}) {
+  const H = height;
   if (points.length < 2) return null;
   const firstTurn = points[0].turn;
   const lastTurn = Math.max(points[points.length - 1].turn, ...moments.map((moment) => moment.turn));
@@ -29,10 +43,10 @@ export function LifeRace({ points, moments }: { points: LifePoint[]; moments: Ai
   return (
     <figure className="so-race">
       <figcaption className="so-race-head">
-        <b>Life by turn</b>
+        {titled ? <b>Life by turn</b> : null}
         <span className="so-key so-key-you">You</span>
         <span className="so-key so-key-opp">Opponent</span>
-        <span className="so-race-note">Numbered pins are the moments below</span>
+        {moments.length ? <span className="so-race-note">Numbered pins are the moments below</span> : null}
       </figcaption>
       <svg
         aria-label={`Life by turn, turns ${firstTurn} to ${lastTurn}`}

@@ -15,6 +15,7 @@ export function ReplayLink({
   variant,
   className,
   label: accessibleLabel,
+  newTab = false,
 }: {
   gameId: string;
   availability?: ReplayAvailability | null;
@@ -23,6 +24,8 @@ export function ReplayLink({
   className?: string;
   /** Accessible name for the icon variant (defaults to "Watch replay"). */
   label?: string;
+  /** Open in a new browser tab, so the page it sits on stays where it was. */
+  newTab?: boolean;
 }) {
   const state = replayState(availability);
   const classes = [
@@ -61,6 +64,8 @@ export function ReplayLink({
       aria-label={variant === 'icon' ? iconLabel : undefined}
       className={classes}
       href={replayRouteHash(gameId, { returnHash: returnHash ?? undefined })}
+      rel={newTab ? 'noreferrer' : undefined}
+      target={newTab ? '_blank' : undefined}
       title={state === 'recorded' ? label : RECONSTRUCTED_TITLE}
     >
       {content}

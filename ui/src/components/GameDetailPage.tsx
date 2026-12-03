@@ -13,10 +13,9 @@ import {
   Target,
   Timer,
 } from 'lucide-react';
-import { Fragment, Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
-  fetchGameShare,
   type GameShare,
   type DeckChangeCard,
   type GameDetail,
@@ -38,7 +37,8 @@ import { gameRouteHash, matchupRouteHash, parseGameRoute, replayRouteHash } from
 import { replayState } from '../replayAvailability';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { DeckLink } from './DeckLink';
-import { ShareErrorBoundary } from './ShareErrorBoundary';
+import { LazyShareDialog } from './LazyShareDialog';
+import { shareExtrasOf } from './shareLauncher';
 import { ReplayLink } from './ReplayLink';
 import { ManaCost } from './ManaCost';
 import { Badge } from './Badge';
@@ -71,20 +71,7 @@ type LoadState =
   | { status: 'loaded'; detail: GameDetail; refreshError?: string }
   | { status: 'error'; message: string };
 
-// The Share dialog (and the replay maths it uses) loads only when it opens.
-const ShareDialog = lazy(() => import('../share/ShareDialog'));
-
-/** How long the dialog waits for its extras before opening with what the page already knows. */
-export const SHARE_EXTRAS_TIMEOUT_MS = 4000;
-
-/** The dialog's extras; a failure or a slow answer leaves the dialog to the page's own payload. */
-function shareExtrasOf(gameId: string): Promise<GameShare | null> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), SHARE_EXTRAS_TIMEOUT_MS);
-  return fetchGameShare(gameId, controller.signal)
-    .catch(() => null)
-    .finally(() => window.clearTimeout(timer));
-}
+export { SHARE_EXTRAS_TIMEOUT_MS } from './shareLauncher';
 
 /** The address without `?share=1`, once the dialog it asked for is open (as the replay drops `?export=`). */
 function dropShareParam(): void {
@@ -1082,24 +1069,19 @@ export function GameDetailPage({
         </p>
       ) : null}
       {shareExtras ? (
-        <ShareErrorBoundary
-          key={shareAttempt}
-          onError={() => {
+        <LazyShareDialog
+          attempt={shareAttempt}
+          onFailed={() => {
             setShareFailed(true);
             setShareExtras(null);
           }}
-        >
-        <Suspense fallback={null}>
-          <ShareDialog
-            onReady={markShareReady}
-            share={shareExtras}
-            detail={savedNote === null ? detail : { ...detail, annotation: { game_id: gameId, tags: [], ...detail.annotation, note: savedNote } }}
-            returnHash={currentGameHash}
-            returnFocus={shareOpener}
-            onClose={() => setShareExtras(null)}
-          />
-        </Suspense>
-        </ShareErrorBoundary>
+          onReady={markShareReady}
+          share={shareExtras}
+          detail={savedNote === null ? detail : { ...detail, annotation: { game_id: gameId, tags: [], ...detail.annotation, note: savedNote } }}
+          returnHash={currentGameHash}
+          returnFocus={shareOpener}
+          onClose={() => setShareExtras(null)}
+        />
       ) : null}
 
       {(detail.player.commanders?.length ?? 0) > 0 || (detail.opponent.commanders?.length ?? 0) > 0 ? (

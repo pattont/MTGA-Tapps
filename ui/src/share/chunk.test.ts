@@ -26,7 +26,8 @@ function resolve(from: string, spec: string): string | null {
     else parts.push(piece);
   }
   const joined = parts.join('/');
-  const base = joined.startsWith('..') ? joined : `./${joined}`;
+  // A path that leaves this folder and comes back ("../share/pdf/turns") is one of ours.
+  const base = joined.startsWith('../share/') ? `./${joined.slice('../share/'.length)}` : joined.startsWith('..') ? joined : `./${joined}`;
   for (const ending of ['', '.ts', '.tsx', '/index.ts', '/index.tsx']) {
     if (SOURCES[`${base}${ending}`] !== undefined) return `${base}${ending}`;
   }
@@ -64,8 +65,9 @@ describe('the game report PDF chunk', () => {
     expect(staticImports(loader)).not.toContain('./pdf');
   });
 
-  it('never comes in with the Share dialog or the game page, second opinion included', () => {
-    for (const start of ['./ShareDialog.tsx', '../components/GameDetailPage.tsx']) {
+  it('never comes in with the Share dialog, the game page or the Review page, second opinion included', () => {
+    // The Review page's game recap reads the report's pure turn table (pdf/turns.ts), nothing that draws.
+    for (const start of ['./ShareDialog.tsx', '../components/GameDetailPage.tsx', '../review/ReviewPage.tsx']) {
       const { packages, modules } = reach(start);
       expect([...packages].filter((name) => name.startsWith('@react-pdf')), start).toEqual([]);
       expect([...modules].filter((key) => /\/pdf\/(?:index|Report|ReviewPages|reviewParts|PageOne|TurnPages|parts)\.tsx?$/.test(key)), start).toEqual([]);
@@ -73,6 +75,10 @@ describe('the game report PDF chunk', () => {
     // The walk finds what it should: the report maker itself does reach @react-pdf.
     expect(reach('./pdf/index.ts').packages.has('@react-pdf/renderer')).toBe(true);
     expect(reach('../components/GameDetailPage.tsx').modules.size).toBeGreaterThan(30);
+    expect(reach('../review/ReviewPage.tsx').modules.has('./pdf/turns.ts')).toBe(true);
+    // The Share dialog itself stays a lazy chunk from both pages.
+    expect(reach('../review/ReviewPage.tsx').modules.has('./ShareDialog.tsx')).toBe(false);
+    expect(reach('../components/GameDetailPage.tsx').modules.has('./ShareDialog.tsx')).toBe(false);
     // The dialog does read the saved second opinion, through the AI section's own request.
     expect(reach('./ShareDialog.tsx').modules.has('../ai/aiApi.ts')).toBe(true);
   });
