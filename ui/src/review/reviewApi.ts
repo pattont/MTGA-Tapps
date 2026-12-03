@@ -3,7 +3,7 @@
  * nothing-to-learn flag per game, the player's own reasons, and a note saved
  * on its own. The contract is docs/plans/REVIEW_PAGE.md.
  */
-import type { FilterOptions } from '../api';
+import type { FilterOptions, ReplayAvailability } from '../api';
 
 /** One reason the page offers. */
 export interface ReasonOption {
@@ -66,6 +66,8 @@ export interface ReviewLoss {
   after_two_losses: boolean;
   state: LossState;
   has_second_opinion: boolean;
+  /** Whether the game can be replayed (absent from an older tracker: shown as reconstructed). */
+  replay?: ReplayAvailability;
 }
 
 export interface SideRate {

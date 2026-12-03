@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
-import { Check, Pencil, Play, Plus } from 'lucide-react';
+import { Check, FileText, Pencil, Plus, Share2 } from 'lucide-react';
 import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
-import { gameRouteHash, replayRouteHash } from '../routes';
+import { ReplayLink } from '../components/ReplayLink';
 import { OwnReasonPicker, ReasonChips } from './ReasonChips';
 import type { OlderTagGroup, ReasonOption, ReviewLoss } from './reviewApi';
 import {
@@ -15,6 +15,17 @@ import {
   whenText,
   type ReasonSuggestion,
 } from './reviewModel';
+
+/** The card's (and the recap's) Game details, Share and Replay pills. */
+export interface LossCardLinks {
+  /** Open the game recap over the page; `opener` gets focus back. */
+  onDetails: (loss: ReviewLoss, opener: HTMLElement) => void;
+  onShare: (loss: ReviewLoss, opener: HTMLElement) => void;
+  /** The Share dialog for this game is on its way. */
+  shareBusy: (gameId: string) => boolean;
+  /** Why Share could not open for this game, or null. */
+  shareError: (gameId: string) => string | null;
+}
 
 export interface LossCardActions {
   onToggleReason: (loss: ReviewLoss, label: string, on: boolean) => Promise<void>;
@@ -43,6 +54,7 @@ export function LossCard({
   justSaved,
   onUndo,
   actions,
+  links,
 }: {
   loss: ReviewLoss;
   options: readonly ReasonOption[];
@@ -54,6 +66,7 @@ export function LossCard({
   justSaved?: boolean;
   onUndo?: () => void;
   actions: LossCardActions;
+  links: LossCardLinks;
 }) {
   const id = useId().replace(/:/gu, '');
   const [editing, setEditing] = useState(false);
@@ -62,9 +75,6 @@ export function LossCard({
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chips = offeredChips(options, loss);
-  const lands = landBar(loss);
-  const verdict = landVerdict(loss.flags);
-  const mulligan = mulliganText(loss.mulligans);
   const titleId = `loss-${id}`;
   const questionId = `loss-q-${id}`;
   const gameNumber = loss.best_of === 3 && loss.game_number ? ` · Game ${loss.game_number}` : '';
@@ -111,43 +121,7 @@ export function LossCard({
         </div>
       </div>
 
-      <div className="review-facts">
-        {loss.went_first === null ? null : loss.went_first ? (
-          <Badge tone="play">On the play</Badge>
-        ) : (
-          <Badge tone="drawside">On the draw</Badge>
-        )}
-        <span className="review-fact">{endingText(loss)}</span>
-        {loss.player_life !== null || loss.opponent_life !== null ? (
-          <span className="review-fact" title="Your life / opponent's life when it ended">
-            Final life{' '}
-            <b>
-              {loss.player_life ?? '–'} / {loss.opponent_life ?? '–'}
-            </b>
-          </span>
-        ) : null}
-        {lands ? (
-          <span
-            className="review-fact review-lands"
-            title={`${lands.seen} lands in ${lands.total} cards seen; about ${lands.expected.toFixed(1)} expected`}
-          >
-            Lands{' '}
-            <b>
-              {lands.seen} of {lands.total}
-            </b>
-            <span aria-hidden="true" className="review-landbar">
-              <i style={{ width: `${lands.seenPct}%` }} />
-              <u style={{ left: `${lands.expectedPct}%` }} />
-            </span>
-            expected {lands.expected.toFixed(1)}
-          </span>
-        ) : null}
-        {verdict === 'flood' ? <Badge tone="flood">Flood</Badge> : null}
-        {verdict === 'screw' ? <Badge tone="screw">Mana screw</Badge> : null}
-        {verdict === 'land_streak' ? <Badge tone="streak">Land streak</Badge> : null}
-        {mulligan ? <Badge tone="mull">{mulligan}</Badge> : null}
-        {loss.after_two_losses ? <span className="review-fact">After two losses in a row</span> : null}
-      </div>
+      <LossFacts loss={loss} />
 
       <div className="review-card-review">
         {ready && loss.nothing_to_learn ? (
@@ -217,6 +191,11 @@ export function LossCard({
             {error}
           </p>
         ) : null}
+        {links.shareError(loss.game_id) ? (
+          <p className="review-error" role="alert">
+            {links.shareError(loss.game_id)}
+          </p>
+        ) : null}
         <div className="review-actions">
           {justSaved && loss.reviewed ? (
             <span className="review-saved-line" role="status">
@@ -267,20 +246,97 @@ export function LossCard({
             </button>
           ) : null}
           <span className="review-card-links">
-            <a aria-describedby={titleId} className="review-link" href={gameRouteHash(loss.game_id, returnHash)}>
-              Game page
-            </a>
-            <a
+            <button
               aria-describedby={titleId}
-              className="review-link review-replay-link replay-wide-only"
-              href={replayRouteHash(loss.game_id, { returnHash })}
+              aria-haspopup="dialog"
+              className="review-pill"
+              data-recap-pill={loss.game_id}
+              type="button"
+              onClick={(event) => links.onDetails(loss, event.currentTarget)}
             >
-              <Play aria-hidden="true" />
-              Replay
-            </a>
+              <FileText aria-hidden="true" />
+              Game details
+            </button>
+            <SharePill busy={links.shareBusy(loss.game_id)} describedBy={titleId} onOpen={(opener) => links.onShare(loss, opener)} />
+            <ReplayLink availability={loss.replay} className="review-pill-replay" gameId={loss.game_id} newTab returnHash={returnHash} variant="button" />
           </span>
         </div>
       </div>
     </article>
+  );
+}
+
+/** The game page's Share look, sized as a card pill: a spinner until the dialog is up. */
+export function SharePill({
+  busy,
+  describedBy,
+  onOpen,
+}: {
+  busy: boolean;
+  describedBy?: string;
+  onOpen: (opener: HTMLElement) => void;
+}) {
+  return (
+    <button
+      aria-busy={busy}
+      aria-describedby={describedBy}
+      aria-haspopup="dialog"
+      className="review-pill review-pill-share"
+      type="button"
+      onClick={(event) => onOpen(event.currentTarget)}
+    >
+      {busy ? <span aria-hidden="true" className="game-share-spinner" /> : <Share2 aria-hidden="true" />}
+      Share
+    </button>
+  );
+}
+
+/**
+ * What the tracker knows about a loss, as pills: play or draw, how and when
+ * it ended, final life, lands seen against expected, and the Draw Status,
+ * mulligan and two-losses-in-a-row marks. The card and the recap show the same.
+ */
+export function LossFacts({ loss }: { loss: ReviewLoss }) {
+  const lands = landBar(loss);
+  const verdict = landVerdict(loss.flags);
+  const mulligan = mulliganText(loss.mulligans);
+  return (
+    <div className="review-facts">
+      {loss.went_first === null ? null : loss.went_first ? (
+        <Badge tone="play">On the play</Badge>
+      ) : (
+        <Badge tone="drawside">On the draw</Badge>
+      )}
+      <span className="review-fact">{endingText(loss)}</span>
+      {loss.player_life !== null || loss.opponent_life !== null ? (
+        <span className="review-fact" title="Your life / opponent's life when it ended">
+          Final life{' '}
+          <b>
+            {loss.player_life ?? '–'} / {loss.opponent_life ?? '–'}
+          </b>
+        </span>
+      ) : null}
+      {lands ? (
+        <span
+          className="review-fact review-lands"
+          title={`${lands.seen} lands in ${lands.total} cards seen; about ${lands.expected.toFixed(1)} expected`}
+        >
+          Lands{' '}
+          <b>
+            {lands.seen} of {lands.total}
+          </b>
+          <span aria-hidden="true" className="review-landbar">
+            <i style={{ width: `${lands.seenPct}%` }} />
+            <u style={{ left: `${lands.expectedPct}%` }} />
+          </span>
+          expected {lands.expected.toFixed(1)}
+        </span>
+      ) : null}
+      {verdict === 'flood' ? <Badge tone="flood">Flood</Badge> : null}
+      {verdict === 'screw' ? <Badge tone="screw">Mana screw</Badge> : null}
+      {verdict === 'land_streak' ? <Badge tone="streak">Land streak</Badge> : null}
+      {mulligan ? <Badge tone="mull">{mulligan}</Badge> : null}
+      {loss.after_two_losses ? <span className="review-fact">After two losses in a row</span> : null}
+    </div>
   );
 }

@@ -171,13 +171,13 @@ function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsAc
   const byId = new Map(data.loss_games.map((loss) => [loss.game_id, loss]));
   return (
     <div className="review-empty-said">
-      <p>
+      <p className="review-empty-message">
         <b>Nothing picked in {data.period.label} yet.</b> Pick a reason on a loss and it is counted here,
         next to what the tracker saw.
       </p>
       {data.notes_without_reason.length ? (
-        <div className="review-notes-wo">
-          <h5>A note without a reason</h5>
+        <section aria-labelledby={`notes-wo-${id}`} className="review-said-block review-notes-wo">
+          <h5 id={`notes-wo-${id}`}>A note without a reason</h5>
           {data.notes_without_reason.map((note, index) => {
             const loss = byId.get(note.game_id);
             const chips = offeredChips(data.reasons, { best_of: loss?.best_of ?? 1, reasons: [], suggested: loss?.suggested });
@@ -205,9 +205,13 @@ function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsAc
               </div>
             );
           })}
+        </section>
+      ) : null}
+      {data.older_tags.length ? (
+        <div className="review-said-block">
+          <OlderTags groups={data.older_tags} onAdd={actions.onAddFromTags} />
         </div>
       ) : null}
-      {data.older_tags.length ? <OlderTags groups={data.older_tags} onAdd={actions.onAddFromTags} /> : null}
       {error ? (
         <p className="review-error" role="alert">
           {error}

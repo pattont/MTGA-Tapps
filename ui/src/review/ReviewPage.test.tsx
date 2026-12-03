@@ -129,8 +129,9 @@ describe('Review page: what it shows', () => {
     expect(flood).toHaveClass('review-chip-suggested');
     expect(within(flood).getByText('tracker saw this')).toBeInTheDocument();
     expect(within(first).queryByRole('button', { name: 'Sideboarding' })).toBeNull();
-    expect(within(first).getByRole('link', { name: 'Game page' })).toHaveAttribute('href', '#/game/a1?return=%23%2Freview%3Fdays%3D7');
-    const replay = within(first).getByRole('link', { name: 'Replay' });
+    expect(within(first).getByRole('button', { name: 'Game details' })).toBeInTheDocument();
+    expect(within(first).getByRole('button', { name: 'Share' })).toBeInTheDocument();
+    const replay = within(first).getByRole('link', { name: 'Watch replay' });
     expect(replay).toHaveClass('replay-wide-only');
     expect(replay).toHaveAttribute('href', '#/replay/a1?return=%23%2Freview%3Fdays%3D7');
 
@@ -350,7 +351,15 @@ describe('Review page: What repeats', () => {
     const server = stubServer(data);
     const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
-    expect(await screen.findByText('Nothing picked in the last 7 days yet.')).toBeInTheDocument();
+    const message = await screen.findByText('Nothing picked in the last 7 days yet.');
+    // Three separate blocks: the message in its own box, then each offer under its own heading.
+    expect(message.closest('p')).toHaveClass('review-empty-message');
+    const blocks = [...document.querySelectorAll('.review-empty-said > .review-said-block')];
+    expect(blocks.map((block) => block.querySelector('h5')?.textContent)).toEqual([
+      'A note without a reason',
+      'Your older tags, grouped',
+    ]);
+    expect(screen.getByRole('region', { name: 'A note without a reason' })).toBe(blocks[0]);
     const note = screen.getByText('Kept a two-lander.', { selector: '.review-suggest-note .review-quote' }).closest('.review-suggest-note') as HTMLElement;
     await user.click(within(note).getByRole('button', { name: 'Bad keep' }));
     await waitFor(() => expect(server.posts('/api/game/reasons')).toEqual([{ game_id: 'n', reason: 'Bad keep', on: true }]));

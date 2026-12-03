@@ -14222,21 +14222,28 @@ select:not([multiple]):not([size]) {
 
 .review-cards {
   display: grid;
-  gap: 10px;
+  gap: 16px;
 }
 
+/* Each loss is its own box: a clear outline and a shadow, never a tinted background. */
 .review-card {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, var(--border));
+  border-radius: 10px;
   background: var(--panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 6px 18px rgb(0 0 0 / 14%);
+}
+
+:root[data-theme='light'] .review-card {
+  border-color: color-mix(in srgb, var(--text) 22%, var(--border));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 14px rgb(0 0 0 / 6%);
 }
 
 .review-card-reviewed {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 .review-card-head {
@@ -14257,21 +14264,22 @@ select:not([multiple]):not([size]) {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 1.02rem;
+  font-size: 1.14rem;
+  font-weight: 750;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .review-card-with {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.86rem;
   overflow-wrap: anywhere;
 }
 
 .review-card-with b {
-  color: var(--accent-strong);
-  font-weight: 650;
+  color: var(--text);
+  font-weight: 700;
 }
 
 .review-card-when {
@@ -14560,12 +14568,69 @@ select:not([multiple]):not([size]) {
   flex: 1;
 }
 
-/* Game page and Replay stay together at the right, wrapping as one. */
+/* Game details, Share and Replay stay together at the right, wrapping as one. */
 .review-card-links {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   margin-left: auto;
+}
+
+/* The card's pills: Game details (neutral), Share (the game page's gold Share), Replay (teal). */
+.review-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 22%, var(--border));
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.review-pill svg {
+  width: 14px;
+  height: 14px;
+}
+
+.review-pill:hover {
+  border-color: color-mix(in srgb, var(--text) 45%, var(--border));
+}
+
+.review-pill:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.review-pill-share {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.review-pill-share:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+
+.review-pill .game-share-spinner {
+  width: 12px;
+  height: 12px;
+}
+
+.replay-link-button.review-pill-replay {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 0.78rem;
 }
 
 .review-saved-line {
@@ -15236,32 +15301,43 @@ select:not([multiple]):not([size]) {
   font-size: 0.74rem;
 }
 
+/* With nothing picked: the message in its own box, then each offer as its own block. */
 .review-empty-said {
   display: grid;
-  gap: 8px;
-  padding: 11px 12px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
+  gap: 18px;
   font-size: 0.83rem;
 }
 
-.review-empty-said > p {
+.review-empty-message {
   margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
   color: var(--muted);
+  line-height: 1.5;
 }
 
-.review-empty-said > p b {
+.review-empty-message b {
   color: var(--text);
+}
+
+.review-said-block {
+  display: grid;
+  gap: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.review-said-block h5 {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.74rem;
 }
 
 .review-notes-wo,
 .review-older {
   display: grid;
   gap: 2px;
-}
-
-.review-older {
-  margin-top: 4px;
 }
 
 .review-older .review-link-button {
@@ -15359,6 +15435,16 @@ select:not([multiple]):not([size]) {
 }
 
 @container review (max-width: 640px) {
+  /* The period switch drops under "Your losses" instead of running over it. */
+  #review-losses > .section-heading {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  #review-losses > .section-heading > .section-title-row {
+    flex: 0 0 auto;
+  }
+
   .review-repeats {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -15380,6 +15466,393 @@ select:not([multiple]):not([size]) {
 
   .review-quick {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.review-manage + .review-older {
+  margin-top: 12px;
+}
+
+/* ---------- Review page: Game details (the recap over the page) ---------- */
+.deck-manager-modal.review-gd-modal[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(920px, calc(100% - 40px));
+  max-height: calc(100dvh - 40px);
+  padding: 22px 0 0;
+  overflow: hidden;
+}
+
+.review-gd-modal .deck-manager-modal-heading {
+  align-items: flex-start;
+  margin: 0;
+  padding: 0 26px 14px;
+}
+
+.review-gd-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.review-gd-sub b {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.review-gd-body {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: 26px;
+  min-height: 0;
+  padding: 4px 26px 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.review-gd-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.review-gd-section h4 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.review-gd-section .so-race {
+  margin: 0;
+}
+
+.review-gd-plain {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.review-gd-state {
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.review-gd-failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.review-gd-failed p {
+  margin: 0;
+}
+
+.review-gd-failed b {
+  color: var(--text);
+}
+
+.review-gd-hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-gd-hand .review-gd-card,
+.review-gd-hand .review-gd-card img,
+.review-gd-hand .review-gd-card .so-card-name {
+  width: 92px;
+  height: 128px;
+}
+
+.review-gd-hand .review-gd-card img,
+.review-gd-hand .review-gd-card .so-card-name {
+  border-radius: 6px;
+}
+
+.review-gd-hand .review-gd-card .so-card-name {
+  font-size: 0.72rem;
+}
+
+/* Turn by turn: one row a turn, whose turn, both sides' plays and life after. */
+.review-gd-turns {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.review-gd-turn {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr) 84px;
+  align-items: baseline;
+  gap: 14px;
+  padding: 9px 14px;
+  font-size: 0.84rem;
+}
+
+.review-gd-turns .review-gd-turn + .review-gd-turn {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.review-gd-turn-head {
+  padding-top: 0;
+  padding-bottom: 6px;
+  color: var(--subtle);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.review-gd-turn-n {
+  display: grid;
+  gap: 1px;
+}
+
+.review-gd-turn-n b {
+  font-weight: 700;
+}
+
+.review-gd-turn-n small {
+  font-size: 0.72rem;
+}
+
+.review-gd-turn-you .review-gd-turn-n small {
+  color: var(--life-you);
+}
+
+.review-gd-turn-them .review-gd-turn-n small {
+  color: var(--life-opp);
+}
+
+.review-gd-side {
+  min-width: 0;
+}
+
+/* The You / Them words show only when the rows stack (narrow). */
+.review-gd-who {
+  display: none;
+}
+
+.review-gd-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+
+.review-gd-spell {
+  font-weight: 600;
+}
+
+.review-gd-land,
+.review-gd-attack {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.review-gd-countered .card-link {
+  text-decoration: line-through;
+}
+
+.review-gd-countered small {
+  color: var(--subtle);
+}
+
+.review-gd-none {
+  color: var(--subtle);
+  font-size: 0.78rem;
+}
+
+.review-gd-life {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.review-gd-life-you,
+.review-gd-life-them {
+  display: grid;
+  font-weight: 700;
+}
+
+.review-gd-life-you {
+  color: var(--life-you);
+}
+
+.review-gd-life-them {
+  color: var(--life-opp);
+}
+
+.review-gd-life small {
+  color: var(--subtle);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.review-gd-turn-head .review-gd-life-you,
+.review-gd-turn-head .review-gd-life-them {
+  font-weight: 700;
+}
+
+.review-gd-theirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-gd-theirs li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.review-gd-theirs small {
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The foot stays put while the body scrolls: the reasons, then the links and the steps. */
+.review-gd-foot {
+  display: grid;
+  flex: none;
+  gap: 12px;
+  padding: 16px 26px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.review-gd-decided {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.review-gd-decided .review-question {
+  flex: 0 0 auto;
+}
+
+.review-gd-decided .review-chips {
+  flex: 1 1 auto;
+}
+
+.review-gd-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.review-gd-links,
+.review-gd-step {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-gd-position {
+  min-width: 64px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .review-gd-turn {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+
+  .review-gd-turn-n {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+
+  .review-gd-side {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 8px;
+  }
+
+  .review-gd-who {
+    display: inline;
+    flex: 0 0 40px;
+    color: var(--subtle);
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+
+  .review-gd-turn .review-gd-life {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .review-gd-turn-head {
+    display: none;
+  }
+}
+
+/* A phone: the whole dialog scrolls, the foot under the recap. */
+@media (max-width: 640px) {
+  .deck-manager-modal.review-gd-modal[open] {
+    display: block;
+    width: calc(100% - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 18px 0 0;
+    overflow-y: auto;
+  }
+
+  .review-gd-modal .deck-manager-modal-heading,
+  .review-gd-body,
+  .review-gd-foot {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .review-gd-body {
+    overflow: visible;
+  }
+
+  .review-gd-hand {
+    gap: 6px;
+  }
+
+  .review-gd-hand .review-gd-card,
+  .review-gd-hand .review-gd-card img,
+  .review-gd-hand .review-gd-card .so-card-name {
+    width: 62px;
+    height: 87px;
+  }
+
+  .review-gd-nav,
+  .review-gd-step {
+    justify-content: space-between;
+    width: 100%;
   }
 }
 

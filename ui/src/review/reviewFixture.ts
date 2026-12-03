@@ -1,4 +1,5 @@
 /** Made-up Review payloads for the tests (no real player or deck names). */
+import type { GameDetail, GameTimelineRow } from '../api';
 import type { ReasonOption, ReviewData, ReviewLoss } from './reviewApi';
 
 export const STARTERS: ReasonOption[] = [
@@ -104,4 +105,78 @@ export function reviewData(losses: ReviewLoss[], extra: Partial<ReviewData> = {}
     },
     ...extra,
   };
+}
+
+/** Made-up display names: the recap must never show them. */
+export const PLAYER_NAME = 'Brambleton';
+export const OPPONENT_NAME = 'Quillfeather';
+
+function row(id: number, turn: number, type: string, actor: string | null, text: string, life: [number, number], card?: string): GameTimelineRow {
+  return {
+    id,
+    turn_number: turn,
+    phase: null,
+    step: null,
+    event_type: type,
+    actor_role: actor,
+    text,
+    text_segments: card ? [{ kind: 'card', text: card, card_name: card }] : [{ kind: 'text', text }],
+    player_life: life[0],
+    opponent_life: life[1],
+  };
+}
+
+/** A three-turn loss as `/api/game` sends it (made-up names, real card names). */
+export function recapDetail(gameId = 'a1'): GameDetail {
+  return {
+    game: {
+      game_id: gameId,
+      match_id: `m-${gameId}`,
+      game_number: 1,
+      started_at: '2026-12-01T21:40:00',
+      ended_at: '2026-12-01T21:50:00',
+      duration_seconds: 600,
+      total_turns: 3,
+      player_turns: 2,
+      opponent_turns: 1,
+      outcome: 'loss',
+      outcome_reason: 'You conceded',
+      raw_format: 'Ladder',
+      format_label: 'Standard Best-of-1 (Ranked)',
+      best_of: 1,
+      replay: { state: 'recorded', reason: null },
+    },
+    player: { role: 'player', display_name: PLAYER_NAME, deck_name: 'Golgari Midrange', went_first: 1, mulligans: 1, starting_life: 20, ending_life: 17 },
+    opponent: { role: 'opponent', display_name: OPPONENT_NAME, deck_label: `${OPPONENT_NAME}'s Boros`, starting_life: 20, ending_life: 19 },
+    annotation: { game_id: gameId, note: 'Should have held the removal.', tags: [] },
+    participant_stats: [],
+    opening_hand: ['Forest', 'Llanowar Elves', 'Swamp', 'Cut Down', 'Forest', 'Mosswood Dreadknight'].map((name, index) => ({
+      display_name: name,
+      type_category: name === 'Forest' || name === 'Swamp' ? 'Land' : 'Creature',
+      hand_position: index + 1,
+      copy_number: 1,
+    })),
+    drawn: [],
+    draw_quality: { total_draws: 2, identified_draws: 2, land_draws: 1, land_draw_pct: 50, is_flood: false },
+    turn_timing: { player: { avg_seconds: null, total_seconds: null, turns_timed: 0 }, opponent: { avg_seconds: null, total_seconds: null, turns_timed: 0 } },
+    turns: [],
+    cards_played: [],
+    opponent_cards: [
+      { display_name: 'Mountain', type_category: 'Land', played_count: 3, drawn_count: 0, discarded_count: 0, milled_count: 0, exiled_count: 0 },
+      { display_name: 'Monastery Swiftspear', type_category: 'Creature', played_count: 1, drawn_count: 0, discarded_count: 0, milled_count: 0, exiled_count: 0 },
+      { display_name: 'Lightning Strike', type_category: 'Instant', played_count: 2, drawn_count: 0, discarded_count: 0, milled_count: 0, exiled_count: 0 },
+      { display_name: 'Card #81234', type_category: 'Unknown', played_count: 1, drawn_count: 0, discarded_count: 0, milled_count: 0, exiled_count: 0 },
+    ],
+    timeline: [
+      row(1, 1, 'turn', null, 'Turn 1 - YOUR TURN', [20, 20]),
+      row(2, 1, 'land', 'player', '[0:10] You played [Forest]', [20, 20], 'Forest'),
+      row(3, 1, 'cast', 'player', '[0:20] You cast [Llanowar Elves (Creature 1/1)]', [20, 20], 'Llanowar Elves'),
+      row(4, 2, 'turn', null, "Turn 2 - OPPONENT'S TURN", [20, 20]),
+      row(5, 2, 'land', 'opponent', '[0:40] Opponent played [Mountain]', [20, 20], 'Mountain'),
+      row(6, 2, 'cast', 'opponent', '[0:50] Opponent cast [Lightning Strike] -> [you]', [17, 20], 'Lightning Strike'),
+      row(7, 3, 'turn', null, 'Turn 3 - YOUR TURN', [17, 20]),
+      row(8, 3, 'attack', 'player', '[1:10] You attacking [Opponent] with [Llanowar Elves (1/1)]', [17, 19]),
+    ],
+    life_curve: [],
+  } as GameDetail;
 }

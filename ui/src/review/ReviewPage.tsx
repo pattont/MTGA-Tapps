@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { FilterBar } from '../components/FilterBar';
+import { LazyShareDialog } from '../components/LazyShareDialog';
 import { MetricCard } from '../components/MetricCard';
 import { Section } from '../components/Section';
 import { matchupRouteHash, reviewRouteHash, type ReviewRoute } from '../routes';
-import { LossCard, type LossCardActions } from './LossCard';
+import { createGameLoads } from './gameLoads';
+import { recapStep } from './recapModel';
+import { GameRecap } from './GameRecap';
+import { LossCard, type LossCardActions, type LossCardLinks } from './LossCard';
 import {
   addOwnReason,
   markNothingToLearn,
@@ -39,6 +43,7 @@ import {
   type ReviewTab,
 } from './reviewModel';
 import { useReview } from './useReview';
+import { useReviewShare } from './useReviewShare';
 import { WhatRepeats } from './WhatRepeats';
 
 const TABS: { id: ReviewTab; label: string }[] = [
@@ -263,6 +268,20 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
   const [bulk, setBulk] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const queueRef = useRef<HTMLDivElement | null>(null);
   const returnHash = reviewRouteHash(route);
+  // Game details and Share read each game once for the page's life.
+  const [loads] = useState(createGameLoads);
+  const sharing = useReviewShare(loads);
+  /** The recap open over the page: its game, the pill that opened it, and its last place in the list. */
+  const [recap, setRecap] = useState<{ gameId: string; opener: HTMLElement | null; lastIndex: number } | null>(null);
+  const closeRecap = useCallback(() => {
+    const shown = recap?.gameId;
+    setRecap(null);
+    // Focus goes back to the pill that opened it, or to the card of the game it ended on.
+    window.requestAnimationFrame(() => {
+      const pill = shown ? document.querySelector<HTMLElement>(`[data-recap-pill="${CSS.escape(shown)}"]`) : null;
+      if (pill && pill !== recap?.opener) pill.focus();
+    });
+  }, [recap]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -359,6 +378,23 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
   const showQuick = tab === 'to_review' && !filter && quick.length > 0;
   const options = review.filter_options ?? { decks: route.deck ? [route.deck] : [], formats: [] };
   const filterScope = filter ? (filter.kind === 'reason' ? counts.reviewed : counts.all) : 0;
+  const listIds = list.map((loss) => loss.game_id);
+  const links: LossCardLinks = {
+    onDetails: (loss, opener) => setRecap({ gameId: loss.game_id, opener, lastIndex: Math.max(0, listIds.indexOf(loss.game_id)) }),
+    onShare: (loss, opener) => sharing.open(loss.game_id, opener),
+    shareBusy: sharing.busyFor,
+    shareError: sharing.errorFor,
+  };
+  const recapLoss = recap ? review.loss_games.find((loss) => loss.game_id === recap.gameId) ?? null : null;
+  const step = recap ? recapStep(listIds, recap.gameId, recap.lastIndex) : null;
+  const stepTo = (gameId: string) => {
+    const index = listIds.indexOf(gameId);
+    if (index < 0) return;
+    setRecap((current) => (current ? { ...current, gameId, lastIndex: index } : current));
+    // The card of the game shown is on the page, so focus can go back to it.
+    if (index >= shown) setShown(index + 1);
+  };
+  const shareLoss = sharing.share ? review.loss_games.find((loss) => loss.game_id === sharing.share?.gameId) : undefined;
   const matchupHref = (deck: string) =>
     matchupRouteHash(deck, {
       filters: { deck: route.deck, format: route.format, days: route.days ?? undefined },
@@ -444,6 +480,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
                           olderTags={review.older_tags}
                           options={review.reasons}
                           ready={review.ready}
+                          links={links}
                           returnHash={returnHash}
                           onUndo={kept.has(loss.game_id) ? () => undo(loss) : undefined}
                         />
@@ -535,6 +572,41 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
           </Section>
         </div>
       </div>
+      {recap && recapLoss && step ? (
+        <GameRecap
+          actions={actions}
+          gameId={recap.gameId}
+          links={links}
+          loads={loads}
+          loss={recapLoss}
+          options={review.reasons}
+          ready={review.ready}
+          returnFocus={recap.opener}
+          returnHash={returnHash}
+          step={step}
+          onClose={closeRecap}
+          onStep={stepTo}
+        />
+      ) : null}
+      {sharing.share?.detail ? (
+        <LazyShareDialog
+          attempt={sharing.share.attempt}
+          detail={
+            shareLoss
+              ? {
+                  ...sharing.share.detail,
+                  annotation: { game_id: sharing.share.gameId, tags: [], ...sharing.share.detail.annotation, note: shareLoss.note },
+                }
+              : sharing.share.detail
+          }
+          returnFocus={sharing.share.opener}
+          returnHash={returnHash}
+          share={sharing.share.extras}
+          onClose={sharing.close}
+          onFailed={sharing.fail}
+          onReady={sharing.markReady}
+        />
+      ) : null}
     </div>
   );
 }
