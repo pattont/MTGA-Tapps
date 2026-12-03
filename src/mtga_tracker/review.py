@@ -1,7 +1,8 @@
-"""The Review page's data: the losses of a period, which are reviewed, the
-reasons the player gave, and what the tracker saw without any tagging.
+"""The Review page's data: the losses (or the wins) of a period, which are
+reviewed, the reasons the player gave, and what the tracker saw without any
+tagging.
 
-``GET /api/review?days=|since=&until=&deck=&format=`` goes through
+``GET /api/review?days=|since=&until=&deck=&format=[&result=win]`` goes through
 ``dashboard.cached_response`` and is read-only. The games are the dashboard's
 own filter (``dashboard._games_filter``: "last N days" are calendar days); no
 period is all time. Each loss is the coach report's loss row
@@ -27,6 +28,12 @@ stored, because the page edits it.
 
 Storage and writes are in ``review_store``; without its tables the payload
 is ``ready: false`` and every tracker figure is still filled.
+
+``result=win`` gives the same payload over the wins (``result: "win"``), with
+the win side's reasons, no suggestion, and the wins' own tracker figures
+(``_tracker_saw_wins``). Wins are never owed: the page offers the ones worth
+a look (``worth_a_look`` on each row, ``_worth_a_look``), not a backlog.
+Without the parameter the payload is the losses', exactly as before it.
 """
 
 from __future__ import annotations
@@ -50,6 +57,13 @@ PATH = "/api/review"
 QUICK_TURNS = 1
 #: "Conceded by turn 6".
 EARLY_CONCEDE_TURNS = 6
+#: A win at this life or less is "Won at N life", worth a look.
+LOW_LIFE = 5
+#: The toughest matchup (the deck lost to most in the period) needs this many
+#: losses before a win against it is worth a look.
+TOUGHEST_MIN_LOSSES = 3
+#: The outcome a result reads, and the text a concession on that side starts with.
+RESULTS = {"loss": "You conceded", "win": "Opponent conceded"}
 #: Losses with a note and no reason offered for a reason, newest first.
 NOTES_OFFERED = 3
 #: A tag goes under a shorter one it contains when that one folds to at
@@ -150,11 +164,14 @@ def _by_week(days: List[Optional[date]], weeks: List[Dict[str, str]]) -> List[in
 # --- reading the losses --------------------------------------------------------
 
 
-def _loss_facts(conn: sqlite3.Connection, where: str, params: List[Any]) -> List[Dict[str, Any]]:
-    """What the counts need of every loss in view, newest first, in a fixed
-    number of statements: the turn, how it ended, play or draw, mulligans,
-    the opponent deck's shown name, the note and tags as stored, and the
-    pages' Draw Status."""
+def _loss_facts(
+    conn: sqlite3.Connection, where: str, params: List[Any], outcome: str = "loss"
+) -> List[Dict[str, Any]]:
+    """What the counts need of every loss (or win) in view, newest first, in a
+    fixed number of statements: the turn, how it ended (``conceded``: the
+    side that lost conceded), play or draw, mulligans, the player's final
+    life, the opponent deck's shown name, the note and tags as stored, and
+    the pages' Draw Status."""
     has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
@@ -172,6 +189,7 @@ def _loss_facts(conn: sqlite3.Connection, where: str, params: List[Any]) -> List
           p.deck_size,
           p.went_first,
           p.mulligans,
+          p.ending_life,
           {shown_sql},
           {notes_columns}
         FROM games g
@@ -179,11 +197,12 @@ def _loss_facts(conn: sqlite3.Connection, where: str, params: List[Any]) -> List
         LEFT JOIN matches m ON m.id = g.match_id
         LEFT JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
         {notes_join}
-        WHERE {where} AND g.outcome = 'loss'
+        WHERE {where} AND g.outcome = '{outcome}'
         ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
         """,
         params,
     ).fetchall()
+    conceded = RESULTS[outcome]
     summaries, _computed = dashboard._draw_summary_batch(conn, [(row[5], row[6]) for row in rows])
     out = []
     for (
@@ -196,6 +215,7 @@ def _loss_facts(conn: sqlite3.Connection, where: str, params: List[Any]) -> List
         _deck_size,
         went_first,
         mulligans,
+        life,
         shown,
         note,
         tags,
@@ -212,9 +232,10 @@ def _loss_facts(conn: sqlite3.Connection, where: str, params: List[Any]) -> List
                 "game_id": str(game_id),
                 "day": _day(started_at),
                 "total_turns": total_turns,
-                "conceded": dashboard._normalize_outcome_reason(reason).startswith("You conceded"),
+                "conceded": dashboard._normalize_outcome_reason(reason).startswith(conceded),
                 "went_first": went_first,
                 "mulligans": int(mulligans or 0),
+                "life": life,
                 "opponent_deck": shown if pool is not None and pool != "brawl" else None,
                 "noted": bool(str(note or "").strip() or str(tags or "").strip()),
                 "note": str(note or "").strip(),
@@ -269,12 +290,15 @@ def _after_two_losses(conn: sqlite3.Connection, from_day: Optional[str], db_path
     return {str(row[0]) for row in rows}
 
 
-def _side_rates(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
-    """Games and losses on the play and on the draw (decided games)."""
-    out = {side: {"games": 0, "losses": 0} for side in ("play", "draw")}
-    for went_first, games, losses in conn.execute(
+def _side_rates(
+    conn: sqlite3.Connection, where: str, params: List[Any], outcome: str = "loss"
+) -> Dict[str, Any]:
+    """Games and losses (or wins) on the play and on the draw (decided games)."""
+    count = "losses" if outcome == "loss" else "wins"
+    out = {side: {"games": 0, count: 0} for side in ("play", "draw")}
+    for went_first, games, hits in conn.execute(
         f"""
-        SELECT p.went_first, COUNT(*), SUM(g.outcome = 'loss')
+        SELECT p.went_first, COUNT(*), SUM(g.outcome = '{outcome}')
         FROM games g
         CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
         WHERE {where} AND g.outcome IN ('win', 'loss') AND p.went_first IS NOT NULL
@@ -284,9 +308,9 @@ def _side_rates(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict
     ):
         side = out["play" if went_first else "draw"]
         side["games"] += int(games or 0)
-        side["losses"] += int(losses or 0)
+        side[count] += int(hits or 0)
     for side in out.values():
-        side["loss_rate"] = _rate(side["losses"], side["games"])
+        side["loss_rate" if outcome == "loss" else "win_rate"] = _rate(side[count], side["games"])
     return out
 
 
@@ -386,6 +410,76 @@ def _lost_to_most(
         ),
         "by_week": _by_week([loss["day"] for loss in hits], weeks),
     }
+
+
+#: The tracker's own findings on wins, each a test on a win's facts.
+_SAW_WINS = (
+    (
+        "opponent_conceded_by_turn_6",
+        lambda win: win["conceded"]
+        and win["total_turns"] is not None
+        and win["total_turns"] <= EARLY_CONCEDE_TURNS,
+    ),
+    ("after_mulligan", lambda win: win["mulligans"] >= 1),
+    ("won_at_low_life", lambda win: win["life"] is not None and win["life"] <= LOW_LIFE),
+)
+
+
+def _tracker_saw_wins(
+    current: List[Dict[str, Any]],
+    before: Optional[List[Dict[str, Any]]],
+    weeks: List[Dict[str, str]],
+    sides: Tuple[Dict[str, Any], Optional[Dict[str, Any]]],
+    win_rows: Dict[str, Dict[str, Any]],
+) -> Dict[str, Any]:
+    """The wins' mirror of ``_tracker_saw``: the deck beaten most, opponents
+    who conceded by turn 6, wins after a mulligan, wins at 5 life or less,
+    and the win rates on the play and on the draw."""
+    out: Dict[str, Any] = {}
+    for key, test in _SAW_WINS:
+        hits = [win for win in current if test(win)]
+        out[key] = {
+            "count": len(hits),
+            "before": None if before is None else sum(1 for win in before if test(win)),
+            "by_week": _by_week([win["day"] for win in hits], weeks),
+        }
+    out["after_mulligan"]["to_five_or_fewer"] = sum(1 for win in current if win["mulligans"] >= 2)
+    out["after_mulligan"]["to_five_or_fewer_before"] = (
+        None if before is None else sum(1 for win in before if win["mulligans"] >= 2)
+    )
+    now_sides, before_sides = sides
+    for side in ("play", "draw"):
+        out[side] = dict(now_sides[side])
+        out[side]["before"] = None if before_sides is None else dict(before_sides[side])
+    out["beat_most"] = _lost_to_most(current, before, weeks, win_rows)
+    return out
+
+
+def _toughest_matchup(losses: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The deck lost to most in the period (``_lost_to_most``'s rule), when it
+    has at least ``TOUGHEST_MIN_LOSSES`` losses: a win against it is worth a
+    look."""
+    top = _lost_to_most(losses, None, [], {})
+    if top is None or top["count"] < TOUGHEST_MIN_LOSSES:
+        return None
+    return {"opponent_deck": top["opponent_deck"], "colors": top["colors"], "losses": top["count"]}
+
+
+def _worth_a_look(win: Dict[str, Any], toughest: Optional[Dict[str, Any]]) -> List[str]:
+    """Why the tracker hands a win over for a look, in this order:
+    ``low_life`` (won at ``LOW_LIFE`` life or less), ``mulligan`` (after a
+    mulligan), ``toughest_matchup`` (against the deck lost to most). None
+    for a quick win: the opponent left before anything happened."""
+    if win["total_turns"] is not None and win["total_turns"] <= QUICK_TURNS:
+        return []
+    out = []
+    if win["life"] is not None and win["life"] <= LOW_LIFE:
+        out.append("low_life")
+    if win["mulligans"] >= 1:
+        out.append("mulligan")
+    if toughest and win["opponent_deck"] == toughest["opponent_deck"]:
+        out.append("toughest_matchup")
+    return out
 
 
 def _you_said(
@@ -497,10 +591,10 @@ def _tag_groups(conn: sqlite3.Connection, options: List[Dict[str, Any]]) -> List
 
 
 def _reviewed_this_week(
-    conn: sqlite3.Connection, where: str, params: List[Any], since: str
+    conn: sqlite3.Connection, where: str, params: List[Any], since: str, outcome: str = "loss"
 ) -> Tuple[int, Optional[str]]:
-    """Losses (any date, the page's deck and format) given a reason, marked
-    nothing to learn, or noted since ``since``, and the newest such mark."""
+    """Losses (or wins; any date, the page's deck and format) given a reason,
+    marked nothing to learn, or noted since ``since``, and the newest such mark."""
     has_notes = dashboard._table_exists(conn, "game_annotations")
     notes = (
         """
@@ -523,7 +617,7 @@ def _reviewed_this_week(
         SELECT COUNT(DISTINCT CASE WHEN marks.at >= ? THEN g.id END), MAX(marks.at)
         FROM marks
         CROSS JOIN games g ON g.id = marks.game_id
-        WHERE {where} AND g.outcome = 'loss'
+        WHERE {where} AND g.outcome = '{outcome}'
         """,
         [since] + params,
     ).fetchone()
@@ -540,10 +634,16 @@ def review_payload(
     days: Optional[int] = None,
     since: Optional[str] = None,
     until: Optional[str] = None,
+    result: str = "loss",
 ) -> Dict[str, Any]:
     """``GET /api/review``'s body (see ``docs/plans/REVIEW_PAGE.md``). A period
-    with no losses answers zeros, not an error."""
+    with no losses (or wins, ``result="win"``) answers zeros, not an error."""
     from .coach_report import _loss_rows
+
+    if result not in RESULTS:
+        raise ValueError(f"result must be loss or win, not {result!r}")
+    wins = result == "win"
+    side = review_store.WIN if wins else review_store.LOSS
 
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
@@ -566,26 +666,29 @@ def review_payload(
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
         ready = review_store.tables_ready(conn)
-        options = review_store.reason_options(conn)
-        rows = _loss_rows(conn, where, params, True, with_reasons=False)
-        current = _loss_facts(conn, where, params)
-        before = _loss_facts(conn, *before_where) if before_where else None
+        options = review_store.reason_options(conn, side)
+        rows = _loss_rows(conn, where, params, True, with_reasons=False, outcome=result)
+        current = _loss_facts(conn, where, params, result)
+        before = _loss_facts(conn, *before_where, result) if before_where else None
         oldest_day = period["before"]["first"] if period["before"] else period["first"]
-        after_two = _after_two_losses(conn, oldest_day, db_path)
+        # Two losses in a row is a loss fact: a win never carries it.
+        after_two = set() if wins else _after_two_losses(conn, oldest_day, db_path)
+        toughest = _toughest_matchup(_loss_facts(conn, where, params)) if wins else None
         sides = (
-            _side_rates(conn, where, params),
-            _side_rates(conn, *before_where) if before_where else None,
+            _side_rates(conn, where, params, result),
+            _side_rates(conn, *before_where, result) if before_where else None,
         )
         ids = [loss["game_id"] for loss in current] + [loss["game_id"] for loss in before or []]
         reasons = review_store.reasons_by_game(conn, ids)
         flagged = review_store.nothing_to_learn(conn, [loss["game_id"] for loss in current])
         opinions = _second_opinions(conn, [loss["game_id"] for loss in current])
         replays = dashboard._replay_availability(conn, [loss["game_id"] for loss in current])
-        older_tags = _tag_groups(conn, options) if ready else []
+        # Turning older tags into reasons is offered on the losses only.
+        older_tags = _tag_groups(conn, options) if ready and not wins else []
         deck_options, format_options = dashboard._filter_option_lists(conn)
         this_week, last_reviewed = (
             _reviewed_this_week(
-                conn, *dashboard._games_filter(deck, fmt, None, db_path=db_path), week_start
+                conn, *dashboard._games_filter(deck, fmt, None, db_path=db_path), week_start, result
             )
             if ready
             else (0, None)
@@ -618,21 +721,23 @@ def review_payload(
         fact = facts.get(game_id)
         if fact is None:
             continue
-        loss_games.append(
-            {
-                **row,
-                "note": fact["note"],
-                "reasons": reasons.get(game_id, []),
-                "suggested": review_store.suggested_for_status(fact["status"]),
-                "nothing_to_learn": game_id in flagged,
-                "state": states[game_id],
-                "reviewed": states[game_id] in ("reason", "nothing", "note"),
-                "quick": fact["total_turns"] is not None and fact["total_turns"] <= QUICK_TURNS,
-                "after_two_losses": game_id in after_two,
-                "has_second_opinion": game_id in opinions,
-                "replay": replays.get(str(game_id), dict(dashboard._REPLAY_UNAVAILABLE)),
-            }
-        )
+        entry = {
+            **row,
+            "note": fact["note"],
+            "reasons": reasons.get(game_id, []),
+            # The tracker suggests nothing on a win: it cannot see their draws.
+            "suggested": [] if wins else review_store.suggested_for_status(fact["status"]),
+            "nothing_to_learn": game_id in flagged,
+            "state": states[game_id],
+            "reviewed": states[game_id] in ("reason", "nothing", "note"),
+            "quick": fact["total_turns"] is not None and fact["total_turns"] <= QUICK_TURNS,
+            "after_two_losses": game_id in after_two,
+            "has_second_opinion": game_id in opinions,
+            "replay": replays.get(str(game_id), dict(dashboard._REPLAY_UNAVAILABLE)),
+        }
+        if wins:
+            entry["worth_a_look"] = _worth_a_look(fact, toughest)
+        loss_games.append(entry)
     to_review = [loss for loss in loss_games if not loss["reviewed"]]
     noted_only = [
         {
@@ -645,7 +750,7 @@ def review_payload(
         for loss in loss_games
         if loss["note"] and not loss["reasons"]
     ][:NOTES_OFFERED]
-    return {
+    body = {
         "ready": ready,
         "period": period,
         "weeks": weeks,
@@ -669,12 +774,24 @@ def review_payload(
         "loss_games": loss_games,
         "reasons": options,
         "you_said": _you_said(options, reasons, current, before, weeks),
-        "tracker_saw": _tracker_saw(current, before, after_two, weeks, sides, by_id),
+        "tracker_saw": (
+            _tracker_saw_wins(current, before, weeks, sides, by_id)
+            if wins
+            else _tracker_saw(current, before, after_two, weeks, sides, by_id)
+        ),
         "older_tags": older_tags,
         "notes_without_reason": noted_only,
         # The page's Deck and Format pickers, as the Overview offers them.
         "filter_options": {"decks": deck_options, "formats": format_options},
     }
+    if wins:
+        # Only the wins' payload says which it is: the losses' stays as it was.
+        body["result"] = "win"
+        body["worth_a_look_count"] = sum(
+            1 for win in loss_games if win["worth_a_look"] and not win["reviewed"]
+        )
+        body["toughest_matchup"] = toughest
+    return body
 
 
 def handle_get(
@@ -686,6 +803,8 @@ def handle_get(
     if path != PATH:
         return None
     common = dashboard._parse_common_filters(query)
+    asked = (query.get("result") or [""])[0].strip().lower()
+    result = "win" if asked in ("win", "wins") else "loss"
     key = urlencode(
         sorted(
             (name, value)
@@ -696,6 +815,7 @@ def handle_get(
                 "since": common["since"],
                 "until": common["until"],
                 "today": _today().isoformat(),
+                "result": "win" if result == "win" else None,
             }.items()
             if value is not None
         )
@@ -713,6 +833,7 @@ def handle_get(
                     days=common["days"],
                     since=common["since"],
                     until=common["until"],
+                    result=result,
                 )
             ),
         )

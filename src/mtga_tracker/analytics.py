@@ -624,6 +624,9 @@ class AnalyticsStore:
         # The Review page's reasons and flags (review_store.py); migration 46
         # adds them to an older database.
         review_store.create_tables(conn)
+        # Which games offer each own reason (loss, win or both); migration 47
+        # adds it to an older database.
+        review_store.add_side_column(conn)
         # How each match ended (match_results.py); migration 44 adds them and
         # settles the history.
         match_results.add_columns(conn)
@@ -815,6 +818,7 @@ class AnalyticsStore:
             (44, AnalyticsStore._migrate_v44_match_results),
             (45, AnalyticsStore._migrate_v45_ai_tables),
             (46, AnalyticsStore._migrate_v46_review_tables),
+            (47, AnalyticsStore._migrate_v47_review_reason_sides),
         )
 
     @staticmethod
@@ -1432,6 +1436,13 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v47_review_reason_sides(conn: sqlite3.Connection) -> None:
+        """Say which games offer each own reason (``review_reasons.side``:
+        loss, win or both). Every existing one is a loss reason."""
+        review_store.create_tables(conn)
+        review_store.add_side_column(conn)
 
     @staticmethod
     def _migrate_v46_review_tables(conn: sqlite3.Connection) -> None:

@@ -6004,7 +6004,9 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     }
     # The Review page's reasons (review_store): only with its tables, so an
     # older database's payload is what it was.
-    review_fields = review_store.game_fields(db_path, game_id, draw_quality)
+    review_fields = review_store.game_fields(
+        db_path, game_id, draw_quality, (payload.get("game") or {}).get("outcome")
+    )
     if review_fields is not None:
         payload.update(review_fields)
     return payload
@@ -8162,6 +8164,14 @@ SELECT
 """
 
 
+# With migration 47 an own reason's side is part of it too.
+_FINGERPRINT_REVIEW_SIDES_SQL = _FINGERPRINT_REVIEW_SQL.replace(
+    "label || char(30) || hidden, char(31))\n   FROM (SELECT label, hidden FROM",
+    "label || char(30) || hidden || char(30) || side, char(31))\n   FROM (SELECT label, hidden, side FROM",
+)
+assert _FINGERPRINT_REVIEW_SIDES_SQL != _FINGERPRINT_REVIEW_SQL
+
+
 def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional[Tuple[Any, ...]]:
     """Cheap snapshot of "has anything the read endpoints depend on changed?".
     None when it cannot be computed (missing table on an old DB) — callers
@@ -8184,7 +8194,11 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                 else []
             )
             review = (
-                conn.execute(_FINGERPRINT_REVIEW_SQL).fetchone()
+                conn.execute(
+                    _FINGERPRINT_REVIEW_SIDES_SQL
+                    if review_store.has_sides(conn)
+                    else _FINGERPRINT_REVIEW_SQL
+                ).fetchone()
                 if review_store.tables_ready(conn)
                 else None
             )

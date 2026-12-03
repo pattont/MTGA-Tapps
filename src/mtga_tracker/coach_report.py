@@ -233,8 +233,10 @@ def _loss_rows(
     hide_names: bool,
     names: Optional[Dict[str, Tuple[List[str], List[str]]]] = None,
     with_reasons: bool = True,
+    outcome: str = "loss",
 ) -> List[Dict[str, Any]]:
-    """Every loss in view, newest first, with its notes and its draw numbers.
+    """Every loss in view (or every win, ``outcome="win"``: the Review page's
+    wins), newest first, with its notes and its draw numbers.
     ``names`` collects each game's names to take out (opponent's, player's).
     ``tags`` holds the game's tags, then the reasons picked on the Review page
     that no tag already says (``review_store.tags_with_reasons``), through the
@@ -244,6 +246,8 @@ def _loss_rows(
     has_notes = dashboard._table_exists(conn, "game_annotations")
     notes_join = "LEFT JOIN game_annotations a ON a.game_id = g.id" if has_notes else ""
     notes_columns = "a.note, a.tags" if has_notes else "NULL, NULL"
+    if outcome not in ("loss", "win"):
+        raise ValueError(f"outcome must be loss or win, not {outcome!r}")
     rows = conn.execute(
         f"""
         SELECT
@@ -270,7 +274,7 @@ def _loss_rows(
         LEFT JOIN matches m ON m.id = g.match_id
         LEFT JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
         {notes_join}
-        WHERE {where} AND g.outcome = 'loss'
+        WHERE {where} AND g.outcome = '{outcome}'
         ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
         """,
         params,

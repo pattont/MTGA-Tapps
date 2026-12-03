@@ -137,7 +137,13 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
             "VALUES (?, 'Noted.', 'Shuffler', '2026-01-01 10:00:00')",
             [(game_id,) for game_id in losses],
         )
-    assert losses
+        # And a win reason on every win, for the Review page's wins.
+        wins = [row[0] for row in conn.execute("SELECT id FROM games WHERE outcome = 'win'")]
+        conn.executemany(
+            "INSERT INTO game_reasons (game_id, reason, created_at) VALUES (?, 'Played well', '2026-01-01')",
+            [(game_id,) for game_id in wins],
+        )
+    assert losses and wins
     factor = limit // games_before + 20
     db_path = tmp_path / "scaled.sqlite3"
     build_scaled_db.scale_database(source, db_path, factor)
@@ -159,6 +165,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "coach_all": coach_report.coach_report(db_path),
                     "review": review.review_payload(db_path),
                     "review_deck": review.review_payload(db_path, deck="Boros Mouse"),
+                    "review_wins": review.review_payload(db_path, result="win"),
                 },
                 sort_keys=True,
                 default=str,
@@ -189,6 +196,9 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     assert unlimited["review"]["losses"] > 40
     assert unlimited["review"]["with_reason"] == unlimited["review"]["losses"]
     assert unlimited["review"]["older_tags"][0]["games"] == unlimited["review"]["losses"]
+    # And every win, in slices too.
+    assert unlimited["review_wins"]["losses"] > 40
+    assert unlimited["review_wins"]["with_reason"] == unlimited["review_wins"]["losses"]
     conn = sqlite3.connect(db_path)
     try:
         many = [row[0] for row in conn.execute("SELECT id FROM games WHERE outcome = 'loss'")]

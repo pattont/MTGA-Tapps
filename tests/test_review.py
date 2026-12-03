@@ -276,16 +276,20 @@ def test_picking_unpicking_and_the_nothing_flag(tmp_path):
         ("/api/game/reasons", {"game_id": "", "reason": "Misplay", "on": True}, 400),
         ("/api/game/reasons", {"game_id": "a1", "reason": "Misplay", "on": "yes"}, 400),
         ("/api/game/reasons", {"game_id": "a1", "reason": "Shuffler", "on": True}, 400),
+        # A loss reason on a win, a win reason on a loss, any reason on a draw.
         ("/api/game/reasons", {"game_id": "a4", "reason": "Misplay", "on": True}, 400),
+        ("/api/game/reasons", {"game_id": "a1", "reason": "Played well", "on": True}, 400),
+        ("/api/game/reasons", {"game_id": "x1", "reason": "Misplay", "on": True}, 400),
+        ("/api/game/reasons", {"game_id": "x1", "reason": "Played well", "on": True}, 400),
         ("/api/game/reasons", {"game_id": "a1", "reason": "Sideboarding", "on": True}, 400),
         ("/api/game/reasons", {"game_id": "nope", "reason": "Misplay", "on": True}, 404),
         ("/api/game/reasons", {"game_id": "nope", "nothing_to_learn": True}, 404),
-        ("/api/game/reasons", {"game_id": "a4", "nothing_to_learn": True}, 400),
+        ("/api/game/reasons", {"game_id": "x1", "nothing_to_learn": True}, 400),
         ("/api/game/reasons", {"game_id": "a1", "nothing_to_learn": 1}, 400),
         ("/api/game/reasons", {"game_ids": [], "nothing_to_learn": True}, 400),
         ("/api/game/reasons", {"game_ids": ["a1"], "nothing_to_learn": False}, 400),
         ("/api/game/reasons", {"game_ids": ["a1", "nope"], "nothing_to_learn": True}, 404),
-        ("/api/game/reasons", {"game_ids": ["a1", "a4"], "nothing_to_learn": True}, 400),
+        ("/api/game/reasons", {"game_ids": ["a1", "x1"], "nothing_to_learn": True}, 400),
         ("/api/game/reasons", {"game_ids": ["a1"] * 501, "nothing_to_learn": True}, 400),
         ("/api/review/reasons", {"label": ""}, 400),
         ("/api/review/reasons", {"label": "   "}, 400),
@@ -295,6 +299,10 @@ def test_picking_unpicking_and_the_nothing_flag(tmp_path):
         ("/api/review/reasons", {"label": 7}, 400),
         ("/api/review/reasons", {"label": "Flood", "hidden": True}, 400),
         ("/api/review/reasons", {"label": "Never added", "hidden": True}, 404),
+        ("/api/review/reasons", {"label": "Roper", "side": "draw"}, 400),
+        # The other side's starter is not an own reason.
+        ("/api/review/reasons", {"label": "Played well"}, 400),
+        ("/api/review/reasons", {"label": "Tilted", "side": "win"}, 400),
         ("/api/review/reasons/from-tags", {"label": "Roper", "tags": []}, 400),
         ("/api/review/reasons/from-tags", {"label": "Roper", "tags": "roper"}, 400),
         ("/api/review/reasons/from-tags", {"label": "Roper", "tags": ["x" * 41]}, 400),
@@ -303,7 +311,23 @@ def test_picking_unpicking_and_the_nothing_flag(tmp_path):
 )
 def test_every_refusal(tmp_path, path, body, status):
     db_path = _week(tmp_path)
+    _add_draw(db_path)
     assert _post(db_path, path, body)[0] == status
+
+
+def _add_draw(db_path, game_id="x1"):
+    """A drawn game, outside every period the tests read."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO matches (id, session_id, format, queue, event_name, best_of) "
+            "VALUES ('m-draw', 's', 'Ladder', 'q', 'e', 1)"
+        )
+        conn.execute(
+            "INSERT INTO games (id, session_id, match_id, game_number, started_at, ended_at, "
+            "outcome, outcome_reason, total_turns) VALUES (?, 's', 'm-draw', 1, "
+            "'2026-10-01T10:00:00', '2026-10-01T10:10:00', 'draw', 'Draw', 9)",
+            (game_id,),
+        )
 
 
 def test_without_the_tables_writes_answer_409_and_the_payload_is_not_ready(tmp_path):
@@ -943,3 +967,211 @@ def test_a_note_saved_without_tags_keeps_the_stored_tags(tmp_path):
     assert dashboard.game_annotation(db_path, "a1")["tags"] == ["Tilt"]
     _request(db_path, "POST", "/api/game/annotation", {"game_id": "a1", "note": "x", "tags": []})
     assert dashboard.game_annotation(db_path, "a1")["tags"] == []
+
+
+# --- wins -------------------------------------------------------------------------------
+
+
+def _wins(tmp_path):
+    """The week's games plus wins: at 3 life, after a mulligan, against the deck
+    lost to most (Mono-Red Aggro, 4 losses), a quick win, a plain one, and the
+    same kinds the week before."""
+    db_path = _db(
+        tmp_path,
+        [
+            _g("a1", "2026-12-02T18:00:00"),
+            _g("a3", "2026-12-02T18:30:00", opp="Mono-Red Aggro"),
+            _g("a5", "2026-12-02T19:00:00", opp="Mono-Red Aggro"),
+            _g("b2", "2026-11-28T10:00:00", opp="Mono-Red Aggro"),
+            _g("e1", "2026-11-26T00:00:30", opp="Mono-Red Aggro"),
+            _g("w1", "2026-12-01T10:00:00", "win", reason="Opponent conceded", turns=5),
+            _g("w2", "2026-12-01T11:00:00", "win", mulligans=1, went_first=0),
+            _g("w3", "2026-11-30T11:00:00", "win", opp="Mono-Red Aggro"),
+            _g("w4", "2026-11-29T11:00:00", "win", turns=1, mulligans=1),
+            _g("w5", "2026-11-29T12:00:00", "win", reason="Opponent reached 0 life"),
+            _g("v1", "2026-11-20T12:00:00", "win", mulligans=2),
+        ],
+    )
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE participants SET ending_life = 20 WHERE role = 'player'")
+        conn.execute("UPDATE participants SET ending_life = 3 WHERE id = 'p-w1'")
+    return db_path
+
+
+def test_the_wins_payload(tmp_path):
+    db_path = _wins(tmp_path)
+    losses = review.review_payload(db_path, days=7)
+    wins = review.review_payload(db_path, days=7, result="win")
+    assert "result" not in losses and "worth_a_look" not in losses["loss_games"][0]
+    assert wins["result"] == "win"
+    rows = {row["game_id"]: row for row in wins["loss_games"]}
+    assert list(rows) == ["w2", "w1", "w3", "w5", "w4"]  # newest first
+    # The same row as a loss's, plus worth_a_look.
+    assert set(rows["w1"]) == set(losses["loss_games"][0]) | {"worth_a_look"}
+    assert rows["w1"]["worth_a_look"] == ["low_life"]
+    assert rows["w2"]["worth_a_look"] == ["mulligan"]
+    assert rows["w3"]["worth_a_look"] == ["toughest_matchup"]
+    # A quick win (left by turn 1) is never worth a look; a plain win neither.
+    assert rows["w4"]["worth_a_look"] == [] and rows["w4"]["quick"] is True
+    assert rows["w5"]["worth_a_look"] == []
+    assert wins["worth_a_look_count"] == 3
+    assert wins["toughest_matchup"] == {
+        "opponent_deck": "Mono-Red Aggro",
+        "colors": "R",
+        "losses": 4,
+    }
+    for row in rows.values():
+        assert row["suggested"] == [] and row["after_two_losses"] is False
+    assert [option["label"] for option in wins["reasons"]] == list(review_store.WIN_STARTER_REASONS)
+    assert wins["older_tags"] == []
+    saw = wins["tracker_saw"]
+    assert saw["opponent_conceded_by_turn_6"]["count"] == 1
+    assert saw["after_mulligan"]["count"] == 2 and saw["after_mulligan"]["before"] == 1
+    assert saw["after_mulligan"]["to_five_or_fewer_before"] == 1
+    assert saw["won_at_low_life"]["count"] == 1
+    assert saw["beat_most"]["opponent_deck"] == "Azorius Lifegain"
+    assert saw["play"]["wins"] == 4 and saw["play"]["games"] == 9
+    assert saw["draw"] == {
+        "games": 1,
+        "wins": 1,
+        "win_rate": 100.0,
+        "before": {"games": 0, "wins": 0, "win_rate": None},
+    }
+    # A reviewed win is still flagged, and no longer counted as worth a look.
+    _pick(db_path, "w1", "Played well")
+    again = review.review_payload(db_path, days=7, result="win")
+    assert again["worth_a_look_count"] == 2
+    assert again["you_said"][0]["label"] == "Played well"
+    assert next(r for r in again["loss_games"] if r["game_id"] == "w1")["worth_a_look"] == [
+        "low_life"
+    ]
+
+
+def test_the_route_reads_result_and_keeps_the_losses_by_default(tmp_path):
+    db_path = _wins(tmp_path)
+    status, body = review.handle_get("/api/review", {"days": ["7"], "result": ["wins"]}, db_path)
+    assert status == 200 and json.loads(body)["result"] == "win"
+    status, body = review.handle_get("/api/review", {"days": ["7"]}, db_path)
+    assert "result" not in json.loads(body)
+    status, body = review.handle_get("/api/review", {"days": ["7"], "result": ["draw"]}, db_path)
+    assert "result" not in json.loads(body)
+
+
+def test_reasons_and_nothing_to_learn_on_a_win(tmp_path):
+    db_path = _wins(tmp_path)
+    status, body = _post(db_path, "/api/game/reasons", {"game_id": "w2", "nothing_to_learn": True})
+    assert (status, body["nothing_to_learn"]) == (200, True)
+    body = _pick(db_path, "w2", "Opponent misplayed")
+    assert body["reasons"] == ["Opponent misplayed"] and body["nothing_to_learn"] is False
+    status, body = _post(
+        db_path, "/api/game/reasons", {"game_id": "w2", "reason": "Misplay", "on": True}
+    )
+    assert status == 400 and "for losses" in body["error"]
+    status, body = _post(
+        db_path, "/api/game/reasons", {"game_id": "a1", "reason": "Great win", "on": True}
+    )
+    assert status == 400 and "for wins" in body["error"]
+    # Sideboarding is on both sides, best-of-three only.
+    status, _body = _post(
+        db_path, "/api/game/reasons", {"game_id": "w2", "reason": "Sideboarding", "on": True}
+    )
+    assert status == 400
+    status, body = _post(
+        db_path, "/api/game/reasons", {"game_ids": ["w4", "a1"], "nothing_to_learn": True}
+    )
+    assert status == 200 and body["updated"] == 2
+    # Unpicking works on any game.
+    assert _pick(db_path, "w2", "Opponent misplayed", on=False)["reasons"] == []
+
+
+def test_own_reasons_have_a_side(tmp_path):
+    db_path = _wins(tmp_path)
+    status, body = _post(db_path, "/api/review/reasons", {"label": "Clutch topdeck", "side": "win"})
+    assert status == 200 and body["created"] is True
+    assert body["reasons"][-1] == {
+        "label": "Clutch topdeck",
+        "own": True,
+        "hidden": False,
+        "bo3_only": False,
+    }
+    _post(db_path, "/api/review/reasons", {"label": "Shuffler"})
+    with sqlite3.connect(db_path) as conn:
+        losses = [o["label"] for o in review_store.reason_options(conn)]
+        wins = [o["label"] for o in review_store.reason_options(conn, "win")]
+    assert "Clutch topdeck" in wins and "Clutch topdeck" not in losses
+    assert "Shuffler" in losses and "Shuffler" not in wins
+    # A loss reason picked from a win becomes a reason on both.
+    status, body = _post(db_path, "/api/review/reasons", {"label": "shuffler", "side": "win"})
+    assert status == 200 and body["created"] is False and body["reason"]["label"] == "Shuffler"
+    _pick(db_path, "w5", "Shuffler")
+    _pick(db_path, "a1", "Shuffler")
+    with sqlite3.connect(db_path) as conn:
+        assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
+            "Clutch topdeck": "win",
+            "Shuffler": "both",
+        }
+    # Hide stays per reason, whichever side asks.
+    _post(db_path, "/api/review/reasons", {"label": "Shuffler", "hidden": True, "side": "win"})
+    with sqlite3.connect(db_path) as conn:
+        assert [
+            o["hidden"] for o in review_store.reason_options(conn) if o["label"] == "Shuffler"
+        ] == [True]
+    status, _body = _post(
+        db_path, "/api/game/reasons", {"game_id": "a1", "reason": "Clutch topdeck", "on": True}
+    )
+    assert status == 400
+
+
+def test_merge_carries_the_side(tmp_path):
+    local = _wins(tmp_path)
+    other = _db(tmp_path, [_g("w1", "2026-12-01T10:00:00", "win")], name="other.sqlite3")
+    _post(local, "/api/review/reasons", {"label": "Clutch"})
+    _post(other, "/api/review/reasons", {"label": "Clutch", "side": "win"})
+    _post(other, "/api/review/reasons", {"label": "Lucky draw", "side": "win"})
+    _pick(other, "w1", "Lucky draw")
+    with sqlite3.connect(local) as conn:
+        counts = backup.merge_snapshot_into(conn, other)
+    assert counts["review_reasons"] == 1
+    with sqlite3.connect(local) as conn:
+        assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
+            "Clutch": "both",
+            "Lucky draw": "win",
+        }
+        assert review_store.reasons_by_game(conn, ["w1"]) == {"w1": ["Lucky draw"]}
+
+
+def test_without_the_side_column(tmp_path):
+    db_path = _wins(tmp_path)
+    _post(db_path, "/api/review/reasons", {"label": "Shuffler"})
+    before = review.review_payload(db_path, days=7)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("ALTER TABLE review_reasons DROP COLUMN side")
+        assert not review_store.has_sides(conn)
+    dashboard.clear_response_cache()
+    # The losses read as before; the wins offer their starters alone.
+    assert review.review_payload(db_path, days=7) == before
+    wins = review.review_payload(db_path, days=7, result="win")
+    assert [o["label"] for o in wins["reasons"]] == list(review_store.WIN_STARTER_REASONS)
+    assert _pick(db_path, "w1", "Got lucky")["reasons"] == ["Got lucky"]
+    status, body = _post(db_path, "/api/review/reasons", {"label": "Clutch", "side": "win"})
+    assert status == 409 and "Restart the tracker" in body["error"]
+    status, _body = _post(db_path, "/api/review/reasons", {"label": "Clutch"})
+    assert status == 200
+    assert dashboard._analytics_fingerprint(db_path) is not None
+    # Opening the database through the tracker adds it back, every reason a loss reason.
+    AnalyticsStore(db_path).connect().close()
+    with sqlite3.connect(db_path) as conn:
+        assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
+            "Shuffler": "loss",
+            "Clutch": "loss",
+        }
+
+
+def test_game_detail_offers_a_win_its_own_reasons(tmp_path):
+    db_path = _wins(tmp_path)
+    fields = review_store.game_fields(db_path, "w1", {"is_flood": True}, "win")
+    assert [o["label"] for o in fields["reason_options"]] == list(review_store.WIN_STARTER_REASONS)
+    assert not any(o["suggested"] for o in fields["reason_options"])
+    loss = review_store.game_fields(db_path, "a1", {"is_flood": True}, "loss")
+    assert [o["label"] for o in loss["reason_options"]][:2] == ["Misplay", "Missed lethal"]
+    assert [o["label"] for o in loss["reason_options"] if o["suggested"]] == ["Flood"]

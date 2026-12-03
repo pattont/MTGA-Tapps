@@ -1,4 +1,4 @@
-"""The Review page's storage: why the player says a loss went the way it did.
+"""The Review page's storage: why the player says a game went the way it did.
 
 Three tables, added by migration 46 and the schema baseline:
 
@@ -8,11 +8,17 @@ Three tables, added by migration 46 and the schema baseline:
 - ``game_review_state``: the per-game "Nothing to learn" flag. Not a reason:
   picking a reason clears it. A reset deletes it.
 - ``review_reasons``: the player's own reasons (1 to 30 printable characters,
-  unique once case, spaces and punctuation are set aside), offered on every
-  loss after the starters; ``hidden`` keeps one on the games that have it
-  but no longer offers it. A reset keeps them (``RESET_KEPT_TABLES``).
+  unique once case, spaces and punctuation are set aside), offered after the
+  starters; ``hidden`` keeps one on the games that have it but no longer
+  offers it; ``side`` (migration 47) says which games offer it: ``loss``,
+  ``win`` or ``both`` (a row from before the column is ``loss``). A reset
+  keeps them (``RESET_KEPT_TABLES``).
 
-The starter reasons are a constant (``STARTER_REASONS``), never stored.
+A loss offers the loss starters (``STARTER_REASONS``), a win the win starters
+(``WIN_STARTER_REASONS``); both are constants, never stored. A draw takes no
+reason. Without the ``side`` column every own reason is a loss reason and a
+win offers the win starters alone (an own reason cannot be added from a win
+until the tracker has opened the database).
 Rows of a game that is later deleted are left behind and never counted:
 every reader joins through ``games``. The dashboard never migrates: without
 the tables readers answer ``ready: false`` and every write 409. Writes hold
@@ -37,7 +43,7 @@ TABLES = (REASONS_TABLE, STATE_TABLE, OWN_TABLE)
 
 #: The reasons every loss offers, in this order. Sideboarding only on
 #: best-of-three games (``BO3_ONLY``).
-STARTER_REASONS = (
+LOSS_STARTER_REASONS = STARTER_REASONS = (
     "Misplay",
     "Missed lethal",
     "Bad keep",
@@ -48,7 +54,26 @@ STARTER_REASONS = (
     "Tilted",
     "Sideboarding",
 )
+#: The reasons every win offers, in this order. The tracker suggests none on
+#: a win: it cannot see the opponent's draws.
+WIN_STARTER_REASONS = (
+    "Played well",
+    "Great win",
+    "Good matchup",
+    "Got lucky",
+    "Opponent misplayed",
+    "Opponent mana trouble",
+    "Sideboarding",
+)
 BO3_ONLY = frozenset({"Sideboarding"})
+#: The sides a reason is offered on, and the game outcome each side is for.
+LOSS = "loss"
+WIN = "win"
+BOTH = "both"
+SIDES = (LOSS, WIN)
+SIDE_OF_OUTCOME = {"loss": LOSS, "win": WIN}
+PLURAL = {LOSS: "losses", WIN: "wins"}
+SIDE_COLUMN = "side"
 #: The starter the tracker's own verdict suggests, by draw status.
 SUGGESTED_BY_STATUS = {"flood": "Flood", "screw": "Mana screw"}
 
@@ -90,6 +115,8 @@ SCHEMA_STATEMENTS = (
     )
     """,
 )
+#: Migration 47 and the baseline: which games offer an own reason.
+SIDE_COLUMN_SQL = "TEXT NOT NULL DEFAULT 'loss'"
 
 
 class ReviewRefused(Exception):
@@ -105,6 +132,25 @@ def create_tables(conn: sqlite3.Connection) -> None:
     """Migration 46 and the schema baseline (each statement is idempotent)."""
     for statement in SCHEMA_STATEMENTS:
         conn.execute(statement)
+
+
+def add_side_column(conn: sqlite3.Connection) -> None:
+    """Migration 47 and the baseline: ``review_reasons.side``, every existing
+    own reason a loss reason. Idempotent; nothing without the table."""
+    columns = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({OWN_TABLE})")}
+    if columns and SIDE_COLUMN not in columns:
+        conn.execute(f"ALTER TABLE {OWN_TABLE} ADD COLUMN {SIDE_COLUMN} {SIDE_COLUMN_SQL}")
+
+
+def has_sides(conn: sqlite3.Connection, schema: str = "main") -> bool:
+    """True when the own reasons carry their side (migration 47)."""
+    try:
+        return any(
+            str(row[1]) == SIDE_COLUMN
+            for row in conn.execute(f"PRAGMA {schema}.table_info({OWN_TABLE})")
+        )
+    except sqlite3.Error:
+        return False
 
 
 def tables_ready(conn: sqlite3.Connection, schema: str = "main") -> bool:
@@ -155,54 +201,95 @@ def clean_label(value: Any) -> str:
     return text
 
 
-_STARTER_BY_FOLD = {fold(label): label for label in STARTER_REASONS}
+STARTERS = {LOSS: LOSS_STARTER_REASONS, WIN: WIN_STARTER_REASONS}
+_STARTER_BY_SIDE = {
+    side: {fold(label): label for label in labels} for side, labels in STARTERS.items()
+}
+#: Every starter of either side: never stored as an own reason.
+_STARTER_BY_FOLD = {**_STARTER_BY_SIDE[WIN], **_STARTER_BY_SIDE[LOSS]}
 
 
-def starter_for(label: Any) -> Optional[str]:
-    """The starter reason a label is (by ``fold``), or None."""
-    return _STARTER_BY_FOLD.get(fold(label))
+def clean_side(value: Any) -> str:
+    """``loss`` (the default) or ``win``, else ``ReviewRefused`` (400)."""
+    if value is None:
+        return LOSS
+    if value not in SIDES:
+        raise ReviewRefused(400, "side must be loss or win.")
+    return str(value)
 
 
-def own_reasons(conn: sqlite3.Connection) -> List[Tuple[str, bool]]:
-    """(label, hidden) of the player's own reasons, oldest first."""
+def starter_for(label: Any, side: str = LOSS) -> Optional[str]:
+    """The starter reason of ``side`` a label is (by ``fold``), or None."""
+    return _STARTER_BY_SIDE[side].get(fold(label))
+
+
+def offered_on(stored_side: Any, side: str) -> bool:
+    """Whether an own reason of ``stored_side`` is offered on ``side``'s games."""
+    return (stored_side or LOSS) in (side, BOTH)
+
+
+def own_reasons_with_sides(conn: sqlite3.Connection) -> List[Tuple[str, bool, str]]:
+    """(label, hidden, side) of the player's own reasons, oldest first; every
+    one a loss reason without the side column."""
     if not tables_ready(conn):
         return []
+    side = SIDE_COLUMN if has_sides(conn) else f"'{LOSS}'"
     return [
-        (str(label), bool(hidden))
-        for label, hidden in conn.execute(
-            f"SELECT label, hidden FROM {OWN_TABLE} ORDER BY created_at, id"
+        (str(label), bool(hidden), str(stored or LOSS))
+        for label, hidden, stored in conn.execute(
+            f"SELECT label, hidden, {side} FROM {OWN_TABLE} ORDER BY created_at, id"
         )
     ]
 
 
-def reason_options(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
-    """The offer list: the starters in order, then the player's own reasons
-    oldest first (hidden ones included and marked)."""
+def own_reasons(conn: sqlite3.Connection, side: Optional[str] = None) -> List[Tuple[str, bool]]:
+    """(label, hidden) of the player's own reasons, oldest first: every one,
+    or those offered on ``side``."""
+    return [
+        (label, hidden)
+        for label, hidden, stored in own_reasons_with_sides(conn)
+        if side is None or offered_on(stored, side)
+    ]
+
+
+def reason_options(conn: sqlite3.Connection, side: str = LOSS) -> List[Dict[str, Any]]:
+    """The offer list of one side: its starters in order, then the player's
+    own reasons offered there, oldest first (hidden ones included and marked)."""
     out = [
         {"label": label, "own": False, "hidden": False, "bo3_only": label in BO3_ONLY}
-        for label in STARTER_REASONS
+        for label in STARTERS[side]
     ]
     out += [
         {"label": label, "own": True, "hidden": hidden, "bo3_only": False}
-        for label, hidden in own_reasons(conn)
+        for label, hidden in own_reasons(conn, side)
     ]
     return out
 
 
-def _resolve(conn: sqlite3.Connection, label: str) -> Optional[Tuple[str, bool]]:
-    """(stored label, own) of the starter or own reason a label is, or None."""
-    starter = starter_for(label)
+def _resolve(conn: sqlite3.Connection, label: str, side: str = LOSS) -> Optional[Tuple[str, bool]]:
+    """(stored label, own) of the starter or own reason a label is on
+    ``side``, or None."""
+    starter = starter_for(label, side)
     if starter:
         return starter, False
     key = fold(label)
-    for own, _hidden in own_reasons(conn):
+    for own, _hidden in own_reasons(conn, side):
         if fold(own) == key:
             return own, True
     return None
 
 
-def _order_key(options: List[Dict[str, Any]]) -> Dict[str, int]:
-    return {fold(option["label"]): index for index, option in enumerate(options)}
+def _order_key(conn: sqlite3.Connection) -> Dict[str, int]:
+    """One order for every reason: the loss starters, the win starters, then
+    the own reasons oldest first. A loss's reasons keep the order they had."""
+    labels = list(LOSS_STARTER_REASONS) + [
+        label for label in WIN_STARTER_REASONS if label not in LOSS_STARTER_REASONS
+    ]
+    labels += [label for label, _hidden in own_reasons(conn)]
+    order: Dict[str, int] = {}
+    for label in labels:
+        order.setdefault(fold(label), len(order))
+    return order
 
 
 # --- reading -------------------------------------------------------------------
@@ -214,7 +301,7 @@ def reasons_by_game(conn: sqlite3.Connection, game_ids: Iterable[Any]) -> Dict[s
     ids = [str(game_id) for game_id in game_ids]
     if not ids or not tables_ready(conn):
         return {}
-    order = _order_key(reason_options(conn))
+    order = _order_key(conn)
     found: Dict[str, List[str]] = {}
     for marks, chunk in _in_chunks(ids):
         for game_id, reason in conn.execute(
@@ -261,11 +348,16 @@ def tags_with_reasons(tags: Sequence[str], reasons: Sequence[str]) -> List[str]:
 
 
 def game_fields(
-    db_path: Path, game_id: str, draw_quality: Optional[Dict[str, Any]]
+    db_path: Path,
+    game_id: str,
+    draw_quality: Optional[Dict[str, Any]],
+    outcome: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Game Detail's review fields (``reasons``, ``reason_options`` with
     ``suggested``, ``nothing_to_learn``), or None without the tables so the
-    payload stays what it was."""
+    payload stays what it was. A win gets the win side's options and no
+    suggestion; any other game the loss side's, as before."""
+    side = WIN if outcome == "win" else LOSS
     db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
@@ -273,8 +365,8 @@ def game_fields(
             return None
         picked = reasons_by_game(conn, [game_id]).get(str(game_id), [])
         flagged = str(game_id) in nothing_to_learn(conn, [game_id])
-        options = reason_options(conn)
-    suggested = suggested_reasons(draw_quality or {})
+        options = reason_options(conn, side)
+    suggested = suggested_reasons(draw_quality or {}) if side == LOSS else []
     return {
         "reasons": picked,
         "reason_options": [
@@ -407,9 +499,11 @@ def set_game_review(db_path: Path, payload: Any) -> Dict[str, Any]:
     """``POST /api/game/reasons``: one of
     ``{game_id, reason, on}`` (pick or unpick one reason),
     ``{game_id, nothing_to_learn}`` (the flag), or
-    ``{game_ids: [...], nothing_to_learn: true}`` (the quick concessions row).
-    Picking needs a loss (and a best-of-three game for Sideboarding) and clears
-    the flag; unpicking and clearing work on any recorded game."""
+    ``{game_ids: [...], nothing_to_learn: true}`` (the quick concessions or
+    quick wins row). Picking needs a loss and a loss reason, or a win and a
+    win reason (and a best-of-three game for Sideboarding), and clears the
+    flag; marking needs a loss or a win; unpicking and clearing work on any
+    recorded game."""
     if not isinstance(payload, dict):
         raise ReviewRefused(400, "Body must be a JSON object.")
     if "game_ids" in payload:
@@ -420,8 +514,8 @@ def set_game_review(db_path: Path, payload: Any) -> Dict[str, Any]:
 
         def flag(conn: sqlite3.Connection) -> Dict[str, Any]:
             outcome, _best_of = _game(conn, game_id)
-            if on and outcome != "loss":
-                raise ReviewRefused(400, "Only a loss can be marked nothing to learn.")
+            if on and outcome not in SIDE_OF_OUTCOME:
+                raise ReviewRefused(400, "Only a loss or a win can be marked nothing to learn.")
             _set_nothing(conn, [game_id], on)
             return _game_state(conn, game_id)
 
@@ -449,12 +543,18 @@ def set_game_review(db_path: Path, payload: Any) -> Dict[str, Any]:
                         (game_id, stored),
                     )
             return _game_state(conn, game_id)
-        resolved = _resolve(conn, label)
+        side = SIDE_OF_OUTCOME.get(str(outcome))
+        if side is None:
+            raise ReviewRefused(400, "Reasons are for losses and wins.")
+        resolved = _resolve(conn, label, side)
         if resolved is None:
+            other = WIN if side == LOSS else LOSS
+            if _resolve(conn, label, other) is not None:
+                raise ReviewRefused(
+                    400, f"{label} is a reason for {PLURAL[other]}, not {PLURAL[side]}."
+                )
             raise ReviewRefused(400, f"{label} is not one of your reasons. Add it first.")
         stored, _own = resolved
-        if outcome != "loss":
-            raise ReviewRefused(400, "Reasons are for losses.")
         if stored in BO3_ONLY and best_of < 3:
             raise ReviewRefused(400, f"{stored} is only for best-of-three games.")
         conn.execute(
@@ -487,36 +587,65 @@ def _set_nothing_bulk(db_path: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
         missing = [game_id for game_id in game_ids if game_id not in outcomes]
         if missing:
             raise ReviewRefused(404, f"No recorded game for id: {missing[0]}")
-        if any(outcome != "loss" for outcome in outcomes.values()):
-            raise ReviewRefused(400, "Only losses can be marked nothing to learn.")
+        if any(outcome not in SIDE_OF_OUTCOME for outcome in outcomes.values()):
+            raise ReviewRefused(400, "Only losses and wins can be marked nothing to learn.")
         _set_nothing(conn, game_ids, True)
         return {"updated": len(game_ids), "game_ids": game_ids}
 
     return _write(db_path, mark)
 
 
-def _add_own(conn: sqlite3.Connection, label: str) -> Tuple[str, bool]:
-    """The reason a label is, adding it as an own reason when it is neither a
-    starter nor one already (an existing hidden one is shown again).
-    Returns (stored label, created)."""
-    resolved = _resolve(conn, label)
-    if resolved is not None:
-        stored, own = resolved
-        if own:
-            conn.execute(f"UPDATE {OWN_TABLE} SET hidden = 0 WHERE label = ?", (stored,))
-        return stored, False
+def _add_own(conn: sqlite3.Connection, label: str, side: str = LOSS) -> Tuple[str, bool]:
+    """The reason a label is on ``side``, adding it as an own reason when it
+    is neither a starter nor one already (an existing hidden one is shown
+    again; one of the other side becomes ``both``). Returns (stored label,
+    created). A win's own reason needs the side column (409 without it);
+    the other side's starter is refused (400)."""
+    starter = starter_for(label, side)
+    if starter:
+        return starter, False
+    sides = has_sides(conn)
+    if side != LOSS and not sides:
+        raise ReviewRefused(
+            409, "Restart the tracker to add reasons of your own on wins: it updates your database."
+        )
+    key = fold(label)
+    for own, _hidden, stored_side in own_reasons_with_sides(conn):
+        if fold(own) == key:
+            if sides and not offered_on(stored_side, side):
+                conn.execute(
+                    f"UPDATE {OWN_TABLE} SET hidden = 0, {SIDE_COLUMN} = ? WHERE label = ?",
+                    (BOTH, own),
+                )
+            else:
+                conn.execute(f"UPDATE {OWN_TABLE} SET hidden = 0 WHERE label = ?", (own,))
+            return own, False
+    other = starter_for(label, WIN if side == LOSS else LOSS)
+    if other:
+        raise ReviewRefused(
+            400, f"{other} is a reason for {PLURAL[WIN if side == LOSS else LOSS]}."
+        )
     count = conn.execute(f"SELECT COUNT(*) FROM {OWN_TABLE}").fetchone()[0]
     if count >= MAX_OWN_REASONS:
         raise ReviewRefused(400, f"You can have at most {MAX_OWN_REASONS} reasons of your own.")
-    conn.execute(
-        f"INSERT INTO {OWN_TABLE} (label, hidden, created_at) VALUES (?, 0, ?)", (label, _now())
-    )
+    if sides:
+        conn.execute(
+            f"INSERT INTO {OWN_TABLE} (label, hidden, created_at, {SIDE_COLUMN}) VALUES (?, 0, ?, ?)",
+            (label, _now(), side),
+        )
+    else:
+        conn.execute(
+            f"INSERT INTO {OWN_TABLE} (label, hidden, created_at) VALUES (?, 0, ?)",
+            (label, _now()),
+        )
     return label, True
 
 
-def _option(conn: sqlite3.Connection, label: str) -> Dict[str, Any]:
+def _option(conn: sqlite3.Connection, label: str, side: str = LOSS) -> Dict[str, Any]:
     return next(
-        option for option in reason_options(conn) if option["label"].casefold() == label.casefold()
+        option
+        for option in reason_options(conn, side)
+        if option["label"].casefold() == label.casefold()
     )
 
 
@@ -524,15 +653,18 @@ def save_own_reason(db_path: Path, payload: Any) -> Dict[str, Any]:
     """``POST /api/review/reasons``: ``{label}`` adds an own reason (a label
     that is a starter, or an own reason already, is that reason);
     ``{label, hidden}`` hides or shows an own reason (404 when there is none,
-    400 for a starter)."""
+    400 for a starter). ``side`` (``loss``, the default, or ``win``) is the
+    side the page is on: a new reason is offered there, one of the other
+    side becomes offered on both, and the answer's lists are that side's."""
     if not isinstance(payload, dict):
         raise ReviewRefused(400, "Body must be a JSON object.")
     label = clean_label(payload.get("label"))
+    side = clean_side(payload.get("side"))
     if "hidden" in payload:
         hidden = _flag(payload.get("hidden"), "hidden")
 
         def hide(conn: sqlite3.Connection) -> Dict[str, Any]:
-            resolved = _resolve(conn, label)
+            resolved = _resolve(conn, label, side)
             if resolved is None:
                 raise ReviewRefused(404, f"{label} is not one of your reasons.")
             stored, own = resolved
@@ -542,19 +674,19 @@ def save_own_reason(db_path: Path, payload: Any) -> Dict[str, Any]:
                 f"UPDATE {OWN_TABLE} SET hidden = ? WHERE label = ?", (int(hidden), stored)
             )
             return {
-                "reason": _option(conn, stored),
+                "reason": _option(conn, stored, side),
                 "created": False,
-                "reasons": reason_options(conn),
+                "reasons": reason_options(conn, side),
             }
 
         return _write(db_path, hide)
 
     def add(conn: sqlite3.Connection) -> Dict[str, Any]:
-        stored, created = _add_own(conn, label)
+        stored, created = _add_own(conn, label, side)
         return {
-            "reason": _option(conn, stored),
+            "reason": _option(conn, stored, side),
             "created": created,
-            "reasons": reason_options(conn),
+            "reasons": reason_options(conn, side),
         }
 
     return _write(db_path, add)
@@ -641,24 +773,50 @@ def merge_review(conn: sqlite3.Connection, schema: str) -> Dict[str, int]:
     """Add the attached database ``schema``'s review rows this one lacks,
     inside the caller's transaction (``backup.merge_snapshot_into``, after the
     games are copied). Own reasons by label (``fold``; the local one, and its
-    hidden state, wins), then picked reasons and flags of games this database
+    hidden state, wins; a reason on one side here and the other in the backup
+    is offered on both), then picked reasons and flags of games this database
     holds (a union; the local flag wins). Nothing happens unless both
-    databases have the tables."""
+    databases have the tables. A database without the side column holds loss
+    reasons."""
     counts = {"review_reasons": 0, "game_reasons": 0, "game_review_state": 0}
     if not tables_ready(conn) or not tables_ready(conn, schema):
         return counts
-    have = {fold(label) for label, _hidden in own_reasons(conn)}
-    for label, hidden, created_at in conn.execute(
-        f"SELECT label, hidden, created_at FROM {schema}.{OWN_TABLE} ORDER BY created_at, id"
+    sides_here = has_sides(conn)
+    have = {fold(label): (label, stored) for label, _hidden, stored in own_reasons_with_sides(conn)}
+    theirs = SIDE_COLUMN if has_sides(conn, schema) else f"'{LOSS}'"
+    for label, hidden, created_at, side in conn.execute(
+        f"SELECT label, hidden, created_at, {theirs} FROM {schema}.{OWN_TABLE} "
+        "ORDER BY created_at, id"
     ).fetchall():
         key = fold(label)
-        if not key or key in have or key in _STARTER_BY_FOLD:
+        side = str(side or LOSS)
+        if not key or key in _STARTER_BY_FOLD:
             continue
-        conn.execute(
-            f"INSERT OR IGNORE INTO main.{OWN_TABLE} (label, hidden, created_at) VALUES (?, ?, ?)",
-            (label, int(hidden or 0), created_at),
-        )
-        have.add(key)
+        if key in have:
+            local, stored = have[key]
+            if sides_here and stored != side and stored != BOTH:
+                conn.execute(
+                    f"UPDATE main.{OWN_TABLE} SET {SIDE_COLUMN} = ? WHERE label = ?",
+                    (BOTH, local),
+                )
+                have[key] = (local, BOTH)
+            continue
+        if sides_here:
+            conn.execute(
+                f"INSERT OR IGNORE INTO main.{OWN_TABLE} (label, hidden, created_at, {SIDE_COLUMN}) "
+                "VALUES (?, ?, ?, ?)",
+                (label, int(hidden or 0), created_at, side if side in (LOSS, WIN, BOTH) else LOSS),
+            )
+        elif side == WIN:
+            # No side column here: a win-only reason has nowhere to go yet.
+            continue
+        else:
+            conn.execute(
+                f"INSERT OR IGNORE INTO main.{OWN_TABLE} (label, hidden, created_at) "
+                "VALUES (?, ?, ?)",
+                (label, int(hidden or 0), created_at),
+            )
+        have[key] = (label, side)
         counts["review_reasons"] += 1
     counts["game_reasons"] = conn.execute(
         f"INSERT OR IGNORE INTO main.{REASONS_TABLE} (game_id, reason, created_at) "

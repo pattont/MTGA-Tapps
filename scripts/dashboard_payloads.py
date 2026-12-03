@@ -34,6 +34,7 @@ exit status 1. ``diff`` prints where two dumps differ and exits 1 if they do.
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import re
 import sqlite3
@@ -252,7 +253,8 @@ def build_requests(
             )
         requests.append(("coach.days-30", lambda: coach_report.coach_report(db_path, days=30)))
     # The Review page (a checkout from before it has none): all time, the last
-    # 30 days, and one deck.
+    # 30 days, and one deck; and its wins over the last 30 days (a checkout
+    # from before them has no ``result``).
     try:
         from mtga_tracker import review
     except ImportError:
@@ -262,6 +264,10 @@ def build_requests(
         requests.append(("review.days-30", lambda: review.review_payload(db_path, days=30)))
         if top_deck:
             requests.append(("review.deck", lambda: review.review_payload(db_path, deck=top_deck)))
+        if "result" in inspect.signature(review.review_payload).parameters:
+            requests.append(
+                ("review.wins-30", lambda: review.review_payload(db_path, days=30, result="win"))
+            )
     # Distinct names can share a slug; keep every request.
     seen: Dict[str, int] = {}
     unique: List[Tuple[str, Callable[[], Any]]] = []
