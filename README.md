@@ -766,6 +766,16 @@ no default model, because none suits every computer. The optional API key is onl
 for a server that asks for one. `python3 scripts/test_deck_ai.py` runs your
 recent games through the chosen model and prints how long each answer took.
 
+## Review your losses
+
+**Review** in the dashboard's sidebar goes through your losses one at a time:
+each card shows what the tracker knows about the game, and one click on a
+reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words)
+files it. Beside the list, **What repeats** puts what you said next to what the
+tracker saw on its own, against the period before. Game Detail's Notes & Tags
+has the same reasons. The [Review guide](docs/REVIEW.md) covers what counts as
+reviewed and where the reasons are kept.
+
 ## Second Opinion (optional)
 
 An AI can give you a second opinion on your games, using the same provider as
@@ -967,6 +977,7 @@ passed for that run.
 | `#/game/<id>` | Game detail: draw quality, life chart, hands, timeline, notes |
 | `#/card/<name>` | Card drill-down: by-deck performance, repeat draws, opener impact |
 | `#/games` | Every tracked game with deck picker, format pills, and period filter |
+| `#/review` | Review: your losses one at a time with one-click reasons, and what keeps coming back (deck, format and `days=7\|90\|all` in the address) |
 | `#/opponents` | Everyone you've been paired against; `#/opponent/<name>` for one opponent |
 | `#/matchup/<name>` | One opponent deck: your record against it, your decks against it, the cards it played, your latest games (`?group=1` for an archetype group, plus the Overview's filters) |
 | `#/replay` | Replay (beta) list; `#/replay/<id>` plays a completed game and can export video |
@@ -981,9 +992,10 @@ passed for that run.
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
 `/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/opponents`,
-`/api/opponent`, `/api/matchup`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
+`/api/opponent`, `/api/matchup`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/review`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
 actions save game notes/tags
-(`/api/game/annotation`), opponent deck names (`/api/game/deck-name`,
+(`/api/game/annotation`), review reasons (`/api/game/reasons`, `/api/review/reasons`,
+`/api/review/reasons/from-tags`), opponent deck names (`/api/game/deck-name`,
 `/api/deck-renames`, `/api/deck-renames/remove`) and settings (`/api/settings/*`), ask for
 or delete second opinions (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
@@ -1089,6 +1101,7 @@ guidance lives.
 - [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the daily file
 - [Sideboard guide reference](docs/SIDEBOARD_GUIDE.md) — sideboard plans, the Bo3 evidence and the overlay's between-games plan
 - [Second Opinion guide](docs/SECOND_OPINION.md) — the AI reviews and the coach report: what is sent, cost, checks and settings
+- [Review guide](docs/REVIEW.md) — the Review page: what it shows, what counts as reviewed, the reasons and where they are stored
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 
 ## License

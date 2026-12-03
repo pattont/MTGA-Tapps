@@ -77,7 +77,9 @@ An AI can now give you a second opinion on a game, read your last losses with a 
 
 ### Review your losses
 
-- **Reasons for a loss, saved with the game.** The tracker can now keep why a loss went the way it did, picked from a short list (Misplay, Missed lethal, Bad keep, Mana screw, Flood, Bad matchup, Unlucky, Tilted, and Sideboarding in Best-of-3) or your own words, or mark it as nothing to learn; the Review page that shows them comes next. Picked reasons appear with a game's tags in the coach report and in what a second opinion reads. Backups carry them; Reset tracker data deletes the reasons on games and keeps your own list.
+- **A Review page for your losses.** Review, in the dashboard's sidebar after All Games, lists your losses of the last 7, 30 or 90 days or all time (any deck and format), one card each with what the tracker knows: play or draw, how and when it ended, final life, lands seen against expected, a mulligan, a land verdict, a loss after two in a row. One click on a reason files it (Misplay, Missed lethal, Bad keep, Mana screw, Flood, Bad matchup, Unlucky, Tilted, Sideboarding in Best-of-3, or your own words); the tracker marks the reason its land count points at but never picks it for you. Add a note in place, or mark a loss Nothing to learn; quick concessions fold into one row you can clear at once. A strip shows every loss of the period, reviewed or not.
+- **What repeats.** Beside the list, what you said (each reason's losses, against the period before and by week) sits next to what the tracker saw on its own: losses after two in a row, concessions by turn 6, after a mulligan, mana screw, flood, the deck you lost to most and your loss rate on the play and on the draw. Pick a row to see its losses. Your older free-text tags are grouped so one click turns them into a reason.
+- **Reasons on the game page.** A loss's Notes & Tags has the same reason chips and Nothing to learn. Picked reasons appear with a game's tags in the coach report and in what a second opinion reads. Backups carry them; Reset tracker data deletes the reasons on games and keeps your own list.
 
 ### Damage counted correctly
 

@@ -1,8 +1,9 @@
 # Review page
 
 Your losses, one at a time, and what keeps coming back. Stage 1 (storage and
-backend) is built; stage 2 (the React page, Game Detail's reason chips, the
-nav entry) is not. Replay bookmarks are a later stage.
+backend) and stage 2 (the React page, Game Detail's reason chips, the nav
+entry) are built; the reference is `docs/REVIEW.md`. Replay bookmarks are the
+stage that remains.
 
 The approved mockup is the reference for what the page shows (kept outside the
 repository because it holds real games). Leave out everything in it about
@@ -273,7 +274,16 @@ A game's picked reasons follow its tags, without one a tag already says (by
 show them), and in a game review prompt's `Tags:` line. They pass the same
 name rule as the tags. With no reasons every payload and prompt is unchanged.
 
-## Stage 2: what the page must do
+## Stage 2: what the page must do (built)
+
+Built as listed, with three additions: the payload's `filter_options` (the
+Deck and Format pickers), a note saved without `tags` keeping the stored tags
+(the payload's tags have names taken out), and rows of The tracker saw that
+filter All losses as You said rows filter Reviewed. The caught-up state keeps
+the mockup's "Where you and the tracker agree" (Tilted against two losses in a
+row, Unlucky against the land flags); its "Review older losses" button is
+"Look at the last <longer period>", since the payload does not count older
+losses.
 
 - A `#/review` route and a nav entry (the mock's sidebar: Your losses, To
   review, What repeats), with the Overview's Deck and Format filters and a

@@ -401,8 +401,7 @@ Primary code paths:
   (`with_reasons=False` leaves them out; the Review page does); with no reasons the
   payload is what it was.
 - `src/mtga_tracker/review.py` / `review_store.py`: the Review page's data and storage
-  (plan and exact payload contract: `docs/plans/REVIEW_PAGE.md`; stage 2, the React page,
-  is not built). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
+  (payload contract: `docs/plans/REVIEW_PAGE.md`; reference: `docs/REVIEW.md`). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
   through `cached_response` with today's date in the key; read-only; no period = all
   time; a period with no losses answers zeros) gives every loss in view as the coach
   report's loss row (`coach_report._loss_rows`, names hidden, `with_reasons=False`) plus
@@ -412,7 +411,8 @@ Primary code paths:
   by week), `tracker_saw` (after two losses in a row in a sitting, conceded by turn 6,
   after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
   `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` and
-  `notes_without_reason`. The period before is the same number of calendar days ending
+  `notes_without_reason`, and `filter_options` (`dashboard._filter_option_lists`, the
+  Overview's Deck and Format choices, which the snapshot reads too). The period before is the same number of calendar days ending
   the day before; by week = 7-day buckets counted back from the last day; "this week" =
   the last 7 calendar days. A sitting breaks at `SITTING_GAP_MINUTES` and runs over every
   decided or drawn game whatever the deck or format filter (one `LAG` statement). Reads
@@ -433,6 +433,35 @@ Primary code paths:
   the deck-name term) only when they exist. `scripts/dashboard_payloads.py` dumps
   `review.all`, `review.days-30`, `review.deck`; `tests/test_scaling_tools.py` reads it
   over more games than SQLite binds.
+  `POST /api/game/annotation` without a `tags` key changes the note alone and keeps the
+  stored tags (`save_game_annotation(keep_tags=True)`): the Review page's note, which
+  only sees tags with names taken out.
+- `ui/src/review/`: the Review page (`#/review`, `routes.reviewRouteHash` /
+  `parseReviewRoute`: `deck`, `format`, `days=7|90|all`, 30 days left out; dashboard nav
+  entry Review after All Games, `reviewNavItems` Your losses / To review / What repeats;
+  App keys the page by its address, so another filter is another page). `reviewApi.ts`
+  (types and the writes), `reviewModel.ts` (pure, tested: periods and words, `fold`,
+  `offeredChips` (hidden own reasons out unless picked, Sideboarding on Bo3 only, a
+  `suggested` chip marked and never picked), `ownReasonSuggestions` (an existing reason,
+  then an older tag group, then a new one), `withChanges` (a write's state, strip and
+  counts before the page reads again), `tabList` (To review leaves out quick concessions
+  and keeps cards changed since the tab opened, for Undo), the tracker fact filters as
+  review.py counts them, `trackerRows` (0 now and 0 before left out), `agreeCards`),
+  `useReview.ts` (one read per page; a write shows at once over the last read, then reads
+  again; a failed one is taken back and read again), `ReviewPage.tsx` (Your losses: the
+  count, one strip mark per loss, Left to review and Reviewed this week; To review /
+  Reviewed / All losses over `LossCard.tsx`, Newest/Oldest first, 6 cards then 10 more,
+  the folded quick-concessions row with one bulk write, caught up, no losses and
+  `ready: false` states), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
+  tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
+  draw loss rates, the empty state with notes without a reason and older tags, Manage
+  reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
+  "+ Your own reason" combobox, shared with Game Detail) and `GameReasons.tsx` (Game
+  Detail's Notes & Tags on a loss with `reason_options`: the chips and Nothing to learn,
+  saved per click). Styles: the `.review-*` block at the end of `styles.css`, a container
+  query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
+  by side; under 640 px one column). Gold is what the player picked, `--ai` only the
+  Second opinion badge, `--replay` only the replay link.
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
   opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
   `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,
