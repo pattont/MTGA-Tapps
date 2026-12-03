@@ -580,6 +580,7 @@ def review_payload(
         reasons = review_store.reasons_by_game(conn, ids)
         flagged = review_store.nothing_to_learn(conn, [loss["game_id"] for loss in current])
         opinions = _second_opinions(conn, [loss["game_id"] for loss in current])
+        replays = dashboard._replay_availability(conn, [loss["game_id"] for loss in current])
         older_tags = _tag_groups(conn, options) if ready else []
         deck_options, format_options = dashboard._filter_option_lists(conn)
         this_week, last_reviewed = (
@@ -629,6 +630,7 @@ def review_payload(
                 "quick": fact["total_turns"] is not None and fact["total_turns"] <= QUICK_TURNS,
                 "after_two_losses": game_id in after_two,
                 "has_second_opinion": game_id in opinions,
+                "replay": replays.get(str(game_id), dict(dashboard._REPLAY_UNAVAILABLE)),
             }
         )
     to_review = [loss for loss in loss_games if not loss["reviewed"]]

@@ -633,6 +633,22 @@ def test_a_second_opinion_shows_only_while_game_review_is_on(tmp_path, monkeypat
     assert rows["a1"]["has_second_opinion"] is False
 
 
+def test_each_loss_carries_its_replay_availability(tmp_path):
+    db_path = _week(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        for game_id in ("a1", "a2"):
+            conn.execute(
+                "INSERT INTO game_events (session_id, game_id, event_time, event_type, text) "
+                "VALUES ('s', ?, '2026-12-02T18:01:00', 'turn', 'Turn 1')",
+                (game_id,),
+            )
+        conn.execute("UPDATE games SET replay_version = 1 WHERE id = 'a1'")
+    rows = {row["game_id"]: row for row in review.review_payload(db_path)["loss_games"]}
+    assert rows["a1"]["replay"] == {"state": "recorded", "reason": None}
+    assert rows["a2"]["replay"] == {"state": "reconstructed", "reason": None}
+    assert rows["a3"]["replay"] == {"state": "unavailable", "reason": "no events"}
+
+
 def test_notes_without_a_reason(tmp_path):
     db_path = _week(tmp_path)
     with sqlite3.connect(db_path) as conn:

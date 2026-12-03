@@ -164,6 +164,7 @@ review fields:
 | `nothing_to_learn`, `reviewed`, `quick`, `after_two_losses` | bool |
 | `state` | as in `strip` |
 | `has_second_opinion` | bool: a saved game review exists, false while Settings → AI or Game review is off |
+| `replay` | `{state: recorded \| reconstructed \| unavailable, reason: str \| null}`, as All Games rows carry it (`dashboard._replay_availability`, one set-based read) |
 
 `tracker_saw`: `after_two_losses`, `conceded_by_turn_6`, `mana_screw`,
 `flood`, `land_streak` are `Count`; `after_mulligan` is `Count` plus
@@ -202,7 +203,7 @@ No display name of either player is anywhere in the payload.
      "expected_lands_seen": 5.9, "flags": [], "note": "", "tags": [],
      "reasons": ["Misplay", "Tilted"], "suggested": [], "nothing_to_learn": false,
      "state": "reason", "reviewed": true, "quick": false, "after_two_losses": false,
-     "has_second_opinion": false},
+     "has_second_opinion": false, "replay": {"state": "recorded", "reason": null}},
     {"game_id": "b1", "started_at": "2026-12-01T10:00:00", "deck": "Golgari Midrange",
      "format_label": "Standard Best-of-1 (Ranked)", "game_number": 1, "best_of": 1,
      "opponent_deck": "Azorius Lifegain", "colors": "WU", "went_first": true,
@@ -210,7 +211,8 @@ No display name of either player is anywhere in the payload.
      "player_life": 20, "opponent_life": 20, "lands_seen": 3, "total_cards_seen": 7,
      "expected_lands_seen": 2.9, "flags": [], "note": "", "tags": [], "reasons": [],
      "suggested": [], "nothing_to_learn": false, "state": "quick", "reviewed": false,
-     "quick": true, "after_two_losses": false, "has_second_opinion": false}
+     "quick": true, "after_two_losses": false, "has_second_opinion": false,
+     "replay": {"state": "reconstructed", "reason": null}}
   ],
   "reasons": [
     {"label": "Misplay", "own": false, "hidden": false, "bo3_only": false},
@@ -300,8 +302,10 @@ losses.
   reason chips (`reasons` minus hidden, Sideboarding only when `best_of` is 3,
   a `suggested` chip marked, picked ones on), Add a note (the existing
   `POST /api/game/annotation`, which replaces note and tags together: send the
-  game's tags back unchanged), + Your own reason, Nothing to learn, Game page,
-  Replay, a "Second opinion saved" badge from `has_second_opinion`. Unreviewed
+  game's tags back unchanged), + Your own reason, Nothing to learn, the Game
+  details, Share and Replay pills (Replay is `ReplayLink` over `replay`, opened
+  in a new tab), a "Second opinion saved" badge from `has_second_opinion`. Game
+  details opens a recap over the page from `GET /api/game?id=`. Unreviewed
   quick concessions fold into one row with "Mark as nothing to learn" (the
   bulk write with their ids). "Showing N of M" with Show more.
 - What repeats: You said (`you_said`, a row's click filters the Reviewed tab
