@@ -1,0 +1,273 @@
+import { describe, expect, it } from 'vitest';
+import { parseReviewRoute, reviewRouteHash } from '../routes';
+import { OPTIONS, loss, reviewData } from './reviewFixture';
+import {
+  agreeCards,
+  beforeText,
+  caughtUp,
+  cleanOwnLabel,
+  deltaOf,
+  endingText,
+  fold,
+  landBar,
+  landVerdict,
+  lastReviewText,
+  longerPeriod,
+  lossState,
+  mulliganText,
+  nothingPicked,
+  offeredChips,
+  ownReasonSuggestions,
+  quickToFold,
+  repeatsDescription,
+  shortFormat,
+  sideText,
+  sidesBeforeText,
+  stripDensity,
+  tabCounts,
+  tabForFilter,
+  tabList,
+  tagGroupLabel,
+  toggledReasons,
+  trackerRows,
+  weekTitles,
+  whenText,
+  withChanges,
+} from './reviewModel';
+
+describe('the address', () => {
+  it('leaves the default 30 days out and opens cold from deck, format and period', () => {
+    expect(reviewRouteHash()).toBe('#/review');
+    expect(reviewRouteHash({ days: 30 })).toBe('#/review');
+    expect(reviewRouteHash({ deck: 'Golgari Midrange', format: 'Ladder', days: 7 })).toBe(
+      '#/review?deck=Golgari+Midrange&format=Ladder&days=7',
+    );
+    expect(reviewRouteHash({ days: null })).toBe('#/review?days=all');
+    expect(parseReviewRoute('#/review')).toEqual({ days: 30 });
+    expect(parseReviewRoute('#/review?days=all&deck=Izzet+Tempo')).toEqual({ days: null, deck: 'Izzet Tempo' });
+    // Only the switch's periods: anything else is the default.
+    expect(parseReviewRoute('#/review?days=12')).toEqual({ days: 30 });
+    expect(parseReviewRoute('#/reviewed')).toBeNull();
+    const route = { deck: 'Izzet Tempo', format: 'Ladder', days: 90 };
+    expect(parseReviewRoute(reviewRouteHash(route))).toEqual(route);
+  });
+});
+
+describe('periods and words', () => {
+  it('names the period and the one before it', () => {
+    expect(longerPeriod(7)?.days).toBe(30);
+    expect(longerPeriod(90)?.days).toBeNull();
+    expect(longerPeriod(null)).toBeNull();
+    const period = reviewData([]).period;
+    expect(beforeText(period)).toBe('the 7 days before');
+    expect(repeatsDescription(period)).toBe('The last 7 days, against the 7 days before. Pick a row to see its losses.');
+    expect(repeatsDescription({ days: null, before: null, label: 'all time' })).toBe('All time. Pick a row to see its losses.');
+  });
+
+  it('writes dates, formats, endings and mulligans plainly', () => {
+    expect(whenText('2026-11-30T21:44:00')).toBe('Mon, Nov 30 · 9:44 PM');
+    expect(whenText('2026-11-30T00:05:00')).toBe('Mon, Nov 30 · 12:05 AM');
+    expect(shortFormat('Standard Best-of-1 (Ranked)')).toBe('Standard Bo1 (Ranked)');
+    expect(endingText({ outcome_reason: 'You conceded', total_turns: 6 })).toBe('Conceded on turn 6');
+    expect(endingText({ outcome_reason: 'You reached 0 life', total_turns: 14 })).toBe('Reached 0 life on turn 14');
+    expect(endingText({ outcome_reason: 'You conceded', total_turns: 0 })).toBe('Conceded before turn 1');
+    expect(endingText({ outcome_reason: '', total_turns: null })).toBe('Lost');
+    expect(mulliganText(0)).toBeNull();
+    expect(mulliganText(1)).toBe('Mulligan');
+    expect(mulliganText(2)).toBe('Mulligan to 5');
+  });
+
+  it('says when the last review was', () => {
+    const today = new Date(2026, 11, 2, 12);
+    expect(lastReviewText(null, today)).toBe('no reviews yet');
+    expect(lastReviewText('2026-12-02T08:00:00', today)).toBe('last review today');
+    expect(lastReviewText('2026-11-18T00:49:53', today)).toBe('last review Nov 18');
+  });
+
+  it('follows the Draw Status order for the land verdict, and draws the lands bar', () => {
+    expect(landVerdict(['land_streak', 'flood'])).toBe('flood');
+    expect(landVerdict(['screw', 'land_streak'])).toBe('screw');
+    expect(landVerdict(['land_streak'])).toBe('land_streak');
+    expect(landVerdict([])).toBeNull();
+    expect(landBar({ lands_seen: 4, total_cards_seen: 8, expected_lands_seen: 3.2 })).toEqual({
+      seen: 4,
+      total: 8,
+      expected: 3.2,
+      seenPct: 50,
+      expectedPct: 40,
+    });
+    expect(landBar({ lands_seen: null, total_cards_seen: 8, expected_lands_seen: 3 })).toBeNull();
+  });
+});
+
+describe('reasons', () => {
+  it('folds labels as review_store.fold does', () => {
+    expect(fold('Mana-Screw')).toBe('manascrew');
+    expect(fold(' MANA screw ')).toBe('manascrew');
+    expect(cleanOwnLabel('  Lost   to  the roper ')).toEqual({ label: 'Lost to the roper' });
+    expect(cleanOwnLabel('!!!')).toEqual({ error: 'A reason needs a letter or a digit.' });
+    expect(cleanOwnLabel('x'.repeat(31))).toEqual({ error: 'A reason can be at most 30 characters.' });
+    expect(tagGroupLabel({ label: 'izzetSlop', reason: null })).toBe('IzzetSlop');
+    expect(tagGroupLabel({ label: 'mana screw', reason: 'Mana screw' })).toBe('Mana screw');
+  });
+
+  it('offers every reason not hidden, Sideboarding on Bo3 only, and keeps a picked hidden one', () => {
+    const bo1 = offeredChips(OPTIONS, { best_of: 1, reasons: [], suggested: ['Flood'] });
+    expect(bo1.map((chip) => chip.label)).toEqual([
+      'Misplay',
+      'Missed lethal',
+      'Bad keep',
+      'Mana screw',
+      'Flood',
+      'Bad matchup',
+      'Unlucky',
+      'Tilted',
+      'Shuffler',
+    ]);
+    expect(bo1.find((chip) => chip.label === 'Flood')).toMatchObject({ suggested: true, picked: false });
+    const bo3 = offeredChips(OPTIONS, { best_of: 3, reasons: ['roper', 'Flood'], suggested: ['Flood'] });
+    expect(bo3.map((chip) => chip.label)).toContain('Sideboarding');
+    expect(bo3.find((chip) => chip.label === 'Roper')).toMatchObject({ picked: true });
+    // A picked suggestion is just picked.
+    expect(bo3.find((chip) => chip.label === 'Flood')).toMatchObject({ picked: true, suggested: false });
+    // A label the list lost stays on its game.
+    expect(offeredChips(OPTIONS, { best_of: 1, reasons: ['Gone'] }).at(-1)).toMatchObject({ label: 'Gone', picked: true });
+  });
+
+  it('keeps picked reasons in the list order', () => {
+    expect(toggledReasons(['Tilted'], 'Misplay', true, OPTIONS)).toEqual(['Misplay', 'Tilted']);
+    expect(toggledReasons(['Misplay', 'Tilted'], 'misplay', false, OPTIONS)).toEqual(['Tilted']);
+  });
+
+  it('offers an existing reason, then an older tag, before a new one', () => {
+    const groups = [
+      { label: 'mana screw', reason: 'Mana screw', tags: [{ tag: 'MANASCREW', games: 2 }], games: 2, to_add: 2 },
+      { label: 'roper', reason: 'Roper', tags: [{ tag: 'roper', games: 1 }], games: 1, to_add: 1 },
+      { label: 'screwed again', reason: null, tags: [{ tag: 'screwed again', games: 3 }], games: 3, to_add: 3 },
+    ];
+    const found = ownReasonSuggestions('screw', OPTIONS, groups);
+    expect(found.map((item) => [item.kind, item.label])).toEqual([
+      ['reason', 'Mana screw'],
+      ['tag', 'Screwed again'],
+      ['new', 'screw'],
+    ]);
+    // Typing a reason exactly offers no new one; a hidden reason says so.
+    const roper = ownReasonSuggestions('Roper', OPTIONS, groups);
+    expect(roper).toEqual([{ kind: 'reason', label: 'Roper', hidden: true, detail: 'one of your reasons, hidden now' }]);
+    // A reason the game already has is neither offered nor made again.
+    expect(ownReasonSuggestions('misplay', OPTIONS, [], ['Misplay'])).toEqual([]);
+    expect(ownReasonSuggestions('  ', OPTIONS)).toEqual([]);
+  });
+});
+
+describe('state after a write', () => {
+  it('works out the state in review.py order', () => {
+    const base = { reasons: [], nothing_to_learn: false, note: '', tags: [], quick: false };
+    expect(lossState({ ...base, reasons: ['Misplay'], nothing_to_learn: true })).toBe('reason');
+    expect(lossState({ ...base, nothing_to_learn: true, note: 'x' })).toBe('nothing');
+    expect(lossState({ ...base, tags: ['tilt'], quick: true })).toBe('note');
+    expect(lossState({ ...base, quick: true })).toBe('quick');
+    expect(lossState(base)).toBe('to_review');
+  });
+
+  it('moves the counts, the strip and the oldest unreviewed with the change', () => {
+    const data = reviewData([loss('a'), loss('b', { started_at: '2026-11-28T10:00:00' }), loss('q', { quick: true, state: 'quick', started_at: '2026-11-27T10:00:00' })]);
+    expect(data.to_review).toBe(3);
+    const after = withChanges(data, { b: { reasons: ['Misplay'] }, q: { nothing_to_learn: true } });
+    expect(after.to_review).toBe(1);
+    expect(after.reviewed).toBe(2);
+    expect(after.quick_to_review).toBe(0);
+    expect(after.with_reason).toBe(1);
+    expect(after.nothing_to_learn).toBe(1);
+    expect(after.oldest_unreviewed?.game_id).toBe('a');
+    expect(after.strip.map((mark) => mark.state)).toEqual(['nothing', 'reason', 'to_review']);
+    expect(withChanges(data, {})).toBe(data);
+    expect(caughtUp(withChanges(data, { a: { note: 'held removal' }, b: { reasons: ['Flood'] }, q: { nothing_to_learn: true } }))).toBe(true);
+    expect(caughtUp(reviewData([]))).toBe(false);
+  });
+});
+
+describe('the list', () => {
+  const losses = [
+    loss('a', { reasons: ['Misplay'], reviewed: true, state: 'reason', after_two_losses: true }),
+    loss('b'),
+    loss('q', { quick: true, state: 'quick', total_turns: 1 }),
+    loss('f', { flags: ['flood', 'land_streak'], mulligans: 2, opponent_deck: 'Mono-Red Aggro', total_turns: 5 }),
+  ];
+
+  it('lists To review without quick concessions, and keeps what was just reviewed', () => {
+    expect(tabList(losses, 'to_review').map((item) => item.game_id)).toEqual(['b', 'f']);
+    expect(tabList(losses, 'to_review', { kept: new Set(['a']) }).map((item) => item.game_id)).toEqual(['a', 'b', 'f']);
+    expect(tabList(losses, 'reviewed').map((item) => item.game_id)).toEqual(['a']);
+    expect(tabList(losses, 'all', { oldestFirst: true }).map((item) => item.game_id)).toEqual(['f', 'q', 'b', 'a']);
+    expect(quickToFold(losses).map((item) => item.game_id)).toEqual(['q']);
+    expect(tabCounts(losses)).toEqual({ to_review: 3, reviewed: 1, all: 4 });
+  });
+
+  it('filters by a reason on Reviewed and by a tracker fact on All losses', () => {
+    const reason = { kind: 'reason' as const, label: 'misplay' };
+    expect(tabForFilter(reason)).toBe('reviewed');
+    expect(tabList(losses, 'reviewed', { filter: reason }).map((item) => item.game_id)).toEqual(['a']);
+    const by = (key: string, deck?: string) =>
+      tabList(losses, 'all', { filter: { kind: 'fact', key: key as 'flood', label: key, deck } }).map((item) => item.game_id);
+    expect(tabForFilter({ kind: 'fact', key: 'flood', label: 'Flood' })).toBe('all');
+    expect(by('flood')).toEqual(['f']);
+    expect(by('land_streak')).toEqual([]);
+    expect(by('after_mulligan')).toEqual(['f']);
+    expect(by('after_two_losses')).toEqual(['a']);
+    expect(by('conceded_by_turn_6')).toEqual(['q', 'f']);
+    expect(by('lost_to_most', 'Mono-Red Aggro')).toEqual(['f']);
+  });
+
+  it('draws the strip tighter as losses add up', () => {
+    expect(stripDensity(73)).toBe('normal');
+    expect(stripDensity(200)).toBe('dense');
+    expect(stripDensity(700)).toBe('solid');
+  });
+});
+
+describe('What repeats', () => {
+  it('words the change against the period before', () => {
+    expect(deltaOf(5, 2)).toEqual({ text: '3 more', tone: 'up' });
+    expect(deltaOf(2, 4)).toEqual({ text: '2 fewer', tone: 'down' });
+    expect(deltaOf(3, 3)).toEqual({ text: 'same', tone: 'same' });
+    expect(deltaOf(3, null)).toEqual({ text: '', tone: 'none' });
+    expect(weekTitles([{ first: '2026-11-26', last: '2026-12-02' }], [4])).toEqual(['Nov 26 to Dec 2: 4']);
+  });
+
+  it('leaves out a tracker row at 0 now and 0 before', () => {
+    const data = reviewData([]);
+    expect(trackerRows(data.tracker_saw).map((row) => row.key)).toEqual(['after_two_losses', 'after_mulligan', 'mana_screw', 'flood']);
+    expect(trackerRows(data.tracker_saw).find((row) => row.key === 'after_mulligan')?.sub).toBe('none to five or fewer');
+  });
+
+  it('words the play and draw loss rates and the period before', () => {
+    const data = reviewData([]);
+    expect(sideText(data.tracker_saw.play)).toEqual({ rate: '86%', detail: 'lost · 6 of 7' });
+    expect(sideText({ games: 0, losses: 0, loss_rate: null })).toBeNull();
+    expect(sidesBeforeText(data.tracker_saw, data.period)).toBe('The 7 days before: lost 67% on the play, no games on the draw.');
+    expect(sidesBeforeText(data.tracker_saw, { days: null, before: null })).toBeNull();
+  });
+
+  it('shows the empty state until a reason counts in this period', () => {
+    expect(nothingPicked({ you_said: [] })).toBe(true);
+    expect(nothingPicked({ you_said: [{ label: 'Misplay', own: false, hidden: false, count: 0, before: 2, by_week: [0] }] })).toBe(true);
+    expect(nothingPicked({ you_said: [{ label: 'Misplay', own: false, hidden: false, count: 1, before: 0, by_week: [1] }] })).toBe(false);
+  });
+
+  it('sets your Tilted and Unlucky against what the tracker saw', () => {
+    const cards = agreeCards([
+      loss('a', { reasons: ['Tilted'], after_two_losses: true }),
+      loss('b', { reasons: ['Tilted'] }),
+      loss('c', { after_two_losses: true }),
+      loss('d', { reasons: ['Unlucky'], flags: ['screw'] }),
+      loss('e', { reasons: ['Unlucky'] }),
+    ]);
+    expect(cards.map((card) => card.text)).toEqual([
+      '1 of your 2 Tilted losses came after two losses in a row. 1 more streak loss has another reason.',
+      'The tracker flagged 1 of the 2 you put down to luck. In the other 1, lands looked normal.',
+    ]);
+    expect(cards[1].link?.filter).toEqual({ kind: 'fact', key: 'unlucky_lands_normal', label: 'Unlucky, lands looked normal' });
+    expect(agreeCards([loss('x')])).toEqual([]);
+  });
+});

@@ -1,0 +1,132 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GameDetail } from '../api';
+import { GameDetailPage } from '../components/GameDetailPage';
+import { GameReasons } from './GameReasons';
+import { OPTIONS } from './reviewFixture';
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status });
+}
+
+const WITH_SUGGESTION = OPTIONS.map((option) => ({ ...option, suggested: option.label === 'Mana screw' }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('GameReasons', () => {
+  it('saves a reason on one click and shows the tracker suggestion unpicked', async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        posts.push(JSON.parse(String(init?.body)));
+        return json({ game_id: 'g1', reasons: ['Misplay'], nothing_to_learn: false, reviewed: true });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<GameReasons bestOf={3} gameId="g1" nothingToLearn={false} options={WITH_SUGGESTION} reasons={[]} />);
+    const screw = screen.getByRole('button', { name: /^Mana screw/ });
+    expect(screw).toHaveAttribute('aria-pressed', 'false');
+    expect(screw).toHaveTextContent('tracker saw this');
+    // Sideboarding on a best-of-three game; a hidden own reason is not offered.
+    expect(screen.getByRole('button', { name: 'Sideboarding' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Roper' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Misplay' }));
+    expect(screen.getByRole('button', { name: 'Misplay' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(posts).toEqual([{ game_id: 'g1', reason: 'Misplay', on: true }]);
+  });
+
+  it('puts a refused pick back and says so', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ error: 'Sideboarding is for best-of-three games.' }, 400)));
+    const user = userEvent.setup();
+    render(<GameReasons bestOf={3} gameId="g1" nothingToLearn={false} options={OPTIONS} reasons={['Tilted']} />);
+    await user.click(screen.getByRole('button', { name: 'Sideboarding' }));
+    expect(await screen.findByText('Sideboarding was not saved and was put back. Sideboarding is for best-of-three games.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sideboarding' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Tilted' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('marks Nothing to learn', async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        posts.push(JSON.parse(String(init?.body)));
+        return json({ game_id: 'g1', reasons: [], nothing_to_learn: true, reviewed: true });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<GameReasons bestOf={1} gameId="g1" nothingToLearn={false} options={OPTIONS} reasons={[]} />);
+    await user.click(screen.getByRole('button', { name: 'Nothing to learn' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nothing to learn' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(posts).toEqual([{ game_id: 'g1', nothing_to_learn: true }]);
+  });
+});
+
+describe('Game Detail: Notes & Tags', () => {
+  function detail(outcome: string, review: Partial<GameDetail>): GameDetail {
+    const timing = { total_seconds: null, turns_timed: 0, avg_seconds: null };
+    return {
+      game: {
+        game_id: 'g1',
+        match_id: 'm1',
+        game_number: 1,
+        started_at: '2026-11-20T20:00:00',
+        ended_at: null,
+        duration_seconds: 600,
+        total_turns: 9,
+        player_turns: 5,
+        opponent_turns: 4,
+        outcome,
+        outcome_reason: null,
+        raw_format: 'Ladder',
+        format_label: 'Standard (Ranked)',
+        best_of: 1,
+      },
+      player: { role: 'player', deck_name: 'My Deck' },
+      opponent: { role: 'opponent', colors: 'WG', color_label: 'Selesnya' },
+      annotation: { game_id: 'g1', note: 'Kept a two-lander.', tags: ['keep'] },
+      participant_stats: [],
+      opening_hand: [],
+      drawn: [],
+      draw_quality: { total_draws: 0, identified_draws: 0, land_draws: 0, land_draw_pct: null, is_flood: false },
+      turn_timing: { player: timing, opponent: timing },
+      turns: [],
+      cards_played: [],
+      opponent_cards: [],
+      timeline: [],
+      life_curve: [],
+      ...review,
+    } as GameDetail;
+  }
+
+  const REVIEW = { reasons: ['Bad keep'], reason_options: OPTIONS, nothing_to_learn: false };
+
+  async function open(body: GameDetail) {
+    vi.stubGlobal('fetch', vi.fn(async () => json(body)));
+    render(<GameDetailPage gameId="g1" />);
+    return screen.findByRole('heading', { name: 'Notes & Tags' });
+  }
+
+  it('offers the reasons on a loss beside the note and tags as they were', async () => {
+    await open(detail('loss', REVIEW));
+    expect(screen.getByText('What decided it?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bad keep' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('Kept a two-lander.');
+    expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveValue('keep');
+  });
+
+  it('shows no reasons on a win, nor from a database without them', async () => {
+    await open(detail('win', REVIEW));
+    expect(screen.queryByText('What decided it?')).toBeNull();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '';
+    await open(detail('loss', {}));
+    expect(screen.queryByText('What decided it?')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note' })).toBeInTheDocument();
+  });
+});

@@ -94,8 +94,10 @@ export function LossCard({
     <article aria-labelledby={titleId} className={classes.join(' ')}>
       <div className="review-card-head">
         <div className="review-card-title">
-          <h4 id={titleId}>
-            {loss.opponent_deck ? loss.opponent_deck : <span className="review-muted">Deck not named</span>}
+          <h4>
+            <span className={loss.opponent_deck ? undefined : 'review-muted'} id={titleId}>
+              {loss.opponent_deck ?? 'Deck not named'}
+            </span>
             <ColorPips colors={loss.colors} size={16} />
           </h4>
           <p className="review-card-with">
