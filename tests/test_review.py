@@ -884,3 +884,46 @@ def test_http_read_write_and_guards(tmp_path):
     assert status == 404 and "zz" in body["error"]
     status, body = _request(db_path, "GET", "/api/game?id=a1")
     assert status == 200 and body["reasons"] == ["Misplay"]
+
+
+def test_the_payload_carries_the_deck_and_format_pickers(tmp_path):
+    db_path = _db(
+        tmp_path,
+        [
+            _g("a1", "2026-12-02T18:00:00", deck="Golgari Midrange"),
+            _g("a2", "2026-12-01T18:00:00", "win", deck="azorius tempo", fmt="Traditional_Ladder"),
+        ],
+    )
+    payload = review.review_payload(db_path, days=7)
+    # The Overview's own lists, whatever the period: every deck, every format.
+    with sqlite3.connect(db_path) as conn:
+        decks, formats = dashboard._filter_option_lists(conn)
+    assert payload["filter_options"] == {"decks": decks, "formats": formats}
+    assert payload["filter_options"]["decks"] == ["azorius tempo", "Golgari Midrange"]
+    assert [option["raw_format"] for option in formats] == ["Ladder", "Traditional_Ladder"]
+
+
+def test_a_note_saved_without_tags_keeps_the_stored_tags(tmp_path):
+    db_path = _db(tmp_path, [_g("a1", "2026-12-02T18:00:00")])
+    dashboard.save_game_annotation(db_path, "a1", note="first", tags=["Tilt", "Roper"])
+    saved = dashboard.save_game_annotation(
+        db_path, "a1", note="Held removal too long.", keep_tags=True
+    )
+    assert saved["tags"] == ["Tilt", "Roper"]
+    stored = dashboard.game_annotation(db_path, "a1")
+    assert (stored["note"], stored["tags"]) == ("Held removal too long.", ["Tilt", "Roper"])
+    # Without a stored row, the note alone makes one; an empty note and no tags delete it.
+    dashboard.save_game_annotation(db_path, "a1", note="", tags=[])
+    dashboard.save_game_annotation(db_path, "a1", note="Only a note", keep_tags=True)
+    assert dashboard.game_annotation(db_path, "a1")["tags"] == []
+    dashboard.save_game_annotation(db_path, "a1", note="", keep_tags=True)
+    assert dashboard.game_annotation(db_path, "a1")["note"] == ""
+    # Over HTTP: a body without "tags" changes the note alone; with them, both.
+    dashboard.save_game_annotation(db_path, "a1", note="old", tags=["Tilt"])
+    status, _ = _request(
+        db_path, "POST", "/api/game/annotation", {"game_id": "a1", "note": "A new note"}
+    )
+    assert status == 200
+    assert dashboard.game_annotation(db_path, "a1")["tags"] == ["Tilt"]
+    _request(db_path, "POST", "/api/game/annotation", {"game_id": "a1", "note": "x", "tags": []})
+    assert dashboard.game_annotation(db_path, "a1")["tags"] == []

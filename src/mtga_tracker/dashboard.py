@@ -4210,40 +4210,7 @@ def dashboard_snapshot(
                 params,
             )
         )
-        deck_options = [
-            row[0]
-            for row in conn.execute(
-                """
-                SELECT DISTINCT COALESCE(deck_name, '(unknown)') AS deck_name
-                FROM participants
-                WHERE role = 'player'
-                ORDER BY deck_name COLLATE NOCASE
-                """
-            )
-        ]
-        format_options = []
-        hidden_modes = _hidden_mode_keys()
-        jump_in_test = (
-            "WHERE COALESCE(format, '(unknown)') NOT LIKE 'Jump!_In%' ESCAPE '!'"
-            if "jump_in" in hidden_modes
-            else ""
-        )
-        for row in conn.execute(
-            f"""
-                SELECT COALESCE(format, '(unknown)') AS raw_format, MAX(COALESCE(best_of, 1))
-                FROM matches
-                {jump_in_test}
-                GROUP BY raw_format
-                ORDER BY raw_format COLLATE NOCASE
-                """
-        ):
-            normalized = normalize_match_format(row[0], default_best_of=int(row[1] or 1))
-            if normalized.is_midweek and "midweek_magic" in hidden_modes:
-                continue
-            option = {"raw_format": row[0], "format_label": normalized.label}
-            if _format_mode_saved(row[0], normalized.label):
-                option["saved_mode"] = True
-            format_options.append(option)
+        deck_options, format_options = _filter_option_lists(conn)
         combat_deck_rows_read = reads.call(_combat_deck_rows, where, params)
         combat_split_rows_read = reads.call(_combat_split_rows, where, params)
         schedule_read = reads.call(_schedule_rows, where, params)
@@ -4440,6 +4407,47 @@ def dashboard_snapshot(
             "rank_seasons": rank_seasons,
         },
     }
+
+
+def _filter_option_lists(conn: sqlite3.Connection) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """The Deck and Format pickers' choices (the snapshot's ``filter_options``,
+    and the Review page's): every deck the player has recorded, and every
+    format the saved game modes let the pages show."""
+    deck_options = [
+        row[0]
+        for row in conn.execute(
+            """
+            SELECT DISTINCT COALESCE(deck_name, '(unknown)') AS deck_name
+            FROM participants
+            WHERE role = 'player'
+            ORDER BY deck_name COLLATE NOCASE
+            """
+        )
+    ]
+    format_options = []
+    hidden_modes = _hidden_mode_keys()
+    jump_in_test = (
+        "WHERE COALESCE(format, '(unknown)') NOT LIKE 'Jump!_In%' ESCAPE '!'"
+        if "jump_in" in hidden_modes
+        else ""
+    )
+    for row in conn.execute(
+        f"""
+            SELECT COALESCE(format, '(unknown)') AS raw_format, MAX(COALESCE(best_of, 1))
+            FROM matches
+            {jump_in_test}
+            GROUP BY raw_format
+            ORDER BY raw_format COLLATE NOCASE
+            """
+    ):
+        normalized = normalize_match_format(row[0], default_best_of=int(row[1] or 1))
+        if normalized.is_midweek and "midweek_magic" in hidden_modes:
+            continue
+        option = {"raw_format": row[0], "format_label": normalized.label}
+        if _format_mode_saved(row[0], normalized.label):
+            option["saved_mode"] = True
+        format_options.append(option)
+    return deck_options, format_options
 
 
 def _games_summary(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
@@ -7371,10 +7379,13 @@ def save_game_annotation(
     game_id: str = "",
     note: str = "",
     tags: Optional[List[str]] = None,
+    keep_tags: bool = False,
 ) -> Dict[str, Any]:
     """Persist a note/tags for one game. The dashboard's only write path.
 
-    The game must exist. Empty note + no tags deletes the row.
+    The game must exist. Empty note + no tags deletes the row. ``keep_tags``
+    keeps the tags as stored and changes only the note (the Review page's
+    note, which never sees the stored tags: its payload's tags are scrubbed).
     """
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
@@ -7409,6 +7420,15 @@ def save_game_annotation(
                     )
                     """
                 )
+                if keep_tags:
+                    stored = conn.execute(
+                        "SELECT tags FROM game_annotations WHERE game_id = ?", (game_id,)
+                    ).fetchone()
+                    clean_tags = [
+                        tag.strip()
+                        for tag in str((stored or [""])[0] or "").split(",")
+                        if tag.strip()
+                    ]
                 if not clean_note and not clean_tags:
                     conn.execute("DELETE FROM game_annotations WHERE game_id = ?", (game_id,))
                 else:
@@ -9232,6 +9252,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 game_id,
                 note=str(payload.get("note") or ""),
                 tags=[str(tag) for tag in tags] if isinstance(tags, list) else [],
+                # No "tags" in the body: the note alone changes (the Review page).
+                keep_tags="tags" not in payload,
             )
         except (FileNotFoundError, LookupError) as exc:
             _send_bytes(

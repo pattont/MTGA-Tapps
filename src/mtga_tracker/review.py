@@ -581,6 +581,7 @@ def review_payload(
         flagged = review_store.nothing_to_learn(conn, [loss["game_id"] for loss in current])
         opinions = _second_opinions(conn, [loss["game_id"] for loss in current])
         older_tags = _tag_groups(conn, options) if ready else []
+        deck_options, format_options = dashboard._filter_option_lists(conn)
         this_week, last_reviewed = (
             _reviewed_this_week(
                 conn, *dashboard._games_filter(deck, fmt, None, db_path=db_path), week_start
@@ -669,6 +670,8 @@ def review_payload(
         "tracker_saw": _tracker_saw(current, before, after_two, weeks, sides, by_id),
         "older_tags": older_tags,
         "notes_without_reason": noted_only,
+        # The page's Deck and Format pickers, as the Overview offers them.
+        "filter_options": {"decks": deck_options, "formats": format_options},
     }
 
 
