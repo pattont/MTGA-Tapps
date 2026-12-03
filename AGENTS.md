@@ -406,8 +406,8 @@ Primary code paths:
   time; a period with no losses answers zeros) gives every loss in view as the coach
   report's loss row (`coach_report._loss_rows`, names hidden, `with_reasons=False`) plus
   `reasons`, `suggested`, `nothing_to_learn`, `state`, `reviewed`, `quick` (ended by turn
-  1), `after_two_losses`, `has_second_opinion` (only while Game review is on) and `note`
-  as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
+  1), `after_two_losses`, `has_second_opinion` (only while Game review is on), `replay`
+  (`dashboard._replay_availability`, as All Games rows carry it) and `note` as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
   by week), `tracker_saw` (after two losses in a row in a sitting, conceded by turn 6,
   after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
   `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` and
@@ -439,8 +439,8 @@ Primary code paths:
 - `ui/src/review/`: the Review page (`#/review`, `routes.reviewRouteHash` /
   `parseReviewRoute`: `deck`, `format`, `days=7|90|all`, 30 days left out; opened from the
   violet Review tile above Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's
-  `Launcher`; shown at every width, not in `dashboardNavItems`), `reviewNavItems` Your
-  losses / To review / What repeats;
+  `Launcher`; shown at every width, not in `dashboardNavItems`), `reviewNavItems` the way
+  back and To review only;
   App keys the page by its address, so another filter is another page). `reviewApi.ts`
   (types and the writes), `reviewModel.ts` (pure, tested: periods and words, `fold`,
   `offeredChips` (hidden own reasons out unless picked, Sideboarding on Bo3 only, a
@@ -454,16 +454,34 @@ Primary code paths:
   count, one strip mark per loss, Left to review and Reviewed this week; To review /
   Reviewed / All losses over `LossCard.tsx`, Newest/Oldest first, 6 cards then 10 more,
   the folded quick-concessions row with one bulk write, caught up, no losses and
-  `ready: false` states), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
+  `ready: false` states; each card's Game details / Share / Replay pills: `ReplayLink`
+  over the row's `replay` with `newTab`, Share through `useReviewShare.ts`, which reads
+  the game with `gameLoads.ts` (the page's one cache of `/api/game` and `/api/game/share`)
+  and opens `components/LazyShareDialog.tsx`, the game page's lazy Share dialog with
+  `components/shareLauncher.ts`' extras and time limit, over the page), `GameRecap.tsx`
+  (Game details: a `DeckModal` over the page, read through `gameLoads.ts`; the card's
+  `LossFacts`, the kept hand with `ai/ReviewParts` `CardPicture` (the share extras' local
+  urls, else the throttled `ai/cardImages` lookup), `ai/LifeRace` without pins, the turn
+  table, their cards with `CardLink previewOnly`, the note; a foot with `ReasonChips`
+  through the page's own writes, Open game page / Share / Replay in a new tab, Previous /
+  Next over the list on screen and the arrow keys; focus back to the pill, or to the card
+  of the game it ended on; no display name anywhere), `recapModel.ts` (pure, tested:
+  `gameRecap` builds the recap from the game report's own `share/pdf/turns.ts` `buildTurns`,
+  a pure module that draws nothing (`share/chunk.test.ts` holds the Review page off
+  @react-pdf and the Share dialog chunk), `recapStep`, `arrowStepsRecap`; its name differs
+  from `GameRecap.tsx` in more than case), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
   tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
-  draw loss rates, the empty state with notes without a reason and older tags, Manage
-  reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
+  draw loss rates, the empty state as three blocks (the message in its own box, then A
+  note without a reason and Your older tags, grouped, each under its own heading and
+  rule), Manage reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
   "+ Your own reason" combobox, shared with Game Detail) and `GameReasons.tsx` (Game
   Detail's Notes & Tags on a loss with `reason_options`: the chips and Nothing to learn,
   saved per click). Styles: the `.review-*` block at the end of `styles.css`, a container
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
-  by side; under 640 px one column). Gold is what the player picked, `--ai` only the
-  Second opinion badge, `--replay` only the replay link.
+  by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body
+  scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). Gold is
+  what the player picked (and the game page's gold Share look), `--ai` only the Second
+  opinion badge, `--replay` only the replay link.
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
   opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
   `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,

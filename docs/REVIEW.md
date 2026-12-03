@@ -2,6 +2,7 @@
 
 Your losses, one at a time, and what keeps coming back. Open it from **Review**
 at the bottom of the sidebar (the violet tile above Replay), or at `#/review`.
+The page's sidebar holds **Back to dashboard** and **To review**.
 
 ## What the page shows
 
@@ -21,8 +22,28 @@ at the bottom of the sidebar (the violet tile above Replay), or at `#/review`.
   final life, lands seen against expected, a mulligan, Flood / Mana screw /
   Land streak as the game page says, and a loss that came after two losses in
   a row). Under it, **What decided it?** with the reason chips, Add a note,
-  Your own reason, Nothing to learn, and links to the game page and its replay.
-  A loss with a saved AI game review says **Second opinion saved**.
+  Your own reason, Nothing to learn, and three buttons: **Game details**,
+  **Share** and **Watch replay**. A loss with a saved AI game review says
+  **Second opinion saved**.
+  - **Game details** opens a recap of the game over the page, to help you
+    remember it; the list, the tab and where you were stay as they were. It
+    shows the result, the opponent's deck and colours, your deck, the format
+    and the date, the card's facts, the kept hand as cards (mulligans in
+    words), life by turn, **Turn by turn** (one row a turn: whose turn it was,
+    what you played, what they played, and both life totals after it; point at
+    a card name to see the card), their cards you saw (not lands, most played
+    first, up to 10) and your note. A game with no log keeps the rest and says
+    so. At the foot: the same reason chips and Nothing to learn (a pick shows
+    on the card behind it at once), **Open game page**, **Share** and **Watch
+    replay**, and **Previous** / **Next** with "3 of 58", which step through
+    the losses of the list you are on (same tab, order and filter); the left
+    and right arrow keys step too, except while typing. It reads the game
+    page's own data when it opens, and shows no player's name, only the decks.
+  - **Share** opens the game's **Share this game** dialog over the page, the
+    same one as on the game page.
+  - **Watch replay** and **Open game page** open in a new tab, so this page
+    stays where it was. Replay buttons are hidden under 900 px wide, like
+    every replay button.
   - A click on a reason saves at once. On the To review tab the card stays
     until you change tabs, saying it moves to Reviewed, with **Undo**.
   - When a game's land count says Flood or Mana screw, that chip is ringed and
@@ -37,8 +58,9 @@ at the bottom of the sidebar (the violet tile above Replay), or at `#/review`.
     same number of days before it, and a bar per week (the newest 12 weeks).
     Pick a row to list those losses on the Reviewed tab. **Manage reasons**
     hides or shows your own reasons. Before you pick any reason, this half
-    shows your notes that have no reason yet (with the chips) and your older
-    free-text tags, grouped, each with **Add as a reason**.
+    shows three separate blocks: a short message, **A note without a reason**
+    (your notes that have no reason yet, with the chips) and **Your older tags,
+    grouped**, each with **Add as a reason**.
   - **The tracker saw**: the deck you lost to most (with a link to its matchup
     page), losses after two losses in a row in the same sitting, conceded by
     turn 6, after a mulligan, mana screw, flood and land streak, and your loss

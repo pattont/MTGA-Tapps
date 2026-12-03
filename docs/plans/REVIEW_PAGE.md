@@ -287,8 +287,8 @@ row, Unlucky against the land flags); its "Review older losses" button is
 "Look at the last <longer period>", since the payload does not count older
 losses.
 
-- A `#/review` route and a nav entry (the mock's sidebar: Your losses, To
-  review, What repeats), with the Overview's Deck and Format filters and a
+- A `#/review` route and a nav entry (the sidebar: Back to dashboard and To
+  review; Your losses and What repeats need no entry), with the Overview's Deck and Format filters and a
   7 days / 30 days / 90 days / All time switch (`days=`; default 30).
 - Your losses: the big "N of M losses reviewed in <period.label>", the strip
   (`strip`, one mark per loss, coloured by `state`; `note` like `reason`),

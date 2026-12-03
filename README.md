@@ -772,8 +772,10 @@ recent games through the chosen model and prints how long each answer took.
 **Review** in the dashboard's sidebar goes through your losses one at a time:
 each card shows what the tracker knows about the game, and one click on a
 reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words)
-files it. Beside the list, **What repeats** puts what you said next to what the
-tracker saw on its own, against the period before. Game Detail's Notes & Tags
+files it. **Game details** on a card opens a recap over the page (the kept
+hand, life by turn and every turn's plays) to help you remember the game, and
+steps to the next loss. Beside the list, **What repeats** puts what you said
+next to what the tracker saw on its own, against the period before. Game Detail's Notes & Tags
 has the same reasons. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
