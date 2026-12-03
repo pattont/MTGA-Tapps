@@ -10,6 +10,7 @@ const DELETED = [
   'The decklists you played, opening hands, mulligans, draws and the cards each side showed',
   'Turn timings and game replays',
   'Your notes and tags on games',
+  'The reasons you picked on your losses and the Nothing to learn marks (the Review page)',
   'Rank history',
   "Live Scoreboard's log of past games",
   'Opponent deck names you set and your renames (Settings → Deck naming)',
@@ -19,6 +20,7 @@ const DELETED = [
 const KEPT = [
   "Deck Manager's saved decks, their revisions and collections",
   'Your sideboard plans (the Sideboard guide on each matchup page)',
+  "Your own reasons on the Review page's list, ready for your next losses",
   'AI usage log (Settings → AI: the requests sent and what they cost)',
   'Your Arena account and the decks in Arena. A reset never touches Arena.',
   'Your settings: Deck AI keys, overlay, Stream Kit links, startup and backup folder',

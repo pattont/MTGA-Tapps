@@ -454,3 +454,49 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
     : {};
   return { gameId, at, row, returnHash, ...exportParts };
 }
+
+/** The Review page (#/review): your losses, one at a time, and what keeps coming back. */
+export const REVIEW_ROUTE_HASH = '#/review';
+
+/** The Review page's period when the address names none (calendar days). */
+export const REVIEW_DEFAULT_DAYS = 30;
+
+const REVIEW_DAYS = [7, 30, 90];
+
+export interface ReviewRoute {
+  deck?: string;
+  format?: string;
+  /** 7, 30 or 90 calendar days, or null for all time. */
+  days: number | null;
+}
+
+/**
+ * `#/review`, then the deck, the format and the period: `days=7|90` or
+ * `days=all` (30 days, the default, is left out), so the page opens cold.
+ */
+export function reviewRouteHash(route: Partial<ReviewRoute> = {}): string {
+  const params = new URLSearchParams();
+  if (route.deck) params.set('deck', route.deck);
+  if (route.format) params.set('format', route.format);
+  const days = route.days === undefined ? REVIEW_DEFAULT_DAYS : route.days;
+  if (days === null) params.set('days', 'all');
+  else if (days !== REVIEW_DEFAULT_DAYS && REVIEW_DAYS.includes(days)) params.set('days', String(days));
+  const query = params.toString();
+  return `${REVIEW_ROUTE_HASH}${query ? `?${query}` : ''}`;
+}
+
+export function parseReviewRoute(hash: string): ReviewRoute | null {
+  if (hash !== REVIEW_ROUTE_HASH && !hash.startsWith(`${REVIEW_ROUTE_HASH}?`)) {
+    return null;
+  }
+  const params = new URLSearchParams(hash.slice(REVIEW_ROUTE_HASH.length + 1));
+  const route: ReviewRoute = { days: REVIEW_DEFAULT_DAYS };
+  const deck = params.get('deck');
+  const format = params.get('format');
+  if (deck) route.deck = deck;
+  if (format) route.format = format;
+  const days = params.get('days');
+  if (days === 'all') route.days = null;
+  else if (days && REVIEW_DAYS.includes(Number(days))) route.days = Number(days);
+  return route;
+}

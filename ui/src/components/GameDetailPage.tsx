@@ -28,6 +28,7 @@ import {
   type GamePlayedCardRow,
   type GameTimelineRow,
 } from '../api';
+import { GameReasons } from '../review/GameReasons';
 import { fetchDeckRenames, fetchDeckTypes, resetGameDeckName, saveGameAnnotation, saveGameDeckName } from '../api';
 import { DeckNameEditor } from './DeckNameEditor';
 import { pageTitle } from '../branding';
@@ -898,6 +899,8 @@ export function GameDetailPage({
     ],
   ];
   const mulliganHands = detail.mulligan_hands ?? [];
+  // The Review page's reasons: on losses, and only from a database with its tables.
+  const showReasons = Boolean(detail.reason_options) && detail.game.outcome === 'loss';
   async function saveAnnotation() {
     setNoteStatus('saving');
     try {
@@ -1525,8 +1528,21 @@ export function GameDetailPage({
       <Section
         id="game-notes"
         title="Notes & Tags"
-        description="Your own notes for this game. Tags are comma-separated (e.g. misplay, flood, great game)."
+        description={
+          showReasons
+            ? 'Your own notes for this game. Reasons, notes and tags count on the Review page.'
+            : 'Your own notes for this game. Tags are comma-separated (e.g. misplay, flood, great game).'
+        }
       >
+        {showReasons && detail.reason_options ? (
+          <GameReasons
+            bestOf={detail.game.best_of}
+            gameId={gameId}
+            nothingToLearn={detail.nothing_to_learn ?? false}
+            options={detail.reason_options}
+            reasons={detail.reasons ?? []}
+          />
+        ) : null}
         <div className="annotation-editor">
           <label className="annotation-label">
             <span>Note</span>

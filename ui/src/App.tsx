@@ -49,6 +49,7 @@ import { WildcardStrip } from './components/WildcardStrip';
 import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
 import { MatchupPage } from './components/MatchupPage';
+import { ReviewPage } from './review/ReviewPage';
 import { OpponentDetailPage } from './components/OpponentDetailPage';
 import { OpponentsPage } from './components/OpponentsPage';
 import { OpponentLink } from './components/OpponentLink';
@@ -64,7 +65,7 @@ import type { MetricDefinition } from './dashboardData';
 import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber, formatTimeAgo } from './format';
 import { auditNavItems, resetNavItems,
   challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, matchupNavItems, opponentNavItems,
-  opponentsNavItems, liveNavItems, replayNavItems, settingsNavItems, streamKitNavItems } from './nav';
+  opponentsNavItems, liveNavItems, replayNavItems, reviewNavItems, settingsNavItems, streamKitNavItems } from './nav';
 import { quickFilterPredicate } from './quickFilters';
 import { matchOutcome, matchScore, type MatchTally } from './matchResult';
 import { FormatQuickFilters } from './components/FormatQuickFilters';
@@ -92,6 +93,8 @@ import {
   parseMatchupRoute,
   parseOpponentRoute,
   parseReplayRoute,
+  parseReviewRoute,
+  reviewRouteHash,
 } from './routes';
 import { scrollToReturnPlace, takeReturnPlace } from './returnSection';
 import './styles.css';
@@ -864,6 +867,7 @@ export default function App() {
   const gamesRoute = useMemo(() => parseGamesRoute(routeHash), [routeHash]);
   const opponentsRoute = useMemo(() => parseOpponentsRoute(routeHash), [routeHash]);
   const challengesRoute = useMemo(() => parseChallengesRoute(routeHash), [routeHash]);
+  const reviewRoute = useMemo(() => parseReviewRoute(routeHash), [routeHash]);
   const deckName = deckRoute?.name ?? null;
   const gameId = gameRoute?.id ?? null;
   const cardName = cardRoute?.name ?? null;
@@ -964,6 +968,7 @@ export default function App() {
       || gamesRoute
       || opponentsRoute
       || challengesRoute
+      || reviewRoute
       || loadState.status !== 'loaded'
       || !routeHash.startsWith('#')
     ) {
@@ -981,7 +986,7 @@ export default function App() {
     } else if (sectionId && !sectionId.startsWith('/')) {
       document.getElementById(sectionId)?.scrollIntoView?.({ block: 'start' });
     }
-  }, [auditRoute, cardRoute, challengesRoute, deckFinderRoute, deckManagerRoute, deckRoute, gameRoute, gamesRoute, liveRoute, loadState.status, matchupRoute, opponentRoute, opponentsRoute, replayRoute, resetRoute, routeHash, settingsRoute, streamKitRoute]);
+  }, [auditRoute, cardRoute, challengesRoute, deckFinderRoute, deckManagerRoute, deckRoute, gameRoute, gamesRoute, liveRoute, loadState.status, matchupRoute, opponentRoute, opponentsRoute, replayRoute, resetRoute, reviewRoute, routeHash, settingsRoute, streamKitRoute]);
 
   useEffect(() => {
     if (replayRoute?.gameId) {
@@ -1012,17 +1017,19 @@ export default function App() {
                   ? pageTitle('Opponents')
                   : challengesRoute
                   ? pageTitle('Challenges')
+                  : reviewRoute
+                  ? pageTitle('Review')
                   : deckFinderRoute
                     ? pageTitle('Deck Finder')
                     : streamKitRoute
                     ? pageTitle('Stream Kit')
                     : pageTitle('Overview');
-  }, [auditRoute, resetRoute, deckRoute, gameRoute, gamesRoute, cardRoute, opponentRoute, matchupRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, streamKitRoute]);
+  }, [auditRoute, resetRoute, deckRoute, gameRoute, gamesRoute, cardRoute, opponentRoute, matchupRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, streamKitRoute]);
 
   useEffect(() => {
     // Live Scoreboard and Settings show nothing from the snapshot; without
     // them here the Overview kept refetching its 400 KB every 20 s there.
-    if (deckManagerRoute || deckName || gameId || cardName || opponentRoute || matchupRoute || auditRoute || resetRoute || gamesRoute || opponentsRoute || challengesRoute || deckFinderRoute || replayRoute || liveRoute || settingsRoute || streamKitRoute) {
+    if (deckManagerRoute || deckName || gameId || cardName || opponentRoute || matchupRoute || auditRoute || resetRoute || gamesRoute || opponentsRoute || challengesRoute || reviewRoute || deckFinderRoute || replayRoute || liveRoute || settingsRoute || streamKitRoute) {
       return;
     }
     let ignore = false;
@@ -1062,7 +1069,7 @@ export default function App() {
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
+  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
 
   const playerName =
     loadState.status === 'loaded' ? loadState.snapshot.summary.player_name : undefined;
@@ -1101,6 +1108,8 @@ export default function App() {
             ? opponentsNavItems
           : challengesRoute
             ? challengesNavItems
+          : reviewRoute
+            ? reviewNavItems
           : gamesRoute
             ? gamesNavItems
           : auditRoute
@@ -1129,7 +1138,7 @@ export default function App() {
                     ? matchupNavItems
                     : undefined
         }
-        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
+        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : reviewRoute ? 'Review' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' : undefined}
@@ -1155,6 +1164,8 @@ export default function App() {
           <OpponentsPage />
         ) : challengesRoute ? (
           <ChallengesPage />
+        ) : reviewRoute ? (
+          <ReviewPage key={reviewRouteHash(reviewRoute)} route={reviewRoute} />
         ) : gamesRoute ? (
           <GamesPage
             filters={gamesRoute.filters}

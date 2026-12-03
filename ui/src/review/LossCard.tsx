@@ -1,0 +1,283 @@
+import { useId, useState } from 'react';
+import { Check, Pencil, Play, Plus } from 'lucide-react';
+import { Badge } from '../components/Badge';
+import { ColorPips } from '../components/ColorPips';
+import { gameRouteHash, replayRouteHash } from '../routes';
+import { OwnReasonPicker, ReasonChips } from './ReasonChips';
+import type { OlderTagGroup, ReasonOption, ReviewLoss } from './reviewApi';
+import {
+  endingText,
+  landBar,
+  landVerdict,
+  mulliganText,
+  offeredChips,
+  shortFormat,
+  whenText,
+  type ReasonSuggestion,
+} from './reviewModel';
+
+export interface LossCardActions {
+  onToggleReason: (loss: ReviewLoss, label: string, on: boolean) => Promise<void>;
+  onNothing: (loss: ReviewLoss, value: boolean) => Promise<void>;
+  onSaveNote: (loss: ReviewLoss, note: string) => Promise<void>;
+  onOwnReason: (loss: ReviewLoss, choice: ReasonSuggestion) => Promise<void>;
+}
+
+/** The plain line a failed write leaves on its card: what happened, then the server's words. */
+function failText(reason: unknown, what: string): string {
+  const message = reason instanceof Error ? reason.message.trim() : '';
+  return message ? `${what} ${message}` : what;
+}
+
+/**
+ * One loss: the facts the tracker knows, then "What decided it?" with the
+ * reason chips (one click saves), a note, your own reason or Nothing to
+ * learn, and the way to the game page and the replay.
+ */
+export function LossCard({
+  loss,
+  options,
+  olderTags,
+  ready,
+  returnHash,
+  justSaved,
+  onUndo,
+  actions,
+}: {
+  loss: ReviewLoss;
+  options: readonly ReasonOption[];
+  olderTags: readonly OlderTagGroup[];
+  /** The database has the review tables: reasons can be picked. */
+  ready: boolean;
+  returnHash: string;
+  /** Reviewed since the To review tab opened: it stays, saying so, until the tab changes. */
+  justSaved?: boolean;
+  onUndo?: () => void;
+  actions: LossCardActions;
+}) {
+  const id = useId().replace(/:/gu, '');
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(loss.note);
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const chips = offeredChips(options, loss);
+  const lands = landBar(loss);
+  const verdict = landVerdict(loss.flags);
+  const mulligan = mulliganText(loss.mulligans);
+  const titleId = `loss-${id}`;
+  const questionId = `loss-q-${id}`;
+  const gameNumber = loss.best_of === 3 && loss.game_number ? ` · Game ${loss.game_number}` : '';
+
+  function run(task: Promise<void>, what: string) {
+    setError(null);
+    task.catch((reason: unknown) => setError(failText(reason, what)));
+  }
+
+  async function saveNote() {
+    setNoteBusy(true);
+    setError(null);
+    try {
+      await actions.onSaveNote(loss, draft);
+      setEditing(false);
+    } catch (reason: unknown) {
+      setError(failText(reason, 'The note was not saved.'));
+    } finally {
+      setNoteBusy(false);
+    }
+  }
+
+  const classes = ['review-card'];
+  if (loss.reviewed) classes.push('review-card-reviewed');
+
+  return (
+    <article aria-labelledby={titleId} className={classes.join(' ')}>
+      <div className="review-card-head">
+        <div className="review-card-title">
+          <h4 id={titleId}>
+            {loss.opponent_deck ? loss.opponent_deck : <span className="review-muted">Deck not named</span>}
+            <ColorPips colors={loss.colors} size={16} />
+          </h4>
+          <p className="review-card-with">
+            Lost with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
+            {gameNumber}
+          </p>
+        </div>
+        <div className="review-card-when">
+          <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
+          {loss.has_second_opinion ? <span className="review-ai-badge">Second opinion saved</span> : null}
+        </div>
+      </div>
+
+      <div className="review-facts">
+        {loss.went_first === null ? null : loss.went_first ? (
+          <Badge tone="play">On the play</Badge>
+        ) : (
+          <Badge tone="drawside">On the draw</Badge>
+        )}
+        <span className="review-fact">{endingText(loss)}</span>
+        {loss.player_life !== null || loss.opponent_life !== null ? (
+          <span className="review-fact" title="Your life / opponent's life when it ended">
+            Final life{' '}
+            <b>
+              {loss.player_life ?? '–'} / {loss.opponent_life ?? '–'}
+            </b>
+          </span>
+        ) : null}
+        {lands ? (
+          <span
+            className="review-fact review-lands"
+            title={`${lands.seen} lands in ${lands.total} cards seen; about ${lands.expected.toFixed(1)} expected`}
+          >
+            Lands{' '}
+            <b>
+              {lands.seen} of {lands.total}
+            </b>
+            <span aria-hidden="true" className="review-landbar">
+              <i style={{ width: `${lands.seenPct}%` }} />
+              <u style={{ left: `${lands.expectedPct}%` }} />
+            </span>
+            expected {lands.expected.toFixed(1)}
+          </span>
+        ) : null}
+        {verdict === 'flood' ? <Badge tone="flood">Flood</Badge> : null}
+        {verdict === 'screw' ? <Badge tone="screw">Mana screw</Badge> : null}
+        {verdict === 'land_streak' ? <Badge tone="streak">Land streak</Badge> : null}
+        {mulligan ? <Badge tone="mull">{mulligan}</Badge> : null}
+        {loss.after_two_losses ? <span className="review-fact">After two losses in a row</span> : null}
+      </div>
+
+      <div className="review-card-review">
+        {ready && loss.nothing_to_learn ? (
+          <p className="review-saved-line">
+            <Check aria-hidden="true" />
+            Marked nothing to learn
+          </p>
+        ) : null}
+        {ready && !loss.nothing_to_learn ? (
+          <>
+            <p className="review-question" id={questionId}>
+              What decided it?
+            </p>
+            <ReasonChips
+              chips={chips}
+              labelledBy={questionId}
+              onToggle={(label, on) => run(actions.onToggleReason(loss, label, on), `${label} was not saved and was put back.`)}
+            />
+          </>
+        ) : null}
+        {loss.note && !editing ? <p className="review-quote">{loss.note}</p> : null}
+        {editing ? (
+          <div className="review-note">
+            <label className="visually-hidden" htmlFor={`note-${id}`}>
+              Note for this loss
+            </label>
+            <textarea
+              // Opened by Add a note: typing starts at once.
+              autoFocus
+              disabled={noteBusy}
+              id={`note-${id}`}
+              maxLength={4000}
+              rows={3}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <div className="review-note-row">
+              <button className="review-button review-button-gold" disabled={noteBusy} type="button" onClick={() => void saveNote()}>
+                {noteBusy ? 'Saving…' : 'Save note'}
+              </button>
+              <button
+                className="review-button review-button-ghost"
+                disabled={noteBusy}
+                type="button"
+                onClick={() => {
+                  setEditing(false);
+                  setDraft(loss.note);
+                }}
+              >
+                Cancel
+              </button>
+              <span>Also shown on the game page.</span>
+            </div>
+          </div>
+        ) : null}
+        {picking ? (
+          <OwnReasonPicker
+            olderTags={olderTags}
+            options={options}
+            picked={loss.reasons}
+            onClose={() => setPicking(false)}
+            onPick={(choice) => actions.onOwnReason(loss, choice)}
+          />
+        ) : null}
+        {error ? (
+          <p className="review-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="review-actions">
+          {justSaved && loss.reviewed ? (
+            <span className="review-saved-line" role="status">
+              <Check aria-hidden="true" />
+              Saved. Moves to Reviewed.
+            </span>
+          ) : null}
+          {justSaved && loss.reviewed && onUndo ? (
+            <button className="review-link-button" type="button" onClick={onUndo}>
+              Undo
+            </button>
+          ) : null}
+          {ready && loss.nothing_to_learn && !justSaved ? (
+            <button
+              className="review-link-button"
+              type="button"
+              onClick={() => run(actions.onNothing(loss, false), 'Nothing to learn was not taken off.')}
+            >
+              Take it back
+            </button>
+          ) : null}
+          {!editing ? (
+            <button
+              className="review-button review-button-ghost"
+              type="button"
+              onClick={() => {
+                setDraft(loss.note);
+                setEditing(true);
+              }}
+            >
+              <Pencil aria-hidden="true" />
+              {loss.note ? 'Edit note' : 'Add a note'}
+            </button>
+          ) : null}
+          {ready && !picking && !loss.nothing_to_learn ? (
+            <button className="review-button review-button-ghost" type="button" onClick={() => setPicking(true)}>
+              <Plus aria-hidden="true" />
+              Your own reason
+            </button>
+          ) : null}
+          {ready && !loss.nothing_to_learn && loss.reasons.length === 0 ? (
+            <button
+              className="review-button review-button-ghost"
+              type="button"
+              onClick={() => run(actions.onNothing(loss, true), 'Nothing to learn was not saved.')}
+            >
+              Nothing to learn
+            </button>
+          ) : null}
+          <span className="review-grow" />
+          <a aria-describedby={titleId} className="review-link" href={gameRouteHash(loss.game_id, returnHash)}>
+            Game page
+          </a>
+          <a
+            aria-describedby={titleId}
+            className="review-link review-replay-link replay-wide-only"
+            href={replayRouteHash(loss.game_id, { returnHash })}
+          >
+            <Play aria-hidden="true" />
+            Replay
+          </a>
+        </div>
+      </div>
+    </article>
+  );
+}

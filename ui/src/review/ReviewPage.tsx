@@ -1,0 +1,556 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, X } from 'lucide-react';
+import { FilterBar } from '../components/FilterBar';
+import { MetricCard } from '../components/MetricCard';
+import { Section } from '../components/Section';
+import { matchupRouteHash, reviewRouteHash, type ReviewRoute } from '../routes';
+import { LossCard, type LossCardActions } from './LossCard';
+import {
+  addOwnReason,
+  markNothingToLearn,
+  reasonFromTags,
+  saveLossNote,
+  setGameReason,
+  setNothingToLearn,
+  setOwnReasonHidden,
+  type ReviewData,
+  type ReviewLoss,
+} from './reviewApi';
+import {
+  FIRST_CARDS,
+  MORE_CARDS,
+  PERIODS,
+  STATE_LABELS,
+  agreeCards,
+  caughtUp,
+  fold,
+  lastReviewText,
+  longerPeriod,
+  quickToFold,
+  repeatsDescription,
+  shortDate,
+  stripDensity,
+  stripSummary,
+  tabCounts,
+  tabForFilter,
+  tabList,
+  toggledReasons,
+  type LossFilter,
+  type ReviewTab,
+} from './reviewModel';
+import { useReview } from './useReview';
+import { WhatRepeats } from './WhatRepeats';
+
+const TABS: { id: ReviewTab; label: string }[] = [
+  { id: 'to_review', label: 'To review' },
+  { id: 'reviewed', label: 'Reviewed' },
+  { id: 'all', label: 'All losses' },
+];
+
+/** What a loss held when it first changed on this visit of the To review tab, for Undo. */
+interface Before {
+  reasons: string[];
+  nothing_to_learn: boolean;
+}
+
+function go(hash: string) {
+  window.location.hash = hash;
+}
+
+/** The period switch in Your losses' heading. */
+function PeriodSwitch({ route }: { route: ReviewRoute }) {
+  return (
+    <div aria-label="Period" className="opponents-section-switch review-period-switch" role="group">
+      {PERIODS.map((period) => (
+        <button
+          key={period.label}
+          aria-pressed={route.days === period.days}
+          type="button"
+          onClick={() => go(reviewRouteHash({ ...route, days: period.days }))}
+        >
+          {period.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Your losses: how many are reviewed, one mark per loss, and two tiles. */
+function YourLosses({ data }: { data: ReviewData }) {
+  const done = caughtUp(data);
+  const density = stripDensity(data.strip.length);
+  const byId = useMemo(() => new Map(data.loss_games.map((loss) => [loss.game_id, loss])), [data.loss_games]);
+  const first = data.strip[0];
+  const last = data.strip[data.strip.length - 1];
+  return (
+    <div className="review-band">
+      <div className="review-band-main">
+        {data.losses ? (
+          <>
+            <p className="review-figure">
+              <strong>
+                {data.reviewed} <small>of {data.losses}</small>
+              </strong>
+              <span>losses reviewed in {data.period.label}</span>
+              {done ? (
+                <span className="review-done">
+                  <Check aria-hidden="true" />
+                  Caught up
+                </span>
+              ) : null}
+            </p>
+            <div aria-label={stripSummary(data)} className={`review-strip review-strip-${density}`} role="img">
+              {data.strip.map((mark) => {
+                const loss = byId.get(mark.game_id);
+                return (
+                  <i
+                    key={mark.game_id}
+                    className={`review-mark review-mark-${mark.state}`}
+                    title={`${shortDate(mark.started_at)}: ${loss?.opponent_deck ?? 'deck not named'}, ${STATE_LABELS[mark.state].toLowerCase()}`}
+                  />
+                );
+              })}
+            </div>
+            <div aria-hidden="true" className="review-strip-axis">
+              <span>{shortDate(first?.started_at)}</span>
+              <span>One mark per loss</span>
+              <span>{shortDate(last?.started_at)}</span>
+            </div>
+            <ul aria-label="What the marks mean" className="review-legend">
+              <li>
+                <i className="review-mark review-mark-reason" />
+                Reason, note or tags
+              </li>
+              <li>
+                <i className="review-mark review-mark-nothing" />
+                Nothing to learn
+              </li>
+              <li>
+                <i className="review-mark review-mark-to_review" />
+                To review
+              </li>
+              <li>
+                <i className="review-mark review-mark-quick" />
+                Quick concession
+              </li>
+            </ul>
+          </>
+        ) : (
+          <p className="review-figure">
+            <strong>0</strong>
+            <span>losses in {data.period.label}</span>
+          </p>
+        )}
+      </div>
+      <div className="review-tiles">
+        <MetricCard
+          detail={
+            data.oldest_unreviewed
+              ? `oldest from ${shortDate(data.oldest_unreviewed.started_at)}`
+              : data.losses
+                ? 'none in this period'
+                : 'no losses in this period'
+          }
+          label="Left to review"
+          value={data.to_review}
+        />
+        <MetricCard
+          detail={lastReviewText(data.last_reviewed_at)}
+          label="Reviewed this week"
+          value={data.reviewed_this_week}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CaughtUpCard({
+  data,
+  route,
+  onFilter,
+}: {
+  data: ReviewData;
+  route: ReviewRoute;
+  onFilter: (filter: LossFilter) => void;
+}) {
+  const next = longerPeriod(route.days);
+  const notes = data.loss_games.filter((loss) => loss.note.trim()).length;
+  const cards = agreeCards(data.loss_games);
+  return (
+    <>
+      <div className="review-caught">
+        <span aria-hidden="true" className="review-caught-mark">
+          <Check />
+        </span>
+        <div>
+          <h4>You are caught up</h4>
+          <p>
+            Every loss in {data.period.label} has a reason, a note or Nothing to learn. Your next loss shows up
+            here.
+          </p>
+          <div className="review-caught-row">
+            {next ? (
+              <button className="review-button review-button-gold" type="button" onClick={() => go(reviewRouteHash({ ...route, days: next.days }))}>
+                {next.days ? `Look at the last ${next.label}` : 'Look at all your losses'}
+              </button>
+            ) : null}
+            <a className="review-link" href="#review-repeats">
+              See what you said
+            </a>
+          </div>
+        </div>
+      </div>
+      <div className="review-recap">
+        <MetricCard
+          detail={`${data.with_reason} with a reason, ${data.nothing_to_learn} nothing to learn`}
+          label={`Reviewed in ${data.period.label}`}
+          value={data.reviewed}
+        />
+        <MetricCard detail="shown on the game pages" label="Notes written" value={notes} />
+      </div>
+      {cards.length ? <AgreeCards cards={cards} onFilter={onFilter} /> : null}
+    </>
+  );
+}
+
+function AgreeCards({ cards, onFilter }: { cards: ReturnType<typeof agreeCards>; onFilter?: (filter: LossFilter) => void }) {
+  return (
+    <div className="review-agree">
+      <h5>Where you and the tracker agree</h5>
+      <div className="review-agree-grid">
+        {cards.map((card) => (
+          <div key={card.key} className="review-agree-card">
+            <span className="review-kicker">{card.title}</span>
+            <div className="review-agree-pair">
+              <div>
+                {card.said.label}
+                <b>{card.said.count}</b>
+              </div>
+              <div className="review-agree-saw">
+                {card.saw.label}
+                <b>{card.saw.count}</b>
+              </div>
+            </div>
+            <p>{card.text}</p>
+            {card.link && onFilter ? (
+              <button className="review-link-button review-link-gold" type="button" onClick={() => onFilter(card.link!.filter)}>
+                {card.link.label}
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The Review page (`#/review`): your losses in a period, one at a time with
+ * one-click reasons, and what keeps coming back: what you said beside what
+ * the tracker saw.
+ */
+export function ReviewPage({ route }: { route: ReviewRoute }) {
+  const query = useMemo(
+    () => ({ deck: route.deck, format: route.format, days: route.days }),
+    [route.deck, route.format, route.days],
+  );
+  const { state, write, writeOther, reload } = useReview(query);
+  const [tab, setTab] = useState<ReviewTab>('to_review');
+  const [filter, setFilter] = useState<LossFilter | null>(null);
+  const [oldestFirst, setOldestFirst] = useState(false);
+  const [shown, setShown] = useState(FIRST_CARDS);
+  const [kept, setKept] = useState<Map<string, Before>>(() => new Map());
+  const [bulk, setBulk] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const queueRef = useRef<HTMLDivElement | null>(null);
+  const returnHash = reviewRouteHash(route);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
+  function changeTab(next: ReviewTab, nextFilter: LossFilter | null = null) {
+    setTab(next);
+    setFilter(nextFilter);
+    setShown(FIRST_CARDS);
+    setKept(new Map());
+  }
+
+  const data = state.status === 'loaded' ? state.data : null;
+
+  /** Keep a changed loss on the To review tab, remembering where it started for Undo. */
+  function keep(loss: ReviewLoss) {
+    if (tab !== 'to_review' || kept.has(loss.game_id)) return;
+    setKept((current) => new Map(current).set(loss.game_id, { reasons: loss.reasons, nothing_to_learn: loss.nothing_to_learn }));
+  }
+
+  const actions: LossCardActions = {
+    onToggleReason: (loss, label, on) => {
+      keep(loss);
+      const reasons = toggledReasons(loss.reasons, label, on, data?.reasons ?? []);
+      return write({ [loss.game_id]: { reasons, ...(on ? { nothing_to_learn: false } : {}) } }, () =>
+        setGameReason(loss.game_id, label, on),
+      );
+    },
+    onNothing: (loss, value) => {
+      keep(loss);
+      return write({ [loss.game_id]: { nothing_to_learn: value } }, () => setNothingToLearn(loss.game_id, value));
+    },
+    onSaveNote: (loss, note) => {
+      keep(loss);
+      return write({ [loss.game_id]: { note: note.trim() } }, () => saveLossNote(loss.game_id, note.trim()));
+    },
+    onOwnReason: async (loss, choice) => {
+      keep(loss);
+      let label = choice.label;
+      // A new reason, an older tag's or a hidden one is added (or shown) first.
+      const known = data?.reasons.find((option) => fold(option.label) === fold(choice.label));
+      if (!known || known.hidden) {
+        const answer = await addOwnReason(choice.label);
+        label = answer.reason.label;
+      } else {
+        label = known.label;
+      }
+      const options = data?.reasons ?? [];
+      const reasons = toggledReasons(loss.reasons, label, true, [...options, { label, own: true, hidden: false, bo3_only: false }]);
+      await write({ [loss.game_id]: { reasons, nothing_to_learn: false } }, () => setGameReason(loss.game_id, label, true));
+    },
+  };
+
+  function undo(loss: ReviewLoss) {
+    const before = kept.get(loss.game_id);
+    if (!before) return;
+    const added = loss.reasons.filter((reason) => !before.reasons.some((old) => fold(old) === fold(reason)));
+    const removed = before.reasons.filter((old) => !loss.reasons.some((reason) => fold(reason) === fold(old)));
+    void write({ [loss.game_id]: { reasons: before.reasons, nothing_to_learn: before.nothing_to_learn } }, async () => {
+      for (const label of added) await setGameReason(loss.game_id, label, false);
+      for (const label of removed) await setGameReason(loss.game_id, label, true);
+      if (loss.nothing_to_learn !== before.nothing_to_learn) await setNothingToLearn(loss.game_id, before.nothing_to_learn);
+    }).catch(() => reload());
+  }
+
+  function showFilter(next: LossFilter | null) {
+    if (!next) {
+      setFilter(null);
+      setShown(FIRST_CARDS);
+      return;
+    }
+    changeTab(tabForFilter(next), next);
+    queueRef.current?.scrollIntoView?.({ block: 'start' });
+  }
+
+  if (state.status === 'loading') {
+    return <p className="state-panel">Loading your losses…</p>;
+  }
+  if (state.status === 'error') {
+    return (
+      <div className="state-panel error-state" role="alert">
+        <p>{state.message}</p>
+        <button className="review-button" type="button" onClick={() => reload()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  const review = state.data;
+  const counts = tabCounts(review.loss_games);
+  const list = tabList(review.loss_games, tab, { filter, kept: new Set(kept.keys()), oldestFirst });
+  const visible = list.slice(0, shown);
+  const quick = quickToFold(review.loss_games);
+  const showQuick = tab === 'to_review' && !filter && quick.length > 0;
+  const options = review.filter_options ?? { decks: route.deck ? [route.deck] : [], formats: [] };
+  const filterScope = filter ? (filter.kind === 'reason' ? counts.reviewed : counts.all) : 0;
+  const matchupHref = (deck: string) =>
+    matchupRouteHash(deck, {
+      filters: { deck: route.deck, format: route.format, days: route.days ?? undefined },
+    });
+
+  return (
+    <div className="review-page">
+      <p className="review-intro">Your losses, one at a time, and what keeps coming back.</p>
+      <FilterBar
+        filters={{ deck: route.deck, format: route.format }}
+        hidePeriod
+        options={options}
+        onChange={(next) => go(reviewRouteHash({ deck: next.deck, format: next.format, days: route.days }))}
+      />
+      <Section headingAction={<PeriodSwitch route={route} />} id="review-losses" title="Your losses">
+        <YourLosses data={review} />
+      </Section>
+
+      <div className="review-grid">
+        <div ref={queueRef} className="review-main">
+          <Section
+            description="Newest first. One click on a reason files the loss; it then counts under What repeats."
+            id="review-queue"
+            title="To review"
+          >
+            <div className="review-tabs-row">
+              <div aria-label="Which losses" className="review-tabs" role="group">
+                {TABS.map((item) => (
+                  <button
+                    key={item.id}
+                    aria-pressed={tab === item.id}
+                    className="review-tab"
+                    type="button"
+                    onClick={() => changeTab(item.id)}
+                  >
+                    {item.label} <b>{counts[item.id]}</b>
+                  </button>
+                ))}
+              </div>
+              <label className="review-order">
+                <span className="visually-hidden">Order</span>
+                <select value={oldestFirst ? 'oldest' : 'newest'} onChange={(event) => setOldestFirst(event.target.value === 'oldest')}>
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                </select>
+              </label>
+            </div>
+            <div className="review-queue">
+              {!review.ready ? (
+                <p className="review-notice">
+                  Restart the tracker to pick reasons: it adds what this page stores to your database the next time it
+                  starts. Notes work now.
+                </p>
+              ) : null}
+              {filter ? (
+                <div className="review-filter-line">
+                  <span>{filter.kind === 'reason' ? 'Showing losses where you said' : 'Showing losses where the tracker saw'}</span>
+                  <span className={filter.kind === 'reason' ? 'review-filter-pill' : 'review-filter-pill review-filter-pill-tracker'}>
+                    {filter.label}
+                    <button aria-label={`Stop showing only ${filter.label}`} type="button" onClick={() => showFilter(null)}>
+                      <X aria-hidden="true" />
+                    </button>
+                  </span>
+                  <span>
+                    {list.length} of {filterScope} {filter.kind === 'reason' ? 'reviewed' : 'losses'}
+                  </span>
+                </div>
+              ) : null}
+              {review.losses === 0 ? (
+                <NoLosses data={review} route={route} />
+              ) : tab === 'to_review' && !filter && caughtUp(review) && kept.size === 0 ? (
+                <CaughtUpCard data={review} route={route} onFilter={showFilter} />
+              ) : (
+                <>
+                  {visible.length ? (
+                    <div className="review-cards">
+                      {visible.map((loss) => (
+                        <LossCard
+                          key={loss.game_id}
+                          actions={actions}
+                          justSaved={tab === 'to_review' && kept.has(loss.game_id)}
+                          loss={loss}
+                          olderTags={review.older_tags}
+                          options={review.reasons}
+                          ready={review.ready}
+                          returnHash={returnHash}
+                          onUndo={kept.has(loss.game_id) ? () => undo(loss) : undefined}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="review-plain">
+                      {tab === 'reviewed' && !filter
+                        ? `No loss in ${review.period.label} is reviewed yet.`
+                        : tab === 'to_review'
+                          ? 'Only quick concessions are left to review.'
+                          : 'No losses here.'}
+                    </p>
+                  )}
+                  {showQuick ? (
+                    <div className="review-quick">
+                      <div>
+                        <b>
+                          {quick.length} quick {quick.length === 1 ? 'concession' : 'concessions'}
+                        </b>{' '}
+                        left out of this list
+                        <small>
+                          Games you left by turn 1, before anything happened. They still count in the {review.losses}.
+                        </small>
+                      </div>
+                      {review.ready ? (
+                        <button
+                          className="review-button"
+                          disabled={bulk.busy}
+                          type="button"
+                          onClick={() => {
+                            setBulk({ busy: true, error: null });
+                            const ids = quick.map((loss) => loss.game_id);
+                            write(Object.fromEntries(ids.map((id) => [id, { nothing_to_learn: true }])), () => markNothingToLearn(ids))
+                              .then(() => setBulk({ busy: false, error: null }))
+                              .catch((reason: unknown) =>
+                                setBulk({
+                                  busy: false,
+                                  error: `They were not marked and are back in the list.${reason instanceof Error && reason.message ? ` ${reason.message}` : ''}`,
+                                }),
+                              );
+                          }}
+                        >
+                          {bulk.busy ? 'Marking…' : 'Mark as nothing to learn'}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {bulk.error ? (
+                    <p className="review-error" role="alert">
+                      {bulk.error}
+                    </p>
+                  ) : null}
+                  {list.length ? (
+                    <div className="review-more">
+                      <span>
+                        Showing {visible.length} of {list.length}
+                      </span>
+                      {list.length > visible.length ? (
+                        <button className="review-button" type="button" onClick={() => setShown((current) => current + MORE_CARDS)}>
+                          Show {Math.min(MORE_CARDS, list.length - visible.length)} more
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </Section>
+        </div>
+        <div className="review-side">
+          <Section description={repeatsDescription(review.period)} id="review-repeats" title="What repeats">
+            <WhatRepeats
+              actions={{
+                onNoteReason: (gameId, label) => {
+                  const loss = review.loss_games.find((item) => item.game_id === gameId);
+                  if (!loss) return setGameReason(gameId, label, true).then(() => reload()).then(() => undefined);
+                  return actions.onToggleReason(loss, label, true);
+                },
+                onAddFromTags: (group) =>
+                  writeOther(() => reasonFromTags(group.reason ?? group.label, group.tags.map((tag) => tag.tag))),
+                onSetHidden: (label, hidden) => writeOther(() => setOwnReasonHidden(label, hidden)),
+              }}
+              data={review}
+              filter={filter}
+              matchupHref={matchupHref}
+              onFilter={showFilter}
+            />
+          </Section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NoLosses({ data, route }: { data: ReviewData; route: ReviewRoute }) {
+  const next = longerPeriod(route.days);
+  return (
+    <div className="review-empty">
+      <p>
+        <b>No losses in {data.period.label}.</b> {next ? 'Look further back to review older ones.' : 'Nothing to review.'}
+      </p>
+      {next ? (
+        <button className="review-button" type="button" onClick={() => go(reviewRouteHash({ ...route, days: next.days }))}>
+          {next.days ? `Look at the last ${next.label}` : 'Look at all your losses'}
+        </button>
+      ) : null}
+    </div>
+  );
+}

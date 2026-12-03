@@ -1,3 +1,4 @@
+import type { ReasonOption } from './review/reviewApi';
 import type { ReplayAvailability, ReplayStream } from './replay/types';
 import type { UpdateSettings } from './updateStatus';
 import type { DamageBasis } from './damageCount';
@@ -1217,6 +1218,11 @@ export interface GameDetail {
   card_mana?: CardManaMap;
   timeline: GameTimelineRow[];
   life_curve: LifePoint[];
+  /** The Review page's reasons for this game (absent on a database without its tables). */
+  reasons?: string[];
+  /** Every reason offered, each with `suggested` from this game's Draw Status. */
+  reason_options?: ReasonOption[];
+  nothing_to_learn?: boolean;
 }
 
 export interface OpponentGameRow {

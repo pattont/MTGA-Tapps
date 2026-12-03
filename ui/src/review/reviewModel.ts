@@ -1,0 +1,561 @@
+/**
+ * The Review page's pure parts: periods, the lists behind the tabs, the
+ * reason chips a loss offers, what a write changes before the page reads
+ * again, the rows of What repeats and their wording.
+ */
+import type {
+  LossState,
+  OlderTagGroup,
+  ReasonOption,
+  ReviewCount,
+  ReviewData,
+  ReviewLoss,
+  ReviewPeriod,
+  SideRate,
+  TrackerSaw,
+} from './reviewApi';
+
+// --- periods ----------------------------------------------------------------
+
+/** The period switch: 7, 30 and 90 calendar days, and all time (null). */
+export const PERIODS: readonly { days: number | null; label: string }[] = [
+  { days: 7, label: '7 days' },
+  { days: 30, label: '30 days' },
+  { days: 90, label: '90 days' },
+  { days: null, label: 'All time' },
+];
+
+export const DEFAULT_DAYS = 30;
+
+/** The next longer period than `days`, or null at all time. */
+export function longerPeriod(days: number | null): { days: number | null; label: string } | null {
+  const index = PERIODS.findIndex((period) => period.days === days);
+  if (index < 0 || index === PERIODS.length - 1) return null;
+  return PERIODS[index + 1];
+}
+
+/** "the 30 days before" / "the period before", or null for all time. */
+export function beforeText(period: Pick<ReviewPeriod, 'days' | 'before'>): string | null {
+  if (!period.before) return null;
+  return period.days ? `the ${period.days} days before` : 'the period before';
+}
+
+function capitalize(text: string): string {
+  return text ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
+/** What Repeats' line: "Last 30 days, against the 30 days before. Pick a row to see its losses." */
+export function repeatsDescription(period: Pick<ReviewPeriod, 'days' | 'before' | 'label'>): string {
+  const before = beforeText(period);
+  return `${capitalize(period.label)}${before ? `, against ${before}` : ''}. Pick a row to see its losses.`;
+}
+
+// --- dates and words ----------------------------------------------------------
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** A stored local time ("2026-11-30T21:44:00") as a Date in this computer's zone. */
+function localDate(iso: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/u.exec(iso);
+  if (!match) return null;
+  const [, y, mo, d, h = '0', mi = '0', s = '0'] = match;
+  return new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s));
+}
+
+/** "Nov 30". */
+export function shortDate(iso: string | null | undefined): string {
+  const date = iso ? localDate(iso) : null;
+  return date ? `${MONTHS[date.getMonth()]} ${date.getDate()}` : '';
+}
+
+/** "Mon, Nov 30 · 9:44 PM". */
+export function whenText(iso: string): string {
+  const date = localDate(iso);
+  if (!date) return iso;
+  const hours = date.getHours();
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${DAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()} · ${hours % 12 || 12}:${minutes} ${hours >= 12 ? 'PM' : 'AM'}`;
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** The Reviewed this week tile's line: "last review today" / "last review Nov 18" / "no reviews yet". */
+export function lastReviewText(iso: string | null, today: Date = new Date()): string {
+  const date = iso ? localDate(iso) : null;
+  if (!date) return 'no reviews yet';
+  return sameDay(date, today) ? 'last review today' : `last review ${shortDate(iso)}`;
+}
+
+/** "Standard Best-of-1 (Ranked)" as "Standard Bo1 (Ranked)". */
+export function shortFormat(label: string): string {
+  return label.replace(/Best-of-(\d)/gu, 'Bo$1');
+}
+
+/** How the loss ended, with its turn: "Conceded on turn 6", "Reached 0 life on turn 14". */
+export function endingText(loss: Pick<ReviewLoss, 'outcome_reason' | 'total_turns'>): string {
+  const reason = (loss.outcome_reason ?? '').trim();
+  const words = !reason || reason === 'unknown' ? 'Lost' : capitalize(reason.replace(/^You\s+/u, ''));
+  const turns = loss.total_turns;
+  if (turns === null || turns === undefined) return words;
+  if (turns <= 0) return `${words} before turn 1`;
+  return `${words} on turn ${turns}`;
+}
+
+/** "Mulligan" / "Mulligan to 5", or null. */
+export function mulliganText(mulligans: number): string | null {
+  if (!mulligans || mulligans < 1) return null;
+  return mulligans === 1 ? 'Mulligan' : `Mulligan to ${Math.max(0, 7 - mulligans)}`;
+}
+
+/** The Draw Status verdict the pages show: Flood, then Mana screw, then a land streak. */
+export function landVerdict(flags: readonly string[]): 'flood' | 'screw' | 'land_streak' | null {
+  if (flags.includes('flood')) return 'flood';
+  if (flags.includes('screw')) return 'screw';
+  if (flags.includes('land_streak')) return 'land_streak';
+  return null;
+}
+
+export interface LandBar {
+  seen: number;
+  total: number;
+  expected: number;
+  /** 0 to 100 of the cards seen. */
+  seenPct: number;
+  expectedPct: number;
+}
+
+/** Lands seen of cards seen, with the expected mark, or null without draw figures. */
+export function landBar(
+  loss: Pick<ReviewLoss, 'lands_seen' | 'total_cards_seen' | 'expected_lands_seen'>,
+): LandBar | null {
+  const { lands_seen: seen, total_cards_seen: total, expected_lands_seen: expected } = loss;
+  if (seen == null || expected == null || !total) return null;
+  return {
+    seen,
+    total,
+    expected,
+    seenPct: Math.min(100, (seen / total) * 100),
+    expectedPct: Math.min(100, (expected / total) * 100),
+  };
+}
+
+/** An older tag group's label as a reason reads: "Shuffler", "Izzet slop" stays as typed but starts upper case. */
+export function tagGroupLabel(group: Pick<OlderTagGroup, 'label' | 'reason'>): string {
+  return group.reason ?? capitalize(group.label);
+}
+
+// --- reasons ----------------------------------------------------------------
+
+/** review_store.fold: letters and digits, case set aside ("Mana-Screw" is "manascrew"). */
+export function fold(text: string): string {
+  return Array.from(text.toLocaleLowerCase()).filter((ch) => /[\p{L}\p{N}]/u.test(ch)).join('');
+}
+
+/** An own reason as the server stores it, or the words of the refusal. */
+export function cleanOwnLabel(text: string): { label: string } | { error: string } {
+  const label = text.split(/\s+/u).filter(Boolean).join(' ');
+  if (!label) return { error: 'Type a reason first.' };
+  if (label.length > 30) return { error: 'A reason can be at most 30 characters.' };
+  if (!fold(label)) return { error: 'A reason needs a letter or a digit.' };
+  return { label };
+}
+
+export interface OfferedChip {
+  label: string;
+  own: boolean;
+  picked: boolean;
+  /** The tracker's Draw Status points at it (never picked for you). */
+  suggested: boolean;
+}
+
+/**
+ * The chips a loss offers, in the list's order: every reason not hidden
+ * (Sideboarding only on a best-of-three game), and any reason already picked
+ * even when it is hidden now, so it can be taken off.
+ */
+export function offeredChips(
+  options: readonly ReasonOption[],
+  loss: { best_of: number | null; reasons: readonly string[]; suggested?: readonly string[] },
+): OfferedChip[] {
+  const picked = new Set(loss.reasons.map(fold));
+  const suggested = new Set((loss.suggested ?? []).map(fold));
+  const chips: OfferedChip[] = [];
+  const seen = new Set<string>();
+  for (const option of options) {
+    const key = fold(option.label);
+    const isPicked = picked.has(key);
+    if (!isPicked && (option.hidden || (option.bo3_only && loss.best_of !== 3))) continue;
+    seen.add(key);
+    chips.push({
+      label: option.label,
+      own: option.own,
+      picked: isPicked,
+      suggested: !isPicked && (suggested.has(key) || option.suggested === true),
+    });
+  }
+  // A picked label the list no longer holds (removed elsewhere) stays, so it can be unpicked.
+  for (const label of loss.reasons) {
+    if (!seen.has(fold(label))) chips.push({ label, own: true, picked: true, suggested: false });
+  }
+  return chips;
+}
+
+export type ReasonSuggestion =
+  | { kind: 'reason'; label: string; hidden: boolean; detail: string }
+  | { kind: 'tag'; label: string; detail: string }
+  | { kind: 'new'; label: string; detail: string };
+
+/**
+ * "+ Your own reason": what the typed text could be, an existing reason first
+ * (a starter, an own one, a hidden one), then an older tag group, then a new
+ * reason (left out when the text is a reason already).
+ */
+export function ownReasonSuggestions(
+  text: string,
+  options: readonly ReasonOption[],
+  olderTags: readonly OlderTagGroup[] = [],
+  picked: readonly string[] = [],
+): ReasonSuggestion[] {
+  const key = fold(text);
+  if (!key) return [];
+  const pickedKeys = new Set(picked.map(fold));
+  const out: ReasonSuggestion[] = [];
+  const taken = new Set<string>();
+  for (const option of options) {
+    const optionKey = fold(option.label);
+    if (!optionKey.includes(key) || pickedKeys.has(optionKey)) continue;
+    taken.add(optionKey);
+    out.push({
+      kind: 'reason',
+      label: option.label,
+      hidden: option.hidden,
+      detail: option.hidden ? 'one of your reasons, hidden now' : option.own ? 'one of your reasons' : 'on the list',
+    });
+  }
+  for (const group of olderTags) {
+    const label = tagGroupLabel(group);
+    const labelKey = fold(label);
+    if (taken.has(labelKey) || pickedKeys.has(labelKey)) continue;
+    if (!labelKey.includes(key) && !group.tags.some((tag) => fold(tag.tag).includes(key))) continue;
+    taken.add(labelKey);
+    const spellings = group.tags.map((tag) => tag.tag).join(', ');
+    out.push({
+      kind: 'tag',
+      label,
+      detail: `your older tag, on ${group.games} ${group.games === 1 ? 'loss' : 'losses'} (${spellings})`,
+    });
+  }
+  const clean = cleanOwnLabel(text);
+  if ('label' in clean && !taken.has(fold(clean.label)) && !pickedKeys.has(fold(clean.label))) {
+    out.push({ kind: 'new', label: clean.label, detail: 'a new reason, offered on every loss' });
+  }
+  return out.slice(0, 6);
+}
+
+// --- state after a write ------------------------------------------------------
+
+/** A loss's state, as review.py words it (in its order of precedence). */
+export function lossState(
+  loss: Pick<ReviewLoss, 'reasons' | 'nothing_to_learn' | 'note' | 'tags' | 'quick'>,
+): LossState {
+  if (loss.reasons.length) return 'reason';
+  if (loss.nothing_to_learn) return 'nothing';
+  if (loss.note.trim() || loss.tags.length) return 'note';
+  if (loss.quick) return 'quick';
+  return 'to_review';
+}
+
+function isReviewed(state: LossState): boolean {
+  return state === 'reason' || state === 'nothing' || state === 'note';
+}
+
+export interface LossChange {
+  reasons?: string[];
+  nothing_to_learn?: boolean;
+  note?: string;
+}
+
+/**
+ * The payload as it reads once these losses changed: their states, the strip
+ * and the counts. What Repeats waits for the page to read again.
+ */
+export function withChanges(data: ReviewData, changes: Readonly<Record<string, LossChange>>): ReviewData {
+  if (!Object.keys(changes).length) return data;
+  const lossGames = data.loss_games.map((loss) => {
+    const change = changes[loss.game_id];
+    if (!change) return loss;
+    const next = { ...loss, ...change };
+    const state = lossState(next);
+    return { ...next, state, reviewed: isReviewed(state) };
+  });
+  const byId = new Map(lossGames.map((loss) => [loss.game_id, loss]));
+  const toReview = lossGames.filter((loss) => !loss.reviewed);
+  const oldest = toReview[toReview.length - 1];
+  return {
+    ...data,
+    loss_games: lossGames,
+    strip: data.strip.map((mark) => ({ ...mark, state: byId.get(mark.game_id)?.state ?? mark.state })),
+    reviewed: lossGames.length - toReview.length,
+    to_review: toReview.length,
+    quick_to_review: toReview.filter((loss) => loss.quick).length,
+    nothing_to_learn: lossGames.filter((loss) => loss.nothing_to_learn).length,
+    with_reason: lossGames.filter((loss) => loss.reasons.length > 0).length,
+    oldest_unreviewed: oldest ? { game_id: oldest.game_id, started_at: oldest.started_at } : null,
+  };
+}
+
+/** A loss's reasons after one chip is clicked, in the offer list's order. */
+export function toggledReasons(
+  current: readonly string[],
+  label: string,
+  on: boolean,
+  options: readonly ReasonOption[],
+): string[] {
+  const key = fold(label);
+  const kept = current.filter((reason) => fold(reason) !== key);
+  if (!on) return kept;
+  const next = [...kept, label];
+  const order = new Map(options.map((option, index) => [fold(option.label), index]));
+  return next.sort((a, b) => (order.get(fold(a)) ?? 999) - (order.get(fold(b)) ?? 999));
+}
+
+// --- the list -----------------------------------------------------------------
+
+export type ReviewTab = 'to_review' | 'reviewed' | 'all';
+
+export type FactKey =
+  | 'after_two_losses'
+  | 'conceded_by_turn_6'
+  | 'after_mulligan'
+  | 'mana_screw'
+  | 'flood'
+  | 'land_streak'
+  | 'lost_to_most'
+  /** Put down to luck (Unlucky) with lands that looked normal. */
+  | 'unlucky_lands_normal';
+
+export type LossFilter =
+  | { kind: 'reason'; label: string }
+  | { kind: 'fact'; key: FactKey; label: string; deck?: string };
+
+/** Does this loss hold the tracker fact (the rule review.py counts it by)? */
+export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string): boolean {
+  switch (key) {
+    case 'after_two_losses':
+      return loss.after_two_losses;
+    case 'conceded_by_turn_6':
+      return /^You conceded/u.test(loss.outcome_reason ?? '') && loss.total_turns !== null && loss.total_turns <= 6;
+    case 'after_mulligan':
+      return loss.mulligans >= 1;
+    case 'mana_screw':
+      return landVerdict(loss.flags) === 'screw';
+    case 'flood':
+      return landVerdict(loss.flags) === 'flood';
+    case 'land_streak':
+      return landVerdict(loss.flags) === 'land_streak';
+    case 'lost_to_most':
+      return Boolean(deck) && loss.opponent_deck === deck;
+    case 'unlucky_lands_normal':
+      return loss.reasons.some((reason) => fold(reason) === fold('Unlucky')) && landVerdict(loss.flags) === null;
+    default:
+      return false;
+  }
+}
+
+export function matchesFilter(loss: ReviewLoss, filter: LossFilter | null): boolean {
+  if (!filter) return true;
+  if (filter.kind === 'reason') return loss.reasons.some((reason) => fold(reason) === fold(filter.label));
+  return hasFact(loss, filter.key, filter.deck);
+}
+
+/** The tab a filter shows its losses on: a reason under Reviewed, a tracker fact under All losses. */
+export function tabForFilter(filter: LossFilter): ReviewTab {
+  return filter.kind === 'reason' ? 'reviewed' : 'all';
+}
+
+/**
+ * The cards a tab lists, newest first unless `oldestFirst`. To review leaves
+ * out the quick concessions (they fold into one row) and keeps the losses
+ * reviewed since the tab opened (`kept`), so a pick can be seen and undone.
+ */
+export function tabList(
+  losses: readonly ReviewLoss[],
+  tab: ReviewTab,
+  options: { filter?: LossFilter | null; kept?: ReadonlySet<string>; oldestFirst?: boolean } = {},
+): ReviewLoss[] {
+  const kept = options.kept ?? new Set<string>();
+  const list = losses.filter((loss) => {
+    if (!matchesFilter(loss, options.filter ?? null)) return false;
+    if (tab === 'all') return true;
+    if (tab === 'reviewed') return loss.reviewed;
+    if (kept.has(loss.game_id)) return true;
+    return !loss.reviewed && !loss.quick;
+  });
+  return options.oldestFirst ? [...list].reverse() : list;
+}
+
+/** The unreviewed quick concessions: the folded row and its one button. */
+export function quickToFold(losses: readonly ReviewLoss[]): ReviewLoss[] {
+  return losses.filter((loss) => loss.quick && !loss.reviewed);
+}
+
+export function tabCounts(losses: readonly ReviewLoss[]): Record<ReviewTab, number> {
+  const reviewed = losses.filter((loss) => loss.reviewed).length;
+  return { to_review: losses.length - reviewed, reviewed, all: losses.length };
+}
+
+/** The cards shown first, and how many more each Show more adds. */
+export const FIRST_CARDS = 6;
+export const MORE_CARDS = 10;
+
+// --- the strip ----------------------------------------------------------------
+
+/** How tightly the strip draws its marks: one gap each, a hairline, or none. */
+export function stripDensity(count: number): 'normal' | 'dense' | 'solid' {
+  if (count <= 90) return 'normal';
+  if (count <= 240) return 'dense';
+  return 'solid';
+}
+
+export const STATE_LABELS: Record<LossState, string> = {
+  reason: 'Reason picked',
+  note: 'Note or tags',
+  nothing: 'Nothing to learn',
+  to_review: 'To review',
+  quick: 'Quick concession',
+};
+
+/** The strip's words for a screen reader: "73 losses, oldest first: 1 reviewed, 72 to review." */
+export function stripSummary(data: Pick<ReviewData, 'losses' | 'reviewed' | 'to_review'>): string {
+  return `${data.losses} ${data.losses === 1 ? 'loss' : 'losses'}, oldest first: ${data.reviewed} reviewed, ${data.to_review} to review.`;
+}
+
+// --- What repeats ---------------------------------------------------------------
+
+export interface Delta {
+  text: string;
+  tone: 'up' | 'down' | 'same' | 'none';
+}
+
+/** The Before column: "3 more", "2 fewer", "same", or nothing for all time. */
+export function deltaOf(count: number, before: number | null): Delta {
+  if (before === null || before === undefined) return { text: '', tone: 'none' };
+  const change = count - before;
+  if (change === 0) return { text: 'same', tone: 'same' };
+  return change > 0 ? { text: `${change} more`, tone: 'up' } : { text: `${-change} fewer`, tone: 'down' };
+}
+
+/** The bars' tooltips: "Nov 26 to Dec 2: 4". */
+export function weekTitles(weeks: readonly { first: string; last: string }[], counts: readonly number[]): string[] {
+  return counts.map((count, index) => {
+    const week = weeks[index];
+    return week ? `${shortDate(week.first)} to ${shortDate(week.last)}: ${count}` : String(count);
+  });
+}
+
+export interface TrackerRow extends ReviewCount {
+  key: FactKey;
+  label: string;
+  sub?: string;
+}
+
+/** The tracker's fact rows, in the mock's order; a row at 0 now and 0 before is left out. */
+export function trackerRows(saw: TrackerSaw): TrackerRow[] {
+  const mulligan = saw.after_mulligan;
+  const fiveOrFewer = mulligan.to_five_or_fewer;
+  const rows: TrackerRow[] = [
+    { key: 'after_two_losses', label: 'After two losses in a row', sub: 'same sitting', ...saw.after_two_losses },
+    { key: 'conceded_by_turn_6', label: 'Conceded by turn 6', ...saw.conceded_by_turn_6 },
+    {
+      key: 'after_mulligan',
+      label: 'After a mulligan',
+      sub: fiveOrFewer ? `${fiveOrFewer} to five or fewer` : 'none to five or fewer',
+      count: mulligan.count,
+      before: mulligan.before,
+      by_week: mulligan.by_week,
+    },
+    { key: 'mana_screw', label: 'Mana screw', ...saw.mana_screw },
+    { key: 'flood', label: 'Flood', ...saw.flood },
+    { key: 'land_streak', label: 'Land streak', ...saw.land_streak },
+  ];
+  return rows.filter((row) => row.count > 0 || (row.before ?? 0) > 0);
+}
+
+/** "58% lost · 32 of 55", or "No games" for a side with none. */
+export function sideText(side: SideRate): { rate: string; detail: string } | null {
+  if (!side.games || side.loss_rate === null) return null;
+  return { rate: `${Math.round(side.loss_rate)}%`, detail: `lost · ${side.losses} of ${side.games}` };
+}
+
+/** "The 30 days before: lost 40% on the play, 58% on the draw." */
+export function sidesBeforeText(saw: TrackerSaw, period: Pick<ReviewPeriod, 'days' | 'before'>): string | null {
+  const before = beforeText(period);
+  const play = saw.play.before;
+  const draw = saw.draw.before;
+  if (!before || !play || !draw) return null;
+  const part = (side: SideRate, name: string) =>
+    side.games && side.loss_rate !== null ? `${Math.round(side.loss_rate)}% on the ${name}` : `no games on the ${name}`;
+  return `${capitalize(before)}: lost ${part(play, 'play')}, ${part(draw, 'draw')}.`;
+}
+
+/** No reason given on a loss of this period: What repeats shows its empty state. */
+export function nothingPicked(data: Pick<ReviewData, 'you_said'>): boolean {
+  return !data.you_said.some((row) => row.count > 0);
+}
+
+// --- caught up ------------------------------------------------------------------
+
+export function caughtUp(data: Pick<ReviewData, 'losses' | 'to_review'>): boolean {
+  return data.losses > 0 && data.to_review === 0;
+}
+
+export interface AgreeCard {
+  key: string;
+  title: string;
+  said: { label: string; count: number };
+  saw: { label: string; count: number };
+  text: string;
+  link: { label: string; filter: LossFilter } | null;
+}
+
+/**
+ * "Where you and the tracker agree": your Tilted losses against the losses
+ * after two in a row, and your Unlucky losses against the land flags. Each
+ * card only when both sides have something to compare.
+ */
+export function agreeCards(losses: readonly ReviewLoss[]): AgreeCard[] {
+  const said = (loss: ReviewLoss, label: string) => loss.reasons.some((reason) => fold(reason) === fold(label));
+  const cards: AgreeCard[] = [];
+  const tilted = losses.filter((loss) => said(loss, 'Tilted'));
+  const streak = losses.filter((loss) => loss.after_two_losses);
+  if (tilted.length && streak.length) {
+    const both = tilted.filter((loss) => loss.after_two_losses).length;
+    const other = streak.length - both;
+    cards.push({
+      key: 'streaks',
+      title: 'Losing streaks',
+      said: { label: 'You said Tilted', count: tilted.length },
+      saw: { label: 'After two losses in a row', count: streak.length },
+      text: `${both} of your ${tilted.length} Tilted ${tilted.length === 1 ? 'loss' : 'losses'} came after two losses in a row.${other ? ` ${other} more streak ${other === 1 ? 'loss has' : 'losses have'} another reason.` : ''}`,
+      link: { label: `Show the ${streak.length} ${streak.length === 1 ? 'loss' : 'losses'}`, filter: { kind: 'fact', key: 'after_two_losses', label: 'After two losses in a row' } },
+    });
+  }
+  const unlucky = losses.filter((loss) => said(loss, 'Unlucky'));
+  const flagged = losses.filter((loss) => landVerdict(loss.flags) !== null);
+  if (unlucky.length) {
+    const both = unlucky.filter((loss) => landVerdict(loss.flags) !== null).length;
+    const normal = unlucky.length - both;
+    cards.push({
+      key: 'lands',
+      title: 'Land draws',
+      said: { label: 'You said Unlucky', count: unlucky.length },
+      saw: { label: 'Flood, screw or streak', count: flagged.length },
+      text: `The tracker flagged ${both} of the ${unlucky.length} you put down to luck.${normal ? ` In the other ${normal}, lands looked normal.` : ''}`,
+      link: normal ? { label: `Show the ${normal} that looked normal`, filter: { kind: 'fact', key: 'unlucky_lands_normal', label: 'Unlucky, lands looked normal' } } : null,
+    });
+  }
+  return cards;
+}

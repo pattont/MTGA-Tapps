@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashboardNavItems, deckNavItems, matchupNavItems, opponentsNavItems } from './nav';
+import { dashboardNavItems, deckNavItems, matchupNavItems, opponentsNavItems, reviewNavItems } from './nav';
 
 describe('dashboardNavItems', () => {
   it('lists Matchups (id opponents) after Decks, one entry', () => {
@@ -17,6 +17,7 @@ describe('dashboardNavItems', () => {
       'challenges',
       'days',
       'all-games',
+      'review',
     ]);
   });
 
@@ -26,5 +27,17 @@ describe('dashboardNavItems', () => {
     expect(matchupNavItems.map((item) => item.label)).toEqual(['← Back to dashboard', 'Matchup']);
     // The list of players is still Opponents.
     expect(opponentsNavItems.map((item) => item.label)).toEqual(['← Back to dashboard', 'Opponents']);
+  });
+});
+
+describe('reviewNavItems', () => {
+  it('opens the Review page from the dashboard, after All Games, and lists its sections', () => {
+    expect(dashboardNavItems.at(-1)).toEqual({ id: 'review', label: 'Review', route: '#/review' });
+    expect(reviewNavItems.map((item) => item.label)).toEqual([
+      '← Back to dashboard',
+      'Your losses',
+      'To review',
+      'What repeats',
+    ]);
   });
 });

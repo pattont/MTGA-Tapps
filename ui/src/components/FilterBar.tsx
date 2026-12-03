@@ -16,6 +16,8 @@ interface FilterBarProps {
   wideDeck?: boolean;
   /** Right-aligned page action on the filter row (e.g. Copy Arena Deck). */
   trailing?: ReactNode;
+  /** Hide Period, From and To (the Review page has its own period switch). */
+  hidePeriod?: boolean;
 }
 
 const DAY_CHOICES = [
@@ -144,6 +146,7 @@ export function FilterBar({
   hideDeckLabel = false,
   wideDeck = false,
   trailing,
+  hidePeriod = false,
 }: FilterBarProps) {
   const hasFilters = Boolean(
     filters.deck || filters.format || filters.days || filters.since || filters.until,
@@ -176,38 +179,42 @@ export function FilterBar({
           </select>
         </label>
       )}
-      <label className="filter-field">
-        <span className="filter-field-label">Period</span>
-        <select
-          value={filters.days ? String(filters.days) : ''}
-          onChange={(event) =>
-            onChange({ ...filters, days: event.target.value ? Number(event.target.value) : undefined })
-          }
-        >
-          <option value="">All time</option>
-          {DAY_CHOICES.map((choice) => (
-            <option key={choice.value} value={String(choice.value)}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="filter-field">
-        <span className="filter-field-label">From</span>
-        <input
-          type="date"
-          value={filters.since ?? ''}
-          onChange={(event) => onChange({ ...filters, since: event.target.value || undefined })}
-        />
-      </label>
-      <label className="filter-field">
-        <span className="filter-field-label">To</span>
-        <input
-          type="date"
-          value={filters.until ?? ''}
-          onChange={(event) => onChange({ ...filters, until: event.target.value || undefined })}
-        />
-      </label>
+      {hidePeriod ? null : (
+        <>
+          <label className="filter-field">
+            <span className="filter-field-label">Period</span>
+            <select
+              value={filters.days ? String(filters.days) : ''}
+              onChange={(event) =>
+                onChange({ ...filters, days: event.target.value ? Number(event.target.value) : undefined })
+              }
+            >
+              <option value="">All time</option>
+              {DAY_CHOICES.map((choice) => (
+                <option key={choice.value} value={String(choice.value)}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="filter-field">
+            <span className="filter-field-label">From</span>
+            <input
+              type="date"
+              value={filters.since ?? ''}
+              onChange={(event) => onChange({ ...filters, since: event.target.value || undefined })}
+            />
+          </label>
+          <label className="filter-field">
+            <span className="filter-field-label">To</span>
+            <input
+              type="date"
+              value={filters.until ?? ''}
+              onChange={(event) => onChange({ ...filters, until: event.target.value || undefined })}
+            />
+          </label>
+        </>
+      )}
       {hasFilters ? (
         <button className="filter-clear" type="button" onClick={() => onChange({})}>
           Clear filters
