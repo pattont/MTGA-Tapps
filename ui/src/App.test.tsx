@@ -814,6 +814,13 @@ describe('App', () => {
     expect(replayTile.nextElementSibling).toBe(deckFinderTile);
     expect(replayTile.compareDocumentPosition(deckFinderTile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(replayTile).not.toHaveClass('sidebar-replay-active');
+    // Review is a tile of its own directly above Replay, not a gold entry in the section list.
+    const reviewTile = screen.getByRole('link', { name: 'Review' });
+    expect(reviewTile).toHaveAttribute('href', '#/review');
+    expect(reviewTile).toHaveClass('sidebar-review');
+    expect(reviewTile).not.toHaveClass('sidebar-review-active', 'nav-route');
+    expect(reviewTile.nextElementSibling).toBe(replayTile);
+    expect(within(screen.getByRole('navigation', { name: 'Dashboard sections' })).queryByRole('link', { name: 'Review' })).not.toBeInTheDocument();
   });
 
   it('routes #/replay to the replay list without loading Overview analytics', async () => {
@@ -2083,7 +2090,7 @@ describe('App', () => {
     }
   });
 
-  it('puts the Watch replay row above the Brawl commander tiles on game detail', async () => {
+  it('keeps Share and Watch replay in the header, above the Brawl commander tiles, on game detail', async () => {
     const brawlDetail = {
       ...gameDetail,
       game: { ...gameDetail.game, raw_format: 'Play_Brawl_Historic', format_label: 'Brawl' },
@@ -2102,7 +2109,9 @@ describe('App', () => {
 
     const commanders = await screen.findByRole('group', { name: 'Commanders' });
     const actionsRow = screen.getByRole('group', { name: 'Game actions' });
-    expect(actionsRow.nextElementSibling).toBe(commanders);
+    const summary = document.getElementById('game-summary') as HTMLElement;
+    expect(summary).toContainElement(actionsRow);
+    expect(summary.nextElementSibling).toBe(commanders);
     expect(within(actionsRow).getByRole('link', { name: /Watch replay/ })).toBeInTheDocument();
   });
 
@@ -2162,12 +2171,15 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: /Game 6\/4\/26/i })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/game?id=game-1', expect.anything());
     expect(document.title).toContain('Game 6/4/26');
-    // Teal Watch replay button right-aligned in the actions row under the
-    // header (directly above the metrics when there are no commander tiles),
-    // with the fixture's reconstructed availability (outline style + tooltip).
+    // Share and the teal Watch replay button sit in the header itself, in the
+    // same row as the game's details (right-aligned on its bottom line), so
+    // they take no row of their own; the fixture's reconstructed availability
+    // gives Watch replay its outline style and tooltip.
     const summary = document.getElementById('game-summary') as HTMLElement;
-    expect(within(summary).queryByRole('link', { name: /Watch replay/ })).not.toBeInTheDocument();
-    const actionsRow = screen.getByRole('region', { name: 'Game metrics' }).previousElementSibling as HTMLElement;
+    const actionsRow = within(summary).getByRole('group', { name: 'Game actions' });
+    expect(actionsRow.parentElement).toHaveClass('game-header-row');
+    expect(actionsRow.previousElementSibling).toHaveClass('deck-detail-title');
+    expect(screen.getByRole('region', { name: 'Game metrics' }).previousElementSibling).toBe(summary);
     // The row itself stays at every width: Share is for phones too; only Watch replay hides.
     expect(actionsRow).toHaveClass('game-detail-actions');
     expect(actionsRow).not.toHaveClass('replay-wide-only');

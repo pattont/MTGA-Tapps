@@ -1010,6 +1010,7 @@ export function GameDetailPage({
             ← Back to dashboard
           </a>
         </div>
+        <div className="game-header-row">
         <div className="deck-detail-title">
           <div className={`game-outcome-mark game-outcome-${outcomeTone(detail.game.outcome)}`}>
             {outcomeLabel(detail.game.outcome)}
@@ -1055,9 +1056,7 @@ export function GameDetailPage({
             ) : null}
           </div>
         </div>
-      </div>
-
-      <div className="game-detail-actions" role="group" aria-label="Game actions">
+        <div className="game-detail-actions" role="group" aria-label="Game actions">
         <button
           type="button"
           className="deck-export-button game-share-button"
@@ -1074,6 +1073,8 @@ export function GameDetailPage({
           returnHash={currentGameHash}
           variant="button"
         />
+        </div>
+        </div>
       </div>
       {shareFailed ? (
         <p className="game-share-error" role="alert">

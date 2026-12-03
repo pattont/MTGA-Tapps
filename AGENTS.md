@@ -437,8 +437,10 @@ Primary code paths:
   stored tags (`save_game_annotation(keep_tags=True)`): the Review page's note, which
   only sees tags with names taken out.
 - `ui/src/review/`: the Review page (`#/review`, `routes.reviewRouteHash` /
-  `parseReviewRoute`: `deck`, `format`, `days=7|90|all`, 30 days left out; dashboard nav
-  entry Review after All Games, `reviewNavItems` Your losses / To review / What repeats;
+  `parseReviewRoute`: `deck`, `format`, `days=7|90|all`, 30 days left out; opened from the
+  violet Review tile above Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's
+  `Launcher`; shown at every width, not in `dashboardNavItems`), `reviewNavItems` Your
+  losses / To review / What repeats;
   App keys the page by its address, so another filter is another page). `reviewApi.ts`
   (types and the writes), `reviewModel.ts` (pure, tested: periods and words, `fold`,
   `offeredChips` (hidden own reasons out unless picked, Sideboarding on Bo3 only, a
@@ -1171,7 +1173,9 @@ Primary code paths:
   panels fill what the header leaves (the Replay page's pattern); `.live-games` is
   `position: relative` so its rows' visually-hidden labels cannot stretch the page.
 - `ui/src/share/` + `src/mtga_tracker/game_share.py`: **Share this game**. Game Detail's
-  gold Share button (beside Watch replay, shown at every width) opens a lazy `DeckModal`
+  gold Share button (beside Watch replay, shown at every width; both sit in the header's
+  `.game-header-row`, right-aligned on the bottom line of the game's details, and take no
+  row of their own) opens a lazy `DeckModal`
   (`ShareDialog.tsx`, one fixed size, 700 px wide) with Hide opponent's name (on every
   time it opens; never remembered) over three tabs, X / YouTube / PDF, starting on X
   (arrow keys, Home and End move between them). `#/game/<id>?share=1` opens the page with

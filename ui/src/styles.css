@@ -6985,7 +6985,8 @@ tr.table-subrow > td:first-child {
 
 /* Bo3 match roundup strip (Game Detail) */
 .match-strip {
-  margin: 14px 0 4px;
+  /* 12px under it: the metric cards' own gap, so the strip and the cards read as one block. */
+  margin: 0 0 12px;
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -10525,6 +10526,18 @@ a.sidebar-deck-finder {
 .sidebar-beta { margin-left: 2px; padding: 0 4px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.55rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 2px; opacity: 0.85; }
 .sidebar-deck-manager:hover, .sidebar-deck-manager:focus-visible { border-color: var(--deck-manager-accent); color: var(--deck-manager-accent); }
 .sidebar-deck-manager.sidebar-deck-manager-active { border-color: var(--deck-manager-accent); color: var(--deck-manager-accent); background: color-mix(in srgb, var(--deck-manager-accent) 24%, transparent); box-shadow: inset 0 0 0 1px var(--deck-manager-accent); }
+/* Review tile above Replay: the launcher tile in its own violet (not the gold of
+   picked reasons, the teal of replays or the blue of AI answers). */
+:root { --review: #b79df7; }
+:root[data-theme="light"] { --review: #6b46c1; }
+.sidebar-review {
+  color: var(--review);
+  border-color: color-mix(in srgb, var(--review) 55%, var(--border));
+  background: color-mix(in srgb, var(--review) 12%, transparent);
+  text-decoration: none;
+}
+.sidebar-review:hover, .sidebar-review:focus-visible { border-color: var(--review); color: var(--review); }
+.sidebar-review.sidebar-review-active { border-color: var(--review); color: var(--review); background: color-mix(in srgb, var(--review) 24%, transparent); box-shadow: inset 0 0 0 1px var(--review); }
 /* Buy Me a Coffee tile below Deck Manager: same tile, in its own pink. */
 :root { --coffee: #f472b6; }
 :root[data-theme="light"] { --coffee: #be185d; }
@@ -11343,14 +11356,28 @@ a.sidebar-deck-finder {
   }
 }
 
-/* Game Detail: right-aligned page actions (Share, Watch replay) under the
-   header, above the commander tiles and BO3 strip, matching the Deck page's
-   Copy Arena Deck slot. Below tablet width Watch replay hides and Share stays. */
+/* Game Detail: the page actions (Share, Watch replay) sit in the header's own
+   row, right-aligned on the bottom line of the game's details, so they take no
+   row of their own. They wrap under the details when the row is too narrow.
+   Below tablet width Watch replay hides and Share stays. */
+.game-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.game-header-row > .deck-detail-title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
 .game-detail-actions {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-left: auto;
 }
 
 .game-detail-actions .game-share-button {

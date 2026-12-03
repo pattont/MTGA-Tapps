@@ -1,7 +1,7 @@
 # Review page
 
 Your losses, one at a time, and what keeps coming back. Open it from **Review**
-in the dashboard's sidebar (after All Games), or at `#/review`.
+at the bottom of the sidebar (the violet tile above Replay), or at `#/review`.
 
 ## What the page shows
 

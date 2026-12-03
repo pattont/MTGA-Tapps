@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { TRACKER_NAME } from '../branding';
 import { dashboardNavItems, type AppNavItem } from '../nav';
-import { REPLAY_ROUTE_HASH, STREAM_KIT_ROUTE_HASH, parseDeckFinderRoute, parseDeckManagerRoute } from '../routes';
+import { REPLAY_ROUTE_HASH, REVIEW_ROUTE_HASH, STREAM_KIT_ROUTE_HASH, parseDeckFinderRoute, parseDeckManagerRoute, parseReviewRoute } from '../routes';
 import type { ThemeName } from '../theme';
 import { buyMeACoffeeUrl } from '../supportLink';
 import { CardSearch } from './CardSearch';
@@ -147,11 +147,12 @@ function NavIcon({ id }: { id: string }) {
   return <Icon aria-hidden="true" className="sidebar-nav-icon" />;
 }
 
-type Launcher = 'replay' | 'deck-finder' | 'deck-manager';
+type Launcher = 'review' | 'replay' | 'deck-finder' | 'deck-manager';
 
 /** The bottom-left launcher tile for the current page, highlighted while it is open. */
 function activeLauncher(hash: string): Launcher | null {
   if (hash === REPLAY_ROUTE_HASH || hash.startsWith(`${REPLAY_ROUTE_HASH}/`) || hash.startsWith(`${REPLAY_ROUTE_HASH}?`)) return 'replay';
+  if (parseReviewRoute(hash)) return 'review';
   if (parseDeckFinderRoute(hash)) return 'deck-finder';
   if (parseDeckManagerRoute(hash)) return 'deck-manager';
   return null;
@@ -186,8 +187,9 @@ export function AppShell({
     setActiveSection(id);
     scrollToSection(id);
   }
-  // Highlight the launcher tile (Replay, Deck Finder, Deck Manager) for the open page.
+  // Highlight the launcher tile (Review, Replay, Deck Finder, Deck Manager) for the open page.
   const [launcher, setLauncher] = useState(() => activeLauncher(window.location.hash));
+  const reviewActive = launcher === 'review';
   const replayActive = launcher === 'replay';
   const finderActive = launcher === 'deck-finder';
   const managerActive = launcher === 'deck-manager';
@@ -456,6 +458,15 @@ export function AppShell({
           <div className="sidebar-bottom sidebar-bottom-mini">
             <UpdateIndicator collapsed controller={update} />
             <a
+              aria-current={reviewActive ? 'page' : undefined}
+              aria-label="Review"
+              className={`sidebar-deck-finder sidebar-review sidebar-deck-finder-mini${reviewActive ? ' sidebar-review-active' : ''}`}
+              href={REVIEW_ROUTE_HASH}
+              title="Review your losses"
+            >
+              <ClipboardCheck aria-hidden="true" />
+            </a>
+            <a
               aria-current={replayActive ? 'page' : undefined}
               aria-label="Replay (Beta)"
               className={`sidebar-replay sidebar-replay-mini replay-wide-only${replayActive ? ' sidebar-replay-active' : ''}`}
@@ -485,6 +496,15 @@ export function AppShell({
         ) : (
           <div className="sidebar-bottom">
             <UpdateIndicator controller={update} />
+            <a
+              aria-current={reviewActive ? 'page' : undefined}
+              className={`sidebar-deck-finder sidebar-review${reviewActive ? ' sidebar-review-active' : ''}`}
+              href={REVIEW_ROUTE_HASH}
+              title="Review your losses and see what repeats"
+            >
+              <ClipboardCheck aria-hidden="true" />
+              <span className="sidebar-nav-label">Review</span>
+            </a>
             <a
               aria-current={replayActive ? 'page' : undefined}
               className={`sidebar-replay replay-wide-only${replayActive ? ' sidebar-replay-active' : ''}`}

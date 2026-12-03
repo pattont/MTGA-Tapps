@@ -17,7 +17,6 @@ describe('dashboardNavItems', () => {
       'challenges',
       'days',
       'all-games',
-      'review',
     ]);
   });
 
@@ -31,8 +30,9 @@ describe('dashboardNavItems', () => {
 });
 
 describe('reviewNavItems', () => {
-  it('opens the Review page from the dashboard, after All Games, and lists its sections', () => {
-    expect(dashboardNavItems.at(-1)).toEqual({ id: 'review', label: 'Review', route: '#/review' });
+  it('is not in the dashboard section list (a sidebar tile opens it) and lists its sections', () => {
+    expect(dashboardNavItems.some((item) => item.id === 'review')).toBe(false);
+    expect(dashboardNavItems.at(-1)).toEqual({ id: 'all-games', label: 'All Games', route: '#/games' });
     expect(reviewNavItems.map((item) => item.label)).toEqual([
       '← Back to dashboard',
       'Your losses',

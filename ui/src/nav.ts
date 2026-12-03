@@ -23,9 +23,8 @@ export const dashboardNavItems: AppNavItem[] = [
   { id: 'challenges', label: 'Challenges', route: '#/challenges', plain: true },
   { id: 'days', label: 'Days' },
   { id: 'all-games', label: 'All Games', route: '#/games' },
-  // Your losses, one at a time: its own page, after the list of every game.
-  { id: 'review', label: 'Review', route: '#/review' },
 ];
+// The Review page is not in this list: it is a launcher tile above Replay in AppShell.
 
 // The Review page (#/review): its three sections.
 export const reviewNavItems: AppNavItem[] = [
