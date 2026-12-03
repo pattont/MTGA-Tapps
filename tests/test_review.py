@@ -674,14 +674,14 @@ def test_older_tags_are_grouped_and_accepted(tmp_path):
             ("a1", "Shuffler"),
             ("a2", "ShufflerScrewed,mana screw"),
             ("a3", "StupidShuffler"),
-            ("a5", "MANASCREW,SBG"),
-            ("b1", "SBG,flood"),
+            ("a5", "MANASCREW,BLK"),
+            ("b1", "BLK,flood"),
             ("b2", "SUPERFLOOD"),
             ("a4", "Shuffler,Great game"),  # a win: never offered
         ],
     )
     groups = {group["label"]: group for group in review.review_payload(db_path)["older_tags"]}
-    assert set(groups) == {"Shuffler", "Mana screw", "SBG", "Flood"}
+    assert set(groups) == {"Shuffler", "Mana screw", "BLK", "Flood"}
     assert groups["Shuffler"] == {
         "label": "Shuffler",
         "reason": None,
@@ -727,7 +727,7 @@ def test_older_tags_are_grouped_and_accepted(tmp_path):
     }
     assert tags["a2"] == "ShufflerScrewed,mana screw"  # never changed
     groups = {group["label"]: group for group in review.review_payload(db_path)["older_tags"]}
-    assert set(groups) == {"SBG", "Flood"}
+    assert set(groups) == {"BLK", "Flood"}
     # A tag stays offered while one of its losses lacks the reason.
     _pick(db_path, "b1", "Flood")
     groups = {group["label"]: group for group in review.review_payload(db_path)["older_tags"]}

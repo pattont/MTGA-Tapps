@@ -1,0 +1,332 @@
+# Review page
+
+Your losses, one at a time, and what keeps coming back. Stage 1 (storage and
+backend) is built; stage 2 (the React page, Game Detail's reason chips, the
+nav entry) is not. Replay bookmarks are a later stage.
+
+The approved mockup is the reference for what the page shows (kept outside the
+repository because it holds real games). Leave out everything in it about
+bookmarks: the Bookmarks tile, the Bookmarks section and its nav entry.
+
+## Decisions
+
+- **Reasons are one click from a fixed list.** Free-text tags almost never
+  repeat, so a loss gets reasons from a list instead. Starters, a constant in
+  `review_store.STARTER_REASONS`, in this order: Misplay, Missed lethal, Bad
+  keep, Mana screw, Flood, Bad matchup, Unlucky, Tilted, Sideboarding.
+  Sideboarding is offered only on best-of-three games (`bo3_only`; the server
+  refuses it on a Bo1 game).
+- **Own reasons.** Added once (1 to 30 printable characters, trimmed, spaces
+  collapsed, at least one letter or digit), then offered on every loss after
+  the starters, oldest first. Two labels are the same reason when they match
+  once case, spaces and punctuation are set aside (`review_store.fold`:
+  "Mana-Screw" is the starter Mana screw). At most 50. An own reason can be
+  hidden (kept on its games, counted, no longer offered) and shown again;
+  adding a hidden one again shows it.
+- **A game has zero or more reasons**; picking and unpicking is one write each.
+  Reasons are for losses: picking needs a loss, unpicking works on any game.
+- **Nothing to learn** is a per-game flag, not a reason. Picking a reason
+  clears it; setting it leaves reasons alone.
+- **Reviewed** = a reason, or the flag, or a note or a tag in
+  `game_annotations`. Otherwise **to review**.
+- **Quick concession** = a loss that ended by turn 1 (`total_turns <= 1`). It
+  counts in the losses and in to review; the page folds the unreviewed ones
+  into one row with "Mark as nothing to learn" (the bulk write).
+- **The tracker suggests, never picks.** A loss whose Draw Status is Flood
+  suggests Flood, Mana Screw suggests Mana screw (`suggested`).
+- **Older tags are never changed.** The payload groups them for a one-click
+  "Add as a reason" (below).
+- **The period before** is the same number of calendar days ending the day
+  before the period starts; none for all time or an open start.
+- **By week** = 7-day buckets counted back from the period's last day: the
+  newest bucket is the last 7 days, the oldest may be shorter (`weeks`).
+- **Reviewed this week** = the last 7 calendar days (today and the 6 before),
+  over losses of the page's deck and format filter at any date: a loss counts
+  when a reason was picked, the flag set, or its note or tags saved in that
+  time.
+- **A sitting** is a run of games each starting less than 60 minutes
+  (`dashboard.SITTING_GAP_MINUTES`) after the previous one ended, the Days
+  table's gap without its midnight break. It is the player's whole run: every
+  decided or drawn game counts, whatever deck or format filter is on (games
+  with no result are not in it). "After two losses in a row" = the two games
+  before the loss in its sitting were both losses.
+- **Conceded by turn 6** = "You conceded" (the older "You conceded/left the
+  game" too) with `total_turns <= 6`. **After a mulligan** = one or more;
+  `to_five_or_fewer` = two or more.
+- **Flood / Mana screw / Land streak** follow the pages' Draw Status
+  (`ui/src/drawStatus.ts`): Flood first, then Mana Screw, then a land streak
+  that was neither. A flood game with a land streak counts as Flood only.
+- **Lost to most** = the named constructed opponent deck (the shown name; not
+  Brawl, limited or a colour label) with the most losses in the period, a tie
+  to the one lost to most recently.
+
+## Storage (migration 46 and the schema baseline)
+
+- `game_reasons (game_id TEXT, reason TEXT COLLATE NOCASE, created_at TEXT,
+  PRIMARY KEY (game_id, reason))`, index `idx_game_reasons_reason`.
+  `RESET_TABLES`.
+- `game_review_state (game_id TEXT PRIMARY KEY, nothing_to_learn INTEGER,
+  updated_at TEXT)`; a row only while the flag is on. `RESET_TABLES`.
+- `review_reasons (id INTEGER PRIMARY KEY, label TEXT COLLATE NOCASE UNIQUE,
+  hidden INTEGER, created_at TEXT)`: the player's own. `RESET_KEPT_TABLES`.
+- Times are local, `YYYY-MM-DDTHH:MM:SS`, like `games.started_at`.
+- All three are in `backup.MERGE_SKIP_TABLES`; `review_store.merge_review`
+  adds a backup's own reasons by label (the local one and its hidden state
+  win), then its picked reasons and flags of games this database holds.
+- Rows of a deleted game stay behind and are never counted: readers join
+  through `games`.
+- The dashboard never migrates. Without the tables `/api/review` answers
+  `ready: false` with every tracker figure filled, and every write answers 409.
+  The analytics fingerprint folds the three tables in only when they exist.
+
+## Routes
+
+`GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
+through `cached_response`, today's date in the cache key; no period = all
+time). A period with no losses answers zeros.
+
+Writes: local-origin JSON only (403 otherwise), body at most 64 KB (400), 409
+without the tables, 503 when the database is busy, `{"error": "..."}` on any
+refusal. Each clears the response cache.
+
+| Route and body | Answer (200) | Refusals |
+| --- | --- | --- |
+| `POST /api/game/reasons` `{game_id, reason, on: true}` | `{game_id, reasons: [str], nothing_to_learn: bool, reviewed: bool}` | 400 bad body, unknown label ("Add it first"), not a loss, Sideboarding on Bo1; 404 unknown game |
+| `POST /api/game/reasons` `{game_id, reason, on: false}` | same | 400 bad body; 404 unknown game |
+| `POST /api/game/reasons` `{game_id, nothing_to_learn: bool}` | same | 400 not a bool, `true` on a game that is not a loss; 404 |
+| `POST /api/game/reasons` `{game_ids: [str], nothing_to_learn: true}` (1 to 500) | `{updated: int, game_ids: [str]}` | 400 empty, over 500, `false`, any game not a loss; 404 any unknown id (nothing written) |
+| `POST /api/review/reasons` `{label}` | `{reason: Option, created: bool, reasons: [Option]}` | 400 bad label or 50 own reasons already |
+| `POST /api/review/reasons` `{label, hidden: bool}` | same, `created: false` | 400 a starter; 404 not an own reason |
+| `POST /api/review/reasons/from-tags` `{label, tags: [str]}` (1 to 50 tags of 1 to 40 characters) | `{reason: Option, created: bool, games: int, added: int, reasons: [Option]}` | 400 bad label or tags |
+
+`from-tags`: the label is the starter or own reason it names, else a new own
+reason (a hidden one is shown again). The server finds every recorded loss
+holding a tag equal (by `fold`) to one sent, gives it the reason and clears
+its flag; a game list in the body is ignored. Send every spelling of the group
+(`older_tags[].tags[].tag`). `games` = losses holding the tags, `added` = rows
+new.
+
+`GET /api/game?id=` gains, only when the tables exist (an older database's
+payload is byte-identical): `reasons: [str]`, `reason_options: [Option &
+{suggested: bool}]`, `nothing_to_learn: bool`.
+
+## Payload contract (`GET /api/review`)
+
+`Option` = `{label: str, own: bool, hidden: bool, bo3_only: bool}`.
+`Count` = `{count: int, before: int | null, by_week: [int]}` (`before` null
+for all time; `by_week` aligned with `weeks`).
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ready` | bool | The review tables exist. |
+| `period` | `{days: int\|null, since: str\|null, until: str\|null, first: "YYYY-MM-DD"\|null, last: "YYYY-MM-DD", label: str, before: {first, last}\|null}` | `first` null for all time. `label`: "today", "the last N days", "all time", "until D", "D1 to D2". |
+| `weeks` | `[{first, last}]` | Oldest first. For all time, from the oldest loss in view. |
+| `losses`, `reviewed`, `to_review` | int | `to_review` includes quick concessions. |
+| `quick_to_review` | int | Quick concessions not reviewed (the folded row). |
+| `nothing_to_learn` | int | Losses with the flag. |
+| `with_reason` | int | Losses with at least one reason. |
+| `reviewed_this_week` | int | See Decisions. 0 without the tables. |
+| `last_reviewed_at` | str \| null | Newest review mark over the deck/format filter, any date. |
+| `oldest_unreviewed` | `{game_id, started_at}` \| null | |
+| `strip` | `[{game_id, started_at, state}]` | Every loss, oldest first. `state`: `reason`, `nothing`, `note` (reviewed by a note or tag only), `quick`, `to_review`, in that order of precedence. |
+| `loss_games` | `[LossRow]` | Every loss, newest first. |
+| `reasons` | `[Option]` | Starters, then own (hidden ones included, marked). |
+| `you_said` | `[{label, own, hidden} & Count]` | Each reason given on a loss of the period or the period before; most losses first. A label no longer on the list shows as own and hidden. |
+| `tracker_saw` | object | Keys below. |
+| `older_tags` | `[{label, reason: str\|null, tags: [{tag, games}], games, to_add}]` | Most games first. |
+| `notes_without_reason` | `[{game_id, started_at, note, deck, opponent_deck}]` | Losses in view with a note and no reason, newest first, at most 3. |
+
+`LossRow` is the coach report's loss row (`coach_report._loss_rows`) plus the
+review fields:
+
+| Field | Type |
+| --- | --- |
+| `game_id`, `started_at` | str |
+| `deck` | str (your deck; "(unknown)" when none) |
+| `format_label` | str ("Standard Best-of-1 (Ranked)") |
+| `game_number` | int \| null |
+| `best_of` | int |
+| `opponent_deck` | str \| null (shown name; opponents' player names taken out) |
+| `colors` | str (WUBRG letters) |
+| `went_first` | bool \| null |
+| `mulligans` | int |
+| `total_turns` | int \| null |
+| `outcome_reason` | str ("You conceded", "You reached 0 life") |
+| `player_life`, `opponent_life` | int \| null (final life) |
+| `lands_seen`, `total_cards_seen` | int \| null |
+| `expected_lands_seen` | float \| null |
+| `flags` | [`flood` \| `screw` \| `land_streak`] (raw flags; use `suggested` and the Draw Status order for one verdict) |
+| `note` | str, the player's note as stored (the page edits it) |
+| `tags` | [str], tags as the coach report shows them (names taken out) |
+| `reasons` | [str], in the offer list's order |
+| `suggested` | [str], `["Flood"]`, `["Mana screw"]` or `[]` |
+| `nothing_to_learn`, `reviewed`, `quick`, `after_two_losses` | bool |
+| `state` | as in `strip` |
+| `has_second_opinion` | bool: a saved game review exists, false while Settings → AI or Game review is off |
+
+`tracker_saw`: `after_two_losses`, `conceded_by_turn_6`, `mana_screw`,
+`flood`, `land_streak` are `Count`; `after_mulligan` is `Count` plus
+`to_five_or_fewer: int` and `to_five_or_fewer_before: int|null`; `play` and
+`draw` are `{games, losses, loss_rate: float|null, before: {games, losses,
+loss_rate}|null}` over decided games; `lost_to_most` is null or `{opponent_deck,
+colors, count, before, by_week}` (its page: `#/matchup/<opponent_deck>` with
+the page's filters, `routes.matchupRouteHash`).
+
+No display name of either player is anywhere in the payload.
+
+### Example (made-up names, trimmed: two of seven losses, three strip marks, five of nine starters)
+
+```json
+{
+  "ready": true,
+  "period": {"days": 7, "since": null, "until": null, "first": "2026-11-26",
+             "last": "2026-12-02", "label": "the last 7 days",
+             "before": {"first": "2026-11-19", "last": "2026-11-25"}},
+  "weeks": [{"first": "2026-11-26", "last": "2026-12-02"}],
+  "losses": 7, "reviewed": 4, "to_review": 3, "quick_to_review": 1,
+  "nothing_to_learn": 1, "with_reason": 1,
+  "reviewed_this_week": 4, "last_reviewed_at": "2026-12-02T19:53:18",
+  "oldest_unreviewed": {"game_id": "e1", "started_at": "2026-11-26T00:00:30"},
+  "strip": [
+    {"game_id": "e1", "started_at": "2026-11-26T00:00:30", "state": "to_review"},
+    {"game_id": "b2", "started_at": "2026-11-28T10:00:00", "state": "note"},
+    {"game_id": "b1", "started_at": "2026-12-01T10:00:00", "state": "quick"}
+  ],
+  "loss_games": [
+    {"game_id": "a1", "started_at": "2026-12-02T18:00:00", "deck": "Golgari Midrange",
+     "format_label": "Standard Best-of-1 (Ranked)", "game_number": 1, "best_of": 1,
+     "opponent_deck": "Azorius Lifegain", "colors": "WU", "went_first": true,
+     "mulligans": 0, "total_turns": 8, "outcome_reason": "You conceded",
+     "player_life": 6, "opponent_life": 14, "lands_seen": 5, "total_cards_seen": 15,
+     "expected_lands_seen": 5.9, "flags": [], "note": "", "tags": [],
+     "reasons": ["Misplay", "Tilted"], "suggested": [], "nothing_to_learn": false,
+     "state": "reason", "reviewed": true, "quick": false, "after_two_losses": false,
+     "has_second_opinion": false},
+    {"game_id": "b1", "started_at": "2026-12-01T10:00:00", "deck": "Golgari Midrange",
+     "format_label": "Standard Best-of-1 (Ranked)", "game_number": 1, "best_of": 1,
+     "opponent_deck": "Azorius Lifegain", "colors": "WU", "went_first": true,
+     "mulligans": 0, "total_turns": 1, "outcome_reason": "You conceded",
+     "player_life": 20, "opponent_life": 20, "lands_seen": 3, "total_cards_seen": 7,
+     "expected_lands_seen": 2.9, "flags": [], "note": "", "tags": [], "reasons": [],
+     "suggested": [], "nothing_to_learn": false, "state": "quick", "reviewed": false,
+     "quick": true, "after_two_losses": false, "has_second_opinion": false}
+  ],
+  "reasons": [
+    {"label": "Misplay", "own": false, "hidden": false, "bo3_only": false},
+    {"label": "Mana screw", "own": false, "hidden": false, "bo3_only": false},
+    {"label": "Flood", "own": false, "hidden": false, "bo3_only": false},
+    {"label": "Sideboarding", "own": false, "hidden": false, "bo3_only": true},
+    {"label": "Shuffler", "own": true, "hidden": false, "bo3_only": false}
+  ],
+  "you_said": [
+    {"label": "Misplay", "own": false, "hidden": false, "count": 1, "before": 1, "by_week": [1]},
+    {"label": "Tilted", "own": false, "hidden": false, "count": 1, "before": 0, "by_week": [1]}
+  ],
+  "tracker_saw": {
+    "after_two_losses": {"count": 1, "before": 0, "by_week": [1]},
+    "conceded_by_turn_6": {"count": 2, "before": 0, "by_week": [2]},
+    "after_mulligan": {"count": 1, "before": 0, "by_week": [1],
+                       "to_five_or_fewer": 1, "to_five_or_fewer_before": 0},
+    "mana_screw": {"count": 0, "before": 0, "by_week": [0]},
+    "flood": {"count": 0, "before": 0, "by_week": [0]},
+    "land_streak": {"count": 0, "before": 0, "by_week": [0]},
+    "play": {"games": 7, "losses": 6, "loss_rate": 85.7,
+             "before": {"games": 3, "losses": 2, "loss_rate": 66.7}},
+    "draw": {"games": 1, "losses": 1, "loss_rate": 100.0,
+             "before": {"games": 0, "losses": 0, "loss_rate": null}},
+    "lost_to_most": {"opponent_deck": "Mono-Red Aggro", "colors": "R",
+                     "count": 4, "before": 1, "by_week": [4]}
+  },
+  "older_tags": [
+    {"label": "Shuffler", "reason": "Shuffler",
+     "tags": [{"tag": "Shuffler", "games": 1}, {"tag": "ShufflerScrewed", "games": 1}],
+     "games": 2, "to_add": 2},
+    {"label": "Mana screw", "reason": "Mana screw",
+     "tags": [{"tag": "mana screw", "games": 1}], "games": 1, "to_add": 1}
+  ],
+  "notes_without_reason": [
+    {"game_id": "a3", "started_at": "2026-12-02T18:30:00",
+     "note": "Held the removal a turn too long.", "deck": "Golgari Midrange",
+     "opponent_deck": "Mono-Red Aggro"}
+  ]
+}
+```
+
+### Older tags
+
+Tags on losses only (wins are never offered), over every loss whatever the
+filters (accepting applies to every loss too). Tags equal once folded share a
+group; a tag goes under the shortest shorter tag it contains when that one
+folds to at least 4 characters ("ShufflerScrewed" and "StupidShuffler" under
+"Shuffler"; "SUPERFLOOD" under "flood"; a 3-letter tag is no parent). The
+group's `label` is the reason its folded form names (`reason` set: a starter
+or own reason, any hidden state) else its shortest spelling (`reason` null;
+the page title-cases it for display and sends it as the label). A tag whose
+losses all hold the group's reason is left out, and a group with no tag left
+is not offered. `to_add` = losses of the group still lacking the reason.
+
+### Coach report and AI prompts
+
+A game's picked reasons follow its tags, without one a tag already says (by
+`fold`), through `review_store.tags_with_reasons`: in the coach report's
+`loss_games[].tags` (so the coach PDF, the losses review prompt and its strip
+show them), and in a game review prompt's `Tags:` line. They pass the same
+name rule as the tags. With no reasons every payload and prompt is unchanged.
+
+## Stage 2: what the page must do
+
+- A `#/review` route and a nav entry (the mock's sidebar: Your losses, To
+  review, What repeats), with the Overview's Deck and Format filters and a
+  7 days / 30 days / 90 days / All time switch (`days=`; default 30).
+- Your losses: the big "N of M losses reviewed in <period.label>", the strip
+  (`strip`, one mark per loss, coloured by `state`; `note` like `reason`),
+  Left to review (`to_review`, "oldest from" `oldest_unreviewed`), Reviewed
+  this week (`reviewed_this_week`, "last review" `last_reviewed_at`). No
+  Bookmarks tile.
+- To review / Reviewed / All losses tabs over `loss_games` (counts from
+  `to_review`, `reviewed`, `losses`). Each card: opponent deck with colour
+  pips, "Lost with <deck>", format, date, chips (play/draw, ending and turn,
+  final life, lands seen against expected, "After two losses in a row"), the
+  reason chips (`reasons` minus hidden, Sideboarding only when `best_of` is 3,
+  a `suggested` chip marked, picked ones on), Add a note (the existing
+  `POST /api/game/annotation`, which replaces note and tags together: send the
+  game's tags back unchanged), + Your own reason, Nothing to learn, Game page,
+  Replay, a "Second opinion saved" badge from `has_second_opinion`. Unreviewed
+  quick concessions fold into one row with "Mark as nothing to learn" (the
+  bulk write with their ids). "Showing N of M" with Show more.
+- What repeats: You said (`you_said`, a row's click filters the Reviewed tab
+  to losses with that reason; Before shows the difference with `before`; the
+  bars are `by_week`), Marked nothing to learn (`nothing_to_learn`), Manage
+  reasons (hide / show own reasons). With nothing picked: the empty state,
+  `notes_without_reason` with the reason chips, and `older_tags` with "Add as
+  a reason". The tracker saw: `tracker_saw` rows, Lost to most with its
+  matchup link, play and draw loss rates with "the period before" line.
+- After any write, read `/api/review` again (the response cache is cleared).
+- Game Detail: reason chips and Nothing to learn from `reasons`,
+  `reason_options`, `nothing_to_learn` when present (absent on an older
+  database: show nothing), on losses only.
+- Reset page (`ResetPage.tsx`): add the reasons and nothing-to-learn flags to
+  what a reset deletes and "your own reasons" to what it keeps.
+- Run the usual UI checks; check the page in Firefox and at about 800 px tall.
+
+## Later: replay bookmarks
+
+Not in this release. Storage idea: `replay_bookmarks (id, game_id, event seq,
+turn, note, created_at)`, a reset deleting them with the game; shown on the
+Review page and the game page, made with B in a replay.
+
+## Checked
+
+Tests in `tests/test_review.py` and the over-the-limit read in
+`tests/test_scaling_tools.py`. On a copy of a real database (1,364 games, as of
+2026-12-02) the last 30 days give the mockup's figures: 73 losses, 28 after
+two losses in a row, 13 conceded by turn 6, 10 after a mulligan, 8 mana screw,
+7 flood, 6 losses to the most-lost-to deck (2 before), lost 58% on the play
+(32 of 55) and 55% on the draw (41 of 74). Land streak is 0, not the mockup's
+4: all four of those losses were also Flood, and the pages' Draw Status counts
+them as Flood only (the mockup counted the raw flag). Every existing payload
+of `scripts/dashboard_payloads.py` is identical before and after on a database
+without the tables; with them, only Game Detail gains its three fields. All
+time on a 13,640-game scaled copy builds in about 1.6 s (the coach report's
+loss rows, mostly the name rule, take most of it; the coach report pays the
+same), the last 30 days in 34 ms.

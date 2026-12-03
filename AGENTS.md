@@ -396,6 +396,43 @@ Primary code paths:
   letters), and on page 1 when no game review is in it.
   `tests/test_scaling_tools.py` reads it over more games than SQLite binds, and
   `scripts/dashboard_payloads.py` dumps it (`coach.deck`, `coach.days-30`).
+  `_loss_rows`' `tags` are the game's tags, then its picked review reasons that no tag
+  already says (`review_store.tags_with_reasons`, by `fold`), through the same name rule
+  (`with_reasons=False` leaves them out; the Review page does); with no reasons the
+  payload is what it was.
+- `src/mtga_tracker/review.py` / `review_store.py`: the Review page's data and storage
+  (plan and exact payload contract: `docs/plans/REVIEW_PAGE.md`; stage 2, the React page,
+  is not built). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
+  through `cached_response` with today's date in the key; read-only; no period = all
+  time; a period with no losses answers zeros) gives every loss in view as the coach
+  report's loss row (`coach_report._loss_rows`, names hidden, `with_reasons=False`) plus
+  `reasons`, `suggested`, `nothing_to_learn`, `state`, `reviewed`, `quick` (ended by turn
+  1), `after_two_losses`, `has_second_opinion` (only while Game review is on) and `note`
+  as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
+  by week), `tracker_saw` (after two losses in a row in a sitting, conceded by turn 6,
+  after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
+  `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` and
+  `notes_without_reason`. The period before is the same number of calendar days ending
+  the day before; by week = 7-day buckets counted back from the last day; "this week" =
+  the last 7 calendar days. A sitting breaks at `SITTING_GAP_MINUTES` and runs over every
+  decided or drawn game whatever the deck or format filter (one `LAG` statement). Reads
+  go through `_in_chunks`; the clock through `dashboard.datetime` (the dump pins it).
+  `review_store`: `STARTER_REASONS` (Misplay, Missed lethal, Bad keep, Mana screw, Flood,
+  Bad matchup, Unlucky, Tilted, Sideboarding; Sideboarding Bo3 only), own reasons (1 to
+  30 printable characters, at most 50, hideable), `fold` (case, spaces and punctuation
+  aside: the key labels and tags are compared by), `reasons_by_game`, `nothing_to_learn`,
+  `game_fields` (Game Detail's `reasons`, `reason_options` with `suggested`,
+  `nothing_to_learn`, added only with the tables), the writes and `merge_review`. Writes:
+  `POST /api/game/reasons` (`{game_id, reason, on}`, `{game_id, nothing_to_learn}`, or
+  `{game_ids, nothing_to_learn: true}` up to 500), `POST /api/review/reasons` (`{label}`,
+  `{label, hidden}`), `POST /api/review/reasons/from-tags` (`{label, tags}`: the server
+  finds the losses holding the tags; tags are never changed). Local-origin JSON of at most
+  64 KB (403 / 400), `WRITE_LOCK` + `BEGIN IMMEDIATE` (503), 409 without the tables, 404
+  for an unknown game, 400 for a pick on a game that is not a loss; each clears the
+  response cache. The dashboard fingerprint folds the three tables in (a digest, before
+  the deck-name term) only when they exist. `scripts/dashboard_payloads.py` dumps
+  `review.all`, `review.days-30`, `review.deck`; `tests/test_scaling_tools.py` reads it
+  over more games than SQLite binds.
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
   opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
   `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,
@@ -2256,6 +2293,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   attaches and untracked modes get none. The capture hook adds no parsing pass and no
   per-row commit, and must never block live tracking.
 - Unhandled annotations go to the text diagnostics log, not SQLite.
+- Review reasons: the tracker suggests a reason (Flood, Mana screw from the Draw Status)
+  and never picks one; picking a reason clears the nothing-to-learn flag; older free-text
+  tags are never changed, deleted or migrated on their own (only the player's "Add as a
+  reason" gives their losses a reason). A loss is reviewed when it has a reason, the
+  flag, or a note or tag. No display name of either player is in `/api/review`.
 - AI calls happen only while Settings → AI is on, and are of two kinds; nothing else calls an
   AI provider.
   **Automatic (Deck AI):** at most ONE identification job per game, only after the game
@@ -2525,6 +2567,16 @@ Important tables:
   `MERGE_SKIP_TABLES`: usage is never merged, and a backup's answers are added by
   `ai_reviews.merge_reviews`. Readers check the tables exist; the dashboard never creates
   them.
+- `game_reasons` / `game_review_state` / `review_reasons`: the Review page (migration 46,
+  also in the baseline; see `review.py` / `review_store.py` above). `game_reasons`
+  `(game_id, reason COLLATE NOCASE)` primary key, indexed by reason; `game_review_state`
+  one row per game while its nothing-to-learn flag is on; `review_reasons` the player's
+  own reasons (`label` unique `COLLATE NOCASE`, `hidden`). The first two are in
+  `RESET_TABLES`, `review_reasons` in `RESET_KEPT_TABLES` (the Reset page's lists must say
+  so); all three in `MERGE_SKIP_TABLES`, merged by `review_store.merge_review` (own
+  reasons by label, the local one winning; then reasons and flags of games this database
+  holds). Rows of a deleted game are left and never counted: readers join through
+  `games`. The dashboard never creates them.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.
@@ -2623,6 +2675,8 @@ Important tables:
   only, 409 on a database without the deck-name columns or table),
   `/api/sideboard-plans` and `/api/sideboard-plans/remove` (the player's sideboard plans;
   the same guard, 409 without the tables),
+  `/api/game/reasons`, `/api/review/reasons` and `/api/review/reasons/from-tags` (the
+  Review page's reasons and flags; the same guard, 409 without the tables),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
   `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
   (explicit memory scan/export job), and `/api/update/*` (update check, download, install,
