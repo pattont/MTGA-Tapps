@@ -899,6 +899,8 @@ MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "s
                      "sideboard_plans", "sideboard_plan_cards",
                      # This computer's AI spending (never merged), and saved AI answers (added below by merge_reviews).
                      "ai_usage", "ai_reviews",
+                     # The Review page's reasons and flags: merged below by review_store.merge_review (the local row wins).
+                     "game_reasons", "game_review_state", "review_reasons",
                      "managed_decks", "managed_deck_revisions", "managed_deck_cards", "managed_deck_bindings", "managed_deck_collections"}
 
 
@@ -1012,6 +1014,9 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         from .ai_reviews import merge_reviews
 
         counts["ai_reviews"] = merge_reviews(conn, "src")
+        from .review_store import merge_review
+
+        counts.update(merge_review(conn, "src"))
         # Merged rows are older than every startup watermark: the next launch
         # must run its repair passes over everything once more.
         if conn.execute(

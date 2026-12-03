@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import ai_store, game_derived, match_results, sideboard_plans
+from . import ai_store, game_derived, match_results, review_store, sideboard_plans
 from .date_repair import repair_swapped_log_dates
 from .log_sanitize import scrub_raw_log
 from .payload_codec import compress_payload, decode_payload
@@ -621,6 +621,9 @@ class AnalyticsStore:
         # The AI usage log and saved answers (ai_store.py); migration 45 adds
         # them to an older database.
         ai_store.create_tables(conn)
+        # The Review page's reasons and flags (review_store.py); migration 46
+        # adds them to an older database.
+        review_store.create_tables(conn)
         # How each match ended (match_results.py); migration 44 adds them and
         # settles the history.
         match_results.add_columns(conn)
@@ -811,6 +814,7 @@ class AnalyticsStore:
             (43, AnalyticsStore._migrate_v43_sideboard_plans),
             (44, AnalyticsStore._migrate_v44_match_results),
             (45, AnalyticsStore._migrate_v45_ai_tables),
+            (46, AnalyticsStore._migrate_v46_review_tables),
         )
 
     @staticmethod
@@ -1428,6 +1432,13 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v46_review_tables(conn: sqlite3.Connection) -> None:
+        """Add the Review page's tables (``review_store``): the reasons picked
+        for a game, its nothing-to-learn flag, and the player's own reasons.
+        All start empty."""
+        review_store.create_tables(conn)
 
     @staticmethod
     def _migrate_v45_ai_tables(conn: sqlite3.Connection) -> None:
