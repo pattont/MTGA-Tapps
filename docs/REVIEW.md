@@ -1,16 +1,20 @@
 # Review page
 
-Your losses, one at a time, and what keeps coming back. Open it from **Review**
-at the bottom of the sidebar (the violet tile above Replay), or at `#/review`.
-The page's sidebar holds **Back to dashboard** and **To review**.
+Your losses, one at a time, and what keeps coming back; and your wins, the
+ones worth a second look first. Open it from **Review** at the bottom of the
+sidebar (the violet tile above Replay), or at `#/review`. The page's sidebar
+holds **Back to dashboard** and **To review** (**Wins** on the wins).
 
 ## What the page shows
 
+- **Losses | Wins.** A switch at the top, beside the filters, turns the page to
+  your wins (Losses by default). Everything below works the same on both sides
+  unless this guide says otherwise; see **Wins** below.
 - **Filters.** Deck and Format, as on the Overview, and a 7 days / 30 days /
   90 days / All time switch (30 days by default). Periods are whole calendar
-  days, like every "last N days" in the dashboard. All three are in the
-  address (`#/review?deck=...&format=...&days=7|90|all`), so a link opens the
-  same view.
+  days, like every "last N days" in the dashboard. All four are in the
+  address (`#/review?result=wins&deck=...&format=...&days=7|90|all`; `result`
+  is left out for the losses), so a link opens the same view.
 - **Your losses.** How many losses of the period are reviewed, one mark per
   loss from the oldest to the newest (gold: a reason, note or tags; grey:
   Nothing to learn; outlined: to review; dashed: a quick concession), **Left to
@@ -68,23 +72,55 @@ The page's sidebar holds **Back to dashboard** and **To review**.
     out. Pick a row to list those losses on All losses.
 - Under about 1080 px of page width What repeats moves above the list.
 
+## Wins
+
+Sometimes a win is worth a look too: a clutch turn that decided it. Wins are
+never owed, so the wins side counts nothing as left to review.
+
+- **Your wins.** "N of M wins reviewed", the same one-mark-per-game strip
+  (not reviewed is outlined, a quick win dashed), and two tiles: **Worth a
+  look** (how many the tracker flags) and **Reviewed this week**.
+- **Worth a look / Reviewed / All wins.** The page opens on Worth a look when
+  it has any, else on All wins. Worth a look is the wins you have not reviewed
+  that the tracker flags, each flag a small pill on the card: **Won at N life**
+  (5 or less), **After a mulligan**, and **Against your toughest matchup** (the
+  deck you lost to most in the period, once it has 3 losses or more). A win
+  your opponent left by turn 1 is a quick win: folded into one row with **Mark
+  as nothing to learn**, and never flagged. With nothing flagged the tab says
+  "No wins flagged in the last 30 days. All wins has every one."
+- **Cards.** "Won with <your deck>", the same facts (without "After two losses
+  in a row", a loss fact), the win reasons, Add a note, Your own reason,
+  Nothing to learn, and Game details (headed "Win over <their deck>"), Share
+  and Watch replay. Previous and Next step through the wins of the list shown.
+- **What repeats.** You said counts your win reasons the same way. The tracker
+  saw: the deck you beat most (with its matchup page), opponents who conceded
+  by turn 6, wins after a mulligan, wins at 5 life or less, and your win rate
+  on the play and on the draw. The change against the period before is not
+  coloured good or bad.
+
 ## What counts as reviewed
 
-A loss is reviewed when it has a reason, is marked **Nothing to learn**, or has
-a note or tags (from the game page or this page). Everything else is to
-review. Picking a reason takes Nothing to learn off; marking Nothing to learn
-leaves the reasons alone.
+A loss (or a win) is reviewed when it has a reason, is marked **Nothing to
+learn**, or has a note or tags (from the game page or this page). Picking a
+reason takes Nothing to learn off; marking Nothing to learn leaves the reasons
+alone. A draw takes no reason.
 
 ## The reasons
 
-Misplay, Missed lethal, Bad keep, Mana screw, Flood, Bad matchup, Unlucky,
-Tilted, and Sideboarding (best-of-three games only). **Your own reason** adds
-one in your words (1 to 30 characters, at most 50 of them): as you type, the
-page offers a reason you already have, or one of your older tags, before a new
-one. Two spellings that differ only in case, spaces or punctuation are the
-same reason ("Mana-Screw" is Mana screw). A hidden own reason stays on its
-losses and is still counted; adding it again shows it again. Reasons are for
-losses only.
+On a loss: Misplay, Missed lethal, Bad keep, Mana screw, Flood, Bad matchup,
+Unlucky, Tilted, and Sideboarding (best-of-three games only). On a win: Played
+well, Great win, Good matchup, Got lucky, Opponent misplayed, Opponent mana
+trouble, and Sideboarding (best-of-three only). The tracker suggests nothing on
+a win: it cannot see your opponent's draws.
+
+**Your own reason** adds one in your words (1 to 30 characters, at most 50 of
+them): as you type, the page offers a reason you already have, or one of your
+older tags, before a new one. Two spellings that differ only in case, spaces or
+punctuation are the same reason ("Mana-Screw" is Mana screw). A reason added on
+a loss is offered on losses, one added on a win on wins; adding a loss reason
+from a win (or the other way round) offers it on both. A hidden own reason
+stays on its games and is still counted; adding it again shows it again.
+Hiding a reason hides it on both sides.
 
 Older free-text tags are never changed: **Add as a reason** gives the reason to
 every loss holding one of the group's tags.
@@ -93,14 +129,17 @@ every loss holding one of the group's tags.
 
 In the tracker's own database, on this computer: `game_reasons` (the reasons
 picked on each game), `game_review_state` (Nothing to learn) and
-`review_reasons` (your own reasons). A note saved here is the game's note, the
+`review_reasons` (your own reasons, each with the side it is offered on,
+added by the database update in migration 47; until the tracker has opened the
+database once, the wins offer their starter reasons only). A note saved here is the game's note, the
 same one Game Detail shows; your tags stay as they were. The tables come with
 the tracker's database update (migration 46): on a database the tracker has
 not opened since, the page still shows your losses and the tracker's half, and
 says to restart the tracker before reasons can be picked.
 
 Backups carry all three (a merge adds what you do not have; your own list and
-its hidden marks win). **Reset tracker data** deletes the reasons and the
+its hidden marks win, and a reason that is a loss reason here and a win reason
+in the backup is offered on both). **Reset tracker data** deletes the reasons and the
 Nothing to learn marks with the games, and keeps your own reasons. Picked
 reasons also appear beside a game's tags in the coach report and in what a
 second opinion reads. Nothing on this page is sent anywhere.

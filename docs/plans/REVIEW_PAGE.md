@@ -2,8 +2,8 @@
 
 Your losses, one at a time, and what keeps coming back. Stage 1 (storage and
 backend) and stage 2 (the React page, Game Detail's reason chips, the nav
-entry) are built; the reference is `docs/REVIEW.md`. Replay bookmarks are the
-stage that remains.
+entry) are built, and so are the wins (below, "Wins"); the reference is
+`docs/REVIEW.md`. Replay bookmarks are the stage that remains.
 
 The approved mockup is the reference for what the page shows (kept outside the
 repository because it holds real games). Leave out everything in it about
@@ -25,7 +25,8 @@ bookmarks: the Bookmarks tile, the Bookmarks section and its nav entry.
   hidden (kept on its games, counted, no longer offered) and shown again;
   adding a hidden one again shows it.
 - **A game has zero or more reasons**; picking and unpicking is one write each.
-  Reasons are for losses: picking needs a loss, unpicking works on any game.
+  A loss takes loss reasons, a win win reasons (see Wins), a draw none;
+  unpicking works on any game.
 - **Nothing to learn** is a per-game flag, not a reason. Picking a reason
   clears it; setting it leaves reasons alone.
 - **Reviewed** = a reason, or the flag, or a note or a tag in
@@ -92,12 +93,12 @@ refusal. Each clears the response cache.
 
 | Route and body | Answer (200) | Refusals |
 | --- | --- | --- |
-| `POST /api/game/reasons` `{game_id, reason, on: true}` | `{game_id, reasons: [str], nothing_to_learn: bool, reviewed: bool}` | 400 bad body, unknown label ("Add it first"), not a loss, Sideboarding on Bo1; 404 unknown game |
+| `POST /api/game/reasons` `{game_id, reason, on: true}` | `{game_id, reasons: [str], nothing_to_learn: bool, reviewed: bool}` | 400 bad body, unknown label ("Add it first"), a draw or unfinished game, the other side's reason (a loss reason on a win, a win reason on a loss), Sideboarding on Bo1; 404 unknown game |
 | `POST /api/game/reasons` `{game_id, reason, on: false}` | same | 400 bad body; 404 unknown game |
-| `POST /api/game/reasons` `{game_id, nothing_to_learn: bool}` | same | 400 not a bool, `true` on a game that is not a loss; 404 |
-| `POST /api/game/reasons` `{game_ids: [str], nothing_to_learn: true}` (1 to 500) | `{updated: int, game_ids: [str]}` | 400 empty, over 500, `false`, any game not a loss; 404 any unknown id (nothing written) |
-| `POST /api/review/reasons` `{label}` | `{reason: Option, created: bool, reasons: [Option]}` | 400 bad label or 50 own reasons already |
-| `POST /api/review/reasons` `{label, hidden: bool}` | same, `created: false` | 400 a starter; 404 not an own reason |
+| `POST /api/game/reasons` `{game_id, nothing_to_learn: bool}` | same | 400 not a bool, `true` on a game that is neither a loss nor a win; 404 |
+| `POST /api/game/reasons` `{game_ids: [str], nothing_to_learn: true}` (1 to 500) | `{updated: int, game_ids: [str]}` | 400 empty, over 500, `false`, any game neither a loss nor a win; 404 any unknown id (nothing written) |
+| `POST /api/review/reasons` `{label, side?}` | `{reason: Option, created: bool, reasons: [Option]}` (the lists of `side`) | 400 bad label, a `side` other than `loss` / `win`, the other side's starter, or 50 own reasons already; 409 `side: "win"` new to a database without the side column |
+| `POST /api/review/reasons` `{label, hidden: bool, side?}` | same, `created: false` | 400 a starter; 404 not an own reason on that side |
 | `POST /api/review/reasons/from-tags` `{label, tags: [str]}` (1 to 50 tags of 1 to 40 characters) | `{reason: Option, created: bool, games: int, added: int, reasons: [Option]}` | 400 bad label or tags |
 
 `from-tags`: the label is the starter or own reason it names, else a new own
@@ -109,7 +110,8 @@ new.
 
 `GET /api/game?id=` gains, only when the tables exist (an older database's
 payload is byte-identical): `reasons: [str]`, `reason_options: [Option &
-{suggested: bool}]`, `nothing_to_learn: bool`.
+{suggested: bool}]` (the win side's on a win, never suggested; the loss
+side's on any other game), `nothing_to_learn: bool`.
 
 ## Payload contract (`GET /api/review`)
 
@@ -276,6 +278,66 @@ A game's picked reasons follow its tags, without one a tag already says (by
 show them), and in a game review prompt's `Tags:` line. They pass the same
 name rule as the tags. With no reasons every payload and prompt is unchanged.
 
+## Wins (built)
+
+The owner reviews great wins too ("there were clutch moments in a game that
+decided a win"). Same page, same card, same recap, Share and Replay.
+
+- **The switch.** Losses | Wins at the top of the page beside Deck and Format;
+  Losses by default. Address: `#/review?result=wins` (left out for losses),
+  kept with the other filters and the period.
+- **Win reasons** (`review_store.WIN_STARTER_REASONS`, in this order): Played
+  well, Great win, Good matchup, Got lucky, Opponent misplayed, Opponent mana
+  trouble, Sideboarding (Bo3 only). The tracker suggests none on a win: it
+  cannot see the opponent's draws.
+- **Own reasons have a side**: `review_reasons.side` (`loss`, `win`, `both`;
+  migration 47 and the baseline, `TEXT NOT NULL DEFAULT 'loss'`, existing rows
+  `loss`). A new one made from a win is `win`; adding from one side a label
+  that exists on the other makes it `both`; a label that is the other side's
+  starter is refused. Hide stays per reason (both sides). A merge keeps the
+  local row; a label `loss` here and `win` in the backup (or the other way
+  round) becomes `both`; a backup without the column holds loss reasons.
+  Without the column (the dashboard never migrates) every own reason is a loss
+  reason, the losses read exactly as before, a win offers the win starters
+  alone, and adding an own reason from a win answers 409.
+- **Wins are never owed.** No Left to review and no backlog wording on the Wins
+  side: "N of M wins reviewed in <period>" over the same strip, and the tiles
+  **Worth a look** (`worth_a_look_count`) and **Reviewed this week**.
+- **Tabs:** Worth a look (the default when it has any, else All wins),
+  Reviewed, All wins. Worth a look = unreviewed wins the tracker flags
+  (`worth_a_look` not empty). Flags (`review._worth_a_look`, one rule; each a
+  pill on the card): `low_life` "Won at N life" (final life 5 or less),
+  `mulligan` "After a mulligan" (it stands in for the card's Mulligan badge),
+  `toughest_matchup` "Against your toughest matchup" (the deck lost to most in
+  the period by Lost to most's rule, with at least 3 losses). Quick wins (the
+  opponent left by turn 1) are never flagged and fold into one row with "Mark
+  as nothing to learn". Nothing flagged: "No wins flagged in <period>. All wins
+  has every one."
+- **What repeats:** You said over wins (per reason, the period before, by
+  week). The tracker saw: Beat most (the deck beaten most, its matchup link),
+  Opponent conceded by turn 6, After a mulligan, Won at 5 life or less, and
+  the play / draw win rates. The change against before is shown in a neutral
+  colour. No older tags on the Wins side.
+- **Game Detail:** a win gets its win reasons and Nothing to learn in Notes &
+  Tags; a draw none.
+
+`GET /api/review?result=win` (also `wins`; the losses otherwise) answers the
+same payload over the wins, with these differences: `result: "win"`;
+`reasons` the win side's; each row (`coach_report._loss_rows(outcome="win")`,
+the loss row's shape) adds `worth_a_look: ["low_life" | "mulligan" |
+"toughest_matchup"]` and has `suggested: []`, `after_two_losses: false`;
+`worth_a_look_count: int`; `toughest_matchup: {opponent_deck, colors, losses}
+| null`; `older_tags: []`; `tracker_saw` = `{opponent_conceded_by_turn_6,
+won_at_low_life: Count, after_mulligan: Count & {to_five_or_fewer,
+to_five_or_fewer_before}, play, draw: {games, wins, win_rate, before},
+beat_most: (Count & {opponent_deck, colors}) | null}`. The key `loss_games`
+holds the wins; `losses`, `to_review` and the other counts count wins.
+Without the parameter the payload is byte for byte what it was before
+(checked with `scripts/dashboard_payloads.py` on a copy of a real database:
+every losses and coach report dump identical; a win's Game Detail changes its
+`reason_options` to the win side's, as intended). The dump adds
+`review.wins-30`.
+
 ## Stage 2: what the page must do (built)
 
 Built as listed, with three additions: the payload's `filter_options` (the
@@ -318,7 +380,7 @@ losses.
 - After any write, read `/api/review` again (the response cache is cleared).
 - Game Detail: reason chips and Nothing to learn from `reasons`,
   `reason_options`, `nothing_to_learn` when present (absent on an older
-  database: show nothing), on losses only.
+  database: show nothing), on losses (and, since Wins, on wins).
 - Reset page (`ResetPage.tsx`): add the reasons and nothing-to-learn flags to
   what a reset deletes and "your own reasons" to what it keeps.
 - Run the usual UI checks; check the page in Firefox and at about 800 px tall.

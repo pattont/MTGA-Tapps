@@ -412,49 +412,79 @@ Primary code paths:
   after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
   `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` and
   `notes_without_reason`, and `filter_options` (`dashboard._filter_option_lists`, the
-  Overview's Deck and Format choices, which the snapshot reads too). The period before is the same number of calendar days ending
+  Overview's Deck and Format choices, which the snapshot reads too). `result=win` (also
+  `wins`; anything else is the losses) gives the same payload over the wins
+  (`_loss_rows(outcome="win")`, which the coach report never asks for): `result: "win"`,
+  the win side's `reasons`, `suggested` and `after_two_losses` always empty and false,
+  `older_tags` empty, each row's `worth_a_look` (`_worth_a_look`, the one rule: `low_life`
+  at `LOW_LIFE` 5 or less, `mulligan`, `toughest_matchup` against `toughest_matchup`, the
+  deck lost to most in the period by `_lost_to_most`'s rule with `TOUGHEST_MIN_LOSSES` 3;
+  none on a quick win), `worth_a_look_count` (unreviewed flagged wins) and `tracker_saw`
+  from `_tracker_saw_wins` (`beat_most`, `opponent_conceded_by_turn_6`, `after_mulligan`,
+  `won_at_low_life`, play and draw `{games, wins, win_rate}`). Without the parameter the
+  payload is the losses', byte for byte as before (no `result` key). The period before is the same number of calendar days ending
   the day before; by week = 7-day buckets counted back from the last day; "this week" =
   the last 7 calendar days. A sitting breaks at `SITTING_GAP_MINUTES` and runs over every
   decided or drawn game whatever the deck or format filter (one `LAG` statement). Reads
   go through `_in_chunks`; the clock through `dashboard.datetime` (the dump pins it).
-  `review_store`: `STARTER_REASONS` (Misplay, Missed lethal, Bad keep, Mana screw, Flood,
-  Bad matchup, Unlucky, Tilted, Sideboarding; Sideboarding Bo3 only), own reasons (1 to
-  30 printable characters, at most 50, hideable), `fold` (case, spaces and punctuation
-  aside: the key labels and tags are compared by), `reasons_by_game`, `nothing_to_learn`,
-  `game_fields` (Game Detail's `reasons`, `reason_options` with `suggested`,
-  `nothing_to_learn`, added only with the tables), the writes and `merge_review`. Writes:
-  `POST /api/game/reasons` (`{game_id, reason, on}`, `{game_id, nothing_to_learn}`, or
-  `{game_ids, nothing_to_learn: true}` up to 500), `POST /api/review/reasons` (`{label}`,
-  `{label, hidden}`), `POST /api/review/reasons/from-tags` (`{label, tags}`: the server
-  finds the losses holding the tags; tags are never changed). Local-origin JSON of at most
-  64 KB (403 / 400), `WRITE_LOCK` + `BEGIN IMMEDIATE` (503), 409 without the tables, 404
-  for an unknown game, 400 for a pick on a game that is not a loss; each clears the
-  response cache. The dashboard fingerprint folds the three tables in (a digest, before
-  the deck-name term) only when they exist. `scripts/dashboard_payloads.py` dumps
-  `review.all`, `review.days-30`, `review.deck`; `tests/test_scaling_tools.py` reads it
-  over more games than SQLite binds.
+  `review_store`: `STARTER_REASONS` (the losses': Misplay, Missed lethal, Bad keep, Mana
+  screw, Flood, Bad matchup, Unlucky, Tilted, Sideboarding) and `WIN_STARTER_REASONS`
+  (Played well, Great win, Good matchup, Got lucky, Opponent misplayed, Opponent mana
+  trouble, Sideboarding), Sideboarding Bo3 only on both; own reasons (1 to 30 printable
+  characters, at most 50, hideable per reason) with a side (`review_reasons.side`,
+  migration 47: `loss`, `win` or `both`; `has_sides`; without the column every own reason
+  is a loss reason, a win offers its starters alone and adding an own reason from a win
+  answers 409), `reason_options(conn, side)`, `fold` (case, spaces and punctuation aside:
+  the key labels and tags are compared by), `reasons_by_game` (one order for both sides:
+  the loss starters, the win starters, then own reasons), `nothing_to_learn`,
+  `game_fields` (Game Detail's `reasons`, `reason_options` of the game's side, with
+  `suggested` on a loss only, `nothing_to_learn`, added only with the tables), the writes
+  and `merge_review`. Writes: `POST /api/game/reasons` (`{game_id, reason, on}`,
+  `{game_id, nothing_to_learn}`, or `{game_ids, nothing_to_learn: true}` up to 500),
+  `POST /api/review/reasons` (`{label, side?}`, `{label, hidden, side?}`: `side` `loss`
+  (default) or `win`; a new reason goes on that side, one of the other side becomes
+  `both`, the other side's starter is 400), `POST /api/review/reasons/from-tags`
+  (`{label, tags}`: the server finds the losses holding the tags; tags are never changed;
+  losses only). Local-origin JSON of at most 64 KB (403 / 400), `WRITE_LOCK` + `BEGIN
+  IMMEDIATE` (503), 409 without the tables, 404 for an unknown game, 400 for a pick on a
+  draw or unfinished game, for the other side's reason (a loss takes loss reasons, a win
+  win reasons) and for Nothing to learn on a game that is neither a loss nor a win; each
+  clears the response cache. The dashboard fingerprint folds the three tables in (a
+  digest, before the deck-name term, with each own reason's side once the column
+  exists) only when they exist. `scripts/dashboard_payloads.py` dumps `review.all`,
+  `review.days-30`, `review.deck` and `review.wins-30`; `tests/test_scaling_tools.py`
+  reads the losses and the wins over more games than SQLite binds.
   `POST /api/game/annotation` without a `tags` key changes the note alone and keeps the
   stored tags (`save_game_annotation(keep_tags=True)`): the Review page's note, which
   only sees tags with names taken out.
 - `ui/src/review/`: the Review page (`#/review`, `routes.reviewRouteHash` /
-  `parseReviewRoute`: `deck`, `format`, `days=7|90|all`, 30 days left out; opened from the
-  violet Review tile above Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's
-  `Launcher`; shown at every width, not in `dashboardNavItems`), `reviewNavItems` the way
-  back and To review only;
+  `parseReviewRoute`: `result=wins` for the wins (left out for the losses), `deck`,
+  `format`, `days=7|90|all`, 30 days left out; opened from the violet Review tile above
+  Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's `Launcher`, "Review your
+  games: losses and wins"; shown at every width, not in `dashboardNavItems`),
+  `reviewNavItems` the way back and To review only (`reviewWinsNavItems`: the way back and
+  Wins);
   App keys the page by its address, so another filter is another page). `reviewApi.ts`
   (types and the writes), `reviewModel.ts` (pure, tested: periods and words, `fold`,
   `offeredChips` (hidden own reasons out unless picked, Sideboarding on Bo3 only, a
   `suggested` chip marked and never picked), `ownReasonSuggestions` (an existing reason,
   then an older tag group, then a new one), `withChanges` (a write's state, strip and
   counts before the page reads again), `tabList` (To review leaves out quick concessions
-  and keeps cards changed since the tab opened, for Undo), the tracker fact filters as
-  review.py counts them, `trackerRows` (0 now and 0 before left out), `agreeCards`),
+  and keeps cards changed since the tab opened, for Undo; Worth a look is the unreviewed
+  flagged wins, quick wins aside, keeping changed cards the same way), `defaultTab` /
+  `tabsFor` (wins: Worth a look when it has any, else All wins), `worthTexts` (a win's
+  flags in words; the mulligan flag stands in for the Mulligan badge), the tracker fact
+  filters as review.py counts them (wins' too), `trackerRows` / `winTrackerRows` (0 now
+  and 0 before left out), `winSideText`, `agreeCards`),
   `useReview.ts` (one read per page; a write shows at once over the last read, then reads
-  again; a failed one is taken back and read again), `ReviewPage.tsx` (Your losses: the
-  count, one strip mark per loss, Left to review and Reviewed this week; To review /
-  Reviewed / All losses over `LossCard.tsx`, Newest/Oldest first, 6 cards then 10 more,
-  the folded quick-concessions row with one bulk write, caught up, no losses and
-  `ready: false` states; each card's Game details / Share / Replay pills: `ReplayLink`
+  again; a failed one is taken back and read again), `ReviewPage.tsx` (the Losses | Wins
+  switch beside the Deck and Format filters; Your losses: the count, one strip mark per
+  loss, Left to review and Reviewed this week; To review / Reviewed / All losses over
+  `LossCard.tsx`, Newest/Oldest first, 6 cards then 10 more, the folded quick-concessions
+  row with one bulk write, caught up, no losses and `ready: false` states; on the wins,
+  with no backlog wording anywhere: "N of M wins reviewed", Worth a look and Reviewed this
+  week, Worth a look / Reviewed / All wins, the quick wins row, "No wins flagged ... All
+  wins has every one.", "Won with" and the flags on the card, "Win over" in the recap; each card's Game details / Share / Replay pills: `ReplayLink`
   over the row's `replay` with `newTab`, Share through `useReviewShare.ts`, which reads
   the game with `gameLoads.ts` (the page's one cache of `/api/game` and `/api/game/share`)
   and opens `components/LazyShareDialog.tsx`, the game page's lazy Share dialog with
@@ -471,12 +501,14 @@ Primary code paths:
   @react-pdf and the Share dialog chunk), `recapStep`, `arrowStepsRecap`; its name differs
   from `GameRecap.tsx` in more than case), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
   tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
-  draw loss rates, the empty state as three blocks (the message in its own box, then A
+  draw loss rates; on the wins Beat most, its rows and the win rates, the change against
+  before in a neutral colour; the empty state as three blocks (the message in its own box, then A
   note without a reason and Your older tags, grouped, each under its own heading and
   rule), Manage reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
-  "+ Your own reason" combobox, shared with Game Detail) and `GameReasons.tsx` (Game
-  Detail's Notes & Tags on a loss with `reason_options`: the chips and Nothing to learn,
-  saved per click). Styles: the `.review-*` block at the end of `styles.css`, a container
+  "+ Your own reason" combobox, shared with Game Detail; from a win it adds the reason
+  on the wins side) and `GameReasons.tsx` (Game Detail's Notes & Tags on a loss or a win
+  with `reason_options`, that side's: the chips and Nothing to learn, saved per click;
+  none on a draw). Styles: the `.review-*` block at the end of `styles.css`, a container
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
   by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). Gold is
@@ -2353,11 +2385,15 @@ Preserve these behaviors unless the user explicitly changes requirements:
   attaches and untracked modes get none. The capture hook adds no parsing pass and no
   per-row commit, and must never block live tracking.
 - Unhandled annotations go to the text diagnostics log, not SQLite.
-- Review reasons: the tracker suggests a reason (Flood, Mana screw from the Draw Status)
-  and never picks one; picking a reason clears the nothing-to-learn flag; older free-text
-  tags are never changed, deleted or migrated on their own (only the player's "Add as a
-  reason" gives their losses a reason). A loss is reviewed when it has a reason, the
-  flag, or a note or tag. No display name of either player is in `/api/review`.
+- Review reasons: a loss takes loss reasons and a win win reasons, a draw none. The
+  tracker suggests a reason on a loss (Flood, Mana screw from the Draw Status) and never
+  picks one; it suggests nothing on a win (it cannot see the opponent's draws); picking a
+  reason clears the nothing-to-learn flag; older free-text tags are never changed,
+  deleted or migrated on their own (only the player's "Add as a reason" gives their
+  losses a reason). A loss or a win is reviewed when it has a reason, the flag, or a
+  note or tag. Wins are never owed: the Wins side counts nothing as left to review and
+  only hands over the wins worth a look. No display name of either player is in
+  `/api/review`.
 - AI calls happen only while Settings → AI is on, and are of two kinds; nothing else calls an
   AI provider.
   **Automatic (Deck AI):** at most ONE identification job per game, only after the game
@@ -2631,11 +2667,13 @@ Important tables:
   also in the baseline; see `review.py` / `review_store.py` above). `game_reasons`
   `(game_id, reason COLLATE NOCASE)` primary key, indexed by reason; `game_review_state`
   one row per game while its nothing-to-learn flag is on; `review_reasons` the player's
-  own reasons (`label` unique `COLLATE NOCASE`, `hidden`). The first two are in
+  own reasons (`label` unique `COLLATE NOCASE`, `hidden`, and `side` `loss` / `win` /
+  `both` from migration 47, also in the baseline, existing rows `loss`; readers work
+  without it). The first two are in
   `RESET_TABLES`, `review_reasons` in `RESET_KEPT_TABLES` (the Reset page's lists must say
   so); all three in `MERGE_SKIP_TABLES`, merged by `review_store.merge_review` (own
-  reasons by label, the local one winning; then reasons and flags of games this database
-  holds). Rows of a deleted game are left and never counted: readers join through
+  reasons by label, the local one winning, a label on one side here and the other in the
+  backup becoming `both`; then reasons and flags of games this database holds). Rows of a deleted game are left and never counted: readers join through
   `games`. The dashboard never creates them.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.

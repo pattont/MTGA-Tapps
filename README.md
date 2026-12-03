@@ -775,7 +775,10 @@ reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words)
 files it. **Game details** on a card opens a recap over the page (the kept
 hand, life by turn and every turn's plays) to help you remember the game, and
 steps to the next loss. Beside the list, **What repeats** puts what you said
-next to what the tracker saw on its own, against the period before. Game Detail's Notes & Tags
+next to what the tracker saw on its own, against the period before. A
+**Losses | Wins** switch turns the page to your wins: never a backlog, it
+opens on the wins the tracker picks out as worth a look, with reasons of their
+own. Game Detail's Notes & Tags
 has the same reasons. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
