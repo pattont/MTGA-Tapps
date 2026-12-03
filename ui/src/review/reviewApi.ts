@@ -27,6 +27,12 @@ export interface ReviewCount {
 
 export type LossState = 'reason' | 'nothing' | 'note' | 'quick' | 'to_review';
 
+/** Why the tracker hands a win over for a look (review.py `_worth_a_look`). */
+export type WorthKey = 'low_life' | 'mulligan' | 'toughest_matchup';
+
+/** The side of the page: the losses (the default) or the wins. */
+export type ReviewSide = 'loss' | 'win';
+
 export interface ReviewPeriod {
   days: number | null;
   since: string | null;
@@ -68,12 +74,31 @@ export interface ReviewLoss {
   has_second_opinion: boolean;
   /** Whether the game can be replayed (absent from an older tracker: shown as reconstructed). */
   replay?: ReplayAvailability;
+  /** Wins only: why the tracker flags it (empty for most, and for a quick win). */
+  worth_a_look?: WorthKey[];
 }
 
 export interface SideRate {
   games: number;
   losses: number;
   loss_rate: number | null;
+}
+
+/** On the play or on the draw, over the wins: games, wins and the win rate. */
+export interface WinSideRate {
+  games: number;
+  wins: number;
+  win_rate: number | null;
+}
+
+/** What the tracker saw over the wins (`result=win`). */
+export interface TrackerSawWins {
+  opponent_conceded_by_turn_6: ReviewCount;
+  after_mulligan: ReviewCount & { to_five_or_fewer: number; to_five_or_fewer_before: number | null };
+  won_at_low_life: ReviewCount;
+  play: WinSideRate & { before: WinSideRate | null };
+  draw: WinSideRate & { before: WinSideRate | null };
+  beat_most: (ReviewCount & { opponent_deck: string; colors: string }) | null;
 }
 
 export interface TrackerSaw {
@@ -128,11 +153,18 @@ export interface ReviewData {
   loss_games: ReviewLoss[];
   reasons: ReasonOption[];
   you_said: YouSaidRow[];
-  tracker_saw: TrackerSaw;
+  /** `TrackerSawWins` on the wins' payload (`result: "win"`). */
+  tracker_saw: TrackerSaw | TrackerSawWins;
   older_tags: OlderTagGroup[];
   notes_without_reason: NoteWithoutReason[];
   /** The Deck and Format pickers (absent from an older tracker). */
   filter_options?: FilterOptions;
+  /** Only on the wins' payload. */
+  result?: 'win';
+  /** Wins only: the unreviewed wins the tracker flags. */
+  worth_a_look_count?: number;
+  /** Wins only: the deck lost to most in the period (3 losses or more), or null. */
+  toughest_matchup?: { opponent_deck: string; colors: string; losses: number } | null;
 }
 
 /** What the page asks for: a deck, a format and a period. */
@@ -141,10 +173,13 @@ export interface ReviewQuery {
   format?: string;
   /** A number of calendar days, or null for all time. */
   days: number | null;
+  /** The wins (left out for the losses). */
+  result?: 'win';
 }
 
 export function reviewQueryString(query: ReviewQuery): string {
   const params = new URLSearchParams();
+  if (query.result === 'win') params.set('result', 'win');
   if (query.deck) params.set('deck', query.deck);
   if (query.format) params.set('format', query.format);
   if (query.days) params.set('days', String(query.days));
@@ -227,14 +262,18 @@ export interface OwnReasonAnswer {
   reasons: ReasonOption[];
 }
 
-/** Add an own reason (a starter or an existing one answers as itself; a hidden one is shown again). */
-export function addOwnReason(label: string): Promise<OwnReasonAnswer> {
-  return post('/api/review/reasons', { label });
+/**
+ * Add an own reason (a starter or an existing one answers as itself; a hidden
+ * one is shown again). From a win it is offered on wins (one of the losses'
+ * becomes offered on both).
+ */
+export function addOwnReason(label: string, side: ReviewSide = 'loss'): Promise<OwnReasonAnswer> {
+  return post('/api/review/reasons', side === 'win' ? { label, side } : { label });
 }
 
-/** Hide or show an own reason. */
-export function setOwnReasonHidden(label: string, hidden: boolean): Promise<OwnReasonAnswer> {
-  return post('/api/review/reasons', { label, hidden });
+/** Hide or show an own reason (on every side it is offered on). */
+export function setOwnReasonHidden(label: string, hidden: boolean, side: ReviewSide = 'loss'): Promise<OwnReasonAnswer> {
+  return post('/api/review/reasons', side === 'win' ? { label, hidden, side } : { label, hidden });
 }
 
 /** Give every loss holding one of these older tags the reason `label`. */

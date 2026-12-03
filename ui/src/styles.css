@@ -13969,6 +13969,38 @@ select:not([multiple]):not([size]) {
   font-size: 0.8rem;
 }
 
+/* Losses | Wins, then the Deck and Format filters, on one row that wraps. */
+.review-filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin-bottom: 12px;
+}
+
+.review-filters-row .filter-bar {
+  margin-bottom: 0;
+}
+
+.review-result-switch button {
+  min-width: 72px;
+  min-height: 34px;
+  font-size: 0.86rem;
+}
+
+/* A win's flag: why the tracker hands it over for a look. */
+.review-worth {
+  border-color: color-mix(in srgb, var(--text) 30%, var(--border));
+  color: var(--text);
+  font-weight: 600;
+}
+
+.review-worth svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
 .review-band {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 380px);

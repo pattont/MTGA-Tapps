@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Check, FileText, Pencil, Plus, Share2 } from 'lucide-react';
+import { Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
 import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
@@ -13,6 +13,7 @@ import {
   offeredChips,
   shortFormat,
   whenText,
+  worthTexts,
   type ReasonSuggestion,
 } from './reviewModel';
 
@@ -55,6 +56,7 @@ export function LossCard({
   onUndo,
   actions,
   links,
+  wins = false,
 }: {
   loss: ReviewLoss;
   options: readonly ReasonOption[];
@@ -67,6 +69,8 @@ export function LossCard({
   onUndo?: () => void;
   actions: LossCardActions;
   links: LossCardLinks;
+  /** A win's card: "Won with", the win reasons, own reasons added on wins. */
+  wins?: boolean;
 }) {
   const id = useId().replace(/:/gu, '');
   const [editing, setEditing] = useState(false);
@@ -111,7 +115,7 @@ export function LossCard({
             <ColorPips colors={loss.colors} size={16} />
           </h4>
           <p className="review-card-with">
-            Lost with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
+            {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
             {gameNumber}
           </p>
         </div>
@@ -182,6 +186,7 @@ export function LossCard({
             olderTags={olderTags}
             options={options}
             picked={loss.reasons}
+            wins={wins}
             onClose={() => setPicking(false)}
             onPick={(choice) => actions.onOwnReason(loss, choice)}
           />
@@ -337,6 +342,12 @@ export function LossFacts({ loss }: { loss: ReviewLoss }) {
       {verdict === 'land_streak' ? <Badge tone="streak">Land streak</Badge> : null}
       {mulligan ? <Badge tone="mull">{mulligan}</Badge> : null}
       {loss.after_two_losses ? <span className="review-fact">After two losses in a row</span> : null}
+      {worthTexts(loss).map((flag) => (
+        <span key={flag.key} className="review-fact review-worth" title="Why the tracker hands this win over for a look">
+          <Eye aria-hidden="true" />
+          {flag.text}
+        </span>
+      ))}
     </div>
   );
 }

@@ -20,6 +20,18 @@ export const OPTIONS: ReasonOption[] = [
   { label: 'Roper', own: true, hidden: true, bo3_only: false },
 ];
 
+/** The win side's starters and an own reason offered on wins. */
+export const WIN_OPTIONS: ReasonOption[] = [
+  ...['Played well', 'Great win', 'Good matchup', 'Got lucky', 'Opponent misplayed', 'Opponent mana trouble'].map((label) => ({
+    label,
+    own: false,
+    hidden: false,
+    bo3_only: false,
+  })),
+  { label: 'Sideboarding', own: false, hidden: false, bo3_only: true },
+  { label: 'Clutch topdeck', own: true, hidden: false, bo3_only: false },
+];
+
 export function loss(id: string, extra: Partial<ReviewLoss> = {}): ReviewLoss {
   return {
     game_id: id,
@@ -179,4 +191,38 @@ export function recapDetail(gameId = 'a1'): GameDetail {
     ],
     life_curve: [],
   } as GameDetail;
+}
+
+/** A made-up win row: the loss row's shape with `worth_a_look`. */
+export function win(id: string, extra: Partial<ReviewLoss> = {}): ReviewLoss {
+  return loss(id, {
+    outcome_reason: 'Opponent reached 0 life',
+    player_life: 14,
+    opponent_life: 0,
+    worth_a_look: [],
+    ...extra,
+  });
+}
+
+/** The wins' payload (`result: "win"`) over these wins. */
+export function winData(wins: ReviewLoss[], extra: Partial<ReviewData> = {}): ReviewData {
+  const base = reviewData(wins);
+  const count = (n: number, before: number | null = 0) => ({ count: n, before, by_week: [n] });
+  return {
+    ...base,
+    result: 'win',
+    reasons: WIN_OPTIONS,
+    worth_a_look_count: wins.filter((item) => !item.reviewed && !item.quick && (item.worth_a_look ?? []).length).length,
+    toughest_matchup: { opponent_deck: 'Mono-Red Aggro', colors: 'R', losses: 4 },
+    tracker_saw: {
+      opponent_conceded_by_turn_6: count(1, 0),
+      after_mulligan: { ...count(1, 2), to_five_or_fewer: 0, to_five_or_fewer_before: 0 },
+      won_at_low_life: count(1, 1),
+      play: { games: 8, wins: 5, win_rate: 62.5, before: { games: 4, wins: 2, win_rate: 50 } },
+      draw: { games: 6, wins: 3, win_rate: 50, before: { games: 0, wins: 0, win_rate: null } },
+      beat_most: { opponent_deck: 'Azorius Lifegain', colors: 'WU', count: 3, before: 1, by_week: [3] },
+    },
+    older_tags: [],
+    ...extra,
+  };
 }

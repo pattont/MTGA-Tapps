@@ -468,14 +468,18 @@ export interface ReviewRoute {
   format?: string;
   /** 7, 30 or 90 calendar days, or null for all time. */
   days: number | null;
+  /** The wins, not the losses (`result=wins`; left out for the losses). */
+  wins?: boolean;
 }
 
 /**
- * `#/review`, then the deck, the format and the period: `days=7|90` or
- * `days=all` (30 days, the default, is left out), so the page opens cold.
+ * `#/review`, then `result=wins` for the wins, the deck, the format and the
+ * period: `days=7|90` or `days=all` (30 days, the default, is left out), so
+ * the page opens cold.
  */
 export function reviewRouteHash(route: Partial<ReviewRoute> = {}): string {
   const params = new URLSearchParams();
+  if (route.wins) params.set('result', 'wins');
   if (route.deck) params.set('deck', route.deck);
   if (route.format) params.set('format', route.format);
   const days = route.days === undefined ? REVIEW_DEFAULT_DAYS : route.days;
@@ -498,5 +502,6 @@ export function parseReviewRoute(hash: string): ReviewRoute | null {
   const days = params.get('days');
   if (days === 'all') route.days = null;
   else if (days && REVIEW_DAYS.includes(Number(days))) route.days = Number(days);
+  if (params.get('result') === 'wins') route.wins = true;
   return route;
 }

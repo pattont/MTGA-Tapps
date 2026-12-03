@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashboardNavItems, deckNavItems, matchupNavItems, opponentsNavItems, reviewNavItems } from './nav';
+import { dashboardNavItems, deckNavItems, matchupNavItems, opponentsNavItems, reviewNavItems, reviewWinsNavItems } from './nav';
 
 describe('dashboardNavItems', () => {
   it('lists Matchups (id opponents) after Decks, one entry', () => {
@@ -37,5 +37,7 @@ describe('reviewNavItems', () => {
       { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
       { id: 'review-queue', label: 'To review' },
     ]);
+    // On the wins nothing is owed: the list is Wins.
+    expect(reviewWinsNavItems.map((item) => item.label)).toEqual(['← Back to dashboard', 'Wins']);
   });
 });

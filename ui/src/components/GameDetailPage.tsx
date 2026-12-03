@@ -887,7 +887,8 @@ export function GameDetailPage({
   ];
   const mulliganHands = detail.mulligan_hands ?? [];
   // The Review page's reasons: on losses, and only from a database with its tables.
-  const showReasons = Boolean(detail.reason_options) && detail.game.outcome === 'loss';
+  // A loss gets its loss reasons, a win its win reasons; a draw none.
+  const showReasons = Boolean(detail.reason_options) && (detail.game.outcome === 'loss' || detail.game.outcome === 'win');
   async function saveAnnotation() {
     setNoteStatus('saving');
     try {
@@ -1524,6 +1525,7 @@ export function GameDetailPage({
             nothingToLearn={detail.nothing_to_learn ?? false}
             options={detail.reason_options}
             reasons={detail.reasons ?? []}
+            wins={detail.game.outcome === 'win'}
           />
         ) : null}
         <div className="annotation-editor">

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameDetail } from '../api';
 import { GameDetailPage } from '../components/GameDetailPage';
 import { GameReasons } from './GameReasons';
-import { OPTIONS } from './reviewFixture';
+import { OPTIONS, WIN_OPTIONS } from './reviewFixture';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status });
@@ -120,8 +120,42 @@ describe('Game Detail: Notes & Tags', () => {
     expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveValue('keep');
   });
 
-  it('shows no reasons on a win, nor from a database without them', async () => {
-    await open(detail('win', REVIEW));
+  it('offers a win its own reasons, and adds an own reason on the wins side', async () => {
+    const posts: unknown[] = [];
+    const body = detail('win', { reasons: [], reason_options: WIN_OPTIONS.map((option) => ({ ...option, suggested: false })), nothing_to_learn: false });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!init?.body) return json(body);
+        const sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+        posts.push(sent);
+        if (String(url) === '/api/review/reasons') {
+          const reason = { label: 'Read their hand', own: true, hidden: false, bo3_only: false };
+          return json({ reason, created: true, reasons: [...WIN_OPTIONS, reason] });
+        }
+        return json({ game_id: 'g1', reasons: [sent.reason], nothing_to_learn: false, reviewed: true });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g1" />);
+    await screen.findByRole('heading', { name: 'Notes & Tags' });
+    expect(screen.getByText('What decided it?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Played well' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Misplay' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Nothing to learn' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Your own reason' }));
+    expect(screen.getByText('a reason you add once shows on every win')).toBeInTheDocument();
+    await user.type(screen.getByRole('combobox'), 'Read their hand{Enter}');
+    await waitFor(() =>
+      expect(posts).toEqual([
+        { label: 'Read their hand', side: 'win' },
+        { game_id: 'g1', reason: 'Read their hand', on: true },
+      ]),
+    );
+  });
+
+  it('shows no reasons on a draw, nor from a database without them', async () => {
+    await open(detail('draw', REVIEW));
     expect(screen.queryByText('What decided it?')).toBeNull();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';

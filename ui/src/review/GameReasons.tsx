@@ -5,10 +5,11 @@ import { addOwnReason, setGameReason, setNothingToLearn, type GameReviewAnswer, 
 import { fold, offeredChips, toggledReasons, type ReasonSuggestion } from './reviewModel';
 
 /**
- * Game Detail's "What decided it?" for a loss: the Review page's reason
- * chips and Nothing to learn, saved on each click. The page shows it only
- * when the game payload carries `reason_options` (a database the tracker has
- * opened since the Review page came) and the game is a loss.
+ * Game Detail's "What decided it?" for a loss or a win: the Review page's
+ * reason chips of that side and Nothing to learn, saved on each click. The
+ * page shows it only when the game payload carries `reason_options` (a
+ * database the tracker has opened since the Review page came) and the game
+ * is a loss or a win; the payload holds that side's options.
  */
 export function GameReasons({
   gameId,
@@ -16,12 +17,15 @@ export function GameReasons({
   reasons: initialReasons,
   options: initialOptions,
   nothingToLearn: initialNothing,
+  wins = false,
 }: {
   gameId: string;
   bestOf: number | null;
   reasons: string[];
   options: ReasonOption[];
   nothingToLearn: boolean;
+  /** A win: own reasons added here are offered on wins. */
+  wins?: boolean;
 }) {
   const id = useId().replace(/:/gu, '');
   const [reasons, setReasons] = useState(initialReasons);
@@ -67,7 +71,7 @@ export function GameReasons({
     let list = options;
     const known = options.find((option) => fold(option.label) === fold(choice.label));
     if (!known || known.hidden) {
-      const answer = await addOwnReason(choice.label);
+      const answer = await addOwnReason(choice.label, wins ? 'win' : 'loss');
       label = answer.reason.label;
       // The answer's list has no suggestions: keep the ones this game had.
       const suggested = new Set(options.filter((option) => option.suggested).map((option) => option.label));
@@ -90,7 +94,7 @@ export function GameReasons({
       </p>
       <ReasonChips chips={chips} labelledBy={questionId} onToggle={toggle} />
       {picking ? (
-        <OwnReasonPicker options={options} picked={reasons} onClose={() => setPicking(false)} onPick={pickOwn} />
+        <OwnReasonPicker options={options} picked={reasons} wins={wins} onClose={() => setPicking(false)} onPick={pickOwn} />
       ) : null}
       <div className="review-actions">
         {!picking ? (

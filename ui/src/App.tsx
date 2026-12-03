@@ -65,7 +65,7 @@ import type { MetricDefinition } from './dashboardData';
 import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber, formatTimeAgo } from './format';
 import { auditNavItems, resetNavItems,
   challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, matchupNavItems, opponentNavItems,
-  opponentsNavItems, liveNavItems, replayNavItems, reviewNavItems, settingsNavItems, streamKitNavItems } from './nav';
+  opponentsNavItems, liveNavItems, replayNavItems, reviewNavItems, reviewWinsNavItems, settingsNavItems, streamKitNavItems } from './nav';
 import { quickFilterPredicate } from './quickFilters';
 import { matchOutcome, matchScore, type MatchTally } from './matchResult';
 import { FormatQuickFilters } from './components/FormatQuickFilters';
@@ -1109,7 +1109,7 @@ export default function App() {
           : challengesRoute
             ? challengesNavItems
           : reviewRoute
-            ? reviewNavItems
+            ? (reviewRoute.wins ? reviewWinsNavItems : reviewNavItems)
           : gamesRoute
             ? gamesNavItems
           : auditRoute

@@ -2,10 +2,13 @@ import { useId, useState } from 'react';
 import { ColorPips } from '../components/ColorPips';
 import { FeatureSwitch } from '../components/FeatureSwitch';
 import { ReasonChips } from './ReasonChips';
-import type { OlderTagGroup, ReviewCount, ReviewData, SideRate } from './reviewApi';
+import type { OlderTagGroup, ReviewCount, ReviewData, SideRate, WinSideRate } from './reviewApi';
 import {
   beforeText,
   deltaOf,
+  gamesWord,
+  isWins,
+  lossesSaw,
   nothingPicked,
   offeredChips,
   shortDate,
@@ -15,11 +18,16 @@ import {
   tagGroupLabel,
   trackerRows,
   weekTitles,
+  winSideText,
+  winSidesBeforeText,
+  winTrackerRows,
+  winsSaw,
   type LossFilter,
+  type TrackerRow,
 } from './reviewModel';
 
 export interface WhatRepeatsActions {
-  /** Pick a reason on a loss with a note and none yet. */
+  /** Pick a reason on a loss (or a win) with a note and none yet. */
   onNoteReason: (gameId: string, label: string) => Promise<void>;
   onAddFromTags: (group: OlderTagGroup) => Promise<void>;
   onSetHidden: (label: string, hidden: boolean) => Promise<void>;
@@ -29,9 +37,11 @@ function lossesWord(count: number): string {
   return `${count} ${count === 1 ? 'loss' : 'losses'}`;
 }
 
-function DeltaText({ count, before }: { count: number; before: number | null }) {
+/** The change against the period before: red more and green fewer on losses; on wins neither is good or bad. */
+function DeltaText({ count, before, wins = false }: { count: number; before: number | null; wins?: boolean }) {
   const delta = deltaOf(count, before);
-  return <span className={`review-delta review-delta-${delta.tone}`}>{delta.text}</span>;
+  const tone = wins && delta.tone !== 'none' ? 'same' : delta.tone;
+  return <span className={`review-delta review-delta-${tone}`}>{delta.text}</span>;
 }
 
 /** One small bar per week, oldest on the left. */
@@ -68,15 +78,16 @@ function CountRow({
   sub?: string;
   row: ReviewCount;
   top: number;
-  data: Pick<ReviewData, 'weeks' | 'period'>;
+  data: Pick<ReviewData, 'weeks' | 'period' | 'result'>;
   pressed: boolean;
   onClick: () => void;
 }) {
   const delta = deltaOf(row.count, row.before);
   const before = beforeText(data.period);
+  const wins = isWins(data);
   return (
     <button
-      aria-label={`${label}: ${lossesWord(row.count)}${delta.text && before ? `, ${delta.text === 'same' ? 'the same as' : `${delta.text} than`} ${before}` : ''}. Show these losses.`}
+      aria-label={`${label}: ${gamesWord(row.count, wins)}${delta.text && before ? `, ${delta.text === 'same' ? 'the same as' : `${delta.text} than`} ${before}` : ''}. Show these ${wins ? 'wins' : 'losses'}.`}
       aria-pressed={pressed}
       className="review-row"
       type="button"
@@ -92,17 +103,17 @@ function CountRow({
         </span>
       </span>
       <span className="review-row-count">{row.count}</span>
-      <DeltaText before={row.before} count={row.count} />
+      <DeltaText before={row.before} count={row.count} wins={wins} />
       {data.weeks.length > 1 ? <WeekBars counts={row.by_week} data={data} /> : null}
     </button>
   );
 }
 
-function ColumnHeads({ first, hasBefore, weeks }: { first: string; hasBefore: boolean; weeks: boolean }) {
+function ColumnHeads({ first, hasBefore, weeks, wins = false }: { first: string; hasBefore: boolean; weeks: boolean; wins?: boolean }) {
   return (
     <div aria-hidden="true" className="review-cols">
       <span>{first}</span>
-      <span>Losses</span>
+      <span>{wins ? 'Wins' : 'Losses'}</span>
       <span>{hasBefore ? 'Before' : ''}</span>
       {weeks ? <span>By week</span> : null}
     </div>
@@ -172,8 +183,8 @@ function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsAc
   return (
     <div className="review-empty-said">
       <p className="review-empty-message">
-        <b>Nothing picked in {data.period.label} yet.</b> Pick a reason on a loss and it is counted here,
-        next to what the tracker saw.
+        <b>Nothing picked in {data.period.label} yet.</b> Pick a reason on a {isWins(data) ? 'win' : 'loss'} and it is
+        counted here, next to what the tracker saw.
       </p>
       {data.notes_without_reason.length ? (
         <section aria-labelledby={`notes-wo-${id}`} className="review-said-block review-notes-wo">
@@ -223,13 +234,14 @@ function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsAc
 
 function ManageReasons({ data, actions }: { data: ReviewData; actions: WhatRepeatsActions }) {
   const own = data.reasons.filter((reason) => reason.own);
+  const many = isWins(data) ? 'wins' : 'losses';
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="review-manage">
       <h5>Your own reasons</h5>
       {own.length === 0 ? (
-        <p className="review-plain">No reasons of your own yet. Add one with Your own reason on any loss.</p>
+        <p className="review-plain">No reasons of your own yet. Add one with Your own reason on any {isWins(data) ? 'win' : 'loss'}.</p>
       ) : (
         <ul className="review-manage-list">
           {own.map((reason) => (
@@ -238,7 +250,7 @@ function ManageReasons({ data, actions }: { data: ReviewData; actions: WhatRepea
               <FeatureSwitch
                 busy={busy === reason.label}
                 checked={!reason.hidden}
-                label={`Offer ${reason.label} on losses`}
+                label={`Offer ${reason.label} on ${many}`}
                 text={reason.hidden ? 'Hidden' : 'Offered'}
                 onChange={(next) => {
                   setBusy(reason.label);
@@ -255,7 +267,7 @@ function ManageReasons({ data, actions }: { data: ReviewData; actions: WhatRepea
           ))}
         </ul>
       )}
-      <p className="review-plain">A hidden reason stays on its losses and is still counted here.</p>
+      <p className="review-plain">A hidden reason stays on its {many} and is still counted here.</p>
       {error ? (
         <p className="review-error" role="alert">
           {error}
@@ -265,13 +277,15 @@ function ManageReasons({ data, actions }: { data: ReviewData; actions: WhatRepea
   );
 }
 
-function SideLine({ name, side, tone }: { name: string; side: SideRate; tone: 'play' | 'draw' }) {
-  const text = sideText(side);
+function SideLine({ name, side, tone }: { name: string; side: SideRate | WinSideRate; tone: 'play' | 'draw' }) {
+  const wins = 'wins' in side;
+  const text = wins ? winSideText(side) : sideText(side);
+  const rate = wins ? side.win_rate : side.loss_rate;
   return (
     <div className="review-side-line">
       <span className={`review-on-${tone}`}>{name}</span>
       <span aria-hidden="true" className="review-bar">
-        <i className={`review-bar-${tone}`} style={{ width: `${text ? side.loss_rate : 0}%` }} />
+        <i className={`review-bar-${tone}`} style={{ width: `${text ? (rate ?? 0) : 0}%` }} />
       </span>
       <span className="review-side-value">
         {text ? (
@@ -286,9 +300,54 @@ function SideLine({ name, side, tone }: { name: string; side: SideRate; tone: 'p
   );
 }
 
+/** The tracker's own deck row: Lost to most, or on wins Beat most. */
+function TopDeck({
+  top,
+  wins,
+  before,
+  pressed,
+  matchupHref,
+  onToggle,
+}: {
+  top: ReviewCount & { opponent_deck: string; colors: string };
+  wins: boolean;
+  before: string | null;
+  pressed: boolean;
+  matchupHref: (deck: string) => string;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="review-top-opp">
+      <span className="review-kicker">{wins ? 'Beat most' : 'Lost to most'}</span>
+      <button
+        aria-pressed={pressed}
+        className="review-top-opp-name"
+        title={wins ? 'Show these wins' : 'Show these losses'}
+        type="button"
+        onClick={onToggle}
+      >
+        {top.opponent_deck}
+        <ColorPips colors={top.colors} size={15} />
+      </button>
+      <span className="review-top-opp-sub">
+        {gamesWord(top.count, wins)}
+        {top.before !== null && before ? `, ${top.before} in ${before}` : ''} ·{' '}
+        <a className="review-link review-link-gold" href={matchupHref(top.opponent_deck)}>
+          Open matchup
+        </a>
+      </span>
+      <span className="review-top-opp-n">
+        <strong>{top.count}</strong>
+        <DeltaText before={top.before} count={top.count} wins={wins} />
+      </span>
+    </div>
+  );
+}
+
 /**
  * What repeats: what you said (your reasons, against the period before and
- * by week) beside what the tracker saw on its own. A row shows its losses.
+ * by week) beside what the tracker saw on its own. A row shows its losses
+ * (or, on the wins, its wins).
  */
 export function WhatRepeats({
   data,
@@ -305,16 +364,20 @@ export function WhatRepeats({
 }) {
   const [managing, setManaging] = useState(false);
   const manageId = `${useId().replace(/:/gu, '')}-manage`;
-  const saw = data.tracker_saw;
-  const rows = trackerRows(saw);
+  const wins = isWins(data);
+  const lossSaw = lossesSaw(data);
+  const winSaw = winsSaw(data);
+  const rows: TrackerRow[] = winSaw ? winTrackerRows(winSaw) : lossSaw ? trackerRows(lossSaw) : [];
   const said = data.you_said;
   const hasBefore = data.period.before !== null;
   const before = beforeText(data.period);
   const empty = nothingPicked(data);
   const saidTop = Math.max(1, ...said.map((row) => row.count));
   const sawTop = Math.max(1, ...rows.map((row) => row.count));
-  const top = saw.lost_to_most;
-  const sidesBefore = sidesBeforeText(saw, data.period);
+  const top = winSaw ? winSaw.beat_most : (lossSaw?.lost_to_most ?? null);
+  const topKey = wins ? 'beat_most' : 'lost_to_most';
+  const sides = winSaw ?? lossSaw;
+  const sidesBefore = winSaw ? winSidesBeforeText(winSaw, data.period) : lossSaw ? sidesBeforeText(lossSaw, data.period) : null;
   const isPressed = (candidate: LossFilter) =>
     filter !== null &&
     filter.kind === candidate.kind &&
@@ -331,7 +394,7 @@ export function WhatRepeats({
       <div className="review-source review-said">
         <div className="review-source-head">
           <h4>You said</h4>
-          <span>{data.with_reason ? `${lossesWord(data.with_reason)} with a reason` : 'reasons you pick'}</span>
+          <span>{data.with_reason ? `${gamesWord(data.with_reason, wins)} with a reason` : 'reasons you pick'}</span>
         </div>
         {!data.ready ? (
           <p className="review-plain">Reasons arrive after one tracker restart.</p>
@@ -339,7 +402,7 @@ export function WhatRepeats({
           <EmptySaid actions={actions} data={data} />
         ) : (
           <div className={rowsClass}>
-            <ColumnHeads first="Reason" hasBefore={hasBefore} weeks={weeks} />
+            <ColumnHeads first="Reason" hasBefore={hasBefore} weeks={weeks} wins={wins} />
             {said.map((row) => {
               const candidate: LossFilter = { kind: 'reason', label: row.label };
               return (
@@ -390,36 +453,25 @@ export function WhatRepeats({
           <span>from the game logs, no tagging needed</span>
         </div>
         {top ? (
-          <div className="review-top-opp">
-            <span className="review-kicker">Lost to most</span>
-            <button
-              aria-pressed={isPressed({ kind: 'fact', key: 'lost_to_most', label: top.opponent_deck, deck: top.opponent_deck })}
-              className="review-top-opp-name"
-              title="Show these losses"
-              type="button"
-              onClick={() =>
-                toggle({ kind: 'fact', key: 'lost_to_most', label: `Lost to ${top.opponent_deck}`, deck: top.opponent_deck })
-              }
-            >
-              {top.opponent_deck}
-              <ColorPips colors={top.colors} size={15} />
-            </button>
-            <span className="review-top-opp-sub">
-              {lossesWord(top.count)}
-              {top.before !== null && before ? `, ${top.before} in ${before}` : ''} ·{' '}
-              <a className="review-link review-link-gold" href={matchupHref(top.opponent_deck)}>
-                Open matchup
-              </a>
-            </span>
-            <span className="review-top-opp-n">
-              <strong>{top.count}</strong>
-              <DeltaText before={top.before} count={top.count} />
-            </span>
-          </div>
+          <TopDeck
+            before={before}
+            matchupHref={matchupHref}
+            pressed={isPressed({ kind: 'fact', key: topKey, label: top.opponent_deck, deck: top.opponent_deck })}
+            top={top}
+            wins={wins}
+            onToggle={() =>
+              toggle({
+                kind: 'fact',
+                key: topKey,
+                label: `${wins ? 'Beat' : 'Lost to'} ${top.opponent_deck}`,
+                deck: top.opponent_deck,
+              })
+            }
+          />
         ) : null}
         {rows.length ? (
           <div className={rowsClass}>
-            <ColumnHeads first={`Of ${lossesWord(data.losses)}`} hasBefore={hasBefore} weeks={weeks} />
+            <ColumnHeads first={`Of ${gamesWord(data.losses, wins)}`} hasBefore={hasBefore} weeks={weeks} wins={wins} />
             {rows.map((row) => {
               const candidate: LossFilter = { kind: 'fact', key: row.key, label: row.label };
               return (
@@ -437,13 +489,15 @@ export function WhatRepeats({
             })}
           </div>
         ) : (
-          <p className="review-plain">Nothing the tracker counts came up in these losses.</p>
+          <p className="review-plain">Nothing the tracker counts came up in these {wins ? 'wins' : 'losses'}.</p>
         )}
-        <div className="review-sides">
-          <SideLine name="On the play" side={saw.play} tone="play" />
-          <SideLine name="On the draw" side={saw.draw} tone="draw" />
-          {sidesBefore ? <p className="review-plain">{sidesBefore}</p> : null}
-        </div>
+        {sides ? (
+          <div className="review-sides">
+            <SideLine name="On the play" side={sides.play} tone="play" />
+            <SideLine name="On the draw" side={sides.draw} tone="draw" />
+            {sidesBefore ? <p className="review-plain">{sidesBefore}</p> : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

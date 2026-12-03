@@ -59,6 +59,7 @@ export function OwnReasonPicker({
   picked,
   onPick,
   onClose,
+  wins = false,
 }: {
   options: readonly ReasonOption[];
   olderTags?: readonly OlderTagGroup[];
@@ -66,6 +67,8 @@ export function OwnReasonPicker({
   picked: readonly string[];
   onPick: (choice: ReasonSuggestion) => Promise<void>;
   onClose: () => void;
+  /** Offered from a win: a reason added here shows on every win. */
+  wins?: boolean;
 }) {
   const id = useId().replace(/:/gu, '');
   const [text, setText] = useState('');
@@ -110,7 +113,7 @@ export function OwnReasonPicker({
   return (
     <div className="review-own">
       <label className="review-own-label" htmlFor={`own-reason-${id}`}>
-        Your own reason <small>a reason you add once shows on every loss</small>
+        Your own reason <small>a reason you add once shows on every {wins ? 'win' : 'loss'}</small>
       </label>
       <div className="review-own-row">
         <input

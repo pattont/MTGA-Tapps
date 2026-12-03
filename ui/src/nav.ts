@@ -33,6 +33,12 @@ export const reviewNavItems: AppNavItem[] = [
   { id: 'review-queue', label: 'To review' },
 ];
 
+// The Review page's wins (#/review?result=wins): nothing is owed, so the list is Wins.
+export const reviewWinsNavItems: AppNavItem[] = [
+  { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
+  { id: 'review-queue', label: 'Wins' },
+];
+
 export const challengesNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
   { id: 'challenges-page', label: 'Challenges' },

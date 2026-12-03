@@ -221,6 +221,7 @@ export function GameRecap({
   links,
   onStep,
   onClose,
+  wins = false,
 }: {
   gameId: string;
   /** The loss as the page holds it now (with any pick made since the last read). */
@@ -235,6 +236,8 @@ export function GameRecap({
   links: LossCardLinks;
   onStep: (gameId: string) => void;
   onClose: () => void;
+  /** A win: "Win over", "Won with". */
+  wins?: boolean;
 }) {
   const { load, retry } = useRecap(gameId, loads);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -285,12 +288,12 @@ export function GameRecap({
         <p className="review-gd-sub">
           <ColorPips colors={loss.colors} size={15} />
           <span>
-            Lost with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
+            {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
             {gameNumber} · <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
           </span>
         </p>
       }
-      title={`Loss to ${loss.opponent_deck ?? 'a deck not named'}`}
+      title={`${wins ? 'Win over' : 'Loss to'} ${loss.opponent_deck ?? 'a deck not named'}`}
       onClose={onClose}
     >
       <div ref={bodyRef} className="review-gd-body">

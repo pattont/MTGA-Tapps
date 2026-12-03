@@ -462,7 +462,7 @@ export function AppShell({
               aria-label="Review"
               className={`sidebar-deck-finder sidebar-review sidebar-deck-finder-mini${reviewActive ? ' sidebar-review-active' : ''}`}
               href={REVIEW_ROUTE_HASH}
-              title="Review your losses"
+              title="Review your games: losses and wins"
             >
               <ClipboardCheck aria-hidden="true" />
             </a>
@@ -500,7 +500,7 @@ export function AppShell({
               aria-current={reviewActive ? 'page' : undefined}
               className={`sidebar-deck-finder sidebar-review${reviewActive ? ' sidebar-review-active' : ''}`}
               href={REVIEW_ROUTE_HASH}
-              title="Review your losses and see what repeats"
+              title="Review your games: losses and wins"
             >
               <ClipboardCheck aria-hidden="true" />
               <span className="sidebar-nav-label">Review</span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseReviewRoute, reviewRouteHash } from '../routes';
-import { OPTIONS, loss, reviewData } from './reviewFixture';
+import { OPTIONS, loss, reviewData, win, winData } from './reviewFixture';
 import {
   agreeCards,
   beforeText,
@@ -12,6 +12,16 @@ import {
   landBar,
   landVerdict,
   lastReviewText,
+  lossesSaw,
+  defaultTab,
+  gamesWord,
+  stripSummary,
+  tabsFor,
+  winSideText,
+  winSidesBeforeText,
+  winTrackerRows,
+  winsSaw,
+  worthTexts,
   longerPeriod,
   lossState,
   mulliganText,
@@ -202,7 +212,7 @@ describe('the list', () => {
     expect(tabList(losses, 'reviewed').map((item) => item.game_id)).toEqual(['a']);
     expect(tabList(losses, 'all', { oldestFirst: true }).map((item) => item.game_id)).toEqual(['f', 'q', 'b', 'a']);
     expect(quickToFold(losses).map((item) => item.game_id)).toEqual(['q']);
-    expect(tabCounts(losses)).toEqual({ to_review: 3, reviewed: 1, all: 4 });
+    expect(tabCounts(losses)).toEqual({ to_review: 3, worth: 0, reviewed: 1, all: 4 });
   });
 
   it('filters by a reason on Reviewed and by a tracker fact on All losses', () => {
@@ -242,16 +252,18 @@ describe('What repeats', () => {
 
   it('leaves out a tracker row at 0 now and 0 before', () => {
     const data = reviewData([]);
-    expect(trackerRows(data.tracker_saw).map((row) => row.key)).toEqual(['after_two_losses', 'after_mulligan', 'mana_screw', 'flood']);
-    expect(trackerRows(data.tracker_saw).find((row) => row.key === 'after_mulligan')?.sub).toBe('none to five or fewer');
+    const saw = lossesSaw(data)!;
+    expect(trackerRows(saw).map((row) => row.key)).toEqual(['after_two_losses', 'after_mulligan', 'mana_screw', 'flood']);
+    expect(trackerRows(saw).find((row) => row.key === 'after_mulligan')?.sub).toBe('none to five or fewer');
   });
 
   it('words the play and draw loss rates and the period before', () => {
     const data = reviewData([]);
-    expect(sideText(data.tracker_saw.play)).toEqual({ rate: '86%', detail: 'lost · 6 of 7' });
+    const saw = lossesSaw(data)!;
+    expect(sideText(saw.play)).toEqual({ rate: '86%', detail: 'lost · 6 of 7' });
     expect(sideText({ games: 0, losses: 0, loss_rate: null })).toBeNull();
-    expect(sidesBeforeText(data.tracker_saw, data.period)).toBe('The 7 days before: lost 67% on the play, no games on the draw.');
-    expect(sidesBeforeText(data.tracker_saw, { days: null, before: null })).toBeNull();
+    expect(sidesBeforeText(saw, data.period)).toBe('The 7 days before: lost 67% on the play, no games on the draw.');
+    expect(sidesBeforeText(saw, { days: null, before: null })).toBeNull();
   });
 
   it('shows the empty state until a reason counts in this period', () => {
@@ -274,5 +286,81 @@ describe('What repeats', () => {
     ]);
     expect(cards[1].link?.filter).toEqual({ kind: 'fact', key: 'unlucky_lands_normal', label: 'Unlucky, lands looked normal' });
     expect(agreeCards([loss('x')])).toEqual([]);
+  });
+});
+
+describe('the wins', () => {
+  const wins = [
+    win('w1', { worth_a_look: ['low_life'], player_life: 3 }),
+    win('w2', { worth_a_look: ['mulligan', 'toughest_matchup'], mulligans: 1 }),
+    win('w3'),
+    win('w4', { worth_a_look: ['low_life'], player_life: 2, reasons: ['Played well'], state: 'reason', reviewed: true }),
+    win('q1', { quick: true, state: 'quick', total_turns: 1 }),
+  ];
+
+  it('puts the side in the address, left out for the losses', () => {
+    expect(reviewRouteHash({ days: 30, wins: true })).toBe('#/review?result=wins');
+    expect(reviewRouteHash({ deck: 'Izzet Tempo', days: 7, wins: true })).toBe('#/review?result=wins&deck=Izzet+Tempo&days=7');
+    expect(reviewRouteHash({ days: 30, wins: false })).toBe('#/review');
+    expect(parseReviewRoute('#/review?result=wins&days=all')).toEqual({ days: null, wins: true });
+    expect(parseReviewRoute('#/review?result=losses')).toEqual({ days: 30 });
+  });
+
+  it('lists Worth a look: unreviewed flagged wins, quick wins aside, with what was just reviewed kept', () => {
+    expect(tabList(wins, 'worth').map((item) => item.game_id)).toEqual(['w1', 'w2']);
+    expect(tabList(wins, 'worth', { kept: new Set(['w4']) }).map((item) => item.game_id)).toEqual(['w1', 'w2', 'w4']);
+    expect(tabCounts(wins)).toEqual({ to_review: 4, worth: 2, reviewed: 1, all: 5 });
+    expect(quickToFold(wins).map((item) => item.game_id)).toEqual(['q1']);
+  });
+
+  it('opens Worth a look when it has any, else All wins; the losses on To review', () => {
+    expect(defaultTab(winData(wins))).toBe('worth');
+    expect(defaultTab(winData([win('w3')]))).toBe('all');
+    expect(defaultTab(reviewData([loss('a')]))).toBe('to_review');
+    expect(tabsFor(true).map((tab) => tab.label)).toEqual(['Worth a look', 'Reviewed', 'All wins']);
+    expect(tabsFor(false).map((tab) => tab.label)).toEqual(['To review', 'Reviewed', 'All losses']);
+  });
+
+  it('words a win’s flags plainly', () => {
+    expect(worthTexts(wins[1]).map((flag) => flag.text)).toEqual(['After a mulligan', 'Against your toughest matchup']);
+    expect(worthTexts(wins[0]).map((flag) => flag.text)).toEqual(['Won at 3 life']);
+    expect(worthTexts(loss('a'))).toEqual([]);
+  });
+
+  it('counts the wins’ tracker facts as review.py does', () => {
+    const by = (key: string, deck?: string) =>
+      tabList(
+        [
+          win('c', { outcome_reason: 'Opponent conceded', total_turns: 5 }),
+          win('l', { player_life: 5 }),
+          win('m', { mulligans: 2, opponent_deck: 'Mono-Red Aggro' }),
+        ],
+        'all',
+        { filter: { kind: 'fact', key: key as 'beat_most', label: key, deck } },
+      ).map((item) => item.game_id);
+    expect(by('opponent_conceded_by_turn_6')).toEqual(['c']);
+    expect(by('won_at_low_life')).toEqual(['l']);
+    expect(by('after_mulligan')).toEqual(['m']);
+    expect(by('beat_most', 'Mono-Red Aggro')).toEqual(['m']);
+  });
+
+  it('builds the wins’ tracker rows, win rates and words', () => {
+    const data = winData(wins);
+    const saw = winsSaw(data)!;
+    expect(lossesSaw(data)).toBeNull();
+    expect(winTrackerRows(saw).map((row) => row.label)).toEqual(['Opponent conceded by turn 6', 'After a mulligan', 'Won at 5 life or less']);
+    expect(winSideText(saw.play)).toEqual({ rate: '63%', detail: 'won · 5 of 8' });
+    expect(winSidesBeforeText(saw, data.period)).toBe('The 7 days before: won 50% on the play, no games on the draw.');
+    expect(stripSummary(data)).toBe('5 wins, oldest first: 1 reviewed, 4 not reviewed.');
+    expect(repeatsDescription(data.period, true)).toBe('The last 7 days, against the 7 days before. Pick a row to see its wins.');
+    expect(gamesWord(1, true)).toBe('1 win');
+  });
+
+  it('keeps Worth a look’s count after a write', () => {
+    const data = winData(wins);
+    expect(data.worth_a_look_count).toBe(2);
+    expect(withChanges(data, { w1: { reasons: ['Great win'] } }).worth_a_look_count).toBe(1);
+    // The losses' payload never gains the field.
+    expect('worth_a_look_count' in withChanges(reviewData([loss('a')]), { a: { reasons: ['Tilted'] } })).toBe(false);
   });
 });

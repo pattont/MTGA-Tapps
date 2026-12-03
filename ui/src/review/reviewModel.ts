@@ -1,7 +1,7 @@
 /**
  * The Review page's pure parts: periods, the lists behind the tabs, the
- * reason chips a loss offers, what a write changes before the page reads
- * again, the rows of What repeats and their wording.
+ * reason chips a loss (or a win) offers, what a write changes before the page
+ * reads again, the rows of What repeats and their wording.
  */
 import type {
   LossState,
@@ -13,7 +13,46 @@ import type {
   ReviewPeriod,
   SideRate,
   TrackerSaw,
+  TrackerSawWins,
+  WinSideRate,
+  WorthKey,
 } from './reviewApi';
+
+// --- losses or wins ---------------------------------------------------------
+
+/** The page's side: the wins' payload says `result: "win"`, the losses' nothing. */
+export function isWins(data: Pick<ReviewData, 'result'>): boolean {
+  return data.result === 'win';
+}
+
+/** "loss" / "losses", or "win" / "wins". */
+export function gamesWord(count: number, wins: boolean): string {
+  if (wins) return `${count} ${count === 1 ? 'win' : 'wins'}`;
+  return `${count} ${count === 1 ? 'loss' : 'losses'}`;
+}
+
+/** The wins' tracker figures, or null on the losses' payload. */
+export function winsSaw(data: Pick<ReviewData, 'result' | 'tracker_saw'>): TrackerSawWins | null {
+  return isWins(data) ? (data.tracker_saw as TrackerSawWins) : null;
+}
+
+/** The losses' tracker figures, or null on the wins' payload. */
+export function lossesSaw(data: Pick<ReviewData, 'result' | 'tracker_saw'>): TrackerSaw | null {
+  return isWins(data) ? null : (data.tracker_saw as TrackerSaw);
+}
+
+/** A win's flags as its pills say them: "Won at 3 life", "After a mulligan", "Against your toughest matchup". */
+export function worthTexts(loss: Pick<ReviewLoss, 'worth_a_look' | 'player_life'>): { key: WorthKey; text: string }[] {
+  return (loss.worth_a_look ?? []).map((key) => ({
+    key,
+    text:
+      key === 'low_life'
+        ? `Won at ${loss.player_life ?? 'low'} life`
+        : key === 'mulligan'
+          ? 'After a mulligan'
+          : 'Against your toughest matchup',
+  }));
+}
 
 // --- periods ----------------------------------------------------------------
 
@@ -45,9 +84,9 @@ function capitalize(text: string): string {
 }
 
 /** What Repeats' line: "Last 30 days, against the 30 days before. Pick a row to see its losses." */
-export function repeatsDescription(period: Pick<ReviewPeriod, 'days' | 'before' | 'label'>): string {
+export function repeatsDescription(period: Pick<ReviewPeriod, 'days' | 'before' | 'label'>, wins = false): string {
   const before = beforeText(period);
-  return `${capitalize(period.label)}${before ? `, against ${before}` : ''}. Pick a row to see its losses.`;
+  return `${capitalize(period.label)}${before ? `, against ${before}` : ''}. Pick a row to see its ${wins ? 'wins' : 'losses'}.`;
 }
 
 // --- dates and words ----------------------------------------------------------
@@ -304,6 +343,7 @@ export function withChanges(data: ReviewData, changes: Readonly<Record<string, L
     nothing_to_learn: lossGames.filter((loss) => loss.nothing_to_learn).length,
     with_reason: lossGames.filter((loss) => loss.reasons.length > 0).length,
     oldest_unreviewed: oldest ? { game_id: oldest.game_id, started_at: oldest.started_at } : null,
+    ...(isWins(data) ? { worth_a_look_count: tabList(lossGames, 'worth').length } : {}),
   };
 }
 
@@ -324,7 +364,8 @@ export function toggledReasons(
 
 // --- the list -----------------------------------------------------------------
 
-export type ReviewTab = 'to_review' | 'reviewed' | 'all';
+/** Losses: To review, Reviewed, All losses. Wins: Worth a look, Reviewed, All wins. */
+export type ReviewTab = 'to_review' | 'worth' | 'reviewed' | 'all';
 
 export type FactKey =
   | 'after_two_losses'
@@ -335,7 +376,16 @@ export type FactKey =
   | 'land_streak'
   | 'lost_to_most'
   /** Put down to luck (Unlucky) with lands that looked normal. */
-  | 'unlucky_lands_normal';
+  | 'unlucky_lands_normal'
+  /** Wins: the opponent conceded by turn 6. */
+  | 'opponent_conceded_by_turn_6'
+  /** Wins: at 5 life or less. */
+  | 'won_at_low_life'
+  /** Wins: against the deck beaten most. */
+  | 'beat_most';
+
+/** A win at this life or less is "Won at N life" (review.py `LOW_LIFE`). */
+export const LOW_LIFE = 5;
 
 export type LossFilter =
   | { kind: 'reason'; label: string }
@@ -348,6 +398,12 @@ export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string): boolean 
       return loss.after_two_losses;
     case 'conceded_by_turn_6':
       return /^You conceded/u.test(loss.outcome_reason ?? '') && loss.total_turns !== null && loss.total_turns <= 6;
+    case 'opponent_conceded_by_turn_6':
+      return /^Opponent conceded/u.test(loss.outcome_reason ?? '') && loss.total_turns !== null && loss.total_turns <= 6;
+    case 'won_at_low_life':
+      return loss.player_life !== null && loss.player_life <= LOW_LIFE;
+    case 'beat_most':
+      return Boolean(deck) && loss.opponent_deck === deck;
     case 'after_mulligan':
       return loss.mulligans >= 1;
     case 'mana_screw':
@@ -371,7 +427,7 @@ export function matchesFilter(loss: ReviewLoss, filter: LossFilter | null): bool
   return hasFact(loss, filter.key, filter.deck);
 }
 
-/** The tab a filter shows its losses on: a reason under Reviewed, a tracker fact under All losses. */
+/** The tab a filter shows its games on: a reason under Reviewed, a tracker fact under All losses (or All wins). */
 export function tabForFilter(filter: LossFilter): ReviewTab {
   return filter.kind === 'reason' ? 'reviewed' : 'all';
 }
@@ -380,6 +436,8 @@ export function tabForFilter(filter: LossFilter): ReviewTab {
  * The cards a tab lists, newest first unless `oldestFirst`. To review leaves
  * out the quick concessions (they fold into one row) and keeps the losses
  * reviewed since the tab opened (`kept`), so a pick can be seen and undone.
+ * Worth a look (wins) is the unreviewed wins the tracker flags, quick wins
+ * aside, with the same `kept`.
  */
 export function tabList(
   losses: readonly ReviewLoss[],
@@ -392,6 +450,7 @@ export function tabList(
     if (tab === 'all') return true;
     if (tab === 'reviewed') return loss.reviewed;
     if (kept.has(loss.game_id)) return true;
+    if (tab === 'worth') return !loss.reviewed && !loss.quick && (loss.worth_a_look?.length ?? 0) > 0;
     return !loss.reviewed && !loss.quick;
   });
   return options.oldestFirst ? [...list].reverse() : list;
@@ -404,7 +463,29 @@ export function quickToFold(losses: readonly ReviewLoss[]): ReviewLoss[] {
 
 export function tabCounts(losses: readonly ReviewLoss[]): Record<ReviewTab, number> {
   const reviewed = losses.filter((loss) => loss.reviewed).length;
-  return { to_review: losses.length - reviewed, reviewed, all: losses.length };
+  const worth = tabList(losses, 'worth').length;
+  return { to_review: losses.length - reviewed, worth, reviewed, all: losses.length };
+}
+
+/** The tab a side opens on: To review for losses; Worth a look for wins when it has any, else All wins. */
+export function defaultTab(data: Pick<ReviewData, 'result' | 'loss_games'>): ReviewTab {
+  if (!isWins(data)) return 'to_review';
+  return tabCounts(data.loss_games).worth > 0 ? 'worth' : 'all';
+}
+
+/** The tabs a side shows, in order. */
+export function tabsFor(wins: boolean): { id: ReviewTab; label: string }[] {
+  return wins
+    ? [
+        { id: 'worth', label: 'Worth a look' },
+        { id: 'reviewed', label: 'Reviewed' },
+        { id: 'all', label: 'All wins' },
+      ]
+    : [
+        { id: 'to_review', label: 'To review' },
+        { id: 'reviewed', label: 'Reviewed' },
+        { id: 'all', label: 'All losses' },
+      ];
 }
 
 /** The cards shown first, and how many more each Show more adds. */
@@ -428,8 +509,18 @@ export const STATE_LABELS: Record<LossState, string> = {
   quick: 'Quick concession',
 };
 
+/** The wins' words for a state: nothing is owed, so "Not reviewed", and a quick game is a quick win. */
+export const WIN_STATE_LABELS: Record<LossState, string> = {
+  ...STATE_LABELS,
+  to_review: 'Not reviewed',
+  quick: 'Quick win',
+};
+
 /** The strip's words for a screen reader: "73 losses, oldest first: 1 reviewed, 72 to review." */
-export function stripSummary(data: Pick<ReviewData, 'losses' | 'reviewed' | 'to_review'>): string {
+export function stripSummary(data: Pick<ReviewData, 'losses' | 'reviewed' | 'to_review' | 'result'>): string {
+  if (isWins(data)) {
+    return `${gamesWord(data.losses, true)}, oldest first: ${data.reviewed} reviewed, ${data.to_review} not reviewed.`;
+  }
   return `${data.losses} ${data.losses === 1 ? 'loss' : 'losses'}, oldest first: ${data.reviewed} reviewed, ${data.to_review} to review.`;
 }
 
@@ -494,6 +585,42 @@ export function trackerRows(saw: TrackerSaw): TrackerRow[] {
     { key: 'land_streak', label: 'Land streak', ...saw.land_streak },
   ];
   return rows.filter((row) => row.count > 0 || (row.before ?? 0) > 0);
+}
+
+/** The wins' fact rows: opponent conceded by turn 6, after a mulligan, won at 5 life or less; 0 now and 0 before left out. */
+export function winTrackerRows(saw: TrackerSawWins): TrackerRow[] {
+  const mulligan = saw.after_mulligan;
+  const fiveOrFewer = mulligan.to_five_or_fewer;
+  const rows: TrackerRow[] = [
+    { key: 'opponent_conceded_by_turn_6', label: 'Opponent conceded by turn 6', ...saw.opponent_conceded_by_turn_6 },
+    {
+      key: 'after_mulligan',
+      label: 'After a mulligan',
+      sub: fiveOrFewer ? `${fiveOrFewer} to five or fewer` : 'none to five or fewer',
+      count: mulligan.count,
+      before: mulligan.before,
+      by_week: mulligan.by_week,
+    },
+    { key: 'won_at_low_life', label: `Won at ${LOW_LIFE} life or less`, ...saw.won_at_low_life },
+  ];
+  return rows.filter((row) => row.count > 0 || (row.before ?? 0) > 0);
+}
+
+/** "63% won · 30 of 48", or null for a side with no games. */
+export function winSideText(side: WinSideRate): { rate: string; detail: string } | null {
+  if (!side.games || side.win_rate === null) return null;
+  return { rate: `${Math.round(side.win_rate)}%`, detail: `won · ${side.wins} of ${side.games}` };
+}
+
+/** "The 30 days before: won 60% on the play, 52% on the draw." */
+export function winSidesBeforeText(saw: TrackerSawWins, period: Pick<ReviewPeriod, 'days' | 'before'>): string | null {
+  const before = beforeText(period);
+  const play = saw.play.before;
+  const draw = saw.draw.before;
+  if (!before || !play || !draw) return null;
+  const part = (side: WinSideRate, name: string) =>
+    side.games && side.win_rate !== null ? `${Math.round(side.win_rate)}% on the ${name}` : `no games on the ${name}`;
+  return `${capitalize(before)}: won ${part(play, 'play')}, ${part(draw, 'draw')}.`;
 }
 
 /** "58% lost · 32 of 55", or "No games" for a side with none. */
