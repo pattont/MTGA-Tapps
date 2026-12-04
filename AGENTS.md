@@ -1378,7 +1378,8 @@ Primary code paths:
     stored, the last turn in the event log (`ended_turn`, no longer read by the report,
     which takes it from `/api/game`'s timeline), the submitted deck's colours, cards.scryfall.io
     urls for the hand and the two backdrop cards from the local id cache (else the
-    printing's `set/number`), and recorded games' replay facts. The page asks for it
+    printing's `set/number`), recorded games' replay facts and `match_result` (the match's
+    stored result, None without one or without the columns). The page asks for it
     when Share is clicked (`api.fetchGameShare`; a failure, or no answer within
     `SHARE_EXTRAS_TIMEOUT_MS`, is null and the dialog uses the page's own wording) and the dialog
     waits for it with `use()` inside the page's Suspense, so its text starts from the
@@ -1414,6 +1415,25 @@ Primary code paths:
     change it with the report. `share/chunk.test.ts` reads the sources: only the loader
     imports `share/pdf/index`, and nothing the dialog or the game page imports reaches
     @react-pdf.
+    Whole match: for a game of a Bo3 with two or more recorded games (`match_games`;
+    `share/matchReport.matchChoiceOf`, else nothing changes) the PDF tab has a This game
+    ("Game 2 of 3") | Whole match ("3 games") radio group, This game on every open, never
+    remembered, disabled while a PDF is made, with "Saved as <file>" beside it. Whole
+    match passes `wholeMatch: true` (and, while the AI Coach switch is on, `otherReviews`,
+    the other games' saved answers, read by the dialog only once Whole match is chosen;
+    the switch is offered when any game has one) and the file is `matchFileBase`:
+    the game's `gameFileBase` + `-match`. `share/pdf/index.ts` then reads the other games'
+    `/api/game` + `/api/game/share` four at a time (an unreadable game is null, never an
+    error) and `pdf/matchModel.ts` builds the match: each readable game's own
+    `buildReportModel`, unchanged, plus a summary (`matchResultText`: the stored result
+    first, else two game wins, else "Game score 1–1"; a stored result the score does not
+    show says the match ended early; `matchGameLine` per game, "details not available"
+    for one that could not be read, its turns only when `turnFacts` agree, the game's
+    `sideboard_changes`). `MatchReport.tsx` is a summary page, then each game's page 1,
+    AI Coach pages and turn table headed "Game N · …", every header "MATCH REPORT" with
+    page numbers through the file; one image lookup for the whole file (the shares'
+    cards merged). The drawing shows the summary and a stacked sheet per game. The
+    one-game report and its options are unchanged.
   - The saved AI Coach answer in the PDF: the dialog reads `GET
     /api/ai-review?kind=game&game_id=` (`ai/aiApi.fetchGameReviews`) once as it opens, in
     the background (4 s limit; a Download clicked first waits for it), and takes the
