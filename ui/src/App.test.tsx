@@ -2188,7 +2188,7 @@ describe('App', () => {
     expect(watch).toHaveAttribute('href', '#/replay/game-1?return=%23%2Fgame%2Fgame-1%3Freturn%3D%2523overview');
     expect(watch).toHaveClass('replay-link-button', 'replay-link-reconstructed', 'replay-wide-only');
     expect(watch).toHaveAttribute('title', 'Reconstructed from the event log (approximate board)');
-    ['Turn Timing', 'Draw Quality', 'Life Totals', 'Opening Hand', 'Drawn Cards', 'Cards Played', 'Opponent Deck', 'Timeline'].forEach((sectionName) => {
+    ['Turn Timing', 'Draw Quality', 'Life Totals', 'Opening Hand', 'Your Deck', 'Drawn Cards', 'Cards Played', 'Opponent Deck', 'Timeline'].forEach((sectionName) => {
       expect(screen.getByRole('heading', { name: sectionName })).toBeInTheDocument();
     });
     expect(screen.queryByRole('table', { name: 'Turn timing' })).not.toBeInTheDocument();
@@ -2234,7 +2234,9 @@ describe('App', () => {
     expect(timelineSection).toHaveTextContent('[0:20] [Mouse Mentor]Creature2/1');
     expect(screen.getByRole('link', { name: 'Boros Mouse' })).toHaveAttribute('href', '#/deck/Boros%20Mouse');
     expect(screen.getByRole('link', { name: 'Opponent' })).toHaveAttribute('href', '#/opponent/Opponent');
-    expect(screen.getAllByRole('button', { name: /^Collapse / })).toHaveLength(10);
+    // The fixture saved no decklist: Your Deck says so in one sentence.
+    expect(screen.getByText('No decklist was saved for this game.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Collapse / })).toHaveLength(11);
 
     const timingToggle = screen.getByRole('button', { name: 'Collapse Turn Timing' });
     await user.click(timingToggle);
