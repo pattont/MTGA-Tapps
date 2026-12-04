@@ -1205,6 +1205,8 @@ export interface GameDetail {
   participant_stats: GameParticipantStatsRow[];
   library_events?: GameLibraryEvent[];
   opening_hand: GameOpeningHandRow[];
+  /** Local card picture urls for the kept hand, by display name; only the cards the tracker knows. */
+  opening_hand_images?: Record<string, string>;
   mulligan_hands?: MulliganHand[];
   drawn: GameDrawnCardRow[];
   draw_quality: GameDrawQuality;

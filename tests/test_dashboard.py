@@ -1839,6 +1839,52 @@ def test_game_detail_groups_mulligan_hands_in_order(tmp_path):
     ]
 
 
+def test_game_detail_gives_the_kept_hand_local_pictures_by_name(tmp_path, monkeypatch):
+    from mtga_tracker import card_art
+
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            insert into game_opening_hand_cards (
+                game_id, participant_id, hand_position, copy_number, display_name, type_category
+            )
+            values ('game-1', 'player-1', 2, 1, 'Shock (Instant)', 'Instant')
+            """
+        )
+    asked = []
+
+    def images(arena_id=None, name=None):
+        asked.append(name)
+        url = None if name == "Mountain" else "https://cards.scryfall.io/normal/front/a/b/shock.jpg"
+        return {"image_url": url, "art_url": None, "print": None}
+
+    monkeypatch.setattr(card_art, "card_images", images)
+
+    detail = game_detail(db_path, "game-1")
+
+    # Keyed by the hand's own display name, looked up by the clean card name;
+    # a card with no local picture is left out for the page to look up.
+    assert asked == ["Mountain", "Shock"]
+    assert detail["opening_hand_images"] == {
+        "Shock (Instant)": "https://cards.scryfall.io/normal/front/a/b/shock.jpg"
+    }
+
+
+def test_game_detail_has_no_hand_pictures_key_when_none_is_known(tmp_path, monkeypatch):
+    from mtga_tracker import card_art
+
+    def images(arena_id=None, name=None):
+        raise RuntimeError("no card data")
+
+    monkeypatch.setattr(card_art, "card_images", images)
+
+    detail = game_detail(_sample_dashboard_db(tmp_path), "game-1")
+
+    assert "opening_hand_images" not in detail
+    assert [row["display_name"] for row in detail["opening_hand"]] == ["Mountain"]
+
+
 def test_game_detail_marks_flood_when_over_half_of_draws_are_lands(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     with sqlite3.connect(db_path) as conn:

@@ -171,6 +171,7 @@ An AI can now give you a second opinion on a game, read your last losses with a 
 
 ### Game Detail
 
+- **Your opening hand as cards.** The Opening Hand section shows the hand you kept as card pictures, in hand order, in place of the table. A line above counts it by type ("7 cards · 3 Lands · 2 Creatures · 2 Instants"), hovering a card shows it full size and clicking opens its card page. Mulliganed hands are still listed above it.
 - **Deck size and how many cards were left in each library.** Combat & Resources → Cards has two new rows for you and your opponent: **Deck size** (your opponent's counted from Arena's opening hand and library, so you can spot a 61-card or 80-card deck, and shown for past games too) and **Library left at the end**, from Arena's own count of each library. A game that ended right after a mill too big for Arena to log in full shows a dash rather than a number that might be wrong, and so do games recorded before this version. The deck page shows the average library left.
 
 ### Faster with a long history

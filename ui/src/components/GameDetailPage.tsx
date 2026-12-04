@@ -20,7 +20,6 @@ import {
   type DeckChangeCard,
   type GameDetail,
   type GameDrawnCardRow,
-  type GameOpeningHandRow,
   type GameParticipant,
   type GameParticipantStatsRow,
   type OpponentVisibleCardRow,
@@ -52,6 +51,7 @@ import {
   withScryShare,
 } from './CombatGroupColumns';
 import { CardLink } from './CardLink';
+import { OpeningHandCards } from './OpeningHandCards';
 import { ColorPips } from './ColorPips';
 import { CommanderVersus } from './CommanderPanel';
 import { Section } from './Section';
@@ -105,24 +105,6 @@ function manaColumn<T extends { mana: CardManaInfo | null; mana_cmc: number | nu
     sortValue: (row) => row.mana_cmc,
   };
 }
-
-const openingColumns: Column<WithMana<GameOpeningHandRow>>[] = [
-  { key: 'hand_position', header: '#', numeric: true },
-  {
-    key: 'display_name',
-    header: 'Card',
-    render: (row) => <CardLink cardName={row.display_name} />,
-    sortValue: (row) => row.display_name,
-  },
-  manaColumn(),
-  {
-    key: 'type_category',
-    header: 'Type',
-    render: (row) => <TypeChip type={row.type_category} />,
-    sortValue: (row) => row.type_category,
-  },
-  { key: 'copy_number', header: 'Copy', numeric: true },
-];
 
 const drawnColumns: Column<WithMana<GameDrawnCardRow>>[] = [
   {
@@ -1391,11 +1373,10 @@ export function GameDetailPage({
             Mulligan history is not available for this game; only the kept hand below was saved.
           </p>
         ) : null}
-        <SortableTable
-          caption={mulliganHands.length > 0 ? 'Kept hand' : 'Opening hand'}
-          columns={openingColumns}
-          getRowKey={(row) => `${row.hand_position}-${row.display_name}`}
-          rows={withMana(detail.opening_hand)}
+        <OpeningHandCards
+          cards={detail.opening_hand}
+          images={detail.opening_hand_images ?? {}}
+          label={mulliganHands.length > 0 ? 'Kept hand' : 'Opening hand'}
         />
       </Section>
 

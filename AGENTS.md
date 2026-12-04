@@ -2101,6 +2101,16 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - Stack output should distinguish spells/abilities put on the stack from `[resolved]`, `[countered]`, or inferred no-resolution states.
 - Do not show normal single-item stack resolves if they add noise; show stack details when another item is added above an existing item or a spell/ability does not resolve normally.
 - Opening hand should be captured whenever a full visible hand is available before gameplay begins, then persisted to `game_opening_hand_cards`.
+  Game Detail's Opening Hand section draws the kept hand as card pictures, not a table
+  (`components/OpeningHandCards.tsx`: a by-type count line from pure `ui/src/openingHand.ts`
+  (lands first), then the cards in hand order, seven across and four under 760 px, each
+  an `ai/ReviewParts` `CardPicture` inside a `CardLink` to its card page with the site's
+  hover preview; the mulligan history above it stays chips). The game payload's
+  `opening_hand_images` (`dashboard._opening_hand_images`: display name → local
+  cards.scryfall.io url from `card_art.card_images`, no request) holds only the cards the
+  id cache knows and is left out when it knows none, so `opening_hand` rows are unchanged;
+  a card without one is looked up once by the page (`ai/cardImages`, throttled) and is a
+  name tile until found.
 - SQLite analytics should support future dashboards. Prefer structured tables over stuffing summary text into one blob.
 - Game Detail marks Flood from the land count only: more than 50% post-opening land draws
   (at least six draws), a land share clearly above the deck's expected rate (opening hand

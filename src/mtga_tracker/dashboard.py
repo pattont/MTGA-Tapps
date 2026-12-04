@@ -1106,6 +1106,43 @@ def _card_image_url(arena_id: Optional[int], card_name: Optional[str]) -> Option
     return None
 
 
+def _opening_hand_images(
+    conn: sqlite3.Connection, game_id: str, participant_id: Any
+) -> Dict[str, str]:
+    """The kept hand's card pictures, by the hand's display name.
+
+    Local cards.scryfall.io urls from the id cache (``card_art.card_images``):
+    no request is made, and a card the cache does not know is left out, so the
+    page looks that one up itself. Best effort: any failure is no pictures.
+    """
+    images: Dict[str, str] = {}
+    try:
+        from . import card_art
+
+        rows = conn.execute(
+            """
+            SELECT h.display_name, c.arena_id
+            FROM game_opening_hand_cards h
+            LEFT JOIN cards c ON c.id = h.card_id
+            WHERE h.game_id = ? AND h.participant_id = ?
+            ORDER BY h.hand_position
+            """,
+            (game_id, participant_id),
+        ).fetchall()
+        for name, arena_id in rows:
+            if not name or name in images:
+                continue
+            url = card_art.card_images(
+                int(arena_id) if isinstance(arena_id, int) else None,
+                _clean_card_name(str(name).strip()),
+            ).get("image_url")
+            if url:
+                images[name] = url
+    except Exception:  # noqa: BLE001 - pictures never cost the game page
+        return {}
+    return images
+
+
 def _is_registered_list_game(game_number: Any) -> bool:
     """Whether a game's submitted main deck is the deck's registered list.
 
@@ -5573,6 +5610,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                 (game_id, player_participant_id),
             )
         )
+        opening_hand_images = _opening_hand_images(conn, game_id, player_participant_id)
         try:
             mulligan_hand_rows = _dict_rows(
                 conn.execute(
@@ -6004,6 +6042,10 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
         "timeline": timeline,
         "life_curve": life_curve,
     }
+    # The kept hand's card pictures: only the ones known locally, so a game
+    # with none answers as before.
+    if opening_hand_images:
+        payload["opening_hand_images"] = opening_hand_images
     # The Review page's reasons (review_store): only with its tables, so an
     # older database's payload is what it was.
     review_fields = review_store.game_fields(
