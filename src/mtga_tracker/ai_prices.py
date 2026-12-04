@@ -90,7 +90,7 @@ _LITELLM_OWNERS = {
 CLOUD_PROVIDERS = tuple(MODELS_DEV_PROVIDERS)
 
 #: What "a typical game review" means in Settings' price table: the prompt and
-#: reply sizes measured on real games (docs/SECOND_OPINION.md, Cost).
+#: reply sizes measured on real games (docs/AI_COACH.md, Cost).
 TYPICAL_GAME_REVIEW = {
     "input_tokens": 3000,
     "expected_output": 800,

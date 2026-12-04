@@ -139,7 +139,7 @@ for all time; `by_week` aligned with `weeks`).
 | `older_tags` | `[{label, reason: str\|null, tags: [{tag, games}], games, to_add}]` | Most games first. |
 | `notes_without_reason` | `[{game_id, started_at, note, deck, opponent_deck}]` | Losses in view with a note and no reason, newest first, at most 3. |
 
-`LossRow` is the coach report's loss row (`coach_report._loss_rows`) plus the
+`LossRow` is the deck report's loss row (`coach_report._loss_rows`) plus the
 review fields:
 
 | Field | Type |
@@ -160,7 +160,7 @@ review fields:
 | `expected_lands_seen` | float \| null |
 | `flags` | [`flood` \| `screw` \| `land_streak`] (raw flags; use `suggested` and the Draw Status order for one verdict) |
 | `note` | str, the player's note as stored (the page edits it) |
-| `tags` | [str], tags as the coach report shows them (names taken out) |
+| `tags` | [str], tags as the deck report shows them (names taken out) |
 | `reasons` | [str], in the offer list's order |
 | `suggested` | [str], `["Flood"]`, `["Mana screw"]` or `[]` |
 | `nothing_to_learn`, `reviewed`, `quick`, `after_two_losses` | bool |
@@ -270,11 +270,11 @@ the page title-cases it for display and sends it as the label). A tag whose
 losses all hold the group's reason is left out, and a group with no tag left
 is not offered. `to_add` = losses of the group still lacking the reason.
 
-### Coach report and AI prompts
+### Deck report and AI prompts
 
 A game's picked reasons follow its tags, without one a tag already says (by
-`fold`), through `review_store.tags_with_reasons`: in the coach report's
-`loss_games[].tags` (so the coach PDF, the losses review prompt and its strip
+`fold`), through `review_store.tags_with_reasons`: in the deck report's
+`loss_games[].tags` (so the deck report PDF, the losses review prompt and its strip
 show them), and in a game review prompt's `Tags:` line. They pass the same
 name rule as the tags. With no reasons every payload and prompt is unchanged.
 
@@ -334,7 +334,7 @@ beat_most: (Count & {opponent_deck, colors}) | null}`. The key `loss_games`
 holds the wins; `losses`, `to_review` and the other counts count wins.
 Without the parameter the payload is byte for byte what it was before
 (checked with `scripts/dashboard_payloads.py` on a copy of a real database:
-every losses and coach report dump identical; a win's Game Detail changes its
+every losses and deck report dump identical; a win's Game Detail changes its
 `reason_options` to the win side's, as intended). The dump adds
 `review.wins-30`.
 
@@ -366,7 +366,7 @@ losses.
   `POST /api/game/annotation`, which replaces note and tags together: send the
   game's tags back unchanged), + Your own reason, Nothing to learn, the Game
   details, Share and Replay pills (Replay is `ReplayLink` over `replay`, opened
-  in a new tab), a "Second opinion saved" badge from `has_second_opinion`. Game
+  in a new tab), an "AI Coach" badge from `has_second_opinion`. Game
   details opens a recap over the page from `GET /api/game?id=`. Unreviewed
   quick concessions fold into one row with "Mark as nothing to learn" (the
   bulk write with their ids). "Showing N of M" with Show more.
@@ -412,6 +412,6 @@ two losses in a row, 13 conceded by turn 6, 10 after a mulligan, 8 mana screw,
 them as Flood only (the mockup counted the raw flag). Every existing payload
 of `scripts/dashboard_payloads.py` is identical before and after on a database
 without the tables; with them, only Game Detail gains its three fields. All
-time on a 13,640-game scaled copy builds in about 1.6 s (the coach report's
-loss rows, mostly the name rule, take most of it; the coach report pays the
+time on a 13,640-game scaled copy builds in about 1.6 s (the deck report's
+loss rows, mostly the name rule, take most of it; the deck report pays the
 same), the last 30 days in 34 ms.

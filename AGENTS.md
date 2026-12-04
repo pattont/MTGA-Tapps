@@ -361,7 +361,7 @@ Primary code paths:
   by `match_results`' rule (`match_finished`), else it is `left_out`; `inferred_matches`
   counts the counted ones settled from a 1-0 stop. The matches with a
   game in view are picked first, then all their games read (a match is judged whole).
-- `src/mtga_tracker/coach_report.py`: the coach report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0`
+- `src/mtga_tracker/coach_report.py`: the deck report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0`
   (`handle_get` answers `(status, bytes)`: the body is encoded once, through
   `cached_response`; read-only; `hide_names` defaults to 1). No AI: it works with every AI
   switch off, and only its saved answers follow the switches. One deck
@@ -389,9 +389,9 @@ Primary code paths:
   `losses_review` holds the newest: summary, patterns with their game letters, luck note,
   next steps (or a plain text), model and date, and `games` (each letter's date, opponent
   deck, colours, play/draw, turns and ending, read by `_loss_rows`), its words through the
-  name rule with the names of the losses it read. The dialog offers "Saved second
-  opinions" when either is there; the PDF prints the losses review first on the Second
-  opinions page (its heading "Your N newest losses of M, read together", "An AI opinion
+  name rule with the names of the losses it read. The dialog offers "Saved AI Coach
+  answers" when either is there; the PDF prints the losses review first on the AI Coach
+  page (its heading "Your N newest losses of M, read together", "An AI opinion
   from game summaries, <model>, <date>", the patterns, luck, next steps and the key to the
   letters), and on page 1 when no game review is in it.
   `tests/test_scaling_tools.py` reads it over more games than SQLite binds, and
@@ -403,7 +403,7 @@ Primary code paths:
 - `src/mtga_tracker/review.py` / `review_store.py`: the Review page's data and storage
   (payload contract: `docs/plans/REVIEW_PAGE.md`; reference: `docs/REVIEW.md`). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
   through `cached_response` with today's date in the key; read-only; no period = all
-  time; a period with no losses answers zeros) gives every loss in view as the coach
+  time; a period with no losses answers zeros) gives every loss in view as the deck
   report's loss row (`coach_report._loss_rows`, names hidden, `with_reasons=False`) plus
   `reasons`, `suggested`, `nothing_to_learn`, `state`, `reviewed`, `quick` (ended by turn
   1), `after_two_losses`, `has_second_opinion` (only while Game review is on), `replay`
@@ -417,7 +417,7 @@ Primary code paths:
   `notes_without_reason`, and `filter_options` (`dashboard._filter_option_lists`, the
   Overview's Deck and Format choices, which the snapshot reads too). `result=win` (also
   `wins`; anything else is the losses) gives the same payload over the wins
-  (`_loss_rows(outcome="win")`, which the coach report never asks for): `result: "win"`,
+  (`_loss_rows(outcome="win")`, which the deck report never asks for): `result: "win"`,
   the win side's `reasons`, `suggested` and `after_two_losses` always empty and false,
   `older_tags` empty, each row's `worth_a_look` (`_worth_a_look`, the one rule: `low_life`
   at `LOW_LIFE` 5 or less, `mulligan`, `toughest_matchup` against `toughest_matchup`, the
@@ -525,8 +525,8 @@ Primary code paths:
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
   by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). Gold is
-  what the player picked (and the game page's gold Share look), `--ai` only the Second
-  opinion badge, `--replay` only the replay link.
+  what the player picked (and the game page's gold Share look), `--ai` only the AI
+  Coach badge, `--replay` only the replay link.
 - `src/mtga_tracker/replay_bookmarks.py`: replay bookmarks, the moments the player marks
   in a replay with an optional note (table `replay_bookmarks`, migration 48; reference
   `docs/REVIEW.md` Bookmarks, anchor `docs/REPLAY_FORMAT.md` Bookmarks). The anchor is
@@ -580,7 +580,7 @@ Primary code paths:
   `tests/fixtures/name_rule_cases.json` (`expected` writes `{opponent}`, `{you}`, `{your}`,
   each side in its own words); `ui/vite.config.ts` lets the vitest suite read that folder
   (`server.fs.allow`). Change the rule in both, with a shared case. Reference:
-  `docs/SECOND_OPINION.md` (Names).
+  `docs/AI_COACH.md` (Names).
 - `src/mtga_tracker/ai_settings.py`: Settings → AI, settings.json section `"ai"`
   (`DEFAULTS`: `enabled`, `game_review`, `sideboard_plan`, `losses_review` on;
   `local_context_tokens` 4096 of `CONTEXT_CHOICES`, `local_timeout_seconds` 600 of
@@ -610,7 +610,7 @@ Primary code paths:
   /api/settings` `ai` also carries `review_counts` (saved answers per kind), and each
   price entry's typical review uses the model's own medians once it has five reported
   game reviews (`ai_usage.calibrations`, `calibrated: true`). `#/settings?section=<id>`
-  scrolls to that element once Settings has loaded (Second opinion's "Set up in Settings
+  scrolls to that element once Settings has loaded (the AI Coach's "Set up in Settings
   → AI" links to `settings-ai-group`). Pure helpers in
   `ui/src/ai/aiCost.ts` (`formatCost`: "under 0.1¢", "about 0.4¢", "about 2¢", "about
   $1.25", ", at most …", "Free, runs on this computer") and `ui/src/ai/aiModel.ts`
@@ -618,7 +618,7 @@ Primary code paths:
   `ui/src/ai/aiApi.ts`. The Settings page's shared helpers live in
   `ui/src/components/settings/` (`settingsShared.ts`, `StatusBadge.tsx`), and
   `FeatureSwitch` takes `disabled`. Reference for the whole feature (the four parts,
-  what is sent, cost, checks, routes, local models): `docs/SECOND_OPINION.md`.
+  what is sent, cost, checks, routes, local models): `docs/AI_COACH.md`.
 - `src/mtga_tracker/ai_prices.py`: what AI requests cost, from public price lists; no
   price file is bundled or kept by anyone. Sources per model: xAI's own model list when
   Settings loads it (`note_api_prices`, cents per 100 million tokens: 20000 is $2.00 per
@@ -671,7 +671,7 @@ Primary code paths:
   /api/ai-usage?month=`. `calibration(db, provider, model, kind)`: characters per token,
   median visible reply and median reasoning from reported rows, None under 5;
   `calibrations(db, kind)` is the same for every model at once, plus `median_input`.
-- `src/mtga_tracker/ai_reviews.py`: saved Second Opinion answers (`ai_reviews`).
+- `src/mtga_tracker/ai_reviews.py`: saved AI Coach answers (`ai_reviews`).
   `save_review`, `remove` (one id, a kind, or all; the usage log keeps its rows) and
   `merge_reviews` (a backup merge adds answers it lacks by `(kind, game_id, own_deck,
   opponent, created_at, model)`, usage_id NULL; called from `backup.merge_snapshot_into`)
@@ -679,9 +679,9 @@ Primary code paths:
   tables and `DatabaseBusy` (503). `list_reviews(db, kind=, game_id=, own_deck=,
   opponent=)` (`opponent` is `COLLATE NOCASE`; newest first, each
   with `reply` (the checked JSON), `text`, `scope` and `usage` from its `ai_usage` row,
-  `provider_label` short: "OpenAI"), `latest_for_games(conn, ids)` (the coach report,
+  `provider_label` short: "OpenAI"), `latest_for_games(conn, ids)` (the deck report,
   `_in_chunks`), `latest_losses(conn, deck)` (the deck's newest losses review against
-  every opponent, `opponent IS NULL`; the coach report) and `counts` read only when the
+  every opponent, `opponent IS NULL`; the deck report) and `counts` read only when the
   tables exist.
 - `src/mtga_tracker/ai_prompts.py`: what a game review sends. `build_game_prompt(db,
   game_id, question, budget_tokens=, chars_per_token=, max_tokens=)` reads
@@ -732,7 +732,7 @@ Primary code paths:
   name among them raises LookupError); the record and the losses newest first. Under
   `MIN_LOSSES` (3) `TooFewLosses` (a ValueError, "needs 3 losses"; 422
   `too_few_losses`). The newest `n` (`LOSS_COUNTS` 5 / 10 / 20, default 10) are read in a
-  fixed number of statements, never per game: the coach report's `_loss_rows` (so each
+  fixed number of statements, never per game: the deck report's `_loss_rows` (so each
   loss reads exactly as its `loss_games` row), `game_card_summary` for both seats and the
   printed `game_events` casts and life rows, all through `_in_chunks`. Each loss is a
   block lettered A (newest) on (`letter`): date, format, opponent deck and colours, play
@@ -787,7 +787,7 @@ Primary code paths:
   `dropped`; a kind outside play / deck / matchup / luck becomes null; at most 5 patterns
   and 3 next steps. Every text field is cut to `MAX_FIELD_CHARS` (2,000); JSON with
   nothing usable left after the checks is `plain`. Nothing retries.
-- `src/mtga_tracker/ai_review_api.py`: Second Opinion's routes and its one job, for the
+- `src/mtga_tracker/ai_review_api.py`: the AI Coach's routes and its one job, for the
   kinds `game` (`{kind, game_id, question?}`), `sideboard` (`{kind, deck, group |
   opponent_deck}`) and `losses` (`{kind, deck, n?, group? | opponent_deck?}`, `n` 5, 10
   or 20, 10 when left out; neither opponent field for every opponent). `GET
@@ -800,7 +800,7 @@ Primary code paths:
   digest is not the one in its `scope`; images of the cards they name) and
   `?kind=losses&deck=[&group= | &opponent_deck=]` (`losses_list`: the reviews for that deck
   and opponent key, every opponent's only without one; `loss_count` and `record` over the
-  games in scope; `loss_games`, the coach report's rows of the losses the newest reviews
+  games in scope; `loss_games`, the deck report's rows of the losses the newest reviews
   read, by game id); the lists live in `ai_review_lists.py`. `GET /api/ai-review/job?id=`,
   `POST
   .../estimate` (size, cut and `cost` from cached prices and `ai_usage.calibration`; no
@@ -813,7 +813,7 @@ Primary code paths:
   and remove by id or all, check the master only; `job` checks the job's kind); POSTs
   are local-origin JSON of at most 64 KB (`dashboard.py`: 403 for another origin or
   content type, 400 for a bad body), and only remove and a saved
-  answer clear the response cache (the coach report reads answers). Refusals are
+  answer clear the response cache (the deck report reads answers). Refusals are
   `Refused` subclasses with `status` and `code` (`Disabled` 403 `disabled`, `Busy` 409
   `busy`, `NoProvider` 409 `no_provider`, `NotReady` 409 `NOT_READY`, `TooLong` 422
   `too_long`, `NameRefused` 422 `name_left`, `NoDecklist` 422 `no_decklist`, `TooFew` 422
@@ -841,17 +841,17 @@ Primary code paths:
   (`matchup_sideboard._newest_decklist`) are both known and differ. `losses_list(db, deck,
   group, names)`: the reviews saved under `ai_losses.opponent_key` (every opponent's only
   when no opponent is asked), `loss_count` and `record` from `ai_losses.scoped_games` (a
-  group with no name in scope leaves them 0), and `loss_games`, the coach report's rows
+  group with no name in scope leaves them 0), and `loss_games`, the deck report's rows
   (`ai_losses.loss_rows`) of the losses the newest reviews read, by game id, so the strip
   shows current data, never the model's. `images` are local cards.scryfall.io urls
   (`card_art.card_images` by Arena id from the `cards` table, at most 80 names from the
   newest 10 reviews: each moment's card and the game's hands, or the cards a plan names).
   `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
   false`.
-- `ui/src/ai/`: Game Detail's Second opinion (`SecondOpinionSection.tsx`, drawn `embedded`
+- `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`, drawn `embedded`
   inside the notes section `game-notes`, under the player's reasons, note, tags and
-  bookmarks and before the Timeline: a rule, then its own h4 heading with the AI tag, the
-  saved line and the view switch; the section is titled "Notes & Second Opinion" while it
+  bookmarks and before the Timeline: a rule, then its own h4 heading "AI Coach" (no AI tag
+  beside it), the saved line and the view switch; the section is titled "Notes & AI Coach" while it
   is drawn (`onAvailable`) and "Notes & Tags" otherwise, and the sidebar's `game-notes`
   entry "Notes" leads to it; without `embedded` it is a section of its own; not rendered
   while `status.features.game` is false). States: no
@@ -893,10 +893,10 @@ Primary code paths:
   with an Against select of Every opponent and the opponent groups of the deck's Matchups
   rows with 3 or more losses, `lossOpponents`) and on a matchup page's Overview tab when
   the filters name your deck, after "Your decks against it" / "What they played" and
-  before Latest games (`matchup-losses-review`, that group or name, titled "Second
-  opinion on your losses to <name>"). Absent while Losses review is off or with fewer than
+  before Latest games (`matchup-losses-review`, that group or name, titled "AI Coach on your
+  losses to <name>"). Absent while Losses review is off or with fewer than
   3 losses in scope. A Last 5 / 10 / 20 losses select (the saved review's number until
-  changed); ready (what it reads, the cost line, What is sent, ✦ Get a second opinion);
+  changed); ready (what it reads, the cost line, What is sent, ✦ Ask the AI Coach);
   running (`JobProgress`, "your losses"); saved: the badge with the date and actual cost,
   the selects and Look again in the header, "The 10 newest of 19 losses, as short
   summaries. Point at a pattern to light up its games. Looking again: <cost>", the strip of
@@ -1386,12 +1386,12 @@ Primary code paths:
     change it with the report. `share/chunk.test.ts` reads the sources: only the loader
     imports `share/pdf/index`, and nothing the dialog or the game page imports reaches
     @react-pdf.
-  - The saved second opinion in the PDF: the dialog reads `GET
+  - The saved AI Coach answer in the PDF: the dialog reads `GET
     /api/ai-review?kind=game&game_id=` (`ai/aiApi.fetchGameReviews`) once as it opens, in
     the background (4 s limit; a Download clicked first waits for it), and takes the
     newest answer; any failure (403 while AI or Game review is off, 404, an empty list,
-    no reply) is none, and the dialog works as before. With one, the PDF tab shows a
-    **Second opinion** switch (marked AI), on every time the dialog opens and never
+    no reply) is none, and the dialog works as before. With one, the PDF tab shows an
+    **AI Coach** switch, on every time the dialog opens and never
     remembered; ticked, `downloadGameReport` gets `review` and the report adds
     `ReviewPages.tsx` after page 1 and before the turn table (the verdict card with the
     confidence meter, the question and its answer, a card per moment with its turn chip,
@@ -1401,8 +1401,8 @@ Primary code paths:
     drawing adds the page. Unticked or with none, the options and the report are what
     they were before. `pdf/review.ts` (pure) shapes the row: every free-text part goes
     through the note's name scrubber in `model.ts` (`nameScrubber`: `scrubNames`, then
-    `printable`). `pdf/reviewParts.tsx` draws a review and the coach report's Second
-    opinions pages use it too; the AI colour is the theme's `ai` / `aiTint` /
+    `printable`). `pdf/reviewParts.tsx` draws a review and the deck report's AI Coach
+    pages use it too; the AI colour is the theme's `ai` / `aiTint` /
     `aiBorder`, an unlucky tag `unlucky`. No AI request is made for the report.
   - react-pdf, worth knowing: `@react-pdf/renderer` is pinned to 4.9.0 exactly and
     `package.json` `overrides` hold its `@react-pdf/*` sub-packages and `jay-peg` at the
@@ -1420,18 +1420,18 @@ Primary code paths:
     Mana symbol font cut to the cost symbols, in `ui/src/share/pdf/fonts/`, both SIL OFL
     1.1 with their licence files beside them; Vite emits them as separate assets fetched
     only when a report is made.
-- `ui/src/coach/`: the **Coach report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
-  opened by a Coach report button beside Copy Arena Deck on the deck page and in All Games'
+- `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
+  opened by a Deck Report button beside Copy Arena Deck on the deck page and in All Games'
   filter row): deck ("All decks" first), Period (7 / 30 / 90 / All / From–To, starting from
   the page's filters; the page's format is passed through), Include (Summary and matchups;
-  Losses with notes and tags, all or only noted; each loss's turn table; Saved second
-  opinions, marked AI, offered only when `reviews_available` and off until ticked, which
+  Losses with notes and tags, all or only noted; each loss's turn table; Saved AI Coach
+  answers, offered only when `reviews_available` and off until ticked, which
   asks again with `reviews=1`), Privacy (Hide
   opponents' names, on every time it opens and never remembered; Show my name as
   <nickname>), Light/Dark, Download PDF. Nothing in it is remembered. It reads
   `/api/coach-report` (`coachApi.ts`) whenever the choices change and only the answer to
   the choices on screen counts, so a PDF never carries names the switch hid. The file is
-  `share/fileName.coachFileBase({deck, until})`: `<deck>-coach-<yyyy-mm-dd>` (the deck's
+  `share/fileName.coachFileBase({deck, until})`: `<deck>-report-<yyyy-mm-dd>` (the deck's
   tags kept), the period's last day. The PDF (`coach/pdf/`: `model.ts` pure
   `coachReportModel`, `CoachPageOne.tsx`, `CoachLosses.tsx`, `chrome.tsx` footer and
   running header, `CoachReport.tsx`, `render.ts`, `index.ts` `downloadCoachReport`)
@@ -1439,9 +1439,9 @@ Primary code paths:
   `TurnPages` (which takes `heading`, `chrome` and `top` for it; the game report passes
   none). Letter, like the game report. Page 1: header, six tiles, What stands out, the
   matchups with win bars beside the losses with notes (tinted cards), draw quality, the
-  ten newest losses (with saved second opinions included, the newest one's teaser under
+  ten newest losses (with saved AI Coach answers included, the newest one's teaser under
   What stands out, `CoachReviews.tsx` `ReviewTeaser`); then every listed loss (head
-  repeated on each page, a noted row tinted among the others), the Second opinions pages
+  repeated on each page, a noted row tinted among the others), the AI Coach pages
   (each headed with an AI mark and "An AI opinion from the game log, <model>, <date>",
   a game review drawn with the game report's `share/pdf/reviewParts.tsx`),
   and, when ticked, each loss's turn table read from `/api/game` and
@@ -1923,7 +1923,7 @@ Primary code paths:
   never to refuse an install), reports `blocked-by-windows` instead of
   `install-not-applied`. The gate (`busy_reasons`): a game in progress or seen/ended
   within 120 s, a native deck transfer, a collection export, or a backup restore block
-  every install; Arena running and a Second Opinion request on its way
+  every install; Arena running and an AI Coach request on its way
   (`second-opinion`) block auto-install only (a manual restart confirms first).
   See `docs/RELEASING.md` for the release side (`scripts/make_update_manifest.py`,
   the `manifest` CI job, the `UPDATE_SIGNING_KEY` secret).
@@ -2472,7 +2472,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`shown_name`; a rename rule on it shows the rule's name), with the plain
   color label as fallback. Its usage is logged (`ai_usage`) after the name, on its thread;
   a failed log write never costs the name.
-  **User-started (Second Opinion: the game review, the sideboard plan and the losses
+  **User-started (the AI Coach: the game review, the sideboard plan and the losses
   review, `ai_review_api.py`):** only from a click while that feature's switch is on.
   One request per click (plus the same retry, and the one resend without
   `reasoning_effort` when a model refuses it), never queued, repeated or retried on its own.
@@ -2481,24 +2481,24 @@ Preserve these behaviors unless the user explicitly changes requirements:
   size and estimated cost are shown before the click, and the reported usage is logged after.
   A suggested sideboard plan never becomes the player's plan on its own:
   only their click saves it, through `POST /api/sideboard-plans`.
-- Second Opinion's answers and usage: a reply is checked before it is saved (turns, cards,
+- The AI Coach's answers and usage: a reply is checked before it is saved (turns, cards,
   the decklist, the losses' letters; `ai_replies.py`) and what the check drops is listed
   with it; a page never shows a fact the model wrote where the database has it (a moment's
   log lines, a plan's confidence, a loss's figures come from the games). A failed,
   cancelled or empty reply saves no answer (a request that went out is still logged; a
   cancelled one only when the provider had counted it). Turning a feature off hides its answers and never
   deletes them; deleting answers (Settings, `POST /api/ai-review/remove`) and a reset never
-  delete `ai_usage` rows, and a backup merge never adds usage rows. The coach report needs no
+  delete `ai_usage` rows, and a backup merge never adds usage rows. The deck report needs no
   AI and works with every switch off; only its saved answers follow the switches. The
-  game report (Share → PDF) is the same: its saved second opinion is one local read,
+  game report (Share → PDF) is the same: its saved AI Coach answer is one local read,
   printed only while Game review is on and the switch is ticked. The
-  reference is `docs/SECOND_OPINION.md`; keep it current with these modules.
+  reference is `docs/AI_COACH.md`; keep it current with these modules.
 - Settings → AI decides what each page shows and what each route answers (keep the pages,
   the routes and the guide's table in step):
 
-  | | Game Detail / Sideboard guide / deck and matchup pages | Coach report dialog | Share → PDF | Deck AI | Routes |
+  | | Game Detail / Sideboard guide / deck and matchup pages | Deck Report dialog | Share → PDF | Deck AI | Routes |
   | --- | --- | --- | --- | --- | --- |
-  | Master off | no AI section or button; Settings' cards greyed and `inert` | no Saved second opinions | no Second opinion switch | no request | every `/api/ai-review*` route but status 403; `deck-ai/models` 400; no price lookup |
+  | Master off | no AI section or button; Settings' cards greyed and `inert` | no Saved AI Coach answers | no AI Coach switch | no request | every `/api/ai-review*` route but status 403; `deck-ai/models` 400; no price lookup |
   | Master on, feature off | that feature's section or button gone | no option for that kind | no switch (Game review off) | its own switch | that kind's routes 403 (remove by id or all, and cancel, still answer) |
   | Feature on, no provider | the section explains the feature and links to Settings → AI (the plan's button is that link) | offered when saved answers exist | offered when the game has one | "No API key" tag when on | lists and estimate 200 (`provider_ready: false`); start 409 `no_provider` |
   | Feature on, provider ready | the cost line and the button | offered when saved answers exist | offered when the game has one | its own switch | start 202, or 409 `busy` / 422 refusals |
@@ -2725,7 +2725,7 @@ Important tables:
   `ai_store.py` / `ai_usage.py` above). `ai_usage` is one row per AI request with the
   provider's counts, the prices used and `cost_usd`; it is in `RESET_KEPT_TABLES` (money
   already spent, which a reset must not hide; the Reset page's kept list says so).
-  `ai_reviews` holds saved Second Opinion answers (`ai_reviews.py`); it is in
+  `ai_reviews` holds saved AI Coach answers (`ai_reviews.py`); it is in
   `RESET_TABLES` (the answers describe games a reset deletes). Both are in
   `MERGE_SKIP_TABLES`: usage is never merged, and a backup's answers are added by
   `ai_reviews.merge_reviews`. Readers check the tables exist; the dashboard never creates

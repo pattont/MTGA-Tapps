@@ -28,8 +28,8 @@ holds **Back to dashboard** and **To review** (**Wins** on the wins).
   Land streak as the game page says, and a loss that came after two losses in
   a row). Under it, **What decided it?** with the reason chips, Add a note,
   Your own reason, Nothing to learn, and three buttons: **Game details**,
-  **Share** and **Watch replay**. A loss with a saved AI game review says
-  **Second opinion saved**.
+  **Share** and **Watch replay**. A loss with a saved AI game review carries an
+  **AI Coach** badge.
   - **Game details** opens a recap of the game over the page, to help you
     remember it; the list, the tab and where you were stay as they were. Its
     header holds the title ("Loss to <their deck>") and, beside it, **Previous
@@ -185,5 +185,5 @@ in the backup is offered on both; a backup's bookmarks are added to the same
 games, each found again among this database's event rows, and one already here
 is not added twice). **Reset tracker data** deletes the reasons, the Nothing to
 learn marks and the bookmarks with the games, and keeps your own reasons. Picked
-reasons also appear beside a game's tags in the coach report and in what a
-second opinion reads. Nothing on this page is sent anywhere.
+reasons also appear beside a game's tags in the deck report and in what the
+AI Coach reads. Nothing on this page is sent anywhere.

@@ -48,7 +48,7 @@ evidence still shows and the plan card says "Open the tracker once to save plans
 
 While Settings → AI and its **Sideboard plan** switch are on, and the deck's newest list
 has a sideboard, the tab can ask your AI provider for a plan (see
-[Second Opinion](SECOND_OPINION.md); the provider, prices and usage log are
+[AI Coach](AI_COACH.md); the provider, prices and usage log are
 shared with the game review).
 
 - **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan;
@@ -161,7 +161,7 @@ the local plan winning a clash (`sideboard_plans.merge_plans`).
   64 KB or a field out of bounds, 409 without the tables, 503 when the database stays
   busy. One `BEGIN IMMEDIATE` transaction under `game_derived.WRITE_LOCK`; a save does
   not clear the response cache.
-- The AI suggestion's routes are Second Opinion's: `POST /api/ai-review/estimate`,
+- The AI suggestion's routes are the AI Coach's: `POST /api/ai-review/estimate`,
   `/preview` and `/start` with `{kind: "sideboard", deck, group | opponent_deck}`, and
   `GET /api/ai-review?kind=sideboard&deck=&group=` (each saved suggestion with `stale`).
   See `ai_review_api.py`.

@@ -182,7 +182,7 @@ version and file locations. Below it:
   and the creators [Deck Finder](#deck-finder) follows.
 - **AI**: one switch for every AI feature, the AI provider (key, model and
   prices), and a switch for [Deck AI](#ai-deck-identification-optional) and each
-  [Second Opinion](#second-opinion-optional) feature.
+  [AI Coach](#ai-coach-optional) feature.
 - **Streaming**: a link to the [Stream Kit](#stream-kit-obs-widgets) page, which has
   its own icon at the top right.
 - **Your data**: [backup & restore](#backup--restore) and
@@ -786,14 +786,14 @@ has the same reasons, and both list the moments you bookmarked in the game's
 replay. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
-## Second Opinion (optional)
+## AI Coach (optional)
 
-An AI can give you a second opinion on your games, using the same provider as
+The AI Coach reads your games and tells you what it sees, using the same provider as
 Deck AI: your own key (OpenAI, Anthropic, Google or xAI) or a model on your
 computer (Ollama or LM Studio). Nothing is sent until you click.
 
-- **On a game.** Game Detail has a **Second opinion** section. Ask a question if
-  you like ("Should I have kept this hand?") and click **Get a second opinion**.
+- **On a game.** Game Detail has an **AI Coach** block under your notes. Ask a question if
+  you like ("Should I have kept this hand?") and click **Ask the AI Coach**.
   The answer picks out the turns that decided the game, each with a link to
   that turn in the timeline and in the replay, and is saved with the game.
 - **On your losses.** A deck's page (and an opponent deck's page, for your deck)
@@ -815,13 +815,13 @@ It is optional. **Settings → AI** has one switch that turns every AI feature
 off (Deck AI included) and a switch for each feature; off, no AI button or
 section is shown and nothing is sent to any provider.
 
-**Coach report.** A **Coach report** button on each deck page and on All Games
-makes a PDF of a deck's results for a period, for a coach or a friend: your
-record, what stands out, your matchups and every loss with your notes. It needs
-no AI, hides opponents' names by default, and can include your saved second
-opinions.
+**Deck Report.** A **Deck Report** button on each deck page and on All Games
+makes a PDF of a deck's results for a period, to share with a friend or someone
+helping you improve: your record, what stands out, your matchups and every loss
+with your notes. It needs no AI, hides opponents' names by default, and can
+include your saved AI Coach answers.
 
-The [Second Opinion guide](docs/SECOND_OPINION.md) covers what is sent, what it
+The [AI Coach guide](docs/AI_COACH.md) covers what is sent, what it
 costs, the checks on each answer and the settings.
 
 ## Quick start
@@ -915,9 +915,9 @@ Network requests are limited to the features that use them:
   **Settings → Deck naming**).
 - Enabled AI deck identification sends revealed opponent card names to your
   chosen provider after a tracked game, with the retry exception described above.
-- [Second Opinion](#second-opinion-optional) sends one request to your chosen
+- The [AI Coach](#ai-coach-optional) sends one request to your chosen
   provider each time you click for one, with no player names in it (the
-  [guide](docs/SECOND_OPINION.md) lists what is sent). While AI is on with a
+  [guide](docs/AI_COACH.md) lists what is sent). While AI is on with a
   hosted provider, model prices are looked up from the public models.dev list
   (or LiteLLM's) when you open Settings or pick a model, at most once a day for a
   price already known; until your key is saved, only your own pick looks one up. **Settings → AI** turns all of it off.
@@ -1007,7 +1007,7 @@ actions save game notes/tags
 (`/api/game/annotation`), review reasons (`/api/game/reasons`, `/api/review/reasons`,
 `/api/review/reasons/from-tags`), opponent deck names (`/api/game/deck-name`,
 `/api/deck-renames`, `/api/deck-renames/remove`) and settings (`/api/settings/*`), ask for
-or delete second opinions (`/api/ai-review/*`), run Deck Finder
+or delete AI Coach answers (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
 (`/api/deck-downloader/launch`), and start collection exports
 (`/api/collection/export`). `/api/db/reset` clears the analytics database
@@ -1110,7 +1110,7 @@ guidance lives.
 - [Buy on Paper guide](docs/BUY_ON_PAPER.md) — price sources, store links and the off switch
 - [Deck names guide](docs/DECK_NAMES.md) — opponent deck names, the Matchups section and the daily file
 - [Sideboard guide reference](docs/SIDEBOARD_GUIDE.md) — sideboard plans, the Bo3 evidence and the overlay's between-games plan
-- [Second Opinion guide](docs/SECOND_OPINION.md) — the AI reviews and the coach report: what is sent, cost, checks and settings
+- [AI Coach guide](docs/AI_COACH.md) — the AI reviews and the deck report: what is sent, cost, checks and settings
 - [Review guide](docs/REVIEW.md) — the Review page: what it shows, what counts as reviewed, the reasons and where they are stored
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release
 

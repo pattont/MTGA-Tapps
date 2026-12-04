@@ -1,14 +1,14 @@
-# Second Opinion: local-model validation
+# AI Coach: local-model validation
 
-Second Opinion (the game review, the AI sideboard plan, the losses review and the coach
-report) is built; its behaviour is described in the [reference guide](../SECOND_OPINION.md).
+The AI Coach (the game review, the AI sideboard plan, the losses review and the deck
+report) is built; its behaviour is described in the [reference guide](../AI_COACH.md).
 One task is left: running it on local models, which needs a Mac and a Windows PC with
 model servers installed.
 
 ## What is left
 
 1. Run every item of the guide's checklist,
-   [Local-model validation: not run yet](../SECOND_OPINION.md#local-model-validation-not-run-yet),
+   [Local-model validation: not run yet](../AI_COACH.md#local-model-validation-not-run-yet),
    on macOS (Apple silicon) and on a Windows PC, with Ollama and with LM Studio, and record
    the results in that section of the guide (replacing "not run yet").
 2. From the results, adjust these four values, each in its own commit with its tests
