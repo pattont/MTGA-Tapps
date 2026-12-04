@@ -101,6 +101,10 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 
 - **A Deck naming card** under Features, on by default. The names come from one file the tracker downloads from GitHub (the MTGA-Tapps-DeckNames repository) at most once a day, and a copy ships with the app, so naming works offline and before the first download. Nothing about your games is sent. Switching it off stops the download; naming goes on with the file you have. Restore defaults switches it back on. The file is built from untapped.gg ladder data and MTGOFormatData's archetype rules (MIT).
 
+### Game Detail
+
+- **Your Deck: the deck you played, as stacked cards.** A new section between Opening Hand and Drawn Cards shows the list the game was played with, counted by type on top ("60 cards · 24 Lands · 17 Creatures ..."), then a stack for each type, creatures first and lands last, cheapest first. The cards lie on top of each other like a deck list on a table, each showing its name and cost, with the count beside it and the last card of each stack whole; a long stack continues in a second column. Hovering a card shows it full size and clicking opens its card page. A card whose picture is not there yet shows its name and cost on a strip. The sideboard follows under a line, a Brawl deck starts with its commander, and in game 2 or 3 of a Best-of-3 it is the deck after sideboarding.
+
 ### Fixes
 
 - Traditional Draft and Traditional Sealed matches are recorded as best-of-three. They were labelled best-of-one.

@@ -2144,6 +2144,20 @@ Preserve these behaviors unless the user explicitly changes requirements:
   id cache knows and is left out when it knows none, so `opening_hand` rows are unchanged;
   a card without one is looked up once by the page (`ai/cardImages`, throttled) and is a
   name tile until found.
+  Your Deck (`game-deck`, between Opening Hand and Drawn Cards) draws the game's deck as
+  stacked cards (`components/GameDeckStacks.tsx`, pure rules in `ui/src/gameDeck.ts`):
+  the by-type count line (commander in, sideboard out), then a stack per `TYPE_GROUPS`
+  type (commander first, lands last), each by mana value (the page's mana map) then
+  name, at most `MAX_STRIPS_PER_COLUMN` (14) cards a column, split evenly; the sideboard
+  under a rule. Each card is its picture overlapped by the next so only its title bar
+  shows (`--deck-strip`, a negative percent margin), the last whole; the count sits in a
+  gutter left of the strip; a card with no picture yet is a name-and-cost strip of the
+  same height (the column clips, so a covered picture never shows below strips). Each is
+  a `CardLink` named "4 Shock, Instant". The payload's `deck_cards`
+  (`dashboard._game_deck_cards`: the player's `game_deck_cards`, names through
+  `_clean_card_name`, variants merged, plus the Brawl commanders as `deck_zone`
+  `commander`) and `deck_card_images` (`_local_card_images`, as `opening_hand_images`)
+  are left out when empty; the deck's names join `card_mana`. No decklist: one sentence.
 - SQLite analytics should support future dashboards. Prefer structured tables over stuffing summary text into one blob.
 - Game Detail marks Flood from the land count only: more than 50% post-opening land draws
   (at least six draws), a land share clearly above the deck's expected rate (opening hand
