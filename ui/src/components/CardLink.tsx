@@ -19,6 +19,7 @@ import {
   previewImageHasFailed,
   rememberFailedPreviewImage,
 } from '../cardPreview';
+import { nameKey, rememberedCard } from '../cardImageStore';
 import { formatCardName } from '../format';
 import { cardRouteHash } from '../routes';
 
@@ -38,12 +39,17 @@ function CardLinkPreview({
   previewOnly = false,
   ...anchorProps
 }: CardLinkProps) {
-  const previewUrl = cardPreviewImageUrl(cardName);
+  // A picture this browser already found (a page's batched lookup) needs no
+  // request, and its answer said whether the card is drawn sideways.
+  const remembered = rememberedCard(nameKey(cardName));
+  const previewUrl = remembered?.urls.normal ?? cardPreviewImageUrl(cardName);
   const displayName = formatCardName(cardName);
   const [open, setOpen] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(() => previewImageHasFailed(previewUrl));
-  const [orientation, setOrientation] = useState(() => cachedCardPreviewOrientation(cardName));
+  const [lookedUpOrientation, setOrientation] = useState(() => cachedCardPreviewOrientation(cardName));
+  const knownOrientation = remembered?.urls.normal ? (remembered.wide ? 'landscape' : 'portrait') : null;
+  const orientation = knownOrientation ?? lookedUpOrientation;
   const {
     context,
     elements,
@@ -71,7 +77,7 @@ function CardLinkPreview({
   ]);
 
   useEffect(() => {
-    if (!open || !cardName.includes('//')) {
+    if (!open || !cardName.includes('//') || knownOrientation) {
       return;
     }
     const controller = new AbortController();
@@ -83,7 +89,7 @@ function CardLinkPreview({
         }
       });
     return () => controller.abort();
-  }, [cardName, open]);
+  }, [cardName, open, knownOrientation]);
 
   return (
     <>

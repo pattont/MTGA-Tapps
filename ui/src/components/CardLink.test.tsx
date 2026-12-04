@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { cardPreviewImageUrl, cardPreviewMetadataUrl } from '../cardPreview';
 import { CardLink } from './CardLink';
+import { clearRememberedImages, nameKey, rememberCard } from '../cardImageStore';
 
 describe('CardLink', () => {
   it('mounts a full card image only after the hover delay and closes after exit', async () => {
@@ -113,6 +114,27 @@ describe('CardLink', () => {
       expect.objectContaining({ headers: { Accept: 'application/json' } }),
     );
     vi.unstubAllGlobals();
+  });
+
+  it('draws a picture this browser already found, with no request, sideways when Scryfall said so', async () => {
+    const cardName = 'Fire // Ice';
+    const cdn = 'https://cards.scryfall.io/normal/front/1/2/fire-ice.jpg?1';
+    rememberCard(nameKey(cardName), { normal: cdn }, { wide: true });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const user = userEvent.setup();
+      render(<CardLink cardName={cardName} />);
+      await user.hover(screen.getByRole('link', { name: 'Fire / Ice' }));
+
+      const preview = await screen.findByRole('tooltip');
+      expect(preview).toHaveAttribute('data-card-orientation', 'landscape');
+      expect(screen.getByRole('img', { name: 'Fire / Ice card preview' })).toHaveAttribute('src', cdn);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      clearRememberedImages();
+    }
   });
 });
 

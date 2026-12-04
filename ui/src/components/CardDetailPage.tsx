@@ -6,6 +6,7 @@ import {
   previewImageHasFailed,
   rememberFailedPreviewImage,
 } from '../cardPreview';
+import { nameKey, rememberedImage } from '../cardImageStore';
 import { formatPercent } from '../dashboardData';
 import { formatCardName, formatNumber } from '../format';
 import { DeckLink } from './DeckLink';
@@ -224,7 +225,9 @@ export function CardDetailPage({
     { label: 'Your Games', value: formatNumber(detail.all_usage.player_games_seen) },
     { label: 'Opponent Games', value: formatNumber(detail.all_usage.opponent_games_seen) },
   ];
-  const cardImageUrl = cardPreviewImageUrl(detail.card_name);
+  // A picture this browser already found needs no request to Scryfall's API.
+  const cardImageUrl =
+    rememberedImage(nameKey(detail.card_name), 'normal') ?? cardPreviewImageUrl(detail.card_name);
   const canShowImage =
     failedImageCard !== detail.card_name && !previewImageHasFailed(cardImageUrl);
   const imageLoaded = loadedImageCard === detail.card_name;
