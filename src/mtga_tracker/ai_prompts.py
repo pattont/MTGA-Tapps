@@ -363,6 +363,15 @@ def clean_question(question: Optional[str]) -> Optional[str]:
     return text[:QUESTION_MAX] if text else None
 
 
+def question_is_note(question: Optional[str], note: Any) -> bool:
+    """Whether the question is the game's saved note: the game page asks with
+    the note's text, and the same words are then sent once. Compared with
+    whitespace collapsed and case ignored."""
+    asked = clean_question(question)
+    written = " ".join(str(note or "").split())
+    return bool(asked) and asked.casefold() == written.casefold()
+
+
 # --------------------------------------------------------------------------
 # The game prompt
 
@@ -497,6 +506,10 @@ def game_prompt_from_detail(
     ]
     asked = free(question or "", "your question") if question else ""
     _check_names(parts, opponent_names + player_names)
+    # Asked with the note's own words: the QUESTION block carries them, so the
+    # note is not sent twice (its tags still are).
+    if question_is_note(question, annotation.get("note")):
+        note = ""
 
     sections_fixed = _fixed_sections(detail, deck_rows, own_deck, opp_deck)
     known = _known_cards(detail, deck_rows)
@@ -820,6 +833,7 @@ __all__ = [
     "build_losses_prompt",
     "build_sideboard_prompt",
     "clean_question",
+    "question_is_note",
     "preview_text",
     "tokens_for",
 ]

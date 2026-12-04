@@ -208,6 +208,64 @@ def test_a_name_left_after_the_scrub_stops_the_request(game, monkeypatch, where)
         _build_prompt(db_path, game_id, question)
 
 
+def _note_block(user):
+    blocks = [block for block in user.split("\n\n") if block.startswith("PLAYER'S NOTE")]
+    return blocks[0] if blocks else None
+
+
+def test_a_question_that_is_the_note_sends_the_words_once(game):
+    """The game page asks with the note's text: the note block then leaves the
+    words out, compared with whitespace collapsed and case ignored."""
+    db_path, game_id = game
+    _note(db_path, game_id, "Should I have kept\n my first  seven?", "mull,tilt")
+    with_note = _build_prompt(db_path, game_id)
+    asked = _build_prompt(db_path, game_id, "  should i have KEPT my first seven? ")
+    assert with_note.user.count("Should I have kept") == 1
+    assert _note_block(with_note.user) == (
+        "PLAYER'S NOTE\nShould I have kept\n my first  seven?\nTags: mull; tilt"
+    )
+    assert asked.user.count("first seven?") == 1
+    assert _note_block(asked.user) == "PLAYER'S NOTE\nTags: mull; tilt"
+    assert "QUESTION\nshould i have KEPT my first seven?\n" in asked.user
+    # Everything before the note block is what it was.
+    assert asked.user.split("PLAYER'S NOTE")[0] == with_note.user.split("PLAYER'S NOTE")[0]
+
+
+def test_a_question_that_is_the_note_without_tags_drops_the_block(game):
+    db_path, game_id = game
+    _note(db_path, game_id, "Was the attack on 4 right?")
+    asked = _build_prompt(db_path, game_id, "Was the attack on 4 right?")
+    assert _note_block(asked.user) is None
+    assert asked.user.endswith("QUESTION\nWas the attack on 4 right?\n")
+
+
+def test_another_question_or_none_keeps_the_note(game):
+    db_path, game_id = game
+    _note(db_path, game_id, "Was the attack on 4 right?")
+    other = _build_prompt(db_path, game_id, "Was the attack on 5 right?")
+    assert _note_block(other.user) == "PLAYER'S NOTE\nWas the attack on 4 right?"
+    assert "QUESTION\nWas the attack on 5 right?" in other.user
+    none = _build_prompt(db_path, game_id)
+    assert _note_block(none.user) == "PLAYER'S NOTE\nWas the attack on 4 right?"
+    assert none.user.endswith("QUESTION\nnone\n")
+
+
+def test_a_question_that_is_the_note_is_still_checked_for_names(game, monkeypatch):
+    db_path, game_id = game
+    monkeypatch.setattr(name_scrub, "scrub", lambda text, **_names: text)
+    _note(db_path, game_id, f"Why did {OPPONENT_NAME} keep?")
+    with pytest.raises(ai_prompts.NameLeft):
+        _build_prompt(db_path, game_id, f"Why did {OPPONENT_NAME} keep?")
+
+
+def test_question_is_note():
+    assert ai_prompts.question_is_note(" Keep\n or  SHIP? ", "keep or ship?")
+    assert not ai_prompts.question_is_note("Keep or ship?", "Keep or ship")
+    assert not ai_prompts.question_is_note(None, "")
+    assert not ai_prompts.question_is_note("  ", "")
+    assert not ai_prompts.question_is_note("Keep?", None)
+
+
 def test_the_question_is_capped():
     assert len(ai_prompts.clean_question("x" * 900)) == ai_prompts.QUESTION_MAX
     assert ai_prompts.clean_question("   ") is None
