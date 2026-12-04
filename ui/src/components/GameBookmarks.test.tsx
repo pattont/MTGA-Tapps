@@ -86,9 +86,31 @@ afterEach(() => {
 });
 
 describe('Game Detail: Bookmarks', () => {
+  it('folds into one line, "Bookmarks (2)", closed until clicked', async () => {
+    stub(MARKS);
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g1" backHref="#overview" />);
+    const toggle = await screen.findByRole('button', { name: 'Bookmarks (2)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: /Bookmarks in this game/ })).toBeNull();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const block = screen.getByRole('region', { name: /Bookmarks in this game/ });
+    expect(toggle).toHaveAttribute('aria-controls', block.id);
+    await user.click(toggle);
+    expect(screen.queryByRole('region', { name: /Bookmarks in this game/ })).toBeNull();
+  });
+
+  it('opens at first when the page is opened back from a bookmark\'s replay', async () => {
+    stub(MARKS);
+    render(<GameDetailPage gameId="g1" backHref="#overview" focusId="game-notes" />);
+    expect(await screen.findByRole('region', { name: /Bookmarks in this game/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bookmarks (2)' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('lists each bookmark with its turn, time and note, opening the replay at the moment and coming back to Notes', async () => {
     stub(MARKS);
-    render(<GameDetailPage gameId="g1" backHref="#overview" />);
+    render(<GameDetailPage gameId="g1" backHref="#overview" focusId="game-notes" />);
     const block = await screen.findByRole('region', { name: /Bookmarks in this game/ });
     const items = within(block).getAllByRole('listitem');
     expect(items).toHaveLength(2);
@@ -114,7 +136,7 @@ describe('Game Detail: Bookmarks', () => {
   it('removes one at once and offers Undo for a few seconds', async () => {
     const posts = stub(MARKS);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<GameDetailPage gameId="g1" />);
+    render(<GameDetailPage gameId="g1" focusId="game-notes" />);
     const block = await screen.findByRole('region', { name: /Bookmarks in this game/ });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await user.click(within(block).getByRole('button', { name: 'Remove the bookmark at turn 4' }));

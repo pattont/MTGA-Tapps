@@ -128,13 +128,13 @@ export function VerdictCard({ t, row }: { t: ReportTheme; row: GameReviewRow }) 
   );
 }
 
-/** The question as typed, and its answer when the review gave one. */
+/** What the player wrote when asking (the note, sent as the question), and its answer. */
 export function QuestionCard({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
   if (!row.question) return null;
   const structured = row.text === null;
   return (
     <Card t={t}>
-      <Kicker color={t.muted}>YOU ASKED</Kicker>
+      <Kicker color={t.muted}>YOU WROTE</Kicker>
       <Text style={{ fontSize: 9.5, fontWeight: 600, color: t.text, lineHeight: 1.4, marginTop: 3 }}>{row.question}</Text>
       {structured ? (
         <>

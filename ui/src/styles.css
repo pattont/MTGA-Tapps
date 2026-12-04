@@ -5412,21 +5412,6 @@ tbody tr:hover {
 }
 
 
-.annotation-editor {
-  display: grid;
-  gap: 10px;
-  max-width: 640px;
-  padding: 12px 16px 16px;
-}
-
-.annotation-label {
-  display: grid;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
 .annotation-note,
 .annotation-tags {
   padding: 8px 10px;
@@ -5441,12 +5426,6 @@ tbody tr:hover {
 .annotation-tags:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-.annotation-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .annotation-status {
@@ -12924,28 +12903,6 @@ select:not([multiple]):not([size]) {
   max-width: 820px;
 }
 
-.so-ask {
-  display: grid;
-  gap: 8px;
-}
-
-.so-ask textarea {
-  width: 100%;
-  min-height: 56px;
-  resize: vertical;
-  padding: 8px 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.86rem;
-}
-
-.so-ask-compact textarea {
-  min-height: 64px;
-}
-
 .so-cost-line {
   margin: 0;
   color: var(--muted);
@@ -13080,17 +13037,6 @@ select:not([multiple]):not([size]) {
   to {
     transform: rotate(360deg);
   }
-}
-
-.so-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 14px;
-  align-items: start;
-}
-
-.so-main {
-  min-width: 0;
 }
 
 .so-verdict {
@@ -13577,12 +13523,6 @@ select:not([multiple]):not([size]) {
   margin: 0;
 }
 
-.so-side {
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-
 .so-card {
   padding: 12px 14px;
   border: 1px solid var(--border);
@@ -13682,16 +13622,6 @@ select:not([multiple]):not([size]) {
   scroll-margin-top: 80px;
 }
 
-@media (max-width: 1240px) {
-  .so-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .so-side {
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  }
-}
-
 @media (max-width: 900px) {
   .so-moment {
     grid-template-columns: 52px minmax(0, 1fr);
@@ -13712,30 +13642,8 @@ select:not([multiple]):not([size]) {
 
 /* ---------- AI Coach on your losses (deck and matchup pages) ---------- */
 /* Nothing in a section touches its box: every state of the body sits in this. */
-.lr-wrap,
-.so-wrap {
+.lr-wrap {
   padding: 8px 16px 16px;
-}
-
-/* The game page draws it inside Notes, under your own notes: a rule, then its heading. */
-.so-embedded {
-  margin-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.so-embedded-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 14px 16px 0;
-}
-
-.so-embedded-head h4 {
-  margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.25;
 }
 
 .lr-body {
@@ -16009,11 +15917,314 @@ select:not([multiple]):not([size]) {
   }
 }
 
-/* Game Detail's Notes & Tags: the reasons sit above the note, inset like it. */
+/* --- Game Detail's AI Coach & Notes: one column at one width. The AI Coach
+   part first, a rule, then Your take. Every part, state and row shares the
+   section's 16 px inset; nothing is narrower or wider than its siblings. --- */
+.coach-notes {
+  display: grid;
+  min-width: 0;
+  padding: 6px 16px 16px;
+}
+
+.coach-part,
+.coach-part-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.coach-take-below {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.coach-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 22px;
+}
+
+/* The Review page's "You said" eyebrow: small caps beside a square. */
+.coach-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.coach-eyebrow::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  content: '';
+}
+
+.coach-eyebrow-ai {
+  color: var(--ai);
+}
+
+.coach-eyebrow-ai::before {
+  background: var(--ai);
+}
+
+.coach-eyebrow-take {
+  color: var(--accent-strong);
+}
+
+.coach-eyebrow-take::before {
+  background: var(--accent);
+}
+
+.coach-part-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.coach-subhead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.coach-lede {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.coach-part-body .so-error,
+.coach-part-body .so-qa,
+.coach-part-body .so-missing p {
+  margin: 0;
+}
+
+.coach-part-body .so-missing {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.coach-part-body .so-missing p {
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.coach-takeaways .so-takeaways li {
+  align-items: center;
+}
+
+.coach-part-body .so-question-text {
+  font-weight: 600;
+}
+
+.coach-ask {
+  display: grid;
+  gap: 8px;
+}
+
+.coach-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.coach-ask-row .so-cost-line {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.coach-ask > .so-fine {
+  margin: 0;
+}
+
+.coach-takeaways {
+  display: grid;
+  gap: 8px;
+}
+
+.coach-takeaway {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+.coach-takeaway-text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.coach-takeaway-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.coach-add svg,
+.coach-added svg {
+  width: 13px;
+  height: 13px;
+}
+
+.coach-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.coach-added svg {
+  color: var(--success);
+}
+
+.coach-add-note {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.coach-add-error {
+  color: var(--danger);
+}
+
+.coach-fold {
+  display: flex;
+}
+
+.coach-fold-button,
+.game-bookmarks-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.coach-fold-button:hover,
+.game-bookmarks-toggle:hover {
+  border-color: color-mix(in srgb, var(--text) 30%, var(--border));
+}
+
+.coach-fold-button svg,
+.game-bookmarks-toggle .game-bookmarks-chevron {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.coach-fold-button[aria-expanded="true"] svg,
+.game-bookmarks-toggle[aria-expanded="true"] .game-bookmarks-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach-fold-button svg,
+  .game-bookmarks-toggle .game-bookmarks-chevron {
+    transition: none;
+  }
+}
+
+.coach-full,
+.coach-full-block {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.coach-full-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.coach-full .so-race {
+  margin-top: 0;
+}
+
+/* Your take: the reasons, the note at full width, then Tags, the save status
+   and Bookmarks on one wrapping row; the open list takes a row of its own. */
+.coach-take .game-reasons {
+  padding: 0;
+}
+
+.coach-note-label {
+  display: grid;
+}
+
+.coach-note {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.coach-take-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.coach-tags-label {
+  display: flex;
+  flex: 1 1 300px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.coach-tags-label input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+/* Empty, the save status stays in the page (so Saved is announced) but takes no room. */
+.coach-note-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .game-reasons {
   display: grid;
   gap: 8px;
-  padding: 12px 16px 0;
 }
 
 .game-reasons-question {
@@ -16032,65 +16243,31 @@ select:not([multiple]):not([size]) {
 /* --- Replay bookmarks: the game page's Bookmarks, the Review card's pill and
    Game details' list. Gold is the player's mark; Open in replay stays teal. --- */
 
-.game-notes-with-bookmarks {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.85fr);
-  align-items: start;
-  gap: 0 8px;
-}
-
-@media (max-width: 1199px) {
-  .game-notes-with-bookmarks {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .game-bookmarks {
   display: grid;
+  flex: 1 0 100%;
   gap: 10px;
   min-width: 0;
-  margin: 12px 16px 16px;
   padding: 12px 16px 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
 
 .game-bookmarks-empty {
-  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.game-bookmarks-empty .bookmark-hint {
   padding: 0;
-  border: 0;
 }
 
-.bookmark-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 700;
-}
-
-.bookmark-heading svg,
-.bookmark-hint svg {
+.bookmark-hint svg,
+.game-bookmarks-toggle svg {
   width: 16px;
   height: 16px;
   flex: none;
   color: var(--accent);
-}
-
-.bookmark-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 0.74rem;
-  font-weight: 700;
 }
 
 .bookmark-list {

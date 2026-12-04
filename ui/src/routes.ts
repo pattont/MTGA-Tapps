@@ -9,7 +9,7 @@ export interface DeckRoute {
 export interface GameRoute {
   id: string;
   returnHash: string;
-  /** A section to open at: the Timeline, or Notes & Tags (back from a bookmark's replay). */
+  /** A section to open at: the Timeline, or AI Coach & Notes (back from a bookmark's replay). */
   focusId: GameFocus | null;
   /** `?share=1`: the page opens with its Share dialog open. */
   share?: true;

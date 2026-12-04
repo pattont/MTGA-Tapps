@@ -161,7 +161,7 @@ describe('AI Coach helpers', () => {
     );
     // The verdict sits above the view: not repeated.
     expect(paragraphs.map((paragraph) => paragraph.title)).toEqual([
-      'Your question first.',
+      'To what you wrote.',
       'Turn 4: Bad attack.',
       'For next time.',
     ]);

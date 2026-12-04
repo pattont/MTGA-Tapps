@@ -1723,6 +1723,23 @@ export async function saveGameAnnotation(
   return response.json() as Promise<GameAnnotation>;
 }
 
+/**
+ * The note and tags sent as the page is left: a keepalive request the browser
+ * finishes after the page has gone. Best effort, nothing is read back.
+ */
+export function saveGameAnnotationOnLeave(gameId: string, note: string, tags: string[]): void {
+  try {
+    void fetch('/api/game/annotation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ game_id: gameId, note, tags }),
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // The page is going; nothing more can be done.
+  }
+}
+
 export async function resetDatabase(confirm: string): Promise<{ ok: boolean; backup: string }> {
   const response = await fetch('/api/db/reset', {
     method: 'POST',

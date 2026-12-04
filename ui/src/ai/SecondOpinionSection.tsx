@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { AiGameReviews, AiReviewEstimate, AiReviewJob, AiReviewStatus, AiSavedReview, GameDetail } from '../api';
 import { DeckModal } from '../components/DeckModal';
-import { Section } from '../components/Section';
 import { formatDateTime } from '../format';
 import { replayState } from '../replayAvailability';
 import {
@@ -15,15 +15,16 @@ import {
 } from './aiApi';
 import { CostLine, CutNotice } from './CostLine';
 import { JobProgress } from './JobProgress';
-import { KeyMoments, Verdict, type ReviewHands } from './KeyMoments';
+import { CoachTakeaways } from './CoachTakeaways';
+import { QUESTION_MAX, questionFromNote, readFullAnswer, writeFullAnswer } from './coachNote';
+import { KeyMoments, QuestionAnswer, Verdict, type ReviewHands } from './KeyMoments';
 import { ProviderMissing, SETTINGS_AI_HASH } from './ProviderMissing';
-import { TurnText } from './ReviewParts';
 import { LIMITS_TEXT, actualCostText, formatClock, readView, writeView, type ReviewView } from './secondOpinion';
+import type { GameNote } from '../useGameNote';
 import { useAiJob } from './useAiJob';
 import { PlainReview, WrittenReview } from './WrittenReview';
 
 export const ESTIMATE_DEBOUNCE_MS = 500;
-const QUESTION_MAX = 600;
 
 interface Failure {
   message: string;
@@ -47,29 +48,37 @@ function handsOf(detail: GameDetail): ReviewHands {
   };
 }
 
+/** What the AI Coach needs of the page's note: its text, its saves, and a way to add a line. */
+export type CoachNote = Pick<GameNote, 'note' | 'version' | 'save' | 'append'>;
+
 /**
- * Game Detail's AI Coach: an AI opinion on this game, asked for with a
- * click (and an optional question), with its size and cost shown first. Not
- * rendered at all while Settings → AI or Game review is off.
+ * Game Detail's AI Coach, the first part of "AI Coach & Notes": an AI
+ * opinion on this game, asked for with a click, with its size and cost shown
+ * first. The note under it is the only text box: asking saves the note, then
+ * sends it as the question when it fits the question cap (`questionFromNote`).
+ * A saved answer shows the short version, the answer to what was written and
+ * the takeaways; the rest folds behind "Show the full answer". Not rendered at
+ * all while Settings → AI or Game review is off.
  */
 export function SecondOpinionSection({
   detail,
+  note,
   returnHash,
   onShowTurn,
-  embedded = false,
   onAvailable,
 }: {
   detail: GameDetail;
+  /** The page's note: read for the question, saved before asking, added to by a takeaway. */
+  note: CoachNote;
   /** This game page: the replay's way back. */
   returnHash: string;
   /** Scroll the Timeline to a turn and highlight it. */
   onShowTurn: (turn: number) => void;
-  /** Drawn as a block inside another section (the game page's notes), under its own heading. */
-  embedded?: boolean;
-  /** Told whether the block is drawn at all (Game review on), so the host can name its section. */
+  /** Told whether the part is drawn at all (Game review on), so the host can name its section. */
   onAvailable?: (shown: boolean) => void;
 }) {
   const gameId = detail.game.game_id;
+  const fullId = `coach-full-${useId().replace(/:/gu, '')}`;
   // undefined while loading; null from a tracker without the AI Coach.
   const [status, setStatus] = useState<AiReviewStatus | null | undefined>(undefined);
   const [reviews, setReviews] = useState<AiGameReviews | null>(null);
@@ -78,18 +87,25 @@ export function SecondOpinionSection({
   const [startedJob, setStartedJob] = useState<AiReviewJob | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [question, setQuestion] = useState('');
   const [estimate, setEstimate] = useState<AiReviewEstimate | null>(null);
   const [estimateError, setEstimateError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [view, setViewState] = useState<ReviewView>(readView);
+  const [fullOpen, setFullOpen] = useState<boolean>(readFullAnswer);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // "What is sent": the exact text, and the control to give focus back to.
   const [sent, setSent] = useState<{
     opener: HTMLElement | null;
     body: { text: string } | { error: string } | 'loading';
   } | null>(null);
+  // The note's words as the question a click would send: the estimate and the
+  // preview use the same rule, so the size and cost shown are the ones charged.
+  const question = questionFromNote(note.note);
+  const noteRef = useRef(note);
+  useEffect(() => {
+    noteRef.current = note;
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -123,7 +139,8 @@ export function SecondOpinionSection({
     return () => controller.abort();
   }, [enabled, gameId, reviewsToken]);
 
-  // The size and cost of what a click would send: on arrival and as the question changes.
+  // The size and cost of what a click would send: on arrival, as the note's
+  // question changes, and after each save (the saved note is part of what is sent).
   const firstEstimate = useRef(true);
   useEffect(() => {
     if (!enabled || !providerReady || jobId) return undefined;
@@ -147,7 +164,7 @@ export function SecondOpinionSection({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [enabled, providerReady, jobId, gameId, question]);
+  }, [enabled, providerReady, jobId, gameId, question, note.version]);
 
   const polled = useAiJob(jobId, (finished) => {
     setJobId(null);
@@ -155,7 +172,6 @@ export function SecondOpinionSection({
     setCancelling(false);
     if (!finished) return;
     if (finished.state === 'done') {
-      setQuestion('');
       setSelectedId(null);
       setFailure(null);
       setReviewsToken((token) => token + 1);
@@ -187,7 +203,10 @@ export function SecondOpinionSection({
     setFailure(null);
     setNotice(null);
     try {
-      const next = await startGameReview(gameId, question);
+      // The note first, so the model reads it as it stands; then its words as the question.
+      const asked = questionFromNote(noteRef.current.note);
+      await noteRef.current.save();
+      const next = await startGameReview(gameId, asked);
       setStartedJob(next);
       setJobId(next.id);
     } catch (error: unknown) {
@@ -212,10 +231,19 @@ export function SecondOpinionSection({
     writeView(next);
   }
 
+  function toggleFull() {
+    setFullOpen((open) => {
+      writeFullAnswer(!open);
+      return !open;
+    });
+  }
+
   async function showSent(opener: HTMLElement | null) {
     setSent({ opener, body: 'loading' });
     try {
-      const text = await previewGameReview(gameId, question);
+      const asked = questionFromNote(noteRef.current.note);
+      await noteRef.current.save();
+      const text = await previewGameReview(gameId, asked);
       setSent((current) => (current ? { ...current, body: { text } } : current));
     } catch (error: unknown) {
       const message = failureOf(error).message;
@@ -226,36 +254,23 @@ export function SecondOpinionSection({
   const structured = shown?.status === 'structured' && shown.reply ? shown.reply : null;
   const running = Boolean(job);
   const cost = shown ? actualCostText(shown) : null;
-  // The heading says AI Coach, so no separate AI tag beside it.
-  const badge = (
-    <>
-      {shown && !running ? (
-        <>
-          {shown.status === 'plain' ? <span className="so-plain-tag">Plain text</span> : null}
-          <span className="so-saved">
-            <span>
-              {shown === saved[0] ? 'Saved with this game' : 'An earlier answer'} · {formatDateTime(shown.created_at)}
-              {cost ? ` · ${cost}` : ''}
-            </span>
+  // The eyebrow says AI Coach, so no separate AI tag beside it.
+  const meta =
+    running && job ? (
+      <span className="so-clock" aria-label="Waiting for">
+        {formatClock(job.elapsed)}
+      </span>
+    ) : shown ? (
+      <span className="coach-part-meta">
+        {shown.status === 'plain' ? <span className="so-plain-tag">Plain text</span> : null}
+        <span className="so-saved">
+          <span>
+            {shown === saved[0] ? 'Saved with this game' : 'An earlier answer'} · {formatDateTime(shown.created_at)}
+            {cost ? ` · ${cost}` : ''}
           </span>
-        </>
-      ) : null}
-    </>
-  );
-  const headingAction = running && job ? (
-    <span className="so-clock" aria-label="Waiting for">
-      {formatClock(job.elapsed)}
-    </span>
-  ) : structured ? (
-    <div aria-label="View" className="so-seg" role="group">
-      <button aria-pressed={view === 'moments'} type="button" onClick={() => setView('moments')}>
-        Key moments
-      </button>
-      <button aria-pressed={view === 'written'} type="button" onClick={() => setView('written')}>
-        Written
-      </button>
-    </div>
-  ) : undefined;
+        </span>
+      </span>
+    ) : null;
 
   const failureBox = failure ? (
     <div className="so-error" role="alert">
@@ -270,138 +285,135 @@ export function SecondOpinionSection({
   ) : null;
 
   const tooLong = estimate !== null && !estimate.fits;
-  const askBox = (compact: boolean) =>
-    providerReady ? (
-      <div className={compact ? 'so-ask so-ask-compact' : 'so-ask'}>
-        <label className="so-ask-label">
-          <span className="so-visually-hidden">Your question (optional)</span>
-          <textarea
-            maxLength={QUESTION_MAX}
-            placeholder={
-              compact ? 'Ask about a turn, a play or your hand' : 'Optional: ask something (e.g. Should I have kept this hand?)'
-            }
-            rows={compact ? 3 : 2}
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-          />
-        </label>
-        {estimate ? <CutNotice estimate={estimate} /> : null}
+  const longNote = note.note.trim().length > QUESTION_MAX;
+  const askRow = providerReady ? (
+    <div className="coach-ask">
+      {estimate ? <CutNotice estimate={estimate} /> : null}
+      <div className="coach-ask-row">
+        <button className="so-button so-button-ai" disabled={starting || tooLong} type="button" onClick={() => void start()}>
+          {starting ? 'Starting…' : failure ? 'Try again' : saved.length ? 'Ask again' : '✦ Ask the AI Coach'}
+        </button>
         <CostLine error={estimateError} estimate={estimate} onShowSent={() => void showSent(document.activeElement as HTMLElement | null)} />
-        <div className="so-row">
-          <button className="so-button so-button-ai" disabled={starting || tooLong} type="button" onClick={() => void start()}>
-            {starting ? 'Starting…' : failure ? 'Try again' : saved.length ? 'Ask again' : '✦ Ask the AI Coach'}
-          </button>
-          {saved.length ? (
-            <span className="so-fine">
-              The answer replaces this one; {saved.length === 1 ? 'the earlier one stays' : 'earlier ones stay'} under
-              Earlier ({saved.length}).
-            </span>
-          ) : null}
-          {notice ? (
-            <span className="so-fine" role="status">
-              {notice}
-            </span>
-          ) : null}
-        </div>
       </div>
-    ) : (
-      <ProviderMissing missing={status?.provider_missing ?? null} />
-    );
+      {longNote ? (
+        <p className="so-fine">
+          Your note is over {QUESTION_MAX} characters, so it goes as your note, without a question.
+        </p>
+      ) : null}
+      {saved.length ? (
+        <p className="so-fine">
+          A new answer replaces this one; {saved.length === 1 ? 'this one stays' : 'earlier ones stay'} under Earlier
+          answers in the full answer.
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="so-fine" role="status">
+          {notice}
+        </p>
+      ) : null}
+    </div>
+  ) : (
+    <ProviderMissing again={saved.length > 0} missing={status?.provider_missing ?? null} />
+  );
 
   let body;
   if (running && job) {
     body = <JobProgress cancelling={cancelling} job={job} onCancel={() => void cancel()} />;
   } else if (shown) {
     body = (
-      <div className="so-grid">
-        <div className="so-main">
-          {failureBox}
-          {structured ? (
-            <>
-              <Verdict images={images} model={shown.model} providerLabel={shown.provider_label} reply={structured} />
-              {view === 'moments' ? (
-                <KeyMoments
-                  gameId={gameId}
-                  hands={hands}
-                  images={images}
-                  question={shown.question}
-                  replayAvailable={replayState(detail.game.replay) !== 'unavailable'}
-                  reply={structured}
-                  returnHash={returnHash}
-                  timeline={detail.timeline}
-                  onShowTurn={onShowTurn}
-                />
-              ) : (
-                <WrittenReview question={shown.question} reply={structured} onShowTurn={onShowTurn} />
-              )}
-            </>
-          ) : (
-            <>
-              {shown.question ? (
-                <div className="so-question so-question-plain">
-                  <span className="so-asked">You asked</span>
-                  {shown.question}
-                </div>
-              ) : null}
-              <PlainReview text={shown.text} onShowTurn={onShowTurn} />
-            </>
-          )}
+      <>
+        {failureBox}
+        {structured ? (
+          <Verdict images={images} model={shown.model} providerLabel={shown.provider_label} reply={structured} />
+        ) : null}
+        {shown.question ? (
+          <QuestionAnswer hands={hands} images={images} question={shown.question} reply={structured} onShowTurn={onShowTurn} />
+        ) : null}
+        {structured ? null : <PlainReview text={shown.text} onShowTurn={onShowTurn} />}
+        {structured && structured.takeaways.length ? (
+          <CoachTakeaways items={structured.takeaways} note={note.note} onAdd={note.append} onShowTurn={onShowTurn} />
+        ) : null}
+        <div className="coach-fold">
+          <button aria-controls={fullId} aria-expanded={fullOpen} className="coach-fold-button" type="button" onClick={toggleFull}>
+            {fullOpen ? 'Hide the full answer' : 'Show the full answer'}
+            <ChevronDown aria-hidden="true" className="coach-fold-chevron" />
+          </button>
         </div>
-        <aside className="so-side" aria-label="About this answer">
-          {structured && structured.takeaways.length ? (
-            <div className="so-card">
-              <h5>Take away</h5>
-              <ol className="so-takeaways">
-                {structured.takeaways.map((item, index) => (
-                  <li key={index}>
-                    <span>
-                      <TurnText text={item} onShowTurn={onShowTurn} />
-                    </span>
-                  </li>
-                ))}
-              </ol>
+        {fullOpen ? (
+          <div className="coach-full" id={fullId}>
+            {structured ? (
+              <div className="coach-full-block">
+                <div className="coach-full-head">
+                  <h5 className="coach-subhead">{view === 'moments' ? 'Key moments' : 'Written'}</h5>
+                  <div aria-label="View" className="so-seg" role="group">
+                    <button aria-pressed={view === 'moments'} type="button" onClick={() => setView('moments')}>
+                      Key moments
+                    </button>
+                    <button aria-pressed={view === 'written'} type="button" onClick={() => setView('written')}>
+                      Written
+                    </button>
+                  </div>
+                </div>
+                {view === 'moments' ? (
+                  <KeyMoments
+                    gameId={gameId}
+                    images={images}
+                    replayAvailable={replayState(detail.game.replay) !== 'unavailable'}
+                    reply={structured}
+                    returnHash={returnHash}
+                    timeline={detail.timeline}
+                    onShowTurn={onShowTurn}
+                  />
+                ) : (
+                  // The answer and the takeaways are shown above: the moments as prose here.
+                  <WrittenReview question={null} reply={{ ...structured, takeaways: [] }} onShowTurn={onShowTurn} />
+                )}
+              </div>
+            ) : null}
+            <div className="so-card so-limits">
+              <h5>What it could not see</h5>
+              {structured?.limits ? <p className="so-limits-model">{structured.limits}</p> : null}
+              <p>{LIMITS_TEXT}</p>
+              {structured?.dropped?.length ? (
+                <p className="so-dropped">Left out of this answer: {structured.dropped.join('; ')}.</p>
+              ) : null}
             </div>
-          ) : null}
-          <div className="so-card so-limits">
-            <h5>What it could not see</h5>
-            {structured?.limits ? <p className="so-limits-model">{structured.limits}</p> : null}
-            <p>{LIMITS_TEXT}</p>
-            {structured?.dropped?.length ? (
-              <p className="so-dropped">Left out of this answer: {structured.dropped.join('; ')}.</p>
+            {earlier.length || selectedId !== null ? (
+              <div className="so-card so-earlier">
+                <h5>Earlier answers ({saved.length - 1})</h5>
+                <ul>
+                  {saved.map((review, index) =>
+                    review.id === shown.id ? null : (
+                      <li key={review.id}>
+                        <button className="so-link" type="button" onClick={() => setSelectedId(index === 0 ? null : review.id)}>
+                          {index === 0 ? 'The latest answer' : formatDateTime(review.created_at)}
+                        </button>
+                        <span className="so-fine">
+                          {review.question ? `“${review.question}”` : 'Nothing written'} · {review.model}
+                        </span>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
             ) : null}
           </div>
-          <div className="so-card">
-            <h5>Ask about this game</h5>
-            {askBox(true)}
-          </div>
-          {earlier.length || selectedId !== null ? (
-            <div className="so-card so-earlier">
-              <h5>Earlier ({saved.length - 1})</h5>
-              <ul>
-                {saved.map((review, index) =>
-                  review.id === shown.id ? null : (
-                    <li key={review.id}>
-                      <button className="so-link" type="button" onClick={() => setSelectedId(index === 0 ? null : review.id)}>
-                        {index === 0 ? 'The latest answer' : formatDateTime(review.created_at)}
-                      </button>
-                      <span className="so-fine">
-                        {review.question ? `“${review.question}”` : 'No question'} · {review.model}
-                      </span>
-                    </li>
-                  ),
-                )}
-              </ul>
-            </div>
-          ) : null}
-        </aside>
-      </div>
+        ) : null}
+        {askRow}
+      </>
     );
   } else {
     body = (
-      <div className="so-ready">
+      <>
         {failureBox}
-        {askBox(false)}
-      </div>
+        {providerReady ? (
+          <p className="coach-lede">
+            An AI opinion on what turned this game and what to try next. It reads your note below, so write what you
+            think happened or what you want to know first.
+          </p>
+        ) : null}
+        {askRow}
+      </>
     );
   }
 
@@ -432,26 +444,14 @@ export function SecondOpinionSection({
     </DeckModal>
   ) : null;
 
-  if (embedded) {
-    return (
-      <div className="so-embedded" id="game-second-opinion">
-        <div className="so-embedded-head">
-          <div className="section-title-row">
-            <h4>AI Coach</h4>
-            {badge}
-          </div>
-          {headingAction}
-        </div>
-        {status === undefined ? null : <div className="so-wrap">{body}</div>}
-        {sentDialog}
-      </div>
-    );
-  }
-
   return (
-    <Section badge={badge} headingAction={headingAction} id="game-second-opinion" title="AI Coach">
-      {status === undefined ? null : <div className="so-wrap">{body}</div>}
+    <div className="coach-part coach-ai" id="game-second-opinion">
+      <div className="coach-part-head">
+        <h4 className="coach-eyebrow coach-eyebrow-ai">AI Coach</h4>
+        {meta}
+      </div>
+      {status === undefined ? null : <div className="coach-part-body">{body}</div>}
       {sentDialog}
-    </Section>
+    </div>
   );
 }

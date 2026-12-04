@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -12,6 +12,9 @@ import type {
 import { resetCardImages } from './cardImages';
 import { SecondOpinionSection } from './SecondOpinionSection';
 import { VIEW_STORAGE_KEY } from './secondOpinion';
+import { FULL_ANSWER_STORAGE_KEY } from './coachNote';
+import type { CoachNote } from './SecondOpinionSection';
+import type { NoteAppendOutcome } from '../useGameNote';
 
 function json(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });
@@ -202,16 +205,32 @@ function stub(options: Stub = {}) {
   return calls;
 }
 
-async function renderSection(onShowTurn = vi.fn()) {
+function noteOf(text = '', overrides: Partial<CoachNote> = {}): CoachNote {
+  return {
+    note: text,
+    version: 0,
+    save: vi.fn(async () => true),
+    append: vi.fn(async (): Promise<NoteAppendOutcome> => 'added'),
+    ...overrides,
+  };
+}
+
+async function renderSection({ onShowTurn = vi.fn(), note = noteOf(), onAvailable = vi.fn() } = {}) {
   await act(async () => {
-    render(<SecondOpinionSection detail={DETAIL} returnHash="#/game/g1" onShowTurn={onShowTurn} />);
+    render(<SecondOpinionSection detail={DETAIL} note={note} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={onShowTurn} />);
   });
-  return onShowTurn;
+  return { onShowTurn, note, onAvailable };
 }
 
 beforeEach(() => {
   resetCardImages();
   window.localStorage.clear();
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
 });
 
 afterEach(() => {
@@ -221,47 +240,36 @@ afterEach(() => {
 });
 
 describe('AI Coach on Game Detail', () => {
-  it('is absent while Game review (or all AI) is off', async () => {
+  it('is absent while Game review (or all AI) is off, and tells its host', async () => {
     const calls = stub({ status: status({ features: { game: false, sideboard: true, losses: true } }) });
-    await renderSection();
+    const { onAvailable } = await renderSection();
     expect(screen.queryByText('AI Coach')).not.toBeInTheDocument();
+    expect(document.querySelector('#game-second-opinion')).toBeNull();
     expect(calls.map((call) => call.path)).toEqual(['/api/ai-review/status']);
+    expect(onAvailable).toHaveBeenLastCalledWith(false);
   });
 
-  it('links to Settings → AI when no provider is set up', async () => {
+  it('is one sentence and the Settings link when no provider is set up', async () => {
     stub({ status: status({ provider_ready: false, provider_missing: 'API key' }) });
     await renderSection();
     const link = await screen.findByRole('link', { name: 'Set up in Settings → AI' });
     expect(link).toHaveAttribute('href', '#/settings?section=settings-ai-group');
+    expect(screen.getByText(/once it has an AI provider.*no API key is set yet\./u)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Ask the AI Coach/u })).not.toBeInTheDocument();
   });
 
-  it('can be drawn inside another section, under its own smaller heading', async () => {
+  it('is a part under an AI Coach eyebrow, with no text box of its own', async () => {
     stub();
-    const onAvailable = vi.fn();
-    await act(async () => {
-      render(
-        <SecondOpinionSection embedded detail={DETAIL} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={vi.fn()} />,
-      );
-    });
+    const { onAvailable } = await renderSection();
     const heading = await screen.findByRole('heading', { level: 4, name: 'AI Coach' });
-    expect(heading.closest('.so-embedded')).toHaveAttribute('id', 'game-second-opinion');
-    // No section of its own: the host's section holds it.
+    expect(heading).toHaveClass('coach-eyebrow');
+    expect(heading.closest('#game-second-opinion')).not.toBeNull();
+    // No section of its own: the page's section holds it.
     expect(document.querySelector('section.dashboard-section')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(/It reads your note below/u)).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: '✦ Ask the AI Coach' })).toBeEnabled();
     expect(onAvailable).toHaveBeenLastCalledWith(true);
-  });
-
-  it('tells its host when it is not drawn', async () => {
-    stub({ status: status({ features: { game: false, sideboard: true, losses: true } }) });
-    const onAvailable = vi.fn();
-    await act(async () => {
-      render(
-        <SecondOpinionSection embedded detail={DETAIL} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={vi.fn()} />,
-      );
-    });
-    expect(onAvailable).toHaveBeenLastCalledWith(false);
-    expect(document.querySelector('.so-embedded')).toBeNull();
   });
 
   it('shows the cost of a reasoning model before the click', async () => {
@@ -286,9 +294,105 @@ describe('AI Coach on Game Detail', () => {
     expect(await screen.findByText('Free, runs on this computer.')).toBeInTheDocument();
   });
 
-  it('links each moment to its turn in the replay and the timeline', async () => {
+  it('saves the note, then asks with it as the question; the estimate uses the same question', async () => {
+    const calls = stub();
+    const order: string[] = [];
+    const note = noteOf('  Should I have kept this hand?\n', {
+      save: vi.fn(async () => {
+        order.push('save');
+        return true;
+      }),
+    });
+    await renderSection({ note });
+    await screen.findByText(/about 0\.1¢/iu);
+    expect(calls.find((call) => call.path === '/api/ai-review/estimate')?.body).toEqual({
+      kind: 'game',
+      game_id: 'g1',
+      question: 'Should I have kept this hand?',
+    });
+    const user = userEvent.setup();
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementationOnce(async (url, init) => {
+      order.push(String(url));
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      calls.push({ path: String(url), body });
+      return json(job(), { status: 202 });
+    });
+    await user.click(screen.getByRole('button', { name: '✦ Ask the AI Coach' }));
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/ai-review/start')).toBe(true));
+    expect(order.slice(0, 2)).toEqual(['save', '/api/ai-review/start']);
+    expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({
+      kind: 'game',
+      game_id: 'g1',
+      question: 'Should I have kept this hand?',
+    });
+  });
+
+  it('asks with no question when the note is empty or longer than the cap', async () => {
+    const calls = stub();
+    const long = 'x'.repeat(601);
+    await renderSection({ note: noteOf(long) });
+    expect(await screen.findByText(/Your note is over 600 characters/u)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '✦ Ask the AI Coach' }));
+    await waitFor(() => expect(calls.some((call) => call.path === '/api/ai-review/start')).toBe(true));
+    expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({ kind: 'game', game_id: 'g1' });
+    expect(calls.find((call) => call.path === '/api/ai-review/estimate')?.body).toEqual({ kind: 'game', game_id: 'g1' });
+  });
+
+  it('saves the note before showing what is sent, with the same question', async () => {
+    const calls = stub();
+    const note = noteOf('Was turn 3 right?');
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const path = String(url);
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      calls.push({ path, body });
+      if (path === '/api/ai-review/status') return json(status());
+      if (path.startsWith('/api/ai-review?')) return json({ ready: true, reviews: [], images: {} });
+      if (path === '/api/ai-review/estimate') return json(estimate());
+      if (path === '/api/ai-review/preview') return json({ text: 'GAME\nQUESTION\nWas turn 3 right?' });
+      return json({});
+    });
+    await renderSection({ note });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'What is sent' }));
+    expect(await screen.findByText(/QUESTION/u)).toBeInTheDocument();
+    expect(note.save).toHaveBeenCalled();
+    expect(calls.find((call) => call.path === '/api/ai-review/preview')?.body).toEqual({
+      kind: 'game',
+      game_id: 'g1',
+      question: 'Was turn 3 right?',
+    });
+  });
+
+  it('shows the short version, what you wrote and the takeaways; the rest folds', async () => {
     stub({ reviews: [review()] });
-    const onShowTurn = await renderSection();
+    await renderSection();
+    expect(await screen.findByText('You lost the race after turn 3.')).toBeInTheDocument();
+    expect(screen.getByText('You wrote')).toBeInTheDocument();
+    expect(screen.queryByText('You asked')).toBeNull();
+    expect(screen.getByText('Was turn 3 right?')).toBeInTheDocument();
+    expect(document.querySelector('.so-answer')).toHaveTextContent('Maybe: Elves on turn 3 was fine.');
+    expect(screen.getByText('Keep the curve.')).toBeInTheDocument();
+    // Ask again and its cost stay outside the fold.
+    expect(screen.getByRole('button', { name: 'Ask again' })).toBeInTheDocument();
+    expect(await screen.findByText(/about 0\.1¢, at most 0\.3¢/iu)).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Show the full answer' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('What it could not see')).toBeNull();
+    expect(screen.queryByRole('link', { name: '▶ Replay turn 3' })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Hide the full answer' })).toHaveAttribute('aria-expanded', 'true');
+    expect(window.localStorage.getItem(FULL_ANSWER_STORAGE_KEY)).toBe('open');
+    expect(screen.getByText('What it could not see')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '▶ Replay turn 3' })).toBeInTheDocument();
+  });
+
+  it('opens the full answer when it was left open, and links each moment to the replay and the timeline', async () => {
+    window.localStorage.setItem(FULL_ANSWER_STORAGE_KEY, 'open');
+    stub({ reviews: [review()] });
+    const { onShowTurn } = await renderSection();
     const replay = await screen.findByRole('link', { name: '▶ Replay turn 3' });
     expect(replay.getAttribute('href')).toContain('row=300');
     expect(replay.getAttribute('href')).toContain(`return=${encodeURIComponent('#/game/g1')}`);
@@ -301,18 +405,44 @@ describe('AI Coach on Game Detail', () => {
     expect(screen.getByText(/cost about 0\.1¢ \(OpenAI counted 3,512 tokens in, 1,684 out\)/u)).toBeInTheDocument();
   });
 
-  it('remembers the Written view', async () => {
+  it('remembers the Written view, inside the full answer', async () => {
+    window.localStorage.setItem(FULL_ANSWER_STORAGE_KEY, 'open');
     stub({ reviews: [review()] });
     await renderSection();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Written' }));
     expect(window.localStorage.getItem(VIEW_STORAGE_KEY)).toBe('written');
-    expect(screen.getByText('Your question first.')).toBeInTheDocument();
+    expect(screen.getByText('Turn 3: Elves on three.')).toBeInTheDocument();
+    // The answer and the takeaways are above the fold, not repeated as prose.
+    expect(screen.queryByText('To what you wrote.')).toBeNull();
+    expect(screen.queryByText('For next time.')).toBeNull();
+  });
+
+  it('adds a takeaway to the note, and reads Added once the note holds it', async () => {
+    stub({ reviews: [review()] });
+    const note = noteOf('Kept a two-lander.');
+    await renderSection({ note });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add to my note: Keep the curve.' }));
+    expect(note.append).toHaveBeenCalledWith('Keep the curve.');
+    cleanup();
+    await renderSection({ note: noteOf('Kept a two-lander.\nKeep the curve.') });
+    expect(await screen.findByText('Added')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add to my note/u })).toBeNull();
+  });
+
+  it('adds nothing and says so when the note would pass its cap', async () => {
+    stub({ reviews: [review()] });
+    const note = noteOf('Kept.', { append: vi.fn(async (): Promise<NoteAppendOutcome> => 'too-long') });
+    await renderSection({ note });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add to my note: Keep the curve.' }));
+    expect(await screen.findByText('Your note would pass 4,000 characters, so nothing was added.')).toBeInTheDocument();
   });
 
   it('shows a plain reply as written, with its turns linked', async () => {
     stub({ reviews: [review({ status: 'plain', reply: null, text: 'You lost on turn 3. Keep removal.' })] });
-    const onShowTurn = await renderSection();
+    const { onShowTurn } = await renderSection();
     expect(await screen.findByText('Plain text')).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'turn 3' }));
@@ -324,6 +454,7 @@ describe('AI Coach on Game Detail', () => {
     await renderSection();
     expect(await screen.findByText('Sent 3,700 tokens to OpenAI')).toBeInTheDocument();
     expect(screen.getByText(/Model is reading the game/u)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ask/u })).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(calls.some((call) => call.path === '/api/ai-review/cancel')).toBe(true));

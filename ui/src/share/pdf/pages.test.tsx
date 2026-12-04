@@ -57,7 +57,7 @@ describe('game report pages: the AI Coach answer', () => {
       'An opinion written from the game log, not a ruling',
       'THE SHORT VERSIONA clean race: the burn spell on turn 6 closed it before Garruk mattered.',
       'Medium confidence  ·  2 key moments',
-      'YOU ASKEDShould I have kept the two-lander?THE ANSWERYes. Two lands and two cheap spells on the play is a keep.',
+      'YOU WROTEShould I have kept the two-lander?THE ANSWERYes. Two lands and two cheap spells on the play is a keep.',
       'Key Moments2 moments, in turn order',
       'T31.  Strike on the ElvesGOODYou spent the burn spell on a mana creature.',
       'T42.  Pierce on GarrukMISTAKESpell Pierce countered the planeswalker.Try: Hold it one more turn when they have spare mana.',
@@ -79,7 +79,7 @@ describe('game report pages: the AI Coach answer', () => {
   it('prints a plain answer as written, with the question and the limits', () => {
     const review = savedReview({ status: 'plain', reply: null, text: 'You won the race.\n\nTurn 4 was the risk.' });
     const [, page] = pagesOf({ theme: 'light', hideOpponentName: true, review });
-    expect(page).toContain('YOU ASKEDShould I have kept the two-lander?THE ANSWER, AS WRITTENYou won the race.Turn 4 was the risk.WHAT IT COULD NOT SEE');
+    expect(page).toContain('YOU WROTEShould I have kept the two-lander?THE ANSWER, AS WRITTENYou won the race.Turn 4 was the risk.WHAT IT COULD NOT SEE');
     expect(page).not.toContain('THE SHORT VERSION');
   });
 

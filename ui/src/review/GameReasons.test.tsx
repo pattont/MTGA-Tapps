@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameDetail } from '../api';
@@ -120,7 +120,7 @@ describe('Game Detail: Notes & Tags', () => {
     expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveValue('keep');
   });
 
-  it('holds the AI Coach answer under the notes, in one section before the Timeline', async () => {
+  it('puts the AI Coach first and Your take under it, in one section before the Timeline', async () => {
     const body = detail('loss', REVIEW);
     vi.stubGlobal(
       'fetch',
@@ -147,18 +147,34 @@ describe('Game Detail: Notes & Tags', () => {
     );
     render(<GameDetailPage gameId="g1" />);
 
-    const heading = await screen.findByRole('heading', { level: 3, name: 'Notes & AI Coach' });
+    const heading = await screen.findByRole('heading', { level: 3, name: 'AI Coach & Notes' });
     const section = heading.closest('section');
     expect(section).toHaveAttribute('id', 'game-notes');
-    const opinion = screen.getByRole('heading', { level: 4, name: 'AI Coach' });
-    expect(section).toContainElement(opinion);
-    // Your own notes first, then the AI's read.
+    const coach = screen.getByRole('heading', { level: 4, name: 'AI Coach' });
+    const take = screen.getByRole('heading', { level: 4, name: 'Your take' });
+    expect(section).toContainElement(coach);
+    expect(section).toContainElement(take);
+    // The AI's read first, then your own, with the note as the only text box.
     const note = screen.getByRole('textbox', { name: 'Note' });
-    expect(note.compareDocumentPosition(opinion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(coach.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(take.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note).toHaveAttribute('placeholder', expect.stringContaining('The AI Coach reads this when you ask.'));
+    expect(within(section!).getAllByRole('textbox')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Save Notes' })).toBeNull();
     // Nothing of it is left at the top of the page, and the Timeline follows.
     expect(document.querySelectorAll('#game-second-opinion')).toHaveLength(1);
     const timeline = screen.getByRole('heading', { name: 'Timeline' });
-    expect(opinion.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(take.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is Notes & Tags with no Your take label while the AI Coach is not drawn', async () => {
+    await open(detail('loss', REVIEW));
+    expect(screen.queryByRole('heading', { name: 'Your take' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'AI Coach' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note' })).not.toHaveAttribute(
+      'placeholder',
+      expect.stringContaining('AI Coach'),
+    );
   });
 
   it('draws Nothing to learn in the loss red, with a check once it is marked', async () => {

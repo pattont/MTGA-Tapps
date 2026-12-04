@@ -67,68 +67,85 @@ export function Verdict({
   );
 }
 
-/** The Key moments view: the question's answer, the life race and one card per moment. */
-export function KeyMoments({
+/**
+ * The answer to what the player wrote (the note as it stood when asking),
+ * with the hands as cards when it asked about the opener. Shown with the
+ * short version, outside the folded full answer.
+ */
+export function QuestionAnswer({
   reply,
   question,
-  timeline,
   images,
   hands,
+  onShowTurn,
+}: {
+  reply: AiGameReviewReply | null;
+  question: string;
+  images: Record<string, AiCardImage>;
+  hands: ReviewHands;
+  onShowTurn: (turn: number) => void;
+}) {
+  const showHands = reply !== null && isOpenerQuestion(question) && (hands.kept.length > 0 || hands.sentBack.length > 0);
+  return (
+    <div className="so-qa">
+      <div className="so-question">
+        <span className="so-asked">You wrote</span>
+        <span className="so-question-text">{question}</span>
+      </div>
+      {reply ? (
+        <p className="so-answer">
+          <TurnText text={reply.answer || 'The model did not answer this directly; see the full answer.'} onShowTurn={onShowTurn} />
+        </p>
+      ) : null}
+      {showHands ? (
+        <div className="so-hands">
+          {hands.sentBack.map((hand) => (
+            <div key={hand.hand_number}>
+              <div className="so-hand-label">Hand {hand.hand_number}, sent back</div>
+              <div className="so-hand">
+                {hand.cards.map((card, index) => (
+                  <CardPicture key={index} image={images[cleanName(card.display_name)]} name={cleanName(card.display_name)} />
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="so-hand-kept">
+            <div className="so-hand-label">
+              Kept {hands.kept.length}
+              {hands.bottomed.length ? ` (${hands.bottomed.join(', ')} to the bottom)` : ''}
+            </div>
+            <div className="so-hand">
+              {hands.kept.map((card, index) => (
+                <CardPicture key={index} image={images[cleanName(card.display_name)]} name={cleanName(card.display_name)} />
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The Key moments view: the life race and one card per moment. */
+export function KeyMoments({
+  reply,
+  timeline,
+  images,
   gameId,
   returnHash,
   replayAvailable,
   onShowTurn,
 }: {
   reply: AiGameReviewReply;
-  question: string | null;
   timeline: GameTimelineRow[];
   images: Record<string, AiCardImage>;
-  hands: ReviewHands;
   gameId: string;
   returnHash: string;
   replayAvailable: boolean;
   onShowTurn: (turn: number) => void;
 }) {
-  const showHands = isOpenerQuestion(question) && (hands.kept.length > 0 || hands.sentBack.length > 0);
   return (
     <div className="so-moments-view">
-      {question ? (
-        <div className="so-qa">
-          <div className="so-question">
-            <span className="so-asked">You asked</span>
-            {question}
-          </div>
-          <p className="so-answer">
-            <TurnText text={reply.answer || 'The model did not answer the question directly; see the moments below.'} onShowTurn={onShowTurn} />
-          </p>
-          {showHands ? (
-            <div className="so-hands">
-              {hands.sentBack.map((hand) => (
-                <div key={hand.hand_number}>
-                  <div className="so-hand-label">Hand {hand.hand_number}, sent back</div>
-                  <div className="so-hand">
-                    {hand.cards.map((card, index) => (
-                      <CardPicture key={index} image={images[cleanName(card.display_name)]} name={cleanName(card.display_name)} />
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <div className="so-hand-kept">
-                <div className="so-hand-label">
-                  Kept {hands.kept.length}
-                  {hands.bottomed.length ? ` (${hands.bottomed.join(', ')} to the bottom)` : ''}
-                </div>
-                <div className="so-hand">
-                  {hands.kept.map((card, index) => (
-                    <CardPicture key={index} image={images[cleanName(card.display_name)]} name={cleanName(card.display_name)} />
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
       <LifeRace moments={reply.moments} points={lifeSeries(timeline)} />
 
       <div className="so-moments">

@@ -1,4 +1,5 @@
-import { Bookmark, Play, X } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Bookmark, ChevronDown, Play, X } from 'lucide-react';
 import { bookmarkCountText, bookmarkReplayHash, bookmarkTimeText, type ReplayBookmark } from '../bookmarks';
 import type { GameBookmarks } from '../useGameBookmarks';
 
@@ -75,36 +76,32 @@ export function BookmarkList({
   );
 }
 
-/** The heading line of a bookmark block: the icon, its title and the count. */
-export function BookmarkHeading({ id, count, title = 'Bookmarks' }: { id: string; count: number; title?: string }) {
-  return (
-    <h4 className="bookmark-heading" id={id}>
-      <Bookmark aria-hidden="true" />
-      {title}
-      <span className="bookmark-count" title={bookmarkCountText(count)}>
-        {count}
-      </span>
-    </h4>
-  );
-}
-
 /**
- * Game Detail's Bookmarks, in Notes & Tags: the list with Remove (and Undo for
- * a few seconds) when the game has any; a one-line hint when it has a replay
- * and none; nothing without the table or a replay.
+ * Game Detail's Bookmarks, in Your take: one line, "Bookmarks (8)", a
+ * disclosure that opens the list (Open in replay, Remove with Undo for a few
+ * seconds) under the fields at their width. Closed at first, open when the
+ * page was opened back from a bookmark's replay. A one-line hint in its place
+ * when the game has a replay and none; nothing without the table. The parts
+ * are a button and a panel side by side in the caller's wrapping row: the
+ * panel takes a line of its own.
  */
 export function GameBookmarks({
   gameId,
   marks,
   returnHash,
   replayAvailable,
+  defaultOpen = false,
 }: {
   gameId: string;
   marks: GameBookmarks;
   returnHash: string;
   replayAvailable: boolean;
+  defaultOpen?: boolean;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const panelId = `game-bookmarks-${useId().replace(/:/gu, '')}`;
   if (!marks.ready) return null;
+  // Empty, the live region stays in the page (so Undo is announced) but takes no room.
   const status = (
     <p aria-live="polite" className="bookmark-status">
       {marks.removed ? (
@@ -120,9 +117,9 @@ export function GameBookmarks({
   if (!marks.bookmarks.length) {
     if (!replayAvailable && !marks.removed) return null;
     return (
-      <div className="game-bookmarks game-bookmarks-empty">
+      <div className="game-bookmarks-empty">
         {status}
-        {replayAvailable ? (
+        {replayAvailable && !marks.removed ? (
           <p className="bookmark-hint replay-wide-only">
             <Bookmark aria-hidden="true" />
             Bookmark moments while watching the replay.
@@ -131,22 +128,38 @@ export function GameBookmarks({
       </div>
     );
   }
+  const count = marks.bookmarks.length;
   return (
-    <section aria-labelledby="game-bookmarks-title" className="game-bookmarks">
-      <BookmarkHeading count={marks.bookmarks.length} id="game-bookmarks-title" title="Bookmarks in this game" />
-      <BookmarkList
-        bookmarks={marks.bookmarks}
-        gameId={gameId}
-        replayAvailable={replayAvailable}
-        returnHash={returnHash}
-        onRemove={(bookmark) => void marks.remove(bookmark).catch(() => undefined)}
-      />
-      {status}
-      {marks.error ? (
-        <p className="bookmark-error" role="alert">
-          {marks.error}
-        </p>
+    <>
+      <button
+        aria-controls={panelId}
+        aria-expanded={open}
+        className="game-bookmarks-toggle"
+        title={bookmarkCountText(count)}
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Bookmark aria-hidden="true" />
+        Bookmarks ({count})
+        <ChevronDown aria-hidden="true" className="game-bookmarks-chevron" />
+      </button>
+      {open ? (
+        <section aria-label="Bookmarks in this game" className="game-bookmarks" id={panelId}>
+          <BookmarkList
+            bookmarks={marks.bookmarks}
+            gameId={gameId}
+            replayAvailable={replayAvailable}
+            returnHash={returnHash}
+            onRemove={(bookmark) => void marks.remove(bookmark).catch(() => undefined)}
+          />
+          {status}
+          {marks.error ? (
+            <p className="bookmark-error" role="alert">
+              {marks.error}
+            </p>
+          ) : null}
+        </section>
       ) : null}
-    </section>
+    </>
   );
 }

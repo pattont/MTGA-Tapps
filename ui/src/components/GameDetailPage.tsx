@@ -12,15 +12,15 @@ import {
   type GamePlayedCardRow,
   type GameTimelineRow,
 } from '../api';
-import { GameReasons } from '../review/GameReasons';
-import { fetchDeckRenames, fetchDeckTypes, resetGameDeckName, saveGameAnnotation, saveGameDeckName } from '../api';
+import { fetchDeckRenames, fetchDeckTypes, resetGameDeckName, saveGameDeckName } from '../api';
 import { DeckNameEditor } from './DeckNameEditor';
 import { pageTitle } from '../branding';
 import { formatPercent } from '../dashboardData';
 import { boFormatLabel, formatDateTime, formatDuration, formatNumber, formatTurnDuration, outcomeLabel, outcomeTone } from '../format';
 import { gameRouteHash, matchupRouteHash, parseGameRoute, replayRouteHash, type GameFocus } from '../routes';
 import { useGameBookmarks } from '../useGameBookmarks';
-import { GameBookmarks } from './BookmarkList';
+import { useGameNote } from '../useGameNote';
+import { YourTake } from './YourTake';
 import { replayState } from '../replayAvailability';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { DeckLink } from './DeckLink';
@@ -424,13 +424,11 @@ export function GameDetailPage({
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   // Bumped after the opponent deck name is changed: the game is fetched again.
   const [reloadToken, setReloadToken] = useState(0);
-  const [noteDraft, setNoteDraft] = useState('');
-  const [tagsDraft, setTagsDraft] = useState('');
-  const [noteStatus, setNoteStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const [noteError, setNoteError] = useState<string | null>(null);
-  const [, setAnnotationLoaded] = useState(false);
+  // The note and tags: saved on their own (blur, before asking the AI Coach, on leaving).
+  const notes = useGameNote(gameId);
+  const loadNotes = notes.load;
   // The note as last saved here: the payload catches up on its next refresh.
-  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const savedNote = notes.savedNote;
   // The share extras are asked for as the dialog opens (an event, or ?share=1), never while rendering it.
   const [shareExtras, setShareExtras] = useState<Promise<GameShare | null> | null>(() => (openShare ? shareExtrasOf(gameId) : null));
   const [shareOpener, setShareOpener] = useState<HTMLElement | null>(null);
@@ -438,9 +436,9 @@ export function GameDetailPage({
   const [shareReady, setShareReady] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
   const [shareAttempt, setShareAttempt] = useState(0);
-  // The game's replay bookmarks (Notes & Tags): read once, kept current by Remove.
+  // The game's replay bookmarks (Your take): read once, kept current by Remove.
   const bookmarks = useGameBookmarks(gameId);
-  // Whether the AI block is drawn under the notes (Game review on): names the section.
+  // Whether the AI Coach part is drawn above Your take (Game review on): names the section.
   const [secondOpinionShown, setSecondOpinionShown] = useState(false);
   const markShareReady = useCallback(() => setShareReady(true), []);
   const openShareDialog = (opener: HTMLElement | null) => {
@@ -503,13 +501,8 @@ export function GameDetailPage({
         const detail = await fetchGameDetail(gameId, controller.signal);
         if (!ignore) {
           setLoadState({ status: 'loaded', detail });
-          setAnnotationLoaded((alreadyLoaded) => {
-            if (!alreadyLoaded) {
-              setNoteDraft(detail.annotation?.note ?? '');
-              setTagsDraft((detail.annotation?.tags ?? []).join(', '));
-            }
-            return true;
-          });
+          // Only the first load fills the fields; later refreshes leave what is typed.
+          loadNotes(detail.annotation?.note ?? '', detail.annotation?.tags ?? []);
         }
       } catch (error: unknown) {
         if (!ignore && !isAbortError(error)) {
@@ -535,7 +528,7 @@ export function GameDetailPage({
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [gameId, reloadToken]);
+  }, [gameId, reloadToken, loadNotes]);
 
   // Mana costs for both seats' played cards feed the mana-value rows in
   // Combat & Resources: Arena-derived payload costs first, Scryfall for gaps.
@@ -860,27 +853,6 @@ export function GameDetailPage({
     ],
   ];
   const mulliganHands = detail.mulligan_hands ?? [];
-  // The Review page's reasons: on losses, and only from a database with its tables.
-  // A loss gets its loss reasons, a win its win reasons; a draw none.
-  const showReasons = Boolean(detail.reason_options) && (detail.game.outcome === 'loss' || detail.game.outcome === 'win');
-  async function saveAnnotation() {
-    setNoteStatus('saving');
-    try {
-      const tags = tagsDraft
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean);
-      const saved = await saveGameAnnotation(gameId, noteDraft.trim(), tags);
-      setNoteDraft(saved.note);
-      setSavedNote(saved.note);
-      setTagsDraft(saved.tags.join(', '));
-      setNoteStatus('saved');
-      setNoteError(null);
-    } catch (error: unknown) {
-      setNoteError(error instanceof Error ? error.message : null);
-      setNoteStatus('error');
-    }
-  }
 
   const drawsByTurnMap = new Map<number, { lands: number; nonlands: number }>();
   for (const row of detail.drawn) {
@@ -1477,94 +1449,33 @@ export function GameDetailPage({
 
       <Section
         id="game-notes"
-        title={secondOpinionShown ? 'Notes & AI Coach' : 'Notes & Tags'}
+        title={secondOpinionShown ? 'AI Coach & Notes' : 'Notes & Tags'}
         description={
-          showReasons
-            ? 'Your own notes for this game. Reasons, notes, tags and bookmarks count on the Review page.'
+          secondOpinionShown
+            ? "The AI Coach's read of this game, then your own. Reasons, notes, tags and bookmarks count on the Review page."
             : 'Your own notes for this game. Tags are comma-separated (e.g. misplay, flood, great game).'
         }
       >
-        <div
-          className={
-            bookmarks.ready && bookmarks.bookmarks.length ? 'game-notes-layout game-notes-with-bookmarks' : 'game-notes-layout'
-          }
-        >
-          <div className="game-notes-main">
-            {showReasons && detail.reason_options ? (
-              <GameReasons
-                bestOf={detail.game.best_of}
-                gameId={gameId}
-                nothingToLearn={detail.nothing_to_learn ?? false}
-                options={detail.reason_options}
-                reasons={detail.reasons ?? []}
-                wins={detail.game.outcome === 'win'}
-              />
-            ) : null}
-            <div className="annotation-editor">
-              <label className="annotation-label">
-                <span>Note</span>
-                <textarea
-                  className="annotation-note"
-                  maxLength={4000}
-                  rows={3}
-                  value={noteDraft}
-                  onChange={(event) => {
-                    setNoteDraft(event.target.value);
-                    setNoteStatus('idle');
-                  }}
-                />
-              </label>
-              <label className="annotation-label">
-                <span>Tags</span>
-                <input
-                  className="annotation-tags"
-                  placeholder="misplay, flood, great game"
-                  type="text"
-                  value={tagsDraft}
-                  onChange={(event) => {
-                    setTagsDraft(event.target.value);
-                    setNoteStatus('idle');
-                  }}
-                />
-              </label>
-              <div className="annotation-actions">
-                <button
-                  className="deck-export-button"
-                  disabled={noteStatus === 'saving'}
-                  type="button"
-                  onClick={() => void saveAnnotation()}
-                >
-                  {noteStatus === 'saving' ? 'Saving…' : 'Save Notes'}
-                </button>
-                {noteStatus === 'saved' ? (
-                  <span className="annotation-status" role="status">
-                    Saved
-                  </span>
-                ) : null}
-                {noteStatus === 'error' ? (
-                  <span className="annotation-status annotation-status-error" role="alert">
-                    Save failed — {noteError || 'is the dashboard server running?'}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          </div>
-          <GameBookmarks
-            gameId={gameId}
-            marks={bookmarks}
+        <div className="coach-notes">
+          {/* The AI's read first, then yours: one column, one width. */}
+          <SecondOpinionSection
+            key={detail.game.game_id}
+            detail={detail}
+            note={notes}
+            returnHash={currentGameHash}
+            onAvailable={setSecondOpinionShown}
+            onShowTurn={showTimelineTurn}
+          />
+          <YourTake
+            bookmarkReturnHash={gameRouteHash(gameId, backHref, 'game-notes')}
+            bookmarks={bookmarks}
+            bookmarksOpen={focusId === 'game-notes'}
+            detail={detail}
+            eyebrow={secondOpinionShown}
+            notes={notes}
             replayAvailable={replayAvailable}
-            returnHash={gameRouteHash(gameId, backHref, 'game-notes')}
           />
         </div>
-        {/* The AI's read of the game, under your own: one place to review it. */}
-        <SecondOpinionSection
-          key={detail.game.game_id}
-          embedded
-          detail={detail}
-          returnHash={currentGameHash}
-          onAvailable={setSecondOpinionShown}
-          onShowTurn={showTimelineTurn}
-        />
       </Section>
 
       <Section
