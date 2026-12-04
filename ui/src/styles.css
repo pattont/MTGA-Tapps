@@ -15875,3 +15875,246 @@ select:not([multiple]):not([size]) {
   color: var(--subtle);
   font-weight: 500;
 }
+
+/* --- Replay bookmarks: the game page's Bookmarks, the Review card's pill and
+   Game details' list. Gold is the player's mark; Open in replay stays teal. --- */
+
+.game-notes-with-bookmarks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.85fr);
+  align-items: start;
+  gap: 0 8px;
+}
+
+@media (max-width: 1199px) {
+  .game-notes-with-bookmarks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.game-bookmarks {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 16px 16px;
+  padding: 12px 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.game-bookmarks-empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bookmark-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.bookmark-heading svg,
+.bookmark-hint svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent);
+}
+
+.bookmark-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.bookmark-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bookmark-item {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.bookmark-item:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.bookmark-item:last-child {
+  padding-bottom: 0;
+}
+
+.bookmark-turn {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 8px;
+  color: var(--accent-strong);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bookmark-turn small {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.bookmark-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bookmark-note {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bookmark-no-note {
+  color: var(--subtle);
+  font-style: italic;
+}
+
+.bookmark-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bookmark-open,
+.bookmark-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-weight: 700;
+}
+
+.bookmark-open {
+  color: var(--replay);
+  text-decoration: none;
+}
+
+.bookmark-open:hover {
+  text-decoration: underline;
+}
+
+.bookmark-remove {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.bookmark-remove:hover {
+  color: var(--text);
+}
+
+.bookmark-open svg,
+.bookmark-remove svg {
+  width: 13px;
+  height: 13px;
+}
+
+.bookmark-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+/* Empty, the live region stays in the page (so Undo is announced) but takes no room. */
+.bookmark-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.bookmark-undo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bookmark-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.84rem;
+}
+
+.bookmark-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 16px;
+  color: var(--subtle);
+  font-size: 0.84rem;
+}
+
+.review-bookmark-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--border));
+  border-radius: 999px;
+  color: var(--accent-strong);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.review-bookmark-pill svg {
+  width: 12px;
+  height: 12px;
+}
+
+.review-gd-section .bookmark-list {
+  padding: 4px 0 0;
+}

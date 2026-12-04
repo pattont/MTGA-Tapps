@@ -8,6 +8,8 @@ import { ColorPips } from '../components/ColorPips';
 import { DeckModal } from '../components/DeckModal';
 import { ReplayLink } from '../components/ReplayLink';
 import { TimelineList } from '../components/TimelineList';
+import { BookmarkList } from '../components/BookmarkList';
+import { useGameBookmarks } from '../useGameBookmarks';
 import { replayState } from '../replayAvailability';
 import { gameRouteHash, replayRouteHash } from '../routes';
 import type { GameLoads } from './gameLoads';
@@ -72,6 +74,9 @@ function RecapBody({
           typeof row.id === 'number' ? replayRouteHash(loss.game_id, { row: row.id, returnHash }) : null;
   // The page's own copy of the note: it is current after an edit on the card.
   const note = loss.note.trim();
+  // The replay bookmarks, read when the game is shown; asked for only once the
+  // tracker has the table (the row carries a count then).
+  const marks = useGameBookmarks(loss.game_id, loss.bookmarks !== undefined);
   return (
     <>
       <section className="review-gd-section" aria-labelledby="review-gd-hand">
@@ -99,6 +104,20 @@ function RecapBody({
         <section className="review-gd-section" aria-labelledby="review-gd-life">
           <h4 id="review-gd-life">Life by turn</h4>
           <LifeRace height={118} points={recap.life} titled={false} />
+        </section>
+      ) : null}
+
+      {marks.ready && marks.bookmarks.length ? (
+        <section className="review-gd-section" aria-labelledby="review-gd-bookmarks">
+          <h4 id="review-gd-bookmarks">Your bookmarks</h4>
+          {/* The player's own notes, shown as the page shows their note. Open in replay opens a new tab. */}
+          <BookmarkList
+            bookmarks={marks.bookmarks}
+            gameId={loss.game_id}
+            newTab
+            replayAvailable={replayState(loss.replay) !== 'unavailable'}
+            returnHash={returnHash}
+          />
         </section>
       ) : null}
 

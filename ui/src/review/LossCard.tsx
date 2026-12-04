@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
+import { Bookmark, Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
+import { bookmarkCountText } from '../bookmarks';
 import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
@@ -122,6 +123,7 @@ export function LossCard({
         <div className="review-card-when">
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
           {loss.has_second_opinion ? <span className="review-ai-badge">Second opinion saved</span> : null}
+          {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} /> : null}
         </div>
       </div>
 
@@ -268,6 +270,16 @@ export function LossCard({
         </div>
       </div>
     </article>
+  );
+}
+
+/** "2 bookmarks", gold: the replay moments the player marked in this game. */
+export function BookmarkPill({ count }: { count: number }) {
+  return (
+    <span className="review-bookmark-pill" title="Moments you bookmarked in the replay; Game details lists them">
+      <Bookmark aria-hidden="true" />
+      {bookmarkCountText(count)}
+    </span>
   );
 }
 

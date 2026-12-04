@@ -76,6 +76,8 @@ export interface ReviewLoss {
   replay?: ReplayAvailability;
   /** Wins only: why the tracker flags it (empty for most, and for a quick win). */
   worth_a_look?: WorthKey[];
+  /** Its replay bookmarks (absent before the tracker has added the table). A bookmark reviews a game as a note does. */
+  bookmarks?: number;
 }
 
 export interface SideRate {

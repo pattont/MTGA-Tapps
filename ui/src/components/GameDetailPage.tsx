@@ -34,6 +34,8 @@ import { pageTitle } from '../branding';
 import { formatPercent } from '../dashboardData';
 import { boFormatLabel, formatDateTime, formatDuration, formatNumber, formatTurnDuration, outcomeLabel, outcomeTone } from '../format';
 import { gameRouteHash, matchupRouteHash, parseGameRoute, replayRouteHash, type GameFocus } from '../routes';
+import { useGameBookmarks } from '../useGameBookmarks';
+import { GameBookmarks } from './BookmarkList';
 import { replayState } from '../replayAvailability';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { DeckLink } from './DeckLink';
@@ -468,6 +470,8 @@ export function GameDetailPage({
   const [shareReady, setShareReady] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
   const [shareAttempt, setShareAttempt] = useState(0);
+  // The game's replay bookmarks (Notes & Tags): read once, kept current by Remove.
+  const bookmarks = useGameBookmarks(gameId);
   const markShareReady = useCallback(() => setShareReady(true), []);
   const openShareDialog = (opener: HTMLElement | null) => {
     setShareOpener(opener);
@@ -1514,67 +1518,81 @@ export function GameDetailPage({
         title="Notes & Tags"
         description={
           showReasons
-            ? 'Your own notes for this game. Reasons, notes and tags count on the Review page.'
+            ? 'Your own notes for this game. Reasons, notes, tags and bookmarks count on the Review page.'
             : 'Your own notes for this game. Tags are comma-separated (e.g. misplay, flood, great game).'
         }
       >
-        {showReasons && detail.reason_options ? (
-          <GameReasons
-            bestOf={detail.game.best_of}
-            gameId={gameId}
-            nothingToLearn={detail.nothing_to_learn ?? false}
-            options={detail.reason_options}
-            reasons={detail.reasons ?? []}
-            wins={detail.game.outcome === 'win'}
-          />
-        ) : null}
-        <div className="annotation-editor">
-          <label className="annotation-label">
-            <span>Note</span>
-            <textarea
-              className="annotation-note"
-              maxLength={4000}
-              rows={3}
-              value={noteDraft}
-              onChange={(event) => {
-                setNoteDraft(event.target.value);
-                setNoteStatus('idle');
-              }}
-            />
-          </label>
-          <label className="annotation-label">
-            <span>Tags</span>
-            <input
-              className="annotation-tags"
-              placeholder="misplay, flood, great game"
-              type="text"
-              value={tagsDraft}
-              onChange={(event) => {
-                setTagsDraft(event.target.value);
-                setNoteStatus('idle');
-              }}
-            />
-          </label>
-          <div className="annotation-actions">
-            <button
-              className="deck-export-button"
-              disabled={noteStatus === 'saving'}
-              type="button"
-              onClick={() => void saveAnnotation()}
-            >
-              {noteStatus === 'saving' ? 'Saving…' : 'Save Notes'}
-            </button>
-            {noteStatus === 'saved' ? (
-              <span className="annotation-status" role="status">
-                Saved
-              </span>
+        <div
+          className={
+            bookmarks.ready && bookmarks.bookmarks.length ? 'game-notes-layout game-notes-with-bookmarks' : 'game-notes-layout'
+          }
+        >
+          <div className="game-notes-main">
+            {showReasons && detail.reason_options ? (
+              <GameReasons
+                bestOf={detail.game.best_of}
+                gameId={gameId}
+                nothingToLearn={detail.nothing_to_learn ?? false}
+                options={detail.reason_options}
+                reasons={detail.reasons ?? []}
+                wins={detail.game.outcome === 'win'}
+              />
             ) : null}
-            {noteStatus === 'error' ? (
-              <span className="annotation-status annotation-status-error" role="alert">
-                Save failed — {noteError || 'is the dashboard server running?'}
-              </span>
-            ) : null}
+            <div className="annotation-editor">
+              <label className="annotation-label">
+                <span>Note</span>
+                <textarea
+                  className="annotation-note"
+                  maxLength={4000}
+                  rows={3}
+                  value={noteDraft}
+                  onChange={(event) => {
+                    setNoteDraft(event.target.value);
+                    setNoteStatus('idle');
+                  }}
+                />
+              </label>
+              <label className="annotation-label">
+                <span>Tags</span>
+                <input
+                  className="annotation-tags"
+                  placeholder="misplay, flood, great game"
+                  type="text"
+                  value={tagsDraft}
+                  onChange={(event) => {
+                    setTagsDraft(event.target.value);
+                    setNoteStatus('idle');
+                  }}
+                />
+              </label>
+              <div className="annotation-actions">
+                <button
+                  className="deck-export-button"
+                  disabled={noteStatus === 'saving'}
+                  type="button"
+                  onClick={() => void saveAnnotation()}
+                >
+                  {noteStatus === 'saving' ? 'Saving…' : 'Save Notes'}
+                </button>
+                {noteStatus === 'saved' ? (
+                  <span className="annotation-status" role="status">
+                    Saved
+                  </span>
+                ) : null}
+                {noteStatus === 'error' ? (
+                  <span className="annotation-status annotation-status-error" role="alert">
+                    Save failed — {noteError || 'is the dashboard server running?'}
+                  </span>
+                ) : null}
+              </div>
+            </div>
           </div>
+          <GameBookmarks
+            gameId={gameId}
+            marks={bookmarks}
+            replayAvailable={replayAvailable}
+            returnHash={gameRouteHash(gameId, backHref, 'game-notes')}
+          />
         </div>
       </Section>
 

@@ -154,7 +154,7 @@ function YourLosses({ data }: { data: ReviewData }) {
             <ul aria-label="What the marks mean" className="review-legend">
               <li>
                 <i className="review-mark review-mark-reason" />
-                Reason, note or tags
+                Reason, note, tags or bookmark
               </li>
               <li>
                 <i className="review-mark review-mark-nothing" />

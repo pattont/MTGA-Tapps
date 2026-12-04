@@ -307,11 +307,12 @@ export function ownReasonSuggestions(
 
 /** A loss's state, as review.py words it (in its order of precedence). */
 export function lossState(
-  loss: Pick<ReviewLoss, 'reasons' | 'nothing_to_learn' | 'note' | 'tags' | 'quick'>,
+  loss: Pick<ReviewLoss, 'reasons' | 'nothing_to_learn' | 'note' | 'tags' | 'quick' | 'bookmarks'>,
 ): LossState {
   if (loss.reasons.length) return 'reason';
   if (loss.nothing_to_learn) return 'nothing';
-  if (loss.note.trim() || loss.tags.length) return 'note';
+  // A bookmark reviews a game as a note does.
+  if (loss.note.trim() || loss.tags.length || (loss.bookmarks ?? 0) > 0) return 'note';
   if (loss.quick) return 'quick';
   return 'to_review';
 }
@@ -512,7 +513,7 @@ export function stripDensity(count: number): 'normal' | 'dense' | 'solid' {
 
 export const STATE_LABELS: Record<LossState, string> = {
   reason: 'Reason picked',
-  note: 'Note or tags',
+  note: 'Note, tags or bookmark',
   nothing: 'Nothing to learn',
   to_review: 'To review',
   quick: 'Quick concession',
