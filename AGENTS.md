@@ -407,7 +407,10 @@ Primary code paths:
   report's loss row (`coach_report._loss_rows`, names hidden, `with_reasons=False`) plus
   `reasons`, `suggested`, `nothing_to_learn`, `state`, `reviewed`, `quick` (ended by turn
   1), `after_two_losses`, `has_second_opinion` (only while Game review is on), `replay`
-  (`dashboard._replay_availability`, as All Games rows carry it) and `note` as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
+  (`dashboard._replay_availability`, as All Games rows carry it), `bookmarks` (its replay
+  bookmark count, only once the `replay_bookmarks` table exists, so a database without it
+  answers byte for byte as before; one bookmark makes the loss `note`, reviewed) and `note`
+  as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
   by week), `tracker_saw` (after two losses in a row in a sitting, conceded by turn 6,
   after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
   `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` and
@@ -523,6 +526,44 @@ Primary code paths:
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). Gold is
   what the player picked (and the game page's gold Share look), `--ai` only the Second
   opinion badge, `--replay` only the replay link.
+- `src/mtga_tracker/replay_bookmarks.py`: replay bookmarks, the moments the player marks
+  in a replay with an optional note (table `replay_bookmarks`, migration 48; reference
+  `docs/REVIEW.md` Bookmarks, anchor `docs/REPLAY_FORMAT.md` Bookmarks). The anchor is
+  `event_id` (the `game_events.id` of the nearest stream event at or before the moment
+  that has a `row_id`) plus `step` (events after that row's first event), with `turn` and
+  `elapsed_seconds` beside it; it opens through the replay's `?row=&step=&turn=` deep link
+  (`scrub.momentSeq`), at the turn's start when the row is gone (a read answers `row_id:
+  null` then). Event ids are not kept by `backup.merge_snapshot_into` (it copies
+  `game_events` without their autoincrement ids), so `merge_bookmarks` finds each row
+  again by game, event type and subtype, text, visibility, turn and its place among
+  identical rows (one window-function statement per side), skips a moment already here
+  (same row and step, or with no row the same turn and creation time) and keeps
+  `MAX_PER_GAME` (50). `GET /api/replay-bookmarks?game_id=` (`{ready, game_id,
+  bookmarks, max}`, read-only, outside the response cache; 400 without an id, 404 for
+  an unknown game); `POST /api/replay-bookmarks` `{game_id, row_id?, step?, turn?, t?,
+  note?}` (the same moment twice answers the bookmark it has, `created: false`; `row_id`
+  must be an event of the game), `/note` `{id, note}` and `/remove` `{id}` (answers the
+  bookmark, which Undo adds again): local-origin JSON of at most 64 KB (403 / 400), a note
+  of at most 200 printable characters (trimmed, whitespace collapsed, empty is none), 404
+  for an unknown game or id, 409 without the table, `WRITE_LOCK` + `BEGIN IMMEDIATE`
+  (503), and each clears the response cache (`/api/review` carries counts). The
+  dashboard fingerprint folds in each bookmark's id and game (not notes) only when the
+  table exists. `counts_by_game` reads through `_in_chunks`. UI: `ui/src/bookmarks.ts`
+  (pure: types, `cleanBookmarkNote`, words, `bookmarkReplayHash`), `bookmarksApi.ts`,
+  `useGameBookmarks.ts` (one game's list, kept current by its writes; Remove offers Undo
+  for `BOOKMARK_UNDO_MS`), `components/BookmarkList.tsx` (`BookmarkList`, and
+  `GameBookmarks`: Game Detail's block in Notes & Tags, a hint when the game has a replay
+  and none, nothing without the table; Open in replay returns to `focus=game-notes`), the
+  Review card's gold `BookmarkPill` and Game details' "Your bookmarks" above the
+  timeline (read only when the row carries `bookmarks`; Open in replay in a new tab), and
+  in the replay `replay/bookmarks.ts` (pure: `anchorAt`, `pinPlacements`,
+  `neighbourPin`), `replay/hooks/useReplayBookmarks.ts` and
+  `replay/components/BookmarkControls.tsx` (Bookmark beside the transport, B through
+  `useReplayKeyboard`'s `bookmark` action, never while typing or while the video export
+  is open; the note field and the list open above the bar; pins in `ScrubBar` hang from
+  the bar as buttons with a hover/focus note). Every bookmark control and Open in replay
+  link is `replay-wide-only`; the lists are not. Gold is the player's mark, teal stays
+  for the replay links.
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
   opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
   `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,
@@ -1181,7 +1222,8 @@ Primary code paths:
   (`_reassign_misread_draws`, older rows from the reused-id bug), and a
   mulligan's bottomed cards are dealt into the opening hand (`_add_bottomed`).
 - `ui/src/replay/`: the Replay page — pure reducer/layout/playback-clock/image-queue/prefs
-  modules with tests, `export/` (pure video plan, Canvas 2D frame composer, WebCodecs +
+  modules with tests, bookmarks (see `replay_bookmarks.py` above; the deep link's
+  `?step=&turn=` in `routes.ts`), `export/` (pure video plan, Canvas 2D frame composer, WebCodecs +
   mp4-muxer encoder for the in-browser MP4 export; each codec is probed with one frame and
   H.264 without a reported `decoderConfig` is skipped for VP9, whose config is filled in; the
   dialog's Format picks which codec is tried first (`candidatesFor`: H.264 default, VP9 the
@@ -2399,8 +2441,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   picks one; it suggests nothing on a win (it cannot see the opponent's draws); picking a
   reason clears the nothing-to-learn flag; older free-text tags are never changed,
   deleted or migrated on their own (only the player's "Add as a reason" gives their
-  losses a reason). A loss or a win is reviewed when it has a reason, the flag, or a
-  note or tag. Wins are never owed: the Wins side counts nothing as left to review and
+  losses a reason). A loss or a win is reviewed when it has a reason, the flag, a
+  note or tag, or a replay bookmark (state `note`, as a note gives). Wins are never owed: the Wins side counts nothing as left to review and
   only hands over the wins worth a look. No display name of either player is in
   `/api/review`.
 - AI calls happen only while Settings → AI is on, and are of two kinds; nothing else calls an
@@ -2684,6 +2726,13 @@ Important tables:
   reasons by label, the local one winning, a label on one side here and the other in the
   backup becoming `both`; then reasons and flags of games this database holds). Rows of a deleted game are left and never counted: readers join through
   `games`. The dashboard never creates them.
+- `replay_bookmarks`: the player's replay bookmarks (migration 48, also in the baseline;
+  see `replay_bookmarks.py` above): `id`, `game_id` (indexed), `event_id` + `step` (the
+  anchor), `turn`, `elapsed_seconds`, `note` (NULL for none), `created_at`. In
+  `RESET_TABLES` (they mark moments of games a reset deletes; the Reset page's deleted
+  list says so) and `MERGE_SKIP_TABLES` (merged by `merge_bookmarks`). Rows of a deleted
+  game are left and never read: readers join through `games`. The dashboard never
+  creates it.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.
@@ -2784,6 +2833,8 @@ Important tables:
   the same guard, 409 without the tables),
   `/api/game/reasons`, `/api/review/reasons` and `/api/review/reasons/from-tags` (the
   Review page's reasons and flags; the same guard, 409 without the tables),
+  `/api/replay-bookmarks`, `/api/replay-bookmarks/note` and `/api/replay-bookmarks/remove`
+  (replay bookmarks; the same guard, 409 without the table),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
   `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
   (explicit memory scan/export job), and `/api/update/*` (update check, download, install,

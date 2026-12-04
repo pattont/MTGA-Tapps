@@ -17,7 +17,7 @@ holds **Back to dashboard** and **To review** (**Wins** on the wins).
   address (`#/review?result=wins&deck=...&format=...&days=7|90|all`; `result`
   is left out for the losses), so a link opens the same view.
 - **Your losses.** How many losses of the period are reviewed, one mark per
-  loss from the oldest to the newest (gold: a reason, note or tags; grey:
+  loss from the oldest to the newest (gold: a reason, note, tags or bookmark; grey:
   Nothing to learn; outlined: to review; dashed: a quick concession), **Left to
   review** with the date of the oldest, and **Reviewed this week** (the last 7
   calendar days, whatever the period) with the date of your last review.
@@ -104,9 +104,43 @@ never owed, so the wins side counts nothing as left to review.
 ## What counts as reviewed
 
 A loss (or a win) is reviewed when it has a reason, is marked **Nothing to
-learn**, or has a note or tags (from the game page or this page). Picking a
+learn**, has a note or tags (from the game page or this page), or has a
+bookmark in its replay (below). A bookmark marks it as a note does: the
+strip's gold mark, "Reason, note, tags or bookmark".
+ Picking a
 reason takes Nothing to learn off; marking Nothing to learn leaves the reasons
 alone. A draw takes no reason.
+
+## Bookmarks
+
+In a replay, **Bookmark** beside the playback buttons (or the **B** key)
+bookmarks the moment on screen at once and pauses. A note field opens over the
+bar: type a short note (at most 200 characters) and press Enter, or Esc to keep
+the bookmark without one. B is ignored while you type in a field or while the
+video export is open, and pressing it on a moment already bookmarked opens that
+bookmark's note. Each bookmark is a gold pin hanging from the bar under the
+table: point at it (or reach it with Tab) for its turn, time and note, and
+click it to jump there. The previous and next buttons step between them; the
+count beside them opens the list, where a row jumps to its moment, the pencil
+changes the note and the cross removes it. Removing asks nothing and offers
+**Undo** for a few seconds. A game holds at most 50. The exported video never
+shows the pins or the button.
+
+The game page's **Notes & Tags** lists a game's bookmarks with their turn, time
+and note, each with **Open in replay** (it comes back to Notes & Tags) and
+**Remove**; a game with a replay and none says "Bookmark moments while watching
+the replay." On this page a card says how many bookmarks its game has (a gold
+pill), and **Game details** lists them above the timeline, each opening the
+replay at its moment in a new tab. Notes show as you wrote them, like your
+game notes. Wins and losses alike. Like everything replay-related, the
+bookmark controls and the Open in replay links are hidden below 900 px; the
+lists still show.
+
+A bookmark names its moment by the event row the replay built it from and how
+many steps after that row's first event it is (the replay contract,
+`docs/REPLAY_FORMAT.md`, Bookmarks). If the replay is rebuilt and the moment
+is no longer there, the bookmark keeps its turn and note and opens the replay
+at the start of that turn.
 
 ## The reasons
 
@@ -140,9 +174,16 @@ the tracker's database update (migration 46): on a database the tracker has
 not opened since, the page still shows your losses and the tracker's half, and
 says to restart the tracker before reasons can be picked.
 
-Backups carry all three (a merge adds what you do not have; your own list and
+Bookmarks are in `replay_bookmarks` (migration 48), one row each: the game,
+the moment, its turn and time, the note and when it was made. Without the table
+(a database the tracker has not opened since) the replay shows no Bookmark
+button and the pages list none.
+
+Backups carry all four (a merge adds what you do not have; your own list and
 its hidden marks win, and a reason that is a loss reason here and a win reason
-in the backup is offered on both). **Reset tracker data** deletes the reasons and the
-Nothing to learn marks with the games, and keeps your own reasons. Picked
+in the backup is offered on both; a backup's bookmarks are added to the same
+games, each found again among this database's event rows, and one already here
+is not added twice). **Reset tracker data** deletes the reasons, the Nothing to
+learn marks and the bookmarks with the games, and keeps your own reasons. Picked
 reasons also appear beside a game's tags in the coach report and in what a
 second opinion reads. Nothing on this page is sent anywhere.

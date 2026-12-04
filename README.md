@@ -369,7 +369,10 @@ moment in the replay.
 ![Replay list with game results and Recorded badges](docs/images/replay-list.png)
 
 Scrub by turn, step through actions, inspect cards on the table, and choose
-table and sleeve colors in Replay Options. **Recorded** games use structured
+table and sleeve colors in Replay Options. **Bookmark** (or the **B** key)
+marks the moment on screen with an optional short note: each bookmark is a gold
+pin on the bar under the table that jumps there when clicked, and the game
+page and the Review page list a game's bookmarks with a link back to each. **Recorded** games use structured
 events captured during play; older **Reconstructed** games use the saved
 timeline and may have approximate board details. Replay runs in a desktop
 browser; some games without enough saved events have no replay.
@@ -779,7 +782,8 @@ next to what the tracker saw on its own, against the period before. A
 **Losses | Wins** switch turns the page to your wins: never a backlog, it
 opens on the wins the tracker picks out as worth a look, with reasons of their
 own. Game Detail's Notes & Tags
-has the same reasons. The [Review guide](docs/REVIEW.md) covers what counts as
+has the same reasons, and both list the moments you bookmarked in the game's
+replay. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
 ## Second Opinion (optional)

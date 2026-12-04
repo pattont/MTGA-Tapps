@@ -405,16 +405,20 @@ kept by a backup merge, so the merge finds each bookmark's row again by what
 it holds (game, event type and subtype, text, visibility, turn, and its place
 among identical rows); one it cannot find keeps its turn and note.
 
-Viewer: a Bookmark button with the transport buttons and the `B` key (never
-while typing in a field, never while the video export dialog or a job is
-open) bookmark the current moment at once and pause playback; a small note
-field opens over the controls (Enter saves the note, Esc keeps the bookmark
-without one; at most 200 characters). Each bookmark is a gold pin over the
-scrub bar at its moment (`pinPlacements`); a pin shows its turn, time and
-note on hover and focus, is a button in the tab order, and jumps there on
-click. Beside the button, previous and next bookmark buttons and a list
-(`N bookmarks`) to jump, change a note or remove one; removing asks nothing
-and offers Undo for a few seconds (Undo adds the same moment again). The
+Viewer: a Bookmark button beside the transport buttons (named "Bookmark this
+moment") and the `B` key (never while typing in a field, never while the video
+export dialog or a job is open) bookmark the current moment at once and pause
+playback; `B` on a moment already bookmarked opens its note. A small note
+field opens above the bar (Enter saves the note, Esc keeps the bookmark without
+one; at most 200 characters). Each bookmark is a gold pin hanging from the
+scrub bar at its moment (`pinPlacements`; the bar gains a few pixels while a
+game has any, so pins stay clear of the turn labels); a pin shows its turn,
+time and note on hover and focus, is a button in the tab order, and jumps
+there on click. Beside the button, previous and next bookmark buttons and the
+count, which opens the list to jump, change a note or remove one; removing
+asks nothing and offers Undo for a few seconds (Undo adds the same moment
+again). On a narrow bar the bookmark controls wrap with the counters, not on a
+row of their own. The
 controls, the pins and the list carry `replay-wide-only`. The video export
 never draws them: they are DOM, and the export composes its own frame. Gold
 is the player's mark; teal `--replay` stays for replay affordances.

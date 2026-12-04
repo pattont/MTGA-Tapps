@@ -9,6 +9,7 @@ const DELETED = [
   'Every game and match the tracker recorded, with their wins, losses and stats',
   'The decklists you played, opening hands, mulligans, draws and the cards each side showed',
   'Turn timings and game replays',
+  'The moments you bookmarked in replays, with their notes',
   'Your notes and tags on games',
   'The reasons you picked on your losses and the Nothing to learn marks (the Review page)',
   'Rank history',

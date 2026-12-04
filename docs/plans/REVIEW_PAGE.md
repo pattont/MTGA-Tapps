@@ -2,8 +2,8 @@
 
 Your losses, one at a time, and what keeps coming back. Stage 1 (storage and
 backend) and stage 2 (the React page, Game Detail's reason chips, the nav
-entry) are built, and so are the wins (below, "Wins"); the reference is
-`docs/REVIEW.md`. Replay bookmarks are the stage that remains.
+entry) are built, and so are the wins (below, "Wins") and replay bookmarks
+(below); the reference is `docs/REVIEW.md`.
 
 The approved mockup is the reference for what the page shows (kept outside the
 repository because it holds real games). Leave out everything in it about
@@ -44,7 +44,7 @@ bookmarks: the Bookmarks tile, the Bookmarks section and its nav entry.
   newest bucket is the last 7 days, the oldest may be shorter (`weeks`).
 - **Reviewed this week** = the last 7 calendar days (today and the 6 before),
   over losses of the page's deck and format filter at any date: a loss counts
-  when a reason was picked, the flag set, or its note or tags saved in that
+  when a reason was picked, the flag set, its note or tags saved, or a bookmark made in that
   time.
 - **A sitting** is a run of games each starting less than 60 minutes
   (`dashboard.SITTING_GAP_MINUTES`) after the previous one ended, the Days
@@ -385,11 +385,20 @@ losses.
   what a reset deletes and "your own reasons" to what it keeps.
 - Run the usual UI checks; check the page in Firefox and at about 800 px tall.
 
-## Later: replay bookmarks
+## Replay bookmarks (built)
 
-Not in this release. Storage idea: `replay_bookmarks (id, game_id, event seq,
-turn, note, created_at)`, a reset deleting them with the game; shown on the
-Review page and the game page, made with B in a replay.
+Built: `replay_bookmarks` (migration 48; id, game, `event_id` + `step` as the
+anchor, turn, elapsed seconds, note of at most 200 characters, created_at; at
+most 50 a game), `replay_bookmarks.py` with `GET /api/replay-bookmarks` and
+the add / note / remove writes, the backup merge (each moment found again by
+its row's contents, since event ids are not kept) and the reset list. In the
+replay: the Bookmark button and B, the note field, gold pins on the scrub bar,
+previous / next and the list with Undo. Game Detail's Bookmarks in Notes &
+Tags; the Review card's count pill and Game details' list. A bookmark reviews
+a loss or a win as a note does. The anchor is `docs/REPLAY_FORMAT.md`'s
+Bookmarks section. Checked with tests and, on a copy of a real database, in
+headless Chrome (software WebGL) at 1440x900 and 1000x800 in both themes; not
+checked in Firefox or on Windows.
 
 ## Checked
 
