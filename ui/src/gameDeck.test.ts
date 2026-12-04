@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { GameDeckCardRow } from './api';
 import {
-  MAX_STRIPS_PER_COLUMN,
   cardLabel,
   deckStacks,
   deckSummary,
+  deckSwaps,
+  MAX_STRIPS_PER_COLUMN,
+  sideboardColumns,
   splitColumns,
   stackHeading,
   stackType,
+  swapText,
 } from './gameDeck';
 
 function card(
@@ -103,5 +106,56 @@ describe('Your Deck stacks', () => {
     expect(cardLabel(card('Mouse Mentor', 'Creature, Artifact', 1))).toBe('1 Mouse Mentor, Creature');
     expect(stackType('Kindred')).toBe('Other');
     expect(stackType(null)).toBe('Other');
+  });
+});
+
+describe('what was boarded in and out', () => {
+  const change = (name: string, quantity: number, delta: number) => ({
+    display_name: name,
+    type_category: 'Instant',
+    quantity,
+    delta,
+  });
+  const changes = {
+    base_game_number: 1,
+    deck_total: 60,
+    base_deck_total: 60,
+    lands: 24,
+    base_lands: 24,
+    cards: [change('Shock', 4, 0), change('Negate', 2, 2), change('Duress', 1, 1), change('Opt', 2, -2)],
+    removed: [change('Spell Pierce', 0, -1)],
+  };
+
+  it('has no comparison for game 1 or a Bo1 game', () => {
+    expect(deckSwaps(null)).toBeNull();
+    expect(deckSwaps(undefined)).toBeNull();
+  });
+
+  it('lists the cards in and out, most copies first, unchanged cards left out', () => {
+    expect(deckSwaps(changes)).toEqual({
+      in: [
+        { name: 'Negate', count: 2 },
+        { name: 'Duress', count: 1 },
+      ],
+      out: [
+        { name: 'Opt', count: 2 },
+        { name: 'Spell Pierce', count: 1 },
+      ],
+    });
+  });
+
+  it('writes a swap with a plus or a real minus sign', () => {
+    expect(swapText({ name: 'Negate', count: 2 }, 'in')).toBe('+2 Negate');
+    expect(swapText({ name: 'Opt', count: 2 }, 'out')).toBe('−2 Opt');
+  });
+});
+
+describe('the sideboard row', () => {
+  it('is one row up to ten cards, never fewer than seven columns, two even rows past ten', () => {
+    expect(sideboardColumns(3)).toBe(7);
+    expect(sideboardColumns(9)).toBe(9);
+    expect(sideboardColumns(10)).toBe(10);
+    expect(sideboardColumns(11)).toBe(7);
+    expect(sideboardColumns(15)).toBe(8);
   });
 });

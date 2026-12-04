@@ -3,7 +3,7 @@
  * cards by type. Pure rules here (groups, order, columns, words); the drawing
  * is `components/GameDeckStacks.tsx`.
  */
-import type { GameDeckCardRow } from './api';
+import type { DeckChanges, GameDeckCardRow } from './api';
 import { TYPE_GROUPS } from './deckCardGroups';
 import { handSizeText, handTypeCounts, primaryType, type HandTypeCount } from './openingHand';
 
@@ -109,4 +109,45 @@ export function deckSummary(cards: GameDeckCardRow[]): { size: string; types: Ha
 /** A card's accessible name: "4 Lightning Strike, Instant". */
 export function cardLabel(card: GameDeckCardRow): string {
   return `${card.quantity} ${card.display_name}, ${primaryType(card.type_category)}`;
+}
+
+/** One card boarded in or out for this game: how many copies, against the deck that started the match. */
+export interface DeckSwap {
+  name: string;
+  count: number;
+}
+
+/**
+ * What changed in the main deck for this game (Bo3 game 2 or 3): the cards
+ * brought in and taken out against the match's first deck, most copies first,
+ * then by name. Null when the game has no comparison (game 1, Bo1).
+ */
+export function deckSwaps(changes: DeckChanges | null | undefined): { in: DeckSwap[]; out: DeckSwap[] } | null {
+  if (!changes) return null;
+  const rows = [...changes.cards, ...changes.removed].filter((row) => row.delta !== 0);
+  const side = (keep: (delta: number) => boolean) =>
+    rows
+      .filter((row) => keep(row.delta))
+      .map((row) => ({ name: row.display_name, count: Math.abs(row.delta) }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { in: side((delta) => delta > 0), out: side((delta) => delta < 0) };
+}
+
+/** "+2 Negate" / "−2 Opt" (a real minus sign). */
+export function swapText(swap: DeckSwap, direction: 'in' | 'out'): string {
+  return `${direction === 'in' ? '+' : '−'}${swap.count} ${swap.name}`;
+}
+
+/** Up to this many different sideboard cards sit in one row; more make two even rows. */
+export const SIDEBOARD_ROW_MAX = 10;
+const SIDEBOARD_ROW_MIN = 7;
+
+/**
+ * How many cards across the sideboard row is: one row up to
+ * `SIDEBOARD_ROW_MAX` different cards (never fewer than seven columns, so a
+ * short sideboard's cards stay small), two even rows past that.
+ */
+export function sideboardColumns(cards: number): number {
+  const perRow = cards <= SIDEBOARD_ROW_MAX ? cards : Math.ceil(cards / 2);
+  return Math.max(SIDEBOARD_ROW_MIN, perRow);
 }

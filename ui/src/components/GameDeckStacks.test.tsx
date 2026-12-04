@@ -87,4 +87,57 @@ describe('Your Deck on the game page', () => {
     expect(screen.getByText('No decklist was saved for this game.')).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
   });
+
+  it('lays the sideboard out as a row of cards, each with its count and name under it', () => {
+    render(<GameDeckStacks cards={deck} images={images} mana={mana} />);
+
+    const side = screen.getByRole('region', { name: 'Sideboard (2)' });
+    expect(within(side).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(side).getByRole('link', { name: '2 Charm, Instant' })).toBeInTheDocument();
+    expect(side.querySelector('.game-deck-side-caption')?.textContent).toBe('2 Charm');
+    expect(side.querySelector('.game-deck-column')).toBeNull();
+  });
+
+  it('shows what was boarded in and out as pills in game 2 or 3 of a Bo3', () => {
+    const changes = {
+      base_game_number: 1,
+      deck_total: 60,
+      base_deck_total: 60,
+      lands: 24,
+      base_lands: 24,
+      cards: [
+        { display_name: 'Shock', type_category: 'Instant', quantity: 4, delta: 0 },
+        { display_name: 'Big Bolt', type_category: 'Instant', quantity: 28, delta: 2 },
+      ],
+      removed: [{ display_name: 'Charm', type_category: 'Instant', quantity: 0, delta: -2 }],
+    };
+    render(<GameDeckStacks cards={deck} changes={changes} images={images} mana={mana} />);
+
+    expect(
+      within(screen.getByRole('list', { name: 'Cards boarded in' })).getAllByRole('listitem').map((item) => item.textContent),
+    ).toEqual(['+2 Big Bolt']);
+    expect(
+      within(screen.getByRole('list', { name: 'Cards boarded out' })).getAllByRole('listitem').map((item) => item.textContent),
+    ).toEqual(['−2 Charm']);
+  });
+
+  it('says so when game 2 was played with the same deck, and shows no pills without a comparison', () => {
+    const same = {
+      base_game_number: 1,
+      deck_total: 60,
+      base_deck_total: 60,
+      lands: 24,
+      base_lands: 24,
+      cards: [{ display_name: 'Shock', type_category: 'Instant', quantity: 4, delta: 0 }],
+      removed: [],
+    };
+    const { unmount } = render(<GameDeckStacks cards={deck} changes={same} images={images} mana={mana} />);
+    expect(screen.getByText('No cards changed from game 1.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Cards boarded in' })).toBeNull();
+    unmount();
+
+    render(<GameDeckStacks cards={deck} images={images} mana={mana} />);
+    expect(screen.queryByText(/No cards changed/)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Cards boarded in' })).toBeNull();
+  });
 });

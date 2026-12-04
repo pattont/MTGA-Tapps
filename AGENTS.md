@@ -897,7 +897,10 @@ Primary code paths:
   cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
   error (the job's message and hint, Try again). Pure helpers in
   `secondOpinion.ts`; card pictures in `cardImages.ts` (the local url, else one lookup
-  through the replay's `scryfallResolver`, spaced by `scryfallFetch`). `--ai` (soft blue,
+  through the replay's `scryfallResolver`, spaced by `scryfallFetch`; an address found
+  is kept by the browser in `cardImageStore.ts`, localStorage `tapps.cardImages.v1`,
+  cards.scryfall.io addresses only, 30 days, 3,000 at most, so a card is looked up once
+  and drawn at once on later visits). `--ai` (soft blue,
   both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
   The Sideboard guide's suggestion (`useSideboardSuggestion.ts`: the status per deck and
   group, the saved suggestions, the estimate, the job; `SuggestedPlan.tsx`; pure
@@ -2168,10 +2171,15 @@ Preserve these behaviors unless the user explicitly changes requirements:
   stacked cards (`components/GameDeckStacks.tsx`, pure rules in `ui/src/gameDeck.ts`):
   the by-type count line (commander in, sideboard out), then a stack per `TYPE_GROUPS`
   type (commander first, lands last), each by mana value (the page's mana map) then
-  name, at most `MAX_STRIPS_PER_COLUMN` (14) cards a column, split evenly; the sideboard
-  under a rule. Each card is its picture overlapped by the next so only its title bar
+  name, at most `MAX_STRIPS_PER_COLUMN` (14) cards a column, split evenly. The sideboard
+  is not a stack: under a rule, a row of whole smaller cards with count and name under
+  each (`sideboardColumns`: one row up to 10 different cards, two even rows past that).
+  In game 2 or 3 of a Bo3 the cards boarded in and out against the match's first deck
+  (`deckSwaps` over the payload's `deck_changes`) are green "+2 Name" / red "−2 Name"
+  pills above the stacks, each a hover preview; "No cards changed from game N." when
+  none. Each card is its picture overlapped by the next so only its title bar
   shows (`--deck-strip`, a negative percent margin), the last whole; the count sits in a
-  gutter left of the strip; a card with no picture yet is a name-and-cost strip of the
+  gutter left of the strip, against the card; a card with no picture yet is a name-and-cost strip of the
   same height (the column clips, so a covered picture never shows below strips). Each is
   a `CardLink` named "4 Shock, Instant". The payload's `deck_cards`
   (`dashboard._game_deck_cards`: the player's `game_deck_cards`, names through

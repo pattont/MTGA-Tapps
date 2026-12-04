@@ -1346,6 +1346,7 @@ export function GameDetailPage({
       >
         <GameDeckStacks
           cards={detail.deck_cards ?? []}
+          changes={detail.deck_changes}
           images={detail.deck_card_images ?? {}}
           mana={manaCosts}
           returnHash={gameRouteHash(detail.game.game_id, backHref)}
