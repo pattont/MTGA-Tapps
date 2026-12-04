@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import ai_store, game_derived, match_results, review_store, sideboard_plans
+from . import ai_store, game_derived, match_results, replay_bookmarks, review_store, sideboard_plans
 from .date_repair import repair_swapped_log_dates
 from .log_sanitize import scrub_raw_log
 from .payload_codec import compress_payload, decode_payload
@@ -627,6 +627,9 @@ class AnalyticsStore:
         # Which games offer each own reason (loss, win or both); migration 47
         # adds it to an older database.
         review_store.add_side_column(conn)
+        # The player's replay bookmarks (replay_bookmarks.py); migration 48
+        # adds the table to an older database.
+        replay_bookmarks.create_tables(conn)
         # How each match ended (match_results.py); migration 44 adds them and
         # settles the history.
         match_results.add_columns(conn)
@@ -819,6 +822,7 @@ class AnalyticsStore:
             (45, AnalyticsStore._migrate_v45_ai_tables),
             (46, AnalyticsStore._migrate_v46_review_tables),
             (47, AnalyticsStore._migrate_v47_review_reason_sides),
+            (48, AnalyticsStore._migrate_v48_replay_bookmarks),
         )
 
     @staticmethod
@@ -1436,6 +1440,12 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v48_replay_bookmarks(conn: sqlite3.Connection) -> None:
+        """Add the replay bookmarks table (``replay_bookmarks``): the moments
+        the player marks in a replay, each with an optional note. Starts empty."""
+        replay_bookmarks.create_tables(conn)
 
     @staticmethod
     def _migrate_v47_review_reason_sides(conn: sqlite3.Connection) -> None:

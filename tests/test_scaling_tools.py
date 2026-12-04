@@ -137,6 +137,11 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
             "VALUES (?, 'Noted.', 'Shuffler', '2026-01-01 10:00:00')",
             [(game_id,) for game_id in losses],
         )
+        # And a replay bookmark on every loss: the Review page counts them.
+        conn.executemany(
+            "INSERT INTO replay_bookmarks (game_id, turn, created_at) VALUES (?, 2, '2026-01-01')",
+            [(game_id,) for game_id in losses],
+        )
         # And a win reason on every win, for the Review page's wins.
         wins = [row[0] for row in conn.execute("SELECT id FROM games WHERE outcome = 'win'")]
         conn.executemany(
@@ -196,6 +201,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     assert unlimited["review"]["losses"] > 40
     assert unlimited["review"]["with_reason"] == unlimited["review"]["losses"]
     assert unlimited["review"]["older_tags"][0]["games"] == unlimited["review"]["losses"]
+    assert {row["bookmarks"] for row in unlimited["review"]["loss_games"]} == {1}
     # And every win, in slices too.
     assert unlimited["review_wins"]["losses"] > 40
     assert unlimited["review_wins"]["with_reason"] == unlimited["review_wins"]["losses"]

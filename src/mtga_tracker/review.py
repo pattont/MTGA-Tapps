@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlencode
 
-from . import dashboard, deck_names_games, review_store
+from . import dashboard, deck_names_games, replay_bookmarks, review_store
 from .colors import colors_in_name
 from .format_normalizer import deck_pool
 
@@ -594,8 +594,17 @@ def _reviewed_this_week(
     conn: sqlite3.Connection, where: str, params: List[Any], since: str, outcome: str = "loss"
 ) -> Tuple[int, Optional[str]]:
     """Losses (or wins; any date, the page's deck and format) given a reason,
-    marked nothing to learn, or noted since ``since``, and the newest such mark."""
+    marked nothing to learn, noted or bookmarked since ``since``, and the newest
+    such mark."""
     has_notes = dashboard._table_exists(conn, "game_annotations")
+    bookmarks = (
+        f"""
+        UNION ALL
+        SELECT game_id, created_at FROM {replay_bookmarks.TABLE}
+        """
+        if replay_bookmarks.table_ready(conn)
+        else ""
+    )
     notes = (
         """
         UNION ALL
@@ -613,6 +622,7 @@ def _reviewed_this_week(
           UNION ALL
           SELECT game_id, updated_at FROM {review_store.STATE_TABLE} WHERE nothing_to_learn = 1
           {notes}
+          {bookmarks}
         )
         SELECT COUNT(DISTINCT CASE WHEN marks.at >= ? THEN g.id END), MAX(marks.at)
         FROM marks
@@ -683,6 +693,14 @@ def review_payload(
         flagged = review_store.nothing_to_learn(conn, [loss["game_id"] for loss in current])
         opinions = _second_opinions(conn, [loss["game_id"] for loss in current])
         replays = dashboard._replay_availability(conn, [loss["game_id"] for loss in current])
+        # Bookmarks count only once the table exists: without it every row is
+        # what it was, with no ``bookmarks`` key.
+        has_bookmarks = replay_bookmarks.table_ready(conn)
+        bookmarked = (
+            replay_bookmarks.counts_by_game(conn, [loss["game_id"] for loss in current])
+            if has_bookmarks
+            else {}
+        )
         # Turning older tags into reasons is offered on the losses only.
         older_tags = _tag_groups(conn, options) if ready and not wins else []
         deck_options, format_options = dashboard._filter_option_lists(conn)
@@ -708,7 +726,8 @@ def review_payload(
             return "reason"
         if loss["game_id"] in flagged:
             return "nothing"
-        if loss["noted"]:
+        if loss["noted"] or bookmarked.get(loss["game_id"]):
+            # A bookmark reviews a game as a note does.
             return "note"
         if loss["total_turns"] is not None and loss["total_turns"] <= QUICK_TURNS:
             return "quick"
@@ -735,6 +754,8 @@ def review_payload(
             "has_second_opinion": game_id in opinions,
             "replay": replays.get(str(game_id), dict(dashboard._REPLAY_UNAVAILABLE)),
         }
+        if has_bookmarks:
+            entry["bookmarks"] = bookmarked.get(game_id, 0)
         if wins:
             entry["worth_a_look"] = _worth_a_look(fact, toughest)
         loss_games.append(entry)

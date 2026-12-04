@@ -474,11 +474,14 @@ def _game_state(conn: sqlite3.Connection, game_id: str) -> Dict[str, Any]:
             ).fetchone()
             is not None
         )
+    from .replay_bookmarks import has_bookmark
+
     return {
         "game_id": game_id,
         "reasons": reasons,
         "nothing_to_learn": flagged,
-        "reviewed": bool(reasons or flagged or noted),
+        # A bookmark reviews a game as a note does.
+        "reviewed": bool(reasons or flagged or noted or has_bookmark(conn, game_id)),
     }
 
 

@@ -46,7 +46,7 @@ from .draw_quality import (
 )
 from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
-from . import deck_names_file, deck_names_games, game_derived, review_store
+from . import deck_names_file, deck_names_games, game_derived, replay_bookmarks, review_store
 from .deck_names import deck_types as _deck_types
 from .deck_names import group_of as _deck_group
 from . import match_results as match_rules
@@ -4988,6 +4988,8 @@ RESET_TABLES = (
     # The Review page's reasons and nothing-to-learn flags, per game.
     "game_reasons",
     "game_review_state",
+    # The player's replay bookmarks: they mark moments of games a reset deletes.
+    "replay_bookmarks",
 )
 
 #: Tables a reset leaves alone, on purpose. Every table in the schema is in
@@ -8202,6 +8204,11 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                 if review_store.tables_ready(conn)
                 else None
             )
+            bookmarks = (
+                conn.execute(replay_bookmarks.FINGERPRINT_SQL).fetchone()
+                if replay_bookmarks.table_ready(conn)
+                else None
+            )
         if row is None:
             return None
         values = tuple(row)
@@ -8214,6 +8221,12 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                 text += "\x1c" + "\x1f".join(f"{source}\x1e{target}" for source, target in renames)
             names = text.encode("utf-8", "surrogatepass")
             values = values[:-1] + (hashlib.blake2b(names, digest_size=16).hexdigest(),)
+        if bookmarks is not None:
+            # The replay bookmarks (migration 48): each one's id and game, as a
+            # digest before the review term; without the table, nothing.
+            text = str(bookmarks[0] or "").encode("utf-8", "surrogatepass")
+            term = (hashlib.blake2b(text, digest_size=16).hexdigest(),)
+            values = values[:-1] + term + values[-1:] if deck_match else values + term
         if review is not None:
             # The Review page's reasons, flags and own reasons (migration 46),
             # as one digest, before the deck-name term; a database without the
@@ -9090,6 +9103,52 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
+        if parsed.path in replay_bookmarks.POST_PATHS:
+            # Replay bookmarks. Same guard as the other writes: only the local
+            # dashboard, JSON only, at most 64 KB.
+            origin = urlparse(self.headers.get("Origin") or "")
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or content_type != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard to bookmark replays."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= 65_536:
+                    raise ValueError("Invalid body size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Body must be a JSON object of at most 64 KB."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                handled = replay_bookmarks.handle_post(parsed.path, payload, self.db_path)
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
+            status, body = handled or (404, {"error": "Unknown bookmark action."})
+            # The write is committed: the Review page's counts are cached.
+            clear_response_cache()
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
         if parsed.path in review_store.POST_PATHS:
             # The Review page's reasons and flags. Same guard as the other
             # writes: only the local dashboard, JSON only, at most 64 KB.
@@ -9872,6 +9931,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             try:
                 status, body_json = ai_review_api.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, {"error": "Not found"})
+            except Exception as exc:  # noqa: BLE001
+                status, body_json = 500, {"error": f"{type(exc).__name__}: {exc}"}
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body_json).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if request_path == replay_bookmarks.GET_PATH:
+            # One game's replay bookmarks: a few indexed rows, read outside the
+            # response cache so a write shows at once.
+            try:
+                status, body_json = replay_bookmarks.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path
                 ) or (404, {"error": "Not found"})
             except Exception as exc:  # noqa: BLE001

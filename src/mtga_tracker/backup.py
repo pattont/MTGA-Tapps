@@ -901,6 +901,9 @@ MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "s
                      "ai_usage", "ai_reviews",
                      # The Review page's reasons and flags: merged below by review_store.merge_review (the local row wins).
                      "game_reasons", "game_review_state", "review_reasons",
+                     # Replay bookmarks: merged below by merge_bookmarks, each moment found
+                     # again among this database's event rows (their ids differ).
+                     "replay_bookmarks",
                      "managed_decks", "managed_deck_revisions", "managed_deck_cards", "managed_deck_bindings", "managed_deck_collections"}
 
 
@@ -1017,6 +1020,9 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         from .review_store import merge_review
 
         counts.update(merge_review(conn, "src"))
+        from .replay_bookmarks import merge_bookmarks
+
+        counts["replay_bookmarks"] = merge_bookmarks(conn, "src")
         # Merged rows are older than every startup watermark: the next launch
         # must run its repair passes over everything once more.
         if conn.execute(
