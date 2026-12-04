@@ -185,9 +185,18 @@ export function recapDetail(gameId = 'a1'): GameDetail {
       row(3, 1, 'cast', 'player', '[0:20] You cast [Llanowar Elves (Creature 1/1)]', [20, 20], 'Llanowar Elves'),
       row(4, 2, 'turn', null, "Turn 2 - OPPONENT'S TURN", [20, 20]),
       row(5, 2, 'land', 'opponent', '[0:40] Opponent played [Mountain]', [20, 20], 'Mountain'),
-      row(6, 2, 'cast', 'opponent', '[0:50] Opponent cast [Lightning Strike] -> [you]', [17, 20], 'Lightning Strike'),
+      {
+        // A line that names the opponent: the recap takes the name out.
+        ...row(6, 2, 'cast', 'opponent', `[0:50] ${OPPONENT_NAME}'s [Lightning Strike] hit you`, [17, 20]),
+        text_segments: [
+          { kind: 'text', text: `[0:50] ${OPPONENT_NAME}'s ` },
+          { kind: 'card', text: 'Lightning Strike', card_name: 'Lightning Strike' },
+          { kind: 'text', text: ' hit you' },
+        ],
+      },
       row(7, 3, 'turn', null, 'Turn 3 - YOUR TURN', [17, 20]),
       row(8, 3, 'attack', 'player', '[1:10] You attacking [Opponent] with [Llanowar Elves (1/1)]', [17, 19]),
+      row(9, 3, 'game_end', null, `[1:20] ${PLAYER_NAME} conceded`, [17, 19]),
     ],
     life_curve: [],
   } as GameDetail;

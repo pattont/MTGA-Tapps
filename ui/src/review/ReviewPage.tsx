@@ -73,6 +73,7 @@ function ResultSwitch({ route }: { route: ReviewRoute }) {
         <button
           key={side.label}
           aria-pressed={Boolean(route.wins) === side.wins}
+          className={side.wins ? 'review-result-wins' : 'review-result-losses'}
           type="button"
           onClick={() => go(reviewRouteHash({ ...route, wins: side.wins }))}
         >

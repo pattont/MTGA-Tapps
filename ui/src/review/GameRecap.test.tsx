@@ -147,12 +147,26 @@ describe('Game details', () => {
     expect(within(dialog).getByText('Conceded on turn 8')).toBeInTheDocument();
     await act(async () => server.release());
     expect(await within(dialog).findByText('Kept 6 after one mulligan')).toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: 'Turn by turn' })).toBeInTheDocument();
-    const turns = within(dialog).getAllByRole('listitem').filter((item) => item.classList.contains('review-gd-turn'));
+    // The game page's own Timeline: one block a turn, headed by the turn.
+    expect(within(dialog).getByRole('heading', { name: 'Timeline' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: 'Turn by turn' })).toBeNull();
+    const turns = [...dialog.querySelectorAll('.review-gd-timeline .timeline-turn')] as HTMLElement[];
     expect(turns).toHaveLength(3);
-    expect(turns[1]).toHaveTextContent('Turn 2');
-    expect(turns[1]).toHaveTextContent('Their turn');
+    expect(turns[1].querySelector('.timeline-turn-header')).toHaveTextContent(/Turn 2/);
     expect(turns[1]).toHaveTextContent('Lightning Strike');
+    // The opponent's name in a line, and the player's in the ending, are out.
+    expect(turns[1]).toHaveTextContent("Opponent's");
+    expect(turns[2]).toHaveTextContent('You conceded');
+    // Its filter bar is there, in the Live Scoreboard's compact form.
+    expect(within(dialog).getByRole('group', { name: 'Timeline filters' })).toBeInTheDocument();
+    // Nothing in it leaves the page: card names are hover previews, replay links open a new tab.
+    expect(dialog.querySelectorAll('.review-gd-timeline a[href^="#/card"]')).toHaveLength(0);
+    const rowLinks = [...dialog.querySelectorAll('.review-gd-timeline a[href]')];
+    expect(rowLinks.length).toBeGreaterThan(0);
+    for (const link of rowLinks) {
+      expect(link.getAttribute('href')).toMatch(/^#\/replay\/a1\?row=/u);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
     expect(within(dialog).getByRole('heading', { name: 'Their cards you saw' })).toBeInTheDocument();
     expect(within(dialog).getByText('Should have held the removal.')).toBeInTheDocument();
     expect(dialog.textContent).not.toContain(PLAYER_NAME);
@@ -188,7 +202,7 @@ describe('Game details', () => {
     await screen.findByText('Azorius Lifegain');
     await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: 'Game details' }));
     const dialog = screen.getByRole('dialog');
-    expect(await within(dialog).findByText(/Turn by turn is not available/)).toBeInTheDocument();
+    expect(await within(dialog).findByText('The tracker kept no log for this game.')).toBeInTheDocument();
     expect(within(dialog).getByText('Kept 6 after one mulligan')).toBeInTheDocument();
   });
 
@@ -206,19 +220,24 @@ describe('Game details', () => {
     expect(behind).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('steps through the list with Previous, Next and the arrow keys', async () => {
+  it('steps between losses from the header with Previous loss, Next loss and the arrow keys', async () => {
     stub(reviewData(TWO()));
     const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
     await screen.findByText('Azorius Lifegain');
     await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: 'Game details' }));
     let dialog = screen.getByRole('dialog', { name: 'Loss to Azorius Lifegain' });
-    expect(within(dialog).getByText('1 of 2')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Previous' })).toBeDisabled();
-    await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    // In the header beside the title, not in the foot: it moves between games.
+    const stepper = within(dialog).getByRole('group', { name: 'Step between losses' });
+    expect(stepper.closest('.deck-manager-modal-heading')).not.toBeNull();
+    expect(dialog.querySelector('.review-gd-foot .review-gd-step')).toBeNull();
+    expect(within(stepper).getByText('Loss 1 of 2')).toBeInTheDocument();
+    expect(within(stepper).getByRole('button', { name: 'Previous loss' })).toBeDisabled();
+    expect(within(stepper).getByRole('button', { name: 'Next loss' })).toHaveTextContent('Next loss');
+    await user.click(within(dialog).getByRole('button', { name: 'Next loss' }));
     dialog = screen.getByRole('dialog', { name: 'Loss to Mono-Red Aggro' });
-    expect(within(dialog).getByText('2 of 2')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(within(dialog).getByText('Loss 2 of 2')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Next loss' })).toBeDisabled();
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(screen.getByRole('dialog', { name: 'Loss to Azorius Lifegain' })).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
@@ -258,7 +277,7 @@ describe('Game details', () => {
     expect(firstPill).toHaveFocus();
 
     await user.click(firstPill);
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Next' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Next loss' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close dialog' }));
     await waitFor(() => expect(within(card('Mono-Red Aggro')).getByRole('button', { name: 'Game details' })).toHaveFocus());
   });

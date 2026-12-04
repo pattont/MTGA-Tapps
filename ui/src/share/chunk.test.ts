@@ -66,7 +66,6 @@ describe('the game report PDF chunk', () => {
   });
 
   it('never comes in with the Share dialog, the game page or the Review page, second opinion included', () => {
-    // The Review page's game recap reads the report's pure turn table (pdf/turns.ts), nothing that draws.
     for (const start of ['./ShareDialog.tsx', '../components/GameDetailPage.tsx', '../review/ReviewPage.tsx']) {
       const { packages, modules } = reach(start);
       expect([...packages].filter((name) => name.startsWith('@react-pdf')), start).toEqual([]);
@@ -75,7 +74,9 @@ describe('the game report PDF chunk', () => {
     // The walk finds what it should: the report maker itself does reach @react-pdf.
     expect(reach('./pdf/index.ts').packages.has('@react-pdf/renderer')).toBe(true);
     expect(reach('../components/GameDetailPage.tsx').modules.size).toBeGreaterThan(30);
-    expect(reach('../review/ReviewPage.tsx').modules.has('./pdf/turns.ts')).toBe(true);
+    // The Review page's recap draws the game page's Timeline, not the report's turn table.
+    expect(reach('../review/ReviewPage.tsx').modules.has('../components/TimelineList.tsx')).toBe(true);
+    expect(reach('../review/ReviewPage.tsx').modules.has('./pdf/turns.ts')).toBe(false);
     // The Share dialog itself stays a lazy chunk from both pages.
     expect(reach('../review/ReviewPage.tsx').modules.has('./ShareDialog.tsx')).toBe(false);
     expect(reach('../components/GameDetailPage.tsx').modules.has('./ShareDialog.tsx')).toBe(false);

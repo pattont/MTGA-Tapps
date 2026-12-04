@@ -13988,6 +13988,42 @@ select:not([multiple]):not([size]) {
   font-size: 0.86rem;
 }
 
+/* Losses in the loss red, Wins in the win green (the W/L badges' colours):
+   the unselected side as text only, the selected one filled and outlined. */
+.review-result-switch {
+  overflow: hidden;
+}
+
+.review-result-switch .review-result-losses {
+  --result: var(--danger);
+}
+
+.review-result-switch .review-result-wins {
+  --result: var(--success);
+}
+
+.review-result-switch button,
+.review-result-switch button:hover {
+  color: var(--result);
+}
+
+.review-result-switch button:hover {
+  background: color-mix(in srgb, var(--result) 8%, var(--panel-strong));
+}
+
+.review-result-switch button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--result) 18%, var(--panel));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--result) 75%, transparent);
+  color: var(--result);
+  font-weight: 800;
+}
+
+/* Light: a paler fill and a deeper text colour keep the selected word readable. */
+:root[data-theme='light'] .review-result-switch button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--result) 11%, var(--panel));
+  color: color-mix(in srgb, var(--result) 80%, var(--text));
+}
+
 /* A win's flag: why the tracker hands it over for a look. */
 .review-worth {
   border-color: color-mix(in srgb, var(--text) 30%, var(--border));
@@ -15521,12 +15557,17 @@ select:not([multiple]):not([size]) {
   padding: 0 26px 14px;
 }
 
+.review-gd-head {
+  display: grid;
+  gap: 12px;
+}
+
 .review-gd-sub {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--muted);
   font-size: 0.86rem;
 }
@@ -15615,129 +15656,60 @@ select:not([multiple]):not([size]) {
   font-size: 0.72rem;
 }
 
-/* Turn by turn: one row a turn, whose turn, both sides' plays and life after. */
-.review-gd-turns {
-  display: grid;
-  margin: 0;
-  padding: 0;
+/* The game page's Timeline inside the recap, with the Live Scoreboard's compact
+   filter row (see .live-feed): one row that stays at the top of the body. */
+.review-gd-timeline {
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  list-style: none;
+  overflow: clip;
 }
 
-.review-gd-turn {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr) 84px;
-  align-items: baseline;
-  gap: 14px;
-  padding: 9px 14px;
-  font-size: 0.84rem;
+.review-gd-timeline .timeline-filter {
+  position: sticky;
+  top: -4px;
+  z-index: 2;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
 }
 
-.review-gd-turns .review-gd-turn + .review-gd-turn {
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+.review-gd-timeline .timeline-filter label {
+  position: relative;
+  display: block;
 }
 
-.review-gd-turn-head {
-  padding-top: 0;
-  padding-bottom: 6px;
-  color: var(--subtle);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.review-gd-timeline .timeline-filter label > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
-.review-gd-turn-n {
-  display: grid;
-  gap: 1px;
-}
-
-.review-gd-turn-n b {
-  font-weight: 700;
-}
-
-.review-gd-turn-n small {
-  font-size: 0.72rem;
-}
-
-.review-gd-turn-you .review-gd-turn-n small {
-  color: var(--life-you);
-}
-
-.review-gd-turn-them .review-gd-turn-n small {
-  color: var(--life-opp);
-}
-
-.review-gd-side {
+.review-gd-timeline .timeline-filter input,
+.review-gd-timeline .timeline-filter select {
   min-width: 0;
-}
-
-/* The You / Them words show only when the rows stack (narrow). */
-.review-gd-who {
-  display: none;
-}
-
-.review-gd-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 12px;
-}
-
-.review-gd-spell {
-  font-weight: 600;
-}
-
-.review-gd-land,
-.review-gd-attack {
-  color: var(--muted);
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
   font-size: 0.8rem;
 }
 
-.review-gd-countered .card-link {
-  text-decoration: line-through;
+.review-gd-timeline .timeline-filter input {
+  width: 180px;
 }
 
-.review-gd-countered small {
-  color: var(--subtle);
-}
-
-.review-gd-none {
-  color: var(--subtle);
-  font-size: 0.78rem;
-}
-
-.review-gd-life {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.review-gd-life-you,
-.review-gd-life-them {
-  display: grid;
-  font-weight: 700;
-}
-
-.review-gd-life-you {
-  color: var(--life-you);
-}
-
-.review-gd-life-them {
-  color: var(--life-opp);
-}
-
-.review-gd-life small {
-  color: var(--subtle);
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
-.review-gd-turn-head .review-gd-life-you,
-.review-gd-turn-head .review-gd-life-them {
-  font-weight: 700;
+.review-gd-timeline .timeline {
+  margin: 0;
+  padding: 4px 12px 12px;
 }
 
 .review-gd-theirs {
@@ -15793,59 +15765,48 @@ select:not([multiple]):not([size]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 10px 16px;
 }
 
-.review-gd-links,
-.review-gd-step {
+.review-gd-links {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.review-gd-position {
-  min-width: 64px;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+/* The stepper in the header, beside the title: it moves between games. */
+.review-gd-step {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin-right: 6px;
 }
 
-@media (max-width: 760px) {
-  .review-gd-turn {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 12px;
+.review-gd-position {
+  min-width: 92px;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* A narrower modal: the stepper's buttons drop to arrows (their names stay). */
+@media (max-width: 900px) {
+  .review-gd-step-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
-  .review-gd-turn-n {
-    display: flex;
-    gap: 8px;
-    align-items: baseline;
-  }
-
-  .review-gd-side {
-    display: flex;
-    grid-column: 1 / -1;
-    gap: 8px;
-  }
-
-  .review-gd-who {
-    display: inline;
-    flex: 0 0 40px;
-    color: var(--subtle);
-    font-size: 0.74rem;
-    font-weight: 700;
-  }
-
-  .review-gd-turn .review-gd-life {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .review-gd-turn-head {
-    display: none;
+  .review-gd-step .review-button {
+    padding: 0 8px;
   }
 }
 
@@ -15881,9 +15842,16 @@ select:not([multiple]):not([size]) {
     height: 87px;
   }
 
-  .review-gd-nav,
-  .review-gd-step {
+  .review-gd-modal .deck-manager-modal-heading {
+    flex-wrap: wrap;
+  }
+
+  .review-gd-modal .deck-manager-heading-actions {
+    width: 100%;
     justify-content: space-between;
+  }
+
+  .review-gd-timeline .timeline-filter input {
     width: 100%;
   }
 }

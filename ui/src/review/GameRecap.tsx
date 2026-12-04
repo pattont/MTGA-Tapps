@@ -7,10 +7,11 @@ import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
 import { DeckModal } from '../components/DeckModal';
 import { ReplayLink } from '../components/ReplayLink';
-import { gameRouteHash } from '../routes';
-import type { EventFact } from '../share/pdf/turns';
+import { TimelineList } from '../components/TimelineList';
+import { replayState } from '../replayAvailability';
+import { gameRouteHash, replayRouteHash } from '../routes';
 import type { GameLoads } from './gameLoads';
-import { arrowStepsRecap, changeText, gameRecap, type GameRecap as Recap, type RecapItem, type RecapTurn } from './recapModel';
+import { arrowStepsRecap, gameRecap, type GameRecap as Recap } from './recapModel';
 import { LossFacts, SharePill, type LossCardActions, type LossCardLinks } from './LossCard';
 import { ReasonChips } from './ReasonChips';
 import type { ReasonOption, ReviewLoss } from './reviewApi';
@@ -29,7 +30,7 @@ function useRecap(gameId: string, loads: GameLoads) {
     let cancelled = false;
     Promise.all([loads.detail(gameId), loads.extras(gameId)])
       .then(([detail, share]) => {
-        if (!cancelled) setLoad({ status: 'loaded', gameId, detail, recap: gameRecap(detail, share as GameShare<EventFact> | null) });
+        if (!cancelled) setLoad({ status: 'loaded', gameId, detail, recap: gameRecap(detail, share as GameShare | null) });
       })
       .catch((reason: unknown) => {
         if (!cancelled) {
@@ -52,72 +53,23 @@ function useRecap(gameId: string, loads: GameLoads) {
   return { load: load.gameId === gameId ? load : ({ status: 'loading', gameId } as RecapLoad), retry };
 }
 
-function ItemText({ item }: { item: RecapItem }) {
-  if (item.kind === 'attack') {
-    return (
-      <span className="review-gd-attack">
-        attacked with{' '}
-        {item.names.map((name, index) => (
-          <span key={`${name}-${index}`}>
-            {index ? ', ' : ''}
-            <CardLink cardName={name} previewOnly />
-            {item.counts && item.counts[index] > 1 ? <small> ×{item.counts[index]}</small> : null}
-          </span>
-        ))}
-      </span>
-    );
-  }
-  const classes = item.kind === 'land' ? 'review-gd-land' : 'review-gd-spell';
-  return (
-    <span className={item.countered ? `${classes} review-gd-countered` : classes}>
-      <CardLink cardName={item.names[0]} previewOnly />
-      {item.countered ? <small> (countered)</small> : null}
-    </span>
-  );
-}
-
-function SidePlays({ items, who }: { items: RecapItem[]; who: string }) {
-  if (!items.length) return <span className="review-gd-none">nothing</span>;
-  return (
-    <span className="review-gd-items" aria-label={`${who}: ${items.length} ${items.length === 1 ? 'play' : 'plays'}`}>
-      {items.map((item, index) => (
-        <ItemText key={`${item.kind}-${index}`} item={item} />
-      ))}
-    </span>
-  );
-}
-
-function TurnRowView({ row }: { row: RecapTurn }) {
-  const whose = row.whose === 'you' ? 'Your turn' : row.whose === 'them' ? 'Their turn' : null;
-  return (
-    <li className={`review-gd-turn${row.whose ? ` review-gd-turn-${row.whose}` : ''}`}>
-      <span className="review-gd-turn-n">
-        <b>Turn {row.turn}</b>
-        {whose ? <small>{whose}</small> : null}
-      </span>
-      <span className="review-gd-side">
-        <span className="review-gd-who review-gd-who-you">You</span>
-        <SidePlays items={row.you} who="You" />
-      </span>
-      <span className="review-gd-side">
-        <span className="review-gd-who review-gd-who-them">Them</span>
-        <SidePlays items={row.them} who="Them" />
-      </span>
-      <span className="review-gd-life" title="Life after the turn: you, then them">
-        <span className="review-gd-life-you">
-          {row.life[0]}
-          {changeText(row.change[0]) ? <small>{changeText(row.change[0])}</small> : null}
-        </span>
-        <span className="review-gd-life-them">
-          {row.life[1]}
-          {changeText(row.change[1]) ? <small>{changeText(row.change[1])}</small> : null}
-        </span>
-      </span>
-    </li>
-  );
-}
-
-function RecapBody({ loss, recap }: { loss: ReviewLoss; recap: Recap }) {
+function RecapBody({
+  loss,
+  recap,
+  detail,
+  returnHash,
+}: {
+  loss: ReviewLoss;
+  recap: Recap;
+  detail: GameDetail;
+  returnHash: string;
+}) {
+  // The game page's replay links, opened in a new tab so this page stays.
+  const replayHref =
+    replayState(loss.replay) === 'unavailable'
+      ? undefined
+      : (row: { id?: number | null }) =>
+          typeof row.id === 'number' ? replayRouteHash(loss.game_id, { row: row.id, returnHash }) : null;
   // The page's own copy of the note: it is current after an edit on the card.
   const note = loss.note.trim();
   return (
@@ -150,32 +102,17 @@ function RecapBody({ loss, recap }: { loss: ReviewLoss; recap: Recap }) {
         </section>
       ) : null}
 
-      <section className="review-gd-section" aria-labelledby="review-gd-turns">
-        <h4 id="review-gd-turns">Turn by turn</h4>
-        {recap.turns.length ? (
-          <>
-            <div aria-hidden="true" className="review-gd-turn review-gd-turn-head">
-              <span>Turn</span>
-              <span>You played</span>
-              <span>They played</span>
-              <span className="review-gd-life">
-                <span className="review-gd-life-you">You</span>
-                <span className="review-gd-life-them">Them</span>
-              </span>
-            </div>
-            <ol className="review-gd-turns">
-              {recap.turns.map((row) => (
-                <TurnRowView key={row.turn} row={row} />
-              ))}
-            </ol>
-            {recap.logStopsAt ? <p className="review-gd-plain">The log for this game stops at turn {recap.logStopsAt}.</p> : null}
-          </>
+      <section className="review-gd-section" aria-labelledby="review-gd-timeline">
+        <h4 id="review-gd-timeline">Timeline</h4>
+        {recap.timeline.length ? (
+          // The game page's own Timeline: turn headers, each line with its time. Card
+          // names preview on hover and the replay links open a new tab, so nothing
+          // in it leaves the Review page.
+          <div className="review-gd-timeline">
+            <TimelineList cardPreviewOnly replayHref={replayHref} replayInNewTab rows={recap.timeline} timings={detail.turns} />
+          </div>
         ) : (
-          <p className="review-gd-plain">
-            {recap.noTurns === 'other'
-              ? 'Turn by turn is not available for this game: its log holds another game’s events.'
-              : 'Turn by turn is not available: the tracker kept no log for this game.'}
-          </p>
+          <p className="review-gd-plain">The tracker kept no log for this game.</p>
         )}
       </section>
 
@@ -204,9 +141,10 @@ function RecapBody({ loss, recap }: { loss: ReviewLoss; recap: Recap }) {
 }
 
 /**
- * Game details: a recap of one loss over the Review page, to help you
- * remember it. The losses of the list behind it step with Previous and Next
- * (or the arrow keys); the reason chips write as the card's do.
+ * Game details: a recap of one loss (or win) over the Review page, to help
+ * you remember it. The header steps between the games of the list behind it
+ * ("Loss 2 of 63", Previous loss / Next loss, or the arrow keys); the reason
+ * chips write as the card's do.
  */
 export function GameRecap({
   gameId,
@@ -278,26 +216,60 @@ export function GameRecap({
 
   const shownError = error?.gameId === gameId ? error.text : null;
   const shareError = links.shareError(gameId);
+  const noun = wins ? 'win' : 'loss';
+  const Noun = wins ? 'Win' : 'Loss';
+  const position = /^\d+ of \d+$/u.test(step.position) ? `${Noun} ${step.position}` : step.position;
+  const stepper = (
+    <div aria-label={`Step between ${wins ? 'wins' : 'losses'}`} className="review-gd-step" role="group">
+      <button
+        aria-keyshortcuts="ArrowLeft"
+        aria-label={`Previous ${noun}`}
+        className="review-button"
+        disabled={!step.prev}
+        type="button"
+        onClick={() => step.prev && onStep(step.prev)}
+      >
+        <ChevronLeft aria-hidden="true" />
+        <span className="review-gd-step-word">Previous {noun}</span>
+      </button>
+      <span aria-live="polite" className="review-gd-position">
+        {position}
+      </span>
+      <button
+        aria-keyshortcuts="ArrowRight"
+        aria-label={`Next ${noun}`}
+        className="review-button"
+        disabled={!step.next}
+        type="button"
+        onClick={() => step.next && onStep(step.next)}
+      >
+        <span className="review-gd-step-word">Next {noun}</span>
+        <ChevronRight aria-hidden="true" />
+      </button>
+    </div>
+  );
 
   return (
     <DeckModal
       busy={false}
       className="review-gd-modal"
+      headerActions={stepper}
       returnFocus={returnFocus}
-      subtitle={
-        <p className="review-gd-sub">
-          <ColorPips colors={loss.colors} size={15} />
-          <span>
-            {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
-            {gameNumber} · <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
-          </span>
-        </p>
-      }
       title={`${wins ? 'Win over' : 'Loss to'} ${loss.opponent_deck ?? 'a deck not named'}`}
       onClose={onClose}
     >
       <div ref={bodyRef} className="review-gd-body">
-        <LossFacts loss={loss} />
+        {/* The game's line under the title, the full width of the dialog (the header holds the stepper). */}
+        <div className="review-gd-head">
+          <p className="review-gd-sub">
+            <ColorPips colors={loss.colors} size={15} />
+            <span>
+              {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
+              {gameNumber} · <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
+            </span>
+          </p>
+          <LossFacts loss={loss} />
+        </div>
         {load.status === 'loading' ? (
           <p className="review-gd-state" role="status">
             Reading the game…
@@ -312,7 +284,7 @@ export function GameRecap({
             </button>
           </div>
         ) : (
-          <RecapBody loss={loss} recap={load.recap} />
+          <RecapBody detail={load.detail} loss={loss} recap={load.recap} returnHash={returnHash} />
         )}
       </div>
 
@@ -374,31 +346,6 @@ export function GameRecap({
               returnHash={returnHash}
               variant="button"
             />
-          </span>
-          <span className="review-gd-step">
-            <button
-              aria-keyshortcuts="ArrowLeft"
-              className="review-button"
-              disabled={!step.prev}
-              type="button"
-              onClick={() => step.prev && onStep(step.prev)}
-            >
-              <ChevronLeft aria-hidden="true" />
-              Previous
-            </button>
-            <span aria-live="polite" className="review-gd-position">
-              {step.position}
-            </span>
-            <button
-              aria-keyshortcuts="ArrowRight"
-              className="review-button"
-              disabled={!step.next}
-              type="button"
-              onClick={() => step.next && onStep(step.next)}
-            >
-              Next
-              <ChevronRight aria-hidden="true" />
-            </button>
           </span>
         </div>
       </div>

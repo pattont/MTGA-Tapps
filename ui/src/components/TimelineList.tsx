@@ -226,9 +226,12 @@ function TimelineText({
   event,
   returnHash,
   stripElapsed = false,
+  previewOnly = false,
 }: {
   event: GameTimelineRow;
   returnHash?: string;
+  /** Card names show their hover image only, with no link to the card page. */
+  previewOnly?: boolean;
   /** The elapsed prefix is rendered separately (as the replay link). */
   stripElapsed?: boolean;
 }) {
@@ -253,7 +256,7 @@ function TimelineText({
         const decoration = decorations.get(index);
         if (!decoration?.bracketed) {
           return (
-            <CardLink key={`${segment.card_name}-${index}`} cardName={segment.card_name} returnHash={returnHash}>
+            <CardLink key={`${segment.card_name}-${index}`} cardName={segment.card_name} previewOnly={previewOnly} returnHash={returnHash}>
               {formatCardName(segment.text)}
             </CardLink>
           );
@@ -267,6 +270,7 @@ function TimelineText({
             <CardLink
               className="timeline-card-reference"
               cardName={segment.card_name}
+              previewOnly={previewOnly}
               returnHash={returnHash}
             >
               <span className="timeline-card-bracket">[</span>
@@ -293,6 +297,8 @@ export function TimelineList({
   showFilters = true,
   replayHref,
   highlightTurn = null,
+  cardPreviewOnly = false,
+  replayInNewTab = false,
 }: {
   rows: GameTimelineRow[];
   timings?: GameTurnTimingRow[];
@@ -306,7 +312,12 @@ export function TimelineList({
    * a new `token` asks again for the same turn. Filters that would hide it are cleared.
    */
   highlightTurn?: { turn: number; token: number } | null;
+  /** Card names as hover previews only: nothing in a row leaves the page (the Review page's recap). */
+  cardPreviewOnly?: boolean;
+  /** The replay links open in a new tab, so the page the list sits on stays. */
+  replayInNewTab?: boolean;
 }) {
+  const newTab = replayInNewTab ? { target: '_blank', rel: 'noreferrer' } : {};
   const [eventType, setEventType] = useState('');
   const [actor, setActor] = useState('');
   const [search, setSearch] = useState('');
@@ -451,6 +462,7 @@ export function TimelineList({
                             <a
                               className="timeline-replay-link replay-wide-only"
                               href={href}
+                              {...newTab}
                               aria-label={`Watch the replay from ${elapsed}`}
                               title="Watch the replay from this moment"
                             >
@@ -460,12 +472,18 @@ export function TimelineList({
                             <span className="timeline-elapsed replay-narrow-only">[{elapsed}] </span>
                           </>
                         ) : null}
-                        <TimelineText event={event} returnHash={cardReturnHash} stripElapsed={Boolean(elapsed)} />
+                        <TimelineText
+                          event={event}
+                          previewOnly={cardPreviewOnly}
+                          returnHash={cardReturnHash}
+                          stripElapsed={Boolean(elapsed)}
+                        />
                       </span>
                       {href && !elapsed ? (
                         <a
                           className="timeline-replay-link timeline-replay-link-icon replay-wide-only"
                           href={href}
+                          {...newTab}
                           aria-label="Watch the replay from this event"
                           title="Watch the replay from this event"
                         >

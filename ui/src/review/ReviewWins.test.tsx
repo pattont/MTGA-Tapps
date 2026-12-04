@@ -88,6 +88,9 @@ describe('Losses | Wins', () => {
     await screen.findByRole('article', { name: 'Boros Convoke' });
     const switcher = screen.getByRole('group', { name: 'Review your' });
     expect(within(switcher).getByRole('button', { name: 'Losses' })).toHaveAttribute('aria-pressed', 'true');
+    // Losses in the loss red, Wins in the win green.
+    expect(within(switcher).getByRole('button', { name: 'Losses' })).toHaveClass('review-result-losses');
+    expect(within(switcher).getByRole('button', { name: 'Wins' })).toHaveClass('review-result-wins');
     await user.click(within(switcher).getByRole('button', { name: 'Wins' }));
     expect(window.location.hash).toBe('#/review?result=wins&deck=Golgari+Midrange&days=7');
   });
@@ -204,10 +207,12 @@ describe('Game details on a win', () => {
     const dialog = screen.getByRole('dialog', { name: 'Win over Azorius Lifegain' });
     expect(within(dialog).getByText(/^Won with/)).toBeInTheDocument();
     expect(within(dialog).getByText('Won at 3 life')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 of 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('Win 1 of 2')).toBeInTheDocument();
+    expect(within(dialog).getByRole('group', { name: 'Step between wins' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Previous win' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Played well' })).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Next win' }));
     expect(screen.getByRole('dialog', { name: 'Win over Mono-Red Aggro' })).toBeInTheDocument();
-    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+    expect(screen.getByText('Win 2 of 2')).toBeInTheDocument();
   });
 });

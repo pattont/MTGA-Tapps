@@ -1,54 +1,60 @@
 import { describe, expect, it } from 'vitest';
-import type { GameDetail } from '../api';
-import { arrowStepsRecap, changeText, gameRecap, keptLabel, recapStep, THEIR_CARDS_SHOWN } from './recapModel';
-import { recapDetail } from './reviewFixture';
+import { arrowStepsRecap, gameRecap, keptLabel, recapStep, THEIR_CARDS_SHOWN, timelineWithoutNames } from './recapModel';
+import { OPPONENT_NAME, PLAYER_NAME, recapDetail } from './reviewFixture';
+
+const SHARE = {
+  game_id: 'a1',
+  player_deck_colors: 'BG',
+  ended_turn: 3,
+  outcome_reason: null,
+  cards: { Forest: { image_url: 'https://cards.scryfall.io/forest.jpg', art_url: null, print: null } },
+  art: { player: null, opponent: null },
+  facts: {},
+};
 
 describe('gameRecap', () => {
-  it('reads the kept hand, the turns, the life by turn, their cards and the note', () => {
-    const recap = gameRecap(recapDetail(), { game_id: 'a1', player_deck_colors: 'BG', ended_turn: 3, outcome_reason: null, cards: { Forest: { image_url: 'https://cards.scryfall.io/forest.jpg', art_url: null, print: null } }, art: { player: null, opponent: null }, facts: {} });
+  it('reads the kept hand, the life by turn, the timeline, their cards and the note', () => {
+    const recap = gameRecap(recapDetail(), SHARE);
     expect(recap.hand).toEqual({ kept: ['Forest', 'Llanowar Elves', 'Swamp', 'Cut Down', 'Forest', 'Mosswood Dreadknight'], label: 'Kept 6 after one mulligan' });
     expect(recap.images).toEqual({ Forest: 'https://cards.scryfall.io/forest.jpg' });
-    expect(recap.turns.map((row) => [row.turn, row.whose])).toEqual([
-      [1, 'you'],
-      [2, 'them'],
-      [3, 'you'],
-    ]);
-    // Spells first, then lands, then attacks.
-    expect(recap.turns[0].you).toEqual([
-      { kind: 'spell', names: ['Llanowar Elves'] },
-      { kind: 'land', names: ['Forest'] },
-    ]);
-    expect(recap.turns[1].them).toEqual([{ kind: 'spell', names: ['Lightning Strike'] }, { kind: 'land', names: ['Mountain'] }]);
-    expect(recap.turns[1].life).toEqual([17, 20]);
-    expect(recap.turns[1].change).toEqual([-3, 0]);
-    expect(recap.turns[2].you).toEqual([{ kind: 'attack', names: ['Llanowar Elves'] }]);
     expect(recap.life).toEqual([
       { turn: 0, you: 20, opp: 20 },
       { turn: 1, you: 20, opp: 20 },
       { turn: 2, you: 17, opp: 20 },
       { turn: 3, you: 17, opp: 19 },
     ]);
+    // The game page's own rows, every one of them.
+    expect(recap.timeline.map((row) => row.id)).toEqual(recapDetail().timeline.map((row) => row.id));
     // Nonland, most played first; a land and an unknown card are left out.
     expect(recap.theirCards).toEqual([
       { name: 'Lightning Strike', plays: 2 },
       { name: 'Monastery Swiftspear', plays: 1 },
     ]);
-    expect(recap.noTurns).toBeNull();
     expect(recap.note).toBe('Should have held the removal.');
   });
 
-  it('keeps the rest of the recap for a game with no log, and says why there is no table', () => {
+  it('keeps the rest of the recap for a game with no log', () => {
     const recap = gameRecap({ ...recapDetail(), timeline: [] }, null);
-    expect(recap.turns).toEqual([]);
+    expect(recap.timeline).toEqual([]);
     expect(recap.life).toEqual([]);
-    expect(recap.noTurns).toBe('none');
     expect(recap.hand?.kept).toHaveLength(6);
     expect(recap.images).toEqual({});
   });
 
-  it('draws no table from a log that runs past the game (another game’s events)', () => {
-    const detail: GameDetail = { ...recapDetail(), game: { ...recapDetail().game, total_turns: 1 } };
-    expect(gameRecap(detail, null).noTurns).toBe('other');
+  it('takes both players’ names out of the timeline, never a card name', () => {
+    const recap = gameRecap(recapDetail(), null);
+    const text = recap.timeline.map((row) => `${row.text} ${row.text_segments.map((part) => part.text).join('')}`).join(' ');
+    expect(text).not.toContain(OPPONENT_NAME);
+    expect(text).not.toContain(PLAYER_NAME);
+    expect(text).toContain(`Opponent's Lightning Strike`);
+    expect(text).toContain('You conceded');
+    const [row] = timelineWithoutNames(
+      [{ ...recapDetail().timeline[0], text: `[${OPPONENT_NAME}'s Banner] for ${OPPONENT_NAME}`, text_segments: [] }],
+      PLAYER_NAME,
+      OPPONENT_NAME,
+    );
+    // Brackets hold card names: left as they are.
+    expect(row.text).toBe(`[${OPPONENT_NAME}'s Banner] for Opponent`);
   });
 
   it('lists at most ten of their cards', () => {
@@ -65,30 +71,12 @@ describe('gameRecap', () => {
   });
 });
 
-describe('a turn’s attack', () => {
-  it('names each attacker once, with how many attacked', () => {
-    const detail = recapDetail();
-    const timeline = [
-      ...detail.timeline,
-      ...[9, 10, 11].map((id) => ({ ...detail.timeline[7], id, text: '[1:20] You attacking [Opponent] with [Cadet (1/1)]' })),
-    ];
-    const recap = gameRecap({ ...detail, timeline }, null);
-    expect(recap.turns[2].you).toEqual([{ kind: 'attack', names: ['Llanowar Elves', 'Cadet'], counts: [1, 3] }]);
-  });
-});
-
 describe('the recap’s words', () => {
   it('says the mulligans in words', () => {
     expect(keptLabel(7, 0)).toBe('Kept 7');
     expect(keptLabel(6, 1)).toBe('Kept 6 after one mulligan');
     expect(keptLabel(5, 2)).toBe('Kept 5 after two mulligans');
     expect(keptLabel(7, null)).toBe('Kept 7');
-  });
-
-  it('writes a life change with its sign', () => {
-    expect(changeText(0)).toBe('');
-    expect(changeText(3)).toBe('+3');
-    expect(changeText(-4)).toBe('−4');
   });
 });
 
