@@ -3,7 +3,7 @@
 Mixed into `UpdateManager`. Reads in-process tracker state when the tracker
 runs in this process, the database's live row otherwise, the Arena process
 probe, and the job flags of the Deck Manager, collection export, backup
-restore and (automatic installs only) a Second Opinion request. See
+restore and (automatic installs only) an AI Coach request. See
 docs/plans/AUTO_UPDATE.md section 7.
 """
 
@@ -109,7 +109,7 @@ class UpdateGateMixin:
         except Exception:
             pass
         if gate == "auto":
-            # A Second Opinion request on its way: only an unattended install
+            # An AI Coach request on its way: only an unattended install
             # waits for it (a click may restart over it; it is one request).
             try:
                 from . import ai_review_api

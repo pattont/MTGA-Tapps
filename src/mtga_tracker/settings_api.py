@@ -159,7 +159,7 @@ def _ai_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
             # This month's requests (ai_usage), without the rows.
             "usage_month": _ai_usage_month(db_path),
             "prices": _ai_prices_payload(db_path),
-            # Saved Second opinions per kind (each review card's count).
+            # Saved AI Coach answers per kind (each review card's count).
             "review_counts": _ai_review_counts(db_path),
         }
     )

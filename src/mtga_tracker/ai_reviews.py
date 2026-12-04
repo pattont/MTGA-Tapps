@@ -1,4 +1,4 @@
-"""Saved Second Opinion answers (the ``ai_reviews`` table, migration 45).
+"""Saved AI Coach answers (the ``ai_reviews`` table, migration 45).
 
 One row per answer: its kind (``game``, ``sideboard`` or ``losses``), what it
 is about (a game id, or an own deck and an opponent; a losses review against
@@ -297,7 +297,7 @@ def list_reviews(
 
 
 def latest_for_games(conn: sqlite3.Connection, game_ids: Iterable[str]) -> Dict[str, Dict]:
-    """The newest game answer of each game, by game id (the coach report).
+    """The newest game answer of each game, by game id (the deck report).
     Reads on the caller's connection, the ids a slice at a time."""
     from .dashboard import _in_chunks
 
@@ -314,7 +314,7 @@ def latest_for_games(conn: sqlite3.Connection, game_ids: Iterable[str]) -> Dict[
 
 def latest_losses(conn: sqlite3.Connection, own_deck: str) -> Optional[Dict[str, Any]]:
     """The newest losses review of ``own_deck`` against every opponent (the
-    coach report), on the caller's connection; None without one or the tables."""
+    deck report), on the caller's connection; None without one or the tables."""
     if not ai_store.tables_ready(conn):
         return None
     row = conn.execute(

@@ -240,7 +240,7 @@ def build_requests(
         requests.append(
             (f"typed.{_slug(text)}", lambda text=text: d.search_cards(db_path, text, 25))
         )
-    # The coach report (a checkout from before it has none), over one deck and
+    # The deck report (a checkout from before it has none), over one deck and
     # over every deck in the last 30 days.
     try:
         from mtga_tracker import coach_report

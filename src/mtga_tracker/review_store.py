@@ -333,7 +333,7 @@ def nothing_to_learn(conn: sqlite3.Connection, game_ids: Iterable[Any]) -> Set[s
 
 def tags_with_reasons(tags: Sequence[str], reasons: Sequence[str]) -> List[str]:
     """A game's tags, then its picked reasons that no tag already says (by
-    ``fold``): what the coach report and the AI prompts show as its tags.
+    ``fold``): what the deck report and the AI prompts show as its tags.
     With no reasons, the tags exactly as given."""
     if not reasons:
         return list(tags)

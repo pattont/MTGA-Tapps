@@ -1,4 +1,4 @@
-"""Second Opinion's routes and job (ai_review_api.py).
+"""The AI Coach's routes and job (ai_review_api.py).
 
 The provider is a local fake server speaking OpenAI's chat-completions shape:
 OpenAI's address is pointed at it, so the "OpenAI" in these tests never

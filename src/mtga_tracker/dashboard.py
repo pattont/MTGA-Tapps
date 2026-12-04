@@ -4489,7 +4489,7 @@ def _filter_option_lists(conn: sqlite3.Connection) -> Tuple[List[str], List[Dict
 
 def _games_summary(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
     """Games, wins, losses, draws and win rate of the games in view: the deck
-    page's summary, and the coach report's record (the two never disagree)."""
+    page's summary, and the deck report's record (the two never disagree)."""
     row = conn.execute(
         f"""
         SELECT
@@ -5020,7 +5020,7 @@ RESET_TABLES = (
     "maintenance_state",
     "game_derived",
     "deck_name_renames",
-    # Saved Second Opinion answers: they describe games a reset deletes.
+    # Saved AI Coach answers: they describe games a reset deletes.
     "ai_reviews",
     # The Review page's reasons and nothing-to-learn flags, per game.
     "game_reasons",
@@ -8822,7 +8822,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Any write invalidates every memoized read body, whatever the fingerprint
         # sees. Sideboard plans are the exception: no cached body reads them.
         if parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove") and not (
-            # Second opinion's reads and its job leave every cached page as
+            # The AI Coach's reads and its job leave every cached page as
             # it was; its writes clear the cache themselves.
             parsed.path.startswith("/api/ai-review/")
         ):
@@ -9285,7 +9285,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return
         if parsed.path.startswith("/api/ai-review/"):
-            # Second Opinion (ai_review_api.py). Same guard as the other
+            # The AI Coach (ai_review_api.py). Same guard as the other
             # writes: only the local dashboard, JSON only, at most 64 KB.
             from . import ai_review_api
 
@@ -9297,7 +9297,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 _send_bytes(
                     self,
                     403,
-                    b'{"error":"Use the local dashboard for a second opinion."}',
+                    b'{"error":"Use the local dashboard for the AI Coach."}',
                     "application/json",
                     {"Cache-Control": "no-store"},
                 )
@@ -9321,7 +9321,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc()
                 handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
-            status, body = handled or (404, {"error": "Unknown second opinion action."})
+            status, body = handled or (404, {"error": "Unknown AI Coach action."})
             _send_bytes(
                 self,
                 status,
@@ -9967,7 +9967,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return
         if request_path in ("/api/ai-review", "/api/ai-review/status", "/api/ai-review/job"):
-            # Second Opinion (ai_review_api.py): saved answers, the switches and
+            # The AI Coach (ai_review_api.py): saved answers, the switches and
             # the running job. Read outside the response cache.
             from . import ai_review_api
 
@@ -10022,7 +10022,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return
         if request_path == "/api/coach-report":
-            # The coach report's data (coach_report.py), cached like the pages.
+            # The deck report's data (coach_report.py), cached like the pages.
             from . import coach_report
 
             try:

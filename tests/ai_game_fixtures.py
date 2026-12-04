@@ -1,4 +1,4 @@
-"""Second Opinion test games: the anonymized replay fixtures loaded into a
+"""AI Coach test games: the anonymized replay fixtures loaded into a
 fresh database, and a made-up Arena card database for their card text.
 
 Display names are replaced by unique strings and deck names by made-up ones,

@@ -1,4 +1,4 @@
-"""The coach report's data: one deck (or every deck) over one period, for the
+"""The deck report's data: one deck (or every deck) over one period, for the
 PDF the dashboard makes in the browser. No AI: every line is computed.
 
 ``GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0``
@@ -371,7 +371,7 @@ def coach_report(
     hide_names: bool = True,
     reviews: bool = False,
 ) -> Dict[str, Any]:
-    """The coach report's payload. A period with no games gives zeros, not an
+    """The deck report's payload. A period with no games gives zeros, not an
     error, so the dialog can say so. ``reviews`` asks for the saved game
     reviews of the losses in view (only while Settings → AI and Game review
     are on; ``reviews_available`` counts them either way) and, for one deck,

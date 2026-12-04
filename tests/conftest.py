@@ -81,6 +81,6 @@ class _NoCardText:
 
 @pytest.fixture(autouse=True)
 def _no_arena_card_text(monkeypatch):
-    """Second Opinion prompts never read this machine's Arena card database in
+    """AI Coach prompts never read this machine's Arena card database in
     a test; tests of card text point it at a made-up one."""
     monkeypatch.setattr(ai_prompts, "_card_db", lambda: _NoCardText())

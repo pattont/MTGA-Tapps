@@ -4,7 +4,7 @@
 every opponent, or against one opponent deck: an archetype group by its name
 or exact names, read through the matchup page's own scopes, constructed games
 only), then reads them in a fixed number of statements, however many there
-are: the coach report's loss rows (``coach_report._loss_rows``: opponent deck,
+are: the deck report's loss rows (``coach_report._loss_rows``: opponent deck,
 colours, play or draw, mulligans, the end, life, lands seen against expected
 and the flags, the note and tags), the cards both seats played
 (``game_card_summary``) and the printed log's casts and life totals
@@ -161,7 +161,7 @@ def loss_rows(
     game_ids: Sequence[str],
     names: Optional[Dict[str, Tuple[List[str], List[str]]]] = None,
 ) -> List[Dict[str, Any]]:
-    """The coach report's loss rows for these games, in their order (names
+    """The deck report's loss rows for these games, in their order (names
     hidden, as the report's default does)."""
     from .coach_report import _loss_rows
     from .dashboard import _in_chunks

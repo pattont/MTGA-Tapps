@@ -775,7 +775,7 @@ def test_older_tags_are_grouped_and_accepted(tmp_path):
     assert groups["Flood"]["to_add"] == 1
 
 
-# --- Game Detail, the coach report and the AI prompts -----------------------------------
+# --- Game Detail, the deck report and the AI prompts ------------------------------------
 
 
 def test_game_detail_gains_the_fields_only_with_the_tables(tmp_path):

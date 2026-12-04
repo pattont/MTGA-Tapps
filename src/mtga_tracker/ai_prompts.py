@@ -1,4 +1,4 @@
-"""What a Second Opinion sends: the system message and the game's record as text.
+"""What an AI Coach request sends: the system message and the game's record as text.
 
 ``build_game_prompt`` turns one finished game into the user message: the
 format and result, both decks' names, the submitted list and the swaps, the

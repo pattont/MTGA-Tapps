@@ -59,7 +59,7 @@ CAST_FROM_EXILE_TEXT = {
 
 @dataclass(frozen=True)
 class CardText:
-    """A card as printed, from Arena's local card database (Second Opinion
+    """A card as printed, from Arena's local card database (AI Coach
     sends it so a model reads the card, not its memory of it)."""
 
     name: str  # Arena's title
@@ -1077,7 +1077,7 @@ class CardDatabase:
     def _rules_title_index(self) -> Dict[str, Tuple[Any, ...]]:
         """casefolded title -> (title, cost, power, toughness, ability ids,
         types) of the card's first printing: not a token, the primary
-        printing first. Built once per database (Second Opinion's card text)."""
+        printing first. Built once per database (the AI Coach's card text)."""
         if getattr(self, "_rules_index", None) is not None:
             return self._rules_index
         index: Dict[str, Tuple[Any, ...]] = {}

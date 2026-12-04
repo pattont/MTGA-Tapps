@@ -1,6 +1,6 @@
 """The AI usage log: every AI request, what the provider counted and what it cost.
 
-Deck AI's automatic call and every Second Opinion request log one row in
+Deck AI's automatic call and every AI Coach request log one row in
 ``ai_usage`` (``ai_store``), so the month's total on Settings → AI covers the
 whole bill. A row holds the provider's own counts when it reported them
 (``reported = 1``); otherwise the estimate (``reported = 0``: input tokens

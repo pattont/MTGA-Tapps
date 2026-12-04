@@ -1,4 +1,4 @@
-"""Second Opinion's routes and its one background job.
+"""The AI Coach's routes and its one background job.
 
 Routes (every one but ``status`` answers 403 while Settings → AI or that
 kind's switch is off; the dashboard takes local-origin JSON only for POSTs):
@@ -301,7 +301,7 @@ def _prompt(
     """(kind, target, question, Prompt, request facts) for a payload."""
     kind, target, question = _clean_payload(payload)
     if not _feature_on(kind):
-        raise Disabled("Second opinion is off in Settings → AI.")
+        raise Disabled("The AI Coach is off in Settings → AI.")
     provider = _provider_status()
     calibration = _calibration(db_path, provider, kind)
     chars_per_token = float(calibration.get("chars_per_token") or 3.8)
@@ -412,7 +412,7 @@ def _prune(now: float) -> None:
 
 
 def job_running() -> bool:
-    """A Second Opinion request is on its way (the updater's automatic gate)."""
+    """An AI Coach request is on its way (the updater's automatic gate)."""
     with _JOBS_LOCK:
         return any(job["state"] == "running" for job in _JOBS.values())
 
@@ -449,7 +449,7 @@ def start_job(db_path: Path, payload: Any) -> str:
     with _JOBS_LOCK:
         _prune(now)
         if any(job["state"] == "running" for job in _JOBS.values()):
-            raise Busy("A second opinion is already being written. Wait for it, or cancel it.")
+            raise Busy("The AI Coach is already writing an answer. Wait for it, or cancel it.")
         _JOBS[job_id] = {
             "id": job_id,
             "kind": kind,
@@ -548,7 +548,7 @@ def user_error(
             )
         return (f"Could not reach {label}", f"Check the connection. {nothing}", "network")
     if text == "disabled":
-        return ("Second opinion is off in Settings → AI", nothing, "disabled")
+        return ("The AI Coach is off in Settings → AI", nothing, "disabled")
     if text in ("no API key",) or text.startswith("no model chosen"):
         return (f"{label} is not set up", "Finish it in Settings → AI provider.", "no_provider")
     return (
@@ -686,7 +686,7 @@ def _run(
 
 
 def _cleared() -> None:
-    """Saved answers are read by the coach report, which the response cache holds."""
+    """Saved answers are read by the deck report, which the response cache holds."""
     try:
         from .dashboard import clear_response_cache
 
@@ -813,13 +813,13 @@ def handle_get(
         if payload is None:
             return 404, {"error": "Unknown job.", "error_code": "unknown_job"}
         if not _feature_on(str(payload["kind"])):
-            return _refused(Disabled("Second opinion is off in Settings → AI."))
+            return _refused(Disabled("The AI Coach is off in Settings → AI."))
         return 200, payload
     kind = _first(query, "kind") or "game"
     if kind not in KINDS:
         return 400, {"error": f"Unknown review kind {kind!r}.", "error_code": "bad_request"}
     if not _feature_on(kind):
-        return _refused(Disabled("Second opinion is off in Settings → AI."))
+        return _refused(Disabled("The AI Coach is off in Settings → AI."))
     if kind == "sideboard":
         return sideboard_list(db_path, _first(query, "deck"), _first(query, "group"))
     if kind == "losses":

@@ -1,4 +1,4 @@
-"""Player names out of text: the coach report's notes and tags, and the free
+"""Player names out of text: the deck report's notes and tags, and the free
 text of everything sent to an AI provider (``ai_prompts._free_text``).
 
 One rule, the same as the dashboard's share/names.ts (both read

@@ -194,7 +194,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     assert unlimited["games"]["total"] > limit
     assert unlimited["matchup"]["games"] > limit
     assert unlimited["coach_all"]["games"] > limit
-    # The coach report's losses are read in more than one slice of ids.
+    # The deck report's losses are read in more than one slice of ids.
     assert len(unlimited["coach_all"]["loss_games"]) > 40
     assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
     # The Review page reads every loss, its reasons and its tags in slices.

@@ -1,4 +1,4 @@
-"""Second Opinion's saved answers as the pages read them (``GET /api/ai-review``).
+"""The AI Coach's saved answers as the pages read them (``GET /api/ai-review``).
 
 ``game_list`` gives a game's answers; ``sideboard_list`` the suggested plans
 for one own deck against an opponent group, each marked ``stale`` when the
@@ -83,7 +83,7 @@ def losses_list(
 ) -> Tuple[int, Dict[str, Any]]:
     """The losses reviews for ``deck`` against every opponent (no ``group``
     or ``names``) or one opponent deck, newest first; ``loss_count`` and
-    ``record`` over the games in scope; ``loss_games`` the coach report's
+    ``record`` over the games in scope; ``loss_games`` the deck report's
     rows of the losses the newest reviews read (names taken out), by game id."""
     from .ai_losses import loss_rows, opponent_key, scoped_games
 

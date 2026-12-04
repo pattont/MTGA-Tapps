@@ -1464,7 +1464,7 @@ class AnalyticsStore:
     @staticmethod
     def _migrate_v45_ai_tables(conn: sqlite3.Connection) -> None:
         """Add the AI tables (``ai_store``): the usage log of every AI request
-        and the saved Second Opinion answers. Both start empty."""
+        and the saved AI Coach answers. Both start empty."""
         ai_store.create_tables(conn)
 
     @staticmethod

@@ -1,4 +1,4 @@
-"""Reading a Second Opinion reply (ai_replies.py)."""
+"""Reading an AI Coach reply (ai_replies.py)."""
 
 import json
 

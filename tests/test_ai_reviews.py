@@ -1,4 +1,4 @@
-"""Saved Second Opinion answers (ai_reviews.py)."""
+"""Saved AI Coach answers (ai_reviews.py)."""
 
 import sqlite3
 

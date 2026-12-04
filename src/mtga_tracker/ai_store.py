@@ -1,10 +1,10 @@
 """The AI tables: the usage log and the saved answers (migration 45).
 
 - ``ai_usage``: one row per AI request (Deck AI's automatic call and every
-  Second Opinion request), with the provider's own token counts, the prices
+  AI Coach request), with the provider's own token counts, the prices
   used and the cost. It is a spending log: a reset keeps it
   (``RESET_KEPT_TABLES``) and a backup merge skips it.
-- ``ai_reviews``: the saved Second Opinion answers. A reset empties it
+- ``ai_reviews``: the saved AI Coach answers. A reset empties it
   (``RESET_TABLES``) because the answers describe games a reset deletes; a
   backup merge adds the backup's answers this database lacks
   (``ai_reviews.merge_reviews``).

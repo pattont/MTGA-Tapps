@@ -1,4 +1,4 @@
-"""A Second Opinion reply, read and checked before it is shown or saved.
+"""An AI Coach reply, read and checked before it is shown or saved.
 
 ``parse_reply`` strips ``<think>`` blocks and code fences, takes the first
 ``{`` through its matching ``}`` and reads it as JSON, then checks it against

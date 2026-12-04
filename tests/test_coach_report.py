@@ -1,4 +1,4 @@
-"""The coach report's data (coach_report.py, GET /api/coach-report) over small
+"""The deck report's data (coach_report.py, GET /api/coach-report) over small
 hand-built histories."""
 
 import json

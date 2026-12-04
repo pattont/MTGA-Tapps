@@ -5,7 +5,7 @@ tagging.
 ``GET /api/review?days=|since=&until=&deck=&format=[&result=win]`` goes through
 ``dashboard.cached_response`` and is read-only. The games are the dashboard's
 own filter (``dashboard._games_filter``: "last N days" are calendar days); no
-period is all time. Each loss is the coach report's loss row
+period is all time. Each loss is the deck report's loss row
 (``coach_report._loss_rows``) with the review fields added; the flood /
 screw / land streak counts follow the pages' Draw Status
 (``dashboard._draw_summary_batch``, ``review_store.draw_status``).
@@ -23,7 +23,7 @@ every decided or drawn game counts, whatever deck or format filter is on; the
 filters choose which losses are counted.
 
 No display name of either player is in the payload. Opponent deck names and
-tags pass through the coach report's name rule; the player's note is given as
+tags pass through the deck report's name rule; the player's note is given as
 stored, because the page edits it.
 
 Storage and writes are in ``review_store``; without its tables the payload
