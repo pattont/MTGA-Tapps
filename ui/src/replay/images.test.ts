@@ -9,6 +9,7 @@ import {
   TokenBucket,
   cardImageCandidates,
   generatedTokenFace,
+  prefetchPrintedImages,
   resolveCardImage,
   resolvedImageCache,
   scryfallResolver,
@@ -416,5 +417,65 @@ describe('generatedTokenFace', () => {
     const token = card('Saproling', 'Creature', { is_token: true, power: '1', toughness: '1' });
     expect(generatedTokenFace(token)).toBe(generatedTokenFace({ ...token }));
     expect(generatedTokenFace(token).width).toBe(488);
+  });
+});
+
+describe('prefetchPrintedImages', () => {
+  afterEach(() => resolvedImageCache.reset(true));
+  const cdn = (id: string, size = 'normal', face = 'front') => `https://cards.scryfall.io/${size}/${face}/a/b/${id}.jpg?1`;
+  const uris = (id: string, face = 'front') => ({ normal: cdn(id, 'normal', face), large: cdn(id, 'large', face) });
+
+  it('asks for every printed card in one request and fills the cache at both sizes', async () => {
+    resolvedImageCache.reset(true);
+    const cards = {
+      a1: card('Shock', 'Instant', { print: 'FDN/123' }),
+      a2: card('Delver of Secrets', 'Creature', { print: 'isd/51' }),
+      a3: card('Insectile Aberration', 'Creature', { print: 'isd/51', back_face: true }),
+      a4: card('Forest', 'Land', { image_url: CDN, print: 'fdn/272' }),
+      a5: card('Goblin', 'Creature', { is_token: true, token_print: 'tfdn/9', print: 'fdn/9' }),
+      a6: card('Opt', 'Instant'),
+    };
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body.identifiers).toEqual([
+        { set: 'fdn', collector_number: '123' },
+        { set: 'isd', collector_number: '51' },
+      ]);
+      return new Response(JSON.stringify({ data: [
+        { set: 'fdn', collector_number: '123', image_uris: uris('shock') },
+        { set: 'isd', collector_number: '51', card_faces: [{ image_uris: uris('delver') }, { image_uris: uris('delver', 'back') }] },
+      ] }));
+    });
+
+    await prefetchPrintedImages(cards, fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${API}/collection`);
+    expect(resolvedImageCache.get('a1')).toBe(cdn('shock'));
+    expect(resolvedImageCache.get('a1@large')).toBe(cdn('shock', 'large'));
+    expect(resolvedImageCache.get('a2')).toBe(cdn('delver'));
+    expect(resolvedImageCache.get('a3')).toBe(cdn('delver', 'normal', 'back'));
+    expect(resolvedImageCache.get('a5')).toBeNull();
+    expect(resolvedImageCache.get('a6')).toBeNull();
+    // resolveCardImage answers from the cache, with no lookup of its own.
+    const queue = new ImageQueue({ resolve: vi.fn(async () => 'unused') });
+    expect(await resolveCardImage('a1', cards.a1, queue)).toBe(cdn('shock'));
+  });
+
+  it('leaves the cache alone when the request fails or a card is not found, and never throws', async () => {
+    resolvedImageCache.reset(true);
+    const cards = { a1: card('Shock', 'Instant', { print: 'fdn/123' }) };
+    await prefetchPrintedImages(cards, vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await prefetchPrintedImages(cards, vi.fn(async () => new Response('', { status: 429 })));
+    await prefetchPrintedImages(cards, vi.fn(async () => new Response(JSON.stringify({ data: [], not_found: [{}] }))));
+    expect(resolvedImageCache.get('a1')).toBeNull();
+  });
+
+  it('asks nothing when every printed card is cached already', async () => {
+    resolvedImageCache.reset(true);
+    resolvedImageCache.set('a1', CDN);
+    const fetchMock = vi.fn();
+    await prefetchPrintedImages({ a1: card('Shock', 'Instant', { print: 'fdn/123' }) }, fetchMock);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

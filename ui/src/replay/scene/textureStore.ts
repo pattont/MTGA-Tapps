@@ -22,6 +22,7 @@ import {
   cardImageCandidates,
   generatedTokenFace,
   isRateLimitedUrl,
+  prefetchPrintedImages,
   resolveCardImage,
   resolvedImageCache,
   scryfallRateLimiter,
@@ -55,6 +56,9 @@ export const PREVIEW_PRIORITY = 10;
  */
 export const RETRY_DELAYS_MS = [65_000, 180_000];
 
+/** The longest the first lookups wait for the printed cards' one batch request. */
+export const PREFETCH_WAIT_MS = 5000;
+
 export type ImageLoader = (url: string) => Promise<TexImageSource>;
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -73,6 +77,12 @@ export interface TextureStoreOptions {
   maxConcurrent?: number;
   placeholderDelayMs?: number;
   retryDelaysMs?: readonly number[];
+  /**
+   * Fills the resolved-image cache before the first lookup (one Scryfall
+   * request for every printed card). Defaults to `prefetchPrintedImages`
+   * unless a `queue` is given; null turns it off.
+   */
+  prefetch?: ((cards: Readonly<Record<CardKey, ReplayCard>>) => Promise<void>) | null;
 }
 
 export function loadDecodedImage(url: string): Promise<HTMLImageElement> {
@@ -114,6 +124,8 @@ export class TextureStore {
   private readonly maxConcurrent: number;
   private readonly placeholderDelay: number;
   private readonly retryDelays: readonly number[];
+  private readonly prefetch: ((cards: Readonly<Record<CardKey, ReplayCard>>) => Promise<void>) | null;
+  private prefetched: Promise<void> | null = null;
   private readonly faces = new Map<CardKey, FaceEntry>();
   private readonly generated = new Map<CardKey, Texture>();
   private readonly generatedUrls = new Map<CardKey, string | null>();
@@ -138,6 +150,25 @@ export class TextureStore {
     this.maxConcurrent = opts.maxConcurrent ?? MAX_CONCURRENT_IMAGES;
     this.placeholderDelay = opts.placeholderDelayMs ?? PLACEHOLDER_DELAY_MS;
     this.retryDelays = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
+    this.prefetch = opts.prefetch !== undefined ? opts.prefetch : opts.queue ? null : prefetchPrintedImages;
+  }
+
+  /** The printed cards' batch request, started once, waited for at most PREFETCH_WAIT_MS. */
+  private whenPrefetched(): Promise<void> | null {
+    if (!this.prefetch) return null;
+    if (!this.prefetched) {
+      const prefetch = this.prefetch;
+      this.prefetched = new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, PREFETCH_WAIT_MS);
+        prefetch(this.cards)
+          .catch(() => undefined)
+          .then(() => {
+            clearTimeout(timer);
+            resolve();
+          });
+      });
+    }
+    return this.prefetched;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -283,6 +314,9 @@ export class TextureStore {
     entry.status = 'loading';
     this.active += 1;
     try {
+      const prefetched = this.whenPrefetched();
+      if (prefetched) await prefetched;
+      if (this.disposed) return;
       const url = await resolveCardImage(key, this.cards[key], this.queue, { priority: entry.priority });
       if (this.disposed) return;
       if (!url) {

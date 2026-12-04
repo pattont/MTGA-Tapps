@@ -489,3 +489,68 @@ export function generatedTokenFace(card: ReplayCard): HTMLCanvasElement {
   }
   return canvas;
 }
+
+const COLLECTION_URL = `${API_BASE}/collection`;
+/** Scryfall's limit of identifiers in one collection request. */
+const COLLECTION_BATCH = 75;
+const PREFETCH_TIMEOUT_MS = 15_000;
+
+interface CollectionCard {
+  set?: string;
+  collector_number?: string;
+  image_uris?: ScryfallImageUris;
+  card_faces?: Array<{ image_uris?: ScryfallImageUris }>;
+}
+
+/**
+ * One collection request (per 75 cards) for every card with a printing and no
+ * CDN address, before the texture queue looks them up one by one: each card
+ * found is put in `resolvedImageCache` at both sizes, so `resolveCardImage`
+ * answers it at once. Tokens keep their own lookups. Never throws; a card not
+ * found, or a failed request, is left to the usual candidates.
+ */
+export async function prefetchPrintedImages(
+  cards: Readonly<Record<CardKey, ReplayCard>>,
+  fetchImpl: FetchFn = scryfallFetch,
+): Promise<void> {
+  const byPrint = new Map<string, { set: string; number: string; keys: { key: CardKey; back: boolean }[] }>();
+  for (const [key, card] of Object.entries(cards)) {
+    if (card.is_token || card.image_url || !card.print || resolvedImageCache.get(key)) continue;
+    const printed = /^([a-z0-9]+)\/([^/?#\s]+)$/i.exec(card.print);
+    if (!printed) continue;
+    const id = `${printed[1].toLowerCase()}/${printed[2].toLowerCase()}`;
+    const entry = byPrint.get(id) ?? { set: printed[1].toLowerCase(), number: printed[2], keys: [] };
+    entry.keys.push({ key, back: Boolean(card.back_face) });
+    byPrint.set(id, entry);
+  }
+  const wanted = [...byPrint.values()];
+  for (let start = 0; start < wanted.length; start += COLLECTION_BATCH) {
+    const batch = wanted.slice(start, start + COLLECTION_BATCH);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('timed out')), PREFETCH_TIMEOUT_MS);
+    try {
+      const response = await fetchImpl(COLLECTION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ identifiers: batch.map(({ set, number }) => ({ set, collector_number: number })) }),
+        signal: controller.signal,
+      });
+      if (!response.ok) continue;
+      const body = (await response.json()) as { data?: unknown };
+      if (!Array.isArray(body?.data)) continue;
+      for (const card of body.data as CollectionCard[]) {
+        const found = byPrint.get(`${card.set?.toLowerCase()}/${card.collector_number?.toLowerCase()}`);
+        if (!found) continue;
+        for (const { key, back } of found.keys) {
+          const uris = back ? card.card_faces?.[1]?.image_uris : (card.image_uris ?? card.card_faces?.[0]?.image_uris);
+          if (uris?.normal?.startsWith('https://cards.scryfall.io/')) resolvedImageCache.set(key, uris.normal);
+          if (uris?.large?.startsWith('https://cards.scryfall.io/')) resolvedImageCache.set(`${key}@large`, uris.large);
+        }
+      }
+    } catch {
+      // Offline or refused: these cards are looked up one by one as before.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

@@ -183,4 +183,32 @@ describe('TextureStore', () => {
     expect(store.previewUrlNow('a2')).toBe('https://cards.scryfall.io/large/front/b/2/bear.jpg');
     store.dispose();
   });
+
+  it('waits for the printed cards\' batch before its first lookup', async () => {
+    const printed = { p1: card('Shock', 'Instant', { print: 'fdn/123' }) };
+    const resolve = vi.fn(async (url: string) => url);
+    const { loadImage } = deferred();
+    let finish!: () => void;
+    const prefetch = vi.fn(
+      () =>
+        new Promise<void>((done) => {
+          finish = () => {
+            resolvedImageCache.set('p1', 'https://cards.scryfall.io/normal/front/s/h/shock.jpg');
+            done();
+          };
+        }),
+    );
+    const store = new TextureStore(printed, { loadImage, queue: new ImageQueue({ resolve }), prefetch });
+    store.request(new Map([['p1', VISIBLE_PRIORITY]]));
+    store.request(new Map([['p1', VISIBLE_PRIORITY]]));
+    await flush();
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(loadImage).not.toHaveBeenCalled();
+    finish();
+    await flush();
+    await flush();
+    expect(loadImage).toHaveBeenCalledWith('https://cards.scryfall.io/normal/front/s/h/shock.jpg');
+    expect(resolve).not.toHaveBeenCalled();
+    store.dispose();
+  });
 });
