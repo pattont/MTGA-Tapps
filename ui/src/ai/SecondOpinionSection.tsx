@@ -56,12 +56,18 @@ export function SecondOpinionSection({
   detail,
   returnHash,
   onShowTurn,
+  embedded = false,
+  onAvailable,
 }: {
   detail: GameDetail;
   /** This game page: the replay's way back. */
   returnHash: string;
   /** Scroll the Timeline to a turn and highlight it. */
   onShowTurn: (turn: number) => void;
+  /** Drawn as a block inside another section (the game page's notes), under its own heading. */
+  embedded?: boolean;
+  /** Told whether the block is drawn at all (Game review on), so the host can name its section. */
+  onAvailable?: (shown: boolean) => void;
 }) {
   const gameId = detail.game.game_id;
   // undefined while loading; null from a tracker without Second opinion.
@@ -169,6 +175,10 @@ export function SecondOpinionSection({
   const earlier = saved.filter((review) => review.id !== shown?.id);
   const images = reviews?.images ?? {};
   const hands = useMemo(() => handsOf(detail), [detail]);
+
+  useEffect(() => {
+    onAvailable?.(enabled);
+  }, [enabled, onAvailable]);
 
   if (!enabled) return null;
 
@@ -395,35 +405,53 @@ export function SecondOpinionSection({
     );
   }
 
+  const sentDialog = sent ? (
+    <DeckModal
+      busy={false}
+      className="so-sent-dialog"
+      returnFocus={sent.opener}
+      subtitle={
+        <span className="so-fine">
+          Exactly this text goes to {estimate?.provider_label ?? 'your AI provider'}: the game&apos;s record, with you
+          and your opponent as &quot;You&quot; and &quot;Opponent&quot;. No names, account or game ids.
+        </span>
+      }
+      title="What is sent"
+      wide
+      onClose={() => setSent(null)}
+    >
+      {sent.body === 'loading' ? (
+        <p role="status">Loading…</p>
+      ) : 'error' in sent.body ? (
+        <p className="so-error" role="alert">
+          {sent.body.error}
+        </p>
+      ) : (
+        <pre className="so-sent-text">{sent.body.text}</pre>
+      )}
+    </DeckModal>
+  ) : null;
+
+  if (embedded) {
+    return (
+      <div className="so-embedded" id="game-second-opinion">
+        <div className="so-embedded-head">
+          <div className="section-title-row">
+            <h4>Second opinion</h4>
+            {badge}
+          </div>
+          {headingAction}
+        </div>
+        {status === undefined ? null : <div className="so-wrap">{body}</div>}
+        {sentDialog}
+      </div>
+    );
+  }
+
   return (
     <Section badge={badge} headingAction={headingAction} id="game-second-opinion" title="Second opinion">
       {status === undefined ? null : <div className="so-wrap">{body}</div>}
-      {sent ? (
-        <DeckModal
-          busy={false}
-          className="so-sent-dialog"
-          returnFocus={sent.opener}
-          subtitle={
-            <span className="so-fine">
-              Exactly this text goes to {estimate?.provider_label ?? 'your AI provider'}: the game&apos;s record, with you
-              and your opponent as &quot;You&quot; and &quot;Opponent&quot;. No names, account or game ids.
-            </span>
-          }
-          title="What is sent"
-          wide
-          onClose={() => setSent(null)}
-        >
-          {sent.body === 'loading' ? (
-            <p role="status">Loading…</p>
-          ) : 'error' in sent.body ? (
-            <p className="so-error" role="alert">
-              {sent.body.error}
-            </p>
-          ) : (
-            <pre className="so-sent-text">{sent.body.text}</pre>
-          )}
-        </DeckModal>
-      ) : null}
+      {sentDialog}
     </Section>
   );
 }

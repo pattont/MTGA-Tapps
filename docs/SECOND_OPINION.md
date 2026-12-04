@@ -9,8 +9,9 @@ in [the plans index](plans/INDEX.md).
 ## The four parts
 
 - **Game review.** An AI opinion on one finished game, a win or a loss, with an optional
-  question ("Should I have kept this hand?"). It lives in Game Detail's **Second opinion**
-  section, directly under the game's summary and figures. The answer pins each point to a
+  question ("Should I have kept this hand?"). It lives in Game Detail's **Notes & Second
+  Opinion** section (the sidebar's **Notes**), as a **Second opinion** block under your own
+  reasons, note, tags and bookmarks and just above the Timeline. The answer pins each point to a
   turn, with **Show in timeline** and **Replay turn N** links, and is saved with the game.
 - **AI sideboard plan.** On an opponent deck's page, **Sideboard guide** tab: **✦ Suggest a
   plan** (no plan yet) or **✦ Suggest changes** (a plan exists) asks for cards in and out

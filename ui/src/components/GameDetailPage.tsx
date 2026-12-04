@@ -454,6 +454,8 @@ export function GameDetailPage({
   const [shareAttempt, setShareAttempt] = useState(0);
   // The game's replay bookmarks (Notes & Tags): read once, kept current by Remove.
   const bookmarks = useGameBookmarks(gameId);
+  // Whether the AI block is drawn under the notes (Game review on): names the section.
+  const [secondOpinionShown, setSecondOpinionShown] = useState(false);
   const markShareReady = useCallback(() => setShareReady(true), []);
   const openShareDialog = (opener: HTMLElement | null) => {
     setShareOpener(opener);
@@ -1138,13 +1140,6 @@ export function GameDetailPage({
         )}
       </section>
 
-      <SecondOpinionSection
-        key={detail.game.game_id}
-        detail={detail}
-        returnHash={currentGameHash}
-        onShowTurn={showTimelineTurn}
-      />
-
       <Section
         id="game-turn-timing"
         title="Turn Timing"
@@ -1496,7 +1491,7 @@ export function GameDetailPage({
 
       <Section
         id="game-notes"
-        title="Notes & Tags"
+        title={secondOpinionShown ? 'Notes & Second Opinion' : 'Notes & Tags'}
         description={
           showReasons
             ? 'Your own notes for this game. Reasons, notes, tags and bookmarks count on the Review page.'
@@ -1575,6 +1570,15 @@ export function GameDetailPage({
             returnHash={gameRouteHash(gameId, backHref, 'game-notes')}
           />
         </div>
+        {/* The AI's read of the game, under your own: one place to review it. */}
+        <SecondOpinionSection
+          key={detail.game.game_id}
+          embedded
+          detail={detail}
+          returnHash={currentGameHash}
+          onAvailable={setSecondOpinionShown}
+          onShowTurn={showTimelineTurn}
+        />
       </Section>
 
       <Section

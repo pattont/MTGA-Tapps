@@ -236,6 +236,34 @@ describe('Second opinion on Game Detail', () => {
     expect(screen.queryByRole('button', { name: /Get a second opinion/u })).not.toBeInTheDocument();
   });
 
+  it('can be drawn inside another section, under its own smaller heading', async () => {
+    stub();
+    const onAvailable = vi.fn();
+    await act(async () => {
+      render(
+        <SecondOpinionSection embedded detail={DETAIL} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={vi.fn()} />,
+      );
+    });
+    const heading = await screen.findByRole('heading', { level: 4, name: 'Second opinion' });
+    expect(heading.closest('.so-embedded')).toHaveAttribute('id', 'game-second-opinion');
+    // No section of its own: the host's section holds it.
+    expect(document.querySelector('section.dashboard-section')).toBeNull();
+    expect(await screen.findByRole('button', { name: '✦ Get a second opinion' })).toBeEnabled();
+    expect(onAvailable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('tells its host when it is not drawn', async () => {
+    stub({ status: status({ features: { game: false, sideboard: true, losses: true } }) });
+    const onAvailable = vi.fn();
+    await act(async () => {
+      render(
+        <SecondOpinionSection embedded detail={DETAIL} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={vi.fn()} />,
+      );
+    });
+    expect(onAvailable).toHaveBeenLastCalledWith(false);
+    expect(document.querySelector('.so-embedded')).toBeNull();
+  });
+
   it('shows the cost of a reasoning model before the click', async () => {
     stub();
     await renderSection();

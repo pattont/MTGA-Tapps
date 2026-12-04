@@ -13711,6 +13711,27 @@ select:not([multiple]):not([size]) {
   padding: 8px 16px 16px;
 }
 
+/* The game page draws it inside Notes, under your own notes: a rule, then its heading. */
+.so-embedded {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.so-embedded-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 14px 16px 0;
+}
+
+.so-embedded-head h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+
 .lr-body {
   display: grid;
   gap: 12px;

@@ -848,8 +848,13 @@ Primary code paths:
   newest 10 reviews: each moment's card and the game's hands, or the cards a plan names).
   `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
   false`.
-- `ui/src/ai/`: Game Detail's Second opinion section (`SecondOpinionSection.tsx`, after the
-  game's metric cards; not rendered while `status.features.game` is false). States: no
+- `ui/src/ai/`: Game Detail's Second opinion (`SecondOpinionSection.tsx`, drawn `embedded`
+  inside the notes section `game-notes`, under the player's reasons, note, tags and
+  bookmarks and before the Timeline: a rule, then its own h4 heading with the AI tag, the
+  saved line and the view switch; the section is titled "Notes & Second Opinion" while it
+  is drawn (`onAvailable`) and "Notes & Tags" otherwise, and the sidebar's `game-notes`
+  entry "Notes" leads to it; without `embedded` it is a section of its own; not rendered
+  while `status.features.game` is false). States: no
   provider (`ProviderMissing`, a link to `#/settings?section=settings-ai-group`); ready
   (the optional question, `CostLine` from the estimate, fetched on arrival and 500 ms after
   the question changes, "What is sent" opening the exact text, `CutNotice` for a cut or too

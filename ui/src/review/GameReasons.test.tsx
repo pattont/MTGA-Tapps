@@ -120,6 +120,47 @@ describe('Game Detail: Notes & Tags', () => {
     expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveValue('keep');
   });
 
+  it('holds the second opinion under the notes, in one section before the Timeline', async () => {
+    const body = detail('loss', REVIEW);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const path = String(url);
+        if (path.startsWith('/api/ai-review/status')) {
+          return json({
+            enabled: true,
+            features: { game: true, sideboard: true, losses: true },
+            provider: 'openai',
+            provider_label: 'OpenAI',
+            model: null,
+            local: false,
+            provider_ready: false,
+            provider_missing: 'API key',
+            context_tokens: 4096,
+            timeout_seconds: 600,
+            job: null,
+          });
+        }
+        if (path.startsWith('/api/ai-review')) return json({ ready: true, reviews: [], images: {} });
+        return json(body);
+      }),
+    );
+    render(<GameDetailPage gameId="g1" />);
+
+    const heading = await screen.findByRole('heading', { level: 3, name: 'Notes & Second Opinion' });
+    const section = heading.closest('section');
+    expect(section).toHaveAttribute('id', 'game-notes');
+    const opinion = screen.getByRole('heading', { level: 4, name: 'Second opinion' });
+    expect(section).toContainElement(opinion);
+    // Your own notes first, then the AI's read.
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    expect(note.compareDocumentPosition(opinion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing of it is left at the top of the page, and the Timeline follows.
+    expect(document.querySelectorAll('#game-second-opinion')).toHaveLength(1);
+    const timeline = screen.getByRole('heading', { name: 'Timeline' });
+    expect(opinion.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('offers a win its own reasons, and adds an own reason on the wins side', async () => {
     const posts: unknown[] = [];
     const body = detail('win', { reasons: [], reason_options: WIN_OPTIONS.map((option) => ({ ...option, suggested: false })), nothing_to_learn: false });
