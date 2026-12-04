@@ -15,8 +15,15 @@ import { replayState } from '../replayAvailability';
 import { replayRouteHash } from '../routes';
 import { loadPrefs } from '../replay/prefs';
 import { gameFileBase } from './fileName';
-import { downloadGameReport } from './pdfLoader';
-import { SharePdfPreview, type PdfPreviewFacts, type PdfPreviewLife, type PdfPreviewReview } from './SharePdfPreview';
+import { matchChoiceOf, matchFileBase, matchResultText } from './matchReport';
+import { downloadGameReport, type GameReportOptions } from './pdfLoader';
+import {
+  SharePdfPreview,
+  type PdfPreviewFacts,
+  type PdfPreviewLife,
+  type PdfPreviewMatch,
+  type PdfPreviewReview,
+} from './SharePdfPreview';
 import { fileFactsOf, handCardKind, mentionsName, shareGameFromDetail, turnFacts } from './shareGame';
 import { loadSharePref, saveSharePref } from './sharePrefs';
 import { ShareVideoBlock, type ShareVideo } from './ShareVideoBlock';
@@ -43,6 +50,10 @@ import './share.css';
 
 type Tab = 'x' | 'youtube' | 'pdf';
 const TABS: readonly Tab[] = ['x', 'youtube', 'pdf'];
+
+/** What the PDF holds: this game, or every recorded game of its best-of-three match. */
+type Scope = 'game' | 'match';
+const SCOPES: readonly Scope[] = ['game', 'match'];
 
 /** How long the dialog waits for the game's saved AI Coach answer before the report goes without it. */
 const REVIEW_READ_TIMEOUT_MS = 4000;
@@ -230,6 +241,8 @@ export default function ShareDialog({
       hasDraws: (detail.draw_quality?.total_draws ?? 0) > 0,
     } satisfies PdfPreviewFacts,
     replayUnavailable: replayState(detail.game.replay) === 'unavailable' ? (detail.game.replay?.reason ?? null) : undefined,
+    // This game | Whole match: offered only for a Bo3 game with two or more recorded games.
+    match: matchChoiceOf(detail),
     };
   });
   useEffect(() => {
@@ -278,16 +291,66 @@ export default function ShareDialog({
       read.cancel();
     };
   }, [game.gameId]);
-  const reviewIncluded = review.review !== null && withReview;
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const mounted = useRef(true);
+  const cancelReads = useRef<Array<() => void>>([]);
   useEffect(() => {
     mounted.current = true;
+    // The same array the reads push their cancels onto.
+    const cancels = cancelReads.current;
     return () => {
       mounted.current = false;
+      for (const cancel of cancels) cancel();
     };
   }, []);
+
+  // This game | Whole match: This game every time the dialog opens.
+  const [scope, setScope] = useState<Scope>('game');
+  const wholeMatch = scope === 'match' && extras.match !== null;
+  const scopeRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const numberOf = (gameId: string) => {
+    const games = extras.match?.games ?? [];
+    const index = games.findIndex((row) => row.game_id === gameId);
+    return games[index]?.game_number ?? index + 1;
+  };
+  // The other games' saved AI Coach answers, read once, when Whole match is first chosen.
+  const [matchReviews, setMatchReviews] = useState<{ done: boolean; reviews: Record<string, AiSavedReview> }>({ done: false, reviews: {} });
+  const matchReviewsRead = useRef<Promise<Record<string, AiSavedReview>> | null>(null);
+  function readMatchReviews(): Promise<Record<string, AiSavedReview>> {
+    if (matchReviewsRead.current) return matchReviewsRead.current;
+    const others = (extras.match?.games ?? []).map((row) => row.game_id).filter((id) => id !== game.gameId);
+    const reads = others.map((id) => readSavedReview(id));
+    cancelReads.current.push(...reads.map((read) => read.cancel));
+    const all = Promise.all(reads.map((read) => read.promise)).then((found) => {
+      const reviews: Record<string, AiSavedReview> = {};
+      found.forEach((saved, index) => {
+        if (saved) reviews[others[index]] = saved;
+      });
+      return reviews;
+    });
+    matchReviewsRead.current = all;
+    all.then((reviews) => {
+      if (mounted.current) setMatchReviews({ done: true, reviews });
+    });
+    return all;
+  }
+  function chooseScope(next: Scope, focus = false) {
+    if (next === 'match') readMatchReviews();
+    setScope(next);
+    if (focus) scopeRefs.current[SCOPES.indexOf(next)]?.focus();
+  }
+  function onScopeKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    chooseScope(scope === 'game' ? 'match' : 'game', true);
+  }
+  // Which games' saved answers the file would print: this game's, and in Whole match the others' too.
+  const savedFor = [
+    ...(review.review ? [game.gameId] : []),
+    ...(wholeMatch ? Object.keys(matchReviews.reviews) : []),
+  ].sort((a, b) => numberOf(a) - numberOf(b));
+  const reviewIncluded = savedFor.length > 0 && withReview;
 
   // The video's length: the replay is fetched once a video tab is open.
   const [pacing] = useState(() => loadPrefs().pacing);
@@ -319,6 +382,7 @@ export default function ShareDialog({
   // One base name for the video and the report; the export it opens is handed the same base and the switch.
   const fileBase = gameFileBase(extras.fileFacts, hideName);
   const fileName = `${fileBase}.mp4`;
+  const pdfFileName = `${wholeMatch ? matchFileBase(fileBase) : fileBase}.pdf`;
   const exportHref = (speed: 1 | 2 | 4) =>
     replayRouteHash(game.gameId, { exportSpeed: speed, exportHide: hideName, exportName: fileBase, returnHash });
   const pacingLabel = pacing === 'realtime' ? 'real time' : 'paced';
@@ -402,8 +466,21 @@ export default function ShareDialog({
     const withIt = withReview;
     // Unticked, or with no saved review, the report is made exactly as it was before the AI Coach.
     const make = (found: AiSavedReview | null) => downloadGameReport(game.gameId, found && withIt ? { ...base, review: found } : base);
-    // Clicked before the read came back: wait for it (it gives up after REVIEW_READ_TIMEOUT_MS).
-    const made = review.done ? make(review.review) : reviewRead.current.then(make);
+    // The whole match: every game's saved answer while the switch is on.
+    const makeMatch = (found: AiSavedReview | null, others: Record<string, AiSavedReview>) => {
+      const options: GameReportOptions = { ...base, wholeMatch: true };
+      if (withIt && found) options.review = found;
+      if (withIt && Object.keys(others).length) options.otherReviews = others;
+      return downloadGameReport(game.gameId, options);
+    };
+    // Clicked before a read came back: wait for it (each gives up after REVIEW_READ_TIMEOUT_MS).
+    const made = !wholeMatch
+      ? review.done
+        ? make(review.review)
+        : reviewRead.current.then(make)
+      : review.done && matchReviews.done
+        ? makeMatch(review.review, matchReviews.reviews)
+        : Promise.all([reviewRead.current, readMatchReviews()]).then(([found, others]) => makeMatch(found, others));
     made.then(
       () => {
         if (mounted.current) setPdfBusy(false);
@@ -415,6 +492,31 @@ export default function ShareDialog({
       },
     );
   }
+
+  const matchPreview: PdfPreviewMatch | null =
+    wholeMatch && extras.match
+      ? {
+          games: extras.match.games.map((row, index) => ({
+            number: row.game_number ?? index + 1,
+            outcome: row.outcome,
+            current: row.game_id === game.gameId,
+            review: reviewIncluded && savedFor.includes(row.game_id),
+            turns: row.game_id === game.gameId ? extras.pdf.hasTurns : true,
+          })),
+          result: matchResultText(
+            extras.match.games.map((row) => row.outcome),
+            stored?.match_result,
+          ),
+        }
+      : null;
+  const reviewNumbers = savedFor.map(numberOf);
+  const reviewLine = !withReview
+    ? 'Left out of the PDF'
+    : !wholeMatch && review.review
+      ? `The answer saved for this game (${reviewByline(review.review)}), on its own page after page 1`
+      : reviewNumbers.length === 1
+        ? `The answer saved for game ${reviewNumbers[0]}, on its own page after that game's page 1`
+        : `The answers saved for games ${reviewNumbers.slice(0, -1).join(', ')} and ${reviewNumbers[reviewNumbers.length - 1]}, each on its own page after that game's page 1`;
 
   const ytTitleCount = Array.from(ytTitle).length;
   // YouTube counts a description in UTF-8 bytes.
@@ -624,13 +726,53 @@ export default function ShareDialog({
         </section>
 
         <section className="share-panel share-panel-fill" id="share-panel-pdf" role="tabpanel" aria-labelledby="share-tab-pdf" hidden={tab !== 'pdf'}>
+          {extras.match ? (
+            <div className="share-pdf-scope">
+              <div className="share-pdf-scope-text">
+                <b id="share-pdf-scope-label">Best-of-3 match</b>
+                <small>Saved as {pdfFileName}</small>
+              </div>
+              <div
+                className="opponents-section-switch share-pdf-scope-switch"
+                role="radiogroup"
+                aria-labelledby="share-pdf-scope-label"
+                onKeyDown={onScopeKey}
+              >
+                {SCOPES.map((value, index) => (
+                  <button
+                    key={value}
+                    ref={(node) => {
+                      scopeRefs.current[index] = node;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={scope === value}
+                    tabIndex={scope === value ? 0 : -1}
+                    disabled={pdfBusy}
+                    onClick={() => chooseScope(value)}
+                  >
+                    {value === 'game' ? 'This game' : 'Whole match'}{' '}
+                    <small>{value === 'game' ? extras.match?.gameText : extras.match?.gamesText}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="share-pdf-row">
-            <p>
-              The result and both decks, opening hand, life by turn, the game&apos;s numbers and draw status
-              {game.note ? ' and your notes' : ''}
-              {reviewIncluded ? ', the AI Coach answer saved for this game' : ''}
-              {extras.pdf.hasTurns ? ', then every turn of the game.' : '.'}
-            </p>
+            {wholeMatch ? (
+              <p>
+                A summary of the match, then each of its {extras.match?.games.length} games in order: the result and both
+                decks, opening hand, life by turn, the game&apos;s numbers, draw status and notes
+                {reviewIncluded ? ', the AI Coach answers saved for them' : ''}, then every turn.
+              </p>
+            ) : (
+              <p>
+                The result and both decks, opening hand, life by turn, the game&apos;s numbers and draw status
+                {game.note ? ' and your notes' : ''}
+                {reviewIncluded ? ', the AI Coach answer saved for this game' : ''}
+                {extras.pdf.hasTurns ? ', then every turn of the game.' : '.'}
+              </p>
+            )}
             <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF theme">
               {(['light', 'dark'] as const).map((theme) => (
                 <button key={theme} type="button" aria-pressed={pdfTheme === theme} disabled={pdfBusy} onClick={() => setPdfTheme(theme)}>
@@ -643,17 +785,13 @@ export default function ShareDialog({
               {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}
             </button>
           </div>
-          {review.review ? (
+          {savedFor.length ? (
             <div className="share-pdf-opinion">
               <div className="share-pdf-opinion-text">
                 <span className="share-pdf-opinion-title">
                   <b id="share-review-label">AI Coach</b>
                 </span>
-                <small>
-                  {withReview
-                    ? `The answer saved for this game (${reviewByline(review.review)}), on its own page after page 1`
-                    : 'Left out of the PDF'}
-                </small>
+                <small>{reviewLine}</small>
               </div>
               <FeatureSwitch label="AI Coach" labelledBy="share-review-label" checked={withReview} busy={pdfBusy} onChange={setWithReview} />
             </div>
@@ -670,6 +808,7 @@ export default function ShareDialog({
               facts={extras.pdf}
               hideName={hideName}
               review={reviewIncluded && review.review ? previewOf(review.review) : null}
+              match={matchPreview}
             />
           </div>
         </section>

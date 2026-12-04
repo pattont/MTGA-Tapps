@@ -1372,6 +1372,143 @@
   background: var(--pg-ai-tint);
 }
 
+/* The PDF tab's This game | Whole match choice, for a Bo3 game with two or more recorded games. */
+.share-pdf-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 12px 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-strong);
+}
+
+.share-pdf-scope-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.share-pdf-scope-text b {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.share-pdf-scope-text small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.share-pdf-scope-switch {
+  flex: none;
+}
+
+.share-pdf-scope-switch button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.share-pdf-scope-switch button small {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.share-pdf-scope-switch button[aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+  color: var(--text);
+  font-weight: 700;
+}
+
+.share-pdf-scope-switch button:disabled {
+  cursor: default;
+}
+
+/* The whole match's drawing: the summary page, then each game's pages stacked. */
+.share-pdf-pages.share-pdf-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.share-pdf-pages.share-pdf-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+
+.share-pdf-page.share-pdf-stack-2 {
+  box-shadow: 4px 4px 0 -1px var(--pg-bg), 4px 4px 0 0 var(--border), 0 10px 28px rgb(0 0 0 / 30%);
+}
+
+.share-pdf-page.share-pdf-stack-3 {
+  box-shadow:
+    4px 4px 0 -1px var(--pg-bg), 4px 4px 0 0 var(--border),
+    8px 8px 0 -1px var(--pg-bg), 8px 8px 0 0 var(--border),
+    0 10px 28px rgb(0 0 0 / 30%);
+}
+
+.share-pdf-badge-score b {
+  text-transform: none;
+}
+
+.share-pdf-match-games {
+  display: grid;
+  gap: 1.6cqi;
+  margin-top: -0.8cqi;
+}
+
+.share-pdf-match-game {
+  display: grid;
+  align-content: start;
+  gap: 1cqi;
+  min-width: 0;
+  padding: 1.6cqi 1.8cqi;
+  border: 0.3cqi solid var(--pg-border);
+  border-top: 0.9cqi solid var(--pg-muted);
+  border-radius: 1.2cqi;
+  background: var(--pg-panel);
+}
+
+.share-pdf-match-game small {
+  color: var(--pg-subtle);
+  font-size: 1.9cqi;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.share-pdf-match-game b {
+  font-size: 3.8cqi;
+  font-weight: 850;
+  line-height: 1;
+}
+
+.share-pdf-match-game i {
+  display: block;
+  height: 1.4cqi;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--pg-muted) 32%, transparent);
+}
+
+.share-pdf-match-win { border-top-color: var(--pg-win); }
+.share-pdf-match-win b { color: var(--pg-win); }
+.share-pdf-match-loss { border-top-color: var(--pg-loss); }
+.share-pdf-match-loss b { color: var(--pg-loss); }
+.share-pdf-match-other b { color: var(--pg-muted); }
+
+.share-pdf-match-contents {
+  border-left-width: 0.3cqi;
+  background: transparent;
+}
+
+.share-pdf-chart-stand-in {
+  display: block;
+  height: 14cqi;
+  border-radius: 0.6cqi;
+  background:
+    linear-gradient(var(--pg-chart-grid), var(--pg-chart-grid)) 0 30% / 100% 0.3cqi no-repeat,
+    linear-gradient(var(--pg-chart-grid), var(--pg-chart-grid)) 0 70% / 100% 0.3cqi no-repeat,
+    linear-gradient(var(--pg-chart-you), var(--pg-chart-you)) 0 20% / 62% 0.6cqi no-repeat,
+    linear-gradient(var(--pg-chart-them), var(--pg-chart-them)) 0 45% / 100% 0.6cqi no-repeat;
+}
+
 /* The PDF tab's AI Coach switch: the Hide opponent's name row's look, in AI blue. */
 .share-pdf-opinion {
   display: flex;

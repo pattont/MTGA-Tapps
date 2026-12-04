@@ -10,6 +10,7 @@ import { PRODUCT_DOMAIN, PRODUCT_NAME } from '../branding';
 import { formatDate } from '../format';
 import { cleanDeckName } from './deckName';
 import { endReason } from './endReason';
+import { matchGameWord, type MatchResultText } from './matchReport';
 import { num } from './pdf/layout';
 import { MANA_BG, THEMES } from './pdf/theme';
 import { formatInfo, shownOpponentDeck, sideText, type HandCardKind, type ShareGame } from './shareGame';
@@ -44,6 +45,24 @@ export interface PdfPreviewReview {
   /** Each key moment's turn and assessment, in order. */
   moments: Array<{ turn: number; assessment: string }>;
   takeaways: number;
+}
+
+/** One game of the whole-match report, as its drawing needs it. */
+export interface PdfPreviewMatchGame {
+  number: number;
+  outcome: string | null;
+  /** The game the dialog was opened on. */
+  current: boolean;
+  /** Its saved AI Coach answer is in the file (an extra page). */
+  review: boolean;
+  /** It has turn pages (assumed for the other games, which are read only when the PDF is made). */
+  turns: boolean;
+}
+
+/** The whole match's file: its summary page, then every game's pages. */
+export interface PdfPreviewMatch {
+  games: PdfPreviewMatchGame[];
+  result: MatchResultText;
 }
 
 /** The report's palette as CSS variables, so the drawing can never drift from it. */
@@ -110,7 +129,7 @@ function Pips() {
   );
 }
 
-function Header({ game, page }: { game: ShareGame; page: number }) {
+function Header({ game, page, label = 'Game report' }: { game: ShareGame; page: number; label?: string }) {
   return (
     <div className="share-pdf-head">
       <div>
@@ -118,7 +137,7 @@ function Header({ game, page }: { game: ShareGame; page: number }) {
         <Pips />
       </div>
       <div className="share-pdf-head-right">
-        <span>Game report</span>
+        <span>{label}</span>
         <b>{game.startedAt ? formatDate(game.startedAt) : ''}</b>
         <span>Page {page}</span>
       </div>
@@ -245,12 +264,115 @@ function ReviewSheet({ game, review, page }: { game: ShareGame; review: PdfPrevi
   );
 }
 
+type Tone = 'win' | 'loss' | 'other';
+
+function toneOf(outcome: string | null | undefined): Tone {
+  return outcome === 'win' ? 'win' : outcome === 'loss' ? 'loss' : 'other';
+}
+
+interface MatchNames {
+  yourDeck: string;
+  opponent: string;
+  theirDeck: string | null;
+  format: string;
+}
+
+/** The match summary page: the score, both decks, then a card per game. */
+function MatchSheet({ game, match, names }: { game: ShareGame; match: PdfPreviewMatch; names: MatchNames }) {
+  const tone = toneOf(match.result.result);
+  const word = match.result.result ? `Match ${{ win: 'won', loss: 'lost', draw: 'drawn' }[match.result.result]}` : 'Game score';
+  return (
+    <div className="share-pdf-page">
+      <Header game={game} page={1} label="Match report" />
+      <div className="share-pdf-result">
+        <span className={`share-pdf-badge share-pdf-badge-${tone} share-pdf-badge-score`}>
+          <b>{match.result.score}</b>
+          <small>{word}</small>
+        </span>
+        <div className="share-pdf-title">
+          <b>{names.yourDeck}</b>
+          <span>
+            <em>vs</em> {names.opponent}
+            {names.theirDeck ? ` · ${names.theirDeck}` : ''}
+          </span>
+          <span className="share-pdf-chips">
+            <i className="share-pdf-chip-plain">{names.format}</i>
+            <i className="share-pdf-chip-plain">{match.games.length} games</i>
+          </span>
+        </div>
+      </div>
+      <span className="share-pdf-label">Games</span>
+      <div className="share-pdf-match-games" style={{ gridTemplateColumns: `repeat(${match.games.length}, minmax(0, 1fr))` }}>
+        {match.games.map((entry) => (
+          <span key={entry.number} className={`share-pdf-match-game share-pdf-match-${toneOf(entry.outcome)}`}>
+            <small>Game {entry.number}</small>
+            <b>{matchGameWord(entry.outcome)}</b>
+            <i style={{ width: bar(entry.number + 2, 45, 40) }} />
+            <i style={{ width: bar(entry.number + 6, 60, 30) }} />
+          </span>
+        ))}
+      </div>
+      <div className="share-pdf-notes share-pdf-match-contents">
+        <i style={{ width: '88%' }} />
+        <i style={{ width: '52%' }} />
+      </div>
+      <Footer />
+    </div>
+  );
+}
+
+/** A game's page 1 on top of the rest of its pages. */
+function GameStack({ theme, game, entry, names, page }: { theme: 'light' | 'dark'; game: ShareGame; entry: PdfPreviewMatchGame; names: MatchNames; page: number }) {
+  const tone = toneOf(entry.outcome);
+  const pages = 1 + (entry.review ? 1 : 0) + (entry.turns ? 1 : 0);
+  return (
+    <div className={`share-pdf-page share-pdf-stack-${Math.min(3, pages)}`}>
+      {theme === 'dark' ? <span className="share-pdf-hero" aria-hidden="true" /> : null}
+      <Header game={game} page={page} label="Match report" />
+      <div className="share-pdf-result">
+        <span className={`share-pdf-badge share-pdf-badge-${tone}`}>
+          <b>{{ win: 'Win', loss: 'Loss', other: entry.outcome === 'draw' ? 'Draw' : '—' }[tone]}</b>
+          <small>Game {entry.number}</small>
+        </span>
+        <div className="share-pdf-title">
+          <b>{names.yourDeck}</b>
+          <span>
+            <em>vs</em> {names.opponent}
+          </span>
+        </div>
+      </div>
+      <div className="share-pdf-hand">
+        {Array.from({ length: 7 }, (_, i) => (
+          <i key={i} className={`share-pdf-card-${(i + entry.number) % 3 === 0 ? 'land' : (i + entry.number) % 3 === 1 ? 'spell' : 'creature'}`} />
+        ))}
+      </div>
+      <div className="share-pdf-split">
+        <div className="share-pdf-box">
+          <span className="share-pdf-label">Life totals by turn</span>
+          <i className="share-pdf-chart-stand-in" />
+        </div>
+        <div className="share-pdf-box share-pdf-stats">
+          {Array.from({ length: 5 }, (_, i) => (
+            <span key={i} className="share-pdf-stat">
+              <i style={{ width: bar(i + entry.number) }} />
+              <b />
+              <b />
+            </span>
+          ))}
+        </div>
+      </div>
+      <Footer />
+    </div>
+  );
+}
+
 export function SharePdfPreview({
   theme,
   game,
   facts,
   hideName,
   review = null,
+  match = null,
 }: {
   theme: 'light' | 'dark';
   game: ShareGame;
@@ -258,6 +380,8 @@ export function SharePdfPreview({
   hideName: boolean;
   /** The saved AI Coach answer's page, when the report will have it. */
   review?: PdfPreviewReview | null;
+  /** Whole match: the summary page, then each game's pages stacked. */
+  match?: PdfPreviewMatch | null;
 }) {
   const tone = game.outcome === 'win' ? 'win' : game.outcome === 'loss' ? 'loss' : 'other';
   const word = { win: 'Win', loss: 'Loss', draw: 'Draw', unknown: 'Unknown' }[game.outcome];
@@ -276,6 +400,38 @@ export function SharePdfPreview({
   const rows = Math.max(1, Math.min(14, facts.turnRows ?? 10));
   const lifeAt = new Map(facts.life.map((p) => [p.turn, p]));
   const life = (n: number | null) => (n === null ? '—' : num(n));
+  if (match) {
+    const names: MatchNames = { yourDeck: cleanDeckName(game.yourDeck) || 'Unknown deck', opponent, theirDeck, format: formatInfo(game.formatLabel).short };
+    // Each game's first page number: the summary is page 1.
+    const sizes = match.games.map((entry) => 1 + (entry.review ? 1 : 0) + (entry.turns ? 1 : 0));
+    const starts = sizes.map((_, index) => 2 + sizes.slice(0, index).reduce((sum, size) => sum + size, 0));
+    return (
+      <div
+        className={`share-pdf-pages share-pdf-${theme} share-pdf-match share-pdf-cols-${match.games.length + 1}`}
+        style={palette(theme)}
+        aria-label={`Preview of the ${theme} match report`}
+        role="img"
+      >
+        <figure>
+          <div className="share-pdf-sheet">
+            <MatchSheet game={game} match={match} names={names} />
+          </div>
+          <figcaption>Summary</figcaption>
+        </figure>
+        {match.games.map((entry, index) => (
+          <figure key={entry.number}>
+            <div className="share-pdf-sheet">
+              <GameStack theme={theme} game={game} entry={entry} names={names} page={starts[index]} />
+            </div>
+            <figcaption>
+              Game {entry.number}
+              {entry.review ? ' · AI Coach' : ''}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    );
+  }
   const ending = (
     <div className={`share-pdf-final share-pdf-final-${tone}`}>
       <b>{{ win: 'Victory', loss: 'Defeat', draw: 'Draw', unknown: 'Game over' }[game.outcome]}</b>

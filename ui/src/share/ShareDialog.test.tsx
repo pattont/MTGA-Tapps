@@ -480,4 +480,183 @@ describe('ShareDialog', () => {
       expect(reviewSwitch()).toHaveAttribute('aria-checked', 'true');
     });
   });
+
+  describe('This game | Whole match', () => {
+    /** Game 2 of a best-of-three match with `count` recorded games. */
+    function bo3Detail(count = 3): GameDetail {
+      const detail = makeDetail();
+      detail.game = { ...detail.game, game_number: 2, best_of: 3, format_label: 'Standard Best-of-3 (Ranked)', raw_format: 'Traditional_Ladder' };
+      detail.match_games = Array.from({ length: count }, (_, index) => ({
+        game_id: index === 1 ? 'game-7' : `game-${index === 0 ? 6 : 8}`,
+        game_number: index + 1,
+        outcome: index === 1 ? 'win' : index === 0 ? 'loss' : 'win',
+        started_at: '2026-10-27T23:52:40',
+        duration_seconds: 300,
+        total_turns: 8,
+      }));
+      return detail;
+    }
+    const scopeGroup = () => screen.queryByRole('radiogroup', { name: 'Best-of-3 match' });
+    const scopeRow = () => document.querySelector('.share-pdf-scope');
+    const captions = () => [...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent);
+
+    it('is not offered for a Bo1 game, nor a Bo3 with one game recorded', async () => {
+      await open();
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(scopeGroup()).toBeNull();
+      cleanup();
+      const single = bo3Detail();
+      single.match_games = single.match_games!.slice(1, 2);
+      await open(single);
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(scopeGroup()).toBeNull();
+      expect(screen.getByRole('tabpanel', { name: 'PDF' })).not.toHaveTextContent('Whole match');
+    });
+
+    it('starts on This game, and makes exactly the one game’s report there', async () => {
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      await open(bo3Detail());
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      const thisGame = screen.getByRole('radio', { name: 'This game Game 2 of 3' });
+      expect(thisGame).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('radio', { name: 'Whole match 3 games' })).toHaveAttribute('aria-checked', 'false');
+      expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-battlecrier-2026-10-27.pdf');
+      expect(captions()).toEqual(['Page 1']);
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true });
+    });
+
+    it('moves with the arrow keys, names the -match file, draws every game and downloads the whole match', async () => {
+      let finish: () => void = () => {};
+      vi.mocked(downloadGameReport).mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+      const fetchMock = stubWithReviews(() => Response.json({ ready: true, reviews: [] }));
+      await open(bo3Detail());
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      // The other games' saved answers are not read before Whole match is chosen.
+      const reviewReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/ai-review'));
+      expect(reviewReads()).toEqual(['/api/ai-review?kind=game&game_id=game-7']);
+      await act(async () => {
+        fireEvent.keyDown(screen.getByRole('radio', { name: /^This game/ }), { key: 'ArrowRight' });
+      });
+      const whole = screen.getByRole('radio', { name: 'Whole match 3 games' });
+      expect(whole).toHaveAttribute('aria-checked', 'true');
+      expect(whole).toHaveFocus();
+      expect(reviewReads().sort()).toEqual([
+        '/api/ai-review?kind=game&game_id=game-6',
+        '/api/ai-review?kind=game&game_id=game-7',
+        '/api/ai-review?kind=game&game_id=game-8',
+      ]);
+      expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-battlecrier-2026-10-27-match.pdf');
+      expect(screen.getByRole('tabpanel', { name: 'PDF' })).toHaveTextContent('A summary of the match, then each of its 3 games in order');
+      expect(screen.getByRole('img', { name: 'Preview of the dark match report' })).toBeInTheDocument();
+      expect(captions()).toEqual(['Summary', 'Game 1', 'Game 2', 'Game 3']);
+      // The game score from the list (no stored result): level is the score only, here 2–1 won.
+      expect(pdfPreview()).toHaveTextContent('2–1');
+      expect(pdfPreview()).toHaveTextContent('Match won');
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, wholeMatch: true });
+      // Nothing that changes the report can change while it is made.
+      expect(screen.getByRole('radio', { name: /^This game/ })).toBeDisabled();
+      expect(whole).toBeDisabled();
+      await act(async () => finish());
+      expect(whole).toBeEnabled();
+      // And back.
+      fireEvent.click(screen.getByRole('radio', { name: /^This game/ }));
+      expect(captions()).toEqual(['Page 1']);
+    });
+
+    it("prints every game's saved AI Coach answer with the switch on, and none with it off", async () => {
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      const mine = savedReview();
+      const other = savedReview({ id: 9, game_id: 'game-8' });
+      stubWithReviews(() => Response.json({ ready: true, reviews: [] }));
+      vi.mocked(fetch).mockImplementation(async (url) => {
+        const path = String(url);
+        if (path.endsWith('game_id=game-7')) return Response.json({ ready: true, reviews: [mine] });
+        if (path.endsWith('game_id=game-8')) return Response.json({ ready: true, reviews: [other] });
+        if (path.startsWith('/api/ai-review')) return Response.json({ ready: true, reviews: [] });
+        return new Response('', { status: 404 });
+      });
+      await open(bo3Detail());
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+      });
+      const panel = screen.getByRole('tabpanel', { name: 'PDF' });
+      expect(panel).toHaveTextContent("The answers saved for games 2 and 3, each on its own page after that game's page 1");
+      expect(captions()).toEqual(['Summary', 'Game 1', 'Game 2 · AI Coach', 'Game 3 · AI Coach']);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', {
+        theme: 'dark',
+        hideOpponentName: true,
+        wholeMatch: true,
+        review: mine,
+        otherReviews: { 'game-8': other },
+      });
+      fireEvent.click(reviewSwitch()!);
+      expect(captions()).toEqual(['Summary', 'Game 1', 'Game 2', 'Game 3']);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, wholeMatch: true });
+    });
+
+    it('waits for the other games’ saved answers when Download is clicked before they arrive', async () => {
+      vi.mocked(downloadGameReport).mockResolvedValue(undefined);
+      vi.mocked(downloadGameReport).mockClear();
+      let answer: (response: Response) => void = () => {};
+      const other = savedReview({ id: 9, game_id: 'game-6' });
+      stubWithReviews(() => Response.json({ ready: true, reviews: [] }));
+      vi.mocked(fetch).mockImplementation(async (url) => {
+        const path = String(url);
+        if (path.endsWith('game_id=game-6')) return new Promise<Response>((resolve) => (answer = resolve));
+        if (path.startsWith('/api/ai-review')) return Response.json({ ready: true, reviews: [] });
+        return new Response('', { status: 404 });
+      });
+      await open(bo3Detail());
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+      });
+      expect(downloadGameReport).not.toHaveBeenCalled();
+      await act(async () => answer(Response.json({ ready: true, reviews: [other] })));
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', {
+        theme: 'dark',
+        hideOpponentName: true,
+        wholeMatch: true,
+        otherReviews: { 'game-6': other },
+      });
+    });
+
+    it('starts on This game every time the dialog opens', async () => {
+      await open(bo3Detail());
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+      cleanup();
+      await open(bo3Detail());
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      expect(screen.getByRole('radio', { name: /^This game/ })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('keeps the hidden name out of the file name and the drawing of the whole match', async () => {
+      const detail = bo3Detail(2);
+      detail.opponent.deck_label = `${OPPONENT}'s Temur`;
+      await open(detail);
+      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Whole match 2 games' }));
+      expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-2026-10-27-match.pdf');
+      expect(pdfPreview()).not.toHaveTextContent(OPPONENT);
+      expect(captions()).toEqual(['Summary', 'Game 1', 'Game 2']);
+      // A level match says its game score only.
+      expect(pdfPreview()).toHaveTextContent('1–1');
+      expect(pdfPreview()).toHaveTextContent('Game score');
+    });
+  });
 });
