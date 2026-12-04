@@ -1407,10 +1407,19 @@
   flex: none;
 }
 
+/* A grid, not a flex row: the two sizes of text share a baseline and the pair is
+   centred in the button's height (a baseline-aligned flex row sat against the top). */
 .share-pdf-scope-switch button {
-  display: inline-flex;
+  display: inline-grid;
+  grid-auto-flow: column;
   align-items: baseline;
-  gap: 6px;
+  align-content: center;
+  justify-content: center;
+  column-gap: 7px;
+  min-height: 38px;
+  padding: 6px 18px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .share-pdf-scope-switch button small {
