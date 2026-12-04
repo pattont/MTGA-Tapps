@@ -463,7 +463,9 @@ Primary code paths:
   Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's `Launcher`, "Review your
   games: losses and wins"; shown at every width, not in `dashboardNavItems`),
   `reviewNavItems` the way back and To review only (`reviewWinsNavItems`: the way back and
-  Wins);
+  Wins); the Losses | Wins switch reads in the loss red and the win green (`--danger` /
+  `--success`, the W/L badges' colours: the selected side filled and outlined, the other
+  its colour as text);
   App keys the page by its address, so another filter is another page). `reviewApi.ts`
   (types and the writes), `reviewModel.ts` (pure, tested: periods and words, `fold`,
   `offeredChips` (hidden own reasons out unless picked, Sideboarding on Bo3 only, a
@@ -489,17 +491,24 @@ Primary code paths:
   the game with `gameLoads.ts` (the page's one cache of `/api/game` and `/api/game/share`)
   and opens `components/LazyShareDialog.tsx`, the game page's lazy Share dialog with
   `components/shareLauncher.ts`' extras and time limit, over the page), `GameRecap.tsx`
-  (Game details: a `DeckModal` over the page, read through `gameLoads.ts`; the card's
-  `LossFacts`, the kept hand with `ai/ReviewParts` `CardPicture` (the share extras' local
-  urls, else the throttled `ai/cardImages` lookup), `ai/LifeRace` without pins, the turn
-  table, their cards with `CardLink previewOnly`, the note; a foot with `ReasonChips`
-  through the page's own writes, Open game page / Share / Replay in a new tab, Previous /
-  Next over the list on screen and the arrow keys; focus back to the pill, or to the card
-  of the game it ended on; no display name anywhere), `recapModel.ts` (pure, tested:
-  `gameRecap` builds the recap from the game report's own `share/pdf/turns.ts` `buildTurns`,
-  a pure module that draws nothing (`share/chunk.test.ts` holds the Review page off
-  @react-pdf and the Share dialog chunk), `recapStep`, `arrowStepsRecap`; its name differs
-  from `GameRecap.tsx` in more than case), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
+  (Game details: a `DeckModal` over the page, read through `gameLoads.ts`; in the header,
+  beside the title, the stepper between the games of the list on screen ("Loss 2 of 63" /
+  "Win 2 of 8", Previous loss / Next loss or Previous win / Next win, arrows alone with
+  those names under 900 px; the arrow keys step too); the body: the game's line, the
+  card's `LossFacts`, the kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
+  local urls, else the throttled `ai/cardImages` lookup), `ai/LifeRace` without pins, the
+  game page's own Timeline (`TimelineList` over `timeline` with `cardPreviewOnly` and
+  `replayInNewTab`, so card names are hover previews and its replay links open a new tab;
+  its filter bar in the Live Scoreboard's compact sticky form, `.review-gd-timeline`), their
+  cards with `CardLink previewOnly`, the note; a foot with `ReasonChips` through the page's
+  own writes and Open game page / Share / Replay in a new tab; focus back to the pill, or to
+  the card of the game it ended on; no display name anywhere), `recapModel.ts` (pure,
+  tested: `gameRecap` (hand, life from `ai/secondOpinion.lifeSeries`, the timeline, their
+  cards), `timelineWithoutNames` (both players' display names out of every line under
+  `share/names.ts`' rule, the opponent's as "Opponent", the player's as "You"; card names
+  in brackets untouched), `recapStep`, `arrowStepsRecap`; its name differs from
+  `GameRecap.tsx` in more than case; `share/chunk.test.ts` holds the Review page off
+  @react-pdf, the report's turn table and the Share dialog chunk), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
   tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
   draw loss rates; on the wins Beat most, its rows and the win rates, the change against
   before in a neutral colour; the empty state as three blocks (the message in its own box, then A

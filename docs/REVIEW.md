@@ -8,7 +8,8 @@ holds **Back to dashboard** and **To review** (**Wins** on the wins).
 ## What the page shows
 
 - **Losses | Wins.** A switch at the top, beside the filters, turns the page to
-  your wins (Losses by default). Everything below works the same on both sides
+  your wins (Losses by default). Losses reads red and Wins green; the side you
+  are on is filled. Everything below works the same on both sides
   unless this guide says otherwise; see **Wins** below.
 - **Filters.** Deck and Format, as on the Overview, and a 7 days / 30 days /
   90 days / All time switch (30 days by default). Periods are whole calendar
@@ -30,19 +31,21 @@ holds **Back to dashboard** and **To review** (**Wins** on the wins).
   **Share** and **Watch replay**. A loss with a saved AI game review says
   **Second opinion saved**.
   - **Game details** opens a recap of the game over the page, to help you
-    remember it; the list, the tab and where you were stay as they were. It
-    shows the result, the opponent's deck and colours, your deck, the format
-    and the date, the card's facts, the kept hand as cards (mulligans in
-    words), life by turn, **Turn by turn** (one row a turn: whose turn it was,
-    what you played, what they played, and both life totals after it; point at
-    a card name to see the card), their cards you saw (not lands, most played
-    first, up to 10) and your note. A game with no log keeps the rest and says
-    so. At the foot: the same reason chips and Nothing to learn (a pick shows
-    on the card behind it at once), **Open game page**, **Share** and **Watch
-    replay**, and **Previous** / **Next** with "3 of 58", which step through
-    the losses of the list you are on (same tab, order and filter); the left
-    and right arrow keys step too, except while typing. It reads the game
-    page's own data when it opens, and shows no player's name, only the decks.
+    remember it; the list, the tab and where you were stay as they were. Its
+    header holds the title ("Loss to <their deck>") and, beside it, **Previous
+    loss** / **Next loss** with "Loss 3 of 58", which step to the other losses of
+    the list you are on (same tab, order and filter); the left and right arrow
+    keys step too, except while typing. Below: your deck, the format and the
+    date, the card's facts, the kept hand as cards (mulligans in words), life by
+    turn, the **Timeline** (the game page's own: one block a turn under its
+    header, each line with its time; its search and filters sit in one compact
+    row; point at a card name to see the card; a line's time opens the replay
+    there in a new tab), their cards you saw (not lands, most played first, up
+    to 10) and your note. A game with no log keeps the rest and says so. At the
+    foot: the same reason chips and Nothing to learn (a pick shows on the card
+    behind it at once), **Open game page**, **Share** and **Watch replay**. It
+    reads the game page's own data when it opens, and shows no player's name,
+    only the decks: a name in a log line reads "Opponent" or "You".
   - **Share** opens the game's **Share this game** dialog over the page, the
     same one as on the game page.
   - **Watch replay** and **Open game page** open in a new tab, so this page
@@ -91,7 +94,7 @@ never owed, so the wins side counts nothing as left to review.
 - **Cards.** "Won with <your deck>", the same facts (without "After two losses
   in a row", a loss fact), the win reasons, Add a note, Your own reason,
   Nothing to learn, and Game details (headed "Win over <their deck>"), Share
-  and Watch replay. Previous and Next step through the wins of the list shown.
+  and Watch replay. Previous win and Next win ("Win 2 of 8") step through the wins of the list shown.
 - **What repeats.** You said counts your win reasons the same way. The tracker
   saw: the deck you beat most (with its matchup page), opponents who conceded
   by turn 6, wins after a mulligan, wins at 5 life or less, and your win rate
