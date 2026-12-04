@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-interface MetricCardProps {
+export interface MetricCardProps {
   label: string;
   /** A small control on the label's line (it costs the card no height). */
   labelAction?: ReactNode;

@@ -10,6 +10,7 @@ import { DeckRecordBadge } from './DeckRecordBadge';
 import { usePageVisible } from '../usePageVisible';
 import { formatDateTime } from '../format';
 import { DeckVisual } from './DeckVisual';
+import { useBatchedCardImage } from '../useBatchedCardImage';
 import { DeckTransferProgress } from './DeckTransferProgress';
 import { DeckModal } from './DeckModal';
 import { DeckDetail } from './DeckDetail';
@@ -124,6 +125,23 @@ function deckArt(art?: TileArt | null) {
     image_url: primary ?? nameUrl, image_fallback_url: primary ? nameUrl : null };
 }
 
+/**
+ * A tile's picture. Without a local `art_url`, the page's tiles ask Scryfall
+ * for their art together (one request for a page of tiles, by printing where
+ * known), and a tile the batch cannot answer falls back to the addresses above.
+ */
+function DeckArt({ deckName, art }: { deckName: string; art?: TileArt | null }) {
+  const visual = deckArt(art);
+  const url = useBatchedCardImage(
+    { name: visual.card_name, print: art?.art_print, size: 'art_crop', single: false },
+    { local: art?.art_url, fallback: visual.image_url },
+  );
+  const shown = art?.art_url || url === visual.image_url ? visual
+    : url ? { ...visual, image_url: url, image_fallback_url: visual.image_url }
+    : { ...visual, image_url: null, image_fallback_url: null };
+  return <DeckVisual deckName={deckName} visual={shown} />;
+}
+
 /** The How Deck Manager works dialog. */
 const HELP = (
   <ul className="deck-manager-help-list">
@@ -208,7 +226,7 @@ export function DeckManagerPage() {
   /** Arena's own tile card; a saved copy's first card only when Arena named none. */
   const arenaTileArt = (id: string) => {
     const deck = native?.decks.find((item) => item.id === id);
-    return deck?.art_card || deck?.art_card_id ? deckArt(deck) : deckArt(arenaArtwork.get(id));
+    return deck?.art_card || deck?.art_card_id ? deck : arenaArtwork.get(id);
   };
   // Every deck on the Arena tab is in Arena, so only its backup state gets a pill.
   const arenaStatuses = (id: string): DeckStatus[] => [arenaBackup(id) ? 'backed' : 'unbacked'];
@@ -540,7 +558,7 @@ export function DeckManagerPage() {
       <div key={deck.id} className="deck-manager-tile-wrapper">
         <label className="deck-manager-tile-select" title={`Select ${deck.name}`} onClick={(event) => event.stopPropagation()}><input className="deck-manager-tile-check" type="checkbox" aria-label={`Select ${deck.name}`} checked={checked.includes(deck.id)} disabled={busy} onChange={() => toggleChecked(deck.id)} /></label>
         <button type="button" className={`deck-manager-tile deck-manager-arena-tile${deck.is_favorite ? ' deck-manager-tile-favorite' : ''}`} onClick={() => openArenaDeck(deck.id)} aria-haspopup="dialog" title={deck.is_favorite ? `${deck.name} (favorite in Arena)` : deck.name}>
-          <span className="deck-manager-tile-art"><DeckVisual deckName={deck.name} visual={arenaTileArt(deck.id)} /></span>
+          <span className="deck-manager-tile-art"><DeckArt deckName={deck.name} art={arenaTileArt(deck.id)} /></span>
           <span className="deck-manager-tile-text"><strong>{deck.name}</strong><small>{deckFormatLabel(deck.format_name) || 'Any format'} · {deck.main_count} cards</small><ColorPips colors={deck.colors} size={14} /></span>
         </button>
         <button type="button" className={`deck-manager-tile-favorite-toggle${deck.is_favorite ? ' is-favorite' : ''}`} aria-pressed={Boolean(deck.is_favorite)}
@@ -574,7 +592,7 @@ export function DeckManagerPage() {
             <input className="deck-manager-tile-check" type="checkbox" aria-label={`Select ${deck.name}`} checked={checked.includes(deck.id)} disabled={busy} onChange={() => toggleChecked(deck.id)} />
           </label>
           <button key={deck.id} className="deck-manager-tile" onClick={() => choose(deck.id)} aria-haspopup="dialog" title={deck.name}>
-            <span className="deck-manager-tile-art"><DeckVisual deckName={deck.name} visual={deckArt(deck)} /></span>
+            <span className="deck-manager-tile-art"><DeckArt deckName={deck.name} art={deck} /></span>
             <span className="deck-manager-tile-text">
               <strong>{deck.name}</strong>
               <small>{deckFormatLabel(deck.format_name) || 'Format not specified'} · {deck.main_count} cards</small>
@@ -605,7 +623,7 @@ export function DeckManagerPage() {
       return {
         key: id, name: deck?.name ?? 'Arena deck', colors: deck?.colors,
         summary: `${deckFormatLabel(deck?.format_name) || 'Any format'} · ${deck?.main_count ?? 0} cards`,
-        art: <DeckVisual deckName={deck?.name ?? ''} visual={arenaTileArt(id)} />,
+        art: <DeckArt deckName={deck?.name ?? ''} art={arenaTileArt(id)} />,
         source: deck ? { kind: 'arena', id, version: native?.refreshed_at } : null,
         record: library?.records?.[id] ?? null,
         note: native?.refreshed_at ? `In Arena · read ${new Date(native.refreshed_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'In Arena',
@@ -615,7 +633,7 @@ export function DeckManagerPage() {
     return {
       key: id, name: deck?.name ?? 'Saved deck', colors: deck?.colors,
       summary: `${deckFormatLabel(deck?.format_name) || 'Any format'} · ${deck?.main_count ?? 0} cards`,
-      art: <DeckVisual deckName={deck?.name ?? ''} visual={deckArt(deck)} />,
+      art: <DeckArt deckName={deck?.name ?? ''} art={deck} />,
       source: deck ? { kind: 'saved', id, version: deck.current_revision_id } : null,
       record: deck?.record ?? null,
       note: deck ? `Updated ${new Date(deck.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : undefined,

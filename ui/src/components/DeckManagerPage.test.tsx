@@ -6,6 +6,9 @@ import {
   type ManagedDeck, type ManagedDeckDetail,
 } from '../deckManagerApi';
 import { DeckManagerPage } from './DeckManagerPage';
+import { resetCardImageBatch } from '../cardImageBatch';
+import { clearRememberedImages } from '../cardImageStore';
+import { resetScryfallQueue } from '../scryfallQueue';
 
 vi.mock('../deckManagerApi', () => ({
   saveDeckCollection: vi.fn(), removeDeckCollection: vi.fn(), moveDecksToCollection: vi.fn(), fetchDeckLibrary: vi.fn(), fetchManagedDeck: vi.fn(), importManagedDeck: vi.fn(),
@@ -517,7 +520,41 @@ it('loads tile art from Scryfall’s image server or the printing before any nam
   render(<DeckManagerPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
   expect(await screen.findByRole('img', { name: 'Restoration Magic' })).toHaveAttribute('src', cdn);
-  expect(screen.getByRole('img', { name: 'Ajani Unrelenting' })).toHaveAttribute('src', 'https://api.scryfall.com/cards/fra/242?format=image&version=art_crop');
+  // Scryfall unreachable (tests have no network): the printing's address, as before.
+  expect(await screen.findByRole('img', { name: 'Ajani Unrelenting' })).toHaveAttribute('src', 'https://api.scryfall.com/cards/fra/242?format=image&version=art_crop');
+});
+
+it('asks Scryfall for every tile without local art in one request, by printing', async () => {
+  resetCardImageBatch();
+  clearRememberedImages();
+  resetScryfallQueue();
+  const [a, b] = connected.decks;
+  const ajani = 'https://cards.scryfall.io/art_crop/front/1/2/ajani.jpg?1';
+  const forest = 'https://cards.scryfall.io/art_crop/front/3/4/forest.jpg?1';
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe('https://api.scryfall.com/cards/collection');
+    expect(JSON.parse(String(init?.body))).toEqual({ identifiers: [{ set: 'fra', collector_number: '242' }, { name: 'Forest' }] });
+    return new Response(JSON.stringify({ data: [
+      { name: 'Ajani Unrelenting', set: 'fra', collector_number: '242', image_uris: { art_crop: ajani } },
+      { name: 'Forest', set: 'dmu', collector_number: '281', image_uris: { art_crop: forest } },
+    ] }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, decks: [
+      { ...a, art_card: 'Ajani Unrelenting', art_card_id: 106487, art_url: null, art_print: 'fra/242' },
+      { ...b, art_card: 'Forest', art_card_id: null, art_url: null, art_print: null },
+    ] });
+    render(<DeckManagerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
+    expect(await screen.findByRole('img', { name: 'Ajani Unrelenting' })).toHaveAttribute('src', ajani);
+    expect(await screen.findByRole('img', { name: 'Forest' })).toHaveAttribute('src', forest);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+    resetCardImageBatch();
+    clearRememberedImages();
+  }
 });
 
 it('uses the saved artwork for matching Arena tiles and filters their backup status', async () => {

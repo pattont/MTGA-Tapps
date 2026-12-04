@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { CommanderRef } from '../api';
-import { commanderArtUrl } from '../commanderArt';
+import { useCommanderArt } from '../commanderArt';
 import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 
@@ -20,10 +20,11 @@ function CommanderBox({
 }) {
   const [artFailed, setArtFailed] = useState(false);
   const artName = commanders[0]?.card_name ?? null;
+  const artUrl = useCommanderArt(artName);
   const colors = commanders.map((commander) => commander.colors).join('');
   const className = [
     'commander-box',
-    artName && !artFailed ? 'commander-box-art-loaded' : '',
+    artUrl && !artFailed ? 'commander-box-art-loaded' : '',
     slim ? 'commander-box-slim' : '',
   ]
     .filter(Boolean)
@@ -31,14 +32,14 @@ function CommanderBox({
 
   return (
     <div className={className}>
-      {artName && !artFailed ? (
+      {artUrl && !artFailed ? (
         <>
           <img
             alt=""
             aria-hidden="true"
             className="commander-box-art"
             loading="lazy"
-            src={commanderArtUrl(artName)}
+            src={artUrl}
             onError={() => setArtFailed(true)}
           />
           <div aria-hidden="true" className="commander-box-scrim" />

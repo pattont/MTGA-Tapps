@@ -29,7 +29,7 @@ import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentG
 import { CardDetailPage } from './components/CardDetailPage';
 import { ColorPips } from './components/ColorPips';
 import { makeCommanderColumns } from './commanderColumns';
-import { commanderArtUrl } from './commanderArt';
+import { useCommanderArt } from './commanderArt';
 import { DeckDetailPage } from './components/DeckDetailPage';
 import { DeckLink } from './components/DeckLink';
 import { DeckVisual } from './components/DeckVisual';
@@ -44,7 +44,7 @@ import { DeckManagerPage } from './components/DeckManagerPage';
 import { LiveLogPage } from './components/LiveLogPage';
 import { SettingsPage } from './components/SettingsPage';
 import { StreamKitSettings } from './components/StreamKitSettings';
-import { MetricCard } from './components/MetricCard';
+import { MetricCard, type MetricCardProps } from './components/MetricCard';
 import { WildcardStrip } from './components/WildcardStrip';
 import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
@@ -286,6 +286,12 @@ function rankedMetricCards(summary: MatchLevelSummary, matchesLabel: string): Re
   );
 }
 
+
+/** A Brawl metric card with its commander's art behind it. */
+function CommanderMetricCard({ commander, ...props }: Omit<MetricCardProps, 'artUrl'> & { commander: string }) {
+  const artUrl = useCommanderArt(commander);
+  return <MetricCard {...props} artUrl={artUrl ?? undefined} />;
+}
 
 function BestDeckBar({
   metric,
@@ -1855,8 +1861,8 @@ function Dashboard({
                 {(() => {
                   const best = bestCommander(snapshot.your_commanders ?? []);
                   return best ? (
-                    <MetricCard
-                      artUrl={commanderArtUrl(best.commander)}
+                    <CommanderMetricCard
+                      commander={best.commander}
                       label="Best Commander"
                       value={best.commander}
                       detail={`${formatNumber(best.wins)} – ${formatNumber(best.losses)} · ${formatPercent(best.win_rate)}`}
@@ -1866,8 +1872,8 @@ function Dashboard({
                 {(() => {
                   const toughest = toughestOpponentCommander(snapshot.faced_commanders ?? []);
                   return toughest ? (
-                    <MetricCard
-                      artUrl={commanderArtUrl(toughest.commander)}
+                    <CommanderMetricCard
+                      commander={toughest.commander}
                       label="Toughest Opponent Commander"
                       value={toughest.commander}
                       detail={`you're ${formatNumber(toughest.wins)} – ${formatNumber(toughest.losses)} vs it · ${formatPercent(toughest.win_rate)}`}

@@ -15,3 +15,16 @@ if (dom) {
     }
   }
 }
+
+// No test reaches Scryfall: a request a test did not stub fails as it would
+// offline (tests that want an answer stub fetch themselves).
+const realFetch = globalThis.fetch;
+if (realFetch) {
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (/^https:\/\/([a-z0-9-]+\.)*scryfall\.(com|io)\//u.test(url)) {
+      return Promise.reject(new TypeError(`No network in tests: ${url}`));
+    }
+    return realFetch(input, init);
+  };
+}

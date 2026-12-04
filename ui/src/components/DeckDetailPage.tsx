@@ -61,7 +61,7 @@ import {
 } from './CombatGroupColumns';
 import { ColorPips } from './ColorPips';
 import { CardLink } from './CardLink';
-import { commanderArtUrl } from '../commanderArt';
+import { useCommanderArt } from '../commanderArt';
 import { CommanderBanner } from './CommanderPanel';
 import { makeCommanderColumns } from '../commanderColumns';
 import { DeckVisual } from './DeckVisual';
@@ -716,6 +716,7 @@ export function DeckDetailPage({
   const deckFacedCommanderColumns = useMemo(() => makeCommanderColumns('Opponent Commander'), []);
   const [manaCosts, setManaCosts] = useState<Map<string, CardManaInfo | null>>(() => new Map());
   const loadedDetail = loadState.status === 'loaded' ? loadState.detail : null;
+  const commanderArt = useCommanderArt(loadedDetail?.commanders?.[0]?.card_name);
   useEffect(() => {
     if (!loadedDetail) {
       return;
@@ -1053,7 +1054,7 @@ export function DeckDetailPage({
           card_id: null,
           card_name: commanders[0].card_name,
           type_category: 'Creature',
-          image_url: commanderArtUrl(commanders[0].card_name),
+          image_url: commanderArt,
           source: 'commander' as const,
         }
       : detail.deck_visual;

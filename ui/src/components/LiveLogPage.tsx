@@ -19,6 +19,7 @@ import { NO_GAMES_TEXT, todayGames } from '../liveToday';
 import { ReplayLink } from './ReplayLink';
 import { TimelineList } from './TimelineList';
 import { gameRouteHash, gamesRouteHash } from '../routes';
+import { useCommanderArt } from '../commanderArt';
 
 /* Half a second keeps the feed feeling immediate without meaningful cost:
    each poll is a tiny indexed delta read of local SQLite, and polling
@@ -52,11 +53,6 @@ function mergeEvents(current: LiveEventRow[], incoming: LiveEventRow[]): LiveEve
     return current;
   }
   return [...(changed ? updated : current), ...appended];
-}
-
-function commanderArtUrl(name: string): string {
-  const front = name.split(' // ')[0];
-  return `https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(front)}&format=image&version=art_crop`;
 }
 
 function gameClock(startedAt: string | null, nowMs: number): string | null {
@@ -107,6 +103,7 @@ function LifeReadout({ life, side }: { life: number | null; side: 'player' | 'op
 
 function CommanderCard({ name }: { name: string | null }) {
   const [failed, setFailed] = useState(false);
+  const artUrl = useCommanderArt(name);
   if (!name) {
     return (
       <div aria-hidden="true" className="live-commander live-commander-hidden" title="Not revealed yet">
@@ -120,9 +117,9 @@ function CommanderCard({ name }: { name: string | null }) {
         <div className="live-commander-hidden">
           <span>?</span>
         </div>
-      ) : (
-        <img alt={name} loading="lazy" src={commanderArtUrl(name)} onError={() => setFailed(true)} />
-      )}
+      ) : artUrl ? (
+        <img alt={name} loading="lazy" src={artUrl} onError={() => setFailed(true)} />
+      ) : null}
       {/* Full card name, linked to /card, with the usual hover preview. */}
       <CardLink cardName={name} className="live-commander-name" returnHash="#/live">
         {name}
