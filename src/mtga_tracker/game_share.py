@@ -19,6 +19,9 @@ payload, so the game page's own payload stays as it is:
 - ``art``: the card behind each side of the dark report's header: a Brawl
   commander, else the side's most played nonland card (ties: higher mana
   value, then name); None when the side played none.
+- ``match_result``: the stored result of the game's match (``match_results``:
+  ``win`` / ``loss`` / ``draw``), for the whole-match report's summary; None
+  while the match has none, or on a database without the columns.
 - ``facts``: the structured replay fields of printed events, by event id, for
   games recorded with them (``games.replay_version``): ``reason`` (how a card
   moved: draw, discard, mill, exile...), ``name`` (the card) and
@@ -37,6 +40,7 @@ from typing import Any, Dict, List, Optional
 
 from . import card_art
 from . import dashboard as db
+from . import match_results
 
 #: Event types whose replay payload the report reads.
 _FACT_EVENT_TYPES = ("cast", "land", "zone", "draw", "counter", "stack_fail")
@@ -151,12 +155,20 @@ def game_share(db_path: Path, game_id: str) -> Dict[str, Any]:
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
+        stored_result = (
+            "(SELECT m.match_result FROM matches m WHERE m.id = g.match_id)"
+            if match_results.columns_ready(conn)
+            else "NULL"
+        )
         game = conn.execute(
-            "SELECT total_turns, outcome_reason FROM games WHERE id = ?", (game_id,)
+            f"SELECT g.total_turns, g.outcome_reason, {stored_result} FROM games g WHERE g.id = ?",
+            (game_id,),
         ).fetchone()
         if game is None:
             raise LookupError(f"No recorded game for id: {game_id}")
-        total_turns, outcome_reason = game
+        total_turns, outcome_reason, match_result = game
+        if match_result not in match_results.RESULTS:
+            match_result = None
         people = _ids_for(conn, game_id)
         player = people.get("player")
 
@@ -207,6 +219,7 @@ def game_share(db_path: Path, game_id: str) -> Dict[str, Any]:
         "player_deck_colors": colors,
         "ended_turn": ended_turn,
         "outcome_reason": outcome_reason,
+        "match_result": match_result,
         "cards": cards,
         "art": {role: (pick["name"] if pick else None) for role, pick in picks.items()},
         "facts": facts,

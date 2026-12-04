@@ -199,6 +199,25 @@ def test_ended_turn_and_facts_read_printed_events_only(tmp_path, fake_images):
     }
 
 
+def test_carries_the_match_result_as_stored(tmp_path, fake_images):
+    db_path = _db(tmp_path)
+    assert game_share.game_share(db_path, "g")["match_result"] is None
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update matches set match_result = 'loss' where id = 'm'")
+    assert game_share.game_share(db_path, "g")["match_result"] == "loss"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("update matches set match_result = 'odd' where id = 'm'")
+    assert game_share.game_share(db_path, "g")["match_result"] is None
+
+
+def test_match_result_is_none_without_the_result_columns(tmp_path, fake_images):
+    db_path = _db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        for column in ("match_result", "match_result_reason", "match_result_source"):
+            conn.execute(f"alter table matches drop column {column}")
+    assert game_share.game_share(db_path, "g")["match_result"] is None
+
+
 def test_unknown_game_raises_lookup_error(tmp_path):
     db_path = _db(tmp_path)
     with pytest.raises(LookupError):

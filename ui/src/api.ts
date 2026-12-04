@@ -1430,6 +1430,8 @@ export interface GameShare<F = unknown> {
   player_deck_colors: string | null;
   ended_turn: number | null;
   outcome_reason: string | null;
+  /** The match's stored result (win / loss / draw); null without one, absent from older trackers. */
+  match_result?: string | null;
   cards: Record<string, { image_url: string | null; art_url: string | null; print: string | null }>;
   art: { player: string | null; opponent: string | null };
   facts: Record<string, F>;
