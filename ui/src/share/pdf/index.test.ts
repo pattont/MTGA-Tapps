@@ -47,7 +47,7 @@ describe('downloadGameReport', () => {
     expect(vi.mocked(loadReportImages).mock.calls[0][0].art).toEqual([]);
   });
 
-  it('prints the second opinion the dialog hands it, and none when it hands none', async () => {
+  it('prints the AI Coach answer the dialog hands it, and none when it hands none', async () => {
     vi.stubGlobal(
       'fetch',
       respond({

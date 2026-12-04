@@ -1,5 +1,5 @@
 /**
- * Second opinion on a game: the pure parts of Game Detail's section. The
+ * The AI Coach on a game: the pure parts of Game Detail's section. The
  * log lines a moment shows come from the game's own printed events, never
  * from the model; turns the model mentions become links.
  */

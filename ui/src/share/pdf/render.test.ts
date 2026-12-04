@@ -81,7 +81,7 @@ describe('game report PDF', () => {
     expect(out.links).toBe(3);
   }, 30_000);
 
-  it('puts the saved second opinion on its own page between page 1 and the turn by turn, in both themes', async () => {
+  it('puts the saved AI Coach answer on its own page between page 1 and the turn by turn, in both themes', async () => {
     for (const theme of ['light', 'dark'] as const) {
       const out = await render(baseDetail(), baseShare(), { theme, hideOpponentName: true, review: savedReview() });
       expect(out.pages).toBe(3);

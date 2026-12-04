@@ -44,11 +44,11 @@ import './share.css';
 type Tab = 'x' | 'youtube' | 'pdf';
 const TABS: readonly Tab[] = ['x', 'youtube', 'pdf'];
 
-/** How long the dialog waits for the game's saved second opinion before the report goes without it. */
+/** How long the dialog waits for the game's saved AI Coach answer before the report goes without it. */
 const REVIEW_READ_TIMEOUT_MS = 4000;
 
 /**
- * The game's newest saved second opinion (one local read: never a request to
+ * The game's newest saved AI Coach answer (one local read: never a request to
  * an AI provider), or null. Any failure counts as none: the route answers 403
  * while Settings → AI or Game review is off, 404 from a tracker without it.
  */
@@ -262,7 +262,7 @@ export default function ShareDialog({
 
   // PDF
   const [pdfTheme, setPdfTheme] = useState<'light' | 'dark'>('dark');
-  // The saved second opinion, read as the dialog opens; its switch is on every time the dialog opens.
+  // The saved AI Coach answer, read as the dialog opens; its switch is on every time the dialog opens.
   const [review, setReview] = useState<{ done: boolean; review: AiSavedReview | null }>({ done: false, review: null });
   const reviewRead = useRef<Promise<AiSavedReview | null>>(Promise.resolve(null));
   const [withReview, setWithReview] = useState(true);
@@ -400,7 +400,7 @@ export default function ShareDialog({
     setPdfError(null);
     const base = { theme: pdfTheme, hideOpponentName: hideName };
     const withIt = withReview;
-    // Unticked, or with no saved review, the report is made exactly as it was before second opinions.
+    // Unticked, or with no saved review, the report is made exactly as it was before the AI Coach.
     const make = (found: AiSavedReview | null) => downloadGameReport(game.gameId, found && withIt ? { ...base, review: found } : base);
     // Clicked before the read came back: wait for it (it gives up after REVIEW_READ_TIMEOUT_MS).
     const made = review.done ? make(review.review) : reviewRead.current.then(make);
@@ -628,7 +628,7 @@ export default function ShareDialog({
             <p>
               The result and both decks, opening hand, life by turn, the game&apos;s numbers and draw status
               {game.note ? ' and your notes' : ''}
-              {reviewIncluded ? ', the second opinion saved for this game' : ''}
+              {reviewIncluded ? ', the AI Coach answer saved for this game' : ''}
               {extras.pdf.hasTurns ? ', then every turn of the game.' : '.'}
             </p>
             <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF theme">
@@ -647,8 +647,7 @@ export default function ShareDialog({
             <div className="share-pdf-opinion">
               <div className="share-pdf-opinion-text">
                 <span className="share-pdf-opinion-title">
-                  <b id="share-review-label">Second opinion</b>
-                  <span className="so-ai-tag share-ai-tag">AI</span>
+                  <b id="share-review-label">AI Coach</b>
                 </span>
                 <small>
                   {withReview
@@ -656,7 +655,7 @@ export default function ShareDialog({
                     : 'Left out of the PDF'}
                 </small>
               </div>
-              <FeatureSwitch label="Second opinion" labelledBy="share-review-label" checked={withReview} busy={pdfBusy} onChange={setWithReview} />
+              <FeatureSwitch label="AI Coach" labelledBy="share-review-label" checked={withReview} busy={pdfBusy} onChange={setWithReview} />
             </div>
           ) : null}
           {pdfError ? (

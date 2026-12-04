@@ -57,7 +57,7 @@ export interface SideboardSuggestion {
  * It never saves a plan: the guide does that on the player's click.
  */
 export function useSideboardSuggestion(target: SideboardTarget | null, group: string | null): SideboardSuggestion {
-  // undefined while loading; null from a tracker without Second opinion.
+  // undefined while loading; null from a tracker without the AI Coach.
   const [status, setStatus] = useState<AiReviewStatus | null | undefined>(undefined);
   const [list, setList] = useState<{ key: string; value: AiSideboardReviews } | null>(null);
   const [listToken, setListToken] = useState(0);

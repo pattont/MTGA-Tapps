@@ -1,5 +1,5 @@
 /**
- * The saved second opinions: page 1's teaser (the newest), and the pages that
+ * The saved AI Coach answers: page 1's teaser (the newest), and the pages that
  * print each one in full: the deck's losses review first, then each game's.
  * Every one is marked AI and says what it is an opinion from (the game log,
  * or game summaries), with its model and date.
@@ -26,7 +26,7 @@ function Heading({ t, row }: { t: ReportTheme; row: Pick<CoachReviewRow, 'headin
   );
 }
 
-/** Page 1: the newest saved second opinion (else the losses review), cut short, with where the rest are. */
+/** Page 1: the newest saved AI Coach answer (else the losses review), cut short, with where the rest are. */
 export function ReviewTeaser({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
   const losses = m.lossesReview;
   const row = m.reviewTeaser ?? (losses ? { heading: losses.heading, label: losses.label } : null);
@@ -41,7 +41,7 @@ export function ReviewTeaser({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
       <Heading t={t} row={row} />
       <Text style={{ fontSize: 9, color: t.text, lineHeight: 1.4, marginTop: 3, maxLines: 3, textOverflow: 'ellipsis' }}>{lead}</Text>
       <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 2 }}>
-        {count > 1 ? `${count} second opinions in full after the losses.` : 'In full after the losses.'}
+        {count > 1 ? `${count} AI Coach answers in full after the losses.` : 'In full after the losses.'}
       </Text>
     </View>
   );
@@ -127,7 +127,7 @@ function LossesReview({ t, row }: { t: ReportTheme; row: CoachLossesReviewRow })
   );
 }
 
-/** Every saved second opinion in full, on pages of their own: the losses review, then the games' newest first. */
+/** Every saved AI Coach answer in full, on pages of their own: the losses review, then the games' newest first. */
 export function CoachReviews({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
   const count = m.reviews.length + (m.lossesReview ? 1 : 0);
   if (!count) return null;
@@ -137,7 +137,7 @@ export function CoachReviews({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
       style={{ backgroundColor: t.bg, color: t.text, fontFamily: TEXT_FONT, paddingTop: RUNNING_TOP, paddingBottom: FOOTER_SPACE, paddingHorizontal: MARGIN }}
     >
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 4 }}>
-        <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>Second opinions</Text>
+        <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>AI Coach</Text>
         <Text style={{ fontSize: 8, color: t.muted }}>{`${count} saved · newest first`}</Text>
       </View>
       <Text style={{ fontSize: 7.5, color: t.subtle, marginBottom: 10 }}>

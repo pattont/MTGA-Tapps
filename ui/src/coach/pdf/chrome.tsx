@@ -1,5 +1,5 @@
 /**
- * What every page of the coach report carries: the footer (names hidden or
+ * What every page of the deck report carries: the footer (names hidden or
  * not, and "Tapps Tracker · tappstracker.com · n / N") and, after page 1, a
  * short running header. No links: the dashboard is on this computer only, so
  * the report cites dates and turns instead.
@@ -58,7 +58,7 @@ export function RunningHeader({ t, m }: { t: ReportTheme; m: CoachReportModel })
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
-        <Text style={{ fontSize: 7, fontWeight: 800, letterSpacing: 1.2, color: t.accent }}>COACH REPORT</Text>
+        <Text style={{ fontSize: 7, fontWeight: 800, letterSpacing: 1.2, color: t.accent }}>DECK REPORT</Text>
         <Text style={{ fontSize: 8.5, fontWeight: 700, color: t.text, marginLeft: 8, marginRight: 5, maxLines: 1, textOverflow: 'ellipsis' }}>
           {m.deckTitle}
         </Text>

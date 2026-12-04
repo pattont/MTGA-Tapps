@@ -163,7 +163,7 @@ export function KeyMoments({
                     )}
                   </div>
                   <div className="so-opinion">
-                    <span className="so-label so-label-ai">Second opinion</span>
+                    <span className="so-label so-label-ai">AI Coach</span>
                     <TurnText text={moment.what_happened} onShowTurn={onShowTurn} />
                     {moment.advice ? (
                       <>

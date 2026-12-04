@@ -1,4 +1,4 @@
-/** The coach report document: page 1, every listed loss, the saved second opinions, then each loss turn by turn when asked. */
+/** The deck report document: page 1, every listed loss, the saved AI Coach answers, then each loss turn by turn when asked. */
 import { Document } from '@react-pdf/renderer';
 import type { ReportModel } from '../../share/pdf/model';
 import { THEMES } from '../../share/pdf/theme';

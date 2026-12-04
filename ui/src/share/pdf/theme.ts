@@ -48,11 +48,11 @@ export interface ReportTheme {
   placeholder: string;
   /** The dark header's backdrop colour behind the card art. */
   heroBase: string;
-  /** AI answers only (the dashboard's `--ai`): the AI mark, the second opinion's cards. */
+  /** AI answers only (the dashboard's `--ai`): the AI mark, the AI Coach's cards. */
   ai: string;
   aiTint: string;
   aiBorder: string;
-  /** A moment the second opinion calls unlucky (the dashboard's `--draw`). */
+  /** A moment the AI Coach calls unlucky (the dashboard's `--draw`). */
   unlucky: string;
   unluckyBg: string;
 }

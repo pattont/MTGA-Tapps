@@ -1,5 +1,5 @@
 /**
- * A card's picture for the Second opinion section. The tracker sends the
+ * A card's picture for the AI Coach section. The tracker sends the
  * local cards.scryfall.io urls it knows (no request); for a card it does not
  * know, one Scryfall lookup by name finds the CDN url (spaced through the
  * dashboard's Scryfall queue, as the replay does) and is remembered for the

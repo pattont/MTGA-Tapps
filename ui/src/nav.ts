@@ -90,7 +90,7 @@ export const gameNavItems: AppNavItem[] = [
   { id: 'game-draws', label: 'Drawn Cards' },
   { id: 'game-played', label: 'Cards Played' },
   { id: 'game-opponent-cards', label: 'Opponent Deck' },
-  // Your notes, reasons and bookmarks, with the AI's second opinion under them when it is on.
+  // Your notes, reasons and bookmarks, with the AI Coach under them when it is on.
   { id: 'game-notes', label: 'Notes' },
   { id: 'game-timeline', label: 'Timeline' },
 ];

@@ -55,7 +55,7 @@ function stubFetch(replay: () => Response = () => new Response(JSON.stringify(ma
   return fetchMock;
 }
 
-/** A saved second opinion for game-7 (invented words). */
+/** A saved AI Coach answer for game-7 (invented words). */
 function savedReview(changes: Partial<AiSavedReview> = {}): AiSavedReview {
   return {
     id: 3,
@@ -84,7 +84,7 @@ function savedReview(changes: Partial<AiSavedReview> = {}): AiSavedReview {
   };
 }
 
-/** The replay as stubFetch gives it, and the game's saved second opinions from `reviews`. */
+/** The replay as stubFetch gives it, and the game's saved AI Coach answers from `reviews`. */
 function stubWithReviews(reviews: () => Response | Promise<Response>) {
   const fetchMock = vi.fn(async (url: string) => {
     const path = String(url);
@@ -96,7 +96,7 @@ function stubWithReviews(reviews: () => Response | Promise<Response>) {
   return fetchMock;
 }
 
-const reviewSwitch = () => screen.queryByRole('switch', { name: /^Second opinion/ });
+const reviewSwitch = () => screen.queryByRole('switch', { name: /^AI Coach/ });
 const pdfPreview = () => screen.getByRole('img', { name: /Preview of the/ });
 
 function replayCalls(fetchMock: ReturnType<typeof vi.fn>) {
@@ -175,7 +175,7 @@ describe('ShareDialog', () => {
     const fetchMock = stubFetch(() => new Response(JSON.stringify(makeSampleStream()), { status: 200 }));
     await open();
     await screen.findByText('suggested');
-    // The replay once (the other read is the game's saved second opinion, for the PDF).
+    // The replay once (the other read is the game's saved AI Coach answer, for the PDF).
     expect(replayCalls(fetchMock)).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith('/api/replay?id=game-7', expect.anything());
     // The sample game fits at 1×, so 1× is suggested and the export opens at 1×.
@@ -385,7 +385,7 @@ describe('ShareDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  describe('the saved second opinion in the PDF', () => {
+  describe('the saved AI Coach answer in the PDF', () => {
     it('is offered, ticked, when the game has one, and the report prints it', async () => {
       const review = savedReview();
       const fetchMock = stubWithReviews(() => Response.json({ ready: true, reviews: [review, savedReview({ id: 2 })] }));
@@ -393,11 +393,11 @@ describe('ShareDialog', () => {
       await open();
       fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       expect(reviewSwitch()).toHaveAttribute('aria-checked', 'true');
-      expect(reviewSwitch()).toHaveAccessibleName('Second opinion On');
+      expect(reviewSwitch()).toHaveAccessibleName('AI Coach On');
       const panel = screen.getByRole('tabpanel', { name: 'PDF' });
       expect(panel).toHaveTextContent('The answer saved for this game (gpt-6-luna, 1 Dec 2026), on its own page after page 1');
-      expect(panel).toHaveTextContent('the second opinion saved for this game');
-      expect([...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Page 1', 'Second opinion']);
+      expect(panel).toHaveTextContent('the AI Coach answer saved for this game');
+      expect([...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Page 1', 'AI Coach']);
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
@@ -416,7 +416,7 @@ describe('ShareDialog', () => {
       fireEvent.click(reviewSwitch()!);
       expect(reviewSwitch()).toHaveAttribute('aria-checked', 'false');
       expect(screen.getByRole('tabpanel', { name: 'PDF' })).toHaveTextContent('Left out of the PDF');
-      expect(screen.getByRole('tabpanel', { name: 'PDF' })).not.toHaveTextContent('the second opinion saved for this game');
+      expect(screen.getByRole('tabpanel', { name: 'PDF' })).not.toHaveTextContent('the AI Coach answer saved for this game');
       expect([...pdfPreview().querySelectorAll('figcaption')].map((c) => c.textContent)).toEqual(['Page 1']);
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
@@ -438,7 +438,7 @@ describe('ShareDialog', () => {
 
     it.each([
       ['AI or Game review is off (403)', () => Response.json({ error: 'Game review is off.', error_code: 'disabled' }, { status: 403 })],
-      ['a tracker without second opinions (404)', () => new Response('', { status: 404 })],
+      ['a tracker without AI Coach answers (404)', () => new Response('', { status: 404 })],
       ['no saved answer', () => Response.json({ ready: true, reviews: [] })],
       ['no AI tables yet', () => Response.json({ ready: false, reviews: [] })],
       ['a broken answer', () => new Response('not json', { status: 200 })],

@@ -6,12 +6,12 @@ const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions =>
   theme: 'light',
   hideNames: true,
   include: { summary: true, losses: 'all', turnTables: false },
-  fileBase: 'gearwright-artifacts-x-coach-2026-11-23',
+  fileBase: 'gearwright-artifacts-x-report-2026-11-23',
   madeAt: new Date(2026, 11, 1, 9, 30),
   ...extra,
 });
 
-describe('coach report model', () => {
+describe('deck report model', () => {
   it('fills the six tiles from the payload', () => {
     const model = coachReportModel(coachData(), options());
     expect(model.summary?.tiles.map((tile) => [tile.label, tile.value, tile.extra])).toEqual([
@@ -34,8 +34,8 @@ describe('coach report model', () => {
     expect(model.deckTitle).toBe('Gearwright Artifacts (X)');
     expect(model.subLine).toBe('Standard Best-of-1 · 26 Oct – 23 Nov 2026 · 46 games');
     expect(model.madeLine).toBe('Made 1 Dec 2026 · player not named');
-    expect(model.title).toBe('Coach report – Gearwright Artifacts (X)');
-    expect(model.fileName).toBe('gearwright-artifacts-x-coach-2026-11-23.pdf');
+    expect(model.title).toBe('Deck Report – Gearwright Artifacts (X)');
+    expect(model.fileName).toBe('gearwright-artifacts-x-report-2026-11-23.pdf');
     expect(model.footerNote).toBe("Opponents' names hidden · Game dates are local time");
     expect(coachReportModel(coachData(), options({ nickname: '  Coach Pip  ' })).madeLine).toBe('Made 1 Dec 2026 · Coach Pip');
     expect(coachReportModel(coachData({ deck: null, format_label: null }), options()).deckTitle).toBe('All decks');
@@ -115,7 +115,7 @@ describe('coach report model', () => {
   });
 });
 
-describe('saved second opinions', () => {
+describe('saved AI Coach answers', () => {
   const review = {
     game_id: 'game-1',
     started_at: '2026-11-22T20:11:00',
@@ -155,7 +155,7 @@ describe('saved second opinions', () => {
     expect(model.reviews[0].text).toBeNull();
     expect(model.reviews[1].text).toEqual(['Plain words.']);
     expect(model.reviewTeaser).toBe(model.reviews[0]);
-    expect(model.pageNote).toContain('2 saved second opinions (AI) in full after the losses.');
+    expect(model.pageNote).toContain('2 saved AI Coach answers in full after the losses.');
   });
 
   it('leaves them out unless asked for', () => {
@@ -195,7 +195,7 @@ describe('saved second opinions', () => {
       { letter: 'A', text: '23 Nov · vs Selesnya Counters · turn 8' },
       { letter: 'B', text: '22 Nov · vs Rakdos' },
     ]);
-    expect(model.pageNote).toContain('1 saved second opinion (AI) in full after the losses.');
+    expect(model.pageNote).toContain('1 saved AI Coach answer in full after the losses.');
     expect(coachReportModel(coachData({ losses_review }), opts(false)).lossesReview).toBeNull();
   });
 });

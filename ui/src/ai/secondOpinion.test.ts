@@ -75,7 +75,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('second opinion helpers', () => {
+describe('AI Coach helpers', () => {
   it('links "turn 13" and "T4" and leaves other words alone', () => {
     const segments = linkTurns('On turn 13 and T4 you Tapped out, but not at Tower 5.');
     expect(segments.filter((segment) => segment.kind === 'turn')).toEqual([

@@ -241,7 +241,7 @@ export const LONG_NOTE = Array.from(
 ).join('\n\n');
 
 /**
- * A saved second opinion (`GET /api/ai-review?kind=game`) for baseDetail's
+ * A saved AI Coach answer (`GET /api/ai-review?kind=game`) for baseDetail's
  * game, as the tracker gives it after its checks. Invented words; `say` puts
  * a phrase (a name, in the privacy tests) into every free-text field.
  */

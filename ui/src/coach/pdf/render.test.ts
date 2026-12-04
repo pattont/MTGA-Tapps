@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Builds real coach report PDFs from the invented payload (fonts from the
+ * Builds real deck report PDFs from the invented payload (fonts from the
  * files on disk) and checks they come out whole: a PDF, the page count, and
  * no link anywhere (the dashboard is on this computer only).
  */
@@ -37,7 +37,7 @@ async function render(options: Partial<CoachReportOptions> = {}, turnTables: Coa
   return { bytes, text, pages: (text.match(/\/Type \/Page\b(?!s)/g) ?? []).length };
 }
 
-describe('coach report PDF', () => {
+describe('deck report PDF', () => {
   it('draws page 1 and the losses page, light and dark, with no link', async () => {
     for (const theme of ['light', 'dark'] as const) {
       const out = await render({ theme });

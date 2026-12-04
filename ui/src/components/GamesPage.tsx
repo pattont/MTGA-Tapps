@@ -270,11 +270,11 @@ export function GamesPage({
               <button
                 className="deck-export-button"
                 type="button"
-                title="A PDF of your results and losses to share with a coach or friend"
+                title="A PDF of your results and losses to share with a friend or someone helping you improve"
                 onClick={(event) => setCoachOpener(event.currentTarget)}
               >
                 <ClipboardList aria-hidden="true" />
-                Coach report
+                Deck Report
               </button>
             }
           />

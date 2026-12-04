@@ -38,7 +38,7 @@ describe('ResetPage', () => {
     expect(within(kept).getByText(/Deck Manager's saved decks/)).toBeInTheDocument();
     expect(within(kept).getByText(/A reset never touches Arena/)).toBeInTheDocument();
     // The AI answers describe deleted games; the usage log is money already spent.
-    expect(within(deleted).getByText(/Second opinions \(AI answers about your games\)/)).toBeInTheDocument();
+    expect(within(deleted).getByText(/AI Coach answers about your games/)).toBeInTheDocument();
     expect(within(kept).getByText(/AI usage log/)).toBeInTheDocument();
     // The Review page: picks belong to the games, your own reasons are your words.
     expect(within(deleted).getByText(/The reasons you picked on your losses and the Nothing to learn marks/)).toBeInTheDocument();

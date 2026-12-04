@@ -1,5 +1,5 @@
 /**
- * The game report's Second Opinion page(s), after page 1 and before the turn
+ * The game report's AI Coach page(s), after page 1 and before the turn
  * by turn: the game's newest saved review, marked AI, with its model and date.
  */
 import { Page, Text, View } from '@react-pdf/renderer';
@@ -47,7 +47,7 @@ export function ReviewPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
       <View fixed style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 9 }}>
         <Text
           style={{ fontSize: 16.5, fontWeight: 800, color: t.text, letterSpacing: -0.3 }}
-          render={({ subPageNumber }) => (subPageNumber > 1 ? 'Second Opinion, continued' : 'Second Opinion')}
+          render={({ subPageNumber }) => (subPageNumber > 1 ? 'AI Coach, continued' : 'AI Coach')}
         />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -3, marginBottom: 3 }}>

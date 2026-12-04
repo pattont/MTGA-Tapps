@@ -1,6 +1,6 @@
 /**
- * A saved game review (Second opinion) as the PDF reports print it: the game
- * report's own page and each review on the coach report's Second opinions
+ * A saved game review (AI Coach) as the PDF reports print it: the game
+ * report's own page and each review on the deck report's AI Coach
  * pages. Pure: no React, no fetching. Every string here has already been
  * through the caller's name rule and `printable`; this module only shapes.
  */
@@ -42,7 +42,7 @@ export interface GameReviewRow {
   text: string[] | null;
 }
 
-/** The coach report's note over its Second opinions pages, and the game report's under its heading. */
+/** The deck report's note over its AI Coach pages, and the game report's under its heading. */
 export const OPINION_NOTE =
   "An opinion written from the game log, not a ruling: it cannot see the opponent's hand, the library or the player's reasons, and it can misread a card.";
 

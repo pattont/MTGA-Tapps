@@ -443,7 +443,7 @@ export function installBlockedText(code: string | null, fallback?: string | null
     case 'backup-restore':
       return 'A backup restore is running — try again when it finishes';
     case 'second-opinion':
-      return 'A second opinion is being written — try again when it finishes';
+      return 'The AI Coach is writing an answer — try again when it finishes';
     case 'not-ready':
       return 'The update is not ready yet';
     default:

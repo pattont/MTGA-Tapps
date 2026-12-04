@@ -25,7 +25,7 @@
   --on-play: #5fd4c4;
   --on-draw: #b79df7;
   --tie: #d48fe8;
-  /* Soft blue is reserved for AI answers (Second opinion). */
+  /* Soft blue is reserved for AI answers (the AI Coach). */
   --ai: #8fb3ff;
   --ai-strong: #cfe0ff;
   --life-you: #6ea8e6;
@@ -12748,7 +12748,7 @@ select:not([multiple]):not([size]) {
   }
 }
 
-/* ---------- Second opinion (Game Detail) ---------- */
+/* ---------- AI Coach (Game Detail) ---------- */
 .so-ai-tag {
   display: inline-flex;
   align-items: center;
@@ -13704,7 +13704,7 @@ select:not([multiple]):not([size]) {
   }
 }
 
-/* ---------- Second opinion on your losses (deck and matchup pages) ---------- */
+/* ---------- AI Coach on your losses (deck and matchup pages) ---------- */
 /* Nothing in a section touches its box: every state of the body sits in this. */
 .lr-wrap,
 .so-wrap {
@@ -14049,7 +14049,7 @@ select:not([multiple]):not([size]) {
 /* ---------- Review page (#/review) and Game Detail's reasons ---------- */
 /* Every part of a section's body sits in its own padded wrapper: nothing
    touches its box. Gold is what the player picked or wrote, --ai only the
-   Second opinion badge, --replay only the replay link. */
+   AI Coach badge, --replay only the replay link. */
 .review-page {
   container-name: review;
   container-type: inline-size;

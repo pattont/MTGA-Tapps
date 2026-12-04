@@ -8,7 +8,7 @@
  *
  * It reads `/api/game` and `/api/game/share`, fetches card images (see
  * images.ts) and the bundled fonts, draws the PDF in the page and starts a
- * download. A saved second opinion comes in `options.review`, read by the
+ * download. A saved AI Coach answer comes in `options.review`, read by the
  * Share dialog (no AI request is ever made for the report). Nothing about the game leaves the machine: the only outside
  * requests are Scryfall's card images.
  */
@@ -21,7 +21,7 @@ import { renderReportBlob } from './render';
 export interface GameReportOptions {
   theme: 'light' | 'dark';
   hideOpponentName: boolean;
-  /** The game's newest saved second opinion, for its own pages; left out, the report has none. */
+  /** The game's newest saved AI Coach answer, for its own pages; left out, the report has none. */
   review?: AiSavedReview | null;
 }
 

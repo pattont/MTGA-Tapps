@@ -1,5 +1,5 @@
 /**
- * The coach report dialog (deck page and All Games): a deck and a period,
+ * The deck report dialog (deck page and All Games): a deck and a period,
  * what to include, the privacy choices and the look, then Download PDF.
  *
  * Hide opponents' names is on every time the dialog opens and is never
@@ -47,7 +47,7 @@ type Answer = { key: string; data: CoachReportData } | { key: string; message: s
 
 type Load = { state: 'loading' } | { state: 'ready'; data: CoachReportData } | { state: 'error'; message: string };
 
-/** What the saved second opinions box holds: game reviews of losses in view, the deck's losses review, or both. */
+/** What the saved AI Coach answers box holds: game reviews of losses in view, the deck's losses review, or both. */
 function savedOpinionsText(games: number, losses: boolean): string {
   const gamesText = games === 1 ? 'One loss has one' : `${games} losses have one`;
   if (games > 0 && losses) return `${gamesText}, and your losses review. Each is marked as an AI opinion in the report`;
@@ -77,7 +77,7 @@ export function CoachReportDialog({
   const [losses, setLosses] = useState(true);
   const [onlyNoted, setOnlyNoted] = useState(false);
   const [turnTables, setTurnTables] = useState(false);
-  // Saved second opinions (AI): off until asked for, and offered only when there are some.
+  // Saved AI Coach answers: off until asked for, and offered only when there are some.
   const [withReviews, setWithReviews] = useState(false);
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
@@ -168,7 +168,7 @@ export function CoachReportDialog({
   }
 
   return (
-    <DeckModal title="Coach report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal">
+    <DeckModal title="Deck Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal">
       <div className="coach-form">
         <div className="coach-field">
           <label htmlFor={`${ids}-deck`}>Deck</label>
@@ -251,7 +251,7 @@ export function CoachReportDialog({
             <label className="coach-check">
               <input type="checkbox" checked={withReviews} onChange={(event) => setWithReviews(event.target.checked)} />
               <span>
-                Saved second opinions <span className="so-ai-tag coach-ai-tag">AI</span>
+                Saved AI Coach answers
                 <small>{savedOpinionsText(reviewsAvailable, lossesReviewAvailable)}</small>
               </span>
             </label>

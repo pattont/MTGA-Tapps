@@ -1,4 +1,4 @@
-/** Draws a coach report model into PDF bytes. */
+/** Draws a deck report model into PDF bytes. */
 import { createElement } from 'react';
 import { pdf, type DocumentProps } from '@react-pdf/renderer';
 import type { ReactElement } from 'react';

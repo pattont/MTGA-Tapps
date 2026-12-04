@@ -204,7 +204,7 @@ describe('Settings → AI', () => {
     render(<Harness ai={aiSettings()} />);
     const month = screen.getByRole('group', { name: 'This month' });
     expect(within(month).getByText('about 2¢')).toBeInTheDocument();
-    expect(within(month).getByText('38 requests: 31 deck names, 7 second opinions')).toBeInTheDocument();
+    expect(within(month).getByText('38 requests: 31 deck names, 7 AI Coach answers')).toBeInTheDocument();
     expect(within(card('Deck AI')).getByText('This month: 31 deck names, about 0.9¢.')).toBeInTheDocument();
 
     await user.click(within(month).getByRole('button', { name: 'See requests' }));
@@ -318,17 +318,17 @@ describe('Settings → AI', () => {
     const user = userEvent.setup();
     render(<Harness ai={aiSettings({ review_counts: { game: 3 } })} />);
     const game = card('Game review');
-    expect(within(game).getByText('3 saved second opinions. This month: 7 requests, about 1¢.')).toBeInTheDocument();
+    expect(within(game).getByText('3 saved game reviews. This month: 7 requests, about 1¢.')).toBeInTheDocument();
     await user.click(within(game).getByRole('switch', { name: 'Game review' }));
     expect(calls.ai).toEqual([{ game_review: false }]);
     await waitFor(() =>
       expect(within(game).getByRole('switch', { name: 'Game review' })).toHaveAttribute('aria-checked', 'false'),
     );
 
-    await user.click(within(game).getByRole('button', { name: 'Delete saved second opinions' }));
+    await user.click(within(game).getByRole('button', { name: 'Delete saved game reviews' }));
     await user.click(within(game).getByRole('button', { name: 'Delete' }));
     expect(calls.remove).toEqual([{ kind: 'game' }]);
-    expect(await within(game).findByText(/No saved second opinions\./u)).toBeInTheDocument();
+    expect(await within(game).findByText(/No saved game reviews\./u)).toBeInTheDocument();
   });
 
   it('switches Sideboard plan on its own, and deletes only its saved suggestions', async () => {

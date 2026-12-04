@@ -39,14 +39,14 @@ describe('share file names', () => {
   });
 });
 
-describe('coach report file names', () => {
+describe('deck report file names', () => {
   it('names the report after the deck as named, then the last day of the period', () => {
-    expect(coachFileBase({ deck: 'Gearwright Artifacts (X)', until: '2026-11-23T21:40:00' })).toBe('gearwright-artifacts-x-coach-2026-11-23');
-    expect(coachFileBase({ deck: 'Café Combo', until: '2026-11-23' })).toBe('cafe-combo-coach-2026-11-23');
+    expect(coachFileBase({ deck: 'Gearwright Artifacts (X)', until: '2026-11-23T21:40:00' })).toBe('gearwright-artifacts-x-report-2026-11-23');
+    expect(coachFileBase({ deck: 'Café Combo', until: '2026-11-23' })).toBe('cafe-combo-report-2026-11-23');
   });
 
   it('says all decks without a deck, and leaves out a missing date', () => {
-    expect(coachFileBase({ deck: null, until: '2026-01-02' })).toBe('all-decks-coach-2026-01-02');
-    expect(coachFileBase({ deck: '日本語', until: null })).toBe('all-decks-coach');
+    expect(coachFileBase({ deck: null, until: '2026-01-02' })).toBe('all-decks-report-2026-01-02');
+    expect(coachFileBase({ deck: '日本語', until: null })).toBe('all-decks-report');
   });
 });

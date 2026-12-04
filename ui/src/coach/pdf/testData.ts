@@ -1,4 +1,4 @@
-/** An invented coach report payload for the tests: one deck, 46 games, 19 losses. */
+/** An invented deck report payload for the tests: one deck, 46 games, 19 losses. */
 import type { CoachLoss, CoachReportData } from '../coachApi';
 
 const OPPONENTS = ['Selesnya Counters', 'Rakdos Aggro', 'Dimir Doomsday', 'Temur Kona', 'Boros Dwarf', null];

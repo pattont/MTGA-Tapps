@@ -1,5 +1,5 @@
 /**
- * The coach report's view model: everything the PDF shows, shaped from
+ * The deck report's view model: everything the PDF shows, shaped from
  * `/api/coach-report`. Pure: no React, no fetching. The names in it are the
  * payload's, which never holds a player name; with names hidden the server
  * has already taken the opponents' out of the notes and tags.
@@ -27,7 +27,7 @@ export interface CoachReportOptions {
     losses: LossesChoice;
     /** A turn-by-turn table for each listed loss (read from the game pages when made). */
     turnTables: boolean;
-    /** The losses' saved second opinions (AI), when the payload carries them. */
+    /** The losses' saved AI Coach answers, when the payload carries them. */
     reviews?: boolean;
   };
   /** The file name without `.pdf` (`share/fileName.coachFileBase`). */
@@ -75,7 +75,7 @@ export interface CoachLossRow {
   tags: string[];
 }
 
-/** A saved second opinion as the report prints it (`share/pdf/review`): always marked AI. */
+/** A saved AI Coach answer as the report prints it (`share/pdf/review`): always marked AI. */
 export interface CoachReviewRow extends GameReviewRow {
   gameId: string;
   /** "23 Nov · vs Rakdos Aggro". */
@@ -131,7 +131,7 @@ export interface CoachReportModel {
   pageNote: string | null;
   /** The games whose turn tables follow, newest first. */
   turnGameIds: string[];
-  /** The saved second opinions printed in full (their own pages), newest first. */
+  /** The saved AI Coach answers printed in full (their own pages), newest first. */
   reviews: CoachReviewRow[];
   /** Page 1's teaser: the newest of them. */
   reviewTeaser: CoachReviewRow | null;
@@ -389,14 +389,14 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
   const lossesReview = options.include.reviews && data.losses_review ? lossesReviewRow(data.losses_review) : null;
   const reviewCount = options.include.reviews ? (data.reviews ?? []).length + (lossesReview ? 1 : 0) : 0;
   if (reviewCount) {
-    const said = `${plural(reviewCount, 'saved second opinion')} (AI) in full`;
+    const said = `${plural(reviewCount, 'saved AI Coach answer')} in full`;
     pageNote = pageNote ? `${pageNote} ${said.charAt(0).toUpperCase()}${said.slice(1)} after the losses.` : `${said.charAt(0).toUpperCase()}${said.slice(1)} on the next pages.`;
   }
   const names = options.hideNames ? "Opponents' names hidden" : "Opponents' names shown";
   const reviews = options.include.reviews ? (data.reviews ?? []).map(reviewRow) : [];
   return {
     theme: options.theme,
-    title: `Coach report – ${deckTitle}`,
+    title: `Deck Report – ${deckTitle}`,
     fileName: `${options.fileBase}.pdf`,
     deckTitle,
     deckColors: normalizeColors(data.deck_colors),

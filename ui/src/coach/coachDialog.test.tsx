@@ -59,7 +59,7 @@ describe('CoachReportDialog', () => {
   it('downloads with names hidden by default, under the deck and the last day', async () => {
     await open();
     expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&hide_names=1');
-    expect(screen.getByText('gearwright-artifacts-x-coach-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
+    expect(screen.getByText('gearwright-artifacts-x-report-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });
@@ -71,7 +71,7 @@ describe('CoachReportDialog', () => {
       hideNames: true,
       nickname: null,
       include: { summary: true, losses: 'all', turnTables: false },
-      fileBase: 'gearwright-artifacts-x-coach-2026-11-23',
+      fileBase: 'gearwright-artifacts-x-report-2026-11-23',
     });
   });
 
@@ -108,10 +108,10 @@ describe('CoachReportDialog', () => {
     expect(screen.getByText('Choose something to include.')).toBeInTheDocument();
   });
 
-  it('says nothing about AI while no second opinion is saved (or Game review is off)', async () => {
+  it('says nothing about AI while no AI Coach answer is saved (or Game review is off)', async () => {
     const { container } = await open();
-    expect(container.ownerDocument.body.textContent).not.toMatch(/\bAI\b|second opinion/i);
-    expect(screen.queryByRole('checkbox', { name: /Saved second opinions/ })).toBeNull();
+    expect(container.ownerDocument.body.textContent).not.toMatch(/\bAI\b/);
+    expect(screen.queryByRole('checkbox', { name: /Saved AI Coach answers/ })).toBeNull();
   });
 
   it("offers the deck's losses review on its own", async () => {
@@ -123,11 +123,11 @@ describe('CoachReportDialog', () => {
       }),
     );
     await open();
-    expect(screen.getByRole('checkbox', { name: /Saved second opinions/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Saved AI Coach answers/ })).not.toBeChecked();
     expect(screen.getByText(/Your losses review\. Marked as an AI opinion in the report/)).toBeInTheDocument();
   });
 
-  it('offers the saved second opinions when there are some, and asks for them when ticked', async () => {
+  it('offers the saved AI Coach answers when there are some, and asks for them when ticked', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -136,7 +136,7 @@ describe('CoachReportDialog', () => {
       }),
     );
     await open();
-    const box = screen.getByRole('checkbox', { name: /Saved second opinions/ });
+    const box = screen.getByRole('checkbox', { name: /Saved AI Coach answers/ });
     expect(box).not.toBeChecked();
     expect(screen.getByText(/2 losses have one/)).toBeInTheDocument();
     expect(asked.at(-1)).not.toContain('reviews=1');

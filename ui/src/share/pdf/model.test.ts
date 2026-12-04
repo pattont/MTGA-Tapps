@@ -393,7 +393,7 @@ describe('report model: names', () => {
   });
 });
 
-describe('report model: the saved second opinion', () => {
+describe('report model: the saved AI Coach answer', () => {
   it('is left out unless the dialog passes one, and the rest of the report is unchanged by it', () => {
     const without = buildReportModel(baseDetail(), baseShare(), light);
     expect(without.review).toBeNull();

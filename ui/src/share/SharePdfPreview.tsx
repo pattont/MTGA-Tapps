@@ -36,7 +36,7 @@ export interface PdfPreviewFacts {
   hasDraws: boolean;
 }
 
-/** The shape of the saved second opinion the report will print (never its words); null when it is left out. */
+/** The shape of the saved AI Coach answer the report will print (never its words); null when it is left out. */
 export interface PdfPreviewReview {
   /** A reply that was not in the asked format: printed as text. */
   plain: boolean;
@@ -167,14 +167,14 @@ function LifeChart({ life }: { life: PdfPreviewLife[] }) {
 
 const TONES = new Set(['good', 'mistake', 'unlucky', 'unclear']);
 
-/** The Second Opinion page: the verdict card, the question, the moments and the takeaways, as the report lays them out. */
+/** The AI Coach page: the verdict card, the question, the moments and the takeaways, as the report lays them out. */
 function ReviewSheet({ game, review, page }: { game: ShareGame; review: PdfPreviewReview; page: number }) {
   // The page holds about four moment cards; the drawing shows at most that many.
   const moments = review.moments.slice(0, 4);
   return (
     <div className="share-pdf-page">
       <Header game={game} page={page} />
-      <span className="share-pdf-heading">Second Opinion</span>
+      <span className="share-pdf-heading">AI Coach</span>
       <span className="share-pdf-ai-line">
         <b>AI</b>
         <i style={{ width: '46%' }} />
@@ -256,7 +256,7 @@ export function SharePdfPreview({
   game: ShareGame;
   facts: PdfPreviewFacts;
   hideName: boolean;
-  /** The saved second opinion's page, when the report will have it. */
+  /** The saved AI Coach answer's page, when the report will have it. */
   review?: PdfPreviewReview | null;
 }) {
   const tone = game.outcome === 'win' ? 'win' : game.outcome === 'loss' ? 'loss' : 'other';
@@ -374,7 +374,7 @@ export function SharePdfPreview({
           <div className="share-pdf-sheet">
             <ReviewSheet game={game} review={review} page={2} />
           </div>
-          <figcaption>Second opinion</figcaption>
+          <figcaption>AI Coach</figcaption>
         </figure>
       ) : null}
       {facts.hasTurns ? (

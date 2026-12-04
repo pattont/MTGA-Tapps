@@ -1,6 +1,6 @@
 /**
  * `GET /api/coach-report`: one deck (or every deck) over one period, for the
- * coach report PDF (coach_report.py). No player name is ever in it; with
+ * deck report PDF (coach_report.py). No player name is ever in it; with
  * `hide_names` the opponents' names are also out of the notes and tags.
  */
 
@@ -49,7 +49,7 @@ export interface CoachLoss {
   tags: string[];
 }
 
-/** A loss's newest saved game review (Second opinion), names already out. */
+/** A loss's newest saved game review (AI Coach), names already out. */
 export interface CoachReview {
   game_id: string;
   started_at: string | null;
@@ -69,7 +69,7 @@ export interface CoachReview {
   text: string | null;
 }
 
-/** The deck's newest losses review (Second opinion on your losses), names already out. */
+/** The deck's newest losses review (AI Coach on your losses), names already out. */
 export interface CoachLossesReview {
   provider: string;
   provider_label: string;
@@ -142,7 +142,7 @@ export interface CoachReportParams {
   since?: string | null;
   until?: string | null;
   hideNames: boolean;
-  /** Ask for the saved second opinions too. */
+  /** Ask for the saved AI Coach answers too. */
   reviews?: boolean;
 }
 

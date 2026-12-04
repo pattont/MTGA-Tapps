@@ -276,7 +276,7 @@ export function TurnNote({ t, text }: { t: ReportTheme; text: string }) {
 }
 
 /**
- * The turn pages. The coach report reuses them for each loss with its own
+ * The turn pages. The deck report reuses them for each loss with its own
  * `heading`, page `chrome` (header and footer) and top margin (`top`); the
  * game report keeps its brand header and footer.
  */

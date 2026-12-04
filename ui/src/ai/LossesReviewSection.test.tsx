@@ -186,18 +186,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Second opinion on your losses', () => {
+describe('AI Coach on your losses', () => {
   it('is absent while Losses review (or all AI) is off', async () => {
     const calls = stub({ status: status({ features: { game: true, sideboard: true, losses: false } }) });
     await renderSection();
-    expect(screen.queryByText(/Second opinion on your losses/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI Coach on your losses/u)).not.toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(['/api/ai-review/status']);
   });
 
   it('is absent with fewer than 3 losses', async () => {
     stub({ lossCount: 2 });
     await renderSection();
-    expect(screen.queryByText(/Second opinion on your losses/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI Coach on your losses/u)).not.toBeInTheDocument();
   });
 
   it('offers only 5, 10 and 20 losses and shows the cost before the click', async () => {
@@ -228,7 +228,7 @@ describe('Second opinion on your losses', () => {
       'href',
       '#/settings?section=settings-ai-group',
     );
-    expect(screen.queryByRole('button', { name: /Get a second opinion/u })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ask the AI Coach/u })).not.toBeInTheDocument();
   });
 
   it('shows a saved answer, its actual cost, and lights up a pattern’s losses on hover', async () => {
@@ -254,12 +254,12 @@ describe('Second opinion on your losses', () => {
   it('the matchup variant sends its opponent deck', async () => {
     const calls = stub();
     await renderSection({ group: 'Lifegain', id: 'matchup-losses-review' });
-    expect(await screen.findByText('Second opinion on your losses to Lifegain')).toBeInTheDocument();
+    expect(await screen.findByText('AI Coach on your losses to Lifegain')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Against' })).not.toBeInTheDocument();
     expect(calls.find((call) => call.path.startsWith('/api/ai-review?'))?.path).toBe(
       '/api/ai-review?kind=losses&deck=Test+Deck&group=Lifegain',
     );
-    await userEvent.click(await screen.findByRole('button', { name: '✦ Get a second opinion' }));
+    await userEvent.click(await screen.findByRole('button', { name: '✦ Ask the AI Coach' }));
     expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({
       kind: 'losses',
       deck: 'Test Deck',
@@ -276,7 +276,7 @@ describe('Second opinion on your losses', () => {
     await act(async () => {
       fireEvent.change(against, { target: { value: 'group:Lifegain' } });
     });
-    expect(screen.getByText('Second opinion on your losses to Lifegain')).toBeInTheDocument();
+    expect(screen.getByText('AI Coach on your losses to Lifegain')).toBeInTheDocument();
     expect(calls.filter((call) => call.path === '/api/ai-review/estimate').at(-1)?.body).toEqual({
       kind: 'losses',
       deck: 'Test Deck',

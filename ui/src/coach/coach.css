@@ -1,4 +1,4 @@
-/* The coach report dialog: one column of fields over the DeckModal frame. */
+/* The deck report dialog: one column of fields over the DeckModal frame. */
 .deck-manager-modal.coach-modal {
   width: min(520px, calc(100% - 32px));
   padding: 0;

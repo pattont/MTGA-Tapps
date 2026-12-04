@@ -589,7 +589,7 @@ export function SettingsPage() {
     };
   }, [generation]);
 
-  // "#/settings?section=<id>" (Second opinion's "Set up in Settings → AI"):
+  // "#/settings?section=<id>" (the AI Coach's "Set up in Settings → AI"):
   // once the cards are there, scroll to that group.
   const scrolledTo = useRef(false);
   useEffect(() => {

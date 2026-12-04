@@ -11,7 +11,7 @@ const options = {
   theme: 'light' as const,
   hideNames: true,
   include: { summary: true, losses: 'notes' as const, turnTables: false },
-  fileBase: 'gearwright-artifacts-x-coach-2026-11-23',
+  fileBase: 'gearwright-artifacts-x-report-2026-11-23',
 };
 
 describe('downloadCoachReport', () => {
@@ -35,7 +35,7 @@ describe('downloadCoachReport', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     await downloadCoachReport(coachData(), options);
-    expect(clicked).toEqual(['gearwright-artifacts-x-coach-2026-11-23.pdf']);
+    expect(clicked).toEqual(['gearwright-artifacts-x-report-2026-11-23.pdf']);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

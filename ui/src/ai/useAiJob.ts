@@ -6,7 +6,7 @@ import { fetchReviewJob } from './aiApi';
 export const JOB_POLL_MS = 1500;
 
 /**
- * A Second opinion job, polled every 1.5 s while the page is visible. The
+ * An AI Coach job, polled every 1.5 s while the page is visible. The
  * page passes the id it started, or the running job `status.job` names when
  * it loads (so leaving and coming back finds it). `onFinished` is called once
  * when the job is no longer running; a job the tracker no longer knows ends

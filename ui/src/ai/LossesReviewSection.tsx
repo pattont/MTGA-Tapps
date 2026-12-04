@@ -294,7 +294,7 @@ function Controls({
           type="button"
           onClick={ai.start}
         >
-          {ai.starting ? 'Starting…' : ai.failure ? 'Try again' : saved ? 'Look again' : '✦ Get a second opinion'}
+          {ai.starting ? 'Starting…' : ai.failure ? 'Try again' : saved ? 'Look again' : '✦ Ask the AI Coach'}
         </button>
       ) : null}
     </div>
@@ -345,7 +345,7 @@ function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
 }
 
 /**
- * A second opinion on the newest losses with one deck, read together: on the
+ * The AI Coach on the newest losses with one deck, read together: on the
  * deck page (every opponent, or one opponent deck picked here) and on a
  * matchup page's Overview tab (that opponent deck, for the deck in `deck=`).
  * Not rendered while Settings → AI or Losses review is off, or with fewer
@@ -396,9 +396,9 @@ export function LossesReviewSection({
   const cards = shown ? lossCards(shown.scope, ai.lossGames) : [];
   const cost = shown ? actualCostText(shown) : null;
   const opponent = fixed ?? pickedOpponent?.value ?? null;
+  // The heading says AI Coach, so no separate AI tag beside it.
   const badge = (
     <>
-      <span className="so-ai-tag">AI</span>
       {shown && !running ? (
         <>
           {shown.status === 'plain' ? <span className="so-plain-tag">Plain text</span> : null}

@@ -52,10 +52,10 @@ function pagesOf(model: ReturnType<typeof coachReportModel>) {
   return [...container.querySelectorAll('section')].map((page) => page.textContent ?? '');
 }
 
-describe('coach report pages', () => {
+describe('deck report pages', () => {
   it('draws the tiles, the standouts and the matchups on page 1', () => {
     const [pageOne] = pagesOf(coachReportModel(coachData(), options()));
-    for (const text of ['COACH REPORT', 'Gearwright Artifacts (X)', '27–19', '58.7% · 46 games', 'ON THE DRAW', '18–10', '2 · 1', '13.2']) {
+    for (const text of ['DECK REPORT', 'Gearwright Artifacts (X)', '27–19', '58.7% · 46 games', 'ON THE DRAW', '18–10', '2 · 1', '13.2']) {
       expect(pageOne).toContain(text);
     }
     expect(pageOne).toContain('Better on the draw. 64.3% on the draw against 50% on the play, over 28 and 18 games.');
@@ -102,7 +102,7 @@ describe('coach report pages', () => {
     expect(pages[0]).toContain('No losses in this period.');
   });
 
-  it('marks the saved second opinions AI, on page 1 and on their own page', () => {
+  it('marks the saved AI Coach answers AI, on page 1 and on their own page', () => {
     const data = coachData({
       reviews: [
         {
@@ -130,14 +130,14 @@ describe('coach report pages', () => {
     expect(pages[0]).toContain('AI22 Nov · vs Rakdos Aggro');
     expect(pages[0]).toContain('An AI opinion from the game log, gpt-6-luna, 1 Dec 2026');
     expect(pages[0]).toContain('You lost the race on turn 6.');
-    expect(pages[2]).toContain('Second opinions');
+    expect(pages[2]).toContain('AI Coach');
     expect(pages[2]).toContain('An opinion written from the game log, not a ruling');
     // The game report's drawing of a review (share/pdf/reviewParts): turn chip, title, tag, takeaways.
     expect(pages[2]).toContain('T61.  The raceMISTAKEThey attacked for 5.');
     expect(pages[2]).toContain('TAKE AWAY1Block earlier.');
   });
 
-  it("prints the deck's losses review, marked AI, when it is the only second opinion", () => {
+  it("prints the deck's losses review, marked AI, when it is the only AI Coach answer", () => {
     const data = coachData({ losses_review: {
         provider: 'openai',
         provider_label: 'OpenAI',

@@ -1,9 +1,9 @@
 /**
- * A saved game review (Second opinion) drawn for a PDF: the AI mark, the
+ * A saved game review (AI Coach) drawn for a PDF: the AI mark, the
  * verdict card, the question and its answer, one card per key moment (turn
  * chip, coloured assessment tag), the takeaways and what it could not see.
- * The game report's Second Opinion page and the coach report's Second
- * opinions pages both draw a review with these, so it reads the same in
+ * The game report's AI Coach page and the deck report's AI Coach pages
+ * both draw a review with these, so it reads the same in
  * both. Every card keeps its content clear of its border.
  */
 import type { ReactNode } from 'react';

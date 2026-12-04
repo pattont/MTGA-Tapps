@@ -479,7 +479,7 @@ export function GameDetailPage({
   }, [gameId]);
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
-  // Second opinion's "Show in timeline": the Timeline scrolls to the turn and highlights it.
+  // The AI Coach's "Show in timeline": the Timeline scrolls to the turn and highlights it.
   const [timelineTurn, setTimelineTurn] = useState<{ turn: number; token: number } | null>(null);
   const showTimelineTurn = useCallback(
     (turn: number) => setTimelineTurn((current) => ({ turn, token: (current?.token ?? 0) + 1 })),
@@ -1491,7 +1491,7 @@ export function GameDetailPage({
 
       <Section
         id="game-notes"
-        title={secondOpinionShown ? 'Notes & Second Opinion' : 'Notes & Tags'}
+        title={secondOpinionShown ? 'Notes & AI Coach' : 'Notes & Tags'}
         description={
           showReasons
             ? 'Your own notes for this game. Reasons, notes, tags and bookmarks count on the Review page.'

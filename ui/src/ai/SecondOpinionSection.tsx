@@ -48,7 +48,7 @@ function handsOf(detail: GameDetail): ReviewHands {
 }
 
 /**
- * Game Detail's Second opinion: an AI opinion on this game, asked for with a
+ * Game Detail's AI Coach: an AI opinion on this game, asked for with a
  * click (and an optional question), with its size and cost shown first. Not
  * rendered at all while Settings → AI or Game review is off.
  */
@@ -70,7 +70,7 @@ export function SecondOpinionSection({
   onAvailable?: (shown: boolean) => void;
 }) {
   const gameId = detail.game.game_id;
-  // undefined while loading; null from a tracker without Second opinion.
+  // undefined while loading; null from a tracker without the AI Coach.
   const [status, setStatus] = useState<AiReviewStatus | null | undefined>(undefined);
   const [reviews, setReviews] = useState<AiGameReviews | null>(null);
   const [reviewsToken, setReviewsToken] = useState(0);
@@ -226,9 +226,9 @@ export function SecondOpinionSection({
   const structured = shown?.status === 'structured' && shown.reply ? shown.reply : null;
   const running = Boolean(job);
   const cost = shown ? actualCostText(shown) : null;
+  // The heading says AI Coach, so no separate AI tag beside it.
   const badge = (
     <>
-      <span className="so-ai-tag">AI</span>
       {shown && !running ? (
         <>
           {shown.status === 'plain' ? <span className="so-plain-tag">Plain text</span> : null}
@@ -289,7 +289,7 @@ export function SecondOpinionSection({
         <CostLine error={estimateError} estimate={estimate} onShowSent={() => void showSent(document.activeElement as HTMLElement | null)} />
         <div className="so-row">
           <button className="so-button so-button-ai" disabled={starting || tooLong} type="button" onClick={() => void start()}>
-            {starting ? 'Starting…' : failure ? 'Try again' : saved.length ? 'Ask again' : '✦ Get a second opinion'}
+            {starting ? 'Starting…' : failure ? 'Try again' : saved.length ? 'Ask again' : '✦ Ask the AI Coach'}
           </button>
           {saved.length ? (
             <span className="so-fine">
@@ -437,7 +437,7 @@ export function SecondOpinionSection({
       <div className="so-embedded" id="game-second-opinion">
         <div className="so-embedded-head">
           <div className="section-title-row">
-            <h4>Second opinion</h4>
+            <h4>AI Coach</h4>
             {badge}
           </div>
           {headingAction}
@@ -449,7 +449,7 @@ export function SecondOpinionSection({
   }
 
   return (
-    <Section badge={badge} headingAction={headingAction} id="game-second-opinion" title="Second opinion">
+    <Section badge={badge} headingAction={headingAction} id="game-second-opinion" title="AI Coach">
       {status === undefined ? null : <div className="so-wrap">{body}</div>}
       {sentDialog}
     </Section>

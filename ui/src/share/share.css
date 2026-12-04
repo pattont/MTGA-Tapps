@@ -1223,7 +1223,7 @@
 .share-pdf-final-loss { border-color: var(--pg-loss-border); background: var(--pg-loss-bg); }
 .share-pdf-final-loss b { color: var(--pg-loss); }
 
-/* The Second Opinion page (a saved AI review), drawn in the report's AI blue. */
+/* The AI Coach page (a saved AI review), drawn in the report's AI blue. */
 .share-pdf-pages.share-pdf-three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
@@ -1372,7 +1372,7 @@
   background: var(--pg-ai-tint);
 }
 
-/* The PDF tab's Second opinion switch: the Hide opponent's name row's look, in AI blue. */
+/* The PDF tab's AI Coach switch: the Hide opponent's name row's look, in AI blue. */
 .share-pdf-opinion {
   display: flex;
   align-items: center;

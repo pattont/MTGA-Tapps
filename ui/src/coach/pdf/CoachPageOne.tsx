@@ -1,5 +1,5 @@
 /**
- * Page 1 of the coach report: the deck and period, six tiles, what stands
+ * Page 1 of the deck report: the deck and period, six tiles, what stands
  * out, the matchups with their bars, draw quality, the losses with notes and
  * the newest losses.
  */
@@ -31,7 +31,7 @@ function Title({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
       }}
     >
       <View style={{ flex: 1, paddingRight: 16 }}>
-        <Text style={{ fontSize: 7.5, fontWeight: 800, letterSpacing: 1.5, color: t.accent }}>COACH REPORT</Text>
+        <Text style={{ fontSize: 7.5, fontWeight: 800, letterSpacing: 1.5, color: t.accent }}>DECK REPORT</Text>
         <Text style={{ fontSize: 20, fontWeight: 800, letterSpacing: -0.4, color: dark ? t.accentStrong : t.text, marginTop: 3 }}>{m.deckTitle}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
           {m.deckColors ? (

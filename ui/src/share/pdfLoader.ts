@@ -8,7 +8,7 @@ import type { AiSavedReview } from '../api';
 export interface GameReportOptions {
   theme: 'light' | 'dark';
   hideOpponentName: boolean;
-  /** The game's newest saved second opinion, printed on its own pages; left out, the report has none. */
+  /** The game's newest saved AI Coach answer, printed on its own pages; left out, the report has none. */
   review?: AiSavedReview | null;
 }
 

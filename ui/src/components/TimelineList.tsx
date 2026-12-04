@@ -308,7 +308,7 @@ export function TimelineList({
   /** False hides the filter bar (search, event type, actor). */
   showFilters?: boolean;
   /**
-   * A turn to scroll to and highlight (Second opinion's "Show in timeline");
+   * A turn to scroll to and highlight (the AI Coach's "Show in timeline");
    * a new `token` asks again for the same turn. Filters that would hide it are cleared.
    */
   highlightTurn?: { turn: number; token: number } | null;

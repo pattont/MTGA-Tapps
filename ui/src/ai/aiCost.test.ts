@@ -34,8 +34,8 @@ describe('the month total', () => {
 
   it('names what the requests were', () => {
     expect(usageTotal(month)).toBe('about 2¢');
-    expect(usageKinds(month)).toBe('31 deck names, 7 second opinions');
-    expect(usageSummary(month)).toBe('38 requests: 31 deck names, 7 second opinions');
+    expect(usageKinds(month)).toBe('31 deck names, 7 AI Coach answers');
+    expect(usageSummary(month)).toBe('38 requests: 31 deck names, 7 AI Coach answers');
     expect(usageSummary({ ...month, requests: 1, by_kind: { deck_name: 1 } })).toBe('1 request: 1 deck name');
   });
 

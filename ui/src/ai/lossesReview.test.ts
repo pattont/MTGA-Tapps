@@ -138,8 +138,8 @@ describe('the losses review', () => {
   });
 
   it('titles the section and says what a saved answer read', () => {
-    expect(lossesTitle(null)).toBe('Second opinion on your losses');
-    expect(lossesTitle('Dimir Doomsday')).toBe('Second opinion on your losses to Dimir Doomsday');
+    expect(lossesTitle(null)).toBe('AI Coach on your losses');
+    expect(lossesTitle('Dimir Doomsday')).toBe('AI Coach on your losses to Dimir Doomsday');
     expect(savedScopeText({ scope: { losses_sent: 10, losses_total: 19 } })).toBe(
       'The 10 newest of 19 losses, as short summaries.',
     );

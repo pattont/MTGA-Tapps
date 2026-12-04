@@ -1,6 +1,6 @@
 /**
  * What the game report's pages say, read as text: react-pdf's primitives are
- * stood in for by plain elements (as the coach report's page test does), so
+ * stood in for by plain elements (as the deck report's page test does), so
  * the words each page draws can be checked without decoding a PDF.
  */
 import { createElement, type ReactNode } from 'react';
@@ -45,11 +45,11 @@ function pagesOf(options: ReportOptions, detail = baseDetail()) {
   return [...container.querySelectorAll('section')].map((page) => page.textContent ?? '');
 }
 
-describe('game report pages: the second opinion', () => {
+describe('game report pages: the AI Coach answer', () => {
   it('is its own page after page 1 and before the turn by turn', () => {
     const pages = pagesOf({ theme: 'light', hideOpponentName: true, review: savedReview() });
     expect(pages).toHaveLength(3);
-    expect(pages[1]).toContain('Second Opinion');
+    expect(pages[1]).toContain('AI Coach');
     expect(pages[2]).toContain('Turn by Turn');
     const page = pages[1];
     for (const text of [
@@ -86,7 +86,7 @@ describe('game report pages: the second opinion', () => {
   it('is the same report as before without one', () => {
     const before = pagesOf({ theme: 'light', hideOpponentName: true });
     expect(before).toHaveLength(2);
-    expect(before.join('')).not.toContain('Second Opinion');
+    expect(before.join('')).not.toContain('AI Coach');
     expect(pagesOf({ theme: 'light', hideOpponentName: true, review: null })).toEqual(before);
   });
 

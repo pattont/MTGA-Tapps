@@ -1,5 +1,5 @@
 /**
- * The coach report's PDF maker (`coach/pdf/index.ts`, with @react-pdf and its
+ * The deck report's PDF maker (`coach/pdf/index.ts`, with @react-pdf and its
  * fonts, about 1.3 MB) is reached only through `coachPdfLoader.ts`'s dynamic
  * `import()`, so it stays out of the page's own chunk. Read from the sources.
  */

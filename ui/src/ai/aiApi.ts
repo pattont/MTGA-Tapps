@@ -64,7 +64,7 @@ export async function fetchAiUsage(month?: string, signal?: AbortSignal): Promis
   return jsonOrError<AiUsageMonth>(await fetch(`/api/ai-usage${query}`, { signal }));
 }
 
-/** A refused Second opinion request: the route's status, code and hint. */
+/** A refused AI Coach request: the route's status, code and hint. */
 export class ReviewRequestError extends Error {
   readonly status: number;
   readonly code: string | null;
@@ -96,7 +96,7 @@ async function reviewJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** The switches, the provider and any running job; null from a tracker without Second opinion. */
+/** The switches, the provider and any running job; null from a tracker without the AI Coach. */
 export async function fetchReviewStatus(signal?: AbortSignal): Promise<AiReviewStatus | null> {
   const response = await fetch('/api/ai-review/status', { signal, cache: 'no-store' });
   if (response.status === 404) return null;

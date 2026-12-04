@@ -848,7 +848,7 @@ export function DeckDetailPage({
     </button>
   );
 
-  // Page actions at the top right: Buy on Paper first, then the Arena copy and the coach report.
+  // Page actions at the top right: Buy on Paper first, then the Arena copy and the deck report.
   const deckActions = (
     <>
       <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
@@ -856,11 +856,11 @@ export function DeckDetailPage({
       <button
         className="deck-export-button"
         type="button"
-        title="A PDF of this deck's results and losses to share with a coach or friend"
+        title="A PDF of this deck's results and losses to share with a friend or someone helping you improve"
         onClick={(event) => setCoachOpener(event.currentTarget)}
       >
         <ClipboardList aria-hidden="true" />
-        Coach report
+        Deck Report
       </button>
     </>
   );

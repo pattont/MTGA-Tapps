@@ -2,7 +2,7 @@
  * The game report's PDF maker (`share/pdf/index.ts`, with @react-pdf and its
  * fonts) is reached only through `pdfLoader.ts`'s dynamic `import()`, so the
  * Share dialog and the game page never load it. The dialog may use the
- * report's pure modules (theme, layout, the second opinion's row shape), never
+ * report's pure modules (theme, layout, the AI Coach answer's row shape), never
  * one that draws. Read from the sources.
  */
 import { describe, expect, it } from 'vitest';
@@ -65,7 +65,7 @@ describe('the game report PDF chunk', () => {
     expect(staticImports(loader)).not.toContain('./pdf');
   });
 
-  it('never comes in with the Share dialog, the game page or the Review page, second opinion included', () => {
+  it('never comes in with the Share dialog, the game page or the Review page, AI Coach included', () => {
     for (const start of ['./ShareDialog.tsx', '../components/GameDetailPage.tsx', '../review/ReviewPage.tsx']) {
       const { packages, modules } = reach(start);
       expect([...packages].filter((name) => name.startsWith('@react-pdf')), start).toEqual([]);
@@ -80,7 +80,7 @@ describe('the game report PDF chunk', () => {
     // The Share dialog itself stays a lazy chunk from both pages.
     expect(reach('../review/ReviewPage.tsx').modules.has('./ShareDialog.tsx')).toBe(false);
     expect(reach('../components/GameDetailPage.tsx').modules.has('./ShareDialog.tsx')).toBe(false);
-    // The dialog does read the saved second opinion, through the AI section's own request.
+    // The dialog does read the saved AI Coach answer, through the AI section's own request.
     expect(reach('./ShareDialog.tsx').modules.has('../ai/aiApi.ts')).toBe(true);
   });
 });

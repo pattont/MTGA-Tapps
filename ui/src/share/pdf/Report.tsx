@@ -1,4 +1,4 @@
-/** The game report document: page 1, the saved second opinion when included, then the turn by turn when the game has a timeline. */
+/** The game report document: page 1, the saved AI Coach answer when included, then the turn by turn when the game has a timeline. */
 import { Document } from '@react-pdf/renderer';
 import type { ReportImages } from './images';
 import type { ReportModel } from './model';

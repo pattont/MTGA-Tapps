@@ -24,7 +24,7 @@ export interface ReportOptions {
   theme: ReportThemeName;
   hideOpponentName: boolean;
   /**
-   * The game's newest saved second opinion (`GET /api/ai-review?kind=game`),
+   * The game's newest saved AI Coach answer (`GET /api/ai-review?kind=game`),
    * printed on its own pages after page 1; left out (null or missing) the
    * report is exactly what it was without one.
    */
@@ -67,7 +67,7 @@ export interface ReportModel {
   compare: [string, string, string][];
   tiles: ReportTile[];
   note: { paragraphs: string[]; tags: string[] } | null;
-  /** The saved second opinion (AI) for its own pages; null when it is not included. */
+  /** The saved AI Coach answer for its own pages; null when it is not included. */
   review: GameReviewRow | null;
   turns: TurnRow[];
   /**

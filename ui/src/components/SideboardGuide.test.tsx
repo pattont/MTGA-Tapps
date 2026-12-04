@@ -93,7 +93,7 @@ interface Server {
   evidence: SideboardEvidence | 'html404' | 'missing';
   plans: { ready: boolean; plans: SideboardPlan[] } | 'fail';
   post?: (path: string, body: Record<string, unknown>) => Response;
-  /** Second opinion's routes; absent = a tracker without them (404). */
+  /** The AI Coach's routes; absent = a tracker without them (404). */
   ai?: AiServer;
 }
 

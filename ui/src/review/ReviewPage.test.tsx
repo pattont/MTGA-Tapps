@@ -120,7 +120,7 @@ describe('Review page: what it shows', () => {
     expect(screen.queryByText(/Bookmarks/)).toBeNull();
 
     const first = card('Azorius Lifegain');
-    expect(within(first).getByText('Second opinion saved')).toHaveClass('review-ai-badge');
+    expect(within(first).getByText('AI Coach')).toHaveClass('review-ai-badge');
     expect(within(first).getByText('Conceded on turn 8')).toBeInTheDocument();
     expect(within(first).getByText('Flood', { selector: '.badge' })).toBeInTheDocument();
     // The tracker's suggestion is marked, never picked.

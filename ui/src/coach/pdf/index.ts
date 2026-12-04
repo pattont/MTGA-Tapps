@@ -1,5 +1,5 @@
 /**
- * The coach report PDF. Load this module only with a dynamic `import()`
+ * The deck report PDF. Load this module only with a dynamic `import()`
  * (`coach/coachPdfLoader.ts`): it brings in @react-pdf/renderer, which stays
  * in its own chunk until a report is made.
  *

@@ -66,7 +66,7 @@ export interface UsageMonthLike {
   local?: number;
 }
 
-/** What the month's requests were: "31 deck names, 7 second opinions". */
+/** What the month's requests were: "31 deck names, 7 AI Coach answers". */
 export function usageKinds(month: UsageMonthLike): string {
   const deckNames = month.by_kind.deck_name ?? 0;
   const opinions = Object.entries(month.by_kind)
@@ -74,7 +74,7 @@ export function usageKinds(month: UsageMonthLike): string {
     .reduce((total, [, count]) => total + count, 0);
   const parts: string[] = [];
   if (deckNames) parts.push(plural(deckNames, KIND_WORDS.deck_name));
-  if (opinions) parts.push(plural(opinions, ['second opinion', 'second opinions']));
+  if (opinions) parts.push(plural(opinions, ['AI Coach answer', 'AI Coach answers']));
   return parts.join(', ');
 }
 
@@ -87,7 +87,7 @@ export function usageTotal(month: UsageMonthLike): string {
   return 'No price found';
 }
 
-/** The line under the total: "38 requests: 31 deck names, 7 second opinions". */
+/** The line under the total: "38 requests: 31 deck names, 7 AI Coach answers". */
 export function usageSummary(month: UsageMonthLike): string {
   if (!month.requests) return 'No AI requests this month.';
   const kinds = usageKinds(month);

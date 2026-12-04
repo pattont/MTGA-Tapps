@@ -1,5 +1,5 @@
 /**
- * Downloads a coach report. The report maker (`coach/pdf/`, with
+ * Downloads a deck report. The report maker (`coach/pdf/`, with
  * @react-pdf/renderer and its fonts) is its own chunk, loaded here the first
  * time Download PDF is clicked: never with the dialog or the page. This is
  * the only import of it.

@@ -2322,7 +2322,7 @@ export interface AiReviewUsage {
   cost_usd: number | null;
 }
 
-/** A saved Second opinion (ai_reviews.py). */
+/** A saved AI Coach answer (ai_reviews.py). */
 export interface AiSavedReview {
   id: number;
   kind: string;
@@ -2451,7 +2451,7 @@ export interface AiLossesReview extends Omit<AiSavedReview, 'reply' | 'scope'> {
   scope: AiLossesScope | null;
 }
 
-/** One loss as the coach report reads it (its note and the opponent's deck name without names). */
+/** One loss as the deck report reads it (its note and the opponent's deck name without names). */
 export interface AiLossGame {
   game_id: string;
   started_at: string | null;

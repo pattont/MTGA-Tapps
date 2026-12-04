@@ -120,7 +120,7 @@ describe('Game Detail: Notes & Tags', () => {
     expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveValue('keep');
   });
 
-  it('holds the second opinion under the notes, in one section before the Timeline', async () => {
+  it('holds the AI Coach answer under the notes, in one section before the Timeline', async () => {
     const body = detail('loss', REVIEW);
     vi.stubGlobal(
       'fetch',
@@ -147,10 +147,10 @@ describe('Game Detail: Notes & Tags', () => {
     );
     render(<GameDetailPage gameId="g1" />);
 
-    const heading = await screen.findByRole('heading', { level: 3, name: 'Notes & Second Opinion' });
+    const heading = await screen.findByRole('heading', { level: 3, name: 'Notes & AI Coach' });
     const section = heading.closest('section');
     expect(section).toHaveAttribute('id', 'game-notes');
-    const opinion = screen.getByRole('heading', { level: 4, name: 'Second opinion' });
+    const opinion = screen.getByRole('heading', { level: 4, name: 'AI Coach' });
     expect(section).toContainElement(opinion);
     // Your own notes first, then the AI's read.
     const note = screen.getByRole('textbox', { name: 'Note' });

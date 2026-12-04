@@ -220,11 +220,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Second opinion on Game Detail', () => {
+describe('AI Coach on Game Detail', () => {
   it('is absent while Game review (or all AI) is off', async () => {
     const calls = stub({ status: status({ features: { game: false, sideboard: true, losses: true } }) });
     await renderSection();
-    expect(screen.queryByText('Second opinion')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI Coach')).not.toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(['/api/ai-review/status']);
   });
 
@@ -233,7 +233,7 @@ describe('Second opinion on Game Detail', () => {
     await renderSection();
     const link = await screen.findByRole('link', { name: 'Set up in Settings → AI' });
     expect(link).toHaveAttribute('href', '#/settings?section=settings-ai-group');
-    expect(screen.queryByRole('button', { name: /Get a second opinion/u })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ask the AI Coach/u })).not.toBeInTheDocument();
   });
 
   it('can be drawn inside another section, under its own smaller heading', async () => {
@@ -244,11 +244,11 @@ describe('Second opinion on Game Detail', () => {
         <SecondOpinionSection embedded detail={DETAIL} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={vi.fn()} />,
       );
     });
-    const heading = await screen.findByRole('heading', { level: 4, name: 'Second opinion' });
+    const heading = await screen.findByRole('heading', { level: 4, name: 'AI Coach' });
     expect(heading.closest('.so-embedded')).toHaveAttribute('id', 'game-second-opinion');
     // No section of its own: the host's section holds it.
     expect(document.querySelector('section.dashboard-section')).toBeNull();
-    expect(await screen.findByRole('button', { name: '✦ Get a second opinion' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: '✦ Ask the AI Coach' })).toBeEnabled();
     expect(onAvailable).toHaveBeenLastCalledWith(true);
   });
 
@@ -269,7 +269,7 @@ describe('Second opinion on Game Detail', () => {
     await renderSection();
     expect(await screen.findByText(/about 0\.1¢, at most 0\.3¢/iu)).toBeInTheDocument();
     expect(screen.getByText(/about 3,700 tokens, to OpenAI \(gpt-6-luna\)/u)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '✦ Get a second opinion' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '✦ Ask the AI Coach' })).toBeEnabled();
   });
 
   it('says a local model is free', async () => {
@@ -341,7 +341,7 @@ describe('Second opinion on Game Detail', () => {
     });
     await renderSection();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: '✦ Get a second opinion' }));
+    await user.click(await screen.findByRole('button', { name: '✦ Ask the AI Coach' }));
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('OpenAI did not accept the API key (401).')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

@@ -311,7 +311,7 @@ export function AiSettingsGroup({
                       onChange={(next) => void changeAi({ game_review: next }, setGameBusy, setGameError)}
                     />
                   }
-                  description="A second opinion on one finished game, from its page: what turned it, and what to try next time."
+                  description="The AI Coach on one finished game, from its page: what turned it, and what to try next time."
                 >
                   {off ? <AiOffNote /> : null}
                   <div className="settings-ai-card-body" inert={off}>
@@ -473,7 +473,7 @@ function AiMasterBody({
 
 /** What each review card says about its saved answers. */
 const REVIEW_WORDS = {
-  game: { one: 'second opinion', many: 'second opinions' },
+  game: { one: 'game review', many: 'game reviews' },
   sideboard: { one: 'suggested plan', many: 'suggested plans' },
   losses: { one: 'losses review', many: 'losses reviews' },
 } as const;
@@ -504,12 +504,12 @@ function ReviewDetails({
       <p className="feature-text">
         {kind === 'game' ? (
           <>
-            Only when you click Get a second opinion on a game&apos;s page: one request {where}, with the game&apos;s log,
+            Only when you click Ask the AI Coach on a game&apos;s page: one request {where}, with the game&apos;s log,
             its size and cost shown first. Never your name or your opponent&apos;s.
           </>
         ) : kind === 'losses' ? (
           <>
-            Only when you click Get a second opinion under a deck&apos;s Matchups, or on a matchup page with your deck:
+            Only when you click Ask the AI Coach under a deck&apos;s Matchups, or on a matchup page with your deck:
             one request {where}, with a short summary of each of your last 5, 10 or 20 losses with it, its size and cost
             shown first. Never your name or your opponents&apos;.
           </>
@@ -950,7 +950,7 @@ export function DeckAiForm({
             </select>
           </label>
           <p className="settings-hint settings-ai-local-hint">
-            Set the context to what {serverName} loads the model with: a game is cut down to fit it. A second opinion waits
+            Set the context to what {serverName} loads the model with: a game is cut down to fit it. The AI Coach waits
             this long for an answer.
             {limitsError ? ` ${limitsError}` : ''}
           </p>

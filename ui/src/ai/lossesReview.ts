@@ -107,9 +107,9 @@ export function landBar(game: AiLossGame | null): LandBar | null {
   };
 }
 
-/** "Second opinion on your losses" / "... to Dimir Doomsday". */
+/** "AI Coach on your losses" / "... to Dimir Doomsday". */
 export function lossesTitle(opponent: string | null | undefined): string {
-  return opponent ? `Second opinion on your losses to ${opponent}` : 'Second opinion on your losses';
+  return opponent ? `AI Coach on your losses to ${opponent}` : 'AI Coach on your losses';
 }
 
 function lossesWord(count: number): string {

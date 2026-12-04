@@ -122,7 +122,7 @@ export function LossCard({
         </div>
         <div className="review-card-when">
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
-          {loss.has_second_opinion ? <span className="review-ai-badge">Second opinion saved</span> : null}
+          {loss.has_second_opinion ? <span className="review-ai-badge">AI Coach</span> : null}
           {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} /> : null}
         </div>
       </div>
