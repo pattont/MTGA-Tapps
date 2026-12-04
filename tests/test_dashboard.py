@@ -1865,7 +1865,7 @@ def test_game_detail_gives_the_kept_hand_local_pictures_by_name(tmp_path, monkey
 
     # Keyed by the hand's own display name, looked up by the clean card name;
     # a card with no local picture is left out for the page to look up.
-    assert asked == ["Mountain", "Shock"]
+    assert asked[:2] == ["Mountain", "Shock"]
     assert detail["opening_hand_images"] == {
         "Shock (Instant)": "https://cards.scryfall.io/normal/front/a/b/shock.jpg"
     }
@@ -1883,6 +1883,119 @@ def test_game_detail_has_no_hand_pictures_key_when_none_is_known(tmp_path, monke
 
     assert "opening_hand_images" not in detail
     assert [row["display_name"] for row in detail["opening_hand"]] == ["Mountain"]
+
+
+def test_game_detail_gives_the_deck_the_game_was_played_with(tmp_path, monkeypatch):
+    from mtga_tracker import card_art
+
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        # A second printing of Shock under its "(Type)" name merges with the first.
+        conn.execute(
+            """
+            insert into game_deck_cards (
+                game_id, participant_id, arena_id, display_name, type_category, deck_zone, quantity
+            ) values ('game-1', 'player-1', 90005, 'Shock (Instant)', 'Instant', 'deck', 2)
+            """
+        )
+        conn.execute(
+            "insert into cards (name, first_seen_at, mana_cost, mana_value) "
+            "values ('Mouse Mentor', '2026-06-04T00:00:00', '{R}{W}', 2)"
+        )
+    asked = []
+
+    def images(arena_id=None, name=None):
+        asked.append((arena_id, name))
+        url = None if name == "Mountain" else f"https://cards.scryfall.io/normal/{arena_id}.jpg"
+        return {"image_url": url, "art_url": None, "print": None}
+
+    monkeypatch.setattr(card_art, "card_images", images)
+
+    detail = game_detail(db_path, "game-1")
+
+    assert detail["deck_cards"] == [
+        {"display_name": "Mountain", "quantity": 24, "type_category": "Land", "deck_zone": "deck"},
+        {
+            "display_name": "Mouse Mentor",
+            "quantity": 4,
+            "type_category": "Creature",
+            "deck_zone": "deck",
+        },
+        {"display_name": "Shock", "quantity": 34, "type_category": "Instant", "deck_zone": "deck"},
+        {
+            "display_name": "Sheltered by Ghosts",
+            "quantity": 2,
+            "type_category": "Enchantment",
+            "deck_zone": "sideboard",
+        },
+    ]
+    # Local pictures by the deck's names, looked up by Arena id; none for Mountain.
+    assert detail["deck_card_images"] == {
+        "Mouse Mentor": "https://cards.scryfall.io/normal/90002.jpg",
+        "Shock": "https://cards.scryfall.io/normal/90003.jpg",
+        "Sheltered by Ghosts": "https://cards.scryfall.io/normal/90004.jpg",
+    }
+    # The deck's names are in card_mana, so the page has their costs.
+    assert detail["card_mana"]["Mouse Mentor"] == {"mana_cost": "{R}{W}", "mana_value": 2.0}
+
+
+def test_game_detail_puts_the_brawl_commander_first_in_the_deck(tmp_path, monkeypatch):
+    from mtga_tracker import card_art
+
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "insert into cards (arena_id, name, primary_type, first_seen_at) "
+            "values (95001, 'Test Commander', 'Creature', '2026-06-04T00:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO participant_commanders (participant_id, card_name) "
+            "VALUES ('player-1', 'Test Commander')"
+        )
+    monkeypatch.setattr(
+        card_art,
+        "card_images",
+        lambda arena_id=None, name=None: {
+            "image_url": "https://cards.scryfall.io/normal/c.jpg" if arena_id == 95001 else None
+        },
+    )
+
+    detail = game_detail(db_path, "game-1")
+
+    assert detail["deck_cards"][0] == {
+        "display_name": "Test Commander",
+        "quantity": 1,
+        "type_category": "Creature",
+        "deck_zone": "commander",
+    }
+    assert [row["deck_zone"] for row in detail["deck_cards"]] == [
+        "commander",
+        "deck",
+        "deck",
+        "deck",
+        "sideboard",
+    ]
+    assert detail["deck_card_images"] == {
+        "Test Commander": "https://cards.scryfall.io/normal/c.jpg"
+    }
+
+
+def test_game_detail_has_no_deck_keys_without_a_decklist(tmp_path, monkeypatch):
+    from mtga_tracker import card_art
+
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("delete from game_deck_cards where game_id = 'game-1'")
+    monkeypatch.setattr(
+        card_art,
+        "card_images",
+        lambda arena_id=None, name=None: {"image_url": "https://cards.scryfall.io/x.jpg"},
+    )
+
+    detail = game_detail(db_path, "game-1")
+
+    assert "deck_cards" not in detail
+    assert "deck_card_images" not in detail
 
 
 def test_game_detail_marks_flood_when_over_half_of_draws_are_lands(tmp_path):

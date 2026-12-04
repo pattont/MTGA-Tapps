@@ -1115,10 +1115,7 @@ def _opening_hand_images(
     no request is made, and a card the cache does not know is left out, so the
     page looks that one up itself. Best effort: any failure is no pictures.
     """
-    images: Dict[str, str] = {}
     try:
-        from . import card_art
-
         rows = conn.execute(
             """
             SELECT h.display_name, c.arena_id
@@ -1129,6 +1126,19 @@ def _opening_hand_images(
             """,
             (game_id, participant_id),
         ).fetchall()
+    except Exception:  # noqa: BLE001 - pictures never cost the game page
+        return {}
+    return _local_card_images(rows)
+
+
+def _local_card_images(rows: Iterable[Tuple[Any, Any]]) -> Dict[str, str]:
+    """Local cards.scryfall.io picture urls by display name, from
+    ``(display_name, arena_id)`` pairs: the id cache only, no request. A card
+    the cache does not know is left out; any failure is no pictures."""
+    images: Dict[str, str] = {}
+    try:
+        from . import card_art
+
         for name, arena_id in rows:
             if not name or name in images:
                 continue
@@ -1141,6 +1151,86 @@ def _opening_hand_images(
     except Exception:  # noqa: BLE001 - pictures never cost the game page
         return {}
     return images
+
+
+_DECK_ZONE_ORDER = {"commander": 0, "deck": 1, "sideboard": 2}
+
+
+def _game_deck_cards(
+    conn: sqlite3.Connection, game_id: str, participant_id: Any, commanders: List[str]
+) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+    """The player's deck for one game, as Your Deck on the game page shows it.
+
+    The submitted main deck and sideboard (``game_deck_cards``), a card's
+    "(Type)" names and printings merged, plus the Brawl commanders (not in
+    Arena's submitted main deck) as ``deck_zone`` "commander". Ordered by zone,
+    then name. Empty when the game saved no decklist. Also the local pictures
+    of those cards by name (``_local_card_images``).
+    """
+    if not participant_id:
+        return [], {}
+    try:
+        rows = conn.execute(
+            """
+            SELECT d.display_name, d.type_category, d.deck_zone, d.quantity, d.arena_id
+            FROM game_deck_cards d
+            WHERE d.game_id = ? AND d.participant_id = ?
+              AND d.deck_zone IN ('deck', 'sideboard')
+            ORDER BY d.deck_zone, d.display_name, d.arena_id
+            """,
+            (game_id, participant_id),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return [], {}
+    if not rows:
+        return [], {}
+    cards: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    arena_ids: Dict[str, Any] = {}
+    for name, type_category, zone, quantity, arena_id in rows:
+        clean = _clean_card_name(str(name or "").strip())
+        if not clean:
+            continue
+        key = (str(zone), clean)
+        entry = cards.get(key)
+        if entry is None:
+            entry = cards[key] = {
+                "display_name": clean,
+                "quantity": 0,
+                "type_category": str(type_category or "Other"),
+                "deck_zone": str(zone),
+            }
+        elif entry["type_category"] == "Other" and type_category:
+            entry["type_category"] = str(type_category)
+        entry["quantity"] += int(quantity or 0)
+        arena_ids.setdefault(clean, arena_id)
+    for name in commanders:
+        clean = _clean_card_name(str(name or "").strip())
+        if not clean or ("commander", clean) in cards:
+            continue
+        card_row = conn.execute(
+            "SELECT primary_type, arena_id FROM cards WHERE name = ?", (clean,)
+        ).fetchone()
+        primary = str(card_row[0] or "") if card_row else ""
+        cards[("commander", clean)] = {
+            "display_name": clean,
+            "quantity": 1,
+            # A commander is a legendary creature or a planeswalker.
+            "type_category": primary if primary and primary != "Other" else "Creature",
+            "deck_zone": "commander",
+        }
+        arena_ids.setdefault(clean, card_row[1] if card_row else None)
+    ordered = sorted(
+        (entry for entry in cards.values() if entry["quantity"] > 0),
+        key=lambda entry: (
+            _DECK_ZONE_ORDER.get(entry["deck_zone"], 3),
+            entry["display_name"].casefold(),
+            entry["display_name"],
+        ),
+    )
+    images = _local_card_images(
+        (entry["display_name"], arena_ids.get(entry["display_name"])) for entry in ordered
+    )
+    return ordered, images
 
 
 def _is_registered_list_game(game_number: Any) -> bool:
@@ -5611,6 +5701,12 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             )
         )
         opening_hand_images = _opening_hand_images(conn, game_id, player_participant_id)
+        deck_cards, deck_card_images = _game_deck_cards(
+            conn,
+            game_id,
+            player_participant_id,
+            [entry["card_name"] for entry in (player or {}).get("commanders") or []],
+        )
         try:
             mulligan_hand_rows = _dict_rows(
                 conn.execute(
@@ -5717,7 +5813,8 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
         game_card_mana = _card_mana_map(
             conn,
             [str(row.get("display_name") or "") for row in cards_played]
-            + [str(row.get("display_name") or "") for row in opponent_cards],
+            + [str(row.get("display_name") or "") for row in opponent_cards]
+            + [str(row["display_name"]) for row in deck_cards],
         )
 
         timeline = _dict_rows(
@@ -6046,6 +6143,12 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     # with none answers as before.
     if opening_hand_images:
         payload["opening_hand_images"] = opening_hand_images
+    # Your Deck: the list this game was played with and its local pictures;
+    # left out without a decklist (or without pictures), as before.
+    if deck_cards:
+        payload["deck_cards"] = deck_cards
+    if deck_card_images:
+        payload["deck_card_images"] = deck_card_images
     # The Review page's reasons (review_store): only with its tables, so an
     # older database's payload is what it was.
     review_fields = review_store.game_fields(
