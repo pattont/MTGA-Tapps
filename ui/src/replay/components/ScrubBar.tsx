@@ -115,7 +115,7 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
   const position = fractionOfIndex(snapshot.index - first, total) * 100;
   const current = stream.events[snapshot.index];
   return (
-    <div className="replay-scrub">
+    <div className={pins.length ? 'replay-scrub replay-scrub-has-pins' : 'replay-scrub'}>
       <div className="replay-scrub-labels" aria-hidden="true">
         {turnSegments.map((segment) =>
           labelled.has(segment.key) ? (

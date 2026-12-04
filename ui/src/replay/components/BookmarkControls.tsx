@@ -145,6 +145,7 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
       <button
         ref={addRef}
         aria-keyshortcuts="B"
+        aria-label="Bookmark this moment"
         className="replay-btn replay-bm-add"
         disabled={!enabled}
         title={enabled ? 'Bookmark this moment (B)' : disabledTitle}
@@ -156,7 +157,6 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
       >
         <Bookmark aria-hidden="true" className="replay-bm-glyph" />
         Bookmark
-        <kbd aria-hidden="true">B</kbd>
       </button>
       {pins.length ? (
         <span className="replay-bm-nav">
@@ -175,13 +175,14 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
             aria-controls={listOpen ? listId : undefined}
             aria-expanded={listOpen}
             aria-haspopup="dialog"
+            aria-label={bookmarkCountText(pins.length)}
             className="replay-btn replay-bm-list-btn"
-            title="This game's bookmarks"
+            title={`This game's ${bookmarkCountText(pins.length)}`}
             type="button"
             onClick={() => setListOpen((open) => !open)}
           >
             <Bookmark aria-hidden="true" className="replay-bm-glyph replay-bm-filled" />
-            {bookmarkCountText(pins.length)}
+            {pins.length}
           </button>
           <button
             aria-label="Next bookmark"

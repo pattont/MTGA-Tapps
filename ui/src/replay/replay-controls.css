@@ -3,6 +3,7 @@
 /* --- Transport --- */
 
 .replay-controls {
+  position: relative;
   padding: 2px 12px 8px;
   container-type: inline-size;
 }
@@ -126,7 +127,12 @@
 
 /* --- Bookmarks: the player's marks, in gold (teal stays for replay affordances) --- */
 
-/* The pins sit over the track (below the turn labels), each a button of its own. */
+/* The pins hang from the line like ribbons, clear of the turn labels above
+   it; the bar takes a few pixels more while a game has any. */
+.replay-scrub-has-pins {
+  padding-bottom: 6px;
+}
+
 .replay-scrub-pins {
   position: absolute;
   top: 14px;
@@ -138,7 +144,7 @@
 
 .replay-pin {
   position: absolute;
-  top: -5px;
+  top: 7px;
   width: 16px;
   height: 18px;
   margin-left: -8px;
@@ -153,9 +159,9 @@
 
 .replay-pin-glyph {
   display: block;
-  width: 12px;
-  height: 15px;
-  margin: 0 auto;
+  width: 11px;
+  height: 14px;
+  margin: 2px auto 0;
   fill: currentColor;
   stroke: var(--panel);
   stroke-width: 1.2;
@@ -221,11 +227,11 @@
 }
 
 .replay-bm {
-  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  margin-right: auto;
 }
 
 .replay-bm-glyph {
@@ -250,15 +256,6 @@
 .replay-btn.replay-bm-list-btn[aria-expanded="true"] {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 20%, var(--panel));
-}
-
-.replay-bm-add kbd {
-  padding: 1px 5px;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
-  border-radius: 4px;
-  font: inherit;
-  font-size: 0.7rem;
-  line-height: 1.2;
 }
 
 .replay-bm-nav {
@@ -307,11 +304,12 @@
   font-size: 0.8rem;
 }
 
-/* The note field and the list open above the controls, over the table. */
+/* The note field and the list open above the whole bar (pins stay in sight),
+   at its right, over the table's lower corner. */
 .replay-bm-pop {
   position: absolute;
-  bottom: calc(100% + 10px);
-  left: 0;
+  right: 12px;
+  bottom: calc(100% + 8px);
   z-index: 65;
   display: grid;
   gap: 8px;
@@ -351,7 +349,24 @@
 
 .replay-bm-input input {
   min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.86rem;
   font-weight: 500;
+}
+
+.replay-bm-input input:focus {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline-offset: 0;
+}
+
+.replay-bm-input input::placeholder {
+  color: var(--subtle);
 }
 
 .replay-btn.replay-bm-save {

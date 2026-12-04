@@ -110,8 +110,9 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks
               />
             </label>
           </form>
-          {bookmarks ? <BookmarkControls bookmarks={bookmarks} index={snapshot.index} /> : null}
         </div>
+        {/* Beside the transport; on a narrow bar it wraps with the counters, not on a row of its own. */}
+        {bookmarks ? <BookmarkControls bookmarks={bookmarks} index={snapshot.index} /> : null}
         <div className="replay-counters" aria-live="off">
           <span>
             Event {total ? snapshot.index - first + 1 : 0} / {total}
