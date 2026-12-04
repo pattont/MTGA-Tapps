@@ -14602,6 +14602,30 @@ select:not([multiple]):not([size]) {
   height: 13px;
 }
 
+/* Nothing to learn is a verdict on the whole game, not one of the reasons: the
+   loss red (the W/L badges' colour), as text before the click and filled once
+   it is marked, so it never reads as one more gold chip. */
+.review-chip-nothing,
+.review-button.review-button-nothing {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: transparent;
+  color: var(--danger);
+}
+
+.review-chip-nothing:hover,
+.review-button.review-button-nothing:hover {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--panel));
+}
+
+.review-chip-nothing.review-chip-on,
+.review-chip-nothing.review-chip-on:hover {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 24%, var(--panel));
+  color: var(--danger);
+  font-weight: 700;
+}
+
 /* The tracker's suggestion: a dashed ring around the chip, never picked for you. */
 .review-chip-suggested {
   outline: 1px dashed color-mix(in srgb, var(--muted) 80%, transparent);

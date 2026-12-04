@@ -245,7 +245,7 @@ export function LossCard({
           ) : null}
           {ready && !loss.nothing_to_learn && loss.reasons.length === 0 ? (
             <button
-              className="review-button review-button-ghost"
+              className="review-button review-button-nothing"
               type="button"
               onClick={() => run(actions.onNothing(loss, true), 'Nothing to learn was not saved.')}
             >

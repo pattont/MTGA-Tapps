@@ -161,6 +161,23 @@ describe('Game Detail: Notes & Tags', () => {
     expect(opinion.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('draws Nothing to learn in the loss red, with a check once it is marked', async () => {
+    await open(detail('loss', { ...REVIEW, reasons: [], nothing_to_learn: true }));
+    const marked = screen.getByRole('button', { name: 'Nothing to learn' });
+    expect(marked).toHaveAttribute('aria-pressed', 'true');
+    expect(marked).toHaveClass('review-chip-nothing', 'review-chip-on');
+    expect(marked.querySelector('.review-chip-check')).not.toBeNull();
+  });
+
+  it('keeps Nothing to learn red, without a check, before it is marked', async () => {
+    await open(detail('loss', REVIEW));
+    const button = screen.getByRole('button', { name: 'Nothing to learn' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveClass('review-chip-nothing');
+    expect(button).not.toHaveClass('review-chip-on');
+    expect(button.querySelector('.review-chip-check')).toBeNull();
+  });
+
   it('offers a win its own reasons, and adds an own reason on the wins side', async () => {
     const posts: unknown[] = [];
     const body = detail('win', { reasons: [], reason_options: WIN_OPTIONS.map((option) => ({ ...option, suggested: false })), nothing_to_learn: false });

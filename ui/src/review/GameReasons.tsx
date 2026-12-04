@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { OwnReasonPicker, ReasonChips } from './ReasonChips';
 import { addOwnReason, setGameReason, setNothingToLearn, type GameReviewAnswer, type ReasonOption } from './reviewApi';
 import { fold, offeredChips, toggledReasons, type ReasonSuggestion } from './reviewModel';
@@ -105,7 +105,7 @@ export function GameReasons({
         ) : null}
         <button
           aria-pressed={nothing}
-          className={nothing ? 'review-chip review-chip-on' : 'review-chip'}
+          className={nothing ? 'review-chip review-chip-nothing review-chip-on' : 'review-chip review-chip-nothing'}
           type="button"
           onClick={() =>
             void run(
@@ -115,6 +115,7 @@ export function GameReasons({
             ).catch(() => undefined)
           }
         >
+          {nothing ? <Check aria-hidden="true" className="review-chip-check" /> : null}
           Nothing to learn
         </button>
         <span aria-live="polite" className={status?.kind === 'error' ? 'review-error' : 'review-saved-line'} role="status">
