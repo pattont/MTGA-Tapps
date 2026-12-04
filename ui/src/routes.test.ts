@@ -95,6 +95,18 @@ describe('replay routes', () => {
     expect(parseReplayRoute(replayRouteHash('g', { at: 0 }))).toEqual({ gameId: 'g', at: 0, row: null, returnHash: null });
   });
 
+  it('carries a bookmark’s step and turn, and only whole numbers', async () => {
+    const { gameRouteHash, parseReplayRoute, replayRouteHash } = await import('./routes');
+    const back = gameRouteHash('g1', '#overview');
+    const hash = replayRouteHash('g1', { row: 77, step: 2, turn: 5, returnHash: back });
+    expect(hash).toBe(`#/replay/g1?row=77&step=2&turn=5&return=${encodeURIComponent(back)}`);
+    expect(parseReplayRoute(hash)).toEqual({ gameId: 'g1', at: null, row: 77, step: 2, turn: 5, returnHash: back });
+    // Step 0 is the row's own first event: left out.
+    expect(replayRouteHash('g1', { row: 77, step: 0, turn: 0 })).toBe('#/replay/g1?row=77&turn=0');
+    expect(parseReplayRoute('#/replay/g1?step=-1&turn=x')).toEqual({ gameId: 'g1', at: null, row: null, returnHash: null });
+    expect(parseReplayRoute('#/replay/g1?turn=3')).toEqual({ gameId: 'g1', at: null, row: null, turn: 3, returnHash: null });
+  });
+
   it('carries the Share dialog’s export speed, and only a replay speed', async () => {
     const { gameRouteHash, parseReplayRoute, replayRouteHash } = await import('./routes');
     const back = gameRouteHash('g1', '#overview');

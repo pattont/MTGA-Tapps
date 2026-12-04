@@ -12,6 +12,7 @@ import type { TableFit } from '../scene/cameraFit';
 import { savePrefs } from '../prefs';
 import { usePrefs, useReplayPlayback } from '../hooks/useReplayPlayback';
 import { useReplayKeyboard } from '../hooks/useReplayKeyboard';
+import { useReplayBookmarks } from '../hooks/useReplayBookmarks';
 import { useTexturePriorities, useTextureStore } from '../hooks/useTextures';
 import { useNarrowViewport } from '../hooks/useViewport';
 import { HoverStore } from '../scene/hoverStore';
@@ -95,8 +96,11 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
   const [tableOpen, setTableOpen] = useState(false);
   const goToTurnRef = useRef<HTMLInputElement>(null);
   const closeTable = useCallback(() => setTableOpen(false), []);
+  // Bookmarks: never below 900 px (no table) and never while a video export is open.
+  const bookmarks = useReplayBookmarks(stream, gameId, clock, !narrow && video.state.status === 'idle');
 
   useReplayKeyboard(clock, {
+    bookmark: bookmarks.enabled ? bookmarks.bookmarkNow : undefined,
     focusGoToTurn: () => goToTurnRef.current?.focus(),
     toggleTable: () => setTableOpen((open) => !open),
     zoom: (direction) => {
@@ -262,7 +266,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
           )}
         </aside>
       </div>
-      <ReplayControls stream={stream} clock={clock} snapshot={snapshot} goToTurnRef={goToTurnRef} />
+      <ReplayControls stream={stream} clock={clock} snapshot={snapshot} goToTurnRef={goToTurnRef} bookmarks={bookmarks} />
       <CardPreview hover={hover} store={store} />
     </div>
   );

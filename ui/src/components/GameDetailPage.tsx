@@ -33,7 +33,7 @@ import { DeckNameEditor } from './DeckNameEditor';
 import { pageTitle } from '../branding';
 import { formatPercent } from '../dashboardData';
 import { boFormatLabel, formatDateTime, formatDuration, formatNumber, formatTurnDuration, outcomeLabel, outcomeTone } from '../format';
-import { gameRouteHash, matchupRouteHash, parseGameRoute, replayRouteHash } from '../routes';
+import { gameRouteHash, matchupRouteHash, parseGameRoute, replayRouteHash, type GameFocus } from '../routes';
 import { replayState } from '../replayAvailability';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { DeckLink } from './DeckLink';
@@ -447,7 +447,7 @@ export function GameDetailPage({
 }: {
   gameId: string;
   backHref?: string;
-  focusId?: 'game-timeline' | null;
+  focusId?: GameFocus | null;
   /** `?share=1`: open with the Share dialog showing. */
   openShare?: boolean;
 }) {
@@ -512,7 +512,7 @@ export function GameDetailPage({
   }, [loadState]);
 
   useEffect(() => {
-    if (loadState.status === 'loaded' && focusId === 'game-timeline') {
+    if (loadState.status === 'loaded' && focusId) {
       document.getElementById(focusId)?.scrollIntoView?.({ block: 'start' });
     }
   }, [focusId, loadState.status]);

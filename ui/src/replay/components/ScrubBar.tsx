@@ -5,6 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, PointerEvent } from 'react';
+import { bookmarkWhenText } from '../../bookmarks';
+import type { PinPlacement } from '../bookmarks';
 import type { PlaybackClock, PlaybackSnapshot } from '../player';
 import { fractionOfIndex, indexAtFraction, openingEndIndex, scrubSegments, visibleTurnLabels } from '../scrub';
 import type { ReplayStream } from '../types';
@@ -13,9 +15,21 @@ interface ScrubBarProps {
   stream: ReplayStream;
   clock: PlaybackClock;
   snapshot: PlaybackSnapshot;
+  /** The game's bookmarks as gold pins over the bar; a click jumps there. */
+  pins?: readonly PinPlacement[];
+  onPin?: (pin: PinPlacement) => void;
 }
 
-export function ScrubBar({ stream, clock, snapshot }: ScrubBarProps) {
+/** A bookmark ribbon, drawn in currentColor. */
+function PinGlyph() {
+  return (
+    <svg aria-hidden="true" className="replay-pin-glyph" viewBox="0 0 12 15">
+      <path d="M1.5 1h9v12.5L6 10.4 1.5 13.5z" />
+    </svg>
+  );
+}
+
+export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBarProps) {
   const segments = useMemo(() => scrubSegments(stream), [stream]);
   // The bar covers the navigable range: from the first turn header to the end.
   const first = useMemo(() => openingEndIndex(stream.events), [stream]);
@@ -141,6 +155,31 @@ export function ScrubBar({ stream, clock, snapshot }: ScrubBarProps) {
         ))}
         <span className="replay-scrub-head" style={{ left: `${position}%` }} />
       </div>
+      {pins.length ? (
+        // Beside the slider, not in it: each pin is a button of its own.
+        <div className="replay-scrub-pins replay-wide-only">
+          {pins.map((pin) => {
+            const when = bookmarkWhenText(pin.bookmark);
+            const note = pin.bookmark.note;
+            return (
+              <button
+                key={pin.bookmark.id}
+                aria-label={`Bookmark, ${when}${note ? `: ${note}` : ''}`}
+                className={`replay-pin replay-pin-${pin.align}${pin.index === snapshot.index ? ' replay-pin-current' : ''}`}
+                style={{ left: `${pin.fraction * 100}%` }}
+                type="button"
+                onClick={() => onPin?.(pin)}
+              >
+                <PinGlyph />
+                <span aria-hidden="true" className="replay-pin-tip">
+                  <b>{when}</b>
+                  {note ? <span>{note}</span> : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

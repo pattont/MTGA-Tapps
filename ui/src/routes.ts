@@ -9,7 +9,8 @@ export interface DeckRoute {
 export interface GameRoute {
   id: string;
   returnHash: string;
-  focusId: 'game-timeline' | null;
+  /** A section to open at: the Timeline, or Notes & Tags (back from a bookmark's replay). */
+  focusId: GameFocus | null;
   /** `?share=1`: the page opens with its Share dialog open. */
   share?: true;
 }
@@ -77,17 +78,20 @@ export function deckRouteHashWithFilters(deckName: string, filters: SnapshotFilt
   return `#/deck/${encodeURIComponent(deckName)}${query ? `?${query}` : ''}`;
 }
 
+/** Game Detail sections a link can open at (`?focus=`). */
+export type GameFocus = 'game-timeline' | 'game-notes';
+
 export function gameRouteHash(
   gameId: string,
   returnHash?: string,
-  focusId?: 'game-timeline',
+  focusId?: GameFocus,
   options: { share?: boolean } = {},
 ): string {
   const params = new URLSearchParams();
   if (returnHash?.startsWith('#')) {
     params.set('return', returnHash);
   }
-  if (focusId === 'game-timeline') {
+  if (focusId === 'game-timeline' || focusId === 'game-notes') {
     params.set('focus', focusId);
   }
   if (options.share) {
@@ -229,7 +233,8 @@ export function parseGameRoute(hash: string): GameRoute | null {
   const returnParam = new URLSearchParams(query).get('return');
   const requestedReturnHash = returnParam?.startsWith('#') ? returnParam : '#overview';
   const returnHash = requestedReturnHash === '#draw-quality' ? '#recent-games' : requestedReturnHash;
-  const focusId = new URLSearchParams(query).get('focus') === 'game-timeline' ? 'game-timeline' : null;
+  const focus = new URLSearchParams(query).get('focus');
+  const focusId: GameFocus | null = focus === 'game-timeline' || focus === 'game-notes' ? focus : null;
   const share = new URLSearchParams(query).get('share') === '1' ? ({ share: true } as const) : {};
   try {
     return { id: decodeURIComponent(encoded), returnHash, focusId, ...share };
@@ -366,6 +371,13 @@ export interface ReplayRoute {
    * when both are present.
    */
   row: number | null;
+  /**
+   * A bookmark's moment (`?step=`): this many events after the first event of
+   * `row`, kept within its turn. Absent otherwise.
+   */
+  step?: number;
+  /** `?turn=`: where a bookmark opens when its row is gone or not given. Absent otherwise. */
+  turn?: number;
   /** Where the back button goes, from `?return=` (always a `#` hash). */
   returnHash: string | null;
   /**
@@ -389,6 +401,10 @@ export function replayRouteHash(
   options: {
     at?: number | null;
     row?: number | null;
+    /** A bookmark's step after the row's first event (see `ReplayRoute.step`). */
+    step?: number | null;
+    /** A bookmark's turn (see `ReplayRoute.turn`). */
+    turn?: number | null;
     returnHash?: string | null;
     exportSpeed?: PlaybackSpeed | null;
     exportHide?: boolean;
@@ -404,6 +420,12 @@ export function replayRouteHash(
   }
   if (options.row !== null && options.row !== undefined && Number.isInteger(options.row) && options.row >= 0) {
     params.set('row', String(options.row));
+  }
+  if (options.step !== null && options.step !== undefined && Number.isInteger(options.step) && options.step > 0) {
+    params.set('step', String(options.step));
+  }
+  if (options.turn !== null && options.turn !== undefined && Number.isInteger(options.turn) && options.turn >= 0) {
+    params.set('turn', String(options.turn));
   }
   if (options.returnHash?.startsWith('#')) {
     params.set('return', options.returnHash);
@@ -434,6 +456,12 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
   const at = atRaw !== null && /^\d+$/.test(atRaw) ? Number(atRaw) : null;
   const rowRaw = params.get('row');
   const row = rowRaw !== null && /^\d+$/.test(rowRaw) ? Number(rowRaw) : null;
+  const stepRaw = params.get('step');
+  const turnRaw = params.get('turn');
+  const moment = {
+    ...(stepRaw !== null && /^\d+$/.test(stepRaw) && Number(stepRaw) > 0 ? { step: Number(stepRaw) } : {}),
+    ...(turnRaw !== null && /^\d+$/.test(turnRaw) ? { turn: Number(turnRaw) } : {}),
+  };
   const returnParam = params.get('return');
   const returnHash = returnParam?.startsWith('#') ? returnParam : null;
   const exportRaw = Number(params.get('export') ?? NaN);
@@ -452,7 +480,7 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
         ...(exportName ? { exportName } : {}),
       }
     : {};
-  return { gameId, at, row, returnHash, ...exportParts };
+  return { gameId, at, row, ...moment, returnHash, ...exportParts };
 }
 
 /** The Review page (#/review): your losses, one at a time, and what keeps coming back. */

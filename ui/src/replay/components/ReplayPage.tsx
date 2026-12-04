@@ -20,6 +20,10 @@ export interface ReplayPageProps {
   at: number | null;
   /** `game_events.id` from a timeline deep link (`?row=`); used when `at` is absent. */
   row?: number | null;
+  /** A bookmark's step after the row's first event (`?step=`). */
+  step?: number;
+  /** A bookmark's turn (`?turn=`): where it opens when its row is gone. */
+  turn?: number;
   returnHash: string | null;
   /** `?export=<speed>`: open with the video export dialog at that speed. */
   exportSpeed?: PlaybackSpeed;
@@ -35,7 +39,7 @@ type LoadState =
   | { status: 'unavailable'; reason: string | null }
   | { status: 'error'; message: string };
 
-export function ReplayPage({ gameId, at, row = null, returnHash, exportSpeed, exportHide = false, exportName = null }: ReplayPageProps) {
+export function ReplayPage({ gameId, at, row = null, step, turn, returnHash, exportSpeed, exportHide = false, exportName = null }: ReplayPageProps) {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   useDocumentTitle(pageTitle('Replay'));
 
@@ -58,7 +62,7 @@ export function ReplayPage({ gameId, at, row = null, returnHash, exportSpeed, ex
       <ReplayViewer
         stream={load.stream}
         gameId={gameId}
-        at={initialSeq(load.stream, at, row)}
+        at={initialSeq(load.stream, at, row, { step, turn })}
         returnHash={returnHash}
         exportSpeed={exportSpeed}
         exportHide={exportHide}

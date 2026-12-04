@@ -87,17 +87,56 @@ export function openingEndSeq(stream: ReplayStream): number | null {
   return stream.events[openingEndIndex(stream.events)]?.seq ?? null;
 }
 
+/** A bookmark's moment: its row, the events after that row's first, and its turn. */
+export interface Moment {
+  row: number | null;
+  step?: number;
+  turn?: number | null;
+}
+
+/**
+ * The seq of a moment, or null when neither its row nor its turn is in the
+ * stream: the first event of `row`, then `step` events on, never past the
+ * last event of that event's turn; a row the stream does not have (a rebuilt
+ * stream, a row gone) opens at the start of `turn`.
+ */
+export function momentSeq(stream: ReplayStream, moment: Moment): number | null {
+  const events = stream.events;
+  if (moment.row !== null) {
+    const first = events.findIndex((event) => event.row_id === moment.row);
+    if (first >= 0) {
+      const step = Math.max(0, Math.floor(moment.step ?? 0));
+      const turn = events[first].turn;
+      let index = first;
+      while (index - first < step && index + 1 < events.length && events[index + 1].turn === turn) index += 1;
+      return events[index].seq;
+    }
+  }
+  if (moment.turn !== null && moment.turn !== undefined) {
+    const turn = stream.turns.find((entry) => entry.turn === moment.turn);
+    if (turn) return turn.first_seq;
+  }
+  return null;
+}
+
 /**
  * Where a deep link opens: `?at=` (an event seq) wins; otherwise `?row=` (a
- * `game_events.id`) opens at the first event derived from that row; with
- * neither, or an unknown row, the replay starts at turn 1 with the opening
- * hands dealt (`openingEndSeq`).
+ * `game_events.id`) opens at the first event derived from that row, `step`
+ * events on when a bookmark gives one, or at the start of the bookmark's
+ * `turn` when the row is not in the stream (`momentSeq`); with none of them,
+ * or an unknown row, the replay starts at turn 1 with the opening hands dealt
+ * (`openingEndSeq`).
  */
-export function initialSeq(stream: ReplayStream, at: number | null, row: number | null): number | null {
+export function initialSeq(
+  stream: ReplayStream,
+  at: number | null,
+  row: number | null,
+  moment: { step?: number; turn?: number | null } = {},
+): number | null {
   if (at !== null) return at;
-  if (row !== null) {
-    const found = stream.events.find((event) => event.row_id === row);
-    if (found) return found.seq;
+  if (row !== null || (moment.turn !== null && moment.turn !== undefined)) {
+    const found = momentSeq(stream, { row, step: moment.step, turn: moment.turn });
+    if (found !== null) return found;
   }
   return openingEndSeq(stream);
 }

@@ -1150,6 +1150,8 @@ export default function App() {
                 key={replayRoute.gameId}
                 at={replayRoute.at}
                 row={replayRoute.row}
+                step={replayRoute.step}
+                turn={replayRoute.turn}
                 gameId={replayRoute.gameId}
                 returnHash={replayRoute.returnHash}
                 exportSpeed={replayRoute.exportSpeed}

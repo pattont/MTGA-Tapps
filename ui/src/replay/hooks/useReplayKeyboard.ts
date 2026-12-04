@@ -1,7 +1,7 @@
 /**
  * Page-wide replay shortcuts: Space play/pause, ←/→ step, J/K turn,
- * Home/End, [ ] speed, G go-to-turn, T Replay Options popover, +/- and 0
- * table zoom. Ignored while typing
+ * Home/End, [ ] speed, G go-to-turn, T Replay Options popover, B bookmark,
+ * +/- and 0 table zoom. Ignored while typing
  * and when a modifier key is held.
  */
 import { useEffect, useRef } from 'react';
@@ -14,6 +14,8 @@ export interface KeyboardActions {
   toggleTable: () => void;
   /** Table zoom; the zoom keys are not handled without it. */
   zoom?: (direction: 'in' | 'out' | 'reset') => void;
+  /** Bookmark the moment on screen; B is not handled without it (no table, a video export open). */
+  bookmark?: () => void;
 }
 
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -82,6 +84,10 @@ export function handleReplayKey(key: string, clock: PlaybackClock, actions: Keyb
     case '0':
       actions.zoom?.('reset');
       return actions.zoom !== undefined;
+    case 'b':
+    case 'B':
+      actions.bookmark?.();
+      return actions.bookmark !== undefined;
     default:
       return false;
   }

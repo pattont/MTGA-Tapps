@@ -1,0 +1,277 @@
+/**
+ * The replay's bookmark controls, beside the transport buttons: Bookmark (or
+ * B), previous / next bookmark, the list (jump, change a note, remove with
+ * Undo) and the note field a new bookmark opens. Gold is the player's mark.
+ * Hidden below 900 px with the rest of the replay (`replay-wide-only`).
+ */
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Bookmark, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react';
+import { BOOKMARK_NOTE_MAX, bookmarkCountText, bookmarkWhenText, cleanBookmarkNote, type ReplayBookmark } from '../../bookmarks';
+import { neighbourPin, type PinPlacement } from '../bookmarks';
+import type { ReplayBookmarks } from '../hooks/useReplayBookmarks';
+
+interface BookmarkControlsProps {
+  bookmarks: ReplayBookmarks;
+  /** The event index on screen. */
+  index: number;
+}
+
+/** A one-line note box: Enter saves, Esc leaves (what Esc means is the caller's). */
+function NoteInput({
+  label,
+  initial,
+  onSave,
+  onEscape,
+  saveLabel = 'Save',
+}: {
+  label: string;
+  initial: string;
+  onSave: (text: string) => void;
+  onEscape: () => void;
+  saveLabel?: string;
+}) {
+  const [text, setText] = useState(initial);
+  const id = useId();
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      onSave(text);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+    }
+  };
+  return (
+    <div className="replay-bm-input">
+      <label className="visually-hidden" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        // Opened by B or Edit: typing starts at once.
+        autoFocus
+        id={id}
+        maxLength={BOOKMARK_NOTE_MAX}
+        placeholder="A short note (optional)"
+        type="text"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <button className="replay-btn replay-bm-save" type="button" onClick={() => onSave(text)}>
+        {saveLabel}
+      </button>
+      <span aria-hidden="true" className="replay-bm-count">
+        {text.length} / {BOOKMARK_NOTE_MAX}
+      </span>
+    </div>
+  );
+}
+
+function BookmarkRow({
+  pin,
+  current,
+  onJump,
+  onEdit,
+  onRemove,
+}: {
+  pin: PinPlacement;
+  current: boolean;
+  onJump: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const { bookmark } = pin;
+  const when = bookmarkWhenText(bookmark);
+  return (
+    <li className={`replay-bm-row${current ? ' replay-bm-row-current' : ''}`}>
+      <button className="replay-bm-jump" type="button" onClick={onJump} aria-current={current ? 'true' : undefined}>
+        <span className="replay-bm-when">{when}</span>
+        <span className={bookmark.note ? 'replay-bm-note' : 'replay-bm-note replay-bm-none'}>{bookmark.note ?? 'No note'}</span>
+      </button>
+      <button aria-label={`Change the note of the bookmark at ${when}`} className="replay-bm-icon" title="Change the note" type="button" onClick={onEdit}>
+        <Pencil aria-hidden="true" />
+      </button>
+      <button aria-label={`Remove the bookmark at ${when}`} className="replay-bm-icon" title="Remove" type="button" onClick={onRemove}>
+        <X aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
+  const { marks, pins, enabled, editor } = bookmarks;
+  const [listOpen, setListOpen] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const listButtonRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const previous = neighbourPin(pins, index, -1);
+  const next = neighbourPin(pins, index, 1);
+
+  // A click outside, or Esc, closes the list.
+  useEffect(() => {
+    if (!listOpen) return undefined;
+    const onPointer = (event: PointerEvent) => {
+      if (!groupRef.current?.contains(event.target as Node)) setListOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setListOpen(false);
+      listButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [listOpen]);
+
+  if (!marks.ready) return null;
+
+  const closeField = (save: boolean, text = '') => {
+    if (save) void bookmarks.saveNote(text);
+    else bookmarks.closeEditor();
+    // Back to the button, so B and the arrow keys work again at once.
+    addRef.current?.focus({ preventScroll: true });
+  };
+
+  const disabledTitle = 'Bookmarks wait while the video export is open';
+  return (
+    <div ref={groupRef} aria-label="Bookmarks" className="replay-bm replay-wide-only" role="group">
+      <button
+        ref={addRef}
+        aria-keyshortcuts="B"
+        className="replay-btn replay-bm-add"
+        disabled={!enabled}
+        title={enabled ? 'Bookmark this moment (B)' : disabledTitle}
+        type="button"
+        onClick={() => {
+          setListOpen(false);
+          bookmarks.bookmarkNow();
+        }}
+      >
+        <Bookmark aria-hidden="true" className="replay-bm-glyph" />
+        Bookmark
+        <kbd aria-hidden="true">B</kbd>
+      </button>
+      {pins.length ? (
+        <span className="replay-bm-nav">
+          <button
+            aria-label="Previous bookmark"
+            className="replay-btn replay-bm-step"
+            disabled={!previous}
+            title="Previous bookmark"
+            type="button"
+            onClick={() => previous && bookmarks.seekTo(previous)}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <button
+            ref={listButtonRef}
+            aria-controls={listOpen ? listId : undefined}
+            aria-expanded={listOpen}
+            aria-haspopup="dialog"
+            className="replay-btn replay-bm-list-btn"
+            title="This game's bookmarks"
+            type="button"
+            onClick={() => setListOpen((open) => !open)}
+          >
+            <Bookmark aria-hidden="true" className="replay-bm-glyph replay-bm-filled" />
+            {bookmarkCountText(pins.length)}
+          </button>
+          <button
+            aria-label="Next bookmark"
+            className="replay-btn replay-bm-step"
+            disabled={!next}
+            title="Next bookmark"
+            type="button"
+            onClick={() => next && bookmarks.seekTo(next)}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+        </span>
+      ) : null}
+      <span aria-live="polite" className="replay-bm-status">
+        {marks.removed ? (
+          <>
+            Bookmark removed.{' '}
+            <button className="replay-bm-undo" type="button" onClick={() => void marks.undo()}>
+              Undo
+            </button>
+          </>
+        ) : null}
+      </span>
+      {marks.error ? (
+        <span className="replay-bm-error" role="alert">
+          {marks.error}
+        </span>
+      ) : null}
+
+      {editor ? (
+        <div aria-label="Bookmark note" className="replay-bm-pop replay-bm-field" role="dialog">
+          <p className="replay-bm-pop-title">
+            <Bookmark aria-hidden="true" className="replay-bm-glyph replay-bm-filled" />
+            {editor.isNew ? 'Bookmarked' : 'Bookmark'}
+            <span>{bookmarkWhenText(editor)}</span>
+          </p>
+          <NoteInput
+            initial={editor.bookmark?.note ?? ''}
+            label="Note for this bookmark"
+            onEscape={() => closeField(false)}
+            onSave={(text) => closeField(true, text)}
+          />
+          <p className="replay-bm-hint">
+            {editor.isNew ? 'Enter saves the note. Esc keeps the bookmark without one.' : 'Enter saves. Esc leaves the note as it was.'}
+          </p>
+        </div>
+      ) : null}
+
+      {listOpen && !editor ? (
+        <div aria-label="This game's bookmarks" className="replay-bm-pop replay-bm-list" id={listId} role="dialog">
+          <p className="replay-bm-pop-title">
+            <Bookmark aria-hidden="true" className="replay-bm-glyph replay-bm-filled" />
+            Bookmarks in this game
+          </p>
+          <ol>
+            {pins.map((pin) =>
+              editing === pin.bookmark.id ? (
+                <li key={pin.bookmark.id} className="replay-bm-row replay-bm-row-editing">
+                  <span className="replay-bm-when">{bookmarkWhenText(pin.bookmark)}</span>
+                  <NoteInput
+                    initial={pin.bookmark.note ?? ''}
+                    label={`Note for the bookmark at ${bookmarkWhenText(pin.bookmark)}`}
+                    onEscape={() => setEditing(null)}
+                    onSave={(text) => {
+                      setEditing(null);
+                      void saveListNote(bookmarks, pin.bookmark, text);
+                    }}
+                  />
+                </li>
+              ) : (
+                <BookmarkRow
+                  key={pin.bookmark.id}
+                  current={pin.index === index}
+                  pin={pin}
+                  onEdit={() => setEditing(pin.bookmark.id)}
+                  onJump={() => bookmarks.seekTo(pin)}
+                  onRemove={() => void marks.remove(pin.bookmark).catch(() => undefined)}
+                />
+              ),
+            )}
+          </ol>
+          <p className="replay-bm-hint">Press B to bookmark the moment on screen.</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+async function saveListNote(bookmarks: ReplayBookmarks, bookmark: ReplayBookmark, text: string) {
+  const note = cleanBookmarkNote(text);
+  if (note === bookmark.note) return;
+  await bookmarks.marks.setNote(bookmark.id, note).catch(() => undefined);
+}

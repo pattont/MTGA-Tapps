@@ -21,6 +21,10 @@
   white-space: nowrap;
 }
 
+.replay-scrub {
+  position: relative;
+}
+
 .replay-scrub-track {
   position: relative;
   height: 20px;
@@ -118,6 +122,347 @@
 .replay-shortcuts {
   color: var(--subtle);
   font-size: 0.72rem;
+}
+
+/* --- Bookmarks: the player's marks, in gold (teal stays for replay affordances) --- */
+
+/* The pins sit over the track (below the turn labels), each a button of its own. */
+.replay-scrub-pins {
+  position: absolute;
+  top: 14px;
+  right: 0;
+  left: 0;
+  height: 20px;
+  pointer-events: none;
+}
+
+.replay-pin {
+  position: absolute;
+  top: -5px;
+  width: 16px;
+  height: 18px;
+  margin-left: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.replay-pin-glyph {
+  display: block;
+  width: 12px;
+  height: 15px;
+  margin: 0 auto;
+  fill: currentColor;
+  stroke: var(--panel);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 35%));
+}
+
+.replay-pin:hover,
+.replay-pin-current {
+  color: var(--accent-strong);
+}
+
+.replay-pin:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Turn, time and note on hover and focus, kept inside the bar at its ends. */
+.replay-pin-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 70;
+  display: none;
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.replay-pin-start .replay-pin-tip {
+  left: -4px;
+  transform: none;
+}
+
+.replay-pin-end .replay-pin-tip {
+  right: -4px;
+  left: auto;
+  transform: none;
+}
+
+.replay-pin-tip b {
+  display: block;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.replay-pin:hover .replay-pin-tip,
+.replay-pin:focus-visible .replay-pin-tip {
+  display: block;
+}
+
+.replay-bm {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.replay-bm-glyph {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.replay-bm-filled {
+  fill: currentColor;
+}
+
+.replay-btn.replay-bm-add,
+.replay-btn.replay-bm-list-btn {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent-strong);
+}
+
+.replay-btn.replay-bm-add:hover:not(:disabled),
+.replay-btn.replay-bm-list-btn:hover,
+.replay-btn.replay-bm-list-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+}
+
+.replay-bm-add kbd {
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+
+.replay-bm-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.replay-btn.replay-bm-step {
+  padding-inline: 6px;
+}
+
+.replay-bm-step svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Empty, the live region stays in the page (so Undo is announced) but takes no room. */
+.replay-bm-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.replay-bm-status {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.replay-bm-undo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.replay-bm-error {
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+/* The note field and the list open above the controls, over the table. */
+.replay-bm-pop {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 65;
+  display: grid;
+  gap: 8px;
+  width: min(380px, calc(100vw - 48px));
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.replay-bm-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.replay-bm-pop-title .replay-bm-glyph {
+  color: var(--accent);
+}
+
+.replay-bm-pop-title span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.replay-bm-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.replay-bm-input input {
+  min-width: 0;
+  font-weight: 500;
+}
+
+.replay-btn.replay-bm-save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #1b1405;
+  font-weight: 700;
+}
+
+.replay-bm-count {
+  grid-column: 1 / -1;
+  justify-self: end;
+  color: var(--subtle);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-bm-hint {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.replay-bm-list ol {
+  display: grid;
+  gap: 2px;
+  max-height: min(320px, 45vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.replay-bm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+
+.replay-bm-row-current {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.replay-bm-row-editing {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.replay-bm-jump {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.replay-bm-jump:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.replay-bm-when {
+  color: var(--accent-strong);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-bm-note {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.replay-bm-none {
+  color: var(--subtle);
+  font-style: italic;
+}
+
+.replay-bm-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.replay-bm-icon:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.replay-bm-icon svg {
+  width: 15px;
+  height: 15px;
 }
 
 /* --- Table popover --- */

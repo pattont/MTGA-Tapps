@@ -7,6 +7,8 @@ import type { PlaybackClock, PlaybackSnapshot, PlaybackSpeed } from '../player';
 import { savePrefs } from '../prefs';
 import { openingEndIndex } from '../scrub';
 import type { ReplayStream } from '../types';
+import type { ReplayBookmarks } from '../hooks/useReplayBookmarks';
+import { BookmarkControls } from './BookmarkControls';
 import { ScrubBar } from './ScrubBar';
 
 interface ReplayControlsProps {
@@ -14,9 +16,11 @@ interface ReplayControlsProps {
   clock: PlaybackClock;
   snapshot: PlaybackSnapshot;
   goToTurnRef: RefObject<HTMLInputElement | null>;
+  /** The game's bookmarks: pins on the bar and the Bookmark controls (absent: none). */
+  bookmarks?: ReplayBookmarks;
 }
 
-export function ReplayControls({ stream, clock, snapshot, goToTurnRef }: ReplayControlsProps) {
+export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks }: ReplayControlsProps) {
   const [turnInput, setTurnInput] = useState('');
   const events = stream.events;
   // Counted from the first turn header: the opening deal is not part of playback.
@@ -39,7 +43,7 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef }: ReplayC
 
   return (
     <div className="replay-controls">
-      <ScrubBar stream={stream} clock={clock} snapshot={snapshot} />
+      <ScrubBar stream={stream} clock={clock} snapshot={snapshot} pins={bookmarks?.pins} onPin={bookmarks?.seekTo} />
       <div className="replay-controls-row">
         <div className="replay-transport" role="group" aria-label="Playback">
           <button type="button" className="replay-btn" onClick={() => clock.prevTurn()} title="Previous turn (J)">
@@ -106,6 +110,7 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef }: ReplayC
               />
             </label>
           </form>
+          {bookmarks ? <BookmarkControls bookmarks={bookmarks} index={snapshot.index} /> : null}
         </div>
         <div className="replay-counters" aria-live="off">
           <span>
@@ -114,7 +119,7 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef }: ReplayC
           <span>
             {formatClock(current?.t ?? 0)} / {formatClock(duration)}
           </span>
-          <span className="replay-shortcuts">Space play · ←/→ step · J/K turn · [ ] speed · Wheel zoom · T options</span>
+          <span className="replay-shortcuts">Space play · ←/→ step · J/K turn · [ ] speed · B bookmark · Wheel zoom · T options</span>
         </div>
       </div>
     </div>
