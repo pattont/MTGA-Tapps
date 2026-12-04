@@ -22,12 +22,15 @@ export function primaryType(type: string | null | undefined): string {
 /**
  * A hand's cards counted by type: lands first (the first thing a keep is
  * judged by), then the type with the most cards, a tie by name; Other last.
+ * A row with a `quantity` (a decklist line) counts that many cards.
  */
-export function handTypeCounts(cards: { type_category: string | null | undefined }[]): HandTypeCount[] {
+export function handTypeCounts(
+  cards: { type_category: string | null | undefined; quantity?: number }[],
+): HandTypeCount[] {
   const counts = new Map<string, number>();
   for (const card of cards) {
     const type = primaryType(card.type_category);
-    counts.set(type, (counts.get(type) ?? 0) + 1);
+    counts.set(type, (counts.get(type) ?? 0) + (card.quantity ?? 1));
   }
   const rank = (type: string) => (type === 'Land' ? 0 : type === 'Other' ? 2 : 1);
   return [...counts.entries()]

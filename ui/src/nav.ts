@@ -87,6 +87,7 @@ export const gameNavItems: AppNavItem[] = [
   { id: 'game-combat', label: 'Combat & Resources' },
   { id: 'game-life', label: 'Life Totals' },
   { id: 'game-opening-hand', label: 'Opening Hand' },
+  { id: 'game-deck', label: 'Your Deck' },
   { id: 'game-draws', label: 'Drawn Cards' },
   { id: 'game-played', label: 'Cards Played' },
   { id: 'game-opponent-cards', label: 'Opponent Deck' },

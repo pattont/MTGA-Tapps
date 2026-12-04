@@ -958,6 +958,14 @@ export interface GameCardRow {
   type_category: string;
 }
 
+/** One card of the deck a game was played with: main deck, sideboard or a Brawl commander. */
+export interface GameDeckCardRow {
+  display_name: string;
+  quantity: number;
+  type_category: string;
+  deck_zone: 'deck' | 'sideboard' | 'commander';
+}
+
 export interface GameOpeningHandRow extends GameCardRow {
   hand_position: number;
   copy_number: number;
@@ -1208,6 +1216,10 @@ export interface GameDetail {
   /** Local card picture urls for the kept hand, by display name; only the cards the tracker knows. */
   opening_hand_images?: Record<string, string>;
   mulligan_hands?: MulliganHand[];
+  /** The deck this game was played with (Your Deck); absent when no decklist was saved. */
+  deck_cards?: GameDeckCardRow[];
+  /** Local card picture urls for `deck_cards`, by display name; only the cards the tracker knows. */
+  deck_card_images?: Record<string, string>;
   drawn: GameDrawnCardRow[];
   draw_quality: GameDrawQuality;
   turn_timing: {

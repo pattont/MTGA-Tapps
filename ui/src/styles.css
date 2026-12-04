@@ -5906,6 +5906,193 @@ tbody tr:hover {
   }
 }
 
+/* ---- Your Deck: the game's deck as stacked cards (game page) ---- */
+
+/* Each card is its picture with the next laid over it, so only its title bar
+   shows (--deck-strip of the card's width); the last of a column shows whole.
+   Percent margins resolve against the column's content width, which is the
+   card's width (the count gutter is the column's padding). */
+.game-deck {
+  --deck-gutter: 22px;
+  --deck-card: 176px;
+  --deck-strip: 0.14;
+  --deck-gap: 14px;
+  container: game-deck / inline-size;
+  padding: 12px 16px 18px;
+}
+
+.game-deck-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 18px var(--deck-gap);
+}
+
+.game-deck-group {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.game-deck-heading {
+  margin: 0 0 8px var(--deck-gutter);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.game-deck-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px var(--deck-gap);
+}
+
+.game-deck-column {
+  width: calc(var(--deck-card) + var(--deck-gutter));
+  margin: 0;
+  padding: 0 0 0 var(--deck-gutter);
+  list-style: none;
+  /* A picture followed only by name strips would show its body below them:
+     the column ends where its last card does (room left for the hover ring). */
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.game-deck-card {
+  position: relative;
+}
+
+.game-deck-card-picture:not(:last-child) {
+  margin-bottom: calc((680% / 4.88 - var(--deck-strip) * 100%) * -1);
+}
+
+.game-deck-count {
+  position: absolute;
+  top: 0;
+  left: calc(var(--deck-gutter) * -1);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: var(--deck-gutter);
+  height: 100%;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* A picture's count sits level with its title bar, not the whole card. */
+.game-deck-card-picture .game-deck-count {
+  height: calc(var(--deck-strip) * 488% / 6.8);
+}
+
+.game-deck-link {
+  position: relative;
+  display: block;
+  border-radius: 4.75% / 3.5%;
+  color: inherit;
+  cursor: zoom-in;
+}
+
+.game-deck-link:hover,
+.game-deck-link:focus-visible {
+  outline: none;
+  text-decoration: none;
+}
+
+/* Hover and focus ring the part of the card that shows: the title bar of a
+   covered card, the whole of the last one or of a strip. */
+.game-deck-link::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  content: '';
+  pointer-events: none;
+}
+
+.game-deck-card-picture:not(:last-child) .game-deck-link::after {
+  bottom: auto;
+  height: calc(var(--deck-strip) * 488% / 6.8);
+}
+
+.game-deck-link:hover::after,
+.game-deck-link:focus-visible::after {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+.game-deck-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 488 / 680;
+  border-radius: 4.75% / 3.5%;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+}
+
+/* No picture yet: a title bar of the same height, name left, cost right. */
+.game-deck-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1 / var(--deck-strip);
+  min-height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.game-deck-strip-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-deck-strip .mana-cost {
+  flex: none;
+  font-size: 0.72rem;
+}
+
+/* The sideboard apart from the deck, under a thin rule. */
+.game-deck-sideboard {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.game-deck-empty {
+  margin: 0;
+  padding: 12px 16px 16px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Narrow: three columns across, then two. */
+@container game-deck (max-width: 760px) {
+  .game-deck-column {
+    --deck-card: min(176px, calc((100cqi - 2 * var(--deck-gap)) / 3 - var(--deck-gutter)));
+  }
+}
+
+@container game-deck (max-width: 480px) {
+  .game-deck-column {
+    --deck-card: max(
+      min(110px, 100cqi - var(--deck-gutter)),
+      min(176px, calc((100cqi - var(--deck-gap)) / 2 - var(--deck-gutter)))
+    );
+  }
+}
+
 /* How Games End: real tables so alignment matches every other table.
    Group rows are styled exactly like thead bars, tinted by result. */
 .outcome-reason-pair {

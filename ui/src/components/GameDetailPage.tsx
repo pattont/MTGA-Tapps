@@ -37,6 +37,7 @@ import {
   withScryShare,
 } from './CombatGroupColumns';
 import { CardLink } from './CardLink';
+import { GameDeckStacks } from './GameDeckStacks';
 import { OpeningHandCards } from './OpeningHandCards';
 import { ColorPips } from './ColorPips';
 import { CommanderVersus } from './CommanderPanel';
@@ -547,6 +548,7 @@ export function GameDetailPage({
           ...loadedDetail.opponent_cards,
           ...loadedDetail.opening_hand,
           ...loadedDetail.drawn,
+          ...(loadedDetail.deck_cards ?? []),
         ].map((row) => row.display_name),
       ),
     );
@@ -1330,6 +1332,23 @@ export function GameDetailPage({
           cards={detail.opening_hand}
           images={detail.opening_hand_images ?? {}}
           label={mulliganHands.length > 0 ? 'Kept hand' : 'Opening hand'}
+        />
+      </Section>
+
+      <Section
+        id="game-deck"
+        title="Your Deck"
+        description={
+          (detail.game.game_number ?? 1) > 1 && (detail.deck_cards?.length ?? 0) > 0
+            ? `The deck after sideboarding for game ${detail.game.game_number}.`
+            : undefined
+        }
+      >
+        <GameDeckStacks
+          cards={detail.deck_cards ?? []}
+          images={detail.deck_card_images ?? {}}
+          mana={manaCosts}
+          returnHash={gameRouteHash(detail.game.game_id, backHref)}
         />
       </Section>
 
