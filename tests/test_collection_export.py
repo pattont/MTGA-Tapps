@@ -52,9 +52,7 @@ def test_score_and_validate_prefers_the_known_heavy_block():
     clean = {i: 4 for i in range(2000, 2300)}  # 300 known ids
     junk = {i: 1 for i in range(500000, 500160)}  # 160 unknown ids
     anchors = [ce.Anchor(2000, 4), ce.Anchor(2001, 4)]
-    result = ce.score_and_validate(
-        [(clean, 0), (junk, 0)], anchors, known
-    )
+    result = ce.score_and_validate([(clean, 0), (junk, 0)], anchors, known)
     assert result == clean
 
 
@@ -433,20 +431,25 @@ def test_scan_does_not_return_early_on_a_deck_block(tmp_path):
     # Two more player 4-ofs so the anchor set is >= 3 (the override's floor).
     conn.executemany(
         "INSERT INTO game_deck_cards VALUES (?, ?, ?, ?, ?, ?)",
-        [("g1", "p1", 70000, "Anchor Three", "deck", 4),
-         ("g1", "p1", 70001, "Anchor Four", "deck", 4)],
+        [
+            ("g1", "p1", 70000, "Anchor Three", "deck", 4),
+            ("g1", "p1", 70001, "Anchor Four", "deck", 4),
+        ],
     )
     # The tracker knows the deck's cards (they've all been played).
     conn.executemany(
         "INSERT INTO cards VALUES (?, ?)",
-        [(2000 + i, f"card {i}") for i in range(58)] + [(90573, "Sheoldred"), (91234, "Bloodtithe")],
+        [(2000 + i, f"card {i}") for i in range(58)]
+        + [(90573, "Sheoldred"), (91234, "Bloodtithe")],
     )
     conn.commit()
 
     # Both blocks contain the anchor cards (90573/91234) — a deck object
     # always does, which is exactly why anchors alone can't identify the
     # collection.
-    deck_pairs = [(90573, 4), (91234, 4), (70000, 4), (70001, 4)] + [(2000 + i, (i % 4) + 1) for i in range(56)]
+    deck_pairs = [(90573, 4), (91234, 4), (70000, 4), (70001, 4)] + [
+        (2000 + i, (i % 4) + 1) for i in range(56)
+    ]
     collection_pairs = [(90573, 4), (91234, 4), (70000, 4), (70001, 4)] + [
         (2000 + i, (i % 4) + 1) for i in range(5996)
     ]
@@ -569,9 +572,7 @@ def test_rebalance_links_empty_without_the_columns(tmp_path):
 
 
 def _entries(n):
-    return [
-        ce.CollectionEntry(4, f"Card {i}", "DMU", str(i + 1), [10_000 + i]) for i in range(n)
-    ]
+    return [ce.CollectionEntry(4, f"Card {i}", "DMU", str(i + 1), [10_000 + i]) for i in range(n)]
 
 
 def test_resolve_scryfall_ids_batches_and_caches(tmp_path):
@@ -610,9 +611,7 @@ def test_resolve_scryfall_ids_survives_network_failure(tmp_path):
     def broken_fetch(identifiers):
         raise OSError("offline")
 
-    ids = ce.resolve_scryfall_ids(
-        _entries(3), cache_path=tmp_path / "c.json", fetch=broken_fetch
-    )
+    ids = ce.resolve_scryfall_ids(_entries(3), cache_path=tmp_path / "c.json", fetch=broken_fetch)
     assert ids == {}  # degraded, not raised — the CSV still exports by name
 
 
@@ -625,8 +624,14 @@ def test_write_archidekt_csv_includes_scryfall_ids(tmp_path):
     out = tmp_path / "collection.csv"
     ce.write_archidekt_csv(entries, out, scryfall_ids=ids)
     lines = out.read_text().splitlines()
-    assert lines[0] == "Quantity,Name,Edition Code,Collector Number,Scryfall ID,Condition,Language,Foil"
-    assert '4,"Sheoldred, the Apocalypse",dmu,107,8c1ffe10-fc26-4e43-b9ba-d4a53a6ac9f9,NM,English,' in lines[1]
+    assert (
+        lines[0]
+        == "Quantity,Name,Edition Code,Collector Number,Scryfall ID,Condition,Language,Foil"
+    )
+    assert (
+        '4,"Sheoldred, the Apocalypse",dmu,107,8c1ffe10-fc26-4e43-b9ba-d4a53a6ac9f9,NM,English,'
+        in lines[1]
+    )
     # Unresolved rows keep name+set so they still import.
     assert lines[2].startswith("2,Mystery Card,zzz,9,,")
 
@@ -643,8 +648,12 @@ def test_resolve_scryfall_ids_falls_back_to_name_when_collector_mismatches(tmp_p
         for ident in identifiers:
             if "name" in ident:  # name passes always hit
                 data.append(
-                    {"id": f"uuid-{ident['name']}", "set": ident.get("set", "xxx"),
-                     "collector_number": "1", "name": ident["name"]}
+                    {
+                        "id": f"uuid-{ident['name']}",
+                        "set": ident.get("set", "xxx"),
+                        "collector_number": "1",
+                        "name": ident["name"],
+                    }
                 )
             # set+collector identifiers all miss (the mismatch case)
         return {"data": data}
@@ -673,9 +682,14 @@ def test_resolve_scryfall_ids_one_failed_batch_does_not_strand_the_rest(tmp_path
             raise OSError("blip")  # first batch fails
         return {
             "data": [
-                {"id": f"uuid-{i['collector_number']}", "set": i["set"],
-                 "collector_number": i["collector_number"], "name": f"Card {int(i['collector_number']) - 1}"}
-                for i in identifiers if "collector_number" in i
+                {
+                    "id": f"uuid-{i['collector_number']}",
+                    "set": i["set"],
+                    "collector_number": i["collector_number"],
+                    "name": f"Card {int(i['collector_number']) - 1}",
+                }
+                for i in identifiers
+                if "collector_number" in i
             ]
         }
 
@@ -758,3 +772,73 @@ def test_collection_not_found_reports_what_the_scan_saw(tmp_path):
     assert (round_trip.anchors, round_trip.largest) == (err.anchors, err.largest)
     assert "2 of your deck cards" in err.summary()
     assert "none of your deck cards" in ce.CollectionNotFound().summary()
+
+
+def test_block_holding_tokens_is_not_the_collection():
+    """A user's export (December 2026) was 563 entries, 560 of them at
+    quantity 3, with tokens among them (Officer, Treasure): another
+    card-keyed table in Arena's memory, bigger than their real collection.
+    Arena never keeps tokens in the collection, so a block holding them is
+    rejected and the real collection, smaller here, wins."""
+    anchors = [ce.Anchor(2000 + i, 4) for i in range(4)]
+    tokens = set(range(9000, 9100))
+    table = {i: 3 for i in range(2000, 2463)}
+    table.update({t: 3 for t in tokens})  # 563 entries, 100 of them tokens
+    collection = {i: (i % 4) + 1 for i in range(2000, 2400)}
+    known = set(range(2000, 2010))
+    assert ce.score_and_validate([(table, 0)], anchors, known, token_ids=tokens) is None
+    assert (
+        ce.score_and_validate([(table, 0), (collection, 0)], anchors, known, token_ids=tokens)
+        == collection
+    )
+    # Without Arena's card DB there is no token list: behaviour as before.
+    assert ce.score_and_validate([(table, 0), (collection, 0)], anchors, known) == table
+
+
+def test_a_stray_token_id_does_not_reject_the_collection():
+    anchors = [ce.Anchor(2000 + i, 4) for i in range(4)]
+    collection = {i: (i % 4) + 1 for i in range(2000, 2400)}
+    collection[9000] = 1  # one int that happens to be a token's id
+    assert ce.score_and_validate([(collection, 0)], anchors, set(), token_ids={9000}) == collection
+
+
+def test_token_arena_ids_reads_arena_card_db(tmp_path):
+    db = tmp_path / "Raw_CardDatabase_fake.mtga"
+    conn = sqlite3.connect(db)
+    conn.execute('CREATE TABLE "Cards" (GrpId INTEGER, IsToken INTEGER)')
+    conn.executemany('INSERT INTO "Cards" VALUES (?, ?)', [(90573, 0), (106909, 1), (94178, 1)])
+    conn.commit()
+    conn.close()
+    assert ce.token_arena_ids(db) == {106909, 94178}
+    assert ce.token_arena_ids(tmp_path / "missing.mtga") == set()
+    assert ce.token_arena_ids(None) == set()
+
+
+def test_run_scan_cli_passes_arena_tokens_to_the_scan(tmp_path, monkeypatch):
+    db = tmp_path / "tracker.sqlite3"
+    sqlite3.connect(db).close()
+    card_db = tmp_path / "Raw_CardDatabase_fake.mtga"
+    conn = sqlite3.connect(card_db)
+    conn.execute('CREATE TABLE "Cards" (GrpId INTEGER, IsToken INTEGER)')
+    conn.execute('INSERT INTO "Cards" VALUES (106909, 1)')
+    conn.commit()
+    conn.close()
+    out = tmp_path / "out.json"
+    seen = {}
+
+    def fake_scan(_conn, **kwargs):
+        seen.update(kwargs)
+        return {90573: 4}
+
+    monkeypatch.setattr(ce, "scan_collection", fake_scan)
+    code = ce.run_scan_cli(["--scan-json", str(db), str(out), "--card-db", str(card_db)])
+    assert code == 0
+    assert seen["token_ids"] == {106909}
+
+
+def test_scan_helper_command_carries_the_card_db(monkeypatch):
+    from mtga_tracker import collection_api
+
+    monkeypatch.delattr(collection_api.sys, "frozen", raising=False)
+    command = collection_api._scan_helper_command("db", "out", card_db="cards.mtga")
+    assert command[-2:] == ["--card-db", "cards.mtga"]

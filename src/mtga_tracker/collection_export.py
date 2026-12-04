@@ -63,6 +63,12 @@ EARLY_ACCEPT_MIN_SIZE = 1000
 #: card). A block whose values are mostly above four is one of those.
 PLAYSET_MAX = 4
 MIN_PLAYSET_SHARE = 0.9
+#: Arena never keeps tokens in the collection, but other card-keyed tables in
+#: its memory hold them (one export read 563 entries, nearly all at quantity
+#: 3, with Officer and Treasure tokens among them, and was bigger than the
+#: player's real collection). A block with more token ids than a stray
+#: coincidence or two is one of those tables.
+MAX_STRAY_TOKENS = 2
 SCAN_WINDOW_BYTES = 8 * 1024 * 1024  # ±4 MB read around each anchor hit
 MAX_REGION_BYTES = 256 * 1024 * 1024  # skip huge regions to bound the scan
 
@@ -239,10 +245,7 @@ class WindowsMemory:
             # ever read a byte.
             base = int(info.BaseAddress or 0)
             region_size = int(info.RegionSize or 0)
-            if (
-                info.State == self._MEM_COMMIT
-                and (info.Protect & self._PAGE_READABLE)
-            ):
+            if info.State == self._MEM_COMMIT and (info.Protect & self._PAGE_READABLE):
                 yield base, region_size
             address = base + max(region_size, 0x1000)
 
@@ -361,6 +364,7 @@ def score_and_validate(
     known_ids: Set[int],
     *,
     strict: bool = False,
+    token_ids: Optional[Set[int]] = None,
 ) -> Optional[Dict[int, int]]:
     """Pick the best candidate block and validate it, or return None.
 
@@ -368,8 +372,9 @@ def score_and_validate(
     (id, qty) anchor matches, anchor ids present, size, and few duplicates —
     with zero-duplicate blocks preferred outright in the tiebreak. The winner
     must clear sanity checks: enough entries, mostly-known ids, a believable
-    total quantity, and a low duplicate rate. ``strict`` raises the bar for
-    the anchorless fallback path.
+    total quantity, a low duplicate rate, and no tokens (``token_ids``, from
+    Arena's card DB; without it that check is skipped). ``strict`` raises the
+    bar for the anchorless fallback path.
     """
     anchor_pairs = {(a.arena_id, a.quantity) for a in anchors}
     anchor_ids = {a.arena_id for a in anchors}
@@ -409,7 +414,7 @@ def score_and_validate(
     # lower-ranked candidate is the real collection — validate down the list
     # instead of giving only the winner a chance.
     for block, _score, _exact, _known, dupes in scored:
-        if _validate_block(block, dupes, known_ids, anchor_ids, strict=strict):
+        if _validate_block(block, dupes, known_ids, anchor_ids, strict=strict, token_ids=token_ids):
             return block
     return None
 
@@ -426,6 +431,7 @@ def _validate_block(
     anchor_ids: Set[int] = frozenset(),
     *,
     strict: bool,
+    token_ids: Optional[Set[int]] = None,
 ) -> bool:
     if not block:
         return False
@@ -442,6 +448,8 @@ def _validate_block(
     if duplicates > max(25, int(len(block) * 0.05)):
         return False
     if not _holds_card_counts(block):
+        return False
+    if token_ids and sum(1 for k in block if k in token_ids) > MAX_STRAY_TOKENS:
         return False
     # Several of the player's OWN cards clustered in one block is decisive
     # even when the block is mostly cards the tracker has never seen played —
@@ -521,6 +529,40 @@ def derive_anchors(conn, limit: int = 24) -> List[Anchor]:
     return [Anchor(arena_id, most, name) for arena_id, _decks, most, name in ranked[:limit]]
 
 
+def token_arena_ids(card_db_path) -> Set[int]:
+    """Every GrpId Arena's card DB marks as a token (``IsToken``).
+
+    Opened read-only with the stdlib so the elevated macOS helper can read it
+    too. Empty when the path is missing or the DB has no such column: the
+    scan then runs without its token check, as before.
+    """
+    if not card_db_path:
+        return set()
+    import sqlite3
+    from pathlib import Path
+
+    path = Path(card_db_path)
+    if not path.is_file():
+        return set()
+    try:
+        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return set()
+    try:
+        rows = conn.execute('SELECT "GrpId" FROM "Cards" WHERE "IsToken" = 1').fetchall()
+    except sqlite3.Error:
+        return set()
+    finally:
+        conn.close()
+    out: Set[int] = set()
+    for (value,) in rows:
+        try:
+            out.add(int(value))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def known_arena_ids(conn) -> Set[int]:
     """Every arena_id the tracker has ever recorded — the 'known-id' set the
     scan scores candidate blocks against."""
@@ -559,6 +601,7 @@ def scan_collection(
     *,
     memory=None,
     progress: ProgressFn = _noop,
+    token_ids: Optional[Set[int]] = None,
 ) -> Dict[int, int]:
     """Attach to MTGA and return the collection as ``{arena_id: quantity}``.
 
@@ -567,6 +610,9 @@ def scan_collection(
     extracted. The best block that validates wins. If no anchor hits (or none
     validates), an anchorless full-region sweep with a stricter bar runs as
     a fallback. Reports percentage progress so the UI can show real motion.
+
+    ``token_ids`` (Arena's token GrpIds, ``token_arena_ids``) rule out the
+    other card-keyed tables Arena keeps, which hold tokens.
 
     Raises ProcessNotFound when MTGA is not running, PermissionError when its
     memory can't be read, and CollectionNotFound when no valid block is found.
@@ -582,7 +628,9 @@ def scan_collection(
     id_patterns = [struct.pack("<I", a.arena_id) for a in anchors]
 
     progress("Reading Arena's memory…")
-    regions = [(addr, size) for addr, size in mem.readable_regions() if 0 < size <= MAX_REGION_BYTES]
+    regions = [
+        (addr, size) for addr, size in mem.readable_regions() if 0 < size <= MAX_REGION_BYTES
+    ]
     total = len(regions) or 1
 
     # Pass 1: locate the collection near where the player's own cards cluster.
@@ -627,15 +675,15 @@ def scan_collection(
                 blocks.extend(extracted)
                 found_new = True
         if found_new:
-            result = score_and_validate(blocks, anchors, known)
+            result = score_and_validate(blocks, anchors, known, token_ids=token_ids)
             if result is not None and len(result) >= EARLY_ACCEPT_MIN_SIZE:
                 progress(f"Mapping {len(result)} cards…")
                 return result
-    result = score_and_validate(blocks, anchors, known)
+    result = score_and_validate(blocks, anchors, known, token_ids=token_ids)
     if result is not None:
         progress(f"Mapping {len(result)} cards…")
         return result
-    largest = max((len(b) for b, _dupes in blocks if _holds_card_counts(b)), default=0)
+    largest = max((len(b) for b, _dupes in blocks if _counts_as_cards(b, token_ids)), default=0)
     first_pass_blocks = len(blocks)
 
     # Pass 2: anchorless full sweep — only reached when nothing matched an
@@ -650,7 +698,7 @@ def scan_collection(
         except OSError:
             continue
         blocks.extend(extract_blocks(data))
-    result = score_and_validate(blocks, anchors, known, strict=True)
+    result = score_and_validate(blocks, anchors, known, strict=True, token_ids=token_ids)
     if result is not None:
         progress(f"Mapping {len(result)} cards…")
         return result
@@ -659,8 +707,15 @@ def scan_collection(
         anchors=len(anchors),
         anchor_hits=anchor_hits,
         blocks=first_pass_blocks + len(blocks),
-        largest=max([largest] + [len(b) for b, _dupes in blocks if _holds_card_counts(b)]),
+        largest=max([largest] + [len(b) for b, _dupes in blocks if _counts_as_cards(b, token_ids)]),
     )
+
+
+def _counts_as_cards(block: Dict[int, int], token_ids: Optional[Set[int]]) -> bool:
+    """A block that could be a card list, for the failure report's size."""
+    if token_ids and sum(1 for k in block if k in token_ids) > MAX_STRAY_TOKENS:
+        return False
+    return _holds_card_counts(block)
 
 
 def _cluster_positions(positions: List[int]) -> List[int]:
@@ -814,7 +869,9 @@ def aggregate(
     return sorted(merged.values(), key=lambda e: (e.name, e.set))
 
 
-def write_json(entries: List[CollectionEntry], path, *, database_size: int = 0, now: str = "") -> None:
+def write_json(
+    entries: List[CollectionEntry], path, *, database_size: int = 0, now: str = ""
+) -> None:
     data = {
         "export_date": now,
         "total_unique": len(entries),
@@ -973,13 +1030,11 @@ def resolve_scryfall_ids(
         skipped = [e for e in work if build_identifier(e, mode) is None]
         unresolved: List[CollectionEntry] = list(skipped)
         batches = [
-            items[i : i + SCRYFALL_BATCH_SIZE]
-            for i in range(0, len(items), SCRYFALL_BATCH_SIZE)
+            items[i : i + SCRYFALL_BATCH_SIZE] for i in range(0, len(items), SCRYFALL_BATCH_SIZE)
         ]
         for batch in batches:
             progress(
-                f"Looking up Scryfall IDs… ({total_new} new cards, "
-                f"request {requests_done + 1})"
+                f"Looking up Scryfall IDs… ({total_new} new cards, " f"request {requests_done + 1})"
             )
             try:
                 payload = fetch([identifier for _e, identifier in batch])
@@ -1103,8 +1158,10 @@ def run_scan_cli(argv: Optional[Sequence[str]] = None) -> int:
 
     parser = argparse.ArgumentParser(prog="mtga_tracker.collection_export")
     parser.add_argument("--scan-json", nargs=2, metavar=("DB", "OUT"), required=True)
+    parser.add_argument("--card-db", default=None, metavar="ARENA_CARD_DB")
     args = parser.parse_args(list(argv) if argv is not None else None)
     db_path, out_path = args.scan_json
+    token_ids = token_arena_ids(args.card_db)
 
     # Progress goes to a sidecar file the (unprivileged) dashboard polls while
     # this elevated helper runs — osascript's blocking call hides our stdout.
@@ -1123,7 +1180,7 @@ def run_scan_cli(argv: Optional[Sequence[str]] = None) -> int:
         print("ERROR db_unreadable", file=sys.stderr)
         return 3
     try:
-        collection = scan_collection(conn, progress=progress)
+        collection = scan_collection(conn, progress=progress, token_ids=token_ids)
     except ProcessNotFound:
         print("ERROR arena_not_running", file=sys.stderr)
         return 4

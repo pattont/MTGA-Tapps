@@ -141,6 +141,11 @@ def _run_export(
     else:
         progress("Using the last scan…")
 
+    # A token is never part of the collection; one that slipped through as a
+    # stray id would be an odd row in the file.
+    tokens = ce.token_arena_ids(_arena_card_db_path())
+    if tokens:
+        collection = {k: v for k, v in collection.items() if k not in tokens}
     progress(f"Mapping {len(collection)} cards…")
     metadata, rebalanced, arena_db_found = _load_metadata(db_path)
     entries = ce.aggregate(collection, metadata, rebalanced=rebalanced)
@@ -168,9 +173,7 @@ def _run_export(
             cache_path=DATA_DIR / "scryfall_id_cache.json",
             progress=progress,
         )
-        unresolved_ids = sum(
-            1 for e in entries if not scryfall_ids.get(ce._entry_cache_key(e))
-        )
+        unresolved_ids = sum(1 for e in entries if not scryfall_ids.get(ce._entry_cache_key(e)))
         writer(entries, out_path, scryfall_ids=scryfall_ids)
     else:
         writer(entries, out_path)
@@ -218,9 +221,10 @@ def _scan(db_path: Optional[Path], progress) -> Dict[int, int]:
     import sqlite3
 
     progress("Attaching to MTG Arena…")
+    token_ids = ce.token_arena_ids(_arena_card_db_path())
     conn = _readonly_conn(db_path)
     try:
-        return ce.scan_collection(conn, progress=progress)
+        return ce.scan_collection(conn, progress=progress, token_ids=token_ids)
     except ce.ProcessNotFound:
         raise _ExportError("arena_not_running", _ERROR_TEXT["arena_not_running"])
     except PermissionError:
@@ -244,13 +248,16 @@ def _scan_macos_elevated(db_path: Optional[Path], progress) -> Dict[int, int]:
     resolved_db = str(_resolve_db_path(db_path))
     out_fd, out_name = tempfile.mkstemp(prefix="mtga-collection-", suffix=".json")
     os.close(out_fd)
-    inner = " ".join(_sh_quote(part) for part in _scan_helper_command(resolved_db, out_name))
+    card_db = _arena_card_db_path()
+    command = _scan_helper_command(resolved_db, out_name, card_db=str(card_db) if card_db else None)
+    inner = " ".join(_sh_quote(part) for part in command)
     env_prefix = ""
     src_root = _module_src_root()
     if src_root:
         env_prefix = f"PYTHONPATH={_sh_quote(src_root)} "
     script = (
-        'do shell script "' + (env_prefix + inner).replace("\\", "\\\\").replace('"', '\\"')
+        'do shell script "'
+        + (env_prefix + inner).replace("\\", "\\\\").replace('"', '\\"')
         + '" with administrator privileges'
     )
     progress_name = out_name + ".progress"
@@ -419,6 +426,24 @@ def _load_metadata(
     return metadata, rebalanced, arena_db_found
 
 
+def _arena_card_db_path() -> Optional[Path]:
+    """Arena's Raw_CardDatabase, found as ``_load_metadata`` finds it; None
+    when it can't be found (the scan then runs without its token check)."""
+    try:
+        from .card_database import CardDatabase
+
+        log_path = None
+        try:
+            from .log_parser import MTGALogParser
+
+            log_path = MTGALogParser._find_log_path()
+        except Exception:
+            log_path = None
+        return CardDatabase(log_path=log_path)._resolve_mtga_db_path()
+    except Exception:
+        return None
+
+
 def _resolve_db_path(db_path: Optional[Path]) -> Path:
     if db_path is not None:
         return Path(db_path)
@@ -448,12 +473,18 @@ def _readonly_conn(db_path: Optional[Path]):
     return sqlite3.connect(f"file:{Path(resolved).as_posix()}?mode=ro", uri=True)
 
 
-def _scan_helper_command(db_path: str, out_path: str) -> List[str]:
+def _scan_helper_command(
+    db_path: str, out_path: str, *, card_db: Optional[str] = None
+) -> List[str]:
     """argv for the elevated scan helper. A frozen build's sys.executable is
-    the tracker binary itself, which has no ``-m``; it takes the scan flag."""
+    the tracker binary itself, which has no ``-m``; it takes the scan flag.
+    ``card_db`` is Arena's card DB, found here (the helper runs as root, whose
+    home is not the player's), from which the helper reads the token ids."""
     from .collection_export import COLLECTION_SCAN_FLAG
 
     scan_args = ["--scan-json", db_path, out_path]
+    if card_db:
+        scan_args += ["--card-db", card_db]
     if getattr(sys, "frozen", False):
         return [sys.executable, COLLECTION_SCAN_FLAG, *scan_args]
     return [sys.executable or "python3", "-m", "mtga_tracker.collection_export", *scan_args]

@@ -111,6 +111,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 
 - Traditional Draft and Traditional Sealed matches are recorded as best-of-three. They were labelled best-of-one.
 - **Sideboarding no longer changes your deck.** On a deck's page, the cards you swap in for games 2 and 3 of a Best-of-3 no longer make a new deck version, show as your current list or count as cut cards. The deck's list, Copy Arena Deck, colors and land ratio come from the main deck you registered, and games 2 and 3 count in that version's record. The swaps stay under Sideboarding (Bo3).
+- **Collection export no longer writes another of Arena's card tables as your collection.** A scan could find a table of hundreds of cards at 3 copies each, tokens such as Treasure among them, and export it in place of a smaller real collection. Arena never keeps tokens in your collection, so a list that holds them is now skipped, and tokens never reach an export file.
 
 ### Deck AI and Buy on Paper
 
