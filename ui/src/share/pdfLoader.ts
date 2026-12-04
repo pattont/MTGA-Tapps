@@ -10,6 +10,10 @@ export interface GameReportOptions {
   hideOpponentName: boolean;
   /** The game's newest saved AI Coach answer, printed on its own pages; left out, the report has none. */
   review?: AiSavedReview | null;
+  /** Every recorded game of the game's best-of-three match in one file (`<base>-match.pdf`); left out, the one game. */
+  wholeMatch?: boolean;
+  /** With `wholeMatch`: the other games' saved AI Coach answers, by game id. */
+  otherReviews?: Record<string, AiSavedReview>;
 }
 
 export const PDF_NOT_LOADED = 'Could not load the PDF maker. Reload the page and try again.';

@@ -394,7 +394,20 @@ function Hero({ t, m, images }: { t: ReportTheme; m: ReportModel; images: Report
   );
 }
 
-export function PageOne({ t, m, images, withEnding }: { t: ReportTheme; m: ReportModel; images: ReportImages; withEnding: boolean }) {
+export function PageOne({
+  t,
+  m,
+  images,
+  withEnding,
+  label,
+}: {
+  t: ReportTheme;
+  m: ReportModel;
+  images: ReportImages;
+  withEnding: boolean;
+  /** The header's label; "GAME REPORT" when left out. */
+  label?: string;
+}) {
   const dark = t.name === 'dark';
   return (
     <Page size="LETTER" style={{ backgroundColor: t.bg, color: t.text, fontFamily: TEXT_FONT, paddingTop: PAGE_TOP, paddingBottom: PAGE_BOTTOM, paddingHorizontal: MARGIN }}>
@@ -408,7 +421,7 @@ export function PageOne({ t, m, images, withEnding }: { t: ReportTheme; m: Repor
         <Notes t={t} m={m} />
       </View>
       <Footer t={t} />
-      <Header t={t} dateText={m.dateText} overArt={dark} />
+      <Header t={t} dateText={m.dateText} overArt={dark} label={label} />
     </Page>
   );
 }

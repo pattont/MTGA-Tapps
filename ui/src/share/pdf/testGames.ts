@@ -2,7 +2,7 @@
  * Invented games for the report's tests: every kind of game the report must
  * handle. No real player names.
  */
-import type { AiSavedReview, GameDetail, GameTimelineRow } from '../../api';
+import type { AiSavedReview, GameDetail, GameTimelineRow, MatchGameRow } from '../../api';
 import type { GameShare } from './model';
 
 type Lives = [number, number];
@@ -290,4 +290,56 @@ export function savedReview(changes: Partial<AiSavedReview> = {}, say = ''): AiS
     usage: null,
     ...changes,
   };
+}
+
+/**
+ * A best-of-three match of baseDetail's game, one game per outcome given:
+ * `game-1`, `game-2`, ... on the same invented decks and players, the player
+ * on the play in odd games; the match's stored result is two game wins'.
+ * `rows` is the game payload's `match_games`.
+ */
+export function bo3Match(outcomes: Array<'win' | 'loss'> = ['win', 'loss', 'win']): {
+  rows: MatchGameRow[];
+  games: { detail: GameDetail; share: GameShare }[];
+} {
+  const rows: MatchGameRow[] = outcomes.map((outcome, index) => ({
+    game_id: `game-${index + 1}`,
+    game_number: index + 1,
+    outcome,
+    started_at: `2026-08-12T21:${String(5 + index * 12).padStart(2, '0')}:00`,
+    duration_seconds: 600 + index * 60,
+    total_turns: 6,
+  }));
+  const count = (side: string) => outcomes.filter((outcome) => outcome === side).length;
+  const stored = count('win') >= 2 ? 'win' : count('loss') >= 2 ? 'loss' : null;
+  const games = outcomes.map((outcome, index) => {
+    const detail = baseDetail();
+    const onPlay = index % 2 === 0;
+    detail.game = {
+      ...detail.game,
+      game_id: rows[index].game_id,
+      match_id: 'match-bo3',
+      game_number: index + 1,
+      started_at: rows[index].started_at ?? detail.game.started_at,
+      duration_seconds: rows[index].duration_seconds,
+      outcome,
+      outcome_reason: outcome === 'win' ? 'Opponent reached 0 life' : 'You conceded',
+      raw_format: 'Traditional_Ladder',
+      format_label: 'Standard Best-of-3 (Ranked)',
+      best_of: 3,
+    };
+    detail.match_games = rows;
+    detail.player.went_first = onPlay ? 1 : 0;
+    detail.opponent.went_first = onPlay ? 0 : 1;
+    detail.annotation = { game_id: rows[index].game_id, note: `Game ${index + 1}: kept seven.`, tags: [] };
+    if (index > 0) detail.sideboard_changes = { added: ['2x Negate', '1x Duress'], removed: ['2x Opt', '1x Spell Pierce'] };
+    if (outcome === 'loss') {
+      detail.player.ending_life = 6;
+      detail.opponent.ending_life = 14;
+      detail.timeline = detail.timeline.slice(0, -2);
+    }
+    const share: GameShare = { ...baseShare(), game_id: rows[index].game_id, outcome_reason: detail.game.outcome_reason, match_result: stored };
+    return { detail, share };
+  });
+  return { rows, games };
 }

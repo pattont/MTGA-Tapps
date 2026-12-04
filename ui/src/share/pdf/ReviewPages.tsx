@@ -39,7 +39,19 @@ function Body({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
   );
 }
 
-export function ReviewPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
+export function ReviewPages({
+  t,
+  m,
+  heading = 'AI Coach',
+  label,
+}: {
+  t: ReportTheme;
+  m: ReportModel;
+  /** The page's title ("Game 2 · AI Coach" in a whole match's file). */
+  heading?: string;
+  /** The header's label; "GAME REPORT" when left out. */
+  label?: string;
+}) {
   const row = m.review;
   if (!row) return null;
   return (
@@ -47,7 +59,7 @@ export function ReviewPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
       <View fixed style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 9 }}>
         <Text
           style={{ fontSize: 16.5, fontWeight: 800, color: t.text, letterSpacing: -0.3 }}
-          render={({ subPageNumber }) => (subPageNumber > 1 ? 'AI Coach, continued' : 'AI Coach')}
+          render={({ subPageNumber }) => (subPageNumber > 1 ? `${heading}, continued` : heading)}
         />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -3, marginBottom: 3 }}>
@@ -57,7 +69,7 @@ export function ReviewPages({ t, m }: { t: ReportTheme; m: ReportModel }) {
       <Text style={{ fontSize: 7.5, color: t.subtle, lineHeight: 1.35, marginBottom: 11 }}>{OPINION_NOTE}</Text>
       <Body t={t} row={row} />
       <Footer t={t} />
-      <Header t={t} dateText={m.dateText} />
+      <Header t={t} dateText={m.dateText} label={label} />
     </Page>
   );
 }

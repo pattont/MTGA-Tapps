@@ -128,18 +128,30 @@ export function Wordmark({ t, size }: { t: ReportTheme; size: number }) {
 
 /**
  * The brand header, drawn on every page: the wordmark and the five mana
- * symbols, then "GAME REPORT", the date and "Page x of y". Fixed and placed
- * absolutely, so a page that runs on (a long note, a long game) keeps it.
+ * symbols, then "GAME REPORT" (`label`: "MATCH REPORT" in a whole match's
+ * file), the date and "Page x of y", counted through the whole file. Fixed
+ * and placed absolutely, so a page that runs on (a long note, a long game)
+ * keeps it.
  */
-export function Header({ t, dateText, overArt = false }: { t: ReportTheme; dateText: string; overArt?: boolean }) {
+export function Header({
+  t,
+  dateText,
+  overArt = false,
+  label = 'GAME REPORT',
+}: {
+  t: ReportTheme;
+  dateText: string;
+  overArt?: boolean;
+  label?: string;
+}) {
   return (
     <>
-      {/* The rule under the header; not over the dark theme's card art on page 1. */}
+      {/* The rule under the header; not over the dark theme's card art on a game's page 1. */}
       <View
         fixed
         style={{ position: 'absolute', left: MARGIN, right: MARGIN, top: 80 }}
-        render={({ pageNumber }) =>
-          overArt && pageNumber === 1 ? null : <View style={{ height: 0.75, backgroundColor: t.border }} />
+        render={({ subPageNumber }) =>
+          overArt && subPageNumber === 1 ? null : <View style={{ height: 0.75, backgroundColor: t.border }} />
         }
       />
       <View
@@ -161,7 +173,7 @@ export function Header({ t, dateText, overArt = false }: { t: ReportTheme; dateT
           </View>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: 1.1, color: t.label }}>GAME REPORT</Text>
+          <Text style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: 1.1, color: t.label }}>{label}</Text>
           {dateText ? <Text style={{ fontSize: 11, fontWeight: 600, color: t.text, marginTop: 3 }}>{dateText}</Text> : null}
           <Text
             style={{ fontSize: 8, color: t.name === 'dark' ? '#bfc8d2' : t.subtle, marginTop: 3 }}

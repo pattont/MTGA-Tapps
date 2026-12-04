@@ -8,9 +8,10 @@ import { pdf } from '@react-pdf/renderer';
 import { describe, expect, it } from 'vitest';
 import type { FontSources } from './fonts';
 import { registerReportFonts } from './fonts';
+import { buildMatchReportModel } from './matchModel';
 import { buildReportModel, type ReportOptions } from './model';
-import { documentOf } from './render';
-import { baseDetail, baseShare, longGame, LONG_NOTE, savedReview } from './testGames';
+import { documentOf, matchDocumentOf } from './render';
+import { baseDetail, baseShare, bo3Match, longGame, LONG_NOTE, savedReview } from './testGames';
 
 const file = (name: string) => decodeURIComponent(new URL(`./fonts/${name}`, import.meta.url).pathname);
 const FONTS: FontSources = {
@@ -106,4 +107,34 @@ describe('game report PDF', () => {
     expect(out.pages).toBe(1);
     expect(out.links).toBe(1);
   }, 30_000);
+
+  it('draws a whole match in one file: the summary, then every game, in both themes', async () => {
+    registerReportFonts(FONTS);
+    for (const theme of ['light', 'dark'] as const) {
+      const match = bo3Match(['win', 'loss', 'win']);
+      const inputs = match.games.map((game, index) => ({
+        row: match.rows[index],
+        ...game,
+        review: index === 1 ? savedReview({ game_id: 'game-2' }) : null,
+      }));
+      const model = buildMatchReportModel(inputs, 'game-2', { theme, hideOpponentName: true });
+      const blob = await pdf(matchDocumentOf(model, { cards: {}, art: {} })).toBlob();
+      const text = new TextDecoder('latin1').decode(new Uint8Array(await blob.arrayBuffer()));
+      // Summary 1, game 1 two pages, game 2 three (its AI Coach answer), game 3 two.
+      expect((text.match(/\/Type \/Page\b(?!s)/g) ?? []).length).toBe(8);
+      expect((text.match(/\/URI \(https:\/\/tappstracker\.com\)/g) ?? []).length).toBe(8);
+      expect(titleOf(text)).toBe('Match report – Izzet Spells vs Opponent');
+    }
+    // Two games, no answers: summary and two pages each.
+    const two = bo3Match(['loss', 'loss']);
+    const model = buildMatchReportModel(
+      two.games.map((game, index) => ({ row: two.rows[index], ...game })),
+      'game-1',
+      { theme: 'light', hideOpponentName: false },
+    );
+    const blob = await pdf(matchDocumentOf(model, { cards: {}, art: {} })).toBlob();
+    const text = new TextDecoder('latin1').decode(new Uint8Array(await blob.arrayBuffer()));
+    expect((text.match(/\/Type \/Page\b(?!s)/g) ?? []).length).toBe(5);
+    expect(titleOf(text)).toBe('Match report – Izzet Spells vs Quillfeather');
+  }, 60_000);
 });
