@@ -135,7 +135,8 @@ describe('Replay bookmarks', () => {
   it('the button does the same, and Esc keeps the bookmark without a note', async () => {
     const server = stubServer();
     await renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Bookmark this moment' }));
+    // The controls draw once the game's bookmarks are read, which can come after the scrub bar.
+    fireEvent.click(await screen.findByRole('button', { name: 'Bookmark this moment' }));
     const input = await screen.findByRole('textbox', { name: 'Note for this bookmark' });
     await waitFor(() => expect(server.posts).toHaveLength(1));
     fireEvent.change(input, { target: { value: 'not kept' } });
@@ -216,7 +217,7 @@ describe('Replay bookmarks', () => {
     await renderPage();
     fireEvent.click(screen.getByRole('button', { name: /Export video/ }));
     fireEvent.keyDown(window, { key: 'b' });
-    const button = screen.getByRole('button', { name: 'Bookmark this moment' });
+    const button = await screen.findByRole('button', { name: 'Bookmark this moment' });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title', expect.stringContaining('video export'));
     expect(screen.queryByRole('dialog', { name: 'Bookmark note' })).toBeNull();
