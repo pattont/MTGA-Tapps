@@ -1494,7 +1494,8 @@
 .share-pdf-match-other b { color: var(--pg-muted); }
 
 .share-pdf-match-contents {
-  border-left-width: 0.3cqi;
+  padding: 0;
+  border: 0;
   background: transparent;
 }
 
