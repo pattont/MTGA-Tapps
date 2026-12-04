@@ -1,18 +1,4 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Heart,
-  Hourglass,
-  Layers,
-  Mountain,
-  Play,
-  RefreshCw,
-  Repeat,
-  Share2,
-  Target,
-  Timer,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Heart, Hourglass, Layers, Mountain, Pencil, Play, RefreshCw, Repeat, Share2, Target, Timer } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
@@ -411,7 +397,7 @@ export function OpponentDeckTypeCard({
       title="Change the opponent deck name for this match"
       onClick={() => setEditing(true)}
     >
-      <span aria-hidden="true">✎</span>
+      <Pencil aria-hidden="true" />
     </button>
   ) : null;
   // No icon on the right: the pips are this card's picture, and the name gets

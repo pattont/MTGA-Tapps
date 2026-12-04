@@ -98,7 +98,7 @@ export function GameReasons({
       ) : null}
       <div className="review-actions">
         {!picking ? (
-          <button className="review-button review-button-ghost" type="button" onClick={() => setPicking(true)}>
+          <button className="review-chip review-chip-add" type="button" onClick={() => setPicking(true)}>
             <Plus aria-hidden="true" />
             Your own reason
           </button>

@@ -520,9 +520,10 @@ Primary code paths:
   rule), Manage reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
   "+ Your own reason" combobox, shared with Game Detail; from a win it adds the reason
   on the wins side) and `GameReasons.tsx` (Game Detail's Notes & Tags on a loss or a win
-  with `reason_options`, that side's: the chips and Nothing to learn, saved per click (Nothing to learn is the loss red,
-  `.review-chip-nothing` / `.review-button-nothing`: red text before the click, filled with a
-  check once marked, on the game page, the Review cards and Game details);
+  with `reason_options`, that side's: the chips and Nothing to learn, saved per click (Nothing to learn is a chip in the
+  loss red, `.review-chip-nothing`: red text before the click, filled with a check once
+  marked, on the game page, the Review cards and Game details; "+ Your own reason" is a
+  dashed chip, `.review-chip-add`);
   none on a draw). Styles: the `.review-*` block at the end of `styles.css`, a container
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
   by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body

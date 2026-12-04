@@ -12343,6 +12343,12 @@ select:not([multiple]):not([size]) {
   cursor: pointer;
 }
 
+.deck-name-change svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
 .deck-name-change:hover,
 .deck-name-change:focus-visible {
   border-color: var(--accent);
@@ -14602,18 +14608,33 @@ select:not([multiple]):not([size]) {
   height: 13px;
 }
 
+/* "+ Your own reason": a chip like the reasons it adds to, dashed because it is
+   not one yet. */
+.review-chip-add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
+}
+
+.review-chip-add:hover {
+  color: var(--text);
+}
+
+.review-chip-add svg {
+  width: 13px;
+  height: 13px;
+}
+
 /* Nothing to learn is a verdict on the whole game, not one of the reasons: the
    loss red (the W/L badges' colour), as text before the click and filled once
    it is marked, so it never reads as one more gold chip. */
-.review-chip-nothing,
-.review-button.review-button-nothing {
+.review-chip-nothing {
   border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
   background: transparent;
   color: var(--danger);
 }
 
-.review-chip-nothing:hover,
-.review-button.review-button-nothing:hover {
+.review-chip-nothing:hover {
   border-color: var(--danger);
   background: color-mix(in srgb, var(--danger) 8%, var(--panel));
 }

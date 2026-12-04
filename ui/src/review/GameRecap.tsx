@@ -338,7 +338,7 @@ export function GameRecap({
             />
             {loss.reasons.length === 0 ? (
               <button
-                className="review-button review-button-nothing"
+                className="review-chip review-chip-small review-chip-nothing"
                 type="button"
                 onClick={() => run(actions.onNothing(loss, true), 'Nothing to learn was not saved.')}
               >

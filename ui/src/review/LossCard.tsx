@@ -238,14 +238,14 @@ export function LossCard({
             </button>
           ) : null}
           {ready && !picking && !loss.nothing_to_learn ? (
-            <button className="review-button review-button-ghost" type="button" onClick={() => setPicking(true)}>
+            <button className="review-chip review-chip-add" type="button" onClick={() => setPicking(true)}>
               <Plus aria-hidden="true" />
               Your own reason
             </button>
           ) : null}
           {ready && !loss.nothing_to_learn && loss.reasons.length === 0 ? (
             <button
-              className="review-button review-button-nothing"
+              className="review-chip review-chip-nothing"
               type="button"
               onClick={() => run(actions.onNothing(loss, true), 'Nothing to learn was not saved.')}
             >

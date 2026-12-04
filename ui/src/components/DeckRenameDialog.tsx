@@ -1,3 +1,4 @@
+import { Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createDeckRename, fetchDeckRenames, fetchDeckTypes } from '../api';
 import { editorColors, typeOfName } from '../deckNames';
@@ -106,7 +107,7 @@ export function RenameDeckButton(props: RenameDeckButtonProps) {
         title={`Rename ${props.name} in every game`}
         onClick={(event) => setOpener(event.currentTarget)}
       >
-        <span aria-hidden="true">✎</span> Rename
+        <Pencil aria-hidden="true" /> Rename
       </button>
       {opener ? <RenameDialog {...props} opener={opener} onClose={() => setOpener(null)} /> : null}
     </>
