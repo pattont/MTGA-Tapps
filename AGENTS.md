@@ -499,7 +499,8 @@ Primary code paths:
   "Win 2 of 8", Previous loss / Next loss or Previous win / Next win, arrows alone with
   those names under 900 px; the arrow keys step too); the body: the game's line, the
   card's `LossFacts`, the kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
-  local urls, else the throttled `ai/cardImages` lookup), `ai/LifeRace` without pins, the
+  local urls, else the throttled `ai/cardImages` lookup), seven to the
+  recap's width, each inside a `CardLink previewOnly` for the site's hover preview, `ai/LifeRace` without pins, the
   game page's own Timeline (`TimelineList` over `timeline` with `cardPreviewOnly` and
   `replayInNewTab`, so card names are hover previews and its replay links open a new tab;
   its filter bar in the Live Scoreboard's compact sticky form, `.review-gd-timeline`), their

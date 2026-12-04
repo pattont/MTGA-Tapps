@@ -86,12 +86,14 @@ function RecapBody({
             <p className="review-gd-plain">{recap.hand.label}</p>
             <div className="review-gd-hand">
               {recap.hand.kept.map((name, index) => (
-                <CardPicture
-                  key={`${name}-${index}`}
-                  className="so-hand-card review-gd-card"
-                  image={recap.images[name] ? { image_url: recap.images[name], art_url: null } : undefined}
-                  name={name}
-                />
+                // The site's hover preview, as on card names: the full card beside the pointer.
+                <CardLink key={`${name}-${index}`} cardName={name} className="review-gd-hand-card" previewOnly>
+                  <CardPicture
+                    className="so-hand-card review-gd-card"
+                    image={recap.images[name] ? { image_url: recap.images[name], art_url: null } : undefined}
+                    name={name}
+                  />
+                </CardLink>
               ))}
             </div>
           </>

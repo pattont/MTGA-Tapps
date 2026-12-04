@@ -15637,14 +15637,24 @@ select:not([multiple]):not([size]) {
 .review-gd-hand {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+}
+
+/* Seven cards fill the recap's width; each shows the site's hover preview. */
+.review-gd-hand .review-gd-hand-card {
+  display: block;
+  cursor: zoom-in;
 }
 
 .review-gd-hand .review-gd-card,
 .review-gd-hand .review-gd-card img,
 .review-gd-hand .review-gd-card .so-card-name {
-  width: 92px;
-  height: 128px;
+  width: 114px;
+  height: 159px;
+}
+
+.review-gd-hand .review-gd-card {
+  margin: 0;
 }
 
 .review-gd-hand .review-gd-card img,
@@ -15838,8 +15848,8 @@ select:not([multiple]):not([size]) {
   .review-gd-hand .review-gd-card,
   .review-gd-hand .review-gd-card img,
   .review-gd-hand .review-gd-card .so-card-name {
-    width: 62px;
-    height: 87px;
+    width: 72px;
+    height: 100px;
   }
 
   .review-gd-modal .deck-manager-modal-heading {
