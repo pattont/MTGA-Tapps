@@ -8,11 +8,26 @@ in [the plans index](plans/INDEX.md).
 
 ## The four parts
 
-- **Game review.** An AI opinion on one finished game, a win or a loss, with an optional
-  question ("Should I have kept this hand?"). It lives in Game Detail's **Notes & AI
-  Coach** section (the sidebar's **Notes**), as an **AI Coach** block under your own
-  reasons, note, tags and bookmarks and just above the Timeline. The answer pins each point to a
-  turn, with **Show in timeline** and **Replay turn N** links, and is saved with the game.
+- **Game review.** An AI opinion on one finished game, a win or a loss. It lives in Game
+  Detail's **AI Coach & Notes** section (the sidebar's **Coaching**), just above the
+  Timeline: one column at one width, the **AI Coach** part first, then a rule and **Your
+  take** (what decided it, your note, tags, and the game's bookmarks folded into one
+  **Bookmarks (N)** line that opens their list). There is one text box, your note
+  ("What do you think happened? The AI Coach reads this when you ask."): **✦ Ask the AI
+  Coach** saves the note if it changed, then sends its words as the question when they
+  are at most 600 characters (a longer or empty note goes as your note alone, with no
+  question). The estimate and **What is sent** use the same rule, so the size and cost
+  shown are the ones charged. A saved answer shows the short version with its confidence,
+  the answer to what you wrote (under **You wrote**) and the takeaways, each with **Add to
+  my note** (it adds the takeaway on a line of its own at the end of your note and saves
+  it; never twice, never past the note's 4,000 characters). **Show the full answer** opens
+  the rest, remembered in the browser (`tapps.aiCoach.fullAnswer`): Key moments (the life
+  race and one card per moment, each with **Show in timeline** and **Replay turn N**) or
+  Written, what it could not see, and earlier answers. **Ask again** with its cost line
+  stays outside the fold. The note and tags save on their own (when a field loses focus
+  with a change, before asking, when a takeaway is added, and as the page is left), with a
+  quiet "Saved" beside them; there is no Save button. With AI or Game review off the
+  section is **Notes & Tags** with Your take alone.
 - **AI sideboard plan.** On an opponent deck's page, **Sideboard guide** tab: **✦ Suggest a
   plan** (no plan yet) or **✦ Suggest changes** (a plan exists) asks for cards in and out
   for one of your decks against that opponent deck. Nothing becomes your plan until you
@@ -85,8 +100,8 @@ nothing. Its routes answer 403 until it is on again.
 | --- | --- | --- | --- | --- | --- | --- |
 | AI off | no section | no button, no card | no losses section | no Saved AI Coach answers | no AI Coach switch | no request |
 | AI on, that feature off | no section | no button, no card | no losses section | no option for that kind | no AI Coach switch | as Deck AI's own switch says |
-| Feature on, no provider set up | the section explains the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | offered when a saved answer exists | Deck AI shows a "No API key" tag |
-| Feature on, provider ready | question box, cost line, **✦ Ask the AI Coach** | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Ask the AI Coach** | offered when saved answers exist | offered when a saved answer exists | as Deck AI's own switch says |
+| Feature on, no provider set up | one sentence on the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | offered when a saved answer exists | Deck AI shows a "No API key" tag |
+| Feature on, provider ready | the cost line and **✦ Ask the AI Coach** (your note is the question) | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Ask the AI Coach** | offered when saved answers exist | offered when a saved answer exists | as Deck AI's own switch says |
 
 The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard.
 The losses section shows only with 3 or more losses in scope. "Provider set up" means a
@@ -168,7 +183,11 @@ the exact text of both (`POST /api/ai-review/preview`).
   cards played, the opponent's cards, cards the log shows cast), from Arena's local card
   database, with Arena's `{oT}` / `{o2oW}` symbols written as `{T}` / `{2}{W}` (basic
   lands left out);
-- your note and tags for the game, and your question (at most 600 characters).
+- your note and tags for the game, and your question (at most 600 characters; the game
+  page sends the note's own words). When the question is the saved note (whitespace
+  collapsed, case ignored), the PLAYER'S NOTE block leaves the note out and keeps the tags,
+  so the same words are not sent twice (`ai_prompts.question_is_note`); the names check
+  still reads both.
 
 ### A sideboard plan
 
@@ -403,7 +422,8 @@ All in the tracker's SQLite database (migration 45, also in the schema baseline)
 - `ai_reviews`, one row per saved answer: its kind; what it is about (a game id; or your
   deck's name, its Arena id for a sideboard plan, and the opponent: the plan group for a
   sideboard plan, the group or exact name asked for a losses review, several names joined
-  with " / ", empty for every opponent); your question as typed; the provider and model;
+  with " / ", empty for every opponent); the question as sent (on the game page, the note
+  as it stood when asking, shown as **You wrote**); the provider and model;
   the prompt's version, size and cut level; `structured` or `plain`; the checked JSON and
   the reply's text; a `scope`; and the link to its usage row.
 - `scope` holds no names: for a game the turns, the turns sent as one line, whether a
@@ -626,7 +646,7 @@ Unticked, or with no answer, the report is exactly what it was before.
 The page comes after page 1 and before the turn by turn, headed **AI Coach**, "An
 AI opinion from the game log, <model>, <date>" and the deck report's note that it is an
 opinion, not a ruling. A structured answer prints the short version with the confidence
-meter, your question with its answer, each key moment as a card (the turn, whose turn it
+meter, what you wrote (**You wrote**) with its answer, each key moment as a card (the turn, whose turn it
 was from the log's turn headers, the title, a good / mistake / unclear / unlucky tag in
 the dashboard's colours, what happened, and its advice as "Try:"), the takeaways as a
 numbered list, and what it could not see: the model's own limits, the standing limits

@@ -519,7 +519,7 @@ Primary code paths:
   note without a reason and Your older tags, grouped, each under its own heading and
   rule), Manage reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
   "+ Your own reason" combobox, shared with Game Detail; from a win it adds the reason
-  on the wins side) and `GameReasons.tsx` (Game Detail's Notes & Tags on a loss or a win
+  on the wins side) and `GameReasons.tsx` (Game Detail's Your take on a loss or a win
   with `reason_options`, that side's: the chips and Nothing to learn, saved per click (Nothing to learn is a chip in the
   loss red, `.review-chip-nothing`: red text before the click, filled with a check once
   marked, on the game page, the Review cards and Game details; "+ Your own reason" is a
@@ -556,7 +556,7 @@ Primary code paths:
   (pure: types, `cleanBookmarkNote`, words, `bookmarkReplayHash`), `bookmarksApi.ts`,
   `useGameBookmarks.ts` (one game's list, kept current by its writes; Remove offers Undo
   for `BOOKMARK_UNDO_MS`), `components/BookmarkList.tsx` (`BookmarkList`, and
-  `GameBookmarks`: Game Detail's block in Notes & Tags, a hint when the game has a replay
+  `GameBookmarks`: Game Detail's "Bookmarks (N)" disclosure in Your take, a hint in its place when the game has a replay
   and none, nothing without the table; Open in replay returns to `focus=game-notes`), the
   Review card's gold `BookmarkPill` and Game details' "Your bookmarks" above the
   timeline (read only when the row carries `bookmarks`; Open in replay in a new tab), and
@@ -708,7 +708,11 @@ Primary code paths:
   inside "Tapps Tracker"; a person named in a note who is not one of the game's players is
   not known; the printed log and the game's ending are the tracker's own text and are not
   scrubbed. The question is capped at 600 (whitespace collapsed; stored as typed, sent
-  scrubbed).
+  scrubbed). A question that is the game's saved note (`question_is_note`: whitespace
+  collapsed, case ignored; the game page asks with the note's words) leaves the note out
+  of PLAYER'S NOTE (its tags stay; no tags, no block), so the words go once; the names
+  check still reads the note, and every other prompt is byte for byte as before (the
+  snapshots hold it).
   Card text is `CardDatabase.rules_text_by_name(names)` (`CardText`: cost, power,
   toughness, texts, land): Arena's local card DB only, read-only, a " (Type)" suffix and a
   back face allowed, `{oT}`/`{o2oW}` written as `{T}`/`{2}{W}`, CARDNAME replaced; it never
@@ -851,26 +855,47 @@ Primary code paths:
   newest 10 reviews: each moment's card and the game's hands, or the cards a plan names).
   `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
   false`.
-- `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`, drawn `embedded`
-  inside the notes section `game-notes`, under the player's reasons, note, tags and
-  bookmarks and before the Timeline: a rule, then its own h4 heading "AI Coach" (no AI tag
-  beside it), the saved line and the view switch; the section is titled "Notes & AI Coach" while it
-  is drawn (`onAvailable`) and "Notes & Tags" otherwise, and the sidebar's `game-notes`
-  entry "Notes" leads to it; without `embedded` it is a section of its own; not rendered
-  while `status.features.game` is false). States: no
-  provider (`ProviderMissing`, a link to `#/settings?section=settings-ai-group`); ready
-  (the optional question, `CostLine` from the estimate, fetched on arrival and 500 ms after
-  the question changes, "What is sent" opening the exact text, `CutNotice` for a cut or too
-  long prompt); running (`JobProgress`: steps, the wait, Cancel; `useAiJob` polls every
-  1.5 s while the page is visible and picks up `status.job` on arrival); saved (the
-  verdict, then Key moments (`KeyMoments.tsx`: the answer with the hands as cards for an
-  opener question, `LifeRace` SVG with numbered pins, one card per moment with the game's
-  own log lines from `momentLogLines`, Show in timeline (the Timeline's `highlightTurn`
-  scrolls to and outlines the turn) and Replay turn N (`replayRouteHash(gameId, {row:
-  turnHeaderRowId(...), returnHash})`, `replay-wide-only`)) or Written (`WrittenReview`),
-  remembered in localStorage `tapps.secondOpinion.view`; a side column with takeaways,
-  what it could not see, the ask box and Earlier (n)); plain (`PlainReview`, turns linked
-  by `linkTurns`); error (the job's message and hint, Try again). Pure helpers in
+- `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`, its only form: the
+  first part of the section `game-notes`, titled "AI Coach & Notes" while the part is drawn
+  (`onAvailable`) and "Notes & Tags" otherwise; sidebar entry "Coaching", same id; not
+  rendered while `status.features.game` is false). The section is one column at one width
+  (`.coach-notes`, every part and state inside its 16 px inset): the AI Coach part
+  (`#game-second-opinion`, a small-caps "AI Coach" eyebrow in `--ai` like the Review page's
+  "You said", the saved line or the wait on its right), a rule, then **Your take**
+  (`components/YourTake.tsx`, its own gold eyebrow only while the AI part is drawn):
+  `GameReasons`, the note (the only free-text box: "Your note: what do you think happened?
+  The AI Coach reads this when you ask."), then one wrapping row of Tags, the save status and
+  `GameBookmarks` (a "Bookmarks (N)" disclosure, `aria-expanded`, closed unless the page was
+  opened with `focus=game-notes`; its list takes a row of its own under the fields). The
+  note and tags save on their own (`useGameNote.ts`: on a field's blur with a change, before
+  an Ask or What is sent, when a takeaway is added, and on `pagehide` or unmount through a
+  keepalive `saveGameAnnotationOnLeave`; one save at a time; never per keystroke; "Saved" or
+  the old "Save failed — ..." alert beside the fields; no Save button; the same
+  `POST /api/game/annotation` with note and tags). Pure rules in `coachNote.ts`
+  (`questionFromNote`: the note trimmed when at most `QUESTION_MAX` 600, else no question;
+  `appendToNote`: a takeaway on its own line, never twice, never past `NOTE_MAX` 4,000;
+  `FULL_ANSWER_STORAGE_KEY` `tapps.aiCoach.fullAnswer`). Asking saves the note, then sends
+  `questionFromNote(note)`; the estimate (on arrival, 500 ms after the question changes and
+  after each save) and the preview use the same rule, and the tracker leaves the note out
+  of the prompt when the question is the saved note (`ai_prompts.question_is_note`).
+  States: no provider (`ProviderMissing`, one sentence and a link to
+  `#/settings?section=settings-ai-group`; "To ask again ..." under a saved answer); ready
+  (one sentence, `CostLine` beside the button, "What is sent" opening the exact text,
+  `CutNotice` for a cut or too long prompt, a line when the note is over the question cap);
+  running (`JobProgress`: steps, the wait, Cancel; `useAiJob` polls every 1.5 s while the
+  page is visible and picks up `status.job` on arrival); saved (the verdict card with its
+  confidence, `KeyMoments.QuestionAnswer` under "You wrote" with the hands as cards for an
+  opener question, `CoachTakeaways.tsx` with "Add to my note" / "Added" per takeaway, then
+  "Show the full answer" / "Hide the full answer" (`aria-expanded`, closed by default,
+  remembered in `tapps.aiCoach.fullAnswer`) over Key moments (`KeyMoments.tsx`: `LifeRace`
+  SVG with numbered pins, one card per moment with the game's own log lines from
+  `momentLogLines`, Show in timeline (the Timeline's `highlightTurn` scrolls to and
+  outlines the turn) and Replay turn N (`replayRouteHash(gameId, {row:
+  turnHeaderRowId(...), returnHash})`, `replay-wide-only`)) or Written (`WrittenReview`,
+  the moments as prose; the answer and takeaways are above), remembered in localStorage
+  `tapps.secondOpinion.view`, what it could not see and Earlier answers; Ask again with its
+  cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
+  error (the job's message and hint, Try again). Pure helpers in
   `secondOpinion.ts`; card pictures in `cardImages.ts` (the local url, else one lookup
   through the replay's `scryfallResolver`, spaced by `scryfallFetch`). `--ai` (soft blue,
   both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
@@ -1397,7 +1422,7 @@ Primary code paths:
     **AI Coach** switch, on every time the dialog opens and never
     remembered; ticked, `downloadGameReport` gets `review` and the report adds
     `ReviewPages.tsx` after page 1 and before the turn table (the verdict card with the
-    confidence meter, the question and its answer, a card per moment with its turn chip,
+    confidence meter, what the player wrote ("You wrote") and its answer, a card per moment with its turn chip,
     whose turn it was from the log's turn headers, and a good / mistake / unclear /
     unlucky tag, the takeaways and what it could not see: the model's limits,
     `ai/secondOpinion.LIMITS_TEXT` and `dropped`; a plain answer by paragraph), and the

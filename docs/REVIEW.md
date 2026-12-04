@@ -126,10 +126,12 @@ changes the note and the cross removes it. Removing asks nothing and offers
 **Undo** for a few seconds. A game holds at most 50. The exported video never
 shows the pins or the button.
 
-The game page's **Notes & Tags** lists a game's bookmarks with their turn, time
-and note, each with **Open in replay** (it comes back to Notes & Tags) and
-**Remove**; a game with a replay and none says "Bookmark moments while watching
-the replay." On this page a card says how many bookmarks its game has (a gold
+The game page's **AI Coach & Notes** (or **Notes & Tags** with the AI Coach
+off) folds a game's bookmarks into one **Bookmarks (N)** line in Your take; it
+opens their list with their turn, time and note, each with **Open in replay**
+(it comes back to the section, with the list open) and **Remove**; a game with
+a replay and none says "Bookmark moments while watching the replay." in its
+place. On this page a card says how many bookmarks its game has (a gold
 pill), and **Game details** lists them above the timeline, each opening the
 replay at its moment in a new tab. Notes show as you wrote them, like your
 game notes. Wins and losses alike. Like everything replay-related, the
