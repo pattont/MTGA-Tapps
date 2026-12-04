@@ -499,7 +499,7 @@ Primary code paths:
   "Win 2 of 8", Previous loss / Next loss or Previous win / Next win, arrows alone with
   those names under 900 px; the arrow keys step too); the body: the game's line, the
   card's `LossFacts`, the kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
-  local urls, else the throttled `ai/cardImages` lookup), seven to the
+  local urls, else the page's batched `ai/cardImages` lookup), seven to the
   recap's width, each inside a `CardLink previewOnly` for the site's hover preview, `ai/LifeRace` without pins, the
   game page's own Timeline (`TimelineList` over `timeline` with `cardPreviewOnly` and
   `replayInNewTab`, so card names are hover previews and its replay links open a new tab;
@@ -896,11 +896,26 @@ Primary code paths:
   `tapps.secondOpinion.view`, what it could not see and Earlier answers; Ask again with its
   cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
   error (the job's message and hint, Try again). Pure helpers in
-  `secondOpinion.ts`; card pictures in `cardImages.ts` (the local url, else one lookup
-  through the replay's `scryfallResolver`, spaced by `scryfallFetch`; an address found
-  is kept by the browser in `cardImageStore.ts`, localStorage `tapps.cardImages.v1`,
-  cards.scryfall.io addresses only, 30 days, 3,000 at most, so a card is looked up once
-  and drawn at once on later visits). `--ai` (soft blue,
+  `secondOpinion.ts`; card pictures in `cardImages.ts` (`useCardImage`: the local url,
+  else `useBatchedCardImage` over `ui/src/cardImageBatch.ts`: the cards a page asks for
+  within `BATCH_WINDOW_MS` (25 ms), less those remembered, go to Scryfall as one
+  `POST /cards/collection` per 75 through `scryfallFetch`, as `{set, collector_number}`
+  when a printing is known, else `{name}` (front face), matched back by set and number or
+  any face name, case aside; a card not found gets the old single named lookup through
+  the replay's `scryfallResolver` (`single: false` callers draw their own fallback
+  instead); a failed request leaves its cards unresolved for the page, never retried on
+  its own. Found cards are kept in `ui/src/cardImageStore.ts`, localStorage
+  `tapps.cardImages.v2` (v1 read once): one entry per card, `n:<front face>` or
+  `p:<set/number>` (a printing also fills its name when that has none), every size
+  (`normal`, `large`, `art_crop`, derived from one stored address) and `wide` (layout
+  split), cards.scryfall.io only, 30 days, 3,000 cards at most, oldest dropped first).
+  Deck Manager tiles without `art_url`, the commander art (`commanderArt.useCommanderArt`:
+  CommanderPanel, the Overview's Brawl cards, the deck page's commander, the Live
+  Scoreboard) batch the same way; the hover preview (`CardLink`) and the card page
+  draw a remembered address (the hover takes its orientation from it) and otherwise ask
+  as before. The backend's deck visuals (`/cards/arena/<id>`, which the collection
+  endpoint cannot be asked by) and the Stream Kit are unchanged. `src/test/setup.ts`
+  makes an unstubbed Scryfall request fail as offline. `--ai` (soft blue,
   both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
   The Sideboard guide's suggestion (`useSideboardSuggestion.ts`: the status per deck and
   group, the saved suggestions, the estimate, the job; `SuggestedPlan.tsx`; pure
@@ -1655,8 +1670,10 @@ Primary code paths:
   My Decks (Arena's name; a search or filter keeps both open). Tile art never
   bursts Scryfall's API: `card_art.tile_art` gives roster and library decks an
   `art_url` (cards.scryfall.io art crop via the replay `set|collector` id cache,
-  `replay_builder.cdn_image_url`) and an `art_print` (`set/number`); the page
-  tries those before `/cards/arena/` and the 2-per-second `/cards/named`.
+  `replay_builder.cdn_image_url`) and an `art_print` (`set/number`); a tile without
+  `art_url` asks the page's batched collection request (`useBatchedCardImage`, by
+  `art_print`, else by name; one request for a page of tiles) and only when that has no
+  answer tries `/cards/<set>/<number>`, `/cards/arena/` and the 2-per-second `/cards/named`.
   `DeckModal` closes only with its close button or Esc, never from a click outside it.
   Tile color pips sit under the format line; an Arena tile's star sits left of its
   checkbox. A tile's bottom left shows its record from tracked games
@@ -2165,7 +2182,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `opening_hand_images` (`dashboard._opening_hand_images`: display name → local
   cards.scryfall.io url from `card_art.card_images`, no request) holds only the cards the
   id cache knows and is left out when it knows none, so `opening_hand` rows are unchanged;
-  a card without one is looked up once by the page (`ai/cardImages`, throttled) and is a
+  a card without one is looked up by the page (`ai/cardImages`, batched) and is a
   name tile until found.
   Your Deck (`game-deck`, between Opening Hand and Drawn Cards) draws the game's deck as
   stacked cards (`components/GameDeckStacks.tsx`, pure rules in `ui/src/gameDeck.ts`):
