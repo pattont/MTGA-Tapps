@@ -119,6 +119,13 @@ describe('Your Deck on the game page', () => {
     expect(
       within(screen.getByRole('list', { name: 'Cards boarded out' })).getAllByRole('listitem').map((item) => item.textContent),
     ).toEqual(['−2 Charm']);
+
+    // One box of its own, above the count line, with the deck's size and lands.
+    const box = screen.getByRole('region', { name: 'Sideboard changes' });
+    expect(within(box).getByText('Sideboard changes from game 1')).toBeInTheDocument();
+    expect(within(box).getByText('60 cards · 24 lands')).toBeInTheDocument();
+    const countLine = screen.getByRole('list', { name: 'Your deck by type' });
+    expect(box.compareDocumentPosition(countLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('says so when game 2 was played with the same deck, and shows no pills without a comparison', () => {

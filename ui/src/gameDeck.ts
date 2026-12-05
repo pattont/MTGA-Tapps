@@ -138,16 +138,27 @@ export function swapText(swap: DeckSwap, direction: 'in' | 'out'): string {
   return `${direction === 'in' ? '+' : '−'}${swap.count} ${swap.name}`;
 }
 
-/** Up to this many different sideboard cards sit in one row; more make two even rows. */
+/**
+ * The deck's size and lands for this game, with what they were in the match's
+ * first deck when sideboarding changed them: "61 cards, was 60 · 24 lands".
+ */
+export function swapTotalsText(changes: DeckChanges): string {
+  const part = (now: number, before: number, one: string, many: string) =>
+    `${now} ${now === 1 ? one : many}${now !== before ? `, was ${before}` : ''}`;
+  return `${part(changes.deck_total, changes.base_deck_total, 'card', 'cards')} · ${part(changes.lands, changes.base_lands, 'land', 'lands')}`;
+}
+
+/** Up to this many different sideboard cards sit in one row; more make even rows. */
 export const SIDEBOARD_ROW_MAX = 10;
-const SIDEBOARD_ROW_MIN = 7;
 
 /**
- * How many cards across the sideboard row is: one row up to
- * `SIDEBOARD_ROW_MAX` different cards (never fewer than seven columns, so a
- * short sideboard's cards stay small), two even rows past that.
+ * The sideboard's cards in rows: one row up to `SIDEBOARD_ROW_MAX` different
+ * cards, past that as few even rows as hold them (15 cards: 8 and 7).
  */
-export function sideboardColumns(cards: number): number {
-  const perRow = cards <= SIDEBOARD_ROW_MAX ? cards : Math.ceil(cards / 2);
-  return Math.max(SIDEBOARD_ROW_MIN, perRow);
+export function sideboardRows<T>(cards: T[]): T[][] {
+  const rows = Math.max(1, Math.ceil(cards.length / SIDEBOARD_ROW_MAX));
+  const perRow = Math.ceil(cards.length / rows);
+  return Array.from({ length: rows }, (_, row) => cards.slice(row * perRow, (row + 1) * perRow)).filter(
+    (row) => row.length > 0,
+  );
 }

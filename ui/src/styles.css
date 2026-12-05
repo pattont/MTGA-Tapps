@@ -675,6 +675,21 @@ a {
   font-size: 0.82rem;
 }
 
+/* A generic number or X on the symbol's grey disc, in the page's typeface. */
+.mana-cost .mana-num > span {
+  display: block;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 0.82em;
+  font-weight: 800;
+  font-variant-numeric: lining-nums;
+  line-height: inherit;
+}
+
+.mana-cost .mana-num > .mana-num-wide {
+  font-size: 0.68em;
+  letter-spacing: -0.04em;
+}
+
 /* "played (N drawn)" cells in Combat & Resources: one line, small muted suffix. */
 .stat-with-drawn {
   white-space: nowrap;
@@ -5831,7 +5846,13 @@ tbody tr:hover {
 
 /* ---- The kept hand as card pictures (game page) ---- */
 
+/* The hand and Your Deck share one card size (--deck-card): both sections are
+   containers of the same width, so the narrow rules below give both the same. */
 .opening-hand-cards {
+  --deck-gutter: 22px;
+  --deck-card: 176px;
+  --deck-gap: 14px;
+  container: game-cards / inline-size;
   padding: 12px 16px 16px;
 }
 
@@ -5852,18 +5873,36 @@ tbody tr:hover {
   font-weight: 700;
 }
 
-/* Seven cards across, each as wide as the row allows up to a readable size. */
+/* One row of cards at the deck's size. Side by side when the row has the
+   room; in a narrower row each card slides under the next, like a held hand
+   (every card but the last may shrink its slot, the card keeps its width). */
 .opening-hand-row {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 176px));
+  display: flex;
   gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.opening-hand-row > li {
+  position: relative;
+  flex: 0 1 var(--deck-card);
+  min-width: 0;
+}
+
+.opening-hand-row > li:last-child {
+  flex-shrink: 0;
+}
+
+/* The card under the pointer or the keyboard comes to the front, whole. */
+.opening-hand-row > li:hover,
+.opening-hand-row > li:focus-within {
+  z-index: 1;
+}
+
 .opening-hand-row .opening-hand-card {
   display: block;
+  width: var(--deck-card);
   border-radius: 4.75% / 3.5%;
   cursor: zoom-in;
 }
@@ -5883,10 +5922,11 @@ tbody tr:hover {
 }
 
 .opening-hand-row .opening-hand-picture img {
-  box-shadow: 0 2px 8px rgb(0 0 0 / 28%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%), -2px 0 6px rgb(0 0 0 / 22%);
 }
 
 .opening-hand-row .opening-hand-picture .so-card-name {
+  box-sizing: border-box;
   padding: 10px;
   font-size: 0.8rem;
   line-height: 1.3;
@@ -5897,13 +5937,6 @@ tbody tr:hover {
   padding: 12px 16px 16px;
   color: var(--muted);
   font-size: 0.9rem;
-}
-
-@media (max-width: 760px) {
-  .opening-hand-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
 }
 
 /* ---- Your Deck: the game's deck as stacked cards (game page) ---- */
@@ -5917,7 +5950,7 @@ tbody tr:hover {
   --deck-card: 176px;
   --deck-strip: 0.14;
   --deck-gap: 14px;
-  container: game-deck / inline-size;
+  container: game-cards / inline-size;
   padding: 12px 16px 18px;
 }
 
@@ -6067,8 +6100,9 @@ tbody tr:hover {
 }
 
 /* The sideboard apart from the deck, under a thin rule: whole cards side by
-   side (a stack of fifteen ran far down the page), smaller than the deck's,
-   each with its count and name under it. */
+   side (a stack of fifteen ran far down the page), three quarters of the
+   deck's size, each with its count and name under it. A row too narrow for
+   its cards overlaps them a little, as the hand does. */
 .game-deck-sideboard {
   margin: 20px 0 0;
   padding-top: 16px;
@@ -6079,19 +6113,37 @@ tbody tr:hover {
   margin-left: 0;
 }
 
+/* One row up to ten cards, even rows past that (gameDeck.sideboardRows). */
 .game-deck-side-row {
-  display: grid;
-  /* One row up to ten cards, two even rows past that (gameDeck.sideboardColumns). */
-  grid-template-columns: repeat(var(--side-cols, 8), minmax(0, 1fr));
+  --side-card: calc(var(--deck-card) * 0.75);
+  display: flex;
   gap: 14px 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.game-deck-side-row + .game-deck-side-row {
+  margin-top: 16px;
+}
+
 .game-deck-side-card {
+  position: relative;
+  flex: 0 1 var(--side-card);
   min-width: 0;
-  max-width: 150px;
+}
+
+.game-deck-side-card:last-child {
+  flex-shrink: 0;
+}
+
+.game-deck-side-card:hover,
+.game-deck-side-card:focus-within {
+  z-index: 1;
+}
+
+.game-deck-side-card .game-deck-link {
+  width: var(--side-card);
 }
 
 /* Count and name under the card: at this size the printed name is too small to read. */
@@ -6099,6 +6151,7 @@ tbody tr:hover {
   display: -webkit-box;
   overflow: hidden;
   margin-top: 6px;
+  padding-right: 4px;
   color: var(--muted);
   font-size: 0.74rem;
   line-height: 1.3;
@@ -6136,17 +6189,25 @@ tbody tr:hover {
   overflow-wrap: anywhere;
 }
 
-/* Bo3 game 2 or 3: what came in and went out, as pills above the stacks. */
+/* Bo3 game 2 or 3: what came in and went out, in a box of its own above the
+   count line (the mulligan history's box and pills, so the page has one kind). */
 .game-deck-swaps {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 16px;
+  margin-bottom: 14px;
+}
+
+.game-deck-swaps .mulligan-hand-verdict {
+  font-variant-numeric: tabular-nums;
 }
 
 .game-deck-swaps-none {
   margin: 0;
   color: var(--muted);
   font-size: 0.86rem;
+}
+
+.game-deck-swap-rows {
+  display: grid;
+  gap: 8px;
 }
 
 .game-deck-swap-row {
@@ -6181,26 +6242,17 @@ tbody tr:hover {
   list-style: none;
 }
 
+/* Size and shape are the mulligan pills' (.mulligan-card); only the colour is its own. */
 .game-deck-swap {
-  padding: 4px 12px;
-  border: 1px solid;
-  border-radius: 999px;
-  font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  line-height: 1.3;
   white-space: nowrap;
 }
 
 .game-deck-swap-in {
-  border-color: color-mix(in srgb, var(--success) 55%, transparent);
-  background: color-mix(in srgb, var(--success) 12%, transparent);
   color: var(--success);
 }
 
 .game-deck-swap-out {
-  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 
@@ -6215,19 +6267,32 @@ tbody tr:hover {
   font-size: 0.9rem;
 }
 
-/* Narrow: three columns across, then two. */
-@container game-deck (max-width: 760px) {
+/* A row too narrow to read captions under overlapped cards: the sideboard wraps. */
+@container game-cards (max-width: 900px) {
   .game-deck-side-row {
-    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    flex-wrap: wrap;
   }
 
-  .game-deck-column {
+  .game-deck-side-card,
+  .game-deck-side-card:last-child {
+    flex: none;
+    width: var(--side-card);
+  }
+}
+
+/* Narrow: three columns across, then two; the hand's cards follow the deck's size. */
+@container game-cards (max-width: 760px) {
+  .game-deck-column,
+  .game-deck-side-row,
+  .opening-hand-row {
     --deck-card: min(176px, calc((100cqi - 2 * var(--deck-gap)) / 3 - var(--deck-gutter)));
   }
 }
 
-@container game-deck (max-width: 480px) {
-  .game-deck-column {
+@container game-cards (max-width: 480px) {
+  .game-deck-column,
+  .game-deck-side-row,
+  .opening-hand-row {
     --deck-card: max(
       min(110px, 100cqi - var(--deck-gutter)),
       min(176px, calc((100cqi - var(--deck-gap)) / 2 - var(--deck-gutter)))

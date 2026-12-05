@@ -6,11 +6,12 @@ import {
   deckSummary,
   deckSwaps,
   MAX_STRIPS_PER_COLUMN,
-  sideboardColumns,
+  sideboardRows,
   splitColumns,
   stackHeading,
   stackType,
   swapText,
+  swapTotalsText,
 } from './gameDeck';
 
 function card(
@@ -144,18 +145,27 @@ describe('what was boarded in and out', () => {
     });
   });
 
+  it('gives the deck size and lands, with what they were when sideboarding changed them', () => {
+    expect(swapTotalsText(changes)).toBe('60 cards · 24 lands');
+    expect(swapTotalsText({ ...changes, deck_total: 61, lands: 23 })).toBe('61 cards, was 60 · 23 lands, was 24');
+  });
+
   it('writes a swap with a plus or a real minus sign', () => {
     expect(swapText({ name: 'Negate', count: 2 }, 'in')).toBe('+2 Negate');
     expect(swapText({ name: 'Opt', count: 2 }, 'out')).toBe('−2 Opt');
   });
 });
 
-describe('the sideboard row', () => {
-  it('is one row up to ten cards, never fewer than seven columns, two even rows past ten', () => {
-    expect(sideboardColumns(3)).toBe(7);
-    expect(sideboardColumns(9)).toBe(9);
-    expect(sideboardColumns(10)).toBe(10);
-    expect(sideboardColumns(11)).toBe(7);
-    expect(sideboardColumns(15)).toBe(8);
+describe('the sideboard rows', () => {
+  const cards = (count: number) => Array.from({ length: count }, (_, index) => index);
+
+  it('is one row up to ten cards and even rows past that', () => {
+    expect(sideboardRows(cards(0))).toEqual([]);
+    expect(sideboardRows(cards(3)).map((row) => row.length)).toEqual([3]);
+    expect(sideboardRows(cards(10)).map((row) => row.length)).toEqual([10]);
+    expect(sideboardRows(cards(11)).map((row) => row.length)).toEqual([6, 5]);
+    expect(sideboardRows(cards(15)).map((row) => row.length)).toEqual([8, 7]);
+    expect(sideboardRows(cards(23)).map((row) => row.length)).toEqual([8, 8, 7]);
+    expect(sideboardRows(cards(15)).flat()).toEqual(cards(15));
   });
 });

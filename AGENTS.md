@@ -2176,9 +2176,12 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - Opening hand should be captured whenever a full visible hand is available before gameplay begins, then persisted to `game_opening_hand_cards`.
   Game Detail's Opening Hand section draws the kept hand as card pictures, not a table
   (`components/OpeningHandCards.tsx`: a by-type count line from pure `ui/src/openingHand.ts`
-  (lands first), then the cards in hand order, seven across and four under 760 px, each
-  an `ai/ReviewParts` `CardPicture` inside a `CardLink` to its card page with the site's
-  hover preview; the mulligan history above it stays chips). The game payload's
+  (lands first), then the cards in hand order in one row at Your Deck's card size
+  (`--deck-card`, 176 px; both sections are `game-cards` containers of one width, so the
+  narrow rules give both the same size): side by side when the row has the room, else
+  each card's slot shrinks and it slides under the next like a held hand, the hovered or
+  focused card in front; each an `ai/ReviewParts` `CardPicture` inside a `CardLink` to its
+  card page with the site's hover preview; the mulligan history above it stays chips). The game payload's
   `opening_hand_images` (`dashboard._opening_hand_images`: display name → local
   cards.scryfall.io url from `card_art.card_images`, no request) holds only the cards the
   id cache knows and is left out when it knows none, so `opening_hand` rows are unchanged;
@@ -2189,12 +2192,16 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the by-type count line (commander in, sideboard out), then a stack per `TYPE_GROUPS`
   type (commander first, lands last), each by mana value (the page's mana map) then
   name, at most `MAX_STRIPS_PER_COLUMN` (14) cards a column, split evenly. The sideboard
-  is not a stack: under a rule, a row of whole smaller cards with count and name under
-  each (`sideboardColumns`: one row up to 10 different cards, two even rows past that).
-  In game 2 or 3 of a Bo3 the cards boarded in and out against the match's first deck
-  (`deckSwaps` over the payload's `deck_changes`) are green "+2 Name" / red "−2 Name"
-  pills above the stacks, each a hover preview; "No cards changed from game N." when
-  none. Each card is its picture overlapped by the next so only its title bar
+  is not a stack: under a rule, rows of whole cards at three quarters of the deck's size
+  with count and name under each (`sideboardRows`: one row up to 10 different cards,
+  even rows past that; a row short of room overlaps its cards a little, and wraps under
+  a 900 px container). In game 2 or 3 of a Bo3 the cards boarded in and out against the
+  match's first deck (`deckSwaps` over the payload's `deck_changes`) sit in a box of
+  their own above the count line, the mulligan history's box and pills (`.mulligan-hand`,
+  `.mulligan-card`): "Sideboard changes from game N", the deck's size and lands with what
+  they were (`swapTotalsText`: "61 cards, was 60 · 24 lands"), then In and Out rows of
+  green "+2 Name" / red "−2 Name" pills, each a hover preview; "No cards changed from
+  game N." when none. Each card is its picture overlapped by the next so only its title bar
   shows (`--deck-strip`, a negative percent margin), the last whole; the count sits in a
   gutter left of the strip, against the card; a card with no picture yet is a name-and-cost strip of the
   same height (the column clips, so a covered picture never shows below strips). Each is
@@ -2497,7 +2504,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `cards.mana_cost`/`mana_value` at startup and game end, exactly like color identities.
   Payloads ship a `card_mana` name→cost map (deck + game); the UI seeds its cache from it and
   only falls back to Scryfall's batched `/cards/collection` for gaps (`ui/src/manaCosts.ts`,
-  localStorage-cached, dash when unresolvable). Symbols render OFFLINE from the bundled
+  localStorage-cached, dash when unresolvable). A generic number or X is drawn on the
+  symbol's grey disc in the dashboard's own typeface (`ManaCost`'s `.mana-num`), not the icon
+  font's numeral. Symbols render OFFLINE from the bundled
   mana-font package (class = braces/slashes stripped, lowercased: `{G/W}` → `ms-gw`) — never
   hotlink symbol images. The deck page's Mana column, type-count boxes, and both pages'
   "Mana value / card played" + "Mana spent / turn" rows (Combat & Resources → Cards;

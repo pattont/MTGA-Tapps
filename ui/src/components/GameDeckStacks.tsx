@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { DeckChanges, GameDeckCardRow } from '../api';
 import { useCardImage } from '../ai/cardImages';
 import { typeToneClass } from '../cardTypes';
@@ -7,9 +6,10 @@ import {
   deckStacks,
   deckSummary,
   deckSwaps,
-  sideboardColumns,
+  sideboardRows,
   stackHeading,
   swapText,
+  swapTotalsText,
   type DeckStack,
   type DeckSwap,
 } from '../gameDeck';
@@ -25,8 +25,9 @@ import { ManaCost } from './ManaCost';
  * sits in a gutter to the left of each strip. A card with no picture yet is a
  * strip with its name and cost, so the list reads the same with or without
  * pictures. Each card links to its page with the site's hover preview. In game
- * 2 or 3 of a Bo3 the cards boarded in and out are pills above the stacks, and
- * the sideboard is a row of whole cards under them, not a stack.
+ * 2 or 3 of a Bo3 the cards boarded in and out are pills in a box of their own
+ * above the count line, and the sideboard is rows of whole, smaller cards under
+ * the stacks, not a stack.
  */
 export function GameDeckStacks({
   cards,
@@ -53,6 +54,22 @@ export function GameDeckStacks({
   const props = { images, mana, returnHash };
   return (
     <div className="game-deck">
+      {swaps && changes ? (
+        <section aria-label="Sideboard changes" className="mulligan-hand game-deck-swaps">
+          <div className="mulligan-hand-head">
+            <span className="mulligan-hand-title">Sideboard changes from game {changes.base_game_number}</span>
+            <span className="mulligan-hand-verdict">{swapTotalsText(changes)}</span>
+          </div>
+          {swaps.in.length + swaps.out.length === 0 ? (
+            <p className="game-deck-swaps-none">No cards changed from game {changes.base_game_number}.</p>
+          ) : (
+            <div className="game-deck-swap-rows">
+              <SwapRow direction="in" label="In" swaps={swaps.in} />
+              <SwapRow direction="out" label="Out" swaps={swaps.out} />
+            </div>
+          )}
+        </section>
+      ) : null}
       <ul aria-label="Your deck by type" className="opening-hand-summary">
         <li className="opening-hand-size">{summary.size}</li>
         {summary.types.map((entry) => (
@@ -61,18 +78,6 @@ export function GameDeckStacks({
           </li>
         ))}
       </ul>
-      {swaps ? (
-        <div className="game-deck-swaps">
-          {swaps.in.length + swaps.out.length === 0 ? (
-            <p className="game-deck-swaps-none">No cards changed from game {changes?.base_game_number ?? 1}.</p>
-          ) : (
-            <>
-              <SwapRow direction="in" label="In" swaps={swaps.in} />
-              <SwapRow direction="out" label="Out" swaps={swaps.out} />
-            </>
-          )}
-        </div>
-      ) : null}
       <div className="game-deck-groups">
         {main.map((group) => (
           <StackGroup key={group.key} group={group} {...props} />
@@ -100,7 +105,7 @@ function SwapRow({ direction, label, swaps }: { direction: 'in' | 'out'; label: 
       </span>
       <ul aria-label={direction === 'in' ? 'Cards boarded in' : 'Cards boarded out'} className="game-deck-swap-list">
         {swaps.map((swap) => (
-          <li key={swap.name} className={`game-deck-swap game-deck-swap-${direction}`}>
+          <li key={swap.name} className={`mulligan-card game-deck-swap game-deck-swap-${direction}`}>
             <CardLink cardName={swap.name} previewOnly>
               {swapText(swap, direction)}
             </CardLink>
@@ -111,18 +116,20 @@ function SwapRow({ direction, label, swaps }: { direction: 'in' | 'out'; label: 
   );
 }
 
-/** The sideboard: whole cards side by side, each with its count and name under it. */
+/** The sideboard: whole cards side by side, a little smaller than the deck's, each with its count and name under it. */
 function SideboardRow({ group, ...props }: CardProps & { group: DeckStack }) {
   const heading = stackHeading(group);
-  const cards = group.columns.flat();
+  const rows = sideboardRows(group.columns.flat());
   return (
     <section aria-label={heading} className="game-deck-sideboard">
       <h4 className="game-deck-heading">{heading}</h4>
-      <ol className="game-deck-side-row" style={{ '--side-cols': sideboardColumns(cards.length) } as CSSProperties}>
-        {cards.map((card) => (
-          <SideCard key={card.display_name} card={card} {...props} />
-        ))}
-      </ol>
+      {rows.map((row) => (
+        <ol key={row[0].display_name} className="game-deck-side-row">
+          {row.map((card) => (
+            <SideCard key={card.display_name} card={card} {...props} />
+          ))}
+        </ol>
+      ))}
     </section>
   );
 }
