@@ -16887,6 +16887,18 @@ select:not([multiple]):not([size]) {
 /* Edit mode on All Games and All Decks: the Edit button, the selection bar
    that takes the filter row's place, the checkbox column and the red Delete.
    No tint on the bar: the count and the red button say what it is. */
+/* Edit leads to deleting, so it reads in the loss red (All Games, All Decks). */
+.deck-neutral-button.edit-mode-button {
+  border-color: color-mix(in srgb, var(--danger) 70%, var(--border));
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel-strong));
+  color: var(--danger);
+}
+.deck-neutral-button.edit-mode-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 20%, var(--panel));
+}
+.deck-neutral-button.edit-mode-button:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.deck-neutral-button.edit-mode-button:disabled { border-color: var(--border); background: var(--panel-strong); color: var(--subtle); opacity: 1; }
 .edit-mode-button svg { width: 16px; height: 16px; }
 .edit-mode-button:disabled { opacity: 0.5; cursor: default; }
 .edit-bar {

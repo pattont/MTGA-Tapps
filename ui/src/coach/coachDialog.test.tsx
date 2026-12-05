@@ -61,7 +61,7 @@ describe('CoachReportDialog', () => {
     // A page with no period chosen starts on the last 30 days, in the dark look.
     expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1');
     expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('gearwright-artifacts-x-report-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
+    expect(screen.getByText('Saved as gearwright-artifacts-x-report-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });

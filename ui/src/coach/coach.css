@@ -1,6 +1,6 @@
 /* The deck report dialog: one column of fields over the DeckModal frame. */
 .deck-manager-modal.coach-modal {
-  width: min(520px, calc(100% - 32px));
+  width: min(560px, calc(100% - 32px));
   padding: 0;
 }
 
@@ -17,27 +17,49 @@
 
 .coach-form {
   display: grid;
-  gap: 16px;
-  padding: 16px 22px 18px;
+  gap: 20px;
+  padding: 18px 22px 20px;
   overflow-y: auto;
 }
 
 .coach-field {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.coach-field > label,
+/* Every section's heading: one small-caps line, the same gap under each. */
+.coach-field > label:not(.coach-check),
 .coach-field-label {
   padding: 0;
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+/* A legend sits outside its fieldset's grid, so the gap is its own. */
+.coach-field > legend.coach-field-label {
+  padding-bottom: 8px;
+}
+
+/* What the choices cover, in a box of its own (both report dialogs). */
+.coach-summary {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .coach-modal .coach-field select {
@@ -99,13 +121,13 @@
 }
 
 .coach-checks {
-  gap: 8px;
+  gap: 12px;
 }
 
 .coach-check {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
   color: var(--text);
   font-size: 0.88rem;
   line-height: 1.35;
@@ -119,19 +141,20 @@
 
 .coach-check small {
   display: block;
-  margin-top: 1px;
+  margin-top: 2px;
   font-weight: 400;
-  color: var(--subtle);
-  font-size: 0.76rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
 }
 
 .coach-modal .coach-check input[type='checkbox'],
 .coach-modal .coach-sub input[type='radio'] {
   display: inline-block;
   flex: 0 0 auto;
-  width: 15px;
-  height: 15px;
-  margin: 2px 0 0;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
   accent-color: var(--accent);
 }
 
@@ -140,13 +163,22 @@
   cursor: default;
 }
 
+/* What hangs off the option above it (which losses, their turn tables):
+   set in under that option's text, behind a thin rule. */
+.coach-nested {
+  display: grid;
+  gap: 10px;
+  margin: -2px 0 0 7px;
+  padding: 2px 0 2px 18px;
+  border-left: 1px solid var(--border);
+}
+
 .coach-sub {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: -2px 0 2px 24px;
-  color: var(--muted);
-  font-size: 0.82rem;
+  gap: 6px 18px;
+  color: var(--text);
+  font-size: 0.86rem;
 }
 
 .coach-sub label {
@@ -167,6 +199,7 @@
 }
 
 .coach-nickname label {
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -178,9 +211,9 @@
   flex: 1 1 140px;
   width: auto;
   min-width: 0;
-  max-width: 220px;
+  max-width: 240px;
   margin: 0;
-  padding: 4px 8px;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-strong);
@@ -189,18 +222,31 @@
   font-size: 0.84rem;
 }
 
+/* The file's name on the left, Download on the right. */
 .coach-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 14px 22px 18px;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 14px 22px 16px;
   border-top: 1px solid var(--border);
 }
 
 .coach-foot .coach-fine {
+  flex: 1 1 200px;
+  order: -1;
   min-width: 0;
+  color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.coach-foot .coach-download {
+  margin-left: auto;
+}
+
+.coach-foot .coach-warn {
+  order: 1;
 }
 
 .coach-warn {

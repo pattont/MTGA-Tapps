@@ -206,7 +206,7 @@ export function CoachReportDialog({
               </label>
             </div>
           ) : null}
-          <p className="coach-fine" role="status">
+          <p className="coach-summary" role="status">
             {periodLine}
           </p>
         </div>
@@ -230,24 +230,26 @@ export function CoachReportDialog({
             </span>
           </label>
           {losses ? (
-            <div className="coach-sub" role="radiogroup" aria-label="Which losses">
-              <label>
-                <input type="radio" name={`${ids}-losses`} checked={!onlyNoted} onChange={() => setOnlyNoted(false)} />
-                All losses
-              </label>
-              <label>
-                <input type="radio" name={`${ids}-losses`} checked={onlyNoted} onChange={() => setOnlyNoted(true)} />
-                Only those with notes
+            <div className="coach-nested">
+              <div className="coach-sub" role="radiogroup" aria-label="Which losses">
+                <label>
+                  <input type="radio" name={`${ids}-losses`} checked={!onlyNoted} onChange={() => setOnlyNoted(false)} />
+                  All losses
+                </label>
+                <label>
+                  <input type="radio" name={`${ids}-losses`} checked={onlyNoted} onChange={() => setOnlyNoted(true)} />
+                  Only those with notes
+                </label>
+              </div>
+              <label className="coach-check">
+                <input type="checkbox" checked={turnTables} onChange={(event) => setTurnTables(event.target.checked)} />
+                <span>
+                  Each loss&apos;s turn-by-turn table
+                  <small>{listed ? `Adds about 1 page per loss (${listed})` : 'Adds about 1 page per loss'}</small>
+                </span>
               </label>
             </div>
           ) : null}
-          <label className="coach-check">
-            <input type="checkbox" checked={turnTables && losses} disabled={!losses} onChange={(event) => setTurnTables(event.target.checked)} />
-            <span>
-              Each loss&apos;s turn-by-turn table
-              <small>{listed ? `Adds about 1 page per loss (${listed})` : 'Adds about 1 page per loss'}</small>
-            </span>
-          </label>
           {reviewsAvailable > 0 || lossesReviewAvailable ? (
             <label className="coach-check">
               <input type="checkbox" checked={withReviews} onChange={(event) => setWithReviews(event.target.checked)} />
@@ -316,7 +318,7 @@ export function CoachReportDialog({
           {busy ? 'Preparing PDF…' : 'Download PDF'}
         </button>
         <span className="coach-fine">
-          {nothingIncluded ? 'Choose something to include.' : `${fileBase}.pdf · made on this computer`}
+          {nothingIncluded ? 'Choose something to include.' : `Saved as ${fileBase}.pdf · made on this computer`}
         </span>
         {error ? (
           <p className="coach-warn" role="alert">
