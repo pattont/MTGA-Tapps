@@ -94,9 +94,7 @@ class TrackerRuntimeMixin:
             self._print_line(
                 "    installed somewhere custom, set the MTGA_DATA_DIR environment variable to"
             )
-            self._print_line(
-                "    its card-data folder: <Arena install>\\MTGA_Data\\Downloads\\Raw"
-            )
+            self._print_line("    its card-data folder: <Arena install>\\MTGA_Data\\Downloads\\Raw")
 
         # Remember the state so the live loop only announces CHANGES —
         # Arena restamps it on relaunch and repeats cluttered the startup.
@@ -200,6 +198,12 @@ class TrackerRuntimeMixin:
             from . import deck_names_games
 
             deck_names_games.stop_work()
+        except Exception:
+            pass
+        try:
+            from . import own_deck_names
+
+            own_deck_names.stop_history()
         except Exception:
             return
 

@@ -34,7 +34,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import deck_name_edits, deck_names_file, deck_names_games, match_results, sideboard_plans
+from . import (
+    deck_name_edits,
+    deck_names_file,
+    deck_names_games,
+    match_results,
+    own_deck_names,
+    sideboard_plans,
+)
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool, normalize_match_format
@@ -1606,6 +1613,8 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
         _tracker_state(status, now),
         deck_names_file.version(),
         deck_name_edits.renames_generation(),
+        # Older games renamed to follow their Arena deck id (today's deck chip).
+        own_deck_names.generation(),
         _sideboard_inputs(db_uri, status),
     )
     monotonic = time.monotonic()

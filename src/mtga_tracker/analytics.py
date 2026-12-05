@@ -565,6 +565,9 @@ class AnalyticsStore:
             CREATE INDEX IF NOT EXISTS idx_participants_role_deck
             ON participants(role, deck_name);
 
+            CREATE INDEX IF NOT EXISTS idx_participants_deck_id
+            ON participants(deck_id);
+
             CREATE INDEX IF NOT EXISTS idx_games_match
             ON games(match_id);
 

@@ -1189,6 +1189,9 @@ Primary code paths:
   backup merge calls `merge_rules` (the local rule wins). `GET /api/deck-types?format=`
   (`dashboard.py`, no database) gives the editor `deck_types` for the format's pool:
   `[]` for none, the six roles without a file.
+- `src/mtga_tracker/own_deck_names.py`: the player's own deck names follow Arena's deck id
+  (a deck renamed in Arena; see MTGA Log Gotchas on renamed decks), at game save and once
+  over the history.
 - `scripts/build_deck_names.py` + `scripts/deck_names_builder.py`: the maintainer's daily
   builder of `deck_names.json` (untapped.gg ladder lists through the Deck Finder's
   `UntappedScraper`, paced a second apart; MTGOFormatData's zip; `deck_rules/`). Never
@@ -2528,6 +2531,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   come from `colors.py`; color summaries omit games with neither source available.
 - Arena "Imported Deck" placeholder names are canonicalized at startup to the real deck name
   when another game shares the exact maindeck (`canonicalize_imported_deck_names`).
+- The player's games of one Arena deck id carry its newest name (`own_deck_names.py`, see
+  MTGA Log Gotchas on renamed decks), unless the id was reused for a different list.
 - Card Drill-Down persistently uses the same Scryfall full-card image loader as card hover
   previews; deck thumbnails continue using cropped artwork.
   Deck art drawn as a CSS background (the deck page's backdrop, the Best Deck bar, the
@@ -2762,6 +2767,28 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   UTC `...Z` or JSON-quoted local time, with any fraction length). Never keep the first
   name seen, and never take a name from a summary that is not newer: an event's course
   shows the deck as it was last submitted there. `tests/test_deck_rename.py`.
+  The games before the rename keep the old name in the database, so
+  `own_deck_names.py` gives them the newest one (Arena's name is the only source;
+  there is no rename in the tracker): at game save (`follow_at_save`, after the deck
+  names, under the game's `WRITE_LOCK` with `BEGIN IMMEDIATE`; a failure prints one
+  "could not save deck renames" line and never costs the game) and once over the
+  history at launch (`follow_history` on its own daemon thread from
+  `_start_deck_name_work`, stopped with the tracker; batches of 50 deck ids under
+  `WRITE_LOCK`; `maintenance_state` `own_deck_names`, the highest player
+  `participants.rowid` covered, `STATE_VERSION`). A deck id's names all become the name
+  of its newest game (`COALESCE(started_at, ended_at)`), except when the slot was reused
+  for a different deck: each name's newest registered main deck for that id
+  (`REGISTERED_LIST_SQL`, equal to `dashboard._REGISTERED_LIST_SQL`; a post-board list
+  only when the name has no other) must share `MIN_SHARED` (80%) of the larger list's
+  copies (card names without a " (Type)" suffix, case aside). A name with no decklist
+  (games from before lists were kept) merges. Sideboard plans (`own_deck`; on a key
+  clash the later `updated_at` wins and the other plan goes with its lines) and
+  `ai_reviews.own_deck` move with the name only once no player row carries the old name,
+  and never a row whose `own_deck_id` is another deck's. Each rename bumps
+  `maintenance_state` `own_deck_names_renamed` (read by `_analytics_fingerprint` once
+  the table exists) and `own_deck_names.generation()` (the overlay memo key).
+  `participants(deck_id)` is indexed in the schema baseline for it.
+  `tests/test_own_deck_names.py`.
 - A land that chooses a basic land type as it enters (Multiversal Passage) logs
   `AnnotationType_ChoiceResult` from the land (`Choice_Domain` 9, `Choice_Value` an
   Arena SubType enum) one message before its PlayLand; the land object then carries
@@ -2960,7 +2987,8 @@ Important tables:
 - `participant_commanders`: Brawl commander(s) per participant (both seats).
 - Indexes: besides the `(game_id, participant_id)` pairs, the per-card tables carry
   `participant_id`-only indexes, `game_deck_cards(participant_id, deck_zone)`,
-  `game_card_summary(participant_id)`, `participants(role, deck_name)`, and `games(match_id)`.
+  `game_card_summary(participant_id)`, `participants(role, deck_name)`, `participants(deck_id)`
+  and `games(match_id)`.
   They live in the schema baseline (`CREATE INDEX IF NOT EXISTS`), so existing databases
   pick them up at the next launch. A dashboard query that filters by `participant_id` or
   `match_id` alone must use them — that was the difference between 800 ms and 200 ms on the
@@ -3013,11 +3041,14 @@ Important tables:
   history at every launch (`turn_time_recovery` by `games.rowid`, `event_reassignment` by
   `game_events.id`; `deck_names_rematch` holds the `built` date of the deck-names file the
   last completed re-match used; `deck_names_colour_words` and `deck_names_type_aliases`
-  the highest opponent `participants.rowid` the colour-word and type-alias passes covered),
+  the highest opponent `participants.rowid` the colour-word and type-alias passes covered;
+  `own_deck_names` the highest player `participants.rowid` whose deck id followed its
+  newest name, and `own_deck_names_renamed` a counter of those renames, not a watermark),
   stored as `"<pass version>:<watermark>"`.
   A pass resumes from its watermark while its version constant is unchanged (the
   `*_PASS_VERSION` constants in `tracker_analytics.py`; `REMATCH_STATE_VERSION` in
-  `deck_names_games.py`; `STATE_VERSION` in `deck_names_colour_words.py`; the type-alias
+  `deck_names_games.py`; `STATE_VERSION` in `deck_names_colour_words.py` and
+  `own_deck_names.py`; the type-alias
   pass's version is a checksum of `deck_names.TYPE_ALIASES`); bump that constant
   when a fix must look at every row once more (a numbered migration also works). Backup merges
   clear the table (`merge_snapshot_into`), a reset empties it (`RESET_TABLES`), restore carries it
