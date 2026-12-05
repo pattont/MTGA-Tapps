@@ -13,7 +13,7 @@ import { gamesFileBase } from '../share/fileName';
 import { printable, printableName, queueText } from '../share/pdf/text';
 import type { ReportThemeName } from '../share/pdf/theme';
 
-/** What the view is: the All Games page's filters. */
+/** What the report holds: the All Games page's filters, the period chosen and the cut. */
 export interface GamesReportScope {
   deck?: string;
   formatLabel?: string;
@@ -21,6 +21,8 @@ export interface GamesReportScope {
   since?: string;
   until?: string;
   opponentColors?: string;
+  /** "Newest N" when it leaves games out: the report holds the newest `newest` of the period's `of`. */
+  cut?: { newest: number; of: number };
 }
 
 export interface GamesReportOptions {
@@ -117,6 +119,13 @@ export interface GamesReportModel {
   headingColors: string;
   /** "Last 30 days · Standard · 3 Mar – 1 Apr 2026 · 412 games". */
   subLine: string;
+  /** Page 1's warning that its figures are over the newest N only; null without a cut. */
+  cutNote: string | null;
+  /** The game list's heading and its right-hand line: "Every game" / "412 games · newest first". */
+  listHeading: string;
+  listRight: string;
+  /** Page 1's last line, saying what follows. */
+  followLine: string;
   /** "Made 1 Dec 2026 · player not named". */
   madeLine: string;
   footerNote: string;
@@ -161,8 +170,12 @@ function parsed(value: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function plural(count: number, word: string, many = `${word}s`): string {
-  return `${count.toLocaleString('en-US')} ${count === 1 ? word : many}`;
+function count(value: number): string {
+  return value.toLocaleString('en-US');
+}
+
+function plural(value: number, word: string, many = `${word}s`): string {
+  return `${count(value)} ${value === 1 ? word : many}`;
 }
 
 interface Tally {
@@ -269,6 +282,7 @@ function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
     const colors = colorComboLabel(scope.opponentColors);
     if (colors) parts.push(`vs ${colors}`);
   }
+  if (scope.cut) parts.push(`newest ${count(scope.cut.newest)} of ${count(scope.cut.of)}`);
   if (!ranged && rows.length) {
     const { first, last } = spanOf(rows);
     const span = periodText(first, last);
@@ -277,10 +291,23 @@ function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
   return parts;
 }
 
-/** The dialog's line: "412 games in view: All decks · Last 30 days · Standard · 3 Mar – 1 Apr 2026". */
-export function scopeLine(rows: AllGamesRow[], scope: GamesReportScope): string {
-  if (!rows.length) return 'No games in view. Change the filters to choose some.';
-  return `${plural(rows.length, 'game')} in view: ${[deckTitleOf(scope), ...scopeParts(rows, scope)].join(' · ')}`;
+/**
+ * The dialog's line: "412 games in view: All decks · Last 30 days · Standard ·
+ * 3 Mar – 1 Apr 2026" while the report is what the table shows (`inView`), and
+ * without "in view" once the dialog's period or cut makes it something else
+ * ("50 games: All decks · Last 30 days · newest 50 of 108 · 3 Nov – 1 Dec 2026").
+ */
+export function scopeLine(rows: AllGamesRow[], scope: GamesReportScope, inView = true): string {
+  if (!rows.length) {
+    return inView ? 'No games in view. Change the filters to choose some.' : `No games: ${[deckTitleOf(scope), ...scopeParts(rows, scope)].join(' · ')}.`;
+  }
+  return `${plural(rows.length, 'game')}${inView ? ' in view' : ''}: ${[deckTitleOf(scope), ...scopeParts(rows, scope)].join(' · ')}`;
+}
+
+/** The newest `newest` rows (all of them for null), newest first, and the cut to name when it leaves games out. */
+export function cutNewest(rows: AllGamesRow[], newest: number | null): { rows: AllGamesRow[]; cut?: { newest: number; of: number } } {
+  if (!newest || rows.length <= newest) return { rows };
+  return { rows: newestFirst(rows).slice(0, newest), cut: { newest, of: rows.length } };
 }
 
 /** The pages the game list takes, for the dialog's "about N pages". */
@@ -484,6 +511,7 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
   const titled = !summary;
   const lines = options.include.games ? ordered.map((row) => gameLine(row, namesShown)) : [];
   const made = DAY_YEAR.format(options.madeAt ?? new Date());
+  const cut = scope.cut;
   return {
     theme: options.theme,
     title: `Games Report – ${heading}`,
@@ -491,6 +519,14 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
     heading,
     headingColors: deckColors,
     subLine: [...scopeParts(rows, scope), plural(rows.length, 'game')].join(' · '),
+    cutNote: cut
+      ? `Every figure on this page is over the newest ${count(cut.newest)} of the ${count(cut.of)} games in this period, not all of them.`
+      : null,
+    listHeading: cut ? `Newest ${count(cut.newest)} games` : 'Every game',
+    listRight: cut ? `${count(cut.newest)} of ${count(cut.of)} games · newest first` : `${plural(rows.length, 'game')} · newest first`,
+    followLine: cut
+      ? `The newest ${count(cut.newest)} games follow, newest first.`
+      : `Every game follows, newest first: ${plural(rows.length, 'row')}.`,
     madeLine: `Made ${made} · player not named`,
     footerNote: `${namesShown ? "Opponents' names shown" : "Opponents' names hidden"} · Game times are local time`,
     namesShown,

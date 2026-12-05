@@ -41,6 +41,7 @@ function bodyRows() {
 
 describe('ReplayListPage', () => {
   beforeEach(() => {
+    sessionStorage.clear();
     window.location.hash = '#/replay';
     window.scrollTo = vi.fn();
   });
@@ -73,21 +74,68 @@ describe('ReplayListPage', () => {
     expect(within(rows[0]).getByText('Loss')).toBeInTheDocument();
   });
 
-  it('shows the opponent name before their colors, with a fallback', async () => {
-    stubGames([row(1), row(2, { opponent_name: null, opp_colors: '' })]);
+  it('shows each side\'s colors in a column of their own, the opponent\'s before their name', async () => {
+    stubGames([row(1, { deck_colors: 'WR' }), row(2, { opponent_name: null, opp_colors: '' })]);
     render(<ReplayListPage />);
     await screen.findByRole('table', { name: 'Games to replay' });
     const table = screen.getByRole('table', { name: 'Games to replay' });
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((th) => th.textContent?.replace(/[↑↓↕]/g, ''));
-    expect(headers).toContain('Opponent');
-    expect(headers.indexOf('Opponent')).toBe(headers.indexOf('Deck') + 1);
+    expect(headers.slice(headers.indexOf('Deck'), headers.indexOf('Deck') + 4)).toEqual(['Deck', 'Colors', 'Opp', 'Opponent']);
     const [second, first] = bodyRows();
-    const named = within(first).getByText('Rival1');
-    expect(named.closest('.replay-opponent')?.querySelector('.color-pips')).not.toBeNull();
+    const cells = within(first).getAllByRole('cell');
+    const at = (name: string) => cells[headers.indexOf(name)];
+    expect(at('Colors').querySelector('.color-pips')).toHaveAttribute('aria-label', 'Colors: W, R');
+    expect(at('Opp').querySelector('.color-pips')).toHaveAttribute('aria-label', 'Colors: R');
+    expect(at('Opponent')).toHaveTextContent('Rival1');
+    expect(at('Opponent').querySelector('.color-pips')).toBeNull();
     expect(within(second).getByText('Opponent')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Turns' })).toHaveClass('replay-col-turns');
+  });
+
+  it('filters by result and by each side\'s colors, with the record of what is listed', async () => {
+    stubGames([
+      row(1, { deck_colors: 'BG', opp_colors: 'UR', outcome: 'win' }),
+      row(2, { deck_colors: 'BG', opp_colors: 'UR', outcome: 'loss' }),
+      row(3, { deck_colors: 'BG', opp_colors: 'W', outcome: 'win' }),
+      row(4, { deck_colors: 'R', opp_colors: 'UR', outcome: 'win', opponent_name: 'Quill' }),
+    ]);
+    render(<ReplayListPage />);
+    await screen.findByRole('table', { name: 'Games to replay' });
+    expect(screen.getByRole('status', { name: '4 games: 3 wins, 1 loss' })).toHaveTextContent('4 games · 3–1');
+    // Result: All / Wins / Losses.
+    const result = screen.getByRole('group', { name: 'Result' });
+    expect(within(result).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(result).getByRole('button', { name: 'Losses' }));
+    expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-2']);
+    fireEvent.click(within(result).getByRole('button', { name: 'Wins' }));
+    expect(bodyRows()).toHaveLength(3);
+    fireEvent.click(within(result).getByRole('button', { name: 'All' }));
+    // The color menus list the combinations on record, most games first.
+    const mine = screen.getByRole('combobox', { name: 'Your colors' });
+    expect(within(mine).getAllByRole('option').map((option) => option.textContent)).toEqual(['Any colors', 'Golgari (3)', 'Mono-Red (1)']);
+    fireEvent.change(mine, { target: { value: 'BG' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Their colors' }), { target: { value: 'UR' } });
+    expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-2', 'game-1']);
+    expect(screen.getByRole('status', { name: '2 games: 1 win, 1 loss' })).toBeInTheDocument();
+    // The search box reads the opponent's name too; Clear puts everything back.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search by deck or opponent' }), { target: { value: 'quill' } });
+    expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-4']);
+  });
+
+  it('keeps the filters for the tab, so coming back from a replay lands on the same list', async () => {
+    stubGames([row(1, { outcome: 'win' }), row(2, { outcome: 'loss' })]);
+    const first = render(<ReplayListPage />);
+    await screen.findByRole('table', { name: 'Games to replay' });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Result' })).getByRole('button', { name: 'Losses' }));
+    expect(bodyRows()).toHaveLength(1);
+    first.unmount();
+    render(<ReplayListPage />);
+    await screen.findByRole('table', { name: 'Games to replay' });
+    expect(within(screen.getByRole('group', { name: 'Result' })).getByRole('button', { name: 'Losses' })).toHaveAttribute('aria-pressed', 'true');
+    expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-2']);
   });
 
   it('labels each game of a Bo3 match', async () => {
@@ -111,14 +159,14 @@ describe('ReplayListPage', () => {
     await screen.findByRole('table', { name: 'Games to replay' });
     expect(bodyRows()).toHaveLength(3);
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by deck' }), { target: { value: 'dimir' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search by deck or opponent' }), { target: { value: 'dimir' } });
     expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-1']);
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by deck' }), { target: { value: '' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search by deck or opponent' }), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Brawl' }));
     expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-4']);
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by deck' }), { target: { value: 'nope' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search by deck or opponent' }), { target: { value: 'nope' } });
     expect(screen.getByText('No games match these filters.')).toBeInTheDocument();
   });
 
@@ -146,7 +194,7 @@ describe('ReplayListPage', () => {
     expect(within(pager).getByText('Page 2 of 4')).toBeInTheDocument();
 
     // A filter change goes back to page one.
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter by deck' }), { target: { value: 'o' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search by deck or opponent' }), { target: { value: 'o' } });
     expect(firstIds()).toEqual(pageOne);
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   });

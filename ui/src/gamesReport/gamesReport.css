@@ -11,3 +11,7 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+
+.games-report-scope-failed {
+  color: var(--danger);
+}

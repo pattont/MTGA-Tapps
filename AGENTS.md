@@ -608,7 +608,8 @@ Primary code paths:
   and All Decks (`#/decks`, `components/AllDecksPage.tsx`, the Overview's Decks table
   through `deckColumns.tsx`, sidebar entry after All Games) have an Edit button that
   turns on `SortableTable`'s `selection` checkboxes (`components/EditSelection.tsx`'s
-  `SelectionBar`; ticking a Bo3 game ticks its match, `editSelection.ts`), and
+  `SelectionBar`; ticking a Bo3 game ticks its match, `editSelection.ts`; Edit reads in
+  the loss red, `.edit-mode-button`, because it leads to deleting), and
   `components/DeleteDialogs.tsx` confirms from the preview. Both pages are laid out
   alike: the filter row (`FilterBar` with the searchable deck picker, `wideDeck`, which
   shrinks so the row stays one line, then Period / From / To; hidden in edit mode), then
@@ -1365,7 +1366,15 @@ Primary code paths:
   muxer uses `firstTimestampBehavior: 'offset'`; the dialog's size is the bitrate ceiling, so
   progress shows the encoded size so far and its projection, and `sizeNote` explains a smaller file; in Firefox only, the dialog probes the codec
   (`encoderCodec`) and greys out Quality when it is VP9 (`qualityIgnored`)), and `components/` holding the `@react-three/fiber` scene (lazy-loaded
-  route `#/replay/<id>`, list at `#/replay`). Teal `--replay` is reserved for replay
+  route `#/replay/<id>`, list at `#/replay`: `components/ReplayListPage.tsx` over the All
+  Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck and the
+  opponent's name, All / Wins / Losses, your deck's colors and the opponent's as exact
+  combinations offered from the games on record, the format pills; `replayRecord` words
+  the games listed), each side's colors in a column of its own with the opponent's before
+  their name, and the view (filters, sort, page) kept in sessionStorage
+  `tapps.replayList.view` so Back from a replay lands on the same list; the table must
+  fit its box at a 1240 px window, since a scrolling table lets the Watch column's hidden
+  label stretch the page). Teal `--replay` is reserved for replay
   affordances; everything replay-related carries `replay-wide-only` and is hidden below
   900 px.
   On Live Scoreboard, the header replay link matches the other pills, the
@@ -1572,7 +1581,11 @@ Primary code paths:
   answers, offered only when `reviews_available` and off until ticked, which
   asks again with `reviews=1`), Privacy (Hide
   opponents' names, on every time it opens and never remembered; Show my name as
-  <nickname>), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. It reads
+  <nickname>), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. Both
+  report dialogs share `coach.css`: small-caps section headings (`.coach-field-label`; a
+  `legend` carries its own gap), what the choices cover in a `.coach-summary` box, options
+  that hang off another (which losses, their turn tables) in `.coach-nested`, and a foot
+  with the file's name on the left and Download on the right. It reads
   `/api/coach-report` (`coachApi.ts`) whenever the choices change and only the answer to
   the choices on screen counts, so a PDF never carries names the switch hid. The file is
   `share/fileName.coachFileBase({deck, until})`: `<deck>-report-<yyyy-mm-dd>` (the deck's
@@ -1595,30 +1608,45 @@ Primary code paths:
   `coach/pdf/index.ts` reachable only through `coachPdfLoader.ts`'s dynamic `import()`
   (`coach/chunk.test.ts` reads the sources to hold it; `model.ts` is pure and may be
   imported statically, as the dialog does for `periodText`).
-- `ui/src/gamesReport/`: the **Games Report**, All Games as a PDF (no AI, no request of
-  any kind): made in the browser from the rows the table shows. `GamesReportDialog.tsx`
-  (`{rows: AllGamesRow[], scope: {deck?, formatLabel?, days?, since?, until?,
-  opponentColors?}, onClose, returnFocus}`; a `DeckModal` on the coach dialog's classes,
-  `coach.css` plus `gamesReport.css`; the page's filters are its pickers, so it has no deck
-  or period choice): the view's line (`scopeLine`), Include (Summary, Every game; Download
-  is disabled with neither or with no rows), Hide opponents' names (on every time it opens),
-  Light/Dark starting on Dark, "Saved as <file>.pdf"; nothing is remembered. The file is
+- `ui/src/gamesReport/`: the **Games Report**, All Games as a PDF (no AI): made in the
+  browser from All Games rows. `GamesReportDialog.tsx` (`{rows: AllGamesRow[], scope:
+  {deck?, formatLabel?, days?, since?, until?, opponentColors?}, loadRows(period, signal),
+  onClose, returnFocus}`; a `DeckModal` on the coach dialog's classes, `coach.css` plus
+  `gamesReport.css`). Period (7 / 30 / 90 days / All / From–To, the Deck Report's control;
+  it starts on the page's period when it is one of those or a From/To range, else on 30
+  days) and Games (All / Newest 10 / 25 / 50 / 100, starting on All: `cutNewest` keeps the
+  period's newest N). The page's deck, format pill and opponent colors always apply. On
+  the page's own period the dialog uses `rows` and asks for nothing; another period comes
+  from `loadRows`, which GamesPage answers with `fetchAllGames({...filters, days, since,
+  until})` and then `viewRows.rowsInView` (the format pill and color filter: the table's
+  own rows go through the same function, so the report never disagrees with it). Only the
+  answer to the period on screen counts (a late older answer is dropped); while reading
+  the line says "Reading your games…", a failed read shows its message, and Download waits
+  for the rows. Then Include (Summary, Every game; Download is disabled with neither or no
+  games), Hide opponents' names (on every time it opens), Light/Dark starting on Dark,
+  "Saved as <file>.pdf"; nothing is remembered. The line (`scopeLine`) names what the
+  report holds: the dialog's period, the cut when it leaves games out ("50 games: All decks
+  · Last 30 days · Standard · newest 50 of 108 · 3 Nov – 1 Dec 2026"), and "in view" only
+  while it is exactly the table (page period, no cut). The file is
   `share/fileName.gamesFileBase({deck, newest})`: `<deck or all-decks>-games-<yyyy-mm-dd>`,
-  the newest game's day. `gamesReportModel.ts` is pure and holds every figure and word:
-  tiles (draws and unfinished games out of every win rate, unknown turn order out of play
-  and draw), the form strip (`FORM_GAMES` newest results), breakdowns by deck, format and
-  opponent colours (`BREAKDOWN_ROWS` 8, the rest summed in one line, colours named by
-  `colorComboLabel`), draw quality in `drawStatus.ts`' order, and the game list already cut
-  into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`: each row is one line
-  of a fixed height, so a row never splits and each page draws the table head; change the
-  counts with the row height, `pdf/render.test.ts` fails when a page overflows). With names
-  hidden the opponent's name is in no part of the model. The PDF (`gamesReport/pdf/`:
-  `SummaryPage.tsx`, `GameListPages.tsx`, `GamesReport.tsx`, `render.ts`, `index.ts`
-  `downloadGamesReport`) reuses `share/pdf`'s theme, fonts and parts and the deck report's
-  `coach/pdf/chrome.tsx` (its footer and running header take a `label`). Keep
-  `gamesReport/pdf/index.ts` reachable only through `gamesReportPdfLoader.ts`'s dynamic
-  `import()` (`gamesReport/chunk.test.ts`). 1,400 games take about 4 to 5 seconds to draw
-  (measured in `pdf/render.test.ts`), during which the page waits.
+  the newest game's day in the report. `gamesReportModel.ts` is pure and holds every
+  figure and word, over the games the report holds: tiles (draws and unfinished games out
+  of every win rate, unknown turn order out of play and draw), the form strip
+  (`FORM_GAMES` newest results), breakdowns by deck, format and opponent colors
+  (`BREAKDOWN_ROWS` 8, the rest summed in one line, colors named by `colorComboLabel`),
+  draw quality in `drawStatus.ts`' order, with a cut its warning on page 1 (`cutNote`) and
+  the list's heading ("Newest 50 games", "50 of 108 games · newest first"), and the game
+  list already cut into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`:
+  each row is one line of a fixed height, so a row never splits and each page draws the
+  table head; change the counts with the row height, `pdf/render.test.ts` fails when a
+  page overflows). With names hidden the opponent's name is in no part of the model. The
+  PDF (`gamesReport/pdf/`: `SummaryPage.tsx`, `GameListPages.tsx`, `GamesReport.tsx`,
+  `render.ts`, `index.ts` `downloadGamesReport`) reuses `share/pdf`'s theme, fonts and
+  parts and the deck report's `coach/pdf/chrome.tsx` (its footer and running header take
+  a `label`). Keep `gamesReport/pdf/index.ts` reachable only through
+  `gamesReportPdfLoader.ts`'s dynamic `import()` (`gamesReport/chunk.test.ts`). 1,400
+  games take about 4 to 5 seconds to draw (measured in `pdf/render.test.ts`), during which
+  the page waits.
 - `ui/stream.html` + `ui/src/stream/`: the Stream Kit, OBS/Streamlabs browser-source
   widgets (`overlay`, `deck`, `scorebug`, `record`, `games`, `deckstats`, `matchup`,
   `opponent`, `lands`, `result`, `spotlight`, `break`) built as a second Vite entry and

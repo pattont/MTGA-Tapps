@@ -255,6 +255,9 @@ export function SummaryPage({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
     <Page size="LETTER" style={pageStyle(t, PAGE_ONE_TOP)}>
       <Title t={t} m={m} />
       <View style={{ marginTop: 13, gap: 13 }}>
+        {m.cutNote ? (
+          <Text style={{ fontSize: 8, fontWeight: 600, color: t.accent, marginBottom: -5 }}>{m.cutNote}</Text>
+        ) : null}
         <Tiles t={t} m={m} />
         <Form t={t} form={summary.form} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -277,7 +280,7 @@ export function SummaryPage({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
           </View>
         </View>
         {m.pages.length ? (
-          <Text style={{ fontSize: 7.5, color: t.subtle }}>{`Every game follows, newest first: ${m.gameCount.toLocaleString('en-US')} rows.`}</Text>
+          <Text style={{ fontSize: 7.5, color: t.subtle }}>{m.followLine}</Text>
         ) : null}
       </View>
       <CoachFooter t={t} m={m} />

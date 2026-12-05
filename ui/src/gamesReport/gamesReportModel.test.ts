@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BREAKDOWN_ROWS,
+  cutNewest,
   gamesReportFileBase,
   gamesReportModel,
   listPageCount,
@@ -221,5 +222,40 @@ describe('games report model', () => {
     expect(gamesReportFileBase(rows, {})).toBe('all-decks-games-2026-04-01');
     expect(gamesReportFileBase(rows, { deck: 'Boros Mice (X)' })).toBe('boros-mice-x-games-2026-04-01');
     expect(gamesReportFileBase([], {})).toBe('all-decks-games');
+  });
+
+  it('keeps the newest N games of a period, and names the cut only when it leaves games out', () => {
+    const rows = gameRows(108);
+    const { rows: held, cut } = cutNewest(rows, 50);
+    expect(held).toHaveLength(50);
+    expect(cut).toEqual({ newest: 50, of: 108 });
+    expect(held.map((row) => row.game_id)).toEqual(newestFirst(rows).slice(0, 50).map((row) => row.game_id));
+    expect(cutNewest(rows, null)).toEqual({ rows });
+    expect(cutNewest(rows.slice(0, 20), 50)).toEqual({ rows: rows.slice(0, 20) });
+  });
+
+  it('words a cut in the dialog line, the PDF sub line, page 1 and the list heading', () => {
+    const rows = [gameRow(1, { started_at: '2026-11-03T10:00:00' }), gameRow(2, { started_at: '2026-12-01T22:00:00' })];
+    const scope = { days: 30, formatLabel: 'Standard', cut: { newest: 50, of: 108 } };
+    expect(scopeLine(rows, scope, false)).toBe('2 games: All decks · Last 30 days · Standard · newest 50 of 108 · 3 Nov – 1 Dec 2026');
+    expect(scopeLine(rows, { days: 30 }, true)).toBe('2 games in view: All decks · Last 30 days · 3 Nov – 1 Dec 2026');
+    const model = gamesReportModel(rows, scope, options());
+    expect(model.subLine).toBe('Last 30 days · Standard · newest 50 of 108 · 3 Nov – 1 Dec 2026 · 2 games');
+    expect(model.cutNote).toBe('Every figure on this page is over the newest 50 of the 108 games in this period, not all of them.');
+    expect(model.listHeading).toBe('Newest 50 games');
+    expect(model.listRight).toBe('50 of 108 games · newest first');
+    expect(model.followLine).toBe('The newest 50 games follow, newest first.');
+    const whole = gamesReportModel(rows, { days: 30 }, options());
+    expect([whole.cutNote, whole.listHeading, whole.listRight, whole.followLine]).toEqual([
+      null,
+      'Every game',
+      '2 games · newest first',
+      'Every game follows, newest first: 2 rows.',
+    ]);
+  });
+
+  it('says a period has no games once the line is not the table', () => {
+    expect(scopeLine([], { days: 7, deck: 'Boros Mice', opponentColors: 'UB' }, false)).toBe('No games: Boros Mice · Last 7 days · vs Dimir.');
+    expect(scopeLine([], { days: 7 }, true)).toBe('No games in view. Change the filters to choose some.');
   });
 });

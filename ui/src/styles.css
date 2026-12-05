@@ -11732,7 +11732,8 @@ a.sidebar-deck-finder {
 }
 
 .replay-list-controls input {
-  min-width: 240px;
+  flex: 0 1 170px;
+  min-width: 150px;
   min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -11767,22 +11768,34 @@ a.sidebar-deck-finder {
 }
 
 .replay-list-table td.replay-cell-deck {
-  max-width: 220px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.replay-opponent {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
+/* The Replay list's filters: the result switch in the W/L colours, a color
+   select for each side, and the record of the games listed. */
+.replay-result-switch button { min-height: 34px; }
+.replay-result-switch .replay-result-win[aria-pressed='true'] { background: color-mix(in srgb, var(--success) 18%, var(--panel-strong)); color: var(--success); }
+.replay-result-switch .replay-result-loss[aria-pressed='true'] { background: color-mix(in srgb, var(--danger) 18%, var(--panel-strong)); color: var(--danger); }
+.replay-result-switch .replay-result-all[aria-pressed='true'] { background: color-mix(in srgb, var(--replay) 18%, var(--panel-strong)); color: var(--text); }
+.replay-color-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+.replay-color-filter select {
+  min-height: 34px; width: 184px; max-width: 100%; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--surface); color: var(--text);
 }
+.replay-color-filter select:hover, .replay-color-filter select:focus-visible { border-color: var(--replay); }
+/* The hidden label of the Watch column is absolutely placed: keep it inside
+   the scrolling table, or it stretches the page when the table scrolls. */
+.replay-list-table { position: relative; }
+.replay-list-table th, .replay-list-table td { padding-left: 8px; padding-right: 8px; }
+.replay-list-count { margin: 0 0 0 auto; padding: 0 16px 6px; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .replay-opponent-name {
+  display: block;
   min-width: 0;
-  max-width: 180px;
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

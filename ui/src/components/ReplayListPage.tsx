@@ -1,13 +1,23 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { fetchAllGames, type AllGamesRow } from '../api';
 import { formatDateTime, formatDuration, formatNumber, outcomeLabel, outcomeTone, shortFormatLabel } from '../format';
-import { quickFilterPredicate } from '../quickFilters';
 import { sortRows, type SortDirection } from '../sort';
 import { REPLAY_ROUTE_HASH, replayRouteHash } from '../routes';
 import { Badge } from './Badge';
 import { ColorPips } from './ColorPips';
 import { FormatQuickFilters } from './FormatQuickFilters';
 import { replayState, replayStateLabel, replayStateTitle } from '../replayAvailability';
+import {
+  NO_REPLAY_FILTERS,
+  colorOptions,
+  filterReplayRows,
+  hasReplayFilters,
+  readReplayListView,
+  replayRecord,
+  storeReplayListView,
+  type ReplayListFilters,
+  type ResultFilter,
+} from '../replayList';
 import { ReplayLink } from './ReplayLink';
 import { Section } from './Section';
 import { TablePagination } from './TablePagination';
@@ -47,6 +57,8 @@ const REPLAY_COLUMNS: ReplayColumn[] = [
   { id: 'date', header: 'Date', sortValue: (row) => row.started_at },
   { id: 'result', header: 'Result', className: 'center', sortValue: (row) => outcomeLabel(row.outcome) },
   { id: 'deck', header: 'Deck', sortValue: (row) => row.deck_name },
+  { id: 'colors', header: 'Colors', sortValue: (row) => row.deck_colors ?? '' },
+  { id: 'opp-colors', header: 'Opp', sortValue: (row) => row.opp_colors ?? '' },
   { id: 'opponent', header: 'Opponent', sortValue: (row) => opponentLabel(row) },
   { id: 'format', header: 'Format', sortValue: (row) => formatCell(row) },
   { id: 'turns', header: 'Turns', className: 'num replay-col-turns', sortValue: (row) => row.total_turns },
@@ -57,17 +69,37 @@ const REPLAY_COLUMNS: ReplayColumn[] = [
 
 const DEFAULT_SORT: { id: string; direction: SortDirection } = { id: 'date', direction: 'desc' };
 
+const RESULT_CHOICES: { value: ResultFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'win', label: 'Wins' },
+  { value: 'loss', label: 'Losses' },
+];
+
 /**
  * `#/replay`: pick a game to watch. Reuses the All Games endpoint (rows carry
- * `replay` availability) — newest first, 25 to a page.
+ * `replay` availability) — newest first, 25 to a page. Filters (`replayList.ts`):
+ * typed text over your deck and the opponent's name, All / Wins / Losses, your
+ * deck's colors and the opponent's, and the format pills. The view (filters,
+ * sort, page) is kept for the tab, so Back from a replay lands where you were.
  */
 export function ReplayListPage() {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
-  const [quickFilter, setQuickFilter] = useState('all');
-  const [deckQuery, setDeckQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState(DEFAULT_SORT);
+  const [startView] = useState(() => readReplayListView(DEFAULT_SORT));
+  const [filters, setFilters] = useState<ReplayListFilters>(startView.filters);
+  const [page, setPage] = useState(startView.page);
+  const [sort, setSort] = useState(
+    REPLAY_COLUMNS.some((column) => column.id === startView.sort.id && column.sortValue) ? startView.sort : DEFAULT_SORT,
+  );
   const [retryToken, setRetryToken] = useState(0);
+
+  useEffect(() => {
+    storeReplayListView({ filters, sort, page });
+  }, [filters, sort, page]);
+
+  function changeFilters(next: Partial<ReplayListFilters>) {
+    setFilters((current) => ({ ...current, ...next }));
+    setPage(1);
+  }
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -87,14 +119,13 @@ export function ReplayListPage() {
   }, [retryToken]);
 
   const games = useMemo(() => (loadState.status === 'loaded' ? loadState.games : []), [loadState]);
+  const mineOptions = useMemo(() => colorOptions(games, 'mine'), [games]);
+  const theirOptions = useMemo(() => colorOptions(games, 'theirs'), [games]);
   const filtered = useMemo(() => {
-    const matchesQuick = quickFilterPredicate(quickFilter);
-    const needle = deckQuery.trim().toLocaleLowerCase();
     // Newest first underneath, so ties in any other column stay in date order.
-    const newestFirst = games
-      .filter((row) => matchesQuick(row.format_label.toLocaleLowerCase()))
-      .filter((row) => !needle || row.deck_name.toLocaleLowerCase().includes(needle))
-      .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''));
+    const newestFirst = filterReplayRows(games, filters).sort((a, b) =>
+      (b.started_at ?? '').localeCompare(a.started_at ?? ''),
+    );
     const column = REPLAY_COLUMNS.find((item) => item.id === sort.id);
     if (!column?.sortValue || (sort.id === 'date' && sort.direction === 'desc')) {
       return newestFirst;
@@ -105,7 +136,9 @@ export function ReplayListPage() {
       'value',
       sort.direction,
     ).map(({ row }) => row);
-  }, [deckQuery, games, quickFilter, sort]);
+  }, [filters, games, sort]);
+
+  const record = useMemo(() => replayRecord(filtered), [filtered]);
 
   function toggleSort(id: string) {
     setPage(1);
@@ -168,24 +201,73 @@ export function ReplayListPage() {
             </p>
           ) : (
             <>
-              <FormatQuickFilters
-                value={quickFilter}
-                onChange={(id) => {
-                  setQuickFilter(id);
-                  setPage(1);
-                }}
-              />
-              <div className="replay-list-controls">
+              <div className="replay-list-controls" role="group" aria-label="Replay filters">
                 <input
-                  aria-label="Filter by deck"
-                  placeholder="Filter by deck"
+                  aria-label="Search by deck or opponent"
+                  placeholder="Deck or opponent"
                   type="search"
-                  value={deckQuery}
-                  onChange={(event) => {
-                    setDeckQuery(event.target.value);
-                    setPage(1);
-                  }}
+                  value={filters.query}
+                  onChange={(event) => changeFilters({ query: event.target.value })}
                 />
+                <div className="opponents-section-switch replay-result-switch" role="group" aria-label="Result">
+                  {RESULT_CHOICES.map((choice) => (
+                    <button
+                      key={choice.value}
+                      type="button"
+                      className={`replay-result-${choice.value}`}
+                      aria-pressed={filters.result === choice.value}
+                      onClick={() => changeFilters({ result: choice.value })}
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="replay-color-filter">
+                  <span aria-hidden="true">You</span>
+                  <select
+                    aria-label="Your colors"
+                    value={filters.mine}
+                    onChange={(event) => changeFilters({ mine: event.target.value })}
+                  >
+                    <option value="">Any colors</option>
+                    {mineOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {`${option.label} (${option.games})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="replay-color-filter">
+                  <span aria-hidden="true">Opp</span>
+                  <select
+                    aria-label="Their colors"
+                    value={filters.theirs}
+                    onChange={(event) => changeFilters({ theirs: event.target.value })}
+                  >
+                    <option value="">Any colors</option>
+                    {theirOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {`${option.label} (${option.games})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {hasReplayFilters(filters) ? (
+                  <button
+                    className="filter-clear"
+                    type="button"
+                    aria-label="Clear filters"
+                    onClick={() => changeFilters(NO_REPLAY_FILTERS)}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <div className="list-toolbar">
+                <FormatQuickFilters value={filters.quick} onChange={(id) => changeFilters({ quick: id })} />
+                <p className="replay-list-count" role="status" aria-label={record.words} title={record.words}>
+                  {record.text}
+                </p>
               </div>
               {filtered.length === 0 ? (
                 <p className="empty-state">No games match these filters.</p>
@@ -251,12 +333,11 @@ export function ReplayListPage() {
                                 <Badge tone={outcomeTone(row.outcome)}>{outcomeLabel(row.outcome)}</Badge>
                               </td>
                               <td className="replay-cell-deck">{row.deck_name}</td>
+                              <td>{row.deck_colors ? <ColorPips colors={row.deck_colors} /> : null}</td>
+                              <td>{row.opp_colors ? <ColorPips colors={row.opp_colors} /> : null}</td>
                               <td>
-                                <span className="replay-opponent">
-                                  <span className="replay-opponent-name" title={opponentLabel(row)}>
-                                    {opponentLabel(row)}
-                                  </span>
-                                  {row.opp_colors ? <ColorPips colors={row.opp_colors} /> : null}
+                                <span className="replay-opponent-name" title={opponentLabel(row)}>
+                                  {opponentLabel(row)}
                                 </span>
                               </td>
                               <td>{formatCell(row)}</td>

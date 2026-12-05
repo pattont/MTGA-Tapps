@@ -120,4 +120,13 @@ describe('games report pages', () => {
     expect(pages[0]).toContain('Boros Mice');
     expect(pages[0]).toContain('1 game · newest first');
   });
+
+  it('says on page 1 and over the list when the report holds only the newest games', () => {
+    const pages = pagesOf(gamesReportModel(gameRows(25), { days: 30, cut: { newest: 25, of: 60 } }, options()));
+    expect(pages[0]).toContain('Every figure on this page is over the newest 25 of the 60 games in this period, not all of them.');
+    expect(pages[0]).toContain('newest 25 of 60');
+    expect(pages[0]).toContain('The newest 25 games follow, newest first.');
+    expect(pages[1]).toContain('Newest 25 games');
+    expect(pages[1]).toContain('25 of 60 games · newest first');
+  });
 });

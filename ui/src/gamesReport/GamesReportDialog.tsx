@@ -1,54 +1,152 @@
 /**
- * The games report dialog (All Games): what to include, the privacy choice
- * and the look, then Download PDF. The page's filters are the pickers: the
- * report is the rows the table shows, made in the browser with no request.
+ * The games report dialog (All Games): a period and how many of its newest
+ * games, what to include, the privacy choice and the look, then Download PDF.
+ * The page's other filters (deck, format pill, opponent colors) always apply;
+ * the report is made in the browser.
  *
- * Hide opponents' names is on every time the dialog opens and the look
- * starts on Dark; nothing in it is remembered.
+ * On the page's own period the rows are the table's and nothing is asked
+ * for. Another period is read through `loadRows`, and only the answer to the
+ * choices on screen counts. Hide opponents' names is on every time the dialog
+ * opens and the look starts on Dark; nothing in it is remembered.
  */
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { AllGamesRow } from '../api';
 import { DeckModal } from '../components/DeckModal';
-import { gamesReportFileBase, listPageCount, scopeLine, type GamesReportScope } from './gamesReportModel';
+import { cutNewest, gamesReportFileBase, listPageCount, scopeLine, type GamesReportScope } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
 import '../coach/coach.css';
 import './gamesReport.css';
 
+export type GamesReportPeriodChoice = 7 | 30 | 90 | 'all' | 'range';
+
+/** A period as the games endpoint takes it: none of the three means every game. */
+export interface GamesReportPeriod {
+  days?: number;
+  since?: string;
+  until?: string;
+}
+
+const PERIODS: Array<{ value: GamesReportPeriodChoice; label: string }> = [
+  { value: 7, label: '7 days' },
+  { value: 30, label: '30 days' },
+  { value: 90, label: '90 days' },
+  { value: 'all', label: 'All' },
+  { value: 'range', label: 'From–To' },
+];
+
+const NEWEST: Array<{ value: number | null; label: string }> = [
+  { value: null, label: 'All' },
+  { value: 10, label: 'Newest 10' },
+  { value: 25, label: 'Newest 25' },
+  { value: 50, label: 'Newest 50' },
+  { value: 100, label: 'Newest 100' },
+];
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The page's period as the control can show it, or null when it has none the control offers. */
+function pageChoice(scope: GamesReportScope): GamesReportPeriodChoice | null {
+  if (scope.since || scope.until) return 'range';
+  if (scope.days === 7 || scope.days === 30 || scope.days === 90) return scope.days;
+  return null;
+}
+
+function periodKey(period: GamesReportPeriod): string {
+  return JSON.stringify([period.days ?? null, period.since ?? null, period.until ?? null]);
+}
+
+type Answer = { key: string; rows: AllGamesRow[] } | { key: string; message: string };
+
 export function GamesReportDialog({
   rows,
   scope,
+  loadRows,
   onClose,
   returnFocus,
 }: {
-  /** The games in view, exactly the rows the table shows (after every filter). */
+  /** The games in view, exactly the rows the table shows (after every filter), for the page's own period. */
   rows: AllGamesRow[];
-  /** What the view is, for the report's heading and the dialog's summary line. */
+  /** What the view is: the page's filters, its period among them. */
   scope: GamesReportScope;
+  /** The rows of another period, filtered as the table filters its own. */
+  loadRows: (period: GamesReportPeriod, signal: AbortSignal) => Promise<AllGamesRow[]>;
   onClose: () => void;
   returnFocus: HTMLElement | null;
 }) {
   const ids = useId().replace(/:/gu, '');
+  const [period, setPeriod] = useState<GamesReportPeriodChoice>(() => pageChoice(scope) ?? 30);
+  const [since, setSince] = useState(scope.since ?? '');
+  const [until, setUntil] = useState(scope.until ?? '');
+  const [newest, setNewest] = useState<number | null>(null);
   const [summary, setSummary] = useState(true);
   const [games, setGames] = useState(true);
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const line = useMemo(() => scopeLine(rows, scope), [rows, scope]);
-  const fileBase = useMemo(() => gamesReportFileBase(rows, scope), [rows, scope]);
-  const pages = listPageCount(rows.length, !summary);
+  const chosen = useMemo<GamesReportPeriod>(() => {
+    if (period === 'range') {
+      return { since: DATE.test(since) ? since : undefined, until: DATE.test(until) ? until : undefined };
+    }
+    return period === 'all' ? {} : { days: period };
+  }, [period, since, until]);
+  const key = periodKey(chosen);
+  const pagePeriod = scope.since || scope.until ? { since: scope.since, until: scope.until } : { days: scope.days };
+  const onPagePeriod = key === periodKey(pagePeriod);
+
+  useEffect(() => {
+    if (onPagePeriod) return undefined;
+    const controller = new AbortController();
+    const asked = periodKey(chosen);
+    loadRows(chosen, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setAnswer({ key: asked, rows: loaded });
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setAnswer({ key: asked, message: reason instanceof Error ? reason.message : 'Could not read these games.' });
+      });
+    return () => controller.abort();
+  }, [chosen, onPagePeriod, loadRows]);
+
+  // Only the answer to the choices on screen counts: until it arrives the dialog is reading.
+  let periodRows: AllGamesRow[] | null = null;
+  let failure: string | null = null;
+  if (onPagePeriod) periodRows = rows;
+  else if (answer && answer.key === key) {
+    if ('rows' in answer) periodRows = answer.rows;
+    else failure = answer.message;
+  }
+  const held = useMemo(() => (periodRows ? cutNewest(periodRows, newest) : null), [periodRows, newest]);
+  const reportScope = useMemo<GamesReportScope>(() => {
+    const out: GamesReportScope = { ...scope, days: chosen.days, since: chosen.since, until: chosen.until };
+    if (held?.cut) out.cut = held.cut;
+    else delete out.cut;
+    return out;
+  }, [scope, chosen, held]);
+  const inView = onPagePeriod && !held?.cut;
+  const heldRows = held?.rows ?? [];
+  const ready = held !== null;
+  const empty = ready && heldRows.length === 0;
+
+  let line: string;
+  if (failure) line = failure;
+  else if (!ready) line = 'Reading your games…';
+  else line = scopeLine(heldRows, reportScope, inView);
+  const fileBase = gamesReportFileBase(heldRows, reportScope);
+  const pages = listPageCount(heldRows.length, !summary);
   const nothingIncluded = !summary && !games;
-  const empty = rows.length === 0;
 
   async function download() {
-    if (empty || nothingIncluded) return;
+    if (!ready || empty || nothingIncluded) return;
     setBusy(true);
     setError(null);
     try {
-      await downloadGamesReport(rows, scope, { theme, hideNames, include: { summary, games }, fileBase });
+      await downloadGamesReport(heldRows, reportScope, { theme, hideNames, include: { summary, games }, fileBase });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not make the PDF. Please try again.');
     } finally {
@@ -56,14 +154,59 @@ export function GamesReportDialog({
     }
   }
 
+  let footNote: string;
+  if (failure) footNote = 'These games could not be read.';
+  else if (!ready) footNote = 'Reading your games…';
+  else if (empty) footNote = 'No games to put in a report.';
+  else if (nothingIncluded) footNote = 'Choose something to include.';
+  else footNote = `Saved as ${fileBase}.pdf · made on this computer`;
+
   return (
     <DeckModal title="Games Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal games-report-modal">
       <div className="coach-form">
-        <p className="games-report-scope" role="status">
+        <p className={failure ? 'games-report-scope games-report-scope-failed' : 'games-report-scope'} role="status">
           {line}
         </p>
 
-        <fieldset className="coach-field coach-checks" disabled={busy || empty}>
+        <div className="coach-field">
+          <span className="coach-field-label" id={`${ids}-period`}>
+            Period
+          </span>
+          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-period`}>
+            {PERIODS.map((item) => (
+              <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {period === 'range' ? (
+            <div className="coach-range">
+              <label>
+                From
+                <input type="date" value={since} max={until || undefined} disabled={busy} onChange={(event) => setSince(event.target.value)} />
+              </label>
+              <label>
+                To
+                <input type="date" value={until} min={since || undefined} disabled={busy} onChange={(event) => setUntil(event.target.value)} />
+              </label>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="coach-field">
+          <span className="coach-field-label" id={`${ids}-games`}>
+            Games
+          </span>
+          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-games`}>
+            {NEWEST.map((item) => (
+              <button key={item.label} type="button" aria-pressed={newest === item.value} disabled={busy} onClick={() => setNewest(item.value)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <fieldset className="coach-field coach-checks" disabled={busy || !ready || empty}>
           <legend className="coach-field-label">Include</legend>
           <label className="coach-check">
             <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
@@ -77,7 +220,7 @@ export function GamesReportDialog({
             <span>
               Every game
               <small>
-                {empty
+                {!ready || empty
                   ? 'One row a game, newest first'
                   : `One row a game, newest first: ${pages} page${pages === 1 ? '' : 's'}`}
               </small>
@@ -85,7 +228,7 @@ export function GamesReportDialog({
           </label>
         </fieldset>
 
-        <fieldset className="coach-field coach-checks" disabled={busy || empty}>
+        <fieldset className="coach-field coach-checks" disabled={busy || !ready || empty}>
           <legend className="coach-field-label">Privacy</legend>
           <label className="coach-check">
             <input type="checkbox" checked={hideNames} onChange={(event) => setHideNames(event.target.checked)} />
@@ -114,16 +257,14 @@ export function GamesReportDialog({
         <button
           type="button"
           className="deck-export-button coach-download"
-          disabled={busy || empty || nothingIncluded}
+          disabled={busy || !ready || empty || nothingIncluded}
           aria-busy={busy}
           onClick={() => void download()}
         >
           {busy ? <span className="coach-spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
           {busy ? 'Preparing PDF…' : 'Download PDF'}
         </button>
-        <span className="coach-fine">
-          {empty ? 'No games to put in a report.' : nothingIncluded ? 'Choose something to include.' : `Saved as ${fileBase}.pdf · made on this computer`}
-        </span>
+        <span className="coach-fine">{footNote}</span>
         {error ? (
           <p className="coach-warn" role="alert">
             {error}

@@ -8,7 +8,7 @@ import {
 } from '../api';
 import { colorComboLabel } from '../colorCombos';
 import { formatDateTime, formatDuration, formatNumber, outcomeLabel, outcomeTone, shortFormatLabel } from '../format';
-import { normalizeQuickFilterId, quickFilterPredicate, resolveQuickFilter } from '../quickFilters';
+import { normalizeQuickFilterId, resolveQuickFilter } from '../quickFilters';
 import { FormatQuickFilters } from './FormatQuickFilters';
 import { gameRouteHash, gamesRouteHash } from '../routes';
 import { Badge } from './Badge';
@@ -21,7 +21,8 @@ import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { SortableTable, type Column } from './SortableTable';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
-import { GamesReportDialog } from '../gamesReport/GamesReportDialog';
+import { GamesReportDialog, type GamesReportPeriod } from '../gamesReport/GamesReportDialog';
+import { rowsInView } from '../gamesReport/viewRows';
 import { DeleteGamesDialog } from './DeleteDialogs';
 import { EditButton, SelectionBar } from './EditSelection';
 import type { DeleteResult } from '../deleteApi';
@@ -244,18 +245,19 @@ export function GamesPage({
     };
   }, [rows]);
 
-  const visibleRows = useMemo(() => {
-    const matchesQuick = quickFilterPredicate(quickFilter);
-    return rows.filter((row) => {
-      if (!matchesQuick(row.format_label.toLocaleLowerCase())) {
-        return false;
-      }
-      if (filters.colors && (row.opp_colors ?? '') !== filters.colors) {
-        return false;
-      }
-      return true;
-    });
-  }, [filters.colors, quickFilter, rows]);
+  const visibleRows = useMemo(
+    () => rowsInView(rows, { quick: quickFilter, colors: filters.colors }),
+    [filters.colors, quickFilter, rows],
+  );
+
+  // The Games Report's other periods: the page's filters with the period replaced, then the table's own filter.
+  const loadReportRows = useCallback(
+    async (period: GamesReportPeriod, signal: AbortSignal) => {
+      const response = await fetchAllGames({ ...filters, days: period.days, since: period.since, until: period.until }, signal);
+      return rowsInView(response.games, { quick: quickFilter, colors: filters.colors });
+    },
+    [filters, quickFilter],
+  );
 
   // A match's games go together: the groups come from every loaded game, so a
   // game of the match hidden by a filter is counted too.
@@ -405,6 +407,7 @@ export function GamesPage({
               until: filters.until,
               opponentColors: filters.colors,
             }}
+            loadRows={loadReportRows}
             onClose={() => setGamesReportOpener(null)}
             returnFocus={gamesReportOpener}
           />

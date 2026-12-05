@@ -194,8 +194,46 @@ it('keeps Edit and both reports in the row right above the table, and opens the 
   expect(within(filters).queryByRole('button', { name: 'Deck Report' })).toBeNull();
   // The report covers what the table shows: the Standard pill leaves 8 of the 12.
   await user.click(screen.getByRole('button', { name: 'Standard' }));
+  const asked = vi.mocked(fetchAllGames).mock.calls.length;
   await user.click(within(actions).getByRole('button', { name: 'Games Report' }));
   const dialog = await screen.findByRole('dialog', { name: 'Games Report' });
   expect(within(dialog).getByText(/^8 games in view: All decks · Last 30 days · Standard/)).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+  // On the page's own period the report asked for nothing more.
+  expect(vi.mocked(fetchAllGames).mock.calls.length).toBe(asked);
+});
+
+it('reads another period for the Games Report with the page filters, then filters it as the table does', async () => {
+  const user = userEvent.setup();
+  const game = (index: number, format: string, colors: string): AllGamesRow => ({
+    game_id: `game-${index}`,
+    started_at: new Date(Date.UTC(2026, 8, 1 + index, 18, 0)).toISOString(),
+    deck_name: 'Boros Mice',
+    format_label: format,
+    outcome: 'win',
+    mulligans: 0,
+    duration_seconds: 300,
+    total_turns: 10,
+    cards_seen: 15,
+    lands_seen: 6,
+    land_seen_pct: 40,
+    flood_reasons: [],
+    is_flood: false,
+    opp_colors: colors,
+  });
+  const pageGames = [game(1, 'Standard Best-of-1', 'UB'), game(2, 'Standard Best-of-1', 'R')];
+  const longer = [...pageGames, game(3, 'Standard Best-of-1', 'UB'), game(4, 'Historic Best-of-1', 'UB'), game(5, 'Standard Best-of-1', 'UB')];
+  vi.mocked(fetchAllGames).mockImplementation(async (filters = {}) => {
+    const games = filters.days === 90 ? longer : pageGames;
+    return { games, total: games.length };
+  });
+  const { container } = render(<GamesPage filters={{ days: 30, deck: 'Boros Mice', colors: 'UB', quick: 'standard' }} onFiltersChange={() => {}} />);
+  await screen.findByRole('table', { name: 'All games' });
+  const actions = container.querySelector('.list-toolbar-actions') as HTMLElement;
+  await user.click(within(actions).getByRole('button', { name: 'Games Report' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Games Report' });
+  expect(within(dialog).getByText(/^1 game in view: Boros Mice · Last 30 days · Standard · vs Dimir/)).toBeInTheDocument();
+  await user.click(within(within(dialog).getByRole('group', { name: 'Period' })).getByRole('button', { name: '90 days' }));
+  expect(await within(dialog).findByText(/^3 games: Boros Mice · Last 90 days · Standard · vs Dimir/)).toBeInTheDocument();
+  expect(vi.mocked(fetchAllGames).mock.calls.at(-1)![0]).toMatchObject({ days: 90, deck: 'Boros Mice' });
 });

@@ -176,7 +176,6 @@ function Row({ t, line, names, shade }: { t: ReportTheme; line: GameLine; names:
 
 export function GameListPages({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
   const names = m.namesShown;
-  const total = m.gameCount.toLocaleString('en-US');
   return (
     <>
       {m.pages.map((lines, index) => {
@@ -191,8 +190,8 @@ export function GameListPages({ t, m }: { t: ReportTheme; m: GamesReportModel })
             ) : null}
             {first ? (
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 8 }}>
-                <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>Every game</Text>
-                <Text style={{ fontSize: 8, color: t.muted }}>{`${total} ${m.gameCount === 1 ? 'game' : 'games'} · newest first`}</Text>
+                <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>{m.listHeading}</Text>
+                <Text style={{ fontSize: 8, color: t.muted }}>{m.listRight}</Text>
               </View>
             ) : null}
             <View style={{ borderWidth: 0.75, borderColor: t.border, borderRadius: 4 }}>
