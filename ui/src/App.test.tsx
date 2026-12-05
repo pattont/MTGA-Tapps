@@ -1684,6 +1684,23 @@ describe('App', () => {
     );
     expect(sortSelect).toHaveDisplayValue('Most played');
     expect(deckOrder()).toEqual(['Cyan Tempo', 'Boros Mouse', 'Azure Control']);
+    // The color picker sits beside the sort menu and lists the decks' combinations.
+    const colorPicker = screen.getByRole('button', { name: 'Deck colors: Any colors' });
+    expect(colorPicker.closest('.table-filter-controls')).toBe(sortSelect.closest('.table-filter-controls'));
+    expect(sortSelect.compareDocumentPosition(colorPicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(colorPicker);
+    const colorChoices = within(screen.getByRole('listbox', { name: 'Deck colors' })).getAllByRole('option');
+    if (colorChoices.length > 1) {
+      // Picking a combination keeps only its decks; Any colors brings them back.
+      const decksOf = Number(/, (\d+) decks?$/.exec(colorChoices[1].getAttribute('aria-label') ?? '')?.[1]);
+      await user.click(colorChoices[1]);
+      expect(deckOrder()).toHaveLength(decksOf);
+      await user.click(screen.getByRole('button', { name: /^Deck colors: / }));
+      await user.click(within(screen.getByRole('listbox', { name: 'Deck colors' })).getByRole('option', { name: 'Any colors' }));
+    } else {
+      await user.keyboard('{Escape}');
+    }
+    expect(deckOrder()).toEqual(['Cyan Tempo', 'Boros Mouse', 'Azure Control']);
 
     await user.selectOptions(sortSelect, 'Recently played');
     expect(deckOrder()).toEqual(['Boros Mouse', 'Azure Control', 'Cyan Tempo']);

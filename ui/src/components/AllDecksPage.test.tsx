@@ -92,6 +92,36 @@ it('filters like All Games: the deck picker with its search, and the format pill
   expect(screen.getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+it('filters the list by deck colors, each choice with its mana symbols', async () => {
+  const user = userEvent.setup();
+  const decks = [
+    deck('Golgari Midrange', 12),
+    deck('Golgari Food', 5),
+    deck('Izzet Prowess', 4, { colors: 'UR' }),
+    deck('No Colors Yet', 1, { colors: '' }),
+  ];
+  vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: 4, filter_options: { decks: [], formats: [] } });
+  const { container } = render(<AllDecksPage filters={{}} onFiltersChange={() => {}} />);
+  const table = await screen.findByRole('table', { name: 'All decks' });
+  const actions = container.querySelector('.list-toolbar-actions') as HTMLElement;
+  await user.click(within(actions).getByRole('button', { name: 'Deck colors: Any colors' }));
+  const list = screen.getByRole('listbox', { name: 'Deck colors' });
+  // Counted in decks; a deck with no color known is not a choice.
+  expect(within(list).getAllByRole('option').map((option) => option.getAttribute('aria-label') ?? option.textContent)).toEqual([
+    'Any colors',
+    'Golgari, 2 decks',
+    'Izzet, 1 deck',
+  ]);
+  const izzet = within(list).getByRole('option', { name: 'Izzet, 1 deck' });
+  expect(izzet.querySelector('.color-pips')).toHaveAttribute('aria-label', 'Colors: U, R');
+  await user.click(izzet);
+  expect(within(table).getAllByRole('row')).toHaveLength(1 + 1);
+  expect(within(table).getByRole('link', { name: /Izzet Prowess/ })).toBeInTheDocument();
+  await user.click(within(actions).getByRole('button', { name: 'Deck colors: Izzet' }));
+  await user.click(within(screen.getByRole('listbox', { name: 'Deck colors' })).getByRole('option', { name: 'Any colors' }));
+  expect(within(table).getAllByRole('row')).toHaveLength(1 + 4);
+});
+
 it('opens the Deck Report from the row above the table', async () => {
   const user = userEvent.setup();
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));

@@ -11784,7 +11784,12 @@ a.sidebar-deck-finder {
 /* The color picker (components/ColorSelect): the deck picker's button and list,
    each choice with its mana symbols, name and games. */
 .color-select .deck-select-trigger { width: 184px; max-width: 100%; min-width: 0; justify-content: space-between; }
-.color-select .deck-select-trigger:hover, .color-select .deck-select-trigger:focus-visible { border-color: var(--replay); }
+.replay-color-filter .color-select .deck-select-trigger:hover, .replay-color-filter .color-select .deck-select-trigger:focus-visible { border-color: var(--replay); }
+/* The Overview's Decks row: the search box gives up room so search, sort and
+   colors stay on one line beside the wildcards. */
+.table-filter-controls:has(.color-select) > input[type='search'] { flex-basis: 200px; }
+/* Beside a sort menu (the Overview's Decks, All Decks) it is the menu's height. */
+.table-filter-controls .color-select .deck-select-trigger, .list-toolbar-actions .color-select .deck-select-trigger { min-height: 36px; font-size: 1rem; }
 .color-select-value { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .color-select-value .color-pips, .color-select-option .color-pips { flex: 0 0 auto; }
 .color-select-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -16981,6 +16986,10 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   gap: 10px 16px; padding-bottom: 8px;
 }
 .list-toolbar > .quick-filter-stack { flex: 1 1 320px; min-width: 0; }
+/* With more actions than fit beside the pills (All Decks: colors, sort, Edit,
+   Deck Report) the pills take a row and the actions the next, still right above
+   the table. */
+.list-toolbar-stacked > .quick-filter-stack { flex-basis: 100%; }
 .list-toolbar-actions {
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
   gap: 10px; margin-left: auto; padding: 0 16px 4px;

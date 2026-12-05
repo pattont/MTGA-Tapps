@@ -34,6 +34,8 @@ import {
 import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentGameColumns';
 import { CardDetailPage } from './components/CardDetailPage';
 import { ColorPips } from './components/ColorPips';
+import { ColorSelect } from './components/ColorSelect';
+import { countColorOptions, hasColors } from './colorOptions';
 import { makeCommanderColumns } from './commanderColumns';
 import { useCommanderArt } from './commanderArt';
 import { DeckDetailPage } from './components/DeckDetailPage';
@@ -1112,6 +1114,8 @@ function Dashboard({
   onTrendRangeChange: (range: string) => void;
 }) {
   const [deckSearch, setDeckSearch] = useState('');
+  // The Decks table's color picker: exact combinations, '' for any.
+  const [deckColors, setDeckColors] = useState('');
   const [deckSort, setDeckSort] = useState<DeckSort>(readDeckSort);
   const changeDeckSort = (sort: DeckSort) => {
     setDeckSort(sort);
@@ -1126,15 +1130,17 @@ function Dashboard({
       ? snapshot.land_profile
       : null;
   const topOpponents = snapshot.top_opponents ?? [];
+  const deckColorOptions = useMemo(() => countColorOptions(snapshot.decks.map((row) => row.colors)), [snapshot.decks]);
+  // A picked combination no deck in view has any more (a filter changed) is no filter.
+  const pickedDeckColors = deckColorOptions.some((option) => option.value === deckColors) ? deckColors : '';
   const filteredDecks = useMemo(() => {
     const combatByDeck = new Map((snapshot.combat_decks ?? []).map((row) => [row.deck_name, row]));
     const merged = snapshot.decks.map((row) => ({ ...combatByDeck.get(row.deck_name), ...row }));
     const query = deckSearch.trim().toLocaleLowerCase();
-    if (!query) {
-      return merged;
-    }
-    return merged.filter((row) => row.deck_name.toLocaleLowerCase().includes(query));
-  }, [deckSearch, snapshot.combat_decks, snapshot.decks]);
+    return merged.filter(
+      (row) => hasColors(row.colors, pickedDeckColors) && (!query || row.deck_name.toLocaleLowerCase().includes(query)),
+    );
+  }, [deckSearch, pickedDeckColors, snapshot.combat_decks, snapshot.decks]);
   const recentGames = useMemo(() => {
     const qualityByGame = new Map(snapshot.draw_quality.map((row) => [row.game_id, row]));
     return snapshot.recent.map((row) => {
@@ -1517,6 +1523,13 @@ function Dashboard({
                 </option>
               ) : null}
             </select>
+            <ColorSelect
+              label="Deck colors"
+              unit="deck"
+              options={deckColorOptions}
+              value={pickedDeckColors}
+              onChange={setDeckColors}
+            />
           </div>
           <WildcardStrip inventory={snapshot.inventory} />
         </div>
@@ -1528,7 +1541,7 @@ function Dashboard({
           onSortChange={changeDeckSort}
           pageSize={10}
           paginationControls="full"
-          paginationKey={`${deckSearch.trim().toLocaleLowerCase()}:${dashboardRouteHash(filters)}:${deckSortId}`}
+          paginationKey={`${deckSearch.trim().toLocaleLowerCase()}:${pickedDeckColors}:${dashboardRouteHash(filters)}:${deckSortId}`}
           rows={filteredDecks}
         />
         <p className="section-footer-link">

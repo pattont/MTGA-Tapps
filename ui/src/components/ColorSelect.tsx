@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { ColorOption } from '../replayList';
+import type { ColorOption } from '../colorOptions';
 import { ColorPips } from './ColorPips';
 
 /**
@@ -10,6 +10,7 @@ import { ColorPips } from './ColorPips';
 export function ColorSelect({
   label,
   anyLabel = 'Any colors',
+  unit = 'game',
   value,
   options,
   onChange,
@@ -17,6 +18,8 @@ export function ColorSelect({
   /** The picker's name for screen readers, e.g. "Your colors". */
   label: string;
   anyLabel?: string;
+  /** What each choice's number counts, in the singular: "game" or "deck". */
+  unit?: string;
   /** WUBRG letters, '' for any. */
   value: string;
   options: ColorOption[];
@@ -114,7 +117,7 @@ export function ColorSelect({
                   }
                   role="option"
                   aria-selected={option.value === value}
-                  aria-label={`${option.label}, ${option.games} ${option.games === 1 ? 'game' : 'games'}`}
+                  aria-label={`${option.label}, ${option.games} ${option.games === 1 ? unit : `${unit}s`}`}
                   onClick={() => select(option.value)}
                 >
                   <ColorPips colors={option.value} size={16} />

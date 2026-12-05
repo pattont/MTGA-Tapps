@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import type { FilterOptions, SnapshotFilters } from '../api';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
+import { countColorOptions, hasColors } from '../colorOptions';
 import {
   columnSortLabel,
   DECK_SORT_OPTIONS,
@@ -16,6 +17,7 @@ import { fetchDeckList, type DeckListResponse, type DeleteResult } from '../dele
 import { deleteResultText, keepListed, pickAll, plural } from '../editSelection';
 import { normalizeQuickFilterId, quickFilterFormats } from '../quickFilters';
 import { decksRouteHash } from '../routes';
+import { ColorSelect } from './ColorSelect';
 import { DeleteDecksDialog } from './DeleteDialogs';
 import { EditButton, SelectionBar } from './EditSelection';
 import { FilterBar } from './FilterBar';
@@ -55,6 +57,7 @@ export function AllDecksPage({
   const [retryToken, setRetryToken] = useState(0);
   const [sort, setSort] = useState<DeckSort>(readDeckSort);
   const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
+  const [colors, setColors] = useState('');
   const quick = normalizeQuickFilterId(filters.quick);
   const [editing, setEditing] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -102,9 +105,12 @@ export function AllDecksPage({
     [loadState],
   );
   // The deck picker shows that deck's row alone; the request never names it.
+  const colorChoices = useMemo(() => countColorOptions(decks.map((row) => row.colors)), [decks]);
+  // A picked combination no deck in view has any more is no filter.
+  const pickedColors = colorChoices.some((option) => option.value === colors) ? colors : '';
   const shown = useMemo(
-    () => (filters.deck ? decks.filter((row) => row.deck_name === filters.deck) : decks),
-    [decks, filters.deck],
+    () => decks.filter((row) => (!filters.deck || row.deck_name === filters.deck) && hasColors(row.colors, pickedColors)),
+    [decks, filters.deck, pickedColors],
   );
   const deckNames = useMemo(
     () => decks.map((row) => row.deck_name).sort((a, b) => a.localeCompare(b)),
@@ -162,12 +168,13 @@ export function AllDecksPage({
             options={{ decks: deckNames, formats: response.filter_options.formats }}
           />
         )}
-        <div className="list-toolbar">
+        <div className="list-toolbar list-toolbar-stacked">
           <FormatQuickFilters
             value={quick}
             onChange={(id) => onFiltersChange?.({ ...filters, quick: id === 'all' ? undefined : id })}
           />
           <div className="list-toolbar-actions">
+            <ColorSelect label="Deck colors" unit="deck" options={colorChoices} value={pickedColors} onChange={setColors} />
             <select
               aria-label="Sort decks"
               value={sortId}
@@ -263,7 +270,7 @@ export function AllDecksPage({
             onSortChange={changeSort}
             pageSize={PAGE_SIZE}
             paginationControls="full"
-            paginationKey={`${decksRouteHash(filters)}:${sortId}`}
+            paginationKey={`${decksRouteHash(filters)}:${pickedColors}:${sortId}`}
             rows={shown}
             onPageRowsChange={setPageRows}
             selection={

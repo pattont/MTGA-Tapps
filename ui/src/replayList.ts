@@ -1,5 +1,6 @@
 import type { AllGamesRow } from './api';
-import { colorComboLabel, normalizeColors } from './colorCombos';
+import { normalizeColors } from './colorCombos';
+import { countColorOptions, type ColorOption } from './colorOptions';
 import { quickFilterPredicate } from './quickFilters';
 
 /** The Replay list's filters (`#/replay`): pure rules, shared by the page and its tests. */
@@ -45,27 +46,11 @@ export function filterReplayRows(rows: AllGamesRow[], filters: ReplayListFilters
   });
 }
 
-export interface ColorOption {
-  /** WUBRG letters, e.g. "BG". */
-  value: string;
-  /** "Golgari", "Mono-Red". */
-  label: string;
-  games: number;
-}
+export type { ColorOption } from './colorOptions';
 
-/**
- * The color combinations a select offers for one side: those the games hold,
- * most games first, then by name. Games with no color known are not listed.
- */
+/** The color combinations a picker offers for one side (`countColorOptions`). */
 export function colorOptions(rows: AllGamesRow[], side: 'mine' | 'theirs'): ColorOption[] {
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    const colors = colorsOf(row, side);
-    if (colors) counts.set(colors, (counts.get(colors) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .map(([value, games]) => ({ value, label: colorComboLabel(value) ?? value, games }))
-    .sort((a, b) => b.games - a.games || a.label.localeCompare(b.label));
+  return countColorOptions(rows.map((row) => (side === 'mine' ? row.deck_colors : row.opp_colors)));
 }
 
 /** The record of the games on the list: "38 games · 22–16", and in words for a tooltip and screen readers. */

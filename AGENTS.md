@@ -615,8 +615,9 @@ Primary code paths:
   shrinks so the row stays one line, then Period / From / To; hidden in edit mode), then
   `.list-toolbar`, the row right above the table: the format pills (`FormatQuickFilters`)
   on the left and the table's own actions on the right (`.list-toolbar-actions`: All
-  Decks' sort menu, Edit, Deck Report, and on All Games the Games Report), bottoms level
-  with the pills; in edit mode the `SelectionBar` takes the actions' place, directly
+  Decks' color picker and sort menu, Edit, Deck Report, and on All Games the Games
+  Report), bottoms level with the pills (All Decks has too many to share the row, so
+  `.list-toolbar-stacked` gives the pills a row and the actions the next); in edit mode the `SelectionBar` takes the actions' place, directly
   above the table. Never put a table's actions back in the filter row. All Decks has no
   search box of its own: picking a deck (`filters.deck`, in the address) shows that
   deck's row alone, filtered in the browser, and a format pill (`filters.quick`, `q=`)
@@ -1370,8 +1371,10 @@ Primary code paths:
   Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck and the
   opponent's name, All / Wins / Losses, your deck's colors and the opponent's as exact
   combinations offered from the games on record (`components/ColorSelect.tsx`, a button
-  and list with each choice's mana symbols, name and games, since a native select cannot
-  draw the symbols), the format pills; `replayRecord` words
+  and list with each choice's mana symbols, name and count, since a native select cannot
+  draw the symbols; `ui/src/colorOptions.ts` counts the combinations, and the same picker
+  filters the Overview's Decks table, beside its sort menu, and All Decks, by deck colors,
+  counted in decks and kept only while the page is open), the format pills; `replayRecord` words
   the games listed), each side's colors in a column of its own with the opponent's before
   their name, and the view (filters, sort, page) kept in sessionStorage
   `tapps.replayList.view` so Back from a replay lands on the same list; the table must

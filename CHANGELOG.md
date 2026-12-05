@@ -114,6 +114,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 
 - **Find a matchup to watch.** The Replay list has an **All / Wins / Losses** switch and a color filter for each side (**You** and **Opp**, listing the color combinations you have games with, each with its mana symbols), next to the search box, which now reads the opponent's name as well as your deck. The record of the games listed shows above the table.
 - **Colors in their own columns.** Your deck's colors and the opponent's each have a column, the opponent's colors before their name.
+- **Filter your decks by color.** The Overview's Decks table and All Decks have the same color picker beside the sort menu: pick Golgari or Mono-Red, each shown with its mana symbols and how many decks you have in it.
 - **The list remembers where you were.** Coming back from a replay returns you to the same filters, sorting and page.
 
 ### Game Detail
