@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .analytics import AnalyticsStore, SessionSnapshot
-from . import deck_names, deck_names_file, deck_names_games, game_derived
+from . import deck_names, deck_names_file, deck_names_games, game_derived, own_deck_names
 from .analytics_persistence import (
     analytics_card_base_name,
     persist_card_summary,
@@ -2321,6 +2321,13 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         is downloaded, both on background threads. Never blocks tracking."""
         try:
             path = self._analytics_store().path
+            # Games played before a deck was renamed in Arena take its newest
+            # name, once over the history (own_deck_names, its own thread).
+            own_deck_names.start_history(path)
+        except Exception:
+            pass
+        try:
+            path = self._analytics_store().path
             deck_names_games.start_history(path)
             deck_names_file.start_updates(lambda: deck_names_games.start_rematch(path))
         except Exception:
@@ -2468,6 +2475,10 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             except Exception as exc:  # noqa: BLE001 - a name must never cost a game
                 self._report_analytics_persistence_error("deck name", game_id, exc)
 
+            # A deck renamed in Arena keeps its id: its earlier games take the
+            # name this game was played under (own_deck_names).
+            self._follow_own_deck_name(conn, game_id, player_participant_id)
+
             try:
                 self._run_analytics_write(
                     conn, lambda: self._persist_turn_timings_with_recovery(conn, game_id)
@@ -2490,6 +2501,22 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             game_id = locals().get("game_id", "unknown")
             self._report_analytics_persistence_error("core game", game_id, exc)
         return saved
+
+    def _follow_own_deck_name(
+        self, conn: sqlite3.Connection, game_id: Any, player_participant_id: Any
+    ) -> None:
+        """The deck id's older names become this game's (``WRITE_LOCK`` held).
+        A failure is reported and never costs the game."""
+        try:
+            followed: List[Any] = []
+            self._run_analytics_write(
+                conn,
+                lambda: followed.append(own_deck_names.follow_at_save(conn, player_participant_id)),
+            )
+            if followed and followed[-1].renamed:
+                own_deck_names.note_renamed()
+        except Exception as exc:  # noqa: BLE001 - a name must never cost a game
+            self._report_analytics_persistence_error("deck renames", game_id, exc)
 
     @replay_safe()
     def _record_game_end_fact(self, outcome: str, reason: str) -> None:

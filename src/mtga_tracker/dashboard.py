@@ -8283,8 +8283,13 @@ SELECT
   (SELECT COUNT(mana_cost) FROM cards),
   (SELECT MAX(rowid) FROM rank_snapshots),
   (SELECT MAX(rowid) FROM inventory_snapshots),
-  (SELECT MAX(version) FROM schema_migrations){deck_match}
+  (SELECT MAX(version) FROM schema_migrations){own_names}{deck_match}
 """
+#: The player's deck names rewritten to follow an Arena deck id
+#: (``own_deck_names``): a counter each rename bumps. Added once the
+#: ``maintenance_state`` table exists, before the deck-name term.
+_FINGERPRINT_OWN_NAMES_SQL = """,
+  (SELECT value FROM maintenance_state WHERE name = 'own_deck_names_renamed')"""
 #: Appended to the fingerprint once the deck-match columns exist, after the
 #: fields above so their places never move. One pass over participants: the
 #: count of tried rows, then every stored source and name in scan order, so a
@@ -8330,7 +8335,12 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
         with sqlite3.connect(db_uri, uri=True) as conn:
             conn.execute("PRAGMA query_only = ON")
             deck_match = _FINGERPRINT_DECK_MATCH_SQL if deck_names_games.columns_ready(conn) else ""
-            sql = _FINGERPRINT_SQL.format(event_log=newest_event, deck_match=deck_match)
+            own_names = (
+                _FINGERPRINT_OWN_NAMES_SQL if _table_exists(conn, "maintenance_state") else ""
+            )
+            sql = _FINGERPRINT_SQL.format(
+                event_log=newest_event, own_names=own_names, deck_match=deck_match
+            )
             row = conn.execute(sql).fetchone()
             renames = (
                 conn.execute(
