@@ -1054,7 +1054,8 @@ Primary code paths:
   are unchanged; the socket is kept aside because urllib drops `conn.sock` once headers
   arrive) and the call ends `"cancelled"`. Without `cancel` requests still go through
   `urllib.request.urlopen`, and Deck AI's bodies, URLs, headers, timeouts and retry
-  (2,048 tokens) are what they were; a review's retry budget is 4,000.
+  (2,048 tokens) are what they were, Gemini's aside (below); a review's retry budget is
+  4,000.
   `_complete_raw` is `complete(purpose="deck_name").text`, and
   `identify_deck(..., on_usage=)` hands the request's `Completion` to the caller once,
   which `_start_opponent_archetype_lookup` logs (`ai_usage.log_usage`, priced from
@@ -1063,7 +1064,17 @@ Primary code paths:
   `_complete_raw` keep working). Reasoning-class OpenAI models (gpt-5/o-series) and
   Grok models other than `-non-reasoning` ones get `reasoning_effort: low` (a model
   that refuses it with HTTP 400 gets the request once more without it) and a retry on
-  token-starved empty replies (`finish_reason` length), on the OpenAI-style path only.
+  token-starved empty replies (`finish_reason` length). Gemini gets the same two
+  (`_gemini_complete`): its thinking is billed as output and counts against
+  `maxOutputTokens`, so a model that thinks past the cap answers with no text
+  (`finishReason` `MAX_TOKENS`, often no `content` at all; `_gemini_text` reads any shape).
+  Every Gemini model but the `-lite` ones is asked for `thinkingConfig.thinkingLevel`
+  `low` (`_wants_low_effort`; the lite ones already think minimally or not at all, and a
+  model that refuses it with HTTP 400 gets the request once more without it), and an empty
+  `MAX_TOKENS` reply is asked for once more with the retry budget. Its key goes in the
+  `x-goog-api-key` header, never the URL, and its timeout is `_CLOUD_TIMEOUT` (30 s).
+  Claude gets neither (it thinks only when asked). No HTTP error is retried: a 503 is
+  reported.
   The prompt lists each seen card's color identity (the live scoreboard's
   `_live_card_identity`) and names no sample archetypes: models copied the old
   examples ("Selesnya Enchantments" for a W/U/R game). It asks for "<color word>
@@ -2571,7 +2582,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   AI provider.
   **Automatic (Deck AI):** at most ONE identification job per game, only after the game
   completes, only for tracked matches, only while Deck AI is on, always on a background
-  thread. Normally one request; the OpenAI token-starvation retry is the sole exception.
+  thread. Normally one request; the token-starvation retry (OpenAI-style providers and
+  Gemini: an empty reply cut at the token cap, asked once more with a larger one) is the
+  sole exception.
   Keep it cheap. The result lands in
   `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type after a
   name the player set and a `list`/`rule` deck name and before a `role`/`makeup` one
@@ -2581,7 +2594,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   **User-started (the AI Coach: the game review, the sideboard plan and the losses
   review, `ai_review_api.py`):** only from a click while that feature's switch is on.
   One request per click (plus the same retry, and the one resend without
-  `reasoning_effort` when a model refuses it), never queued, repeated or retried on its own.
+  `reasoning_effort` or Gemini's thinking level when a model refuses it), never queued,
+  repeated or retried on its own.
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.

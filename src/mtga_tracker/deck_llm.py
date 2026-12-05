@@ -592,8 +592,8 @@ _CHAT_COMPLETIONS_URLS = {
     "grok": "https://api.x.ai/v1/chat/completions",
 }
 
-#: Seconds Gemini and Claude are given (Deck AI's call; a review passes its own).
-_GEMINI_TIMEOUT = 15
+#: Seconds Claude is given (Deck AI's call; a review passes its own). Gemini
+#: gets _CLOUD_TIMEOUT, as the OpenAI-style providers do: its models think.
 _CLAUDE_TIMEOUT = 15
 
 #: What each request is for. Deck AI's automatic call follows its own switch;
@@ -616,6 +616,11 @@ def _wants_low_effort(provider: str, model: str) -> bool:
         return "non-reasoning" not in model.lower()
     if provider == "openai":
         return bool(_REASONING_MODEL_RE.match(model))
+    if provider == "gemini":
+        # Every current Gemini model thinks, most at medium or high unless
+        # told otherwise. The "-lite" ones already think as little as they
+        # can (or not at all), so asking them for "low" would raise it.
+        return "lite" not in model.lower()
     # Local servers: reasoning_effort means different things (or nothing)
     # from one server and model to the next.
     return False
@@ -976,6 +981,27 @@ def _openai_complete(
     return text, finish
 
 
+def _gemini_text(data: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+    """(visible text, finish reason) of a generateContent reply. A reply cut
+    while the model was still thinking has no parts at all, sometimes no
+    ``content``; a refused prompt has no candidates, only a block reason."""
+    candidates = data.get("candidates") or []
+    if not candidates or not isinstance(candidates[0], dict):
+        feedback = data.get("promptFeedback")
+        reason = feedback.get("blockReason") if isinstance(feedback, dict) else None
+        return "", (str(reason) if reason is not None else None)
+    candidate = candidates[0]
+    finish = candidate.get("finishReason")
+    content = candidate.get("content")
+    parts = content.get("parts") if isinstance(content, dict) else None
+    text = "".join(
+        str(part["text"])
+        for part in (parts if isinstance(parts, list) else [])
+        if isinstance(part, dict) and part.get("text") is not None and not part.get("thought")
+    )
+    return text.strip(), (str(finish) if finish is not None else None)
+
+
 def _gemini_complete(
     prompt: str,
     api_key: str,
@@ -986,32 +1012,63 @@ def _gemini_complete(
     cancel: Optional[CancelToken],
     usage: _Usage,
     sent: List[int],
+    retry_tokens: int,
 ) -> Tuple[Optional[str], Optional[str]]:
+    """Gemini generateContent, tolerant of thinking models. Returns (text,
+    finish_reason).
+
+    Gemini bills its thinking as output and counts it against
+    maxOutputTokens: a model that thinks past the cap answers with no text at
+    all (finishReason MAX_TOKENS), and the thinking is still billed. The same
+    two mitigations as the OpenAI-style path: ask a thinking model for the
+    "low" level (a model that refuses it with HTTP 400 gets the request once
+    more without it), and retry once with a larger budget only when the reply
+    comes back empty with MAX_TOKENS. The key goes in a header, never the URL.
+    """
+    global _last_error
     model = _get_gemini_model()
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
-    body: Dict[str, Any] = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.2},
-    }
-    if system:
-        body["systemInstruction"] = {"parts": [{"text": system}]}
-    sent[0] += 1
-    data = _post(url, body, {}, timeout if timeout is not None else _GEMINI_TIMEOUT, cancel)
-    usage.add_gemini(data)
-    candidate = data["candidates"][0]
-    finish = candidate.get("finishReason")
-    parts = candidate["content"]["parts"]
-    texts = [
-        str(part["text"])
-        for part in parts
-        if isinstance(part, dict) and "text" in part and not part.get("thought")
-    ]
-    if not texts:
-        raise KeyError("text")
-    return "".join(texts), (str(finish) if finish is not None else None)
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    headers = {"x-goog-api-key": api_key}
+    wait = timeout if timeout is not None else _CLOUD_TIMEOUT
+
+    def _call(tokens: int, level: Optional[str]) -> Tuple[str, Optional[str]]:
+        config: Dict[str, Any] = {"maxOutputTokens": tokens, "temperature": 0.2}
+        if level:
+            config["thinkingConfig"] = {"thinkingLevel": level}
+        body: Dict[str, Any] = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": config,
+        }
+        if system:
+            body["systemInstruction"] = {"parts": [{"text": system}]}
+        sent[0] += 1
+        data = _post(url, body, headers, wait, cancel)
+        usage.add_gemini(data)
+        return _gemini_text(data)
+
+    level: Optional[str] = "low" if _wants_low_effort("gemini", model) else None
+    try:
+        text, finish = _call(max_tokens, level)
+    except urllib.error.HTTPError as exc:
+        if level and exc.code == 400:
+            # Model rejected the thinking level: drop it for every call.
+            level = None
+            text, finish = _call(max_tokens, level)
+        else:
+            raise
+    if not text and finish == "MAX_TOKENS":
+        # Thinking consumed the whole budget; one modest retry.
+        text, finish = _call(retry_tokens, level)
+    if not text:
+        if finish == "MAX_TOKENS":
+            _last_error = (
+                "empty reply (finishReason=MAX_TOKENS): "
+                "the model's thinking used the token budget even after retry"
+            )
+        else:
+            _last_error = f"empty reply (finishReason={finish})"
+        return None, finish
+    return text, finish
 
 
 def _claude_complete(
@@ -1146,7 +1203,10 @@ def complete(
                 cancel=cancel,
                 usage=usage,
                 sent=sent,
+                retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
             )
+            if text is None:
+                error = _last_error
         elif info.local or provider in _CHAT_COMPLETIONS_URLS:
             text, finish = _openai_complete(
                 prompt,

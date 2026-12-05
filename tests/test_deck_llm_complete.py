@@ -204,6 +204,189 @@ def test_token_starvation_retry_adds_both_requests_usage(ai_settings_file, monke
     assert bodies[1]["max_completion_tokens"] == 2048
 
 
+# --- Gemini's thinking models ---------------------------------------------------
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+
+
+def _gemini(ai_settings_file, model, **extra):
+    ai_settings_file(
+        {
+            "DECK_LLM_ENABLED": True,
+            "DECK_LLM_PROVIDER": "gemini",
+            "GEMINI_API_KEY": FAKE_KEY,
+            "DECK_LLM_GEMINI_MODEL": model,
+            **extra,
+        }
+    )
+
+
+def _gemini_replies(monkeypatch, replies):
+    """Answer each request with the next reply; an int is that HTTP error."""
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(
+            {
+                "url": req.full_url,
+                "headers": dict(req.header_items()),
+                "body": json.loads(req.data.decode()),
+                "timeout": timeout,
+            }
+        )
+        reply = replies[len(calls) - 1]
+        if isinstance(reply, int):
+            raise deck_llm.urllib.error.HTTPError(
+                req.full_url, reply, "refused", {}, io.BytesIO(b'{"error": "thinking_config"}')
+            )
+        return _Response(json.dumps(reply).encode())
+
+    monkeypatch.setattr(deck_llm.urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+def test_gemini_key_goes_in_a_header_never_the_url(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    calls = _capture(monkeypatch, GEMINI_REPLY)
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text == "An answer"
+    assert calls[0]["url"] == GEMINI_URL.format("gemini-4-hydrogen")
+    assert FAKE_KEY not in calls[0]["url"]
+    assert calls[0]["headers"]["X-goog-api-key"] == FAKE_KEY
+    assert calls[0]["timeout"] == 30
+
+
+@pytest.mark.parametrize(
+    "model, level",
+    [
+        ("gemini-4-hydrogen", "low"),
+        ("gemini-3.6-flash", "low"),
+        ("gemini-3.1-pro-preview", "low"),
+        # The lite models think as little as they can already: nothing is asked.
+        ("gemini-3.5-flash-lite", None),
+        ("gemini-2.5-flash-lite", None),
+    ],
+)
+def test_gemini_thinking_models_are_asked_for_low_thinking(
+    ai_settings_file, monkeypatch, model, level
+):
+    _gemini(ai_settings_file, model)
+    calls = _capture(monkeypatch, GEMINI_REPLY)
+    deck_llm.complete("cards", purpose="deck_name")
+    config = calls[0]["body"]["generationConfig"]
+    assert config["maxOutputTokens"] == 1024
+    assert config.get("thinkingConfig") == ({"thinkingLevel": level} if level else None)
+
+
+def test_gemini_model_that_refuses_the_thinking_level_is_asked_once_more_without_it(
+    ai_settings_file, monkeypatch
+):
+    _gemini(ai_settings_file, "gemini-2.5-pro")
+    calls = _gemini_replies(monkeypatch, [400, GEMINI_REPLY])
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text == "An answer" and result.requests == 2
+    assert "thinkingConfig" in calls[0]["body"]["generationConfig"]
+    assert "thinkingConfig" not in calls[1]["body"]["generationConfig"]
+
+
+def test_gemini_thinking_past_the_budget_is_retried_once_with_more(ai_settings_file, monkeypatch):
+    """The reported case: 1,358 thinking tokens against a 1,024 cap, no text."""
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    starved = {
+        # Cut while thinking: no content at all.
+        "candidates": [{"finishReason": "MAX_TOKENS"}],
+        "usageMetadata": {"promptTokenCount": 400, "thoughtsTokenCount": 1020},
+    }
+    answered = {
+        "candidates": [
+            {
+                "finishReason": "STOP",
+                "content": {
+                    "parts": [
+                        {"thought": True, "text": "private thinking"},
+                        {"text": "Dimir "},
+                        {"text": "Reanimator\n"},
+                    ]
+                },
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 400,
+            "candidatesTokenCount": 245,
+            "thoughtsTokenCount": 1358,
+        },
+    }
+    calls = _gemini_replies(monkeypatch, [starved, answered])
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text == "Dimir Reanimator" and result.error is None
+    assert result.requests == 2 and result.finish_reason == "STOP"
+    assert [c["body"]["generationConfig"]["maxOutputTokens"] for c in calls] == [1024, 2048]
+    # Both requests are billed, the starved one's thinking included.
+    assert (result.input_tokens, result.output_tokens) == (800, 1020 + 245 + 1358)
+
+
+def test_gemini_review_retry_uses_the_review_budget(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    starved = {"candidates": [{"finishReason": "MAX_TOKENS", "content": {}}]}
+    calls = _gemini_replies(monkeypatch, [starved, GEMINI_REPLY])
+    result = deck_llm.complete("The game log", purpose="game", max_tokens=1500)
+    assert result.text == "An answer" and result.requests == 2
+    assert [c["body"]["generationConfig"]["maxOutputTokens"] for c in calls] == [1500, 4000]
+
+
+def test_gemini_still_empty_after_the_retry_says_why_and_stops(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    starved = {"candidates": [{"finishReason": "MAX_TOKENS"}]}
+    calls = _gemini_replies(monkeypatch, [starved, starved])
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text is None and len(calls) == 2
+    assert result.finish_reason == "MAX_TOKENS"
+    assert result.error.startswith("empty reply (finishReason=MAX_TOKENS)")
+
+
+@pytest.mark.parametrize(
+    "reply, error",
+    [
+        # An empty answer that was not cut is not asked for again.
+        (
+            {"candidates": [{"finishReason": "STOP", "content": {"parts": []}}]},
+            "empty reply (finishReason=STOP)",
+        ),
+        ({"candidates": [{"finishReason": "SAFETY"}]}, "empty reply (finishReason=SAFETY)"),
+        # A refused prompt has no candidates, only the reason.
+        (
+            {"promptFeedback": {"blockReason": "OTHER"}},
+            "empty reply (finishReason=OTHER)",
+        ),
+        ({}, "empty reply (finishReason=None)"),
+    ],
+)
+def test_gemini_empty_reply_is_one_request_and_a_plain_error(
+    ai_settings_file, monkeypatch, reply, error
+):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    calls = _capture(monkeypatch, reply)
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text is None and len(calls) == 1
+    assert result.error == error
+
+
+def test_gemini_cut_answer_with_text_is_kept_as_it_is(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    cut = {"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "Di"}]}}]}
+    calls = _capture(monkeypatch, cut)
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text == "Di" and len(calls) == 1 and result.finish_reason == "MAX_TOKENS"
+
+
+def test_gemini_503_is_reported_not_repeated(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    calls = _gemini_replies(monkeypatch, [503])
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text is None and len(calls) == 1
+    assert result.error.startswith("HTTP 503") and FAKE_KEY not in result.error
+
+
 # --- the switches -------------------------------------------------------------
 
 

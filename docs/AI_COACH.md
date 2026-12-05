@@ -349,8 +349,9 @@ prompt from the database and reads only cached prices (no network):
   output price, the most a request and its one token-starvation retry can bill.
 
 A model "may bill hidden reasoning" when a price list says it can reason, or when the app
-asks it for low reasoning effort (OpenAI reasoning-class models, and Grok models other
-than the `-non-reasoning` ones). Never Claude: the app never turns its thinking on.
+asks it for low reasoning effort (OpenAI reasoning-class models, Grok models other
+than the `-non-reasoning` ones, and Gemini models other than the `-lite` ones). Never
+Claude: the app never turns its thinking on.
 
 Shown as "under 0.1¢", "about 0.4¢", "about 2¢" or "about $1.25", ", at most …" for a
 reasoning model, "Free, runs on this computer" for a local one, and with Google "(free if
@@ -387,12 +388,13 @@ tokens in, 1,684 out)", or "(estimated)".
 - **Only from a click**, while that feature is on and a provider is set up. Nothing is
   queued, repeated or retried on its own, and there is no automatic retry after a
   failure: **Try again** is another click.
-- **One request per click**, with two exceptions on the OpenAI-style path (OpenAI, Grok and
-  local servers): an empty reply cut off because hidden reasoning used the whole reply
-  cap is retried once with 4,000 output tokens; and a hosted model that refuses the low
-  reasoning-effort parameter with HTTP 400 gets the request once more without it. Claude
-  and Gemini answer in one request. The counts of every request of a click are added
-  into one usage row.
+- **One request per click**, with two exceptions for OpenAI, Grok, local servers and
+  Gemini: an empty reply cut off because hidden reasoning used the whole reply cap is
+  retried once with 4,000 output tokens; and a hosted model that refuses the low
+  reasoning-effort parameter (Gemini: the low thinking level, asked of every model but
+  the `-lite` ones) with HTTP 400 gets the request once more without it. Claude answers
+  in one request. No HTTP error is retried. The counts of every request of a click are
+  added into one usage row.
 - **One job at a time.** `POST /api/ai-review/start` builds the prompt on the request's
   thread (a local read, so `too_long`, `name_left`, `no_decklist` and `too_few_losses`
   answer at once), then one background thread sends it. A second start while one runs
