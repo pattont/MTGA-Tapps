@@ -101,7 +101,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 ### Delete games and decks
 
 - **Delete games on All Games.** **Edit** puts a box beside every game. Tick the games you want gone, then **Delete**: a confirmation lists each one and what goes with them (your notes, review reasons, replay bookmarks and AI Coach answers) before anything happens. A Best-of-3 goes whole, so ticking one of its games ticks the others. **Done** or Esc leaves edit mode.
-- **All Decks**, a new page beside All Games in the sidebar (and **View all decks** under the Overview's Decks table), lists every deck you have games with, like the Decks table, with search, sorting and the Format and Period filters. Its **Edit** deletes a deck from the tracker: all of its games, its sideboard plans and its AI Coach answers. The deck stays in Arena and in Deck Manager, and playing it again starts a new record.
+- **All Decks**, a new page just above All Games in the sidebar (and **View all decks** under the Overview's Decks table), lists every deck you have games with, like the Decks table, with search, sorting and the Format and Period filters. Its **Edit** deletes a deck from the tracker: all of its games, its sideboard plans and its AI Coach answers. The deck stays in Arena and in Deck Manager, and playing it again starts a new record.
 - **A backup comes first.** Every delete saves a backup of the tracker's database, and restoring it in Settings → Backup & restore brings everything back. Deleted games stay deleted when you merge a backup, and Database Health never rebuilds them.
 - **Not while you play.** A game that is being played, a deck on screen and a Best-of-3 between games can't be deleted until they are over.
 

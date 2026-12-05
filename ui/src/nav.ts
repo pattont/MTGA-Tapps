@@ -22,8 +22,8 @@ export const dashboardNavItems: AppNavItem[] = [
   { id: 'formats', label: 'Formats' },
   { id: 'challenges', label: 'Challenges', route: '#/challenges', plain: true },
   { id: 'days', label: 'Days' },
-  { id: 'all-games', label: 'All Games', route: '#/games' },
   { id: 'all-decks', label: 'All Decks', route: '#/decks' },
+  { id: 'all-games', label: 'All Games', route: '#/games' },
 ];
 // The Review page is not in this list: it is a launcher tile above Replay in AppShell.
 
