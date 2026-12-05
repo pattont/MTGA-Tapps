@@ -1376,8 +1376,10 @@ Primary code paths:
   Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck and the
   opponent's name, All / Wins / Losses, your deck's colors and the opponent's as exact
   combinations offered from the games on record (`components/ColorSelect.tsx`, a button
-  and list with each choice's mana symbols, name and count, since a native select cannot
-  draw the symbols; `ui/src/colorOptions.ts` counts the combinations, and the same picker
+  that opens a search box over a list of each choice's mana symbols, name and count, most
+  used first, since a native select cannot draw the symbols; the search
+  (`searchColorOptions`) reads a name, a color's name or the letters, and Enter takes
+  the first match; `ui/src/colorOptions.ts` counts the combinations, and the same picker
   filters the Overview's Decks table, beside its sort menu (kept only while the page is
   open), and All Decks and All Games from their filter rows. The custom dropdowns'
   hovered option uses a text-colour tint, never `--hover-tint`, which in the dark theme
