@@ -237,3 +237,45 @@ it('reads another period for the Games Report with the page filters, then filter
   expect(await within(dialog).findByText(/^3 games: Boros Mice · Last 90 days · Standard · vs Dimir/)).toBeInTheDocument();
   expect(vi.mocked(fetchAllGames).mock.calls.at(-1)![0]).toMatchObject({ days: 90, deck: 'Boros Mice' });
 });
+
+it('filters by your deck\'s colors and the opponent\'s from the filter row, both kept in the address', async () => {
+  const user = userEvent.setup();
+  const base = {
+    format_label: 'Standard Best-of-1',
+    outcome: 'win',
+    mulligans: 0,
+    duration_seconds: 300,
+    total_turns: 10,
+    cards_seen: 15,
+    lands_seen: 6,
+    land_seen_pct: 40,
+    flood_reasons: [],
+    is_flood: false,
+  };
+  const games: AllGamesRow[] = [
+    { ...base, game_id: 'g1', started_at: '2026-09-01T18:00:00', deck_name: 'Golgari Food', deck_colors: 'BG', opp_colors: 'UR' },
+    { ...base, game_id: 'g2', started_at: '2026-09-02T18:00:00', deck_name: 'Golgari Food', deck_colors: 'BG', opp_colors: 'W' },
+    { ...base, game_id: 'g3', started_at: '2026-09-03T18:00:00', deck_name: 'Boros Mice', deck_colors: 'RW', opp_colors: 'UR' },
+  ];
+  vi.mocked(fetchAllGames).mockResolvedValue({ games, total: games.length });
+  const changes: unknown[] = [];
+  const view = render(<GamesPage filters={{}} onFiltersChange={(next) => changes.push(next)} />);
+  const table = await screen.findByRole('table', { name: 'All games' });
+  const filters = screen.getByRole('group', { name: 'Dashboard filters' });
+  await user.click(within(filters).getByRole('button', { name: 'Your colors: Any colors' }));
+  expect(
+    within(screen.getByRole('listbox', { name: 'Your colors' })).getAllByRole('option').map((option) => option.getAttribute('aria-label') ?? option.textContent),
+  ).toEqual(['Any colors', 'Golgari, 2 games', 'Boros, 1 game']);
+  await user.click(within(screen.getByRole('listbox', { name: 'Your colors' })).getByRole('option', { name: 'Golgari, 2 games' }));
+  expect(changes.at(-1)).toEqual({ deckColors: 'BG' });
+  await user.click(within(filters).getByRole('button', { name: 'Their colors: Any colors' }));
+  await user.click(within(screen.getByRole('listbox', { name: 'Their colors' })).getByRole('option', { name: 'Izzet, 2 games' }));
+  expect(changes.at(-1)).toEqual({ colors: 'UR' });
+  // Both picked: the one Golgari game against Izzet.
+  view.rerender(<GamesPage filters={{ deckColors: 'BG', colors: 'UR' }} onFiltersChange={(next) => changes.push(next)} />);
+  await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(1 + 1));
+  expect(within(filters).getByRole('button', { name: 'Your colors: Golgari' })).toBeInTheDocument();
+  expect(within(filters).getByRole('button', { name: 'Their colors: Izzet' })).toBeInTheDocument();
+  // The old "Showing games vs" line is gone: the picker shows it.
+  expect(screen.queryByText('Showing games vs')).toBeNull();
+});

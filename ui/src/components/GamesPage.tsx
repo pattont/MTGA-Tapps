@@ -7,6 +7,7 @@ import {
   type SnapshotFilters,
 } from '../api';
 import { colorComboLabel } from '../colorCombos';
+import { countColorOptions, type ColorOption } from '../colorOptions';
 import { formatDateTime, formatDuration, formatNumber, outcomeLabel, outcomeTone, shortFormatLabel } from '../format';
 import { normalizeQuickFilterId, resolveQuickFilter } from '../quickFilters';
 import { FormatQuickFilters } from './FormatQuickFilters';
@@ -15,6 +16,7 @@ import { Badge } from './Badge';
 import { DrawStatusBadge } from './DrawStatusBadge';
 import { drawStatusSortValue } from '../drawStatus';
 import { ColorPips } from './ColorPips';
+import { ColorSelect } from './ColorSelect';
 import { DeckLink } from './DeckLink';
 import { ReplayLink } from './ReplayLink';
 import { FilterBar } from './FilterBar';
@@ -128,6 +130,12 @@ function quickFilterLabel(id: string): string | undefined {
   const resolved = resolveQuickFilter(normalizeQuickFilterId(id));
   if (!resolved || resolved.family.id === 'all') return undefined;
   return resolved.refinement ? `${resolved.family.label} · ${resolved.refinement.label}` : resolved.family.label;
+}
+
+/** The picker's choices, with the picked combination kept even when no loaded game has it (a link from Matchups). */
+function withPicked(options: ColorOption[], picked: string | undefined): ColorOption[] {
+  if (!picked || options.some((option) => option.value === picked)) return options;
+  return [{ value: picked, label: colorComboLabel(picked) ?? picked, games: 0 }, ...options];
 }
 
 function replayColumn(returnHash: string): Column<AllGamesRow> {
@@ -246,15 +254,18 @@ export function GamesPage({
   }, [rows]);
 
   const visibleRows = useMemo(
-    () => rowsInView(rows, { quick: quickFilter, colors: filters.colors }),
-    [filters.colors, quickFilter, rows],
+    () => rowsInView(rows, { quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors }),
+    [filters.colors, filters.deckColors, quickFilter, rows],
   );
+  // The color pickers offer the combinations of the games loaded; a picked one stays listed with none left.
+  const deckColorChoices = useMemo(() => withPicked(countColorOptions(rows.map((row) => row.deck_colors)), filters.deckColors), [filters.deckColors, rows]);
+  const oppColorChoices = useMemo(() => withPicked(countColorOptions(rows.map((row) => row.opp_colors)), filters.colors), [filters.colors, rows]);
 
   // The Games Report's other periods: the page's filters with the period replaced, then the table's own filter.
   const loadReportRows = useCallback(
     async (period: GamesReportPeriod, signal: AbortSignal) => {
       const response = await fetchAllGames({ ...filters, days: period.days, since: period.since, until: period.until }, signal);
-      return rowsInView(response.games, { quick: quickFilter, colors: filters.colors });
+      return rowsInView(response.games, { quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors });
     },
     [filters, quickFilter],
   );
@@ -316,29 +327,33 @@ export function GamesPage({
             wideDeck
             onChange={onFiltersChange}
             options={filterOptions}
+            extra={
+              <>
+                <div className="filter-field">
+                  <span className="filter-field-label" aria-hidden="true">
+                    You
+                  </span>
+                  <ColorSelect
+                    label="Your colors"
+                    options={deckColorChoices}
+                    value={filters.deckColors ?? ''}
+                    onChange={(deckColors) => onFiltersChange({ ...filters, deckColors: deckColors || undefined })}
+                  />
+                </div>
+                <div className="filter-field">
+                  <span className="filter-field-label" aria-hidden="true">
+                    Opp
+                  </span>
+                  <ColorSelect
+                    label="Their colors"
+                    options={oppColorChoices}
+                    value={filters.colors ?? ''}
+                    onChange={(colors) => onFiltersChange({ ...filters, colors: colors || undefined })}
+                  />
+                </div>
+              </>
+            }
           />
-        ) : null}
-        {filters.colors ? (
-          <p className="active-color-filter">
-            <span>Showing games vs</span>
-            <ColorPips colors={filters.colors} size={22} />
-            <strong className="active-color-name">
-              {colorComboLabel(filters.colors) ?? filters.colors}
-            </strong>
-            {onFiltersChange ? (
-              <button
-                className="quick-filter"
-                type="button"
-                onClick={() => {
-                  const next = { ...filters };
-                  delete next.colors;
-                  onFiltersChange(next);
-                }}
-              >
-                Clear
-              </button>
-            ) : null}
-          </p>
         ) : null}
         <div className="list-toolbar">
           <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />
@@ -406,6 +421,7 @@ export function GamesPage({
               since: filters.since,
               until: filters.until,
               opponentColors: filters.colors,
+              deckColors: filters.deckColors,
             }}
             loadRows={loadReportRows}
             onClose={() => setGamesReportOpener(null)}

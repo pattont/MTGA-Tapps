@@ -34,7 +34,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('lists every deck with full pagination and the sort menu, the actions right above the table', async () => {
+it('lists every deck with full pagination; colors and sort sit with the filters, Edit and Deck Report right above the table', async () => {
   const user = userEvent.setup();
   const decks = Array.from({ length: 45 }, (_, index) => deck(`Deck ${String(index).padStart(2, '0')}`, 60 - index));
   vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: decks.length, filter_options: { decks: [], formats: [] } });
@@ -50,13 +50,19 @@ it('lists every deck with full pagination and the sort menu, the actions right a
   expect(within(table).getAllByRole('link')[0].getAttribute('href')).toContain('#/deck/');
   // No search box of its own: the deck picker has the search, as on All Games.
   expect(screen.queryByRole('searchbox', { name: 'Search decks' })).toBeNull();
-  // Sort, Edit and Deck Report share the row right above the table, after the filters.
+  // Edit and Deck Report share the row right above the table, after the filters.
   const actions = container.querySelector('.list-toolbar-actions') as HTMLElement;
-  expect(within(actions).getByRole('combobox', { name: 'Sort decks' })).toBeInTheDocument();
-  expect(within(actions).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+  expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit', 'Deck Report']);
   expect(within(actions).getByRole('button', { name: 'Deck Report' })).toHaveClass('deck-report-button');
+  // The color picker and the sort menu are up with the other filters, right after the deck picker.
   const filters = screen.getByRole('group', { name: 'Dashboard filters' });
   expect(within(filters).queryByRole('button', { name: 'Edit' })).toBeNull();
+  const deckPicker = within(filters).getByRole('button', { name: 'Deck filter' });
+  const colorPicker = within(filters).getByRole('button', { name: 'Deck colors: Any colors' });
+  const sortMenu = within(filters).getByRole('combobox', { name: 'Sort decks' });
+  expect(deckPicker.compareDocumentPosition(colorPicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(colorPicker.compareDocumentPosition(sortMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sortMenu.compareDocumentPosition(within(filters).getByLabelText('Period')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(filters.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -92,7 +98,7 @@ it('filters like All Games: the deck picker with its search, and the format pill
   expect(screen.getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-it('filters the list by deck colors, each choice with its mana symbols', async () => {
+it('filters the list by deck colors, each choice with its mana symbols, kept in the address', async () => {
   const user = userEvent.setup();
   const decks = [
     deck('Golgari Midrange', 12),
@@ -101,10 +107,10 @@ it('filters the list by deck colors, each choice with its mana symbols', async (
     deck('No Colors Yet', 1, { colors: '' }),
   ];
   vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: 4, filter_options: { decks: [], formats: [] } });
-  const { container } = render(<AllDecksPage filters={{}} onFiltersChange={() => {}} />);
-  const table = await screen.findByRole('table', { name: 'All decks' });
-  const actions = container.querySelector('.list-toolbar-actions') as HTMLElement;
-  await user.click(within(actions).getByRole('button', { name: 'Deck colors: Any colors' }));
+  const changes: unknown[] = [];
+  const view = render(<AllDecksPage filters={{}} onFiltersChange={(next) => changes.push(next)} />);
+  await screen.findByRole('table', { name: 'All decks' });
+  await user.click(screen.getByRole('button', { name: 'Deck colors: Any colors' }));
   const list = screen.getByRole('listbox', { name: 'Deck colors' });
   // Counted in decks; a deck with no color known is not a choice.
   expect(within(list).getAllByRole('option').map((option) => option.getAttribute('aria-label') ?? option.textContent)).toEqual([
@@ -115,11 +121,14 @@ it('filters the list by deck colors, each choice with its mana symbols', async (
   const izzet = within(list).getByRole('option', { name: 'Izzet, 1 deck' });
   expect(izzet.querySelector('.color-pips')).toHaveAttribute('aria-label', 'Colors: U, R');
   await user.click(izzet);
-  expect(within(table).getAllByRole('row')).toHaveLength(1 + 1);
+  expect(changes.at(-1)).toEqual({ deckColors: 'UR' });
+  view.rerender(<AllDecksPage filters={{ deckColors: 'UR' }} onFiltersChange={(next) => changes.push(next)} />);
+  const table = await screen.findByRole('table', { name: 'All decks' });
+  await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(1 + 1));
   expect(within(table).getByRole('link', { name: /Izzet Prowess/ })).toBeInTheDocument();
-  await user.click(within(actions).getByRole('button', { name: 'Deck colors: Izzet' }));
-  await user.click(within(screen.getByRole('listbox', { name: 'Deck colors' })).getByRole('option', { name: 'Any colors' }));
-  expect(within(table).getAllByRole('row')).toHaveLength(1 + 4);
+  // Clear filters takes the colors off with the rest.
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(changes.at(-1)).toEqual({});
 });
 
 it('opens the Deck Report from the row above the table', async () => {

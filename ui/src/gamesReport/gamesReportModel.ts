@@ -21,6 +21,8 @@ export interface GamesReportScope {
   since?: string;
   until?: string;
   opponentColors?: string;
+  /** Your deck's colors, when the page filters by them. */
+  deckColors?: string;
   /** "Newest N" when it leaves games out: the report holds the newest `newest` of the period's `of`. */
   cut?: { newest: number; of: number };
 }
@@ -277,6 +279,10 @@ function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
   if (scope.formatLabel) {
     const format = printable(scope.formatLabel);
     if (format) parts.push(format);
+  }
+  if (scope.deckColors) {
+    const colors = colorComboLabel(scope.deckColors);
+    if (colors) parts.push(`${colors} decks`);
   }
   if (scope.opponentColors) {
     const colors = colorComboLabel(scope.opponentColors);

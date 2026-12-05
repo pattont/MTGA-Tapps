@@ -647,9 +647,17 @@ a {
   cursor: pointer;
 }
 
+/* Not --hover-tint: in the dark theme that is the popup's own colour, so the
+   option under the pointer did not change at all. */
 .deck-select-option:hover,
 .deck-select-option:focus-visible {
-  background: var(--hover-tint);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  outline: none;
+}
+
+.deck-select-option-active:hover,
+.deck-select-option-active:focus-visible {
+  background: color-mix(in srgb, var(--accent) 26%, var(--panel-strong));
 }
 
 .deck-select-option-active {
@@ -11789,7 +11797,11 @@ a.sidebar-deck-finder {
    colors stay on one line beside the wildcards. */
 .table-filter-controls:has(.color-select) > input[type='search'] { flex-basis: 200px; }
 /* Beside a sort menu (the Overview's Decks, All Decks) it is the menu's height. */
-.table-filter-controls .color-select .deck-select-trigger, .list-toolbar-actions .color-select .deck-select-trigger { min-height: 36px; font-size: 1rem; }
+.table-filter-controls .color-select .deck-select-trigger { min-height: 36px; font-size: 1rem; }
+/* A filter row with the page's own filters breaks before the period fields. */
+.filter-bar-break { flex-basis: 100%; height: 0; }
+/* In a filter row (All Games, All Decks) the picker is a field like the others. */
+.filter-bar .color-select .deck-select-trigger { width: 170px; }
 .color-select-value { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .color-select-value .color-pips, .color-select-option .color-pips { flex: 0 0 auto; }
 .color-select-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -16986,10 +16998,6 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   gap: 10px 16px; padding-bottom: 8px;
 }
 .list-toolbar > .quick-filter-stack { flex: 1 1 320px; min-width: 0; }
-/* With more actions than fit beside the pills (All Decks: colors, sort, Edit,
-   Deck Report) the pills take a row and the actions the next, still right above
-   the table. */
-.list-toolbar-stacked > .quick-filter-stack { flex-basis: 100%; }
 .list-toolbar-actions {
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
   gap: 10px; margin-left: auto; padding: 0 16px 4px;

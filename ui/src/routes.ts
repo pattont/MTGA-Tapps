@@ -63,6 +63,9 @@ function routeQuery(filters: SnapshotFilters, includeDeck = false): string {
   if (filters.colors) {
     params.set('colors', filters.colors);
   }
+  if (filters.deckColors) {
+    params.set('mine', filters.deckColors);
+  }
   if (filters.quick && filters.quick !== 'all') {
     params.set('q', filters.quick);
   }
@@ -190,6 +193,10 @@ function parseFilters(query: string, includeDeck = false): SnapshotFilters {
   // "C" alone is the colorless filter; it never mixes with real colors.
   if (colors && /^([WUBRG]{1,5}|C)$/.test(colors)) {
     filters.colors = colors;
+  }
+  const deckColors = params.get('mine');
+  if (deckColors && /^([WUBRG]{1,5}|C)$/.test(deckColors)) {
+    filters.deckColors = deckColors;
   }
   const quick = params.get('q');
   if (quick && /^[a-z0-9_-]{1,32}$/.test(quick)) {

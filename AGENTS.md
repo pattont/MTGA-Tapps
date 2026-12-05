@@ -611,16 +611,21 @@ Primary code paths:
   `SelectionBar`; ticking a Bo3 game ticks its match, `editSelection.ts`; Edit reads in
   the loss red, `.edit-mode-button`, because it leads to deleting), and
   `components/DeleteDialogs.tsx` confirms from the preview. Both pages are laid out
-  alike: the filter row (`FilterBar` with the searchable deck picker, `wideDeck`, which
-  shrinks so the row stays one line, then Period / From / To; hidden in edit mode), then
+  alike: the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
+  `wideDeck`, then the page's own filters through `extra` (All Games: `ColorSelect`s for
+  your deck's colors and the opponent's; All Decks: one for deck colors and the sort
+  menu), then, on a line of their own, Period / From / To), then
   `.list-toolbar`, the row right above the table: the format pills (`FormatQuickFilters`)
-  on the left and the table's own actions on the right (`.list-toolbar-actions`: All
-  Decks' color picker and sort menu, Edit, Deck Report, and on All Games the Games
-  Report), bottoms level with the pills (All Decks has too many to share the row, so
-  `.list-toolbar-stacked` gives the pills a row and the actions the next); in edit mode the `SelectionBar` takes the actions' place, directly
+  on the left and the table's own actions on the right (`.list-toolbar-actions`: Edit,
+  Deck Report, and on All Games the Games Report), bottoms level with the pills; in edit mode the `SelectionBar` takes the actions' place, directly
   above the table. Never put a table's actions back in the filter row. All Decks has no
   search box of its own: picking a deck (`filters.deck`, in the address) shows that
-  deck's row alone, filtered in the browser, and a format pill (`filters.quick`, `q=`)
+  deck's row alone, filtered in the browser. The color filters are in the address too and
+  filtered in the browser, exact combinations (`colorOptions.hasColors`): `mine=`
+  (`filters.deckColors`, both pages) and `colors=` (`filters.colors`, the opponent's, All
+  Games; the picker replaced the "Showing games vs" line a Matchups link used to show),
+  and `FilterBar`'s Clear filters takes them off with the rest. All Games' row filter is
+  `gamesReport/viewRows.rowsInView`, which the Games Report shares. A format pill (`filters.quick`, `q=`)
   is sent as the raw formats of its family (`quickFilters.quickFilterFormats` over the
   payload's `filter_options.formats`, kept between visits in `AllDecksPage`'s
   `knownFormats`).
@@ -1373,8 +1378,10 @@ Primary code paths:
   combinations offered from the games on record (`components/ColorSelect.tsx`, a button
   and list with each choice's mana symbols, name and count, since a native select cannot
   draw the symbols; `ui/src/colorOptions.ts` counts the combinations, and the same picker
-  filters the Overview's Decks table, beside its sort menu, and All Decks, by deck colors,
-  counted in decks and kept only while the page is open), the format pills; `replayRecord` words
+  filters the Overview's Decks table, beside its sort menu (kept only while the page is
+  open), and All Decks and All Games from their filter rows. The custom dropdowns'
+  hovered option uses a text-colour tint, never `--hover-tint`, which in the dark theme
+  is the popup's own colour), the format pills; `replayRecord` words
   the games listed), each side's colors in a column of its own with the opponent's before
   their name, and the view (filters, sort, page) kept in sessionStorage
   `tapps.replayList.view` so Back from a replay lands on the same list; the table must

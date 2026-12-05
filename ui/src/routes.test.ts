@@ -81,9 +81,13 @@ describe('all-decks route', () => {
   it('round-trips the deck picked, the period, the format and the format pill, and is not a deck page', async () => {
     const { decksRouteHash, parseDecksRoute, parseDeckRoute } = await import('./routes');
     expect(parseDecksRoute('#/decks')).toEqual({ filters: {} });
-    const hash = decksRouteHash({ deck: 'Boros Mouse', days: 30, format: 'Ladder', quick: 'standard' });
-    expect(hash).toBe('#/decks?deck=Boros+Mouse&format=Ladder&days=30&q=standard');
-    expect(parseDecksRoute(hash)).toEqual({ filters: { deck: 'Boros Mouse', format: 'Ladder', days: 30, quick: 'standard' } });
+    const hash = decksRouteHash({ deck: 'Boros Mouse', days: 30, format: 'Ladder', quick: 'standard', deckColors: 'RW' });
+    expect(hash).toBe('#/decks?deck=Boros+Mouse&format=Ladder&days=30&mine=RW&q=standard');
+    expect(parseDecksRoute(hash)).toEqual({
+      filters: { deck: 'Boros Mouse', format: 'Ladder', days: 30, quick: 'standard', deckColors: 'RW' },
+    });
+    // Anything that is not a color combination is ignored.
+    expect(parseDecksRoute('#/decks?mine=XYZ')).toEqual({ filters: {} });
     expect(parseDecksRoute('#/deck/Boros%20Mouse')).toBeNull();
     expect(parseDeckRoute('#/decks')).toBeNull();
   });

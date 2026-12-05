@@ -16,6 +16,8 @@ interface FilterBarProps {
   wideDeck?: boolean;
   /** Right-aligned page action on the filter row (e.g. Copy Arena Deck). */
   trailing?: ReactNode;
+  /** More filters of the page's own, placed right after the deck picker (color pickers, a sort menu). */
+  extra?: ReactNode;
   /** Hide Period, From and To (the Review page has its own period switch). */
   hidePeriod?: boolean;
 }
@@ -146,10 +148,17 @@ export function FilterBar({
   hideDeckLabel = false,
   wideDeck = false,
   trailing,
+  extra,
   hidePeriod = false,
 }: FilterBarProps) {
   const hasFilters = Boolean(
-    filters.deck || filters.format || filters.days || filters.since || filters.until,
+    filters.deck ||
+      filters.format ||
+      filters.days ||
+      filters.since ||
+      filters.until ||
+      filters.colors ||
+      filters.deckColors,
   );
   return (
     <div className="filter-bar" role="group" aria-label="Dashboard filters">
@@ -163,6 +172,9 @@ export function FilterBar({
           />
         </div>
       )}
+      {extra}
+      {/* With filters of the page's own, what you filter (deck, colors, order) is one line and when (the period) the next. */}
+      {extra && !hidePeriod ? <span className="filter-bar-break" aria-hidden="true" /> : null}
       {hideFormat ? null : (
         <label className="filter-field">
           <span className="filter-field-label">Format</span>

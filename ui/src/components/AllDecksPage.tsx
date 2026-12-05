@@ -57,7 +57,6 @@ export function AllDecksPage({
   const [retryToken, setRetryToken] = useState(0);
   const [sort, setSort] = useState<DeckSort>(readDeckSort);
   const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
-  const [colors, setColors] = useState('');
   const quick = normalizeQuickFilterId(filters.quick);
   const [editing, setEditing] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -107,7 +106,7 @@ export function AllDecksPage({
   // The deck picker shows that deck's row alone; the request never names it.
   const colorChoices = useMemo(() => countColorOptions(decks.map((row) => row.colors)), [decks]);
   // A picked combination no deck in view has any more is no filter.
-  const pickedColors = colorChoices.some((option) => option.value === colors) ? colors : '';
+  const pickedColors = colorChoices.some((option) => option.value === filters.deckColors) ? (filters.deckColors ?? '') : '';
   const shown = useMemo(
     () => decks.filter((row) => (!filters.deck || row.deck_name === filters.deck) && hasColors(row.colors, pickedColors)),
     [decks, filters.deck, pickedColors],
@@ -166,55 +165,63 @@ export function AllDecksPage({
             wideDeck
             onChange={(next) => onFiltersChange?.(next)}
             options={{ decks: deckNames, formats: response.filter_options.formats }}
+            extra={
+              <>
+                <ColorSelect
+                  label="Deck colors"
+                  unit="deck"
+                  options={colorChoices}
+                  value={pickedColors}
+                  onChange={(deckColors) => onFiltersChange?.({ ...filters, deckColors: deckColors || undefined })}
+                />
+                <select
+                  aria-label="Sort decks"
+                  value={sortId}
+                  onChange={(event) => {
+                    const option = DECK_SORT_OPTIONS.find((item) => item.id === event.target.value);
+                    if (option) changeSort(option.sort);
+                  }}
+                >
+                  {DECK_SORT_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                  {sortId === 'column' ? (
+                    <option value="column" disabled>
+                      {columnSortLabel(sort)}
+                    </option>
+                  ) : null}
+                </select>
+              </>
+            }
           />
         )}
-        <div className="list-toolbar list-toolbar-stacked">
+        <div className="list-toolbar">
           <FormatQuickFilters
             value={quick}
             onChange={(id) => onFiltersChange?.({ ...filters, quick: id === 'all' ? undefined : id })}
           />
-          <div className="list-toolbar-actions">
-            <ColorSelect label="Deck colors" unit="deck" options={colorChoices} value={pickedColors} onChange={setColors} />
-            <select
-              aria-label="Sort decks"
-              value={sortId}
-              onChange={(event) => {
-                const option = DECK_SORT_OPTIONS.find((item) => item.id === event.target.value);
-                if (option) changeSort(option.sort);
-              }}
-            >
-              {DECK_SORT_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-              {sortId === 'column' ? (
-                <option value="column" disabled>
-                  {columnSortLabel(sort)}
-                </option>
-              ) : null}
-            </select>
-            {editing ? null : (
-              <>
-                <EditButton
-                  disabled={!shown.length}
-                  onClick={() => {
-                    setResult('');
-                    setEditing(true);
-                  }}
-                />
-                <button
-                  className="deck-export-button deck-report-button"
-                  type="button"
-                  title="A PDF of a deck's results and losses to share with a friend or someone helping you improve"
-                  onClick={(event) => setCoachOpener(event.currentTarget)}
-                >
-                  <ClipboardList aria-hidden="true" />
-                  Deck Report
-                </button>
-              </>
-            )}
-          </div>
+          {editing ? null : (
+            <div className="list-toolbar-actions">
+              <EditButton
+                disabled={!shown.length}
+                onClick={() => {
+                  setResult('');
+                  setEditing(true);
+                }}
+              />
+              <button
+                className="deck-export-button deck-report-button"
+                type="button"
+                title="A PDF of a deck's results and losses to share with a friend or someone helping you improve"
+                onClick={(event) => setCoachOpener(event.currentTarget)}
+              >
+                <ClipboardList aria-hidden="true" />
+                Deck Report
+              </button>
+            </div>
+          )}
         </div>
         {editing ? (
           <SelectionBar

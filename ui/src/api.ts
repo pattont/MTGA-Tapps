@@ -531,6 +531,8 @@ export interface SnapshotFilters {
   until?: string;
   /** Opponent WUBRG color-combo filter (client-side, All Games page only). */
   colors?: string;
+  /** Your deck's WUBRG color-combo filter (client-side: All Games and All Decks). */
+  deckColors?: string;
   /** Format quick-filter chip id (client-side, All Games page only). */
   quick?: string;
 }
