@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanDeckName } from './deckName';
-import { coachFileBase, shareFileBase, slugPart } from './fileName';
+import { coachFileBase, gamesFileBase, shareFileBase, slugPart } from './fileName';
 
 describe('share file names', () => {
   it('names the video after both decks and the date', () => {
@@ -48,5 +48,11 @@ describe('deck report file names', () => {
   it('says all decks without a deck, and leaves out a missing date', () => {
     expect(coachFileBase({ deck: null, until: '2026-01-02' })).toBe('all-decks-report-2026-01-02');
     expect(coachFileBase({ deck: '日本語', until: null })).toBe('all-decks-report');
+  });
+
+  it('names a games report after the deck, or all decks, and the newest game', () => {
+    expect(gamesFileBase({ deck: 'Gearwright Artifacts (X)', newest: '2026-11-23T21:40:00' })).toBe('gearwright-artifacts-x-games-2026-11-23');
+    expect(gamesFileBase({ deck: null, newest: '2026-01-02 08:00:00' })).toBe('all-decks-games-2026-01-02');
+    expect(gamesFileBase({ deck: '', newest: null })).toBe('all-decks-games');
   });
 });

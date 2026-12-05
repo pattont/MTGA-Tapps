@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BREAKDOWN_ROWS,
+  gamesReportFileBase,
+  gamesReportModel,
+  listPageCount,
+  newestFirst,
+  ROWS_FIRST_PAGE,
+  ROWS_PER_PAGE,
+  ROWS_TITLED_PAGE,
+  scopeLine,
+  winShare,
+  type GamesReportOptions,
+} from './gamesReportModel';
+import { gameRow, gameRows, opponentNameOf } from './testRows';
+
+const options = (extra: Partial<GamesReportOptions> = {}): GamesReportOptions => ({
+  theme: 'dark',
+  hideNames: true,
+  include: { summary: true, games: true },
+  fileBase: 'all-decks-games-2026-11-23',
+  madeAt: new Date(2026, 11, 1),
+  ...extra,
+});
+
+describe('games report model', () => {
+  it('counts the record and win rate with draws and unfinished games left out of the rate', () => {
+    const rows = [
+      gameRow(1, { outcome: 'win' }),
+      gameRow(2, { outcome: 'win' }),
+      gameRow(3, { outcome: 'loss' }),
+      gameRow(4, { outcome: 'draw' }),
+      gameRow(5, { outcome: null }),
+    ];
+    const tiles = gamesReportModel(rows, {}, options()).summary!.tiles;
+    expect(tiles.map((tile) => [tile.label, tile.value, tile.extra])).toEqual([
+      ['Games', '5', '1 unfinished'],
+      ['Record', '2–1', 'and 1 draw'],
+      ['Win rate', '66.7%', 'of 3 decided games'],
+      expect.arrayContaining(['On the play']),
+      expect.arrayContaining(['On the draw']),
+      expect.arrayContaining(['Game length']),
+    ]);
+    expect(winShare({ wins: 0, losses: 0 })).toBeNull();
+  });
+
+  it('splits play and draw and leaves unknown turn order out', () => {
+    const rows = [
+      gameRow(1, { went_first: 1, outcome: 'win' }),
+      gameRow(2, { went_first: 1, outcome: 'loss' }),
+      gameRow(3, { went_first: 0, outcome: 'win' }),
+      gameRow(4, { went_first: null, outcome: 'win' }),
+      gameRow(6, { went_first: undefined, outcome: 'loss' }),
+    ];
+    const tiles = gamesReportModel(rows, {}, options()).summary!.tiles;
+    const play = tiles.find((tile) => tile.label === 'On the play')!;
+    const draw = tiles.find((tile) => tile.label === 'On the draw')!;
+    expect([play.value, play.extra, play.tone]).toEqual(['1–1', '50% · 2 games', 'play']);
+    expect([draw.value, draw.extra, draw.tone]).toEqual(['1–0', '100% · 1 game', 'draw']);
+  });
+
+  it('averages turns and game time', () => {
+    const rows = [gameRow(1, { total_turns: 8, duration_seconds: 600 }), gameRow(2, { total_turns: 11, duration_seconds: 900 }), gameRow(3, { total_turns: null, duration_seconds: null })];
+    const length = gamesReportModel(rows, {}, options()).summary!.tiles.at(-1)!;
+    expect(length).toEqual({ label: 'Game length', value: '9.5', extra: 'turns · 13 min a game' });
+  });
+
+  it('lists the eight most played decks and sums the rest in one line', () => {
+    const rows = [
+      ...Array.from({ length: 12 }, (_, index) => gameRow(index, { deck_name: 'Top Deck', deck_colors: 'R', outcome: index < 9 ? 'win' : 'loss' })),
+      ...Array.from({ length: 11 }, (_, deck) =>
+        Array.from({ length: 11 - deck }, (_, game) => gameRow(100 + deck * 20 + game, { deck_name: `Deck ${deck}`, outcome: game % 2 ? 'loss' : 'win' })),
+      ).flat(),
+    ];
+    const decks = gamesReportModel(rows, {}, options()).summary!.decks;
+    expect(decks.rows).toHaveLength(BREAKDOWN_ROWS);
+    expect(decks.rows[0]).toMatchObject({ name: 'Top Deck', colors: 'R', games: 12, record: '9–3', rate: '75%' });
+    expect(decks.rows.map((row) => row.games)).toEqual([12, 11, 10, 9, 8, 7, 6, 5]);
+    // Decks 7, 8, 9 and 10: 4 + 3 + 2 + 1 games, wins on even games.
+    expect(decks.rest).toBe('4 other decks · 10 games · 6–4');
+  });
+
+  it('names opponent colours by their combination, with a muted row for none seen', () => {
+    const rows = [
+      gameRow(1, { opp_colors: 'RB', outcome: 'win' }),
+      gameRow(2, { opp_colors: 'BR', outcome: 'loss' }),
+      gameRow(3, { opp_colors: 'G' }),
+      gameRow(4, { opp_colors: '' }),
+      gameRow(5, { opp_colors: 'C' }),
+      gameRow(6, { opp_colors: 'WUBRG' }),
+    ];
+    const colors = gamesReportModel(rows, {}, options()).summary!.colors.rows;
+    expect(colors[0]).toMatchObject({ name: 'Rakdos', colors: 'BR', games: 2, record: '1–1', rate: '50%', muted: false });
+    expect(colors.map((row) => row.name)).toEqual(expect.arrayContaining(['Mono-Green', 'Colorless', '5c', 'No colour seen']));
+    expect(colors.find((row) => row.name === 'No colour seen')).toMatchObject({ colors: '', muted: true });
+  });
+
+  it('counts draw quality in the Draw Status order, with the win rate in each', () => {
+    const rows = [
+      gameRow(1, { is_flood: true, is_screw: true, is_land_streak: false, outcome: 'loss' }),
+      gameRow(2, { is_flood: false, is_screw: true, is_land_streak: false, outcome: 'loss' }),
+      gameRow(3, { is_flood: false, is_screw: false, is_land_streak: true, outcome: 'win' }),
+      gameRow(4, { is_flood: false, is_screw: false, is_land_streak: false, outcome: 'win' }),
+    ];
+    const cells = gamesReportModel(rows, {}, options()).summary!.drawQuality;
+    expect(cells.map((cell) => [cell.label, cell.games, cell.share, cell.record, cell.rate])).toEqual([
+      ['Flood', 1, '25%', '0–1', '0%'],
+      ['Mana screw', 1, '25%', '0–1', '0%'],
+      ['Land streak', 1, '25%', '1–0', '100%'],
+      ['Normal', 1, '25%', '1–0', '100%'],
+    ]);
+  });
+
+  it('words the view: deck, period, format, colours and the span of its games', () => {
+    const rows = [gameRow(1, { started_at: '2026-03-03T10:00:00' }), gameRow(2, { started_at: '2026-04-01T22:00:00' })];
+    expect(scopeLine(rows, { days: 30, formatLabel: 'Standard' })).toBe('2 games in view: All decks · Last 30 days · Standard · 3 Mar – 1 Apr 2026');
+    expect(scopeLine(rows.slice(0, 1), { deck: 'Boros Mice', opponentColors: 'UB', days: 1 })).toBe('1 game in view: Boros Mice · Today · vs Dimir · 3 Mar 2026');
+    expect(scopeLine(rows, { since: '2026-03-01', until: '2026-04-02' })).toBe('2 games in view: All decks · 1 Mar – 2 Apr 2026');
+    expect(scopeLine(rows, { since: '2026-03-01' })).toBe('2 games in view: All decks · From 1 Mar 2026');
+    expect(scopeLine([], { days: 7 })).toBe('No games in view. Change the filters to choose some.');
+    const model = gamesReportModel(rows, { days: 30, formatLabel: 'Standard' }, options());
+    expect(model.subLine).toBe('Last 30 days · Standard · 3 Mar – 1 Apr 2026 · 2 games');
+    expect(model.heading).toBe('All decks');
+  });
+
+  it('lists every game newest first, whatever order the table had', () => {
+    const rows = [gameRow(1, { started_at: '2026-01-01T10:00:00' }), gameRow(2, { started_at: '2026-02-01T10:00:00' }), gameRow(3, { started_at: '2026-01-15T10:00:00' })];
+    expect(newestFirst(rows).map((row) => row.game_id)).toEqual(['game-2', 'game-3', 'game-1']);
+    const model = gamesReportModel(rows, {}, options());
+    expect(model.pages.flat().map((line) => line.key)).toEqual(['game-2', 'game-3', 'game-1']);
+    expect(model.summary!.form).toEqual(newestFirst(rows).reverse().map((row) => (row.outcome === 'win' ? 'W' : row.outcome === 'loss' ? 'L' : row.outcome === 'draw' ? 'D' : '?')));
+  });
+
+  it('writes each game as the page shows it, with the game number in a Best-of-3', () => {
+    const [line] = gamesReportModel(
+      [
+        gameRow(1, {
+          outcome: 'loss',
+          started_at: '2026-11-23T20:10:00',
+          format_label: 'Standard Best-of-3 (Ranked)',
+          best_of: 3,
+          game_number: 2,
+          went_first: 0,
+          mulligans: 1,
+          lands_seen: 17,
+          land_seen_pct: 41.2,
+          total_turns: 9,
+          duration_seconds: 840,
+          is_flood: true,
+        }),
+      ],
+      {},
+      options(),
+    ).pages[0];
+    expect(line).toMatchObject({
+      result: 'L',
+      date: '23 Nov 2026',
+      format: 'Std. BO3 (Ranked)',
+      gameNumber: 'G2',
+      order: 'Draw',
+      mulligans: '1',
+      draws: 'Flood',
+      lands: '17 (42%)',
+      turns: '9',
+      length: '14 min',
+    });
+    expect(line.time).not.toBe('');
+  });
+
+  it("keeps opponents' names out of the whole model while hidden, and lists them when shown", () => {
+    const rows = gameRows(30);
+    const hidden = gamesReportModel(rows, {}, options({ hideNames: true }));
+    const text = JSON.stringify(hidden);
+    for (let index = 0; index < 30; index += 1) expect(text).not.toContain(opponentNameOf(index));
+    expect(text).not.toContain('Zibbleworth');
+    expect(hidden.pages.flat().every((line) => !('opponent' in line))).toBe(true);
+    expect(hidden.footerNote).toBe("Opponents' names hidden · Game times are local time");
+    const shown = gamesReportModel(rows, {}, options({ hideNames: false }));
+    expect(shown.namesShown).toBe(true);
+    expect(shown.pages.flat().map((line) => line.opponent)).toContain(opponentNameOf(0));
+    expect(shown.footerNote).toBe("Opponents' names shown · Game times are local time");
+  });
+
+  it('draws only what the font can print', () => {
+    const [line] = gamesReportModel([gameRow(1, { deck_name: 'Dragons 🐉 Ramp', opponent_name: '山田' })], {}, options({ hideNames: false })).pages[0];
+    expect(line.deck).toBe('Dragons Ramp');
+    expect(line.opponent).toBe('–');
+  });
+
+  it('cuts the list into pages that never split a row', () => {
+    const rows = gameRows(200);
+    const model = gamesReportModel(rows, {}, options());
+    expect(model.pages[0]).toHaveLength(ROWS_FIRST_PAGE);
+    expect(model.pages.slice(1, -1).every((page) => page.length === ROWS_PER_PAGE)).toBe(true);
+    expect(model.pages.flat()).toHaveLength(200);
+    expect(model.pages.length).toBe(listPageCount(200, false));
+    const listOnly = gamesReportModel(rows, {}, options({ include: { summary: false, games: true } }));
+    expect(listOnly.summary).toBeNull();
+    expect(listOnly.listTitled).toBe(true);
+    expect(listOnly.pages[0]).toHaveLength(ROWS_TITLED_PAGE);
+    expect(listOnly.pages.length).toBe(listPageCount(200, true));
+    expect(gamesReportModel(rows, {}, options({ include: { summary: true, games: false } })).pages).toEqual([]);
+  });
+
+  it('copes with no rows and with one row', () => {
+    const none = gamesReportModel([], {}, options());
+    expect(none.summary).toBeNull();
+    expect(none.pages).toEqual([]);
+    expect(none.gameCount).toBe(0);
+    expect(listPageCount(0, false)).toBe(0);
+    const one = gamesReportModel([gameRow(1, { outcome: 'win', went_first: 1 })], { deck: 'Boros Mice' }, options());
+    expect(one.summary!.tiles.slice(0, 3).map((tile) => tile.value)).toEqual(['1', '1–0', '100%']);
+    expect(one.summary!.decks.rest).toBeNull();
+    expect(one.pages).toHaveLength(1);
+    expect(one.heading).toBe('Boros Mice');
+    expect(one.subLine).toMatch(/· 1 game$/);
+  });
+
+  it('names the file after the deck in view and the newest game', () => {
+    const rows = [gameRow(1, { started_at: '2026-03-03T10:00:00' }), gameRow(2, { started_at: '2026-04-01T22:00:00' })];
+    expect(gamesReportFileBase(rows, {})).toBe('all-decks-games-2026-04-01');
+    expect(gamesReportFileBase(rows, { deck: 'Boros Mice (X)' })).toBe('boros-mice-x-games-2026-04-01');
+    expect(gamesReportFileBase([], {})).toBe('all-decks-games');
+  });
+});

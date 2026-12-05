@@ -81,3 +81,14 @@ export function coachFileBase({ deck, until }: { deck: string | null | undefined
   const date = /^\d{4}-\d{2}-\d{2}/.exec(until ?? '')?.[0];
   return safeFileBase([name, 'report', date].filter(Boolean).join('-')) ?? 'deck-report';
 }
+
+/**
+ * A games report's name, without the extension: `<deck>-games-<yyyy-mm-dd>`,
+ * the deck as it is named or "all-decks", and the newest game's day. Made
+ * safe as the other names are; never a player's name.
+ */
+export function gamesFileBase({ deck, newest }: { deck: string | null | undefined; newest: string | null | undefined }): string {
+  const name = slugPart(deck) || 'all-decks';
+  const date = /^\d{4}-\d{2}-\d{2}/.exec(newest ?? '')?.[0];
+  return safeFileBase([name, 'games', date].filter(Boolean).join('-')) ?? 'games-report';
+}

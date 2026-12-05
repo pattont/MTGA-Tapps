@@ -15,7 +15,10 @@ export const RUNNING_TOP = 62;
 export const PAGE_ONE_TOP = 34;
 export const FOOTER_SPACE = 48;
 
-export function CoachFooter({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
+/** What the chrome reads from a report's model (the games report passes its own). */
+export type ChromeFacts = Pick<CoachReportModel, 'footerNote' | 'deckTitle' | 'deckColors'>;
+
+export function CoachFooter({ t, m }: { t: ReportTheme; m: Pick<ChromeFacts, 'footerNote'> }) {
   return (
     <View
       fixed
@@ -40,7 +43,8 @@ export function CoachFooter({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
   );
 }
 
-export function RunningHeader({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
+/** `label` is the report's kind over every page ("DECK REPORT", "GAMES REPORT"). */
+export function RunningHeader({ t, m, label = 'DECK REPORT' }: { t: ReportTheme; m: ChromeFacts; label?: string }) {
   return (
     <View
       fixed
@@ -58,7 +62,7 @@ export function RunningHeader({ t, m }: { t: ReportTheme; m: CoachReportModel })
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
-        <Text style={{ fontSize: 7, fontWeight: 800, letterSpacing: 1.2, color: t.accent }}>DECK REPORT</Text>
+        <Text style={{ fontSize: 7, fontWeight: 800, letterSpacing: 1.2, color: t.accent }}>{label}</Text>
         <Text style={{ fontSize: 8.5, fontWeight: 700, color: t.text, marginLeft: 8, marginRight: 5, maxLines: 1, textOverflow: 'ellipsis' }}>
           {m.deckTitle}
         </Text>
@@ -70,11 +74,11 @@ export function RunningHeader({ t, m }: { t: ReportTheme; m: CoachReportModel })
 }
 
 /** The running header and the footer, for the pages after page 1. */
-export function CoachChrome({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
+export function CoachChrome({ t, m, label }: { t: ReportTheme; m: ChromeFacts; label?: string }) {
   return (
     <>
       <CoachFooter t={t} m={m} />
-      <RunningHeader t={t} m={m} />
+      <RunningHeader t={t} m={m} label={label} />
     </>
   );
 }

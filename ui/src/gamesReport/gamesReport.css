@@ -1,0 +1,13 @@
+/* The games report dialog: the deck report's frame and fields (coach.css), with the view's line on top. */
+.games-report-scope {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
