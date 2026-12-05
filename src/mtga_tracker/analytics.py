@@ -7,7 +7,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import ai_store, game_derived, match_results, replay_bookmarks, review_store, sideboard_plans
+from . import (
+    ai_store,
+    game_delete,
+    game_derived,
+    match_results,
+    replay_bookmarks,
+    review_store,
+    sideboard_plans,
+)
 from .date_repair import repair_swapped_log_dates
 from .log_sanitize import scrub_raw_log
 from .payload_codec import compress_payload, decode_payload
@@ -633,6 +641,9 @@ class AnalyticsStore:
         # The player's replay bookmarks (replay_bookmarks.py); migration 48
         # adds the table to an older database.
         replay_bookmarks.create_tables(conn)
+        # The games the player deleted, so none comes back (game_delete.py);
+        # migration 49 adds the table to an older database.
+        game_delete.create_tables(conn)
         # How each match ended (match_results.py); migration 44 adds them and
         # settles the history.
         match_results.add_columns(conn)
@@ -826,6 +837,7 @@ class AnalyticsStore:
             (46, AnalyticsStore._migrate_v46_review_tables),
             (47, AnalyticsStore._migrate_v47_review_reason_sides),
             (48, AnalyticsStore._migrate_v48_replay_bookmarks),
+            (49, AnalyticsStore._migrate_v49_deleted_games),
         )
 
     @staticmethod
@@ -1278,64 +1290,14 @@ class AnalyticsStore:
         """Delete games (and all their child rows), drop emptied matches, and
         recompute the aggregates of every session that lost games. Shared by
         the untracked-mode purge migrations (v14 Jump In/MWM/Momir/Sparky,
-        v15 Welcome Deck Duels)."""
-        affected_sessions = {
-            str(row[0])
-            for game_id in doomed_games
-            for row in conn.execute("SELECT session_id FROM games WHERE id = ?", (game_id,))
-        }
-        for game_id in doomed_games:
-            conn.execute(
-                "DELETE FROM participant_commanders WHERE participant_id IN "
-                "(SELECT id FROM participants WHERE game_id = ?)",
-                (game_id,),
-            )
-            for table_name in (
-                "game_card_summary",
-                "game_deck_cards",
-                "game_opening_hand_cards",
-                "game_mulligan_hands",
-                "game_drawn_cards",
-                "game_events",
-                "game_turns",
-                "game_participant_stats",
-                "game_annotations",
-                "participants",
-            ):
-                conn.execute(f"DELETE FROM {table_name} WHERE game_id = ?", (game_id,))
-            conn.execute("DELETE FROM games WHERE id = ?", (game_id,))
+        v15 Welcome Deck Duels). The rows a game owns are
+        ``game_delete.delete_games``' one list (no tombstone: these modes are
+        never saved again); a session left without games is deleted, and so is
+        any match left without one, as these migrations always did."""
+        game_delete.delete_games(conn, doomed_games, tombstone=False, drop_empty_sessions=True)
         conn.execute(
             "DELETE FROM matches WHERE NOT EXISTS (SELECT 1 FROM games g WHERE g.match_id = matches.id)"
         )
-
-        # Recompute the aggregates of sessions that lost games.
-        for session_id in affected_sessions:
-            counts = conn.execute(
-                """
-                SELECT COUNT(*),
-                       SUM(outcome = 'win'),
-                       SUM(outcome = 'loss'),
-                       SUM(outcome = 'draw'),
-                       SUM(outcome NOT IN ('win', 'loss', 'draw'))
-                FROM games WHERE session_id = ?
-                """,
-                (session_id,),
-            ).fetchone()
-            if not counts or not counts[0]:
-                conn.execute("DELETE FROM tracker_sessions WHERE id = ?", (session_id,))
-                continue
-            conn.execute(
-                "UPDATE tracker_sessions SET games_played = ?, wins = ?, losses = ?, "
-                "draws = ?, unknown_results = ? WHERE id = ?",
-                (
-                    int(counts[0]),
-                    int(counts[1] or 0),
-                    int(counts[2] or 0),
-                    int(counts[3] or 0),
-                    int(counts[4] or 0),
-                    session_id,
-                ),
-            )
 
     @staticmethod
     def _migrate_v16_removal_and_token_stats(conn: sqlite3.Connection) -> None:
@@ -1443,6 +1405,12 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v49_deleted_games(conn: sqlite3.Connection) -> None:
+        """Add the tombstones of the games the player deleted (``deleted_games``):
+        a backup merge and the audit's rebuild skip them. Starts empty."""
+        game_delete.create_tables(conn)
 
     @staticmethod
     def _migrate_v48_replay_bookmarks(conn: sqlite3.Connection) -> None:

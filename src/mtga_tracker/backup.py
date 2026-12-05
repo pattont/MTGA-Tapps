@@ -640,6 +640,23 @@ def _prune_safety_backups(folder: Path, keep: int = 2, tag: str = SAFETY_TAG) ->
             pass
 
 
+#: The snapshot taken before the player deletes games or decks (All Games, All
+#: Decks), kept beside the pre-update copies.
+PRE_DELETE_TAG = "pre-delete"
+
+
+def pre_delete_backup(db_path: Path, *, keep: int = 3) -> Dict[str, Any]:
+    """The snapshot ``game_delete`` takes before it deletes anything: a normal
+    restorable `.tappsbackup` in `<data>/backups`, tagged `pre-delete`, newest
+    `keep` retained. Restoring it brings the deleted games back (a merge does
+    not: their tombstones keep them out). Raises on any failure so nothing is
+    deleted without it."""
+    folder = Path(db_path).parent / SAFETY_DIR_NAME
+    result = export_backup(Path(db_path), folder, tag=PRE_DELETE_TAG, record=False)
+    _prune_safety_backups(folder, keep=keep, tag=PRE_DELETE_TAG)
+    return result
+
+
 def pre_update_backup(db_path: Path, from_version: str, *, keep: int = 2) -> Dict[str, Any]:
     """The updater's mandatory snapshot: a normal restorable `.tappsbackup`
     in `<data>/backups`, tagged `pre-update-<from_version>`, newest `keep`
@@ -904,6 +921,9 @@ MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "s
                      # Replay bookmarks: merged below by merge_bookmarks, each moment found
                      # again among this database's event rows (their ids differ).
                      "replay_bookmarks",
+                     # Tombstones of games the player deleted: added below for games this
+                     # database lacks, and no tombstoned game is copied in.
+                     "deleted_games",
                      "managed_decks", "managed_deck_revisions", "managed_deck_cards", "managed_deck_bindings", "managed_deck_collections"}
 
 
@@ -950,14 +970,38 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         )
         conn.execute("DROP TABLE IF EXISTS temp.new_sessions")
         conn.execute("CREATE TEMP TABLE new_sessions AS SELECT id FROM src.tracker_sessions WHERE id NOT IN (SELECT id FROM main.tracker_sessions)")
+        # Games the player deleted stay deleted: the backup's tombstones of
+        # games this database lacks come over (a game still here is never
+        # deleted by a merge), and no tombstoned game or match is copied in.
+        from .game_delete import TOMBSTONE_TABLE, table_ready as tombstones_ready
+
+        deleted_games = ""
+        deleted_matches = ""
+        if tombstones_ready(conn):
+            if tombstones_ready(conn, "src"):
+                counts_deleted = conn.execute(
+                    f"INSERT OR IGNORE INTO main.{TOMBSTONE_TABLE} (game_id, match_id, session_id, outcome, deleted_at) "
+                    f"SELECT game_id, match_id, session_id, outcome, deleted_at FROM src.{TOMBSTONE_TABLE} "
+                    "WHERE game_id NOT IN (SELECT id FROM main.games)"
+                ).rowcount
+            else:
+                counts_deleted = 0
+            deleted_games = f" AND id NOT IN (SELECT game_id FROM main.{TOMBSTONE_TABLE})"
+            deleted_matches = (
+                f" AND id NOT IN (SELECT match_id FROM main.{TOMBSTONE_TABLE} WHERE match_id IS NOT NULL"
+                " AND match_id NOT IN (SELECT match_id FROM src.games WHERE match_id IS NOT NULL"
+                f" AND id NOT IN (SELECT game_id FROM main.{TOMBSTONE_TABLE})))"
+            )
+        else:
+            counts_deleted = 0
         conn.execute("DROP TABLE IF EXISTS temp.new_games")
-        conn.execute("CREATE TEMP TABLE new_games AS SELECT id FROM src.games WHERE id NOT IN (SELECT id FROM main.games)")
+        conn.execute(f"CREATE TEMP TABLE new_games AS SELECT id FROM src.games WHERE id NOT IN (SELECT id FROM main.games){deleted_games}")
         conn.execute("DROP TABLE IF EXISTS temp.new_matches")
-        conn.execute("CREATE TEMP TABLE new_matches AS SELECT id FROM src.matches WHERE id NOT IN (SELECT id FROM main.matches)")
+        conn.execute(f"CREATE TEMP TABLE new_matches AS SELECT id FROM src.matches WHERE id NOT IN (SELECT id FROM main.matches){deleted_matches}")
         conn.execute("DROP TABLE IF EXISTS temp.new_participants")
         conn.execute("CREATE TEMP TABLE new_participants AS SELECT id FROM src.participants WHERE game_id IN (SELECT id FROM temp.new_games) AND id NOT IN (SELECT id FROM main.participants)")
 
-        counts: Dict[str, int] = {}
+        counts: Dict[str, int] = {"deleted_games": counts_deleted}
 
         def copy(table: str, where: str) -> None:
             local = _columns(conn, "main", table)

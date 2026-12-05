@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+from . import game_delete
 from .analytics import AnalyticsStore
 from .date_repair import repair_swapped_log_dates
 from .format_normalizer import trusted_queue_raw
@@ -480,9 +481,15 @@ def _queue_value_from_display(format_text: str) -> str:
 
 
 def _missing_completed_game_records(conn: sqlite3.Connection) -> List[_MissingGameRecord]:
-    """Recoverable games must have both event history and an explicit end marker."""
+    """Recoverable games must have both event history and an explicit end marker.
+    A game the player deleted (``deleted_games``) is never rebuilt."""
+    deleted = (
+        f"AND NOT EXISTS (SELECT 1 FROM {game_delete.TOMBSTONE_TABLE} d WHERE d.game_id = e.game_id)"
+        if game_delete.table_ready(conn)
+        else ""
+    )
     event_groups = conn.execute(
-        """
+        f"""
         SELECT
             e.session_id,
             e.game_id,
@@ -492,6 +499,7 @@ def _missing_completed_game_records(conn: sqlite3.Connection) -> List[_MissingGa
         FROM game_events e
         WHERE e.game_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM games g WHERE g.id = e.game_id)
+          {deleted}
         GROUP BY e.session_id, e.game_id
         ORDER BY MIN(e.event_time)
         """
@@ -1007,58 +1015,11 @@ def _repair_missing_completed_game(conn: sqlite3.Connection, record: _MissingGam
 
 
 def _delete_empty_game(conn: sqlite3.Connection, game_id: str) -> int:
-    context = conn.execute(
-        "SELECT session_id, match_id FROM games WHERE id = ?", (game_id,)
-    ).fetchone()
-    if context is None:
-        return 0
-    session_id, match_id = context
-    conn.execute(
-        """
-        DELETE FROM participant_commanders
-        WHERE participant_id IN (SELECT id FROM participants WHERE game_id = ?)
-        """,
-        (game_id,),
-    )
-    for table_name in (
-        "game_opening_hand_cards",
-        "game_mulligan_hands",
-        "game_drawn_cards",
-        "game_card_summary",
-        "game_participant_stats",
-        "game_turns",
-        "game_events",
-        "raw_game_payloads",
-    ):
-        conn.execute(f"DELETE FROM {table_name} WHERE game_id = ?", (game_id,))
-    conn.execute("DELETE FROM participants WHERE game_id = ?", (game_id,))
-    deleted = conn.execute("DELETE FROM games WHERE id = ?", (game_id,)).rowcount
-    conn.execute(
-        "UPDATE matches SET games_played = (SELECT COUNT(*) FROM games WHERE match_id = ?) WHERE id = ?",
-        (match_id, match_id),
-    )
-    conn.execute(
-        "DELETE FROM matches WHERE id = ? AND NOT EXISTS (SELECT 1 FROM games WHERE match_id = ?)",
-        (match_id, match_id),
-    )
-    conn.execute(
-        """
-        UPDATE tracker_sessions
-        SET
-            games_played = (SELECT COUNT(*) FROM games WHERE session_id = ?),
-            wins = (SELECT COUNT(*) FROM games WHERE session_id = ? AND outcome = 'win'),
-            losses = (SELECT COUNT(*) FROM games WHERE session_id = ? AND outcome = 'loss'),
-            draws = (SELECT COUNT(*) FROM games WHERE session_id = ? AND outcome = 'draw'),
-            unknown_results = (
-                SELECT COUNT(*)
-                FROM games
-                WHERE session_id = ? AND COALESCE(outcome, 'unknown') NOT IN ('win', 'loss', 'draw')
-            )
-        WHERE id = ?
-        """,
-        (session_id, session_id, session_id, session_id, session_id, session_id),
-    )
-    return int(deleted or 0)
+    """Delete an empty game artifact with every row it owns
+    (``game_delete.delete_games``' one list), without a tombstone: it is a
+    misread, not a game the player deleted. Its session row stays, with its
+    totals counted again."""
+    return game_delete.delete_games(conn, [game_id], tombstone=False)["games"]
 
 
 def repair_database(db_path: Path = DEFAULT_DB_PATH, *, backup: bool = False) -> RepairResult:

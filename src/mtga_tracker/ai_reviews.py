@@ -397,12 +397,21 @@ def merge_reviews(conn: sqlite3.Connection, schema: str) -> int:
     if not ai_store.tables_ready(conn) or not ai_store.tables_ready(conn, schema):
         return 0
     columns = ", ".join(_MERGE_COLUMNS)
+    from .game_delete import TOMBSTONE_TABLE, table_ready as tombstones_ready
+
+    # An answer about a game the player deleted stays deleted with it.
+    deleted = (
+        f"AND (s.game_id IS NULL OR s.game_id NOT IN (SELECT game_id FROM main.{TOMBSTONE_TABLE})) "
+        if tombstones_ready(conn)
+        else ""
+    )
     cursor = conn.execute(
         f"INSERT INTO main.ai_reviews ({columns}, usage_id) "
         f"SELECT {', '.join('s.' + column for column in _MERGE_COLUMNS)}, NULL "
         f"FROM {schema}.ai_reviews s WHERE NOT EXISTS (SELECT 1 FROM main.ai_reviews m "
         "WHERE m.kind = s.kind AND m.game_id IS s.game_id AND m.own_deck IS s.own_deck "
         "AND m.opponent IS s.opponent AND m.created_at = s.created_at AND m.model = s.model) "
+        f"{deleted}"
         "ORDER BY s.id"
     )
     return max(0, int(cursor.rowcount))

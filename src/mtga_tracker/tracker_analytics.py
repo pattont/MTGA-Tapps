@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .analytics import AnalyticsStore, SessionSnapshot
-from . import deck_names, deck_names_file, deck_names_games, game_derived, own_deck_names
+from . import (
+    deck_names,
+    deck_names_file,
+    deck_names_games,
+    game_delete,
+    game_derived,
+    own_deck_names,
+)
 from .analytics_persistence import (
     analytics_card_base_name,
     persist_card_summary,
@@ -1298,6 +1305,10 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         reset the database (or a backup without it was restored). Writing the
         in-memory totals back would bring the old record back, so the tracker
         starts a fresh session first.
+
+        Games of this session the player deleted (``deleted_games``) are taken
+        out of the totals written; the in-memory counters stay as they are,
+        because the next game's id is numbered from them.
         """
         if getattr(self, "_session_row_written", False):
             exists = conn.execute(
@@ -1306,6 +1317,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             if exists is None:
                 self._start_session_after_reset()
         runtime_seconds = self._session_play_runtime_seconds()
+        deleted = game_delete.session_deleted_totals(conn, self.session_id)
         conn.execute(
             """
             INSERT INTO tracker_sessions (
@@ -1326,11 +1338,11 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 self.session_start_time.isoformat(),
                 datetime.now().isoformat(),
                 None,
-                self.session_games_played,
-                self.session_wins,
-                self.session_losses,
-                getattr(self, "session_draws", 0),
-                self.session_unknown,
+                max(0, int(self.session_games_played or 0) - deleted[0]),
+                max(0, int(self.session_wins or 0) - deleted[1]),
+                max(0, int(self.session_losses or 0) - deleted[2]),
+                max(0, int(getattr(self, "session_draws", 0) or 0) - deleted[3]),
+                max(0, int(self.session_unknown or 0) - deleted[4]),
                 runtime_seconds,
             ),
         )

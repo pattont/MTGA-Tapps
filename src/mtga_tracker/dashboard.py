@@ -46,7 +46,14 @@ from .draw_quality import (
 )
 from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
 from .colors import score_deck_colors as _score_deck_colors
-from . import deck_names_file, deck_names_games, game_derived, replay_bookmarks, review_store
+from . import (
+    deck_names_file,
+    deck_names_games,
+    game_delete,
+    game_derived,
+    replay_bookmarks,
+    review_store,
+)
 from .deck_names import deck_types as _deck_types
 from .deck_names import group_of as _deck_group
 from . import match_results as match_rules
@@ -5117,6 +5124,9 @@ RESET_TABLES = (
     "game_review_state",
     # The player's replay bookmarks: they mark moments of games a reset deletes.
     "replay_bookmarks",
+    # Tombstones of games the player deleted (game_delete.py): with every game
+    # gone they keep nothing out.
+    "deleted_games",
 )
 
 #: Tables a reset leaves alone, on purpose. Every table in the schema is in
@@ -7310,6 +7320,66 @@ def opponents_list(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
     return {"opponents": rows, "total": len(rows)}
 
 
+def deck_list(
+    db_path: Path = DEFAULT_DB_PATH,
+    fmt: Optional[str] = None,
+    days: Optional[int] = None,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Every deck the player has games with in view (the All Decks page): the
+    Overview Decks table's rows, read the same way (record, colours, the card
+    that stands for the deck, last played, the combat columns), plus each
+    deck's matches. No row cap. ``filter_options`` are the Overview's."""
+    db_path = Path(db_path).expanduser()
+    if not db_path.is_file():
+        raise FileNotFoundError(f"Dashboard database not found: {db_path}")
+    where, params = _games_filter(None, fmt, days, since, until, db_path=db_path)
+    db_uri = db_path.resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(db_uri, uri=True) as conn:
+        conn.execute("PRAGMA query_only = ON")
+        deck_rows = _dict_rows(
+            conn.execute(
+                f"""
+                SELECT
+                  COALESCE(p.deck_name, '(unknown)') AS deck_name,
+                  COUNT(*) AS games,
+                  COUNT(DISTINCT COALESCE(g.match_id, g.id)) AS matches,
+                  SUM(g.outcome = 'win') AS wins,
+                  SUM(g.outcome = 'loss') AS losses,
+                  ROUND(100.0 * SUM(g.outcome = 'win') / NULLIF(SUM(g.outcome IN ('win', 'loss')), 0), 1) AS win_rate,
+                  MAX(COALESCE(g.started_at, g.ended_at)) AS last_played
+                FROM games g
+                CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+                WHERE {where}
+                GROUP BY p.deck_name
+                ORDER BY games DESC, win_rate DESC
+                """,
+                params,
+            )
+        )
+        names = {row["deck_name"] for row in deck_rows}
+        visuals = _deck_visuals(conn, names) if deck_rows else {}
+        colors = _deck_color_map(conn, names) if deck_rows else {}
+        combat = {row["deck_name"]: row for row in _combat_deck_rows(conn, where, params)}
+        deck_options, format_options = _filter_option_lists(conn)
+    for row in deck_rows:
+        name = row["deck_name"]
+        extra = {
+            key: value
+            for key, value in combat.get(name, {}).items()
+            if key not in row and key not in ("games", "wins", "losses", "win_rate")
+        }
+        row.update(extra)
+        row["deck_visual"] = visuals.get(name, _empty_deck_visual(name))
+        row["colors"] = colors.get(name, "")
+    return {
+        "decks": deck_rows,
+        "total": len(deck_rows),
+        "filter_options": {"decks": deck_options, "formats": format_options},
+    }
+
+
 def all_games(
     db_path: Path = DEFAULT_DB_PATH,
     deck: Optional[str] = None,
@@ -8162,7 +8232,15 @@ _WARM_MIN_BUILD_SECONDS = 0.25
 #: The pages a finished game changes. One game's page or replay is not among
 #: them: a later game leaves it as it was.
 _WARM_PATHS = frozenset(
-    {"/api/snapshot", "/api/games", "/api/deck", "/api/opponents", "/api/opponent", "/api/card"}
+    {
+        "/api/snapshot",
+        "/api/games",
+        "/api/decks",
+        "/api/deck",
+        "/api/opponents",
+        "/api/opponent",
+        "/api/card",
+    }
 )
 #: How many slow pages are rebuilt when a game ends: the ones asked for most
 #: recently, and only within this long of being asked for.
@@ -8934,10 +9012,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         # Any write invalidates every memoized read body, whatever the fingerprint
         # sees. Sideboard plans are the exception: no cached body reads them.
-        if parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove") and not (
-            # The AI Coach's reads and its job leave every cached page as
-            # it was; its writes clear the cache themselves.
-            parsed.path.startswith("/api/ai-review/")
+        if (
+            parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove")
+            # A delete's preview reads only.
+            and parsed.path not in game_delete.PREVIEW_PATHS
+            and not (
+                # The AI Coach's reads and its job leave every cached page as
+                # it was; its writes clear the cache themselves.
+                parsed.path.startswith("/api/ai-review/")
+            )
         ):
             clear_response_cache()
         if parsed.path.startswith("/api/deck-manager/"):
@@ -9250,6 +9333,58 @@ class DashboardHandler(BaseHTTPRequestHandler):
             status, body = handled or (404, {"error": "Unknown deck name action."})
             # The write is committed: drop what was built before it.
             clear_response_cache()
+            _send_bytes(
+                self,
+                status,
+                json.dumps(body).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
+            )
+            return
+        if parsed.path in game_delete.POST_PATHS:
+            # Deleting games (All Games) and decks (All Decks), and what each
+            # would remove. Only the local dashboard, JSON only, at most 1 MB.
+            origin = urlparse(self.headers.get("Origin") or "")
+            content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+            if (
+                origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+            ) or content_type != "application/json":
+                _send_bytes(
+                    self,
+                    403,
+                    b'{"error":"Use the local dashboard to delete games."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= game_delete.MAX_BODY_BYTES:
+                    raise ValueError("Invalid body size")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                _send_bytes(
+                    self,
+                    400,
+                    b'{"error":"Body must be a JSON object of at most 1 MB."}',
+                    "application/json",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            try:
+                handled = game_delete.handle_post(parsed.path, payload, self.db_path)
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
+            status, body = handled or (404, {"error": "Unknown delete action."})
+            if parsed.path not in game_delete.PREVIEW_PATHS:
+                # The delete is committed (or refused): drop what was built before it.
+                clear_response_cache()
+                if status == 200:
+                    print(
+                        f"🗑️  Deleted {body['deleted'].get('games', 0)} game(s) by dashboard "
+                        f"request — backup: {body['backup'].get('path')}"
+                    )
             _send_bytes(
                 self,
                 status,
@@ -10336,6 +10471,47 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
             except Exception as exc:
+                _send_bytes(
+                    self,
+                    500,
+                    str(exc).encode("utf-8"),
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            _send_bytes(
+                self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
+            return
+        if request_path == "/api/decks":
+            query = parse_qs(parsed.query)
+            common = _parse_common_filters(query)
+            try:
+                body = cached_response(
+                    self.db_path,
+                    request_path,
+                    parsed.query,
+                    lambda: render_snapshot_json(
+                        deck_list(
+                            self.db_path,
+                            fmt=common["fmt"],
+                            days=common["days"],
+                            since=common["since"],
+                            until=common["until"],
+                        )
+                    ),
+                )
+            except FileNotFoundError as exc:
+                _send_bytes(
+                    self,
+                    404,
+                    str(exc).encode("utf-8"),
+                    "text/plain; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+                return
+            except Exception as exc:
+                traceback.print_exc()
                 _send_bytes(
                     self,
                     500,
