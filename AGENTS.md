@@ -1369,7 +1369,9 @@ Primary code paths:
   route `#/replay/<id>`, list at `#/replay`: `components/ReplayListPage.tsx` over the All
   Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck and the
   opponent's name, All / Wins / Losses, your deck's colors and the opponent's as exact
-  combinations offered from the games on record, the format pills; `replayRecord` words
+  combinations offered from the games on record (`components/ColorSelect.tsx`, a button
+  and list with each choice's mana symbols, name and games, since a native select cannot
+  draw the symbols), the format pills; `replayRecord` words
   the games listed), each side's colors in a column of its own with the opponent's before
   their name, and the view (filters, sort, page) kept in sessionStorage
   `tapps.replayList.view` so Back from a replay lands on the same list; the table must

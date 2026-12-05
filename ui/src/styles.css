@@ -11781,11 +11781,19 @@ a.sidebar-deck-finder {
 .replay-result-switch .replay-result-loss[aria-pressed='true'] { background: color-mix(in srgb, var(--danger) 18%, var(--panel-strong)); color: var(--danger); }
 .replay-result-switch .replay-result-all[aria-pressed='true'] { background: color-mix(in srgb, var(--replay) 18%, var(--panel-strong)); color: var(--text); }
 .replay-color-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
-.replay-color-filter select {
-  min-height: 34px; width: 184px; max-width: 100%; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--surface); color: var(--text);
-}
-.replay-color-filter select:hover, .replay-color-filter select:focus-visible { border-color: var(--replay); }
+/* The color picker (components/ColorSelect): the deck picker's button and list,
+   each choice with its mana symbols, name and games. */
+.color-select .deck-select-trigger { width: 184px; max-width: 100%; min-width: 0; justify-content: space-between; }
+.color-select .deck-select-trigger:hover, .color-select .deck-select-trigger:focus-visible { border-color: var(--replay); }
+.color-select-value { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.color-select-value .color-pips, .color-select-option .color-pips { flex: 0 0 auto; }
+.color-select-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.color-select-popup { min-width: 240px; }
+/* One- and two-color names start on the same line. */
+.color-select-option .color-pips { min-width: 34px; }
+.color-select-popup ul { max-height: 340px; }
+.deck-select-option.color-select-option { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.color-select-games { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 /* The hidden label of the Watch column is absolutely placed: keep it inside
    the scrolling table, or it stretches the page when the table scrolls. */
 .replay-list-table { position: relative; }

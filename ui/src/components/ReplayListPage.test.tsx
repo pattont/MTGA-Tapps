@@ -112,13 +112,26 @@ describe('ReplayListPage', () => {
     fireEvent.click(within(result).getByRole('button', { name: 'Wins' }));
     expect(bodyRows()).toHaveLength(3);
     fireEvent.click(within(result).getByRole('button', { name: 'All' }));
-    // The color menus list the combinations on record, most games first.
-    const mine = screen.getByRole('combobox', { name: 'Your colors' });
-    expect(within(mine).getAllByRole('option').map((option) => option.textContent)).toEqual(['Any colors', 'Golgari (3)', 'Mono-Red (1)']);
-    fireEvent.change(mine, { target: { value: 'BG' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Their colors' }), { target: { value: 'UR' } });
+    // The color pickers list the combinations on record, most games first, each with its mana symbols.
+    fireEvent.click(screen.getByRole('button', { name: 'Your colors: Any colors' }));
+    const mine = screen.getByRole('listbox', { name: 'Your colors' });
+    expect(within(mine).getAllByRole('option').map((option) => option.textContent)).toEqual(['Any colors', 'Golgari3', 'Mono-Red1']);
+    const golgari = within(mine).getByRole('option', { name: 'Golgari, 3 games' });
+    expect(golgari.querySelector('.color-pips')).toHaveAttribute('aria-label', 'Colors: B, G');
+    fireEvent.click(golgari);
+    // The button shows the choice with its symbols, and the list has closed.
+    const mineButton = screen.getByRole('button', { name: 'Your colors: Golgari' });
+    expect(mineButton.querySelector('.color-pips')).not.toBeNull();
+    expect(screen.queryByRole('listbox', { name: 'Your colors' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Their colors: Any colors' }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'Their colors' })).getByRole('option', { name: 'Izzet, 3 games' }));
     expect(bodyRows().map((tr) => tr.getAttribute('data-game-id'))).toEqual(['game-2', 'game-1']);
     expect(screen.getByRole('status', { name: '2 games: 1 win, 1 loss' })).toBeInTheDocument();
+    // Esc closes an open list and goes back to its button.
+    fireEvent.click(mineButton);
+    fireEvent.keyDown(screen.getByRole('listbox', { name: 'Your colors' }), { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Your colors' })).toBeNull();
+    expect(mineButton).toHaveFocus();
     // The search box reads the opponent's name too; Clear puts everything back.
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search by deck or opponent' }), { target: { value: 'quill' } });

@@ -5,6 +5,7 @@ import { sortRows, type SortDirection } from '../sort';
 import { REPLAY_ROUTE_HASH, replayRouteHash } from '../routes';
 import { Badge } from './Badge';
 import { ColorPips } from './ColorPips';
+import { ColorSelect } from './ColorSelect';
 import { FormatQuickFilters } from './FormatQuickFilters';
 import { replayState, replayStateLabel, replayStateTitle } from '../replayAvailability';
 import {
@@ -222,36 +223,24 @@ export function ReplayListPage() {
                     </button>
                   ))}
                 </div>
-                <label className="replay-color-filter">
+                <div className="replay-color-filter">
                   <span aria-hidden="true">You</span>
-                  <select
-                    aria-label="Your colors"
+                  <ColorSelect
+                    label="Your colors"
+                    options={mineOptions}
                     value={filters.mine}
-                    onChange={(event) => changeFilters({ mine: event.target.value })}
-                  >
-                    <option value="">Any colors</option>
-                    {mineOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {`${option.label} (${option.games})`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="replay-color-filter">
+                    onChange={(mine) => changeFilters({ mine })}
+                  />
+                </div>
+                <div className="replay-color-filter">
                   <span aria-hidden="true">Opp</span>
-                  <select
-                    aria-label="Their colors"
+                  <ColorSelect
+                    label="Their colors"
+                    options={theirOptions}
                     value={filters.theirs}
-                    onChange={(event) => changeFilters({ theirs: event.target.value })}
-                  >
-                    <option value="">Any colors</option>
-                    {theirOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {`${option.label} (${option.games})`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(theirs) => changeFilters({ theirs })}
+                  />
+                </div>
                 {hasReplayFilters(filters) ? (
                   <button
                     className="filter-clear"
