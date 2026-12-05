@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { colorComboLabel } from '../colorCombos';
+import { countColorOptions, hasColors } from '../colorOptions';
+import { ColorPips } from '../components/ColorPips';
+import { ColorSelect } from '../components/ColorSelect';
 import { FilterBar } from '../components/FilterBar';
 import { LazyShareDialog } from '../components/LazyShareDialog';
 import { MetricCard } from '../components/MetricCard';
@@ -416,10 +420,15 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
     );
   }
   const review = state.data;
-  const counts = tabCounts(review.loss_games);
-  const list = tabList(review.loss_games, tab, { filter, kept: new Set(kept.keys()), oldestFirst });
+  // The opponent-color picker narrows the list and its tabs; the summary above stays the whole view's.
+  const oppColors = route.opp ?? '';
+  const oppLabel = colorComboLabel(oppColors) ?? oppColors;
+  const games = oppColors ? review.loss_games.filter((loss) => hasColors(loss.colors, oppColors)) : review.loss_games;
+  const oppChoices = countColorOptions(review.loss_games.map((loss) => loss.colors));
+  const counts = tabCounts(games);
+  const list = tabList(games, tab, { filter, kept: new Set(kept.keys()), oldestFirst });
   const visible = list.slice(0, shown);
-  const quick = quickToFold(review.loss_games);
+  const quick = quickToFold(games);
   const showQuick = keepsCards && !filter && quick.length > 0;
   const tabs = tabsFor(wins);
   const options = review.filter_options ?? { decks: route.deck ? [route.deck] : [], formats: [] };
@@ -456,10 +465,29 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
       <div className="review-filters-row">
         <ResultSwitch route={route} />
         <FilterBar
-          filters={{ deck: route.deck, format: route.format }}
+          filters={{ deck: route.deck, format: route.format, colors: route.opp }}
           hidePeriod
           options={options}
-          onChange={(next) => go(reviewRouteHash({ deck: next.deck, format: next.format, days: route.days, wins }))}
+          onChange={(next) =>
+            go(reviewRouteHash({ deck: next.deck, format: next.format, days: route.days, wins, opp: next.colors }))
+          }
+          extra={
+            <div className="filter-field">
+              <span className="filter-field-label" aria-hidden="true">
+                Opp
+              </span>
+              <ColorSelect
+                label="Their colors"
+                options={
+                  oppColors && !oppChoices.some((option) => option.value === oppColors)
+                    ? [{ value: oppColors, label: oppLabel, games: 0 }, ...oppChoices]
+                    : oppChoices
+                }
+                value={oppColors}
+                onChange={(opp) => go(reviewRouteHash({ ...route, opp: opp || undefined }))}
+              />
+            </div>
+          }
         />
       </div>
       <Section headingAction={<PeriodSwitch route={route} />} id="review-losses" title={wins ? 'Your wins' : 'Your losses'}>
@@ -505,6 +533,25 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
                   Restart the tracker to pick reasons: it adds what this page stores to your database the next time it
                   starts. Notes work now.
                 </p>
+              ) : null}
+              {oppColors ? (
+                <div className="review-filter-line">
+                  <span>Showing {wins ? 'wins' : 'losses'} against</span>
+                  <span className="review-filter-pill review-filter-pill-tracker">
+                    <ColorPips colors={oppColors} />
+                    {oppLabel}
+                    <button
+                      aria-label={`Stop showing only ${oppLabel}`}
+                      type="button"
+                      onClick={() => go(reviewRouteHash({ ...route, opp: undefined }))}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  </span>
+                  <span>
+                    {games.length} of {review.loss_games.length} {wins ? 'wins' : 'losses'}
+                  </span>
+                </div>
               ) : null}
               {filter ? (
                 <div className="review-filter-line">
@@ -552,7 +599,13 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
                     </div>
                   ) : (
                     <p className="review-plain">
-                      {tab === 'reviewed' && !filter
+                      {oppColors && !filter
+                        ? tab === 'reviewed'
+                          ? `No ${wins ? 'win' : 'loss'} against ${oppLabel} is reviewed yet.`
+                          : tab === 'to_review'
+                            ? `No ${wins ? 'wins' : 'losses'} against ${oppLabel} left to review.`
+                            : `No ${wins ? 'wins' : 'losses'} against ${oppLabel} here.`
+                        : tab === 'reviewed' && !filter
                         ? `No ${wins ? 'win' : 'loss'} in ${review.period.label} is reviewed yet.`
                         : tab === 'to_review'
                           ? 'Only quick concessions are left to review.'

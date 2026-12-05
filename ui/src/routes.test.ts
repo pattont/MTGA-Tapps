@@ -77,6 +77,17 @@ describe('all-games route', () => {
   });
 });
 
+describe('review route: opponent colors', () => {
+  it('round-trips the opponent-color filter with the rest and ignores anything else', async () => {
+    const { reviewRouteHash, parseReviewRoute } = await import('./routes');
+    const hash = reviewRouteHash({ deck: 'Boros Mouse', days: 7, wins: true, opp: 'UR' });
+    expect(hash).toBe('#/review?result=wins&deck=Boros+Mouse&days=7&opp=UR');
+    expect(parseReviewRoute(hash)).toEqual({ deck: 'Boros Mouse', days: 7, wins: true, opp: 'UR' });
+    expect(parseReviewRoute('#/review?opp=purple')).toEqual({ days: 30 });
+    expect(reviewRouteHash({ days: 30 })).toBe('#/review');
+  });
+});
+
 describe('all-decks route', () => {
   it('round-trips the deck picked, the period, the format and the format pill, and is not a deck page', async () => {
     const { decksRouteHash, parseDecksRoute, parseDeckRoute } = await import('./routes');

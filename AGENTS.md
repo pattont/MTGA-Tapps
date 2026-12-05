@@ -468,7 +468,10 @@ Primary code paths:
   only sees tags with names taken out.
 - `ui/src/review/`: the Review page (`#/review`, `routes.reviewRouteHash` /
   `parseReviewRoute`: `result=wins` for the wins (left out for the losses), `deck`,
-  `format`, `days=7|90|all`, 30 days left out; opened from the violet Review tile above
+  `format`, `days=7|90|all`, 30 days left out, and `opp=<WUBRG letters>`, the opponent-color
+  filter: a `ColorSelect` beside Deck and Format, applied in the browser to the list, its
+  tabs and the quick-concessions row only (the summary and What repeats stay the whole
+  view's, and a line above the cards says "Showing losses against <colors>: N of M"); opened from the violet Review tile above
   Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's `Launcher`, "Review your
   games: losses and wins"; shown at every width, not in `dashboardNavItems`),
   `reviewNavItems` the way back and To review only (`reviewWinsNavItems`: the way back and

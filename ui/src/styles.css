@@ -14467,6 +14467,15 @@ select:not([multiple]):not([size]) {
   margin-bottom: 0;
 }
 
+/* Deck, opponent colors, format and Clear stay on the switch's line at a normal window. */
+.review-filters-row .filter-bar select {
+  max-width: 200px;
+}
+
+.review-filters-row .color-select .deck-select-trigger {
+  width: 150px;
+}
+
 .review-result-switch button {
   min-width: 72px;
   min-height: 34px;

@@ -181,6 +181,63 @@ describe('Review page: what it shows', () => {
   });
 });
 
+describe('Review page: opponent colors', () => {
+  const FOUR = () => [
+    loss('w1', { opponent_deck: 'Azorius Lifegain', colors: 'WU' }),
+    loss('r1', { opponent_deck: 'Mono-Red Aggro', colors: 'R', started_at: '2026-11-30T20:00:00' }),
+    loss('r2', { opponent_deck: 'Red Burn', colors: 'R', started_at: '2026-11-29T20:00:00', reviewed: true, state: 'reason', reasons: ['Misplay'] }),
+    loss('n1', { opponent_deck: 'Unknown Pile', colors: '', started_at: '2026-11-28T20:00:00' }),
+  ];
+
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it('offers the colors of the games in view and puts the pick in the address', async () => {
+    const user = userEvent.setup();
+    stubServer(reviewData(FOUR()));
+    render(<ReviewPage route={ROUTE} />);
+    await screen.findByRole('article', { name: cardName('Azorius Lifegain') });
+    await user.click(screen.getByRole('button', { name: 'Their colors: Any colors' }));
+    const options = within(screen.getByRole('listbox', { name: 'Their colors' })).getAllByRole('option');
+    expect(options.map((option) => option.getAttribute('aria-label') ?? option.textContent)).toEqual([
+      'Any colors',
+      'Mono-Red, 2 games',
+      'Azorius, 1 game',
+    ]);
+    await user.click(options[1]);
+    expect(window.location.hash).toBe('#/review?days=7&opp=R');
+  });
+
+  it('narrows the list and its tabs to those games, and leaves the summary whole', async () => {
+    const user = userEvent.setup();
+    stubServer(reviewData(FOUR()));
+    render(<ReviewPage route={{ ...ROUTE, opp: 'R' }} />);
+    await screen.findByRole('article', { name: cardName('Mono-Red Aggro') });
+    expect(screen.queryByRole('article', { name: cardName('Azorius Lifegain') })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Their colors: Mono-Red' })).toBeInTheDocument();
+    // The tabs count the red games; the strip above still counts every loss.
+    expect(screen.getByRole('button', { name: /To review 1/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /Reviewed 1/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /All losses 2/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^4 losses, oldest first/ })).toBeInTheDocument();
+    const line = screen.getByText('Showing losses against').closest('.review-filter-line') as HTMLElement;
+    expect(line).toHaveTextContent('Mono-Red');
+    expect(line).toHaveTextContent('2 of 4 losses');
+    // The pill's × takes the filter off.
+    await user.click(within(line).getByRole('button', { name: 'Stop showing only Mono-Red' }));
+    expect(window.location.hash).toBe('#/review?days=7');
+  });
+
+  it('says so when nothing against those colors is left on a tab', async () => {
+    stubServer(reviewData(FOUR()));
+    render(<ReviewPage route={{ ...ROUTE, opp: 'BG' }} />);
+    expect(await screen.findByText('No losses against Golgari left to review.')).toBeInTheDocument();
+    // A combination no game in view has is still shown as picked.
+    expect(screen.getByRole('button', { name: 'Their colors: Golgari' })).toBeInTheDocument();
+  });
+});
+
 describe('Review page: writes', () => {
   it('picks a reason at once, saves it, reads again, and keeps the card with Undo', async () => {
     const server = stubServer(reviewData(THREE()));

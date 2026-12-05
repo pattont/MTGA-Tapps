@@ -90,6 +90,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 - **Bookmark the moments that decided a game.** In a replay, **Bookmark** beside the playback buttons, or the **B** key, marks the moment on screen at once and pauses; type a short note (up to 200 characters) and press Enter, or Esc to keep it without one. Each bookmark is a gold pin on the bar under the table: point at it for its turn, time and note, click it to jump there. Previous and next buttons step between them, and the count beside them opens the list, where you jump, change a note or remove one (with Undo for a few seconds). Any game with a replay can be bookmarked, wins and losses alike.
 - **Your bookmarks on the game page and the Review page.** The game page's **Bookmarks (N)** line opens a game's bookmarks with their turn, time and note, each with **Open in replay** at that moment and Remove. A Review card says how many bookmarks its game has, and Game details lists them above the timeline, opening the replay in a new tab. A loss or win with a bookmark counts as reviewed, as one with a note does.
 - Bookmarks stay on your computer. Backups carry them (a merge adds the backup's bookmarks to the same games), and Reset tracker data deletes them with the games.
+- **Review by opponent colors.** The Review page has an **Opp** color picker beside Deck and Format: pick Mono-Red to go through only your losses (or wins) against red decks. The count and What repeats above still cover everything in view.
 
 ### Damage counted correctly
 

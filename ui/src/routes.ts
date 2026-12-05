@@ -519,6 +519,8 @@ export interface ReviewRoute {
   days: number | null;
   /** The wins, not the losses (`result=wins`; left out for the losses). */
   wins?: boolean;
+  /** Only games against these opponent colors (`opp=UR`; filtered in the browser). */
+  opp?: string;
 }
 
 /**
@@ -534,6 +536,7 @@ export function reviewRouteHash(route: Partial<ReviewRoute> = {}): string {
   const days = route.days === undefined ? REVIEW_DEFAULT_DAYS : route.days;
   if (days === null) params.set('days', 'all');
   else if (days !== REVIEW_DEFAULT_DAYS && REVIEW_DAYS.includes(days)) params.set('days', String(days));
+  if (route.opp) params.set('opp', route.opp);
   const query = params.toString();
   return `${REVIEW_ROUTE_HASH}${query ? `?${query}` : ''}`;
 }
@@ -552,5 +555,7 @@ export function parseReviewRoute(hash: string): ReviewRoute | null {
   if (days === 'all') route.days = null;
   else if (days && REVIEW_DAYS.includes(Number(days))) route.days = Number(days);
   if (params.get('result') === 'wins') route.wins = true;
+  const opp = params.get('opp');
+  if (opp && /^([WUBRG]{1,5}|C)$/.test(opp)) route.opp = opp;
   return route;
 }
