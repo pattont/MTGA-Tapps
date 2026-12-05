@@ -473,7 +473,7 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
           const colors = normalizeColors(row.opp_colors);
           return colors
             ? { key: colors, name: colorComboLabel(colors) ?? colors, colors }
-            : { key: '', name: 'No colour seen', colors: '', muted: true };
+            : { key: '', name: 'No color seen', colors: '', muted: true };
         },
         'combination',
       ),

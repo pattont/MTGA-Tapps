@@ -1,7 +1,7 @@
 /**
  * Page 1 of the games report: the view and its span, six tiles, the form
  * strip of the newest games, then the breakdowns by deck, format and
- * opponent colours with their win bars, and draw quality.
+ * opponent colors with their win bars, and draw quality.
  */
 import { Page, Rect, Svg, Text, View } from '@react-pdf/renderer';
 import { CoachFooter, Label, PAGE_ONE_TOP } from '../../coach/pdf/chrome';
@@ -265,10 +265,10 @@ export function SummaryPage({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
           <View style={{ width: COLUMN_W, gap: 13 }}>
             <BreakdownTable
               t={t}
-              title="Against opponent colours"
-              nameHead="Their colours"
+              title="Against opponent colors"
+              nameHead="Their colors"
               data={summary.colors}
-              empty="No opponent colour seen in these games."
+              empty="No opponent color seen in these games."
             />
             <DrawQuality t={t} cells={summary.drawQuality} />
             <Text style={{ fontSize: 7.5, color: t.subtle, lineHeight: 1.45 }}>

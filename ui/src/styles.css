@@ -11028,6 +11028,7 @@ a.sidebar-deck-finder {
 }
 .deck-export-button.deck-report-button:hover:not(:disabled) { background: color-mix(in srgb, var(--deck-manager-accent) 20%, var(--panel)); }
 .deck-export-button.deck-report-button:focus-visible { outline-color: var(--deck-manager-accent); }
+.deck-export-button.deck-report-button:disabled { border-color: var(--border); background: var(--panel-strong); color: var(--subtle); }
 /* Buy Me a Coffee tile below Deck Manager: same tile, in its own pink. */
 :root { --coffee: #f472b6; }
 :root[data-theme="light"] { --coffee: #be185d; }

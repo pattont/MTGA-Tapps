@@ -166,3 +166,36 @@ it('leaves edit mode with Esc and keeps the delete off while a game is being pla
   expect(screen.queryByRole('toolbar', { name: 'Selected games' })).not.toBeInTheDocument();
   expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
 });
+
+it('keeps Edit and both reports in the row right above the table, and opens the Games Report on the games in view', async () => {
+  const user = userEvent.setup();
+  const games: AllGamesRow[] = Array.from({ length: 12 }, (_, index) => ({
+    game_id: `game-${index}`,
+    started_at: new Date(Date.UTC(2026, 8, 1 + index, 18, 0)).toISOString(),
+    deck_name: index % 2 ? 'Simic Ramp' : 'Boros Mice',
+    format_label: index < 4 ? 'Historic Best-of-1' : 'Standard Best-of-1',
+    outcome: index % 3 ? 'win' : 'loss',
+    mulligans: 0,
+    duration_seconds: 300,
+    total_turns: 10,
+    cards_seen: 15,
+    lands_seen: 6,
+    land_seen_pct: 40,
+    flood_reasons: [],
+    is_flood: false,
+  }));
+  vi.mocked(fetchAllGames).mockResolvedValue({ games, total: games.length });
+  const { container } = render(<GamesPage filters={{ days: 30 }} onFiltersChange={() => {}} />);
+  await screen.findByRole('table', { name: 'All games' });
+  const actions = container.querySelector('.list-toolbar-actions') as HTMLElement;
+  expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit', 'Deck Report', 'Games Report']);
+  // Not in the filter row any more.
+  const filters = screen.getByRole('group', { name: 'Dashboard filters' });
+  expect(within(filters).queryByRole('button', { name: 'Deck Report' })).toBeNull();
+  // The report covers what the table shows: the Standard pill leaves 8 of the 12.
+  await user.click(screen.getByRole('button', { name: 'Standard' }));
+  await user.click(within(actions).getByRole('button', { name: 'Games Report' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Games Report' });
+  expect(within(dialog).getByText(/^8 games in view: All decks · Last 30 days · Standard/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+});

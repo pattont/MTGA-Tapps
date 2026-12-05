@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClipboardList } from 'lucide-react';
+import { ClipboardList, FileText } from 'lucide-react';
 import {
   fetchAllGames,
   type AllGamesResponse,
@@ -8,7 +8,7 @@ import {
 } from '../api';
 import { colorComboLabel } from '../colorCombos';
 import { formatDateTime, formatDuration, formatNumber, outcomeLabel, outcomeTone, shortFormatLabel } from '../format';
-import { normalizeQuickFilterId, quickFilterPredicate } from '../quickFilters';
+import { normalizeQuickFilterId, quickFilterPredicate, resolveQuickFilter } from '../quickFilters';
 import { FormatQuickFilters } from './FormatQuickFilters';
 import { gameRouteHash, gamesRouteHash } from '../routes';
 import { Badge } from './Badge';
@@ -21,6 +21,7 @@ import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { SortableTable, type Column } from './SortableTable';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
+import { GamesReportDialog } from '../gamesReport/GamesReportDialog';
 import { DeleteGamesDialog } from './DeleteDialogs';
 import { EditButton, SelectionBar } from './EditSelection';
 import type { DeleteResult } from '../deleteApi';
@@ -121,6 +122,13 @@ const columns: Column<AllGamesRow>[] = [
   },
 ];
 
+/** The format pill in words for the Games Report ("Standard", "Standard · BO3"); none for All. */
+function quickFilterLabel(id: string): string | undefined {
+  const resolved = resolveQuickFilter(normalizeQuickFilterId(id));
+  if (!resolved || resolved.family.id === 'all') return undefined;
+  return resolved.refinement ? `${resolved.family.label} · ${resolved.refinement.label}` : resolved.family.label;
+}
+
 function replayColumn(returnHash: string): Column<AllGamesRow> {
   return {
     key: 'replay',
@@ -143,6 +151,7 @@ export function GamesPage({
   const [quickFilter, setQuickFilter] = useState(() => normalizeQuickFilterId(filters.quick));
   const [retryToken, setRetryToken] = useState(0);
   const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
+  const [gamesReportOpener, setGamesReportOpener] = useState<HTMLElement | null>(null);
   // Edit mode: the games ticked by hand (a match's other games follow), the
   // page on screen for Select all, the confirmation's opener and the last result.
   const [editing, setEditing] = useState(false);
@@ -349,6 +358,16 @@ export function GamesPage({
                 <ClipboardList aria-hidden="true" />
                 Deck Report
               </button>
+              <button
+                className="deck-export-button deck-report-button"
+                type="button"
+                disabled={!visibleRows.length}
+                title="A PDF of the games listed here: a summary page, then every game"
+                onClick={(event) => setGamesReportOpener(event.currentTarget)}
+              >
+                <FileText aria-hidden="true" />
+                Games Report
+              </button>
             </div>
           )}
         </div>
@@ -373,6 +392,21 @@ export function GamesPage({
             start={{ deck: filters.deck, format: filters.format, days: filters.days, since: filters.since, until: filters.until }}
             onClose={() => setCoachOpener(null)}
             returnFocus={coachOpener}
+          />
+        ) : null}
+        {gamesReportOpener ? (
+          <GamesReportDialog
+            rows={visibleRows}
+            scope={{
+              deck: filters.deck,
+              formatLabel: quickFilterLabel(quickFilter),
+              days: filters.days,
+              since: filters.since,
+              until: filters.until,
+              opponentColors: filters.colors,
+            }}
+            onClose={() => setGamesReportOpener(null)}
+            returnFocus={gamesReportOpener}
           />
         ) : null}
         {result ? (

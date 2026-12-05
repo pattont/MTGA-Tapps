@@ -80,7 +80,7 @@ describe('games report model', () => {
     expect(decks.rest).toBe('4 other decks · 10 games · 6–4');
   });
 
-  it('names opponent colours by their combination, with a muted row for none seen', () => {
+  it('names opponent colors by their combination, with a muted row for none seen', () => {
     const rows = [
       gameRow(1, { opp_colors: 'RB', outcome: 'win' }),
       gameRow(2, { opp_colors: 'BR', outcome: 'loss' }),
@@ -91,8 +91,8 @@ describe('games report model', () => {
     ];
     const colors = gamesReportModel(rows, {}, options()).summary!.colors.rows;
     expect(colors[0]).toMatchObject({ name: 'Rakdos', colors: 'BR', games: 2, record: '1–1', rate: '50%', muted: false });
-    expect(colors.map((row) => row.name)).toEqual(expect.arrayContaining(['Mono-Green', 'Colorless', '5c', 'No colour seen']));
-    expect(colors.find((row) => row.name === 'No colour seen')).toMatchObject({ colors: '', muted: true });
+    expect(colors.map((row) => row.name)).toEqual(expect.arrayContaining(['Mono-Green', 'Colorless', '5c', 'No color seen']));
+    expect(colors.find((row) => row.name === 'No color seen')).toMatchObject({ colors: '', muted: true });
   });
 
   it('counts draw quality in the Draw Status order, with the win rate in each', () => {

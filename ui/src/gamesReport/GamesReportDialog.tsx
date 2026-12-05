@@ -69,7 +69,7 @@ export function GamesReportDialog({
             <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
             <span>
               Summary
-              <small>Record, play and draw, your decks, formats, opponent colours and draw quality on one page</small>
+              <small>Record, play and draw, your decks, formats, opponent colors and draw quality on one page</small>
             </span>
           </label>
           <label className="coach-check">
