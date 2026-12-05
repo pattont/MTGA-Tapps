@@ -64,6 +64,7 @@ import { CardLink } from './CardLink';
 import { useCommanderArt } from '../commanderArt';
 import { CommanderBanner } from './CommanderPanel';
 import { makeCommanderColumns } from '../commanderColumns';
+import { ArtLayer } from './ArtLayer';
 import { DeckVisual } from './DeckVisual';
 import { FilterBar } from './FilterBar';
 import { Section } from './Section';
@@ -1061,15 +1062,13 @@ export function DeckDetailPage({
 
   return (
     <>
-      {heroVisual.image_url ? (
-        // Ambient backdrop from the deck's face card art: heavily blurred and
-        // faded so it tints the page without fighting the content.
-        <div
-          aria-hidden="true"
-          className="deck-art-backdrop"
-          style={{ backgroundImage: `url(${heroVisual.image_url})` }}
-        />
-      ) : null}
+      {/* Ambient backdrop from the deck's face card art: heavily blurred and
+          faded so it tints the page without fighting the content. */}
+      <ArtLayer
+        className="deck-art-backdrop"
+        fallback={'image_fallback_url' in heroVisual ? heroVisual.image_fallback_url : null}
+        primary={heroVisual.image_url}
+      />
       {refreshError ? (
         <p className="refresh-status refresh-status-error" role="alert">
           Refresh failed: {refreshError} — showing the last loaded data.

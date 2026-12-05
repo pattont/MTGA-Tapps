@@ -109,6 +109,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 
 ### Fixes
 
+- **Deck art behind the page for new-set cards.** The picture behind a deck's page, the Best Deck bar and a matchup's header stayed empty when the deck's face card was from a set Scryfall had not yet matched to Arena. They now fall back to finding the card by name, as the small deck art already did.
 - **Mana cost numbers in the dashboard's own typeface.** The generic number in a mana cost (the 2 in {2}{G}{G}) was drawn in the symbol font, a different face from every other number on the page. It now sits on the same grey disc in the dashboard's typeface, on the deck page, the game page and everywhere else a cost is shown.
 - Traditional Draft and Traditional Sealed matches are recorded as best-of-three. They were labelled best-of-one.
 - **Sideboarding no longer changes your deck.** On a deck's page, the cards you swap in for games 2 and 3 of a Best-of-3 no longer make a new deck version, show as your current list or count as cut cards. The deck's list, Copy Arena Deck, colors and land ratio come from the main deck you registered, and games 2 and 3 count in that version's record. The swaps stay under Sideboarding (Bo3).

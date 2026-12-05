@@ -21,6 +21,7 @@ import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 import { DeckLink } from './DeckLink';
 import { RateCell } from './RateCell';
+import { ArtLayer } from './ArtLayer';
 import { SideboardGuide } from './SideboardGuide';
 import { SortableTable, type Column } from './SortableTable';
 import type { MatchupTab } from '../routes';
@@ -587,12 +588,14 @@ export function MatchupFocus({
         <div className={art ? 'matchup-focus-header matchup-focus-header-art' : 'matchup-focus-header'}>
           {art ? (
             // Best Deck's art layer (.best-deck-art): the card behind the header,
-            // faded under the figures. A failed load leaves the plain header.
-            <div
+            // faded under the figures. The by-name address is tried when the
+            // first fails; with neither the header stays plain.
+            <ArtLayer
               className="best-deck-art matchup-focus-art"
-              style={{ backgroundImage: `url(${art.image_url})` }}
+              fallback={art.image_fallback_url}
+              label={`Art of ${art.card_name}, the card this deck played against you most`}
+              primary={art.image_url}
               role="img"
-              aria-label={`Art of ${art.card_name}, the card this deck played against you most`}
             />
           ) : null}
           <div className="matchup-focus-identity">

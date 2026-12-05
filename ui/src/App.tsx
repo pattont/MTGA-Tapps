@@ -32,6 +32,7 @@ import { makeCommanderColumns } from './commanderColumns';
 import { useCommanderArt } from './commanderArt';
 import { DeckDetailPage } from './components/DeckDetailPage';
 import { DeckLink } from './components/DeckLink';
+import { ArtLayer } from './components/ArtLayer';
 import { DeckVisual } from './components/DeckVisual';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
@@ -302,13 +303,7 @@ function BestDeckBar({
 }) {
   return (
     <section className="best-deck-bar" aria-label={metric.label}>
-      {visual?.image_url ? (
-        <div
-          className="best-deck-art"
-          style={{ backgroundImage: `url(${visual.image_url})` }}
-          aria-hidden="true"
-        />
-      ) : null}
+      <ArtLayer className="best-deck-art" fallback={visual?.image_fallback_url} primary={visual?.image_url} />
       <span className="best-deck-label">{metric.label}</span>
       {metric.href ? (
         <a className="best-deck-name" href={metric.href}>

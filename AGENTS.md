@@ -2497,6 +2497,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   when another game shares the exact maindeck (`canonicalize_imported_deck_names`).
 - Card Drill-Down persistently uses the same Scryfall full-card image loader as card hover
   previews; deck thumbnails continue using cropped artwork.
+  Deck art drawn as a CSS background (the deck page's backdrop, the Best Deck bar, the
+  matchup header) goes through `components/ArtLayer.tsx`: `image_url`, then
+  `image_fallback_url` (by name) once an `Image` test of the first fails or does not answer
+  in `ART_LOAD_TIMEOUT_MS`, as `DeckVisual`'s `<img>` does. A background cannot fall back
+  on its own, and a new set's Arena ids answer 404 at Scryfall for weeks.
 - Mana costs: Arena's log never states them, so the PRIMARY source is Arena's local card DB —
   `CardDatabase.mana_cost_index_by_name()` probes the Cards table for a cost column (schema
   varies; `parse_arena_mana_cost` handles GRE pip text `o2oBoB`, old-school `2BB`, and braced
