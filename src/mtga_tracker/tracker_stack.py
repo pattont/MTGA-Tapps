@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from .analytics_persistence import analytics_card_base_name
 from .replay_capture import replay_safe
 from .state import CardEvent
 
@@ -155,6 +156,8 @@ class TrackerStackMixin:
         track_name: str,
         card_types: List[str],
         grp_id: Optional[int] = None,
+        card_obj: Optional[Dict[str, Any]] = None,
+        cast_from: Optional[str] = None,
     ) -> None:
         """Count a card as played/cast exactly once, even if it later fails to resolve."""
         if instance_id in self.game_state.seen_instance_ids or canonical_instance_id in self.game_state.seen_instance_ids:
@@ -162,15 +165,85 @@ class TrackerStackMixin:
         player = self._seat_label(seat_id).lower()
         type_category = self._get_card_type_category(card_types)
         event = CardEvent(track_name, player, card_type_category=type_category)
-        if seat_id == self.game_state.player_seat_id:
-            self.player_cards.append(event)
-            self.session_player_cards_played += 1
-        else:
-            self.opponent_cards.append(event)
-            self.session_opponent_cards_played += 1
+        self._file_played_card(event, seat_id, card_obj, cast_from=cast_from)
         self.game_state.seen_instance_ids.add(int(instance_id))
         self.game_state.seen_instance_ids.add(int(canonical_instance_id))
         self._count_played_card_roles(seat_id, grp_id)
+
+    @staticmethod
+    def _played_by_non_owner(seat_id: Any, card_obj: Optional[Dict[str, Any]]) -> bool:
+        """True when a seat played a card the other seat owns (Arena's
+        ``ownerSeatId`` on the card names another seat). An unknown owner is
+        never a mismatch."""
+        if not isinstance(card_obj, dict):
+            return False
+        try:
+            owner = int(card_obj.get("ownerSeatId"))
+            seat = int(seat_id)
+        except (TypeError, ValueError):
+            return False
+        return owner in (1, 2) and seat in (1, 2) and owner != seat
+
+    def _file_played_card(
+        self,
+        event: CardEvent,
+        seat_id: Optional[int],
+        card_obj: Optional[Dict[str, Any]],
+        *,
+        cast_from: Optional[str] = None,
+    ) -> None:
+        """File a card a seat cast or played under the seat that OWNS it.
+
+        player_cards / opponent_cards hold a seat's own cards: they become
+        game_card_summary rows, the live opponent list, colours and every
+        deck guess. A card played by the seat that does not own it (cast from
+        the other seat's exiled library, a stolen spell) goes to
+        borrowed_card_events instead; the play still counts for the console
+        and the play counters. When the player casts an opponent's card the
+        tracker never saw (exiled face down, then cast), it is evidence of the
+        opponent's deck: it is recorded as revealed for its owner."""
+        g = self.game_state
+        if self._played_by_non_owner(seat_id, card_obj):
+            g.borrowed_card_events.setdefault(int(seat_id), []).append(event)
+            owner = int(card_obj["ownerSeatId"])
+            if owner == g.opponent_seat_id and cast_from == "ZoneType_Exile":
+                self._reveal_borrowed_card(card_obj, owner)
+        elif seat_id == g.player_seat_id:
+            self.player_cards.append(event)
+        else:
+            self.opponent_cards.append(event)
+        if seat_id == g.player_seat_id:
+            self.session_player_cards_played += 1
+        else:
+            self.session_opponent_cards_played += 1
+
+    def _reveal_borrowed_card(self, card_obj: Dict[str, Any], owner_seat: int) -> None:
+        """Record an opponent's card the player cast from exile as revealed
+        (exiled from a hidden zone), unless the opponent's cards already hold
+        it: played by them, or milled, discarded or exiled face up."""
+        grp_id = card_obj.get("grpId")
+        if not grp_id:
+            return
+        name = str(self.card_db.get_card_name(grp_id) or "").strip()
+        owned = list(self.opponent_cards) + list(
+            self.game_state.revealed_card_events.get(int(owner_seat), []) or []
+        )
+        for known in owned:
+            if analytics_card_base_name(str(getattr(known, "card_name", "") or "")) == name:
+                return
+        self._record_revealed_card(card_obj, owner_seat, "exile")
+
+    def _cards_played(self, *, player: bool) -> List[CardEvent]:
+        """Every card the player (or the opponent) cast or played this game,
+        their own and borrowed: what the console summaries and play counts
+        show."""
+        g = self.game_state
+        own = self.player_cards if player else self.opponent_cards
+        seat_id = g.player_seat_id if player else g.opponent_seat_id
+        borrowed: List[CardEvent] = []
+        if seat_id in (1, 2):
+            borrowed = (getattr(g, "borrowed_card_events", {}) or {}).get(int(seat_id), [])
+        return list(own) + list(borrowed or [])
 
     def _count_played_card_roles(self, seat_id: Optional[int], grp_id: Optional[int]) -> None:
         """Bump removal/wipe/bounce played counters for a classified cast."""
@@ -348,6 +421,8 @@ class TrackerStackMixin:
             track_name=track_name,
             card_types=card_types,
             grp_id=source_obj.get("grpId"),
+            card_obj=source_obj,
+            cast_from=pending.get("from"),
         )
         self.game_state.pending_spell_roots.pop(canonical_source_id, None)
         return True

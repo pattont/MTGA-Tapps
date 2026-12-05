@@ -269,6 +269,11 @@ class GameState:
         #: discarded, or exiled from the library/hand. CardEvent.source is
         #: "mill", "discard" or "exile" (see revealed_cards.py).
         self.revealed_card_events: Dict[int, List[CardEvent]] = {1: [], 2: []}
+        #: Cards a seat cast or played that the other seat owns (stolen from
+        #: its library, hand or graveyard), by the seat that played them.
+        #: Kept out of player_cards / opponent_cards, which hold only a seat's
+        #: own cards; console summaries and play counts still include them.
+        self.borrowed_card_events: Dict[int, List[CardEvent]] = {1: [], 2: []}
 
         self.game_start_time: Optional[datetime] = None
         self.game_end_time: Optional[datetime] = None

@@ -196,6 +196,9 @@ Primary code paths:
   the opponent's into `game_card_summary` `milled_count`/`discarded_count`/`exiled_count`
   (Opponent Revealed Cards; the player's own would skew deck-page games seen). Migration 36
   backfills them from replay `move` rows, or from console text (mills/discards) for older games.
+  An opponent's card the player casts from exile that the opponent's cards do not already
+  hold (by name; it was exiled face down) is recorded here as an `exile` of its owner
+  (`tracker_stack._reveal_borrowed_card`).
 - `src/mtga_tracker/events_backfill.py`: recomputes behavioral interaction stats for
   historical games from the `game_events` timeline (used by migration v19 — fills NULL
   columns only, never overwrites live-tracked values).
@@ -2506,6 +2509,18 @@ Preserve these behaviors unless the user explicitly changes requirements:
   breakdown (record strip, Bragging rights cards, the friends' colours and streaks, Your decks) is
   worked out in the browser from those games by `ui/src/challengeStats.ts`. Saved
   challenge games still count everywhere else.
+- A played card belongs to the seat that OWNS it (`ownerSeatId`), not the one that cast it.
+  `tracker_stack._file_played_card` is the one place a cast or land play is filed (both the
+  cast handler in `tracker_zone_transfers.py` and the deferred-cast flush go through it): a
+  card a seat played that the other seat owns (cast from the other's exiled library, a
+  stolen spell) goes to `GameState.borrowed_card_events`, never to `player_cards` /
+  `opponent_cards`, so it stays out of `game_card_summary`, colours, deck names, Deck AI and
+  the live opponent lists. An unknown owner files it under the caster, as before. The console
+  line still prints for the caster, and every console summary, `cards_played`, the session
+  play counters and the scoreboard's land count use `_cards_played(player=...)` (own plus
+  borrowed), so console output is unchanged. Control changes (`AnnotationType_ControllerChanged`,
+  unhandled, diagnostics only) file nothing: only casts and land plays reach the lists. Games
+  stored before this rule keep a stolen card under the caster (about 1 game in 130).
 - Opponent colors come from `cards.color_identity` (backfilled from Arena's local card DB
   at startup and after each game). In Brawl, use the recorded opponent commander identity
   from `participant_commanders` when known, including partner commanders; otherwise use
@@ -2702,6 +2717,13 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   and never let deck attributes, `DeckUpsert`, or command-zone inference replace it. Persist
   `matches.queue`/`event_name` only from that authoritative event signal.
 - Winner detection must validate against the local player seat. Concession/disconnect messages are especially easy to invert.
+- A game object's `ownerSeatId` stays its owner's for the whole game; `controllerSeatId`
+  follows whoever cast it or took it. A card cast from the other seat's exile keeps its
+  owner's `ownerSeatId` beside the caster's `controllerSeatId` (seen in recorded games as it
+  resolves; the tracker reads the cast message's object the same way); a control change sends
+  `AnnotationType_ControllerChanged` (affector: the effect, affected: the permanent) with the
+  same instance id and a new `controllerSeatId`. Replay `move`
+  rows keep both (`seat_id` = owner on silent rows, `controller_seat`).
 - Partial `PlayerStatus_InGame` diffs never identify a winner. Read every GRE
   message in a batch; explicit terminal game results outrank LossOfGame
   annotations, which outrank terminal PendingLoss status hints. A valid

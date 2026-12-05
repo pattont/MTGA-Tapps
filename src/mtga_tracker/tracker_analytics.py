@@ -288,8 +288,12 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             # turn started (for the turn timer), the player's live land/draw
             # numbers (for the draw-quality strip), and the opponent's
             # revealed cards (for the archetype guess).
-            "player_lands": self._live_lands_played(self.player_cards) if in_game else None,
-            "opponent_lands": (self._live_lands_played(self.opponent_cards) if in_game else None),
+            "player_lands": (
+                self._live_lands_played(self._cards_played(player=True)) if in_game else None
+            ),
+            "opponent_lands": (
+                self._live_lands_played(self._cards_played(player=False)) if in_game else None
+            ),
             "turn_started_at": (
                 g.turn_started_at.isoformat() if in_game and g.turn_started_at else None
             ),
@@ -2097,14 +2101,16 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             game_id,
             player_participant_id,
             self.game_state.player_seat_id,
-            len(self.player_cards),
+            # cards_played counts every play, a stolen card's too; the card
+            # lists (and game_card_summary) hold only each seat's own cards.
+            len(self._cards_played(player=True)),
         )
         self._persist_participant_stats(
             conn,
             game_id,
             opponent_participant_id,
             self.game_state.opponent_seat_id,
-            len(self.opponent_cards),
+            len(self._cards_played(player=False)),
         )
         drawn_cards_by_seat = getattr(self.game_state, "drawn_card_events", {}) or {}
         persist_card_summary(

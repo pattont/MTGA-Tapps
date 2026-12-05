@@ -153,11 +153,7 @@ class TrackerSummaryMixin:
             if seat_id not in (1, 2):
                 continue
             stats = self.game_state.match_stats[int(seat_id)]
-            cards_played = (
-                len(self.player_cards)
-                if seat_id == self.game_state.player_seat_id
-                else len(self.opponent_cards)
-            )
+            cards_played = len(self._cards_played(player=seat_id == self.game_state.player_seat_id))
             self._print_line(f"\n   {label}:")
             self._print_line(
                 f"      Combat: {stats['attacks']} attack step(s), {stats['attacking_creatures']} attacking creature(s), "
@@ -277,14 +273,18 @@ class TrackerSummaryMixin:
                 f"   Opponent Commander: {self._format_commander_names(self.game_state.opponent_commanders)}"
             )
         self._print_line(f"   Mulligans: {self.game_state.mulligan_count}")
-        self._print_line(f"   Your cards: {len(self.player_cards)}")
-        self._print_line(f"   Opponent cards: {len(self.opponent_cards)}")
+        # Every card each seat played, stolen ones included: the console tells
+        # what happened; the card lists hold only each seat's own cards.
+        player_played = self._cards_played(player=True)
+        opponent_played = self._cards_played(player=False)
+        self._print_line(f"   Your cards: {len(player_played)}")
+        self._print_line(f"   Opponent cards: {len(opponent_played)}")
         if self.game_state.opponent_seat_id in self.game_state.observed_starting_deck_total_by_seat:
             self._print_line(
                 f"   Opponent deck total (estimated): "
                 f"{self.game_state.observed_starting_deck_total_by_seat[self.game_state.opponent_seat_id]}"
             )
-        if is_deck_llm_enabled() and self.opponent_cards:
+        if is_deck_llm_enabled() and opponent_played:
             self._print_opponent_deck_guess()
 
     def _print_opponent_deck_guess(self) -> None:
@@ -406,10 +406,12 @@ class TrackerSummaryMixin:
         self._print_cards_played_summary()
         self._print_exile_and_match_stats_summary()
         self._print_card_collection_summary(
-            self.player_cards, heading="Your Cards", seat_id=self.game_state.player_seat_id
+            self._cards_played(player=True),
+            heading="Your Cards",
+            seat_id=self.game_state.player_seat_id,
         )
         self._print_card_collection_summary(
-            self.opponent_cards,
+            self._cards_played(player=False),
             heading="Opponent's Cards",
             seat_id=self.game_state.opponent_seat_id,
         )
@@ -445,12 +447,14 @@ class TrackerSummaryMixin:
         self._print_summary_heading("Session Summary", "turn")
         self._print_line("=" * 75)
         known_results = self.session_wins + self.session_losses
+        player_played = self._cards_played(player=True)
+        opponent_played = self._cards_played(player=False)
         win_rate = (self.session_wins / known_results * 100.0) if known_results > 0 else 0.0
 
         if (
             not self.game_state.in_match
-            and not self.player_cards
-            and not self.opponent_cards
+            and not player_played
+            and not opponent_played
             and self.session_games_played == 0
             and self.session_player_cards_played == 0
             and self.session_opponent_cards_played == 0
@@ -473,13 +477,13 @@ class TrackerSummaryMixin:
         self._print_line(f"   Total Cards Played: {self.session_player_cards_played}")
         self._print_line(f"   Total Opponent Cards Played: {self.session_opponent_cards_played}")
 
-        if self.player_cards:
+        if player_played:
             self._print_line()
             self._print_summary_heading("Your Cards This Game", "cast")
-            self._print_line(f"      {self._format_type_breakdown(self.player_cards)}")
+            self._print_line(f"      {self._format_type_breakdown(player_played)}")
             # Count duplicates
             card_counts = {}
-            for event in self.player_cards:
+            for event in player_played:
                 card_counts[event.card_name] = card_counts.get(event.card_name, 0) + 1
 
             for card_name, count in sorted(card_counts.items(), key=lambda x: (str(x[0]), x[1])):
@@ -489,13 +493,13 @@ class TrackerSummaryMixin:
                 else:
                     self._print_line(f"      • [{card_name_str}]")
 
-        if self.opponent_cards:
+        if opponent_played:
             self._print_line()
             self._print_summary_heading("Opponent's Cards This Game", "cast")
-            self._print_line(f"      {self._format_type_breakdown(self.opponent_cards)}")
+            self._print_line(f"      {self._format_type_breakdown(opponent_played)}")
             # Count duplicates
             card_counts = {}
-            for event in self.opponent_cards:
+            for event in opponent_played:
                 card_counts[event.card_name] = card_counts.get(event.card_name, 0) + 1
 
             for card_name, count in sorted(card_counts.items(), key=lambda x: (str(x[0]), x[1])):

@@ -1032,8 +1032,14 @@ class TrackerZoneTransferMixin:
         target_obj: Dict[str, Any],
         target_objs: List[Dict[str, Any]],
         deferred_spell_instance_ids: Optional[Set[int]] = None,
+        cast_from: Optional[str] = None,
     ) -> bool:
         """Handle cast/play/land/resolve zone transfers.
+
+        ``cast_from`` is the Arena zone type the card left (``ZoneType_Exile``),
+        when the message describes it. The card goes into the card list of the
+        seat that owns it (``_file_played_card``); the line prints for the seat
+        that played it.
 
         Returns True when the caller should stop processing the annotation immediately.
         """
@@ -1067,6 +1073,7 @@ class TrackerZoneTransferMixin:
                 self.game_state.pending_spell_roots[int(canonical_instance_id)] = {
                     "seat": determining_seat,
                     "name": card_name,
+                    "from": cast_from,
                 }
                 return True
             self._print_event(
@@ -1092,6 +1099,8 @@ class TrackerZoneTransferMixin:
                 track_name=track_name,
                 card_types=card_types,
                 grp_id=card_obj.get("grpId"),
+                card_obj=card_obj,
+                cast_from=cast_from,
             )
             return True
 
@@ -1152,12 +1161,7 @@ class TrackerZoneTransferMixin:
         track_name = self._track_name_for_card(card_name, type_str, card_types, card_obj)
         type_category = self._get_card_type_category(card_types)
         event = CardEvent(track_name, player.lower(), card_type_category=type_category)
-        if determining_seat == self.game_state.player_seat_id:
-            self.player_cards.append(event)
-            self.session_player_cards_played += 1
-        else:
-            self.opponent_cards.append(event)
-            self.session_opponent_cards_played += 1
+        self._file_played_card(event, determining_seat, card_obj, cast_from=cast_from)
         self.game_state.seen_instance_ids.add(instance_id)
         self.game_state.seen_instance_ids.add(canonical_instance_id)
         self.game_state.pending_spell_roots.pop(canonical_instance_id, None)
@@ -1346,6 +1350,7 @@ class TrackerZoneTransferMixin:
             and instance_id not in self.game_state.seen_instance_ids
             and canonical_instance_id not in self.game_state.seen_instance_ids
         ):
+            source_zone = (zones_by_id or {}).get(int(zone_src)) if zone_src is not None else None
             return self._handle_cast_play_zone_transfer(
                 str(category),
                 int(instance_id),
@@ -1355,6 +1360,7 @@ class TrackerZoneTransferMixin:
                 target_obj,
                 target_objs,
                 deferred_spell_instance_ids,
+                cast_from=source_zone.get("type") if isinstance(source_zone, dict) else None,
             )
 
         if self._handle_extra_zone_transfer(
