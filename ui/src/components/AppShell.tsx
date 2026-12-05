@@ -93,6 +93,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'challenges-page': Handshake,
   'all-games': List,
   'all-games-list': List,
+  'all-decks': Layers,
+  'all-decks-list': Layers,
   review: ClipboardCheck,
   'review-losses': ClipboardCheck,
   'review-queue': ListChecks,

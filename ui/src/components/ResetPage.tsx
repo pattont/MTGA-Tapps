@@ -16,6 +16,7 @@ const DELETED = [
   "Live Scoreboard's log of past games",
   'Opponent deck names you set and your renames (Settings → Deck naming)',
   'AI Coach answers about your games',
+  'The list of games you deleted on All Games and All Decks (a backup merged later can then bring them back)',
 ];
 
 const KEPT = [

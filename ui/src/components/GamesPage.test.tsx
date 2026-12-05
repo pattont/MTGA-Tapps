@@ -1,13 +1,20 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchAllGames, type AllGamesRow } from '../api';
 import { GamesPage } from './GamesPage';
 
+import { deleteGames, previewGameDelete } from '../deleteApi';
+
 vi.mock('../api', () => ({ fetchAllGames: vi.fn() }));
+vi.mock('../deleteApi', () => ({ previewGameDelete: vi.fn(), deleteGames: vi.fn() }));
 
 beforeEach(() => {
   sessionStorage.clear();
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
+    close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
+  });
   vi.stubGlobal('scrollTo', vi.fn());
 });
 
@@ -52,4 +59,110 @@ it('offers direct page navigation for All Games and resets on format changes', a
   await user.click(within(pagination).getByRole('button', { name: 'Page 2' }));
   rerender(<GamesPage filters={{ days: 30 }} />);
   expect(within(pagination).getByText('Page 1 of 2')).toBeInTheDocument();
+});
+
+function game(id: string, extra: Partial<AllGamesRow> = {}): AllGamesRow {
+  return {
+    game_id: id,
+    started_at: '2026-11-01T18:00:00',
+    deck_name: 'Golgari Midrange',
+    format_label: 'Standard Best-of-1',
+    outcome: 'win',
+    mulligans: 0,
+    duration_seconds: 300,
+    total_turns: 10,
+    cards_seen: 15,
+    lands_seen: 6,
+    land_seen_pct: 40,
+    flood_reasons: [],
+    is_flood: false,
+    ...extra,
+  };
+}
+
+it('ticks a Best-of-3 whole in edit mode and deletes after the confirmation', async () => {
+  const user = userEvent.setup();
+  const games = [
+    game('g1', { match_id: 'm1', best_of: 3, game_number: 1, format_label: 'Standard Best-of-3', started_at: '2026-11-01T18:00:00' }),
+    game('g2', { match_id: 'm1', best_of: 3, game_number: 2, format_label: 'Standard Best-of-3', started_at: '2026-11-01T18:20:00' }),
+    game('solo', { match_id: 'm2', started_at: '2026-11-02T18:00:00' }),
+  ];
+  vi.mocked(fetchAllGames).mockResolvedValue({ games, total: games.length });
+  vi.mocked(previewGameDelete).mockResolvedValue({
+    ready: true,
+    games: [
+      { game_id: 'g2', match_id: 'm1', game_number: 2, started_at: '2026-11-01T18:20:00', outcome: 'win', format_label: 'Standard Best-of-3', best_of: 3, deck_name: 'Golgari Midrange', opponent_deck: 'Izzet Prowess', selected: true },
+      { game_id: 'g1', match_id: 'm1', game_number: 1, started_at: '2026-11-01T18:00:00', outcome: 'win', format_label: 'Standard Best-of-3', best_of: 3, deck_name: 'Golgari Midrange', opponent_deck: 'Izzet Prowess', selected: false },
+    ],
+    game_count: 2,
+    asked: 1,
+    added: 1,
+    matches: 1,
+    bo3_matches: 1,
+    notes: 1,
+    reasons: 0,
+    bookmarks: 0,
+    ai_answers: 0,
+    blocked: null,
+  });
+  vi.mocked(deleteGames).mockResolvedValue({
+    ok: true,
+    deleted: { games: 2, matches: 1, sessions: 1 },
+    backup: { name: 'tracker-pre-delete.tappsbackup', path: '/b/tracker-pre-delete.tappsbackup' },
+  });
+  vi.mocked(fetchAllGames).mockClear();
+  render(<GamesPage filters={{}} onFiltersChange={() => {}} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const toolbar = screen.getByRole('toolbar', { name: 'Selected games' });
+  expect(within(toolbar).getByText(/Tick the games to delete/)).toBeInTheDocument();
+  // No filter row while editing.
+  expect(screen.queryByRole('group', { name: 'Dashboard filters' })).not.toBeInTheDocument();
+
+  const boxes = screen.getAllByRole('checkbox');
+  expect(boxes).toHaveLength(3);
+  await user.click(screen.getByRole('checkbox', { name: /game of .*18:20|game of .*6:20/ }));
+  expect(within(toolbar).getByText('2 games selected')).toBeInTheDocument();
+  expect(within(toolbar).getByText('1 game added from its Best-of-3 match')).toBeInTheDocument();
+  expect(screen.getAllByRole('checkbox').filter((box) => (box as HTMLInputElement).checked)).toHaveLength(2);
+
+  await user.click(within(toolbar).getByRole('button', { name: 'Delete 2 games' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete 2 games?' });
+  // Only the game ticked by hand goes to the tracker, which adds its match.
+  expect(previewGameDelete).toHaveBeenCalledWith(['g2'], expect.anything());
+  expect(within(dialog).getByText(/A Best-of-3 match is deleted whole, so 1 more game of that match is included/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/Also deleted: your notes and tags on 1 game\./)).toBeInTheDocument();
+  expect(within(dialog).getByText(/A backup of the tracker/)).toBeInTheDocument();
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+  expect(deleteGames).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Delete 2 games' }));
+  await waitFor(() => expect(deleteGames).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText(/Deleted 2 games. A backup was saved first: tracker-pre-delete.tappsbackup/)).toBeInTheDocument();
+  // Back out of edit mode, and the list is read again.
+  expect(screen.queryByRole('toolbar', { name: 'Selected games' })).not.toBeInTheDocument();
+  await waitFor(() => expect(fetchAllGames).toHaveBeenCalledTimes(2));
+});
+
+it('leaves edit mode with Esc and keeps the delete off while a game is being played', async () => {
+  const user = userEvent.setup();
+  const games = [game('solo')];
+  vi.mocked(fetchAllGames).mockResolvedValue({ games, total: 1 });
+  vi.mocked(previewGameDelete).mockResolvedValue({
+    ready: true,
+    games: [{ game_id: 'solo', match_id: null, game_number: null, started_at: null, outcome: null, format_label: 'Standard', best_of: 1, deck_name: 'Golgari Midrange', opponent_deck: null, selected: true }],
+    game_count: 1, asked: 1, added: 0, matches: 1, bo3_matches: 0, notes: 0, reasons: 0, bookmarks: 0, ai_answers: 0,
+    blocked: 'This game is being played right now. Delete it once it has ended.',
+  });
+  render(<GamesPage filters={{}} onFiltersChange={() => {}} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  await user.click(screen.getByRole('button', { name: 'Select all on this page' }));
+  await user.click(screen.getByRole('button', { name: 'Delete 1 game' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete 1 game?' });
+  expect(await within(dialog).findByText(/being played right now/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Delete 1 game' })).toBeDisabled();
+  // Esc closes the dialog first, then a second Esc leaves edit mode.
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('toolbar', { name: 'Selected games' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('toolbar', { name: 'Selected games' })).not.toBeInTheDocument();
+  expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
 });

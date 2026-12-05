@@ -16855,3 +16855,64 @@ select:not([multiple]):not([size]) {
 .review-gd-section .bookmark-list {
   padding: 4px 0 0;
 }
+
+/* Edit mode on All Games and All Decks: the Edit button, the selection bar
+   that takes the filter row's place, the checkbox column and the red Delete.
+   No tint on the bar: the count and the red button say what it is. */
+.edit-mode-button svg { width: 16px; height: 16px; }
+.edit-mode-button:disabled { opacity: 0.5; cursor: default; }
+.edit-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  box-sizing: border-box; min-height: 58px; margin: 0 0 12px; padding: 10px 12px 10px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+}
+.edit-bar-clear {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 34px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 50%;
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+.edit-bar-clear:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
+.edit-bar-count { display: grid; gap: 1px; min-width: 0; }
+.edit-bar-count strong { font-size: 0.95rem; white-space: nowrap; }
+.edit-bar-note, .edit-bar-empty { color: var(--muted); font-size: 0.85rem; line-height: 1.35; }
+.edit-bar-link {
+  padding: 6px 4px; border: 0; background: transparent; color: var(--accent-strong);
+  font: inherit; font-size: 0.88rem; font-weight: 650; cursor: pointer;
+}
+.edit-bar-link:hover:not(:disabled) { text-decoration: underline; }
+.edit-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.danger-button {
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px;
+  border: 1px solid var(--danger); border-radius: 6px; background: var(--danger); color: #2b0705;
+  font: inherit; font-size: 0.85rem; font-weight: 750; cursor: pointer;
+}
+:root[data-theme="light"] .danger-button { color: #fff; }
+.danger-button:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 88%, white); }
+:root[data-theme="light"] .danger-button:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 88%, black); }
+.danger-button:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.danger-button:disabled { opacity: 0.5; cursor: default; }
+th.table-select-cell, td.table-select-cell { width: 44px; padding: 0 0 0 4px; }
+.table-select {
+  display: flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  border-radius: 8px; cursor: pointer;
+}
+.table-select:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.table-select:focus-within { outline: 2px solid var(--danger); outline-offset: -2px; }
+.table-select-check { width: 24px; height: 24px; margin: 0; accent-color: var(--danger); cursor: pointer; }
+tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.delete-result { margin: 0 0 12px; color: var(--muted); font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.delete-dialog > p { margin: 0 0 12px; }
+.delete-dialog .delete-dialog-note { color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
+.delete-dialog .deck-manager-error { margin: 0 0 12px; }
+.delete-dialog .deck-manager-confirmation-list { margin: 4px 0 16px; }
+.delete-game-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.delete-game-vs { color: var(--muted); font-size: 0.9rem; }
+.delete-game-line .badge { margin-left: auto; }
+.delete-game-added { color: var(--accent-strong); }
+.delete-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+/* Inside a section box, inset like the filter row it replaces. */
+.dashboard-section .edit-bar { margin: 10px 16px 12px; }
+.dashboard-section .delete-result { margin: 0 16px 12px; }
+@media (max-width: 640px) {
+  .edit-bar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
+}

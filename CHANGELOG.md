@@ -98,6 +98,13 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 - **Decks are profiled on the new numbers.** A deck's damage averages and its Aggro / Midrange / Control profile use its newly counted games once it has five of them, or as many as its older ones, with cut-offs set for the new number so decks keep the profile they had; until then they use its older games, marked **Old count**. The two kinds are never averaged together, and pointing at an average tells you when it covers only some of the deck's games.
 - The end-of-game console summary lists the new figures.
 
+### Delete games and decks
+
+- **Delete games on All Games.** **Edit** puts a box beside every game. Tick the games you want gone, then **Delete**: a confirmation lists each one and what goes with them (your notes, review reasons, replay bookmarks and AI Coach answers) before anything happens. A Best-of-3 goes whole, so ticking one of its games ticks the others. **Done** or Esc leaves edit mode.
+- **All Decks**, a new page beside All Games in the sidebar (and **View all decks** under the Overview's Decks table), lists every deck you have games with, like the Decks table, with search, sorting and the Format and Period filters. Its **Edit** deletes a deck from the tracker: all of its games, its sideboard plans and its AI Coach answers. The deck stays in Arena and in Deck Manager, and playing it again starts a new record.
+- **A backup comes first.** Every delete saves a backup of the tracker's database, and restoring it in Settings → Backup & restore brings everything back. Deleted games stay deleted when you merge a backup, and Database Health never rebuilds them.
+- **Not while you play.** A game that is being played, a deck on screen and a Best-of-3 between games can't be deleted until they are over.
+
 ### Settings
 
 - **A Deck naming card** under Features, on by default. The names come from one file the tracker downloads from GitHub (the MTGA-Tapps-DeckNames repository) at most once a day, and a copy ships with the app, so naming works offline and before the first download. Nothing about your games is sent. Switching it off stops the download; naming goes on with the file you have. Restore defaults switches it back on. The file is built from untapped.gg ladder data and MTGOFormatData's archetype rules (MIT).

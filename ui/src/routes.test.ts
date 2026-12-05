@@ -77,6 +77,18 @@ describe('all-games route', () => {
   });
 });
 
+describe('all-decks route', () => {
+  it('round-trips the period and format, never a deck, and is not a deck page', async () => {
+    const { decksRouteHash, parseDecksRoute, parseDeckRoute } = await import('./routes');
+    expect(parseDecksRoute('#/decks')).toEqual({ filters: {} });
+    const hash = decksRouteHash({ deck: 'Boros Mouse', days: 30, format: 'Ladder' });
+    expect(hash).toBe('#/decks?format=Ladder&days=30');
+    expect(parseDecksRoute(hash)).toEqual({ filters: { format: 'Ladder', days: 30 } });
+    expect(parseDecksRoute('#/deck/Boros%20Mouse')).toBeNull();
+    expect(parseDeckRoute('#/decks')).toBeNull();
+  });
+});
+
 describe('replay routes', () => {
   it('parses the replay list route', async () => {
     const { parseReplayRoute, replayRouteHash } = await import('./routes');

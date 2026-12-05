@@ -23,6 +23,7 @@ export const dashboardNavItems: AppNavItem[] = [
   { id: 'challenges', label: 'Challenges', route: '#/challenges', plain: true },
   { id: 'days', label: 'Days' },
   { id: 'all-games', label: 'All Games', route: '#/games' },
+  { id: 'all-decks', label: 'All Decks', route: '#/decks' },
 ];
 // The Review page is not in this list: it is a launcher tile above Replay in AppShell.
 
@@ -47,6 +48,11 @@ export const challengesNavItems: AppNavItem[] = [
 export const gamesNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
   { id: 'all-games-list', label: 'All Games' },
+];
+
+export const decksNavItems: AppNavItem[] = [
+  { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#decks' },
+  { id: 'all-decks-list', label: 'All Decks' },
 ];
 
 export const opponentsNavItems: AppNavItem[] = [

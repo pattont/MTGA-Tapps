@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import {
   fetchAllGames,
@@ -21,6 +21,18 @@ import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { SortableTable, type Column } from './SortableTable';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
+import { DeleteGamesDialog } from './DeleteDialogs';
+import { EditButton, SelectionBar } from './EditSelection';
+import type { DeleteResult } from '../deleteApi';
+import {
+  deleteResultText,
+  expandPicked,
+  gameSelectionText,
+  keepListed,
+  matchGroups,
+  pickAll,
+  toggleGame,
+} from '../editSelection';
 
 const REFRESH_MS = 60_000;
 
@@ -131,6 +143,13 @@ export function GamesPage({
   const [quickFilter, setQuickFilter] = useState(() => normalizeQuickFilterId(filters.quick));
   const [retryToken, setRetryToken] = useState(0);
   const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
+  // Edit mode: the games ticked by hand (a match's other games follow), the
+  // page on screen for Select all, the confirmation's opener and the last result.
+  const [editing, setEditing] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [pageRows, setPageRows] = useState<AllGamesRow[]>([]);
+  const [deleteOpener, setDeleteOpener] = useState<HTMLElement | null>(null);
+  const [result, setResult] = useState('');
 
   // Bookmarkable quick filter: the chip is read from the URL on mount and
   // written back on click, so a bookmarked ?q=bo3 view survives refresh.
@@ -229,6 +248,26 @@ export function GamesPage({
     });
   }, [filters.colors, quickFilter, rows]);
 
+  // A match's games go together: the groups come from every loaded game, so a
+  // game of the match hidden by a filter is counted too.
+  const groups = useMemo(() => matchGroups(rows), [rows]);
+  // Nothing stays ticked out of sight: what a filter or a reload hides is not picked.
+  const shownPicked = useMemo(
+    () => keepListed(picked, visibleRows.map((row) => row.game_id)),
+    [picked, visibleRows],
+  );
+  const selected = useMemo(() => {
+    const listed = new Set(rows.map((row) => row.game_id));
+    return new Set([...expandPicked(shownPicked, groups)].filter((id) => listed.has(id)));
+  }, [groups, shownPicked, rows]);
+  const leaveEditing = useCallback(() => {
+    setEditing(false);
+    setPicked(new Set());
+  }, []);
+  const pickedCount = shownPicked.size;
+  const pageIds = pageRows.map((row) => row.game_id);
+  const selectionText = gameSelectionText(selected.size, pickedCount);
+
   if (loadState.status === 'loading') {
     return (
       <p className="state-panel" role="status" aria-busy="true">
@@ -258,7 +297,21 @@ export function GamesPage({
         id="all-games-list"
         description={`Every tracked game (${loadState.response.total} total), newest first.`}
       >
-        {onFiltersChange ? (
+        {editing ? (
+          <SelectionBar
+            label="Selected games"
+            count={selected.size}
+            countText={selectionText.count}
+            note={selectionText.added}
+            emptyText="Tick the games to delete. A Best-of-3 match is deleted whole."
+            canSelectPage={pageIds.some((id) => !selected.has(id))}
+            deleteText={`Delete ${selected.size === 1 ? '1 game' : `${selected.size.toLocaleString()} games`}`}
+            onSelectNone={() => setPicked(new Set())}
+            onSelectPage={() => setPicked(pickAll(shownPicked, pageIds))}
+            onDelete={setDeleteOpener}
+            onDone={leaveEditing}
+          />
+        ) : onFiltersChange ? (
           <FilterBar
             filters={filters}
             hideDeckLabel
@@ -267,6 +320,14 @@ export function GamesPage({
             onChange={onFiltersChange}
             options={filterOptions}
             trailing={
+              <>
+              <EditButton
+                disabled={!rows.length}
+                onClick={() => {
+                  setResult('');
+                  setEditing(true);
+                }}
+              />
               <button
                 className="deck-export-button deck-report-button"
                 type="button"
@@ -276,6 +337,7 @@ export function GamesPage({
                 <ClipboardList aria-hidden="true" />
                 Deck Report
               </button>
+              </>
             }
           />
         ) : null}
@@ -310,6 +372,25 @@ export function GamesPage({
             returnFocus={coachOpener}
           />
         ) : null}
+        {result ? (
+          <p className="delete-result" role="status">
+            {result}
+          </p>
+        ) : null}
+        {deleteOpener ? (
+          <DeleteGamesDialog
+            gameIds={[...shownPicked]}
+            expectedCount={selected.size}
+            returnFocus={deleteOpener}
+            onClose={() => setDeleteOpener(null)}
+            onDeleted={(deleted: DeleteResult) => {
+              setDeleteOpener(null);
+              leaveEditing();
+              setResult(deleteResultText(deleted, 'games'));
+              setRetryToken((token) => token + 1);
+            }}
+          />
+        ) : null}
         <SortableTable
           caption="All games"
           columns={tableColumns}
@@ -319,6 +400,16 @@ export function GamesPage({
           getRowKey={(row) => row.game_id}
           initialSort={{ key: 'started_at', direction: 'desc' }}
           rows={visibleRows}
+          onPageRowsChange={setPageRows}
+          selection={
+            editing
+              ? {
+                  isSelected: (row) => selected.has(row.game_id),
+                  onToggle: (row) => setPicked(toggleGame(shownPicked, row.game_id, groups)),
+                  label: (row) => `Select the ${row.deck_name} game of ${formatDateTime(row.started_at)}`,
+                }
+              : undefined
+          }
         />
       </Section>
     </>

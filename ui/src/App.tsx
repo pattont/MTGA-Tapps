@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { pageTitle } from './branding';
 import {
   fetchDashboardSnapshot,
-  type CombatDeckRow,
   type CombatSplitRow,
   type CommanderRow,
   type DashboardSnapshot,
@@ -21,25 +20,31 @@ import {
 } from './api';
 import { ON_THE_DRAW, ON_THE_PLAY, withPlayDrawShare, type PlayDrawShareRow } from './playDrawShare';
 import { lazy, Suspense } from 'react';
-import { Badge } from './components/Badge';
-import { OldDamageValue } from './components/OldDamageCount';
-import { damageBasisOf, damageTitle, OLD_DAMAGE_LABEL, type DamageBasis } from './damageCount';
 import { ReplayListPage } from './components/ReplayListPage';
+import {
+  columnSortLabel,
+  damageCell,
+  DECK_SORT_OPTIONS,
+  deckColumnsFor,
+  deckSortOptionId,
+  readDeckSort,
+  storeDeckSort,
+  type DeckSort,
+} from './deckColumns';
 import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentGameColumns';
 import { CardDetailPage } from './components/CardDetailPage';
 import { ColorPips } from './components/ColorPips';
 import { makeCommanderColumns } from './commanderColumns';
 import { useCommanderArt } from './commanderArt';
 import { DeckDetailPage } from './components/DeckDetailPage';
-import { DeckLink } from './components/DeckLink';
 import { ArtLayer } from './components/ArtLayer';
-import { DeckVisual } from './components/DeckVisual';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
 import { OpponentsSection } from './components/OpponentsSection';
 import { GameDetailPage } from './components/GameDetailPage';
 import { ChallengesPage } from './components/ChallengesPage';
 import { GamesPage } from './components/GamesPage';
+import { AllDecksPage } from './components/AllDecksPage';
 import { DeckFinderPage } from './components/DeckFinderPage';
 import { DeckManagerPage } from './components/DeckManagerPage';
 import { LiveLogPage } from './components/LiveLogPage';
@@ -55,7 +60,7 @@ import { OpponentDetailPage } from './components/OpponentDetailPage';
 import { OpponentsPage } from './components/OpponentsPage';
 import { OpponentLink } from './components/OpponentLink';
 import { RankProgressChart } from './components/RankProgressChart';
-import { SortableTable, type Column, type TableSort } from './components/SortableTable';
+import { SortableTable, type Column } from './components/SortableTable';
 import { TrendChart } from './components/TrendChart';
 import { WinRateBar } from './components/WinRateBar';
 import { AppShell } from './components/AppShell';
@@ -63,9 +68,9 @@ import { Section } from './components/Section';
 import { ManaReadinessTable } from './components/ManaReadinessTable';
 import { bestDeckMetric, formatPercent, metricCards } from './dashboardData';
 import type { MetricDefinition } from './dashboardData';
-import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber, formatTimeAgo } from './format';
+import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber } from './format';
 import { auditNavItems, resetNavItems,
-  challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, matchupNavItems, opponentNavItems,
+  challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, decksNavItems, matchupNavItems, opponentNavItems,
   opponentsNavItems, liveNavItems, replayNavItems, reviewNavItems, reviewWinsNavItems, settingsNavItems, streamKitNavItems } from './nav';
 import { quickFilterPredicate } from './quickFilters';
 import { matchOutcome, matchScore, type MatchTally } from './matchResult';
@@ -75,6 +80,7 @@ import {
   dashboardRouteHash,
   deckRouteHashWithFilters,
   gamesRouteHash,
+  decksRouteHash,
   parseOpponentsRoute,
   OPPONENTS_ROUTE_HASH,
   parseAuditRoute,
@@ -87,6 +93,7 @@ import {
   parseCardRoute,
   parseChallengesRoute,
   parseGamesRoute,
+  parseDecksRoute,
   parseDashboardRouteFilters,
   parseDeckRoute,
   parseGameRoute,
@@ -316,177 +323,6 @@ function BestDeckBar({
     </section>
   );
 }
-
-type DeckWithCombatRow = DeckRow & Partial<CombatDeckRow>;
-
-type DeckSort = TableSort<DeckWithCombatRow>;
-
-const DECK_SORT_STORAGE_KEY = 'tapps.overview.deckSort';
-
-// The Decks table's sort dropdown. Column headers still sort too; a header
-// sort that matches none of these shows as "Column: <header>".
-const DECK_SORT_OPTIONS: { id: string; label: string; sort: DeckSort }[] = [
-  { id: 'games-desc', label: 'Most played', sort: { key: 'games', direction: 'desc' } },
-  { id: 'recent-desc', label: 'Recently played', sort: { key: 'last_played', direction: 'desc' } },
-  { id: 'name-asc', label: 'Name A–Z', sort: { key: 'deck_visual', direction: 'asc' } },
-  { id: 'name-desc', label: 'Name Z–A', sort: { key: 'deck_visual', direction: 'desc' } },
-  { id: 'winrate-desc', label: 'Highest win rate', sort: { key: 'win_rate', direction: 'desc' } },
-];
-
-function readDeckSort(): DeckSort {
-  const fallback = DECK_SORT_OPTIONS[0].sort;
-  try {
-    const parsed = JSON.parse(localStorage.getItem(DECK_SORT_STORAGE_KEY) ?? 'null') as DeckSort | null;
-    const validKey =
-      parsed?.key === 'last_played' || deckColumns.some((column) => column.key === parsed?.key);
-    if (parsed && validKey && (parsed.direction === 'asc' || parsed.direction === 'desc')) {
-      return { key: parsed.key, direction: parsed.direction };
-    }
-  } catch {
-    // Fall back to the default sort.
-  }
-  return fallback;
-}
-
-function storeDeckSort(sort: DeckSort): void {
-  try {
-    localStorage.setItem(DECK_SORT_STORAGE_KEY, JSON.stringify(sort));
-  } catch {
-    // Persistence is best-effort only.
-  }
-}
-
-function deckSortOptionId(sort: DeckSort): string {
-  return (
-    DECK_SORT_OPTIONS.find(
-      (option) => option.sort.key === sort.key && option.sort.direction === sort.direction,
-    )?.id ?? 'column'
-  );
-}
-
-function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean) {
-  const lastPlayed = showLastPlayed && row.last_played ? formatTimeAgo(row.last_played) : null;
-  return (
-    <div className="deck-cell">
-      <DeckVisual deckName={row.deck_name} visual={row.deck_visual} />
-      <div>
-        <DeckLink deckName={row.deck_name}>
-          <strong>{row.deck_name}</strong>
-        </DeckLink>
-        <span>
-          {lastPlayed ? (
-            <span title={formatDateTime(row.last_played ?? '')}>Played {lastPlayed}</span>
-          ) : row.deck_visual.source === 'local_metadata' && row.deck_visual.card_name ? (
-            formatCardName(row.deck_visual.card_name)
-          ) : (
-            'No card data yet'
-          )}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/** A damage average: plain on the new basis; on the old one marked "old count"
-    (the first column) or carrying the explanation as its tooltip. */
-function damageCell(
-  row: { damage_basis?: DamageBasis; damage_games?: number; games?: number },
-  value: number | null | undefined,
-  marked = true,
-): ReactNode {
-  if (value === null || value === undefined) return '—';
-  const title = damageTitle(row, row.games);
-  if (damageBasisOf(row) === 'new' || !marked) {
-    return title ? <span title={title}>{formatNumber(value)}</span> : formatNumber(value);
-  }
-  return <OldDamageValue value={formatNumber(value)} title={title} />;
-}
-
-function profileTitle(row: {
-  damage_per_turn?: number | null;
-  damage_basis?: DamageBasis;
-  damage_games?: number;
-  games?: number;
-}): string | undefined {
-  if (!row.damage_per_turn) return undefined;
-  const pace =
-    damageBasisOf(row) === 'new'
-      ? `${row.damage_per_turn} damage per turn to the opponent`
-      : `${row.damage_per_turn} damage per turn, ${OLD_DAMAGE_LABEL.toLowerCase()}`;
-  const detail = damageTitle(row, row.games);
-  return detail ? `${pace}. ${detail}` : pace;
-}
-
-const deckColumns: Column<DeckWithCombatRow>[] = [
-  {
-    key: 'deck_visual',
-    header: 'Deck',
-    render: (row) => renderDeckCell(row, false),
-    sortValue: (row) => row.deck_name,
-  },
-  {
-    key: 'aggression_profile',
-    header: 'Profile',
-    render: (row) =>
-      row.aggression_profile ? (
-        <span title={profileTitle(row)}>
-          <Badge tone="flood">{row.aggression_profile}</Badge>
-        </span>
-      ) : (
-        '—'
-      ),
-    sortValue: (row) => row.aggression_profile ?? '',
-  },
-  {
-    key: 'colors',
-    header: 'Colors',
-    render: (row) => (row.colors ? <ColorPips colors={row.colors} /> : '—'),
-    sortValue: (row) => row.colors ?? '',
-  },
-  { key: 'games', header: 'Games', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-  {
-    key: 'avg_damage_dealt',
-    header: 'Dmg Dealt / Game',
-    render: (row) => damageCell(row, row.avg_damage_dealt),
-    sortValue: (row) => row.avg_damage_dealt,
-    numeric: true,
-  },
-  {
-    key: 'avg_damage_taken',
-    header: 'Dmg Taken / Game',
-    render: (row) => damageCell(row, row.avg_damage_taken, false),
-    sortValue: (row) => row.avg_damage_taken,
-    numeric: true,
-  },
-  {
-    key: 'avg_attack_steps',
-    header: 'Attacks / Game',
-    render: (row) => formatNumber(row.avg_attack_steps),
-    sortValue: (row) => row.avg_attack_steps,
-    numeric: true,
-  },
-  {
-    key: 'attackers_per_attack',
-    header: 'Attackers / Attack',
-    render: (row) => formatNumber(row.attackers_per_attack),
-    sortValue: (row) => row.attackers_per_attack,
-    numeric: true,
-  },
-  {
-    key: 'avg_player_turns',
-    header: 'Avg Turns',
-    render: (row) => formatNumber(row.avg_player_turns),
-    sortValue: (row) => row.avg_player_turns,
-    numeric: true,
-  },
-];
 
 const playDrawColumns: Column<PlayDrawShareRow>[] = [
   {
@@ -866,6 +702,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [onReplayList]);
   const gamesRoute = useMemo(() => parseGamesRoute(routeHash), [routeHash]);
+  const decksRoute = useMemo(() => parseDecksRoute(routeHash), [routeHash]);
   const opponentsRoute = useMemo(() => parseOpponentsRoute(routeHash), [routeHash]);
   const challengesRoute = useMemo(() => parseChallengesRoute(routeHash), [routeHash]);
   const reviewRoute = useMemo(() => parseReviewRoute(routeHash), [routeHash]);
@@ -967,6 +804,7 @@ export default function App() {
       || liveRoute
       || replayRoute
       || gamesRoute
+      || decksRoute
       || opponentsRoute
       || challengesRoute
       || reviewRoute
@@ -987,7 +825,7 @@ export default function App() {
     } else if (sectionId && !sectionId.startsWith('/')) {
       document.getElementById(sectionId)?.scrollIntoView?.({ block: 'start' });
     }
-  }, [auditRoute, cardRoute, challengesRoute, deckFinderRoute, deckManagerRoute, deckRoute, gameRoute, gamesRoute, liveRoute, loadState.status, matchupRoute, opponentRoute, opponentsRoute, replayRoute, resetRoute, reviewRoute, routeHash, settingsRoute, streamKitRoute]);
+  }, [auditRoute, cardRoute, challengesRoute, deckFinderRoute, deckManagerRoute, deckRoute, decksRoute, gameRoute, gamesRoute, liveRoute, loadState.status, matchupRoute, opponentRoute, opponentsRoute, replayRoute, resetRoute, reviewRoute, routeHash, settingsRoute, streamKitRoute]);
 
   useEffect(() => {
     if (replayRoute?.gameId) {
@@ -1014,6 +852,8 @@ export default function App() {
               ? pageTitle('Reset Tracker Data')
               : gamesRoute
                 ? pageTitle('All Games')
+                : decksRoute
+                ? pageTitle('All Decks')
                 : opponentsRoute
                   ? pageTitle('Opponents')
                   : challengesRoute
@@ -1025,12 +865,12 @@ export default function App() {
                     : streamKitRoute
                     ? pageTitle('Stream Kit')
                     : pageTitle('Overview');
-  }, [auditRoute, resetRoute, deckRoute, gameRoute, gamesRoute, cardRoute, opponentRoute, matchupRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, streamKitRoute]);
+  }, [auditRoute, resetRoute, deckRoute, gameRoute, gamesRoute, decksRoute, cardRoute, opponentRoute, matchupRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, streamKitRoute]);
 
   useEffect(() => {
     // Live Scoreboard and Settings show nothing from the snapshot; without
     // them here the Overview kept refetching its 400 KB every 20 s there.
-    if (deckManagerRoute || deckName || gameId || cardName || opponentRoute || matchupRoute || auditRoute || resetRoute || gamesRoute || opponentsRoute || challengesRoute || reviewRoute || deckFinderRoute || replayRoute || liveRoute || settingsRoute || streamKitRoute) {
+    if (deckManagerRoute || deckName || gameId || cardName || opponentRoute || matchupRoute || auditRoute || resetRoute || gamesRoute || decksRoute || opponentsRoute || challengesRoute || reviewRoute || deckFinderRoute || replayRoute || liveRoute || settingsRoute || streamKitRoute) {
       return;
     }
     let ignore = false;
@@ -1070,7 +910,7 @@ export default function App() {
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
+  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, decksRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
 
   const playerName =
     loadState.status === 'loaded' ? loadState.snapshot.summary.player_name : undefined;
@@ -1113,6 +953,8 @@ export default function App() {
             ? (reviewRoute.wins ? reviewWinsNavItems : reviewNavItems)
           : gamesRoute
             ? gamesNavItems
+          : decksRoute
+            ? decksNavItems
           : auditRoute
             ? auditNavItems
           : resetRoute
@@ -1139,7 +981,7 @@ export default function App() {
                     ? matchupNavItems
                     : undefined
         }
-        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : reviewRoute ? 'Review' : gamesRoute ? 'All Games' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
+        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : reviewRoute ? 'Review' : gamesRoute ? 'All Games' : decksRoute ? 'All Decks' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' : undefined}
@@ -1174,6 +1016,13 @@ export default function App() {
             filters={gamesRoute.filters}
             onFiltersChange={(nextFilters) => {
               window.location.hash = gamesRouteHash(nextFilters);
+            }}
+          />
+        ) : decksRoute ? (
+          <AllDecksPage
+            filters={decksRoute.filters}
+            onFiltersChange={(nextFilters) => {
+              window.location.hash = decksRouteHash(nextFilters);
             }}
           />
         ) : auditRoute ? (
@@ -1270,17 +1119,7 @@ function Dashboard({
   };
   const deckSortId = deckSortOptionId(deckSort);
   // Sorting by last played shows each deck's last game in place of its card name.
-  const visibleDeckColumns = useMemo(
-    () =>
-      deckSort.key === 'last_played'
-        ? deckColumns.map((column) =>
-            column.key === 'deck_visual'
-              ? { ...column, render: (row: DeckWithCombatRow) => renderDeckCell(row, true) }
-              : column,
-          )
-        : deckColumns,
-    [deckSort.key],
-  );
+  const visibleDeckColumns = useMemo(() => deckColumnsFor(deckSort.key), [deckSort.key]);
   const [recentQuickFilter, setRecentQuickFilter] = useState('all');
   const landProfile =
     snapshot.land_profile && snapshot.land_profile.classified_games > 0
@@ -1674,9 +1513,7 @@ function Dashboard({
               ))}
               {deckSortId === 'column' ? (
                 <option value="column" disabled>
-                  {`Column: ${deckColumns.find((column) => column.key === deckSort.key)?.header ?? 'custom'} ${
-                    deckSort.direction === 'asc' ? '↑' : '↓'
-                  }`}
+                  {columnSortLabel(deckSort)}
                 </option>
               ) : null}
             </select>
@@ -1694,6 +1531,11 @@ function Dashboard({
           paginationKey={`${deckSearch.trim().toLocaleLowerCase()}:${dashboardRouteHash(filters)}:${deckSortId}`}
           rows={filteredDecks}
         />
+        <p className="section-footer-link">
+          <a className="table-link" href={decksRouteHash({ ...filters, deck: undefined })}>
+            View all decks →
+          </a>
+        </p>
       </Section>
 
       <OpponentsSection

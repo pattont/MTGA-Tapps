@@ -339,6 +339,20 @@ export function gamesRouteHash(filters: SnapshotFilters = {}): string {
   return `#/games${query ? `?${query}` : ''}`;
 }
 
+/** All Decks (#/decks): every deck with games, with Edit to delete decks. The deck filter is not used. */
+export function decksRouteHash(filters: SnapshotFilters = {}): string {
+  const query = routeQuery(filters);
+  return `#/decks${query ? `?${query}` : ''}`;
+}
+
+export function parseDecksRoute(hash: string): { filters: SnapshotFilters } | null {
+  if (hash !== '#/decks' && !hash.startsWith('#/decks?')) {
+    return null;
+  }
+  const query = hash.startsWith('#/decks?') ? hash.slice('#/decks?'.length) : '';
+  return { filters: parseFilters(query, false) };
+}
+
 export const OPPONENTS_ROUTE_HASH = '#/opponents';
 
 /** Direct Challenge games against friends (#/challenges). */

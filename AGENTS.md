@@ -574,6 +574,44 @@ Primary code paths:
   the bar as buttons with a hover/focus note). Every bookmark control and Open in replay
   link is `replay-wide-only`; the lists are not. Gold is the player's mark, teal stays
   for the replay links.
+- `src/mtga_tracker/game_delete.py`: deleting games and decks, the one place a game
+  leaves the database. `delete_games(conn, ids, *, tombstone=True,
+  drop_empty_sessions=False)` takes whole matches (`expand_to_matches`: a Bo3 never
+  loses one game), removes every row that hangs off a game (`GAME_TABLES` by
+  `game_id`, `PARTICIPANT_TABLES` by participant, `MATCH_TABLES`' match-level rows of an
+  emptied match, then `participants`, `games`, the emptied `matches`), sets
+  `rank_snapshots`' game and match ids to NULL (rank history stays), fixes the kept
+  matches' `games_played`, recomputes the touched sessions' totals from their games,
+  clears `live_status.last_game_json` when it names a deleted game, and writes a
+  `deleted_games` tombstone a game. It never commits; callers hold `WRITE_LOCK` +
+  `BEGIN IMMEDIATE`. `tests/test_game_delete.py` reads the schema and fails when a table
+  with a `game_id`, `participant_id` or `match_id` column is in none of the lists: add a
+  new per-game table to one. The purge migrations (`_delete_games_and_recompute_sessions`,
+  no tombstones, empty sessions dropped) and `db_audit`'s empty-game repair use it too.
+  `live_refusal` (409) while the tracker is online (`live_status` newer than
+  `live_api.OFFLINE_AFTER_SECONDS`) and the game or match on screen, or the deck on
+  screen, is asked for, a game ended under `JUST_ENDED_SECONDS` (120) ago, or a Bo3
+  still being played (no result, no later game, last game under `SETTLE_AFTER`). Routes
+  (`handle_post`): `POST /api/games/delete/preview` `{game_ids}` and
+  `/api/decks/delete/preview` `{deck_names}` (read-only; the games that go, newest first,
+  each `selected` or pulled in by its match, the counts of notes, review reasons,
+  bookmarks and AI answers that go with them, `blocked`; decks add per-deck games,
+  matches, sideboard plans and AI answers and `other_deck_games`), and `POST
+  /api/games/delete` / `/api/decks/delete` with `confirm: true` (up to `MAX_GAMES` 5,000
+  ids or `MAX_DECKS` 500 names; 404 for an unknown game or a deck without games). A
+  delete checks, takes a `pre-delete` `.tappsbackup` in `<db folder>/backups`
+  (`backup.pre_delete_backup`, the newest `BACKUPS_KEPT` 3 kept; a failed backup deletes
+  nothing), checks again inside the write and answers `{ok, deleted, backup}`. A deck
+  delete takes every game whose player `deck_name` is the name (`(unknown)` for none),
+  then that deck's `sideboard_plans` / `sideboard_plan_cards` and `ai_reviews` by
+  `own_deck`; it never touches Deck Manager's `managed_*` tables or Arena. UI: All Games
+  and All Decks (`#/decks`, `components/AllDecksPage.tsx`, the Overview's Decks table
+  through `deckColumns.tsx`, sidebar entry after All Games) have an Edit button that
+  turns on `SortableTable`'s `selection` checkboxes (`components/EditSelection.tsx`'s
+  `SelectionBar` in the filter row's place; ticking a Bo3 game ticks its match,
+  `editSelection.ts`), and `components/DeleteDialogs.tsx` confirms from the preview.
+  `GET /api/decks` (`dashboard.deck_list`, cached, in `_WARM_PATHS`) is the page's list:
+  every deck with games in view, the Overview's rows plus `matches`.
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
   opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
   `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,
@@ -2912,15 +2950,23 @@ Important tables:
   `RESET_TABLES`, `review_reasons` in `RESET_KEPT_TABLES` (the Reset page's lists must say
   so); all three in `MERGE_SKIP_TABLES`, merged by `review_store.merge_review` (own
   reasons by label, the local one winning, a label on one side here and the other in the
-  backup becoming `both`; then reasons and flags of games this database holds). Rows of a deleted game are left and never counted: readers join through
-  `games`. The dashboard never creates them.
+  backup becoming `both`; then reasons and flags of games this database holds). A game
+  delete (`game_delete.py`) removes a game's rows; any an older build left are never
+  counted: readers join through `games`. The dashboard never creates them.
 - `replay_bookmarks`: the player's replay bookmarks (migration 48, also in the baseline;
   see `replay_bookmarks.py` above): `id`, `game_id` (indexed), `event_id` + `step` (the
   anchor), `turn`, `elapsed_seconds`, `note` (NULL for none), `created_at`. In
   `RESET_TABLES` (they mark moments of games a reset deletes; the Reset page's deleted
-  list says so) and `MERGE_SKIP_TABLES` (merged by `merge_bookmarks`). Rows of a deleted
-  game are left and never read: readers join through `games`. The dashboard never
-  creates it.
+  list says so) and `MERGE_SKIP_TABLES` (merged by `merge_bookmarks`). A game delete
+  removes them; any an older build left are never read: readers join through `games`.
+  The dashboard never creates it.
+- `deleted_games`: tombstones of games the player deleted (migration 49, also in the
+  baseline; see `game_delete.py` above): `game_id` primary key, `match_id`, `session_id`,
+  `outcome`, `deleted_at`, indexed by session. In `RESET_TABLES` (the Reset page's
+  deleted list says so) and `MERGE_SKIP_TABLES` (a merge adds the backup's tombstones
+  for games this database lacks and never adds a tombstoned game or its emptied match).
+  `db_audit` never rebuilds a tombstoned game, and the tracker's `_upsert_session_row`
+  subtracts its session's tombstones from its in-memory totals.
 - `game_opening_hand_cards`: one row per card in the player's opening hand.
 - `game_drawn_cards`: one row per visible player/opponent drawn card identity when Arena exposes it.
 - `game_deck_cards`: authoritative per-game submitted main-deck and sideboard quantities from Arena.
@@ -3024,6 +3070,10 @@ Important tables:
   Review page's reasons and flags; the same guard, 409 without the tables),
   `/api/replay-bookmarks`, `/api/replay-bookmarks/note` and `/api/replay-bookmarks/remove`
   (replay bookmarks; the same guard, 409 without the table),
+  `/api/games/delete`, `/api/decks/delete` and their `/preview` routes (deleting games
+  and decks, `game_delete.py`; local-origin JSON of at most 1 MB, 409 without the
+  tombstone table or while a game or match is being played, 503 when busy; a delete
+  takes a `pre-delete` backup first and clears the response cache, a preview reads only),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
   `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
   (explicit memory scan/export job), and `/api/update/*` (update check, download, install,

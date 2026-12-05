@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { sortRows, type SortDirection } from '../sort';
 import { TablePagination } from './TablePagination';
 
@@ -93,6 +93,19 @@ interface SortableTableProps<T extends object> {
    * Always reflects the FULL row set (sorting and pagination don't move it).
    */
   footerCells?: Partial<Record<string, ReactNode>>;
+  /** Checkboxes in a first column (edit mode). */
+  selection?: TableSelection<T>;
+  /** The rows of the page on screen, whenever they change (Select all on this page). */
+  onPageRowsChange?: (rows: T[]) => void;
+}
+
+/** Edit mode's checkboxes: a first column with one box a row (All Games, All Decks). */
+export interface TableSelection<T extends object> {
+  isSelected: (row: T) => boolean;
+  onToggle: (row: T) => void;
+  /** The box's accessible name, e.g. "Select the game of 3 Dec, 18:00". */
+  label: (row: T) => string;
+  disabled?: boolean;
 }
 
 const DEFAULT_EXPANDER_LABELS = { show: 'Show match games', hide: 'Hide match games' };
@@ -114,6 +127,8 @@ export function SortableTable<T extends object>({
   expanderLabels = DEFAULT_EXPANDER_LABELS,
   getRowClassName,
   footerCells,
+  selection,
+  onPageRowsChange,
 }: SortableTableProps<T>) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string | number>>(() => new Set());
 
@@ -170,6 +185,13 @@ export function SortableTable<T extends object>({
   const pageStart = pageSize ? (activePage - 1) * pageSize : 0;
   const visibleRows = pageSize ? sortedRows.slice(pageStart, pageStart + pageSize) : sortedRows;
   const isPaginated = Boolean(pageSize && sortedRows.length > pageSize);
+  const pageRowsKey = visibleRows.map((row) => String(getRowKey(row))).join('\u0000');
+  useEffect(() => {
+    onPageRowsChange?.(visibleRows);
+    // Keyed by the rows' keys: a new array of the same rows is no change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageRowsKey, onPageRowsChange]);
+  const columnCount = columns.length + (selection ? 1 : 0);
 
   function toggleSort(key: keyof T) {
     setPagination({ key: paginationKey, page: 1 });
@@ -211,6 +233,11 @@ export function SortableTable<T extends object>({
           <caption>{caption}</caption>
           <thead>
             <tr>
+              {selection ? (
+                <th scope="col" className="table-select-cell">
+                  <span className="visually-hidden">Select</span>
+                </th>
+              ) : null}
               {columns.map((column) => {
                 const isSortable = column.sortable !== false;
                 const isActive = activeSortColumn?.key === column.key;
@@ -249,9 +276,11 @@ export function SortableTable<T extends object>({
               const detail = renderDetailRow?.(row) ?? null;
               const expandable = Boolean((subRows && subRows.length > 0) || detail);
               const expanded = expandable && expandedKeys.has(rowKey);
+              const selected = selection ? selection.isSelected(row) : false;
               const rowClasses = [
                 expandable ? 'table-row-expandable' : null,
                 expanded ? 'table-row-expanded' : null,
+                selected ? 'table-row-selected' : null,
                 getRowClassName?.(row) ?? null,
               ]
                 .filter(Boolean)
@@ -259,6 +288,20 @@ export function SortableTable<T extends object>({
               return (
                 <Fragment key={rowKey}>
                   <tr className={rowClasses || undefined}>
+                    {selection ? (
+                      <td className="table-select-cell">
+                        <label className="table-select" title={selection.label(row)}>
+                          <input
+                            className="table-select-check"
+                            type="checkbox"
+                            aria-label={selection.label(row)}
+                            checked={selected}
+                            disabled={selection.disabled}
+                            onChange={() => selection.onToggle(row)}
+                          />
+                        </label>
+                      </td>
+                    ) : null}
                     {columns.map((column, columnIndex) => (
                       <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>
                         {columnIndex === 0 && expandable ? (
@@ -284,12 +327,13 @@ export function SortableTable<T extends object>({
                   </tr>
                   {expanded && detail ? (
                     <tr className="table-subrow table-detail-row">
-                      <td colSpan={columns.length}>{detail}</td>
+                      <td colSpan={columnCount}>{detail}</td>
                     </tr>
                   ) : null}
                   {expanded && subRows
                     ? subRows.map((subRow) => (
                         <tr key={getRowKey(subRow)} className="table-subrow">
+                          {selection ? <td className="table-select-cell" /> : null}
                           {columns.map((column) => (
                             <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>
                               {column.render ? column.render(subRow) : String(subRow[column.key] ?? '')}
@@ -305,6 +349,7 @@ export function SortableTable<T extends object>({
           {footerCells ? (
             <tfoot>
               <tr className="table-footer-row">
+                {selection ? <td className="table-select-cell" /> : null}
                 {columns.map((column) => (
                   <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>
                     {footerCells[String(column.key)] ?? ''}
