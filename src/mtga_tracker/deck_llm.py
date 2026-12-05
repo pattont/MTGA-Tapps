@@ -49,6 +49,7 @@ import os
 import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -602,6 +603,9 @@ PURPOSES = ("deck_name", "game", "losses", "sideboard")
 
 #: The token-starvation retry's budget: Deck AI's as it always was, and for a
 #: review the 4,000 the cost estimate's "at most" allows for.
+#: Seconds Deck AI waits before its one retry after an HTTP 503.
+_UNAVAILABLE_RETRY_SECONDS = 2.0
+
 _RETRY_TOKENS = {"deck_name": 2048}
 _REVIEW_RETRY_TOKENS = 4000
 
@@ -1192,65 +1196,78 @@ def complete(
     text: Optional[str] = None
     finish: Optional[str] = None
     error: Optional[str] = None
-    try:
-        if provider == "gemini":
-            text, finish = _gemini_complete(
-                prompt,
-                api_key,
-                max_tokens,
-                system=system,
-                timeout=timeout,
-                cancel=cancel,
-                usage=usage,
-                sent=sent,
-                retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
-            )
-            if text is None:
-                error = _last_error
-        elif info.local or provider in _CHAT_COMPLETIONS_URLS:
-            text, finish = _openai_complete(
-                prompt,
-                api_key,
-                max_tokens,
-                provider,
-                system=system,
-                timeout=timeout,
-                stream_progress=stream_progress,
-                cancel=cancel,
-                usage=usage,
-                sent=sent,
-                retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
-            )
-            if text is None:
-                error = _last_error
-        elif provider == "claude":
-            text, finish = _claude_complete(
-                prompt,
-                api_key,
-                max_tokens,
-                system=system,
-                timeout=timeout,
-                cancel=cancel,
-                usage=usage,
-                sent=sent,
-            )
-            if text is None:
-                error = "no text in response"
-    except _Cancelled:
-        text, error = None, "cancelled"
-    except urllib.error.HTTPError as exc:
+    # Deck AI runs with nobody there to click again, so a provider that
+    # answers 503 (overloaded: nothing was generated or billed) is asked once
+    # more after a short wait. A review reports it; Try again is the retry.
+    attempts = 2 if purpose == "deck_name" else 1
+    for attempt in range(attempts):
+        text, finish, error = None, None, None
+        unavailable = False
         try:
-            detail = exc.read().decode()[:300]
-        except Exception:
-            detail = ""
-        text, error = None, f"HTTP {exc.code}: {detail}"
-    except urllib.error.URLError as exc:
-        text, error = None, f"network: {exc.reason}"
-    except OSError as exc:
-        # A read timeout (a local model still loading) is not a URLError.
-        text, error = None, f"network: {exc}"
-    except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError) as exc:
-        text, error = None, f"unexpected response shape: {exc}"
+            if provider == "gemini":
+                text, finish = _gemini_complete(
+                    prompt,
+                    api_key,
+                    max_tokens,
+                    system=system,
+                    timeout=timeout,
+                    cancel=cancel,
+                    usage=usage,
+                    sent=sent,
+                    retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
+                )
+                if text is None:
+                    error = _last_error
+            elif info.local or provider in _CHAT_COMPLETIONS_URLS:
+                text, finish = _openai_complete(
+                    prompt,
+                    api_key,
+                    max_tokens,
+                    provider,
+                    system=system,
+                    timeout=timeout,
+                    stream_progress=stream_progress,
+                    cancel=cancel,
+                    usage=usage,
+                    sent=sent,
+                    retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
+                )
+                if text is None:
+                    error = _last_error
+            elif provider == "claude":
+                text, finish = _claude_complete(
+                    prompt,
+                    api_key,
+                    max_tokens,
+                    system=system,
+                    timeout=timeout,
+                    cancel=cancel,
+                    usage=usage,
+                    sent=sent,
+                )
+                if text is None:
+                    error = "no text in response"
+        except _Cancelled:
+            text, error = None, "cancelled"
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode()[:300]
+            except Exception:
+                detail = ""
+            text, error = None, f"HTTP {exc.code}: {detail}"
+            unavailable = exc.code == 503
+        except urllib.error.URLError as exc:
+            text, error = None, f"network: {exc.reason}"
+        except OSError as exc:
+            # A read timeout (a local model still loading) is not a URLError.
+            text, error = None, f"network: {exc}"
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            text, error = None, f"unexpected response shape: {exc}"
+        if not unavailable or attempt + 1 >= attempts:
+            break
+        if cancel is not None and cancel.is_set():
+            break
+        time.sleep(_UNAVAILABLE_RETRY_SECONDS)
     if cancel is not None and cancel.is_set():
         # A closed connection surfaces as any of the errors above.
         text, error = None, "cancelled"

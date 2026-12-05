@@ -379,12 +379,47 @@ def test_gemini_cut_answer_with_text_is_kept_as_it_is(ai_settings_file, monkeypa
     assert result.text == "Di" and len(calls) == 1 and result.finish_reason == "MAX_TOKENS"
 
 
-def test_gemini_503_is_reported_not_repeated(ai_settings_file, monkeypatch):
+def test_deck_ai_asks_once_more_after_a_503(ai_settings_file, monkeypatch):
+    """Overloaded, nothing generated or billed: Deck AI waits and asks again."""
     _gemini(ai_settings_file, "gemini-4-hydrogen")
-    calls = _gemini_replies(monkeypatch, [503])
+    waits = []
+    monkeypatch.setattr(deck_llm.time, "sleep", waits.append)
+    calls = _gemini_replies(monkeypatch, [503, GEMINI_REPLY])
     result = deck_llm.complete("cards", purpose="deck_name")
-    assert result.text is None and len(calls) == 1
+    assert result.text == "An answer" and result.error is None
+    assert len(calls) == 2 and result.requests == 2
+    assert waits == [deck_llm._UNAVAILABLE_RETRY_SECONDS]
+    # Only the answered request counted tokens.
+    assert (result.input_tokens, result.output_tokens) == (2000, 550)
+
+
+def test_deck_ai_gives_up_after_a_second_503(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    monkeypatch.setattr(deck_llm.time, "sleep", lambda seconds: None)
+    calls = _gemini_replies(monkeypatch, [503, 503, GEMINI_REPLY])
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text is None and len(calls) == 2
     assert result.error.startswith("HTTP 503") and FAKE_KEY not in result.error
+
+
+def test_deck_ai_does_not_repeat_other_errors(ai_settings_file, monkeypatch):
+    _gemini(ai_settings_file, "gemini-3.5-flash-lite")
+    monkeypatch.setattr(deck_llm.time, "sleep", lambda seconds: pytest.fail("no wait expected"))
+    for code in (401, 429, 500):
+        calls = _gemini_replies(monkeypatch, [code, GEMINI_REPLY])
+        result = deck_llm.complete("cards", purpose="deck_name")
+        assert result.text is None and len(calls) == 1
+        assert result.error.startswith(f"HTTP {code}")
+
+
+def test_a_review_reports_a_503_and_asks_once(ai_settings_file, monkeypatch):
+    """The AI Coach is one request per click: Try again is the player's."""
+    _gemini(ai_settings_file, "gemini-4-hydrogen")
+    monkeypatch.setattr(deck_llm.time, "sleep", lambda seconds: pytest.fail("no wait expected"))
+    calls = _gemini_replies(monkeypatch, [503, GEMINI_REPLY])
+    result = deck_llm.complete("The game log", purpose="game")
+    assert result.text is None and len(calls) == 1
+    assert result.error.startswith("HTTP 503")
 
 
 # --- the switches -------------------------------------------------------------

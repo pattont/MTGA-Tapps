@@ -1073,8 +1073,10 @@ Primary code paths:
   model that refuses it with HTTP 400 gets the request once more without it), and an empty
   `MAX_TOKENS` reply is asked for once more with the retry budget. Its key goes in the
   `x-goog-api-key` header, never the URL, and its timeout is `_CLOUD_TIMEOUT` (30 s).
-  Claude gets neither (it thinks only when asked). No HTTP error is retried: a 503 is
-  reported.
+  Claude gets neither (it thinks only when asked). Deck AI alone (`purpose`
+  `deck_name`, any provider) asks once more `_UNAVAILABLE_RETRY_SECONDS` (2 s) after an
+  HTTP 503, which generated and billed nothing; a review reports the 503 (Try again is
+  the player's click) and no other HTTP error is ever repeated.
   The prompt lists each seen card's color identity (the live scoreboard's
   `_live_card_identity`) and names no sample archetypes: models copied the old
   examples ("Selesnya Enchantments" for a W/U/R game). It asks for "<color word>
@@ -2582,9 +2584,10 @@ Preserve these behaviors unless the user explicitly changes requirements:
   AI provider.
   **Automatic (Deck AI):** at most ONE identification job per game, only after the game
   completes, only for tracked matches, only while Deck AI is on, always on a background
-  thread. Normally one request; the token-starvation retry (OpenAI-style providers and
-  Gemini: an empty reply cut at the token cap, asked once more with a larger one) is the
-  sole exception.
+  thread. Normally one request, with two exceptions: the token-starvation retry
+  (OpenAI-style providers and Gemini: an empty reply cut at the token cap, asked once more
+  with a larger one) and one more try two seconds after an HTTP 503 (the provider was
+  overloaded and billed nothing).
   Keep it cheap. The result lands in
   `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type after a
   name the player set and a `list`/`rule` deck name and before a `role`/`makeup` one
@@ -2595,7 +2598,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   review, `ai_review_api.py`):** only from a click while that feature's switch is on.
   One request per click (plus the same retry, and the one resend without
   `reasoning_effort` or Gemini's thinking level when a model refuses it), never queued,
-  repeated or retried on its own.
+  repeated or retried on its own (a 503 is reported, not retried: that is Deck AI's alone).
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.

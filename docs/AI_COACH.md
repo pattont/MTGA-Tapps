@@ -393,8 +393,9 @@ tokens in, 1,684 out)", or "(estimated)".
   retried once with 4,000 output tokens; and a hosted model that refuses the low
   reasoning-effort parameter (Gemini: the low thinking level, asked of every model but
   the `-lite` ones) with HTTP 400 gets the request once more without it. Claude answers
-  in one request. No HTTP error is retried. The counts of every request of a click are
-  added into one usage row.
+  in one request. No HTTP error is retried for a review. (Deck AI, which runs with nobody
+  there to click again, asks once more two seconds after an HTTP 503.) The counts of every
+  request of a click are added into one usage row.
 - **One job at a time.** `POST /api/ai-review/start` builds the prompt on the request's
   thread (a local read, so `too_long`, `name_left`, `no_decklist` and `too_few_losses`
   answer at once), then one background thread sends it. A second start while one runs
