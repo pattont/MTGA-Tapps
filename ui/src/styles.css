@@ -6521,9 +6521,13 @@ tbody tr:hover {
 .sidebar-version {
   margin-top: auto;
   align-self: center;
+  /* A source run's version can be long ("0.7.9.dev260+g30d3b820b.d20261205"):
+     it wraps inside the sidebar, never past its edge. */
+  max-width: 100%;
   color: var(--subtle);
   font-size: 0.72rem;
   opacity: 0.75;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
