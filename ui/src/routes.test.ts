@@ -78,12 +78,12 @@ describe('all-games route', () => {
 });
 
 describe('all-decks route', () => {
-  it('round-trips the period and format, never a deck, and is not a deck page', async () => {
+  it('round-trips the deck picked, the period, the format and the format pill, and is not a deck page', async () => {
     const { decksRouteHash, parseDecksRoute, parseDeckRoute } = await import('./routes');
     expect(parseDecksRoute('#/decks')).toEqual({ filters: {} });
-    const hash = decksRouteHash({ deck: 'Boros Mouse', days: 30, format: 'Ladder' });
-    expect(hash).toBe('#/decks?format=Ladder&days=30');
-    expect(parseDecksRoute(hash)).toEqual({ filters: { format: 'Ladder', days: 30 } });
+    const hash = decksRouteHash({ deck: 'Boros Mouse', days: 30, format: 'Ladder', quick: 'standard' });
+    expect(hash).toBe('#/decks?deck=Boros+Mouse&format=Ladder&days=30&q=standard');
+    expect(parseDecksRoute(hash)).toEqual({ filters: { deck: 'Boros Mouse', format: 'Ladder', days: 30, quick: 'standard' } });
     expect(parseDecksRoute('#/deck/Boros%20Mouse')).toBeNull();
     expect(parseDeckRoute('#/decks')).toBeNull();
   });

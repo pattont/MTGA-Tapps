@@ -339,9 +339,9 @@ export function gamesRouteHash(filters: SnapshotFilters = {}): string {
   return `#/games${query ? `?${query}` : ''}`;
 }
 
-/** All Decks (#/decks): every deck with games, with Edit to delete decks. The deck filter is not used. */
+/** All Decks (#/decks): every deck with games, with Edit to delete decks. A deck filter shows that deck's row alone. */
 export function decksRouteHash(filters: SnapshotFilters = {}): string {
-  const query = routeQuery(filters);
+  const query = routeQuery(filters, true);
   return `#/decks${query ? `?${query}` : ''}`;
 }
 
@@ -350,7 +350,7 @@ export function parseDecksRoute(hash: string): { filters: SnapshotFilters } | nu
     return null;
   }
   const query = hash.startsWith('#/decks?') ? hash.slice('#/decks?'.length) : '';
-  return { filters: parseFilters(query, false) };
+  return { filters: parseFilters(query, true) };
 }
 
 export const OPPONENTS_ROUTE_HASH = '#/opponents';

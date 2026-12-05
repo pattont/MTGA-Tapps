@@ -7320,21 +7320,42 @@ def opponents_list(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
     return {"opponents": rows, "total": len(rows)}
 
 
+#: The most raw formats one All Decks request may name (a pill's family).
+_DECK_LIST_FORMATS_MAX = 200
+
+
 def deck_list(
     db_path: Path = DEFAULT_DB_PATH,
     fmt: Optional[str] = None,
     days: Optional[int] = None,
     since: Optional[str] = None,
     until: Optional[str] = None,
+    *,
+    formats: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     """Every deck the player has games with in view (the All Decks page): the
     Overview Decks table's rows, read the same way (record, colours, the card
     that stands for the deck, last played, the combat columns), plus each
-    deck's matches. No row cap. ``filter_options`` are the Overview's."""
+    deck's matches. No row cap. ``filter_options`` are the Overview's.
+
+    ``formats`` (the page's format pills: a family such as Standard is several
+    raw formats) keeps only games of those raw formats; an empty list is a
+    pill no recorded format belongs to, so no deck. None changes nothing."""
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     where, params = _games_filter(None, fmt, days, since, until, db_path=db_path)
+    if formats is not None:
+        wanted = list(dict.fromkeys(str(name) for name in formats))[:_DECK_LIST_FORMATS_MAX]
+        if wanted:
+            marks = ", ".join("?" for _ in wanted)
+            where = f"""({where}) AND EXISTS (
+              SELECT 1 FROM matches mq
+              WHERE mq.id = g.match_id AND COALESCE(mq.format, '(unknown)') IN ({marks})
+            )"""
+            params = [*params, *wanted]
+        else:
+            where = f"({where}) AND 0 = 1"
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
@@ -10484,8 +10505,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return
         if request_path == "/api/decks":
-            query = parse_qs(parsed.query)
+            query = parse_qs(parsed.query, keep_blank_values=True)
             common = _parse_common_filters(query)
+            # The format pills: "formats" once per raw format; one blank value
+            # is a pill no recorded format belongs to (no deck).
+            deck_formats = (
+                [name for name in query["formats"] if name] if "formats" in query else None
+            )
             try:
                 body = cached_response(
                     self.db_path,
@@ -10498,6 +10524,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                             days=common["days"],
                             since=common["since"],
                             until=common["until"],
+                            formats=deck_formats,
                         )
                     ),
                 )

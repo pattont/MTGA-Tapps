@@ -514,6 +514,7 @@ a {
 
 .filter-bar select,
 .table-filter select,
+.list-toolbar-actions select,
 .filter-bar input[type="date"],
 .deck-select-trigger {
   min-height: 34px;
@@ -529,6 +530,8 @@ a {
 .filter-bar select:focus-visible,
 .table-filter select:hover,
 .table-filter select:focus-visible,
+.list-toolbar-actions select:hover,
+.list-toolbar-actions select:focus-visible,
 .filter-bar input[type="date"]:hover,
 .filter-bar input[type="date"]:focus-visible,
 .deck-select-trigger:hover,
@@ -542,6 +545,30 @@ a {
 .filter-field-wide-deck .deck-select-popup {
   width: 520px;
   max-width: min(520px, 80vw);
+}
+
+/* The picker gives way before the period fields wrap under it: one filter row
+   at a normal window, the full 520 px when there is room. */
+.filter-field-wide-deck {
+  flex: 1 1 260px;
+  min-width: 220px;
+  max-width: 520px;
+}
+
+.filter-field-wide-deck .deck-select,
+.filter-field-wide-deck .deck-select-trigger {
+  width: 100%;
+}
+
+.filter-field-wide-deck .deck-select-trigger {
+  max-width: none;
+}
+
+.filter-field-wide-deck .deck-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  text-align: left;
 }
 
 /* Searchable deck dropdown. */
@@ -16912,6 +16939,21 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 .delete-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 /* Inside a section box, inset like the filter row it replaces. */
 .dashboard-section .edit-bar { margin: 10px 16px 12px; }
+/* The row right above a list page's table (All Games, All Decks): the format
+   pills on the left, the table's own actions (sort, Edit, the reports) on the
+   right, their bottoms level with the pills'. */
+.list-toolbar {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 10px 16px; padding-bottom: 8px;
+}
+.list-toolbar > .quick-filter-stack { flex: 1 1 320px; min-width: 0; }
+.list-toolbar-actions {
+  display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 10px; margin-left: auto; padding: 0 16px 4px;
+}
+.list-toolbar-actions select { min-height: 36px; }
+/* Edit mode's bar takes the actions' place, right above the table. */
+.dashboard-section .list-toolbar + .edit-bar { margin-top: 2px; }
 .dashboard-section .delete-result { margin: 0 16px 12px; }
 @media (max-width: 640px) {
   .edit-bar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }

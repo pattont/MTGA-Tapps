@@ -34,22 +34,76 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('lists every deck with full pagination, search and the sort menu', async () => {
+it('lists every deck with full pagination and the sort menu, the actions right above the table', async () => {
   const user = userEvent.setup();
   const decks = Array.from({ length: 45 }, (_, index) => deck(`Deck ${String(index).padStart(2, '0')}`, 60 - index));
   vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: decks.length, filter_options: { decks: [], formats: [] } });
-  render(<AllDecksPage filters={{}} />);
+  const { container } = render(<AllDecksPage filters={{}} />);
   const table = await screen.findByRole('table', { name: 'All decks' });
   expect(within(table).getAllByRole('link')[0]).toHaveTextContent('Deck 00');
   const pagination = screen.getByRole('navigation', { name: 'All decks pagination' });
   expect(within(pagination).getByText('Showing 1-20 of 45')).toBeInTheDocument();
   expect(screen.getByText(/Every deck you have games with \(45 decks\)/)).toBeInTheDocument();
-  await user.type(screen.getByRole('searchbox', { name: 'Search decks' }), 'Deck 4');
-  expect(within(table).getAllByRole('row')).toHaveLength(1 + 5);
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sort decks' }), 'name-desc');
   expect(within(table).getAllByRole('link')[0]).toHaveTextContent('Deck 44');
   // The deck links to its own page.
   expect(within(table).getAllByRole('link')[0].getAttribute('href')).toContain('#/deck/');
+  // No search box of its own: the deck picker has the search, as on All Games.
+  expect(screen.queryByRole('searchbox', { name: 'Search decks' })).toBeNull();
+  // Sort, Edit and Deck Report share the row right above the table, after the filters.
+  const actions = container.querySelector('.list-toolbar-actions') as HTMLElement;
+  expect(within(actions).getByRole('combobox', { name: 'Sort decks' })).toBeInTheDocument();
+  expect(within(actions).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+  expect(within(actions).getByRole('button', { name: 'Deck Report' })).toHaveClass('deck-report-button');
+  const filters = screen.getByRole('group', { name: 'Dashboard filters' });
+  expect(within(filters).queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(filters.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('filters like All Games: the deck picker with its search, and the format pills', async () => {
+  const user = userEvent.setup();
+  const decks = [deck('Golgari Midrange', 12), deck('Izzet Prowess', 4), deck('Azorius Control', 2)];
+  const formats = [
+    { raw_format: 'Ladder', format_label: 'Standard Ranked BO1' },
+    { raw_format: 'Play', format_label: 'Standard BO1' },
+    { raw_format: 'Historic_Ladder', format_label: 'Historic Ranked BO1' },
+  ];
+  vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: 3, filter_options: { decks: [], formats } });
+  const changes: unknown[] = [];
+  const view = render(<AllDecksPage filters={{}} onFiltersChange={(next) => changes.push(next)} />);
+  const table = await screen.findByRole('table', { name: 'All decks' });
+  expect(within(table).getAllByRole('row')).toHaveLength(1 + 3);
+  // The picker lists the decks in view and narrows as you type.
+  await user.click(screen.getByRole('button', { name: 'Deck filter' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Search decks in filter' }), 'izz');
+  const options = within(screen.getByRole('listbox', { name: 'Decks' })).getAllByRole('option');
+  expect(options.map((option) => option.textContent)).toContain('Izzet Prowess');
+  expect(options.map((option) => option.textContent)).not.toContain('Golgari Midrange');
+  await user.click(within(screen.getByRole('listbox', { name: 'Decks' })).getByRole('option', { name: 'Izzet Prowess' }));
+  expect(changes.at(-1)).toEqual({ deck: 'Izzet Prowess' });
+  // A picked deck shows its row alone; the request never names the deck.
+  view.rerender(<AllDecksPage filters={{ deck: 'Izzet Prowess' }} onFiltersChange={(next) => changes.push(next)} />);
+  await waitFor(() => expect(within(screen.getByRole('table', { name: 'All decks' })).getAllByRole('row')).toHaveLength(1 + 1));
+  // A format pill goes to the server as the raw formats of its family.
+  await user.click(screen.getByRole('button', { name: 'Standard' }));
+  expect(changes.at(-1)).toEqual({ deck: 'Izzet Prowess', quick: 'standard' });
+  view.rerender(<AllDecksPage filters={{ quick: 'standard' }} onFiltersChange={(next) => changes.push(next)} />);
+  await waitFor(() => expect(vi.mocked(fetchDeckList).mock.calls.at(-1)?.[2]).toEqual(['Ladder', 'Play']));
+  expect(screen.getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('opens the Deck Report from the row above the table', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+  const decks = [deck('Golgari Midrange', 12)];
+  vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: 1, filter_options: { decks: ['Golgari Midrange'], formats: [] } });
+  render(<AllDecksPage filters={{ days: 7 }} onFiltersChange={() => {}} />);
+  await user.click(await screen.findByRole('button', { name: 'Deck Report' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Deck Report' });
+  // The page's period carries over; with none it would start on 30 days.
+  expect(within(dialog).getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(dialog).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+  vi.unstubAllGlobals();
 });
 
 it('deletes the ticked decks after the confirmation says what goes and what stays', async () => {

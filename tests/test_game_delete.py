@@ -581,6 +581,36 @@ def test_the_all_decks_payload_lists_every_deck(tmp_path):
     assert "formats" in body["filter_options"]
 
 
+def test_the_all_decks_payload_takes_a_list_of_formats(tmp_path):
+    """The page's format pills: a family is several raw formats."""
+    db_path = _bo3_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE matches SET format = 'Made_Up_Queue' "
+            "WHERE id IN (SELECT match_id FROM games WHERE id = 'o1')"
+        )
+        every = [
+            row[0]
+            for row in conn.execute("SELECT DISTINCT COALESCE(format, '(unknown)') FROM matches")
+        ]
+    everything = dashboard.deck_list(db_path)
+    # None, and every format there is, change nothing.
+    assert dashboard.deck_list(db_path, formats=every)["decks"] == everything["decks"]
+    only = dashboard.deck_list(db_path, formats=["Made_Up_Queue", "Made_Up_Queue"])
+    assert [row["deck_name"] for row in only["decks"]] == ["Other Deck"]
+    assert only["decks"][0]["games"] == 1 and only["total"] == 1
+    rest = dashboard.deck_list(db_path, formats=[name for name in every if name != "Made_Up_Queue"])
+    assert (
+        sum(row["games"] for row in rest["decks"])
+        == sum(row["games"] for row in everything["decks"]) - 1
+    )
+    # A pill no recorded format belongs to shows no deck.
+    assert dashboard.deck_list(db_path, formats=[])["decks"] == []
+    assert dashboard.deck_list(db_path, formats=["No Such Format"])["total"] == 0
+    # The filter lists stay the Overview's.
+    assert only["filter_options"] == everything["filter_options"]
+
+
 # --- deleted games stay deleted ---------------------------------------------------------
 
 

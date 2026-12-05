@@ -58,7 +58,9 @@ describe('CoachReportDialog', () => {
 
   it('downloads with names hidden by default, under the deck and the last day', async () => {
     await open();
-    expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&hide_names=1');
+    // A page with no period chosen starts on the last 30 days, in the dark look.
+    expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1');
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('gearwright-artifacts-x-report-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
@@ -67,7 +69,7 @@ describe('CoachReportDialog', () => {
     const [data, options] = vi.mocked(downloadCoachReport).mock.calls[0];
     expect(data.games).toBe(46);
     expect(options).toMatchObject({
-      theme: 'light',
+      theme: 'dark',
       hideNames: true,
       nickname: null,
       include: { summary: true, losses: 'all', turnTables: false },
@@ -75,18 +77,18 @@ describe('CoachReportDialog', () => {
     });
   });
 
-  it('passes the choices: only noted losses, turn tables, a nickname and the dark look', async () => {
+  it('passes the choices: only noted losses, turn tables, a nickname and the light look', async () => {
     await open();
     expect(screen.getByText('All 19, or only the 2 with notes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Only those with notes' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /turn-by-turn table/ }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Your name in the report' }), { target: { value: 'Coach Pip' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });
     expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({
-      theme: 'dark',
+      theme: 'light',
       nickname: 'Coach Pip',
       include: { summary: true, losses: 'notes', turnTables: true },
     });
@@ -94,10 +96,10 @@ describe('CoachReportDialog', () => {
 
   it('asks again for another period and for every deck', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
-    await waitFor(() => expect(asked.at(-1)).toContain('days=30'));
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    await waitFor(() => expect(asked.at(-1)).toContain('days=7'));
     fireEvent.change(screen.getByRole('combobox', { name: 'Deck' }), { target: { value: '' } });
-    await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?days=30&hide_names=1'));
+    await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?days=7&hide_names=1'));
   });
 
   it('cannot download with nothing to include or no games', async () => {

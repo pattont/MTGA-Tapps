@@ -47,3 +47,24 @@ describe('format quick filters', () => {
     expect(normalizeQuickFilterId(undefined)).toBe('all');
   });
 });
+
+describe('quickFilterFormats', () => {
+  const formats = [
+    { raw_format: 'Ladder', format_label: 'Standard Ranked BO1' },
+    { raw_format: 'Traditional_Ladder', format_label: 'Standard Ranked BO3' },
+    { raw_format: 'Historic_Ladder', format_label: 'Historic Ranked BO1' },
+  ];
+
+  it('is no filter for All, and the family\'s raw formats otherwise', async () => {
+    const { quickFilterFormats } = await import('./quickFilters');
+    expect(quickFilterFormats('all', formats)).toBeNull();
+    expect(quickFilterFormats('standard', formats)).toEqual(['Ladder', 'Traditional_Ladder']);
+    expect(quickFilterFormats('historic', formats)).toEqual(['Historic_Ladder']);
+  });
+
+  it('is an empty list for a pill nothing on record belongs to', async () => {
+    const { quickFilterFormats } = await import('./quickFilters');
+    expect(quickFilterFormats('standard', [])).toEqual([]);
+    expect(quickFilterFormats('brawl', formats)).toEqual([]);
+  });
+});

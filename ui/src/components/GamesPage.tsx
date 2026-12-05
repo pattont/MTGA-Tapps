@@ -297,21 +297,7 @@ export function GamesPage({
         id="all-games-list"
         description={`Every tracked game (${loadState.response.total} total), newest first.`}
       >
-        {editing ? (
-          <SelectionBar
-            label="Selected games"
-            count={selected.size}
-            countText={selectionText.count}
-            note={selectionText.added}
-            emptyText="Tick the games to delete. A Best-of-3 match is deleted whole."
-            canSelectPage={pageIds.some((id) => !selected.has(id))}
-            deleteText={`Delete ${selected.size === 1 ? '1 game' : `${selected.size.toLocaleString()} games`}`}
-            onSelectNone={() => setPicked(new Set())}
-            onSelectPage={() => setPicked(pickAll(shownPicked, pageIds))}
-            onDelete={setDeleteOpener}
-            onDone={leaveEditing}
-          />
-        ) : onFiltersChange ? (
+        {!editing && onFiltersChange ? (
           <FilterBar
             filters={filters}
             hideDeckLabel
@@ -319,26 +305,6 @@ export function GamesPage({
             wideDeck
             onChange={onFiltersChange}
             options={filterOptions}
-            trailing={
-              <>
-              <EditButton
-                disabled={!rows.length}
-                onClick={() => {
-                  setResult('');
-                  setEditing(true);
-                }}
-              />
-              <button
-                className="deck-export-button deck-report-button"
-                type="button"
-                title="A PDF of your results and losses to share with a friend or someone helping you improve"
-                onClick={(event) => setCoachOpener(event.currentTarget)}
-              >
-                <ClipboardList aria-hidden="true" />
-                Deck Report
-              </button>
-              </>
-            }
           />
         ) : null}
         {filters.colors ? (
@@ -363,7 +329,44 @@ export function GamesPage({
             ) : null}
           </p>
         ) : null}
-        <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />
+        <div className="list-toolbar">
+          <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />
+          {editing ? null : (
+            <div className="list-toolbar-actions">
+              <EditButton
+                disabled={!rows.length}
+                onClick={() => {
+                  setResult('');
+                  setEditing(true);
+                }}
+              />
+              <button
+                className="deck-export-button deck-report-button"
+                type="button"
+                title="A PDF of your results and losses to share with a friend or someone helping you improve"
+                onClick={(event) => setCoachOpener(event.currentTarget)}
+              >
+                <ClipboardList aria-hidden="true" />
+                Deck Report
+              </button>
+            </div>
+          )}
+        </div>
+        {editing ? (
+          <SelectionBar
+            label="Selected games"
+            count={selected.size}
+            countText={selectionText.count}
+            note={selectionText.added}
+            emptyText="Tick the games to delete. A Best-of-3 match is deleted whole."
+            canSelectPage={pageIds.some((id) => !selected.has(id))}
+            deleteText={`Delete ${selected.size === 1 ? '1 game' : `${selected.size.toLocaleString()} games`}`}
+            onSelectNone={() => setPicked(new Set())}
+            onSelectPage={() => setPicked(pickAll(shownPicked, pageIds))}
+            onDelete={setDeleteOpener}
+            onDone={leaveEditing}
+          />
+        ) : null}
         {coachOpener ? (
           <CoachReportDialog
             decks={filterOptions.decks}

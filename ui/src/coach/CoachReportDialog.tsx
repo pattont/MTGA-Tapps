@@ -39,7 +39,8 @@ export interface CoachDialogStart {
 function startPeriod(start: CoachDialogStart): CoachPeriod {
   if (start.since || start.until) return 'range';
   if (start.days === 7 || start.days === 30 || start.days === 90) return start.days;
-  return 'all';
+  // A page with no period chosen starts the report on the last 30 days.
+  return 30;
 }
 
 /** What the endpoint answered for one set of choices (`key`). */
@@ -83,7 +84,7 @@ export function CoachReportDialog({
   const [hideNames, setHideNames] = useState(true);
   const [showNickname, setShowNickname] = useState(false);
   const [nickname, setNickname] = useState('');
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

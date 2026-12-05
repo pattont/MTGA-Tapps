@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { SnapshotFilters } from '../api';
+import { ClipboardList } from 'lucide-react';
+import type { FilterOptions, SnapshotFilters } from '../api';
+import { CoachReportDialog } from '../coach/CoachReportDialog';
 import {
   columnSortLabel,
   DECK_SORT_OPTIONS,
@@ -12,10 +14,12 @@ import {
 } from '../deckColumns';
 import { fetchDeckList, type DeckListResponse, type DeleteResult } from '../deleteApi';
 import { deleteResultText, keepListed, pickAll, plural } from '../editSelection';
+import { normalizeQuickFilterId, quickFilterFormats } from '../quickFilters';
 import { decksRouteHash } from '../routes';
 import { DeleteDecksDialog } from './DeleteDialogs';
 import { EditButton, SelectionBar } from './EditSelection';
 import { FilterBar } from './FilterBar';
+import { FormatQuickFilters } from './FormatQuickFilters';
 import { Section } from './Section';
 import { SortableTable } from './SortableTable';
 
@@ -27,9 +31,18 @@ type LoadState =
 const PAGE_SIZE = 20;
 
 /**
+ * The formats on record (the payload's `filter_options`, the same whatever the
+ * filters), kept between visits so a format pill can be sent as raw formats
+ * with the first request.
+ */
+let knownFormats: FilterOptions['formats'] | null = null;
+
+/**
  * All Decks (#/decks): every deck with games in view, as the Overview's Decks
- * table draws them, with Edit to delete decks from the tracker (all of a
- * deck's games, whole matches, and its sideboard plans).
+ * table draws them, filtered the way All Games is (the deck picker with its
+ * search, the period, the format pills), with Edit to delete decks from the
+ * tracker (all of a deck's games, whole matches, and its sideboard plans) and
+ * the Deck Report, both right above the table.
  */
 export function AllDecksPage({
   filters = {},
@@ -40,8 +53,9 @@ export function AllDecksPage({
 }) {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [retryToken, setRetryToken] = useState(0);
-  const [search, setSearch] = useState('');
   const [sort, setSort] = useState<DeckSort>(readDeckSort);
+  const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
+  const quick = normalizeQuickFilterId(filters.quick);
   const [editing, setEditing] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [pageRows, setPageRows] = useState<DeckWithCombatRow[]>([]);
@@ -51,7 +65,16 @@ export function AllDecksPage({
   useEffect(() => {
     let ignore = false;
     const controller = new AbortController();
-    fetchDeckList(filters, controller.signal)
+    const load = async () => {
+      if (quick !== 'all' && knownFormats === null) {
+        // A link that opens on a pill: learn the formats on record first.
+        knownFormats = (await fetchDeckList(filters, controller.signal)).filter_options.formats;
+      }
+      const response = await fetchDeckList(filters, controller.signal, quickFilterFormats(quick, knownFormats ?? []));
+      knownFormats = response.filter_options.formats;
+      return response;
+    };
+    load()
       .then((response) => {
         if (!ignore) setLoadState({ status: 'loaded', response });
       })
@@ -66,7 +89,7 @@ export function AllDecksPage({
       ignore = true;
       controller.abort();
     };
-  }, [filters, retryToken]);
+  }, [filters, quick, retryToken]);
 
   const changeSort = (next: DeckSort) => {
     setSort(next);
@@ -78,11 +101,16 @@ export function AllDecksPage({
     () => (loadState.status === 'loaded' ? (loadState.response.decks as DeckWithCombatRow[]) : []),
     [loadState],
   );
-  const shown = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    return query ? decks.filter((row) => row.deck_name.toLocaleLowerCase().includes(query)) : decks;
-  }, [decks, search]);
-  // Nothing stays ticked out of sight: a search or a reload drops what it hides.
+  // The deck picker shows that deck's row alone; the request never names it.
+  const shown = useMemo(
+    () => (filters.deck ? decks.filter((row) => row.deck_name === filters.deck) : decks),
+    [decks, filters.deck],
+  );
+  const deckNames = useMemo(
+    () => decks.map((row) => row.deck_name).sort((a, b) => a.localeCompare(b)),
+    [decks],
+  );
+  // Nothing stays ticked out of sight: a filter or a reload drops what it hides.
   const selected = useMemo(() => keepListed(picked, shown.map((row) => row.deck_name)), [picked, shown]);
   const selectedGames = useMemo(
     () => shown.filter((row) => selected.has(row.deck_name)).reduce((sum, row) => sum + row.games, 0),
@@ -124,50 +152,22 @@ export function AllDecksPage({
         id="all-decks-list"
         description={`Every deck you have games with (${plural(response.total, 'deck')}), with its record and combat stats.`}
       >
-        {editing ? (
-          <SelectionBar
-            label="Selected decks"
-            count={selected.size}
-            countText={`${plural(selected.size, 'deck')} selected`}
-            note={
-              filters.format || filters.days || filters.since || filters.until
-                ? `Every game of ${selected.size === 1 ? 'the deck' : 'these decks'} goes, not only those in view`
-                : plural(selectedGames, 'game')
-            }
-            emptyText="Tick the decks to delete from the tracker, with all their games."
-            canSelectPage={pageNames.some((name) => !selected.has(name))}
-            deleteText={`Delete ${plural(selected.size, 'deck')}`}
-            onSelectNone={() => setPicked(new Set())}
-            onSelectPage={() => setPicked(pickAll(selected, pageNames))}
-            onDelete={setDeleteOpener}
-            onDone={leaveEditing}
-          />
-        ) : (
+        {editing ? null : (
           <FilterBar
             filters={filters}
-            hideDeck
+            hideDeckLabel
+            hideFormat
+            wideDeck
             onChange={(next) => onFiltersChange?.(next)}
-            options={response.filter_options}
-            trailing={
-              <EditButton
-                disabled={!decks.length}
-                onClick={() => {
-                  setResult('');
-                  setEditing(true);
-                }}
-              />
-            }
+            options={{ decks: deckNames, formats: response.filter_options.formats }}
           />
         )}
-        <div className="table-filter table-filter-row">
-          <div className="table-filter-controls">
-            <input
-              type="search"
-              aria-label="Search decks"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search decks"
-            />
+        <div className="list-toolbar">
+          <FormatQuickFilters
+            value={quick}
+            onChange={(id) => onFiltersChange?.({ ...filters, quick: id === 'all' ? undefined : id })}
+          />
+          <div className="list-toolbar-actions">
             <select
               aria-label="Sort decks"
               value={sortId}
@@ -187,8 +187,55 @@ export function AllDecksPage({
                 </option>
               ) : null}
             </select>
+            {editing ? null : (
+              <>
+                <EditButton
+                  disabled={!shown.length}
+                  onClick={() => {
+                    setResult('');
+                    setEditing(true);
+                  }}
+                />
+                <button
+                  className="deck-export-button deck-report-button"
+                  type="button"
+                  title="A PDF of a deck's results and losses to share with a friend or someone helping you improve"
+                  onClick={(event) => setCoachOpener(event.currentTarget)}
+                >
+                  <ClipboardList aria-hidden="true" />
+                  Deck Report
+                </button>
+              </>
+            )}
           </div>
         </div>
+        {editing ? (
+          <SelectionBar
+            label="Selected decks"
+            count={selected.size}
+            countText={`${plural(selected.size, 'deck')} selected`}
+            note={
+              filters.format || quick !== 'all' || filters.days || filters.since || filters.until
+                ? `Every game of ${selected.size === 1 ? 'the deck' : 'these decks'} goes, not only those in view`
+                : plural(selectedGames, 'game')
+            }
+            emptyText="Tick the decks to delete from the tracker, with all their games."
+            canSelectPage={pageNames.some((name) => !selected.has(name))}
+            deleteText={`Delete ${plural(selected.size, 'deck')}`}
+            onSelectNone={() => setPicked(new Set())}
+            onSelectPage={() => setPicked(pickAll(selected, pageNames))}
+            onDelete={setDeleteOpener}
+            onDone={leaveEditing}
+          />
+        ) : null}
+        {coachOpener ? (
+          <CoachReportDialog
+            decks={response.filter_options.decks}
+            start={{ deck: filters.deck, format: filters.format, days: filters.days, since: filters.since, until: filters.until }}
+            onClose={() => setCoachOpener(null)}
+            returnFocus={coachOpener}
+          />
+        ) : null}
         {result ? (
           <p className="delete-result" role="status">
             {result}
@@ -207,7 +254,7 @@ export function AllDecksPage({
             }}
           />
         ) : null}
-        {decks.length ? (
+        {shown.length ? (
           <SortableTable
             caption="All decks"
             columns={columns}
@@ -216,7 +263,7 @@ export function AllDecksPage({
             onSortChange={changeSort}
             pageSize={PAGE_SIZE}
             paginationControls="full"
-            paginationKey={`${search.trim().toLocaleLowerCase()}:${decksRouteHash(filters)}:${sortId}`}
+            paginationKey={`${decksRouteHash(filters)}:${sortId}`}
             rows={shown}
             onPageRowsChange={setPageRows}
             selection={
@@ -235,7 +282,9 @@ export function AllDecksPage({
             }
           />
         ) : (
-          <p className="state-panel">No games with any deck in view.</p>
+          <p className="state-panel">
+            {filters.deck && decks.length ? `No games with ${filters.deck} in view.` : 'No games with any deck in view.'}
+          </p>
         )}
       </Section>
     </>

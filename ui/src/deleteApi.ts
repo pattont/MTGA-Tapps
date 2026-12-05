@@ -107,8 +107,22 @@ export function deleteDecks(deckNames: string[]): Promise<DeleteResult> {
   return postJson('/api/decks/delete', { deck_names: deckNames, confirm: true });
 }
 
-export async function fetchDeckList(filters: SnapshotFilters = {}, signal?: AbortSignal): Promise<DeckListResponse> {
-  const response = await fetch(`/api/decks${snapshotQueryString({ ...filters, deck: undefined })}`, { signal });
+/**
+ * `formats` is the page's format pill as raw formats (`quickFilterFormats`):
+ * left out for no filter, an empty list for a pill nothing on record matches.
+ */
+export async function fetchDeckList(
+  filters: SnapshotFilters = {},
+  signal?: AbortSignal,
+  formats?: string[] | null,
+): Promise<DeckListResponse> {
+  const params = new URLSearchParams(snapshotQueryString({ ...filters, deck: undefined }).slice(1));
+  if (formats) {
+    if (formats.length === 0) params.append('formats', '');
+    for (const name of formats) params.append('formats', name);
+  }
+  const query = params.toString();
+  const response = await fetch(`/api/decks${query ? `?${query}` : ''}`, { signal });
   if (!response.ok) {
     throw new Error(`Decks API returned ${response.status}`);
   }

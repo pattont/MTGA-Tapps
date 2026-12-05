@@ -141,3 +141,20 @@ export function quickFilterPredicate(id: string): (formatLabelLower: string) => 
   const { family, refinement } = resolved;
   return refinement ? refinement.matches : family.matches;
 }
+
+/**
+ * The raw formats a chip stands for among the formats on record, for a
+ * request the server filters (All Decks): null for "All" (no filter), else the
+ * raw formats whose label the chip matches, possibly none.
+ */
+export function quickFilterFormats(
+  id: string,
+  formats: { raw_format: string; format_label: string }[],
+): string[] | null {
+  const resolved = resolveQuickFilter(normalizeQuickFilterId(id));
+  if (!resolved || resolved.family.id === 'all') {
+    return null;
+  }
+  const matches = quickFilterPredicate(id);
+  return formats.filter((format) => matches(format.format_label.toLocaleLowerCase())).map((format) => format.raw_format);
+}

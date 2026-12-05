@@ -608,10 +608,25 @@ Primary code paths:
   and All Decks (`#/decks`, `components/AllDecksPage.tsx`, the Overview's Decks table
   through `deckColumns.tsx`, sidebar entry after All Games) have an Edit button that
   turns on `SortableTable`'s `selection` checkboxes (`components/EditSelection.tsx`'s
-  `SelectionBar` in the filter row's place; ticking a Bo3 game ticks its match,
-  `editSelection.ts`), and `components/DeleteDialogs.tsx` confirms from the preview.
+  `SelectionBar`; ticking a Bo3 game ticks its match, `editSelection.ts`), and
+  `components/DeleteDialogs.tsx` confirms from the preview. Both pages are laid out
+  alike: the filter row (`FilterBar` with the searchable deck picker, `wideDeck`, which
+  shrinks so the row stays one line, then Period / From / To; hidden in edit mode), then
+  `.list-toolbar`, the row right above the table: the format pills (`FormatQuickFilters`)
+  on the left and the table's own actions on the right (`.list-toolbar-actions`: All
+  Decks' sort menu, Edit, Deck Report, and on All Games the Games Report), bottoms level
+  with the pills; in edit mode the `SelectionBar` takes the actions' place, directly
+  above the table. Never put a table's actions back in the filter row. All Decks has no
+  search box of its own: picking a deck (`filters.deck`, in the address) shows that
+  deck's row alone, filtered in the browser, and a format pill (`filters.quick`, `q=`)
+  is sent as the raw formats of its family (`quickFilters.quickFilterFormats` over the
+  payload's `filter_options.formats`, kept between visits in `AllDecksPage`'s
+  `knownFormats`).
   `GET /api/decks` (`dashboard.deck_list`, cached, in `_WARM_PATHS`) is the page's list:
-  every deck with games in view, the Overview's rows plus `matches`.
+  every deck with games in view, the Overview's rows plus `matches`. `formats=` once per
+  raw format keeps only those formats' games (`deck_list(formats=)`, at most
+  `_DECK_LIST_FORMATS_MAX`); one blank `formats=` is a pill no recorded format belongs
+  to (no deck); without the parameter the payload is what it was.
 - `src/mtga_tracker/name_scrub.py`: the name rule in Python (`scrub(text, *,
   opponent_names, player_names)`, `find_names(text, names)`, `NameLeft`), the same rule as
   `ui/src/share/names.ts`: NFC, apostrophe forms, whitespace runs, case with Turkish İ/ı,
@@ -1547,16 +1562,17 @@ Primary code paths:
     1.1 with their licence files beside them; Vite emits them as separate assets fetched
     only when a report is made.
 - `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
-  opened by a Deck Report button beside Copy Arena Deck on the deck page and in All Games'
-  filter row, the shared export button in Deck Manager's orange, `.deck-report-button`
-  (`--deck-manager-accent`): gold
-  stays Copy Arena Deck's, green Buy on Paper's): deck ("All decks" first), Period (7 / 30 / 90 / All / From–To, starting from
-  the page's filters; the page's format is passed through), Include (Summary and matchups;
+  opened by a Deck Report button beside Copy Arena Deck on the deck page and in the row
+  right above the table on All Decks and All Games, the shared export button in Deck
+  Manager's orange, `.deck-report-button` (`--deck-manager-accent`): gold stays Copy
+  Arena Deck's, green Buy on Paper's): deck ("All decks" first), Period (7 / 30 / 90 /
+  All / From–To: the page's period when it has one, else the last 30 days; the page's
+  format is passed through), Include (Summary and matchups;
   Losses with notes and tags, all or only noted; each loss's turn table; Saved AI Coach
   answers, offered only when `reviews_available` and off until ticked, which
   asks again with `reviews=1`), Privacy (Hide
   opponents' names, on every time it opens and never remembered; Show my name as
-  <nickname>), Light/Dark, Download PDF. Nothing in it is remembered. It reads
+  <nickname>), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. It reads
   `/api/coach-report` (`coachApi.ts`) whenever the choices change and only the answer to
   the choices on screen counts, so a PDF never carries names the switch hid. The file is
   `share/fileName.coachFileBase({deck, until})`: `<deck>-report-<yyyy-mm-dd>` (the deck's
