@@ -134,6 +134,7 @@ export function KeyMoments({
   gameId,
   returnHash,
   replayAvailable,
+  replayInNewTab = false,
   onShowTurn,
 }: {
   reply: AiGameReviewReply;
@@ -142,8 +143,11 @@ export function KeyMoments({
   gameId: string;
   returnHash: string;
   replayAvailable: boolean;
+  /** The replay opens a new tab (the Review page's Game details). */
+  replayInNewTab?: boolean;
   onShowTurn: (turn: number) => void;
 }) {
+  const newTab = replayInNewTab ? { target: '_blank', rel: 'noreferrer' } : {};
   return (
     <div className="so-moments-view">
       <LifeRace moments={reply.moments} points={lifeSeries(timeline)} />
@@ -196,6 +200,7 @@ export function KeyMoments({
                         <a
                           className="so-replay-link replay-wide-only"
                           href={replayRouteHash(gameId, { row, returnHash })}
+                          {...newTab}
                         >
                           ▶ Replay turn {moment.turn}
                         </a>

@@ -14861,10 +14861,20 @@ select:not([multiple]):not([size]) {
   padding: 1px 8px;
   border: 1px solid color-mix(in srgb, var(--ai) 55%, var(--border));
   border-radius: 999px;
+  background: none;
   color: var(--ai-strong);
+  font: inherit;
   font-size: 0.74rem;
   font-weight: 700;
+  line-height: 1.2;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.review-ai-badge:hover,
+.review-ai-badge:focus-visible {
+  border-color: var(--ai);
+  background: color-mix(in srgb, var(--ai) 14%, transparent);
 }
 
 :root[data-theme='light'] .review-ai-badge {
@@ -16078,7 +16088,7 @@ select:not([multiple]):not([size]) {
 .deck-manager-modal.review-gd-modal[open] {
   display: flex;
   flex-direction: column;
-  width: min(920px, calc(100% - 40px));
+  width: min(1060px, calc(100% - 40px));
   max-height: calc(100dvh - 40px);
   padding: 22px 0 0;
   overflow: hidden;
@@ -16111,6 +16121,10 @@ select:not([multiple]):not([size]) {
 }
 
 .review-gd-body {
+  /* Positioned, so the visually-hidden labels inside it belong to this scroller.
+     Left to the dialog they made it scrollable under its hidden overflow, and
+     "Show in timeline" then scrolled the dialog's header away. */
+  position: relative;
   display: grid;
   flex: 1 1 auto;
   align-content: start;
@@ -16167,23 +16181,27 @@ select:not([multiple]):not([size]) {
   color: var(--text);
 }
 
+/* Seven columns whatever the dialog's width, so a seven-card hand is always one
+   row (a fixed card size wrapped the seventh once the body had a scrollbar). */
 .review-gd-hand {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 10px;
 }
 
-/* Seven cards fill the recap's width; each shows the site's hover preview. */
+/* Each card shows the site's hover preview. */
 .review-gd-hand .review-gd-hand-card {
   display: block;
+  min-width: 0;
   cursor: zoom-in;
 }
 
 .review-gd-hand .review-gd-card,
 .review-gd-hand .review-gd-card img,
 .review-gd-hand .review-gd-card .so-card-name {
-  width: 114px;
-  height: 159px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 488 / 680;
 }
 
 .review-gd-hand .review-gd-card {
@@ -16197,6 +16215,14 @@ select:not([multiple]):not([size]) {
 
 .review-gd-hand .review-gd-card .so-card-name {
   font-size: 0.72rem;
+}
+
+/* The AI Coach's part of the recap (the game page's own, at the recap's width),
+   closed by a rule so the answer reads apart from the game's record under it. */
+.review-gd-coach {
+  min-width: 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
 }
 
 /* The game page's Timeline inside the recap, with the Live Scoreboard's compact
@@ -16374,15 +16400,10 @@ select:not([multiple]):not([size]) {
     overflow: visible;
   }
 
+  /* A phone has no room for seven: four to a row. */
   .review-gd-hand {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
-  }
-
-  .review-gd-hand .review-gd-card,
-  .review-gd-hand .review-gd-card img,
-  .review-gd-hand .review-gd-card .so-card-name {
-    width: 72px;
-    height: 100px;
   }
 
   .review-gd-modal .deck-manager-modal-heading {

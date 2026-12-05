@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { GameDetail, GameShare } from '../api';
+import { appendToNote } from '../ai/coachNote';
 import { LifeRace } from '../ai/LifeRace';
+import { readCoachStart, type CoachStart } from '../ai/coachStart';
+import { SecondOpinionSection, type CoachNote } from '../ai/SecondOpinionSection';
 import { CardPicture } from '../ai/ReviewParts';
 import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
@@ -22,7 +25,11 @@ import { offeredChips, shortFormat, whenText } from './reviewModel';
 type RecapLoad =
   | { status: 'loading'; gameId: string }
   | { status: 'error'; gameId: string; message: string }
-  | { status: 'loaded'; gameId: string; detail: GameDetail; recap: Recap };
+  | { status: 'loaded'; gameId: string; detail: GameDetail; recap: Recap; coach: CoachStart | null };
+
+/** The sentence before a first answer: here the note is the card's, not a box below. */
+const COACH_LEDE =
+  'An AI opinion on what turned this game and what to try next. It reads your note for this game, if you wrote one.';
 
 /** The recap's read of one game: the payload, then the extras (which never fail it). */
 function useRecap(gameId: string, loads: GameLoads) {
@@ -30,9 +37,12 @@ function useRecap(gameId: string, loads: GameLoads) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loads.detail(gameId), loads.extras(gameId)])
-      .then(([detail, share]) => {
-        if (!cancelled) setLoad({ status: 'loaded', gameId, detail, recap: gameRecap(detail, share as GameShare | null) });
+    // The AI Coach's reads come with the game, so the recap is whole on its first paint; they never fail it.
+    Promise.all([loads.detail(gameId), loads.extras(gameId), readCoachStart(gameId)])
+      .then(([detail, share, coach]) => {
+        if (!cancelled) {
+          setLoad({ status: 'loaded', gameId, detail, recap: gameRecap(detail, share as GameShare | null), coach });
+        }
       })
       .catch((reason: unknown) => {
         if (!cancelled) {
@@ -59,12 +69,18 @@ function RecapBody({
   loss,
   recap,
   detail,
+  coach,
   returnHash,
+  onSaveNote,
+  onAnswerSaved,
 }: {
   loss: ReviewLoss;
   recap: Recap;
   detail: GameDetail;
+  coach: CoachStart | null;
   returnHash: string;
+  onSaveNote: (note: string) => Promise<void>;
+  onAnswerSaved: () => void;
 }) {
   // The game page's replay links, opened in a new tab so this page stays.
   const replayHref =
@@ -77,8 +93,50 @@ function RecapBody({
   // The replay bookmarks, read when the game is shown; asked for only once the
   // tracker has the table (the row carries a count then).
   const marks = useGameBookmarks(loss.game_id, loss.bookmarks !== undefined);
+  // The AI Coach's "Show in timeline": the Timeline below scrolls to the turn.
+  const [shownTurn, setShownTurn] = useState<{ turn: number; token: number } | null>(null);
+  const showTurn = useCallback((turn: number) => setShownTurn((last) => ({ turn, token: (last?.token ?? 0) + 1 })), []);
+  // What the AI Coach reads of the game on this page: the log with both players' names taken out.
+  const coachDetail = useMemo(() => ({ ...detail, timeline: recap.timeline }), [detail, recap.timeline]);
+  // The card's note is the AI Coach's note here: saved already, and a takeaway is added through the page's own write.
+  const [noteVersion, setNoteVersion] = useState(0);
+  const coachNote: CoachNote = {
+    note: loss.note,
+    version: noteVersion,
+    save: () => Promise.resolve(true),
+    append: async (text) => {
+      const result = appendToNote(loss.note, text);
+      if (result.kind === 'already' || result.kind === 'empty') return 'already';
+      if (result.kind === 'too-long') return 'too-long';
+      try {
+        await onSaveNote(result.note);
+        setNoteVersion((version) => version + 1);
+        return 'added';
+      } catch {
+        return 'error';
+      }
+    },
+  };
+  // Shown with a saved answer, or when one can be asked for; never just to say no provider is set up.
+  const coachShown = coach !== null && (coach.status.provider_ready || coach.reviews.reviews.length > 0);
   return (
     <>
+      {coach && coachShown ? (
+        <div className="review-gd-coach">
+          <SecondOpinionSection
+            key={loss.game_id}
+            detail={coachDetail}
+            lede={COACH_LEDE}
+            note={coachNote}
+            replayInNewTab
+            returnHash={returnHash}
+            start={coach}
+            onAnswerSaved={onAnswerSaved}
+            onShowTurn={showTurn}
+          />
+        </div>
+      ) : null}
+
       <section className="review-gd-section" aria-labelledby="review-gd-hand">
         <h4 id="review-gd-hand">Opening hand</h4>
         {recap.hand ? (
@@ -130,7 +188,14 @@ function RecapBody({
           // names preview on hover and the replay links open a new tab, so nothing
           // in it leaves the Review page.
           <div className="review-gd-timeline">
-            <TimelineList cardPreviewOnly replayHref={replayHref} replayInNewTab rows={recap.timeline} timings={detail.turns} />
+            <TimelineList
+              cardPreviewOnly
+              highlightTurn={shownTurn}
+              replayHref={replayHref}
+              replayInNewTab
+              rows={recap.timeline}
+              timings={detail.turns}
+            />
           </div>
         ) : (
           <p className="review-gd-plain">The tracker kept no log for this game.</p>
@@ -180,6 +245,7 @@ export function GameRecap({
   links,
   onStep,
   onClose,
+  onAnswerSaved,
   wins = false,
 }: {
   gameId: string;
@@ -195,6 +261,8 @@ export function GameRecap({
   links: LossCardLinks;
   onStep: (gameId: string) => void;
   onClose: () => void;
+  /** The AI Coach saved an answer for a game here: the page reads its list again. */
+  onAnswerSaved: () => void;
   /** A win: "Win over", "Won with". */
   wins?: boolean;
 }) {
@@ -305,7 +373,15 @@ export function GameRecap({
             </button>
           </div>
         ) : (
-          <RecapBody detail={load.detail} loss={loss} recap={load.recap} returnHash={returnHash} />
+          <RecapBody
+            coach={load.coach}
+            detail={load.detail}
+            loss={loss}
+            recap={load.recap}
+            returnHash={returnHash}
+            onAnswerSaved={onAnswerSaved}
+            onSaveNote={(note) => actions.onSaveNote(loss, note)}
+          />
         )}
       </div>
 

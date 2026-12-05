@@ -13,6 +13,7 @@ import {
   previewGameReview,
   startGameReview,
 } from './aiApi';
+import type { CoachStart } from './coachStart';
 import { CostLine, CutNotice } from './CostLine';
 import { JobProgress } from './JobProgress';
 import { CoachTakeaways } from './CoachTakeaways';
@@ -66,6 +67,10 @@ export function SecondOpinionSection({
   returnHash,
   onShowTurn,
   onAvailable,
+  start: given,
+  lede,
+  replayInNewTab = false,
+  onAnswerSaved,
 }: {
   detail: GameDetail;
   /** The page's note: read for the question, saved before asking, added to by a takeaway. */
@@ -76,14 +81,26 @@ export function SecondOpinionSection({
   onShowTurn: (turn: number) => void;
   /** Told whether the part is drawn at all (Game review on), so the host can name its section. */
   onAvailable?: (shown: boolean) => void;
+  /** The status and saved answers the host read with the game, so the part is whole on its first paint. */
+  start?: CoachStart;
+  /** The sentence shown before a first answer, where the note is not "below" (Game details). */
+  lede?: string;
+  /** Replay links open a new tab, so the page the part sits on stays. */
+  replayInNewTab?: boolean;
+  /** A new answer was saved: the host's own list can read again. */
+  onAnswerSaved?: () => void;
 }) {
   const gameId = detail.game.game_id;
   const fullId = `coach-full-${useId().replace(/:/gu, '')}`;
   // undefined while loading; null from a tracker without the AI Coach.
-  const [status, setStatus] = useState<AiReviewStatus | null | undefined>(undefined);
-  const [reviews, setReviews] = useState<AiGameReviews | null>(null);
+  const [status, setStatus] = useState<AiReviewStatus | null | undefined>(given?.status);
+  const [reviews, setReviews] = useState<AiGameReviews | null>(given?.reviews ?? null);
   const [reviewsToken, setReviewsToken] = useState(0);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(() =>
+    given?.status.job && given.status.job.game_id === gameId ? given.status.job.id : null,
+  );
+  // The host's reads stand in for this part's own first ones.
+  const started = useRef(Boolean(given));
   const [startedJob, setStartedJob] = useState<AiReviewJob | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,11 +120,14 @@ export function SecondOpinionSection({
   // preview use the same rule, so the size and cost shown are the ones charged.
   const question = questionFromNote(note.note);
   const noteRef = useRef(note);
+  const savedRef = useRef(onAnswerSaved);
   useEffect(() => {
     noteRef.current = note;
+    savedRef.current = onAnswerSaved;
   });
 
   useEffect(() => {
+    if (started.current) return undefined;
     let cancelled = false;
     fetchReviewStatus()
       .then((next) => {
@@ -127,7 +147,7 @@ export function SecondOpinionSection({
   const providerReady = Boolean(status?.provider_ready);
 
   useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled || (started.current && reviewsToken === 0)) return undefined;
     const controller = new AbortController();
     fetchGameReviews(gameId, controller.signal)
       .then((next) => {
@@ -175,6 +195,7 @@ export function SecondOpinionSection({
       setSelectedId(null);
       setFailure(null);
       setReviewsToken((token) => token + 1);
+      savedRef.current?.();
     } else if (finished.state === 'cancelled') {
       setNotice('Cancelled. Nothing was saved.');
     } else {
@@ -359,6 +380,7 @@ export function SecondOpinionSection({
                     gameId={gameId}
                     images={images}
                     replayAvailable={replayState(detail.game.replay) !== 'unavailable'}
+                    replayInNewTab={replayInNewTab}
                     reply={structured}
                     returnHash={returnHash}
                     timeline={detail.timeline}
@@ -408,8 +430,8 @@ export function SecondOpinionSection({
         {failureBox}
         {providerReady ? (
           <p className="coach-lede">
-            An AI opinion on what turned this game and what to try next. It reads your note below, so write what you
-            think happened or what you want to know first.
+            {lede ??
+              'An AI opinion on what turned this game and what to try next. It reads your note below, so write what you think happened or what you want to know first.'}
           </p>
         ) : null}
         {askRow}

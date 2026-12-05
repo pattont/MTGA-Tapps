@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { use, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GameDetail, GameShare } from '../api';
+import type { AiReviewStatus, AiSavedReview, GameDetail, GameShare } from '../api';
 import type { ReviewData, ReviewLoss } from './reviewApi';
 import { OPPONENT_NAME, PLAYER_NAME, loss, recapDetail, reviewData } from './reviewFixture';
 import { withChanges } from './reviewModel';
@@ -44,6 +44,11 @@ interface Server {
   /** Answers for `/api/game?id=`, in order; the last one repeats. */
   gameAnswers: Array<'ok' | 'fail' | 'hold'>;
   release: () => void;
+  /** The AI Coach as the tracker answers for it; without it the tracker has none (404). */
+  ai?: { status: AiReviewStatus; reviews: AiSavedReview[] };
+  /** The bodies posted to the AI Coach's start route and to the note's. */
+  asked: Record<string, unknown>[];
+  notes: Record<string, unknown>[];
 }
 
 function stub(start: ReviewData): Server {
@@ -54,6 +59,8 @@ function stub(start: ReviewData): Server {
     gameReads: [],
     gameAnswers: ['ok'],
     release: () => held.splice(0).forEach((go) => go()),
+    asked: [],
+    notes: [],
   };
   vi.stubGlobal(
     'fetch',
@@ -71,6 +78,19 @@ function stub(start: ReviewData): Server {
         if (answer === 'fail') return json({ error: 'database is locked' }, 500);
         return json(recapDetail(id));
       }
+      if (path === '/api/ai-review/status') return server.ai ? json(server.ai.status) : json({ error: 'not found' }, 404);
+      if (path.startsWith('/api/ai-review?')) return json({ ready: true, reviews: server.ai?.reviews ?? [], images: {} });
+      if (path === '/api/ai-review/estimate') return json(AI_ESTIMATE);
+      if (path === '/api/ai-review/start' && body) {
+        server.asked.push(body);
+        return json(AI_JOB, 202);
+      }
+      if (path.startsWith('/api/ai-review/job')) return json(AI_JOB);
+      if (path === '/api/game/annotation' && body) {
+        server.notes.push(body);
+        data = withChanges(data, { [String(body.game_id)]: { note: String(body.note) } });
+        return json({ ok: true });
+      }
       if (path === '/api/game/reasons' && body) {
         server.posts.push(body);
         const id = String(body.game_id);
@@ -86,6 +106,90 @@ function stub(start: ReviewData): Server {
 }
 
 const ROUTE = { days: 7 };
+
+function aiStatus(overrides: Partial<AiReviewStatus> = {}): AiReviewStatus {
+  return {
+    enabled: true,
+    features: { game: true, sideboard: true, losses: true },
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    model: 'gpt-6-luna',
+    local: false,
+    provider_ready: true,
+    provider_missing: null,
+    context_tokens: 4096,
+    timeout_seconds: 600,
+    job: null,
+    ...overrides,
+  };
+}
+
+const AI_ESTIMATE = {
+  input_tokens: 3700,
+  input_chars: 14000,
+  cut_level: 0,
+  cut_text: null,
+  fits: true,
+  budget_tokens: 12000,
+  max_tokens: 1500,
+  folded_turns: [],
+  provider: 'openai',
+  provider_label: 'OpenAI',
+  model: 'gpt-6-luna',
+  local: false,
+  provider_ready: true,
+  provider_missing: null,
+  context_tokens: 4096,
+  cost: { about_usd: 0.0011, at_most_usd: 0.0029, priced: true, local: false, free_tier: false, pricing_url: null, source: 'models.dev' },
+};
+
+const AI_JOB = {
+  id: 'job-1',
+  kind: 'game',
+  game_id: 'a1',
+  state: 'running',
+  step: 'reading',
+  elapsed: 2,
+  tokens_sent: 3700,
+  chars_received: 0,
+  provider: 'openai',
+  provider_label: 'OpenAI',
+  model: 'gpt-6-luna',
+  local: false,
+  error: null,
+  error_code: null,
+  error_hint: null,
+  review: null,
+};
+
+function aiAnswer(): AiSavedReview {
+  return {
+    id: 7,
+    kind: 'game',
+    game_id: 'a1',
+    question: 'Should have held the removal.',
+    provider: 'openai',
+    provider_label: 'OpenAI',
+    local: false,
+    model: 'gpt-6-luna',
+    cut_level: 0,
+    status: 'structured',
+    reply: {
+      verdict: 'The race was lost on turn 2.',
+      answer: 'Yes: the removal was worth holding.',
+      moments: [
+        { turn: 2, title: 'Their burn', card: 'Lightning Strike', what_happened: 'They cast Lightning Strike.', assessment: 'unlucky', advice: null },
+      ],
+      takeaways: ['Hold removal for their two-drop.'],
+      confidence: 'medium',
+      limits: 'Their hand was hidden.',
+    },
+    text: '{}',
+    scope: { total_turns: 3 },
+    created_at: '2026-12-01T21:55:00',
+    usage: { input_tokens: 3512, output_tokens: 1684, reasoning_tokens: 900, reported: true, cost_usd: 0.0012 },
+  } as AiSavedReview;
+}
 
 const TWO = () => [
   loss('a1', { opponent_deck: 'Azorius Lifegain', note: 'Should have held the removal.', replay: { state: 'recorded', reason: null } }),
@@ -326,5 +430,76 @@ describe('Share from the Review page', () => {
     // Arrow keys belong to the Share dialog while it is on top (its tabs use them).
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     expect(screen.getByRole('dialog', { name: 'Loss to Azorius Lifegain' })).toBeInTheDocument();
+  });
+});
+
+describe('Game details: the AI Coach', () => {
+  async function open(user: ReturnType<typeof userEvent.setup>, opener = 'Game details') {
+    render(<ReviewPage route={ROUTE} />);
+    await screen.findByText('Azorius Lifegain');
+    await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: opener }));
+    const dialog = screen.getByRole('dialog', { name: 'Loss to Azorius Lifegain' });
+    await within(dialog).findByText('Kept 6 after one mulligan');
+    return dialog;
+  }
+
+  it('shows the saved answer first, opened from the card’s AI Coach badge, with no player’s name', async () => {
+    const losses = TWO();
+    losses[0] = { ...losses[0], has_second_opinion: true };
+    const server = stub(reviewData(losses));
+    server.ai = { status: aiStatus(), reviews: [aiAnswer()] };
+    const user = userEvent.setup();
+    const dialog = await open(user, 'AI Coach');
+    const heading = within(dialog).getByRole('heading', { level: 4, name: 'AI Coach' });
+    // It comes before the game's own record.
+    const hand = within(dialog).getByRole('heading', { name: 'Opening hand' });
+    expect(heading.compareDocumentPosition(hand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dialog).getByText('The race was lost on turn 2.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Yes: the removal was worth holding.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Hold removal for their two-drop.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Ask again' })).toBeInTheDocument();
+    // The full answer's replay link opens a new tab; nothing leaves the page.
+    await user.click(within(dialog).getByRole('button', { name: 'Show the full answer' }));
+    const replay = within(dialog).getByRole('link', { name: /Replay turn 2/u });
+    expect(replay).toHaveAttribute('target', '_blank');
+    expect(dialog.textContent).not.toContain(PLAYER_NAME);
+    expect(dialog.textContent).not.toContain(OPPONENT_NAME);
+  });
+
+  it('adds a takeaway to the card’s note through the page’s own write', async () => {
+    const server = stub(reviewData(TWO()));
+    server.ai = { status: aiStatus(), reviews: [aiAnswer()] };
+    const user = userEvent.setup();
+    const dialog = await open(user);
+    await user.click(within(dialog).getByRole('button', { name: /Add to my note/u }));
+    await waitFor(() =>
+      expect(server.notes).toEqual([
+        expect.objectContaining({ game_id: 'a1', note: 'Should have held the removal.\nHold removal for their two-drop.' }),
+      ]),
+    );
+  });
+
+  it('asks from the dialog with the card’s note as the question when there is no answer yet', async () => {
+    const server = stub(reviewData(TWO()));
+    server.ai = { status: aiStatus(), reviews: [] };
+    const user = userEvent.setup();
+    const dialog = await open(user);
+    expect(within(dialog).getByText(/It reads your note for this game/u)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '✦ Ask the AI Coach' }));
+    await waitFor(() => expect(server.asked).toEqual([{ kind: 'game', game_id: 'a1', question: 'Should have held the removal.' }]));
+    expect(await within(dialog).findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('is left out with Game review off, and with no provider and no saved answer', async () => {
+    const server = stub(reviewData(TWO()));
+    server.ai = { status: aiStatus({ provider_ready: false, provider_missing: 'API key' }), reviews: [] };
+    const user = userEvent.setup();
+    const dialog = await open(user);
+    expect(within(dialog).queryByRole('heading', { name: 'AI Coach' })).toBeNull();
+    cleanup();
+    const off = stub(reviewData(TWO()));
+    off.ai = { status: aiStatus({ features: { game: false, sideboard: true, losses: true } }), reviews: [aiAnswer()] };
+    const second = await open(user);
+    expect(within(second).queryByRole('heading', { name: 'AI Coach' })).toBeNull();
   });
 });

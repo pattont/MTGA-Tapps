@@ -29,14 +29,19 @@ holds **Back to dashboard** and **To review** (**Wins** on the wins).
   a row). Under it, **What decided it?** with the reason chips, Add a note,
   Your own reason, Nothing to learn, and three buttons: **Game details**,
   **Share** and **Watch replay**. A loss with a saved AI game review carries an
-  **AI Coach** badge.
+  **AI Coach** badge; click it to read the answer in Game details.
   - **Game details** opens a recap of the game over the page, to help you
     remember it; the list, the tab and where you were stay as they were. Its
     header holds the title ("Loss to <their deck>") and, beside it, **Previous
     loss** / **Next loss** with "Loss 3 of 58", which step to the other losses of
     the list you are on (same tab, order and filter); the left and right arrow
     keys step too, except while typing. Below: your deck, the format and the
-    date, the card's facts, the kept hand as cards (mulligans in words), life by
+    date, the card's facts, the **AI Coach** (while Game review is on: the
+    game's saved answer as the game page shows it, with Show the full answer,
+    Add to my note and Ask again; or, with no answer yet and a provider set up,
+    **Ask the AI Coach** with its cost first, which reads the card's note; see
+    [AI Coach](AI_COACH.md)), the kept hand as cards, seven to a row (mulligans
+    in words), life by
     turn, the **Timeline** (the game page's own: one block a turn under its
     header, each line with its time; its search and filters sit in one compact
     row; point at a card name to see the card; a line's time opens the replay

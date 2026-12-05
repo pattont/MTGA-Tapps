@@ -705,6 +705,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
           returnHash={returnHash}
           step={step}
           wins={wins}
+          onAnswerSaved={reload}
           onClose={closeRecap}
           onStep={stepTo}
         />

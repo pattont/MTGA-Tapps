@@ -506,10 +506,20 @@ Primary code paths:
   (Game details: a `DeckModal` over the page, read through `gameLoads.ts`; in the header,
   beside the title, the stepper between the games of the list on screen ("Loss 2 of 63" /
   "Win 2 of 8", Previous loss / Next loss or Previous win / Next win, arrows alone with
-  those names under 900 px; the arrow keys step too); the body: the game's line, the
-  card's `LossFacts`, the kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
-  local urls, else the page's batched `ai/cardImages` lookup), seven to the
-  recap's width, each inside a `CardLink previewOnly` for the site's hover preview, `ai/LifeRace` without pins, the
+  those names under 900 px; the arrow keys step too); the dialog is 1060 px wide; the body:
+  the game's line, the card's `LossFacts`, then the game page's AI Coach
+  (`ai/SecondOpinionSection` in `.review-gd-coach`, above the game's own record: the saved
+  answer, or the Ask row when a provider is set up; left out while Game review is off and
+  when there is neither a provider nor an answer. `useRecap` reads it with the game through
+  `ai/coachStart.readCoachStart` and hands it over as `start`, so the recap is whole on its first paint;
+  its note is the card's (`loss.note`, a takeaway added through the page's `onSaveNote`),
+  its log the recap's own with names taken out, its replay links open a new tab, "Show in
+  timeline" scrolls the Timeline below, and a saved answer reads the page again for the
+  card's badge. The card's **AI Coach** badge is a button that opens Game details), the
+  kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
+  local urls, else the page's batched `ai/cardImages` lookup) in a grid of seven columns
+  (never a fixed card size: the body's scrollbar wrapped the seventh; four columns under
+  640 px), each inside a `CardLink previewOnly` for the site's hover preview, `ai/LifeRace` without pins, the
   game page's own Timeline (`TimelineList` over `timeline` with `cardPreviewOnly` and
   `replayInNewTab`, so card names are hover previews and its replay links open a new tab;
   its filter bar in the Live Scoreboard's compact sticky form, `.review-gd-timeline`), their
@@ -536,7 +546,10 @@ Primary code paths:
   none on a draw). Styles: the `.review-*` block at the end of `styles.css`, a container
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
   by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body
-  scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). Gold is
+  scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). `.review-gd-body`
+  is `position: relative` so the Timeline's visually-hidden labels belong to it: left to the
+  dialog they made it scrollable under its hidden overflow, and a `scrollIntoView` inside
+  it moved the header away. Gold is
   what the player picked (and the game page's gold Share look), `--ai` only the AI
   Coach badge, `--replay` only the replay link.
 - `src/mtga_tracker/replay_bookmarks.py`: replay bookmarks, the moments the player marks
@@ -924,7 +937,9 @@ Primary code paths:
   newest 10 reviews: each moment's card and the game's hands, or the cards a plan names).
   `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
   false`.
-- `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`, its only form: the
+- `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`; the Review page's
+  Game details hosts the same component, see `ui/src/review/`, with `start`, `lede`,
+  `replayInNewTab` and `onAnswerSaved`; on the game page it is the
   first part of the section `game-notes`, titled "AI Coach & Notes" while the part is drawn
   (`onAvailable`) and "Notes & Tags" otherwise; sidebar entry "Coaching", same id; not
   rendered while `status.features.game` is false). The section is one column at one width

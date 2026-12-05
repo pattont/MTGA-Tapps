@@ -61,8 +61,8 @@ The **AI** group sits after Features on the Settings page
 
 The first card, **AI in Tapps Tracker**, has one switch for every AI feature. Off means:
 
-- no AI section or button on any page (Game Detail, the Sideboard guide, the deck and
-  matchup pages), no Saved AI Coach answers option in the Deck Report dialog, and no
+- no AI section or button on any page (Game Detail, the Review page's Game details, the
+  Sideboard guide, the deck and matchup pages), no Saved AI Coach answers option in the Deck Report dialog, and no
   AI Coach switch on Share → PDF;
 - no automatic deck naming (Deck AI) after a game;
 - every AI Coach route but `GET /api/ai-review/status` answers 403;
