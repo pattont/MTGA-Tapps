@@ -1595,6 +1595,30 @@ Primary code paths:
   `coach/pdf/index.ts` reachable only through `coachPdfLoader.ts`'s dynamic `import()`
   (`coach/chunk.test.ts` reads the sources to hold it; `model.ts` is pure and may be
   imported statically, as the dialog does for `periodText`).
+- `ui/src/gamesReport/`: the **Games Report**, All Games as a PDF (no AI, no request of
+  any kind): made in the browser from the rows the table shows. `GamesReportDialog.tsx`
+  (`{rows: AllGamesRow[], scope: {deck?, formatLabel?, days?, since?, until?,
+  opponentColors?}, onClose, returnFocus}`; a `DeckModal` on the coach dialog's classes,
+  `coach.css` plus `gamesReport.css`; the page's filters are its pickers, so it has no deck
+  or period choice): the view's line (`scopeLine`), Include (Summary, Every game; Download
+  is disabled with neither or with no rows), Hide opponents' names (on every time it opens),
+  Light/Dark starting on Dark, "Saved as <file>.pdf"; nothing is remembered. The file is
+  `share/fileName.gamesFileBase({deck, newest})`: `<deck or all-decks>-games-<yyyy-mm-dd>`,
+  the newest game's day. `gamesReportModel.ts` is pure and holds every figure and word:
+  tiles (draws and unfinished games out of every win rate, unknown turn order out of play
+  and draw), the form strip (`FORM_GAMES` newest results), breakdowns by deck, format and
+  opponent colours (`BREAKDOWN_ROWS` 8, the rest summed in one line, colours named by
+  `colorComboLabel`), draw quality in `drawStatus.ts`' order, and the game list already cut
+  into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`: each row is one line
+  of a fixed height, so a row never splits and each page draws the table head; change the
+  counts with the row height, `pdf/render.test.ts` fails when a page overflows). With names
+  hidden the opponent's name is in no part of the model. The PDF (`gamesReport/pdf/`:
+  `SummaryPage.tsx`, `GameListPages.tsx`, `GamesReport.tsx`, `render.ts`, `index.ts`
+  `downloadGamesReport`) reuses `share/pdf`'s theme, fonts and parts and the deck report's
+  `coach/pdf/chrome.tsx` (its footer and running header take a `label`). Keep
+  `gamesReport/pdf/index.ts` reachable only through `gamesReportPdfLoader.ts`'s dynamic
+  `import()` (`gamesReport/chunk.test.ts`). 1,400 games take about 4 to 5 seconds to draw
+  (measured in `pdf/render.test.ts`), during which the page waits.
 - `ui/stream.html` + `ui/src/stream/`: the Stream Kit, OBS/Streamlabs browser-source
   widgets (`overlay`, `deck`, `scorebug`, `record`, `games`, `deckstats`, `matchup`,
   `opponent`, `lands`, `result`, `spotlight`, `break`) built as a second Vite entry and
