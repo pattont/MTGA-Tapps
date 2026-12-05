@@ -117,7 +117,10 @@ Repo layout:
   Source runs from a git checkout read it live at import (`source_version.py`, one
   `git describe`, setuptools-scm's format: `0.7.2.dev9+g<sha>[.dYYYYMMDD]`), so the dev
   version follows each commit without a reinstall; frozen builds and the PyInstaller
-  spec still use `_version.py`. Never
+  spec still use `_version.py`. The dashboard prints a version through
+  `updateStatus.displayVersion`, which drops what follows the "+" ("v0.7.9.dev260"); the
+  sidebar footer keeps the whole version in its tooltip and Settings' tile puts the commit
+  under it (`versionCommit`). Never
   bump or invent a version in code. For pre-tag screenshots, the dashboard accepts
   `?screenshotVersion=<version>` before its hash route (`ui/src/screenshotVersion.ts`):
   the sidebar footer, Settings' Tracker version tile and the Updates card (Installed,
@@ -1488,7 +1491,9 @@ Primary code paths:
     only when a report is made.
 - `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
   opened by a Deck Report button beside Copy Arena Deck on the deck page and in All Games'
-  filter row): deck ("All decks" first), Period (7 / 30 / 90 / All / From–To, starting from
+  filter row, the shared export button in Deck Manager's orange, `.deck-report-button`
+  (`--deck-manager-accent`): gold
+  stays Copy Arena Deck's, green Buy on Paper's): deck ("All decks" first), Period (7 / 30 / 90 / All / From–To, starting from
   the page's filters; the page's format is passed through), Include (Summary and matchups;
   Losses with notes and tags, all or only noted; each loss's turn table; Saved AI Coach
   answers, offered only when `reviews_available` and off until ticked, which

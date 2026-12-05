@@ -1533,6 +1533,11 @@ describe('App', () => {
     const buy = screen.getByRole('button', { name: 'Buy on Paper' });
     expect(buy.nextElementSibling).toBe(copy);
     expect(buy.closest('#deck-cards')).toBeNull();
+    // Deck Report follows in its own colour, not Copy Arena Deck's gold.
+    const report = screen.getByRole('button', { name: 'Deck Report' });
+    expect(copy.nextElementSibling).toBe(report);
+    expect(report).toHaveClass('deck-report-button');
+    expect(copy).not.toHaveClass('deck-report-button');
 
     await user.click(copy);
 

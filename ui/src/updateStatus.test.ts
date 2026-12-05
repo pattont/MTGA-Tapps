@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   RELEASES_URL,
+  displayVersion,
   isNewerVersion,
   parseUpdateStatus,
   updatePillModel,
   updateReasonText,
+  versionCommit,
   type UpdateStatus,
 } from './updateStatus';
 import { updateStatus } from './test/updateFixtures';
@@ -135,6 +137,23 @@ describe('updatePillModel', () => {
     expect(mandatory.visible).toBe(true);
     expect(mandatory.skippable).toBe(false);
     expect(updatePillModel(updateStatus({ state: 'available' })).skippable).toBe(true);
+  });
+});
+
+describe('displayVersion', () => {
+  it('prints a release as it is and a build between releases without its commit and date', () => {
+    expect(displayVersion('0.7.9')).toBe('v0.7.9');
+    expect(displayVersion('v0.7.9rc2')).toBe('v0.7.9rc2');
+    expect(displayVersion('0.7.9.dev260+g30d3b820b.d20261205')).toBe('v0.7.9.dev260');
+    expect(displayVersion('0.7.9.dev260+g30d3b820b')).toBe('v0.7.9.dev260');
+    expect(displayVersion(null)).toBe('');
+  });
+
+  it('gives the commit of a build between releases, and none for a release', () => {
+    expect(versionCommit('0.7.9.dev260+g30d3b820b.d20261205')).toBe('30d3b820b');
+    expect(versionCommit('0.7.9.dev260+g30d3b820b')).toBe('30d3b820b');
+    expect(versionCommit('0.7.9')).toBeNull();
+    expect(versionCommit(undefined)).toBeNull();
   });
 });
 

@@ -268,7 +268,7 @@ export function GamesPage({
             options={filterOptions}
             trailing={
               <button
-                className="deck-export-button"
+                className="deck-export-button deck-report-button"
                 type="button"
                 title="A PDF of your results and losses to share with a friend or someone helping you improve"
                 onClick={(event) => setCoachOpener(event.currentTarget)}

@@ -251,11 +251,23 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return a.preNumber > b.preNumber;
 }
 
+/**
+ * The version as the dashboard prints it: "v0.7.9", and for a build between
+ * releases "v0.7.9.dev260" without the commit and date that follow the "+"
+ * ("+g30d3b820b.d20261205"). `versionCommit` gives the commit back.
+ */
 export function displayVersion(version: string | null | undefined): string {
   if (!version) {
     return '';
   }
-  return version.startsWith('v') ? version : `v${version}`;
+  const short = version.split('+')[0];
+  return short.startsWith('v') ? short : `v${short}`;
+}
+
+/** The commit a build between releases was made from ("30d3b820b"), else null. */
+export function versionCommit(version: string | null | undefined): string | null {
+  const match = /\+g([0-9a-f]{7,40})(?:\.|$)/.exec(version ?? '');
+  return match ? match[1] : null;
 }
 
 /** Why this copy links out instead of updating itself. */

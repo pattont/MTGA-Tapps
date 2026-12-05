@@ -48,6 +48,7 @@ import {
   saveUpdateSettings,
   updatePillModel,
   updateReasonText,
+  versionCommit,
   type UpdateSettings,
   type UpdateSettingsChange,
   type UpdateStatus,
@@ -120,12 +121,16 @@ function TrackerOverview({
   const last = parseDate(info.last_game_at);
   const games = info.games;
   const latest = status?.latest_version ?? null;
+  // A build between releases prints its short version; the commit goes under it.
+  const commit = versionCommit(version);
   const versionDetail =
     status?.state === 'up_to_date'
       ? 'Up to date'
       : latest && (status?.state === 'available' || status?.state === 'downloading' || status?.state === 'ready')
         ? `${displayVersion(latest)} available`
-        : undefined;
+        : commit
+          ? `Commit ${commit}`
+          : undefined;
   const provider = deckAi ? deckAiProvider(deckAi) : undefined;
   const missing = deckAi ? deckAiMissing(deckAi) : null;
   const deckAiOn = Boolean(aiOn && deckAi?.enabled && !missing);

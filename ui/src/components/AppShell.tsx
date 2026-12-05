@@ -57,6 +57,7 @@ import { CollapseToggle } from './CollapseToggle';
 import { UpdateBanner, UpdateIndicator, UpdateNotices } from './UpdateIndicator';
 import { UpdateStatusContext, useUpdateStatus } from './useUpdateStatus';
 import { screenshotVersion as screenshotVersionParam } from '../screenshotVersion';
+import { displayVersion } from '../updateStatus';
 
 interface AppShellProps {
   theme: ThemeName;
@@ -210,6 +211,8 @@ export function AppShell({
   const update = useUpdateStatus();
   const screenshotVersion = screenshotVersionParam();
   const footerVersion = screenshotVersion ?? version;
+  // A build between releases prints "v0.7.9.dev260"; the commit and date stay in the tooltip.
+  const shortVersion = displayVersion(footerVersion);
   // Green when the tracker is running (live or idle), red when it is not.
   const [trackerState, setTrackerState] = useState<'live' | 'idle' | 'offline' | null>(null);
 
@@ -535,10 +538,11 @@ export function AppShell({
             <UpdateNotices controller={update} />
             {footerVersion ? (
               <span
-                aria-label={screenshotVersion ? `Screenshot version ${footerVersion}` : `Tracker version ${footerVersion}`}
+                aria-label={`${screenshotVersion ? 'Screenshot' : 'Tracker'} version ${shortVersion.slice(1)}`}
                 className="sidebar-version"
+                title={shortVersion === `v${footerVersion}` ? undefined : `v${footerVersion}`}
               >
-                v{footerVersion}
+                {shortVersion}
               </span>
             ) : null}
           </div>

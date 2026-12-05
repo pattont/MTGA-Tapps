@@ -10992,6 +10992,15 @@ a.sidebar-deck-finder {
 }
 .sidebar-review:hover, .sidebar-review:focus-visible { border-color: var(--review); color: var(--review); }
 .sidebar-review.sidebar-review-active { border-color: var(--review); color: var(--review); background: color-mix(in srgb, var(--review) 24%, transparent); box-shadow: inset 0 0 0 1px var(--review); }
+/* The Deck Report button (deck page, All Games): the shared export button in Deck
+   Manager's orange. Gold stays with Copy Arena Deck, green with Buy on Paper. */
+.deck-export-button.deck-report-button {
+  border-color: color-mix(in srgb, var(--deck-manager-accent) 75%, var(--border));
+  background: color-mix(in srgb, var(--deck-manager-accent) 10%, var(--panel-strong));
+  color: var(--deck-manager-accent);
+}
+.deck-export-button.deck-report-button:hover:not(:disabled) { background: color-mix(in srgb, var(--deck-manager-accent) 20%, var(--panel)); }
+.deck-export-button.deck-report-button:focus-visible { outline-color: var(--deck-manager-accent); }
 /* Buy Me a Coffee tile below Deck Manager: same tile, in its own pink. */
 :root { --coffee: #f472b6; }
 :root[data-theme="light"] { --coffee: #be185d; }

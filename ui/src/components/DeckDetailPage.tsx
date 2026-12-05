@@ -856,7 +856,7 @@ export function DeckDetailPage({
       <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
       {copyDeckButton}
       <button
-        className="deck-export-button"
+        className="deck-export-button deck-report-button"
         type="button"
         title="A PDF of this deck's results and losses to share with a friend or someone helping you improve"
         onClick={(event) => setCoachOpener(event.currentTarget)}
