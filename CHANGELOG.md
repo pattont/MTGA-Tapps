@@ -148,6 +148,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 
 ### Deck Finder
 
+- **More creators to start with.** A new install's Deck Finder also lists ProAdvencher (Moxfield) and the YouTube channels mtgjace and PowderedCheeseAficionado. A creator list you have saved in Settings is yours and an update never changes it; if you never changed the list, the new creators appear.
 - **YouTube videos that link a Moxfield deck.** A creator video with no decklist in its description but a link to a Moxfield deck (public or unlisted) now shows up, and opening it loads that deck's cards from Moxfield. A list written in the description still comes first. If the linked deck cannot be loaded, the video's Source link still opens it on YouTube.
 
 ## 0.7.8

@@ -15,6 +15,10 @@
     {
       "Name": "CarloMTG",
       "ShortName": "Carl"
+    },
+    {
+      "Name": "ProAdvencher",
+      "ShortName": "ProA"
     }
   ],
   "AtherhubCreators": [
@@ -42,6 +46,16 @@
       "Channel": "https://www.youtube.com/@HelloGoodGame/videos",
       "Name": "Hello Good Game",
       "ShortName": "HGG"
+    },
+    {
+      "Channel": "https://www.youtube.com/@mtgjace/videos",
+      "Name": "mtgjace",
+      "ShortName": "MTGJace"
+    },
+    {
+      "Channel": "https://www.youtube.com/@PowderedCheeseAficionado/videos",
+      "Name": "PowderedCheeseAficionado",
+      "ShortName": "PCA"
     },
     {
       "Channel": "https://www.youtube.com/@SlothMtg/videos",

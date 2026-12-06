@@ -438,9 +438,10 @@ own featured creators for AetherHub, Moxfield, TCGplayer, and YouTube are manage
 project folder). Everything it needs installs with the tracker; no separate
 setup.
 
-YouTube's **Creators** picker starts with **Hello Good Game** and **Sloth**.
+YouTube's **Creators** picker starts with **Hello Good Game**, **mtgjace**,
+**PowderedCheeseAficionado** and **Sloth**.
 It reads decklists from the latest 15 video descriptions without an API key,
-cleans title emojis and set/platform suffixes, and adds `(HGG)` or `(Sloth)`
+cleans title emojis and set/platform suffixes, and adds the creator's short name, such as `(HGG)` or `(Sloth)`,
 to the imported deck name. A video whose description has no list but links a
 Moxfield deck shows that deck instead, loaded from Moxfield when you open it. Add another channel URL or `@handle` in Settings,
 one creator per line.
