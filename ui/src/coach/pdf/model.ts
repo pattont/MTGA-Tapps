@@ -12,7 +12,10 @@ import { printable, printableName } from '../../share/pdf/text';
 import type { ReportThemeName } from '../../share/pdf/theme';
 import type { CoachLoss, CoachLossesReview, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
 
+/** Which of the listed games: every one, only those with a note or tag, or none. */
 export type LossesChoice = 'all' | 'notes' | 'none';
+/** Which games the report lists: the losses (the report as it always was), the wins, or both. */
+export type CoachResults = 'losses' | 'wins' | 'both';
 
 export interface CoachReportOptions {
   theme: ReportThemeName;
@@ -23,11 +26,13 @@ export interface CoachReportOptions {
   include: {
     /** The tiles, what stands out, matchups and draw quality. */
     summary: boolean;
-    /** Losses with notes and tags: every loss, only those with a note or tag, or none. */
+    /** The listed games with notes and tags: every one, only those with a note or tag, or none. */
     losses: LossesChoice;
-    /** A turn-by-turn table for each listed loss (read from the game pages when made). */
+    /** Which games are listed (losses when left out). The losses review prints only with the losses. */
+    results?: CoachResults;
+    /** A turn-by-turn table for each listed game (read from the game pages when made). */
     turnTables: boolean;
-    /** The losses' saved AI Coach answers, when the payload carries them. */
+    /** The listed games' saved AI Coach answers, when the payload carries them. */
     reviews?: boolean;
   };
   /** The file name without `.pdf` (`share/fileName.coachFileBase`). */
@@ -53,8 +58,10 @@ export interface CoachMatchupRow {
   winShare: number | null;
 }
 
-export interface CoachLossRow {
+/** One listed game (a loss or a win): the row of the tables and the noted cards. */
+export interface CoachGameRow {
   gameId: string;
+  result: 'loss' | 'win';
   /** "23 Nov". */
   date: string;
   opponent: string;
@@ -69,8 +76,10 @@ export interface CoachLossRow {
   /** "5 / 7.3", seen against expected. */
   lands: string;
   flags: string[];
-  /** "27 Oct · vs Rakdos Aggro · turn 10 · you reached 0 life". */
+  /** "27 Oct · vs Rakdos Aggro · turn 10 · you reached 0 life" ("27 Oct · Lost vs …" with wins and losses listed). */
   headline: string;
+  /** A turn table's heading: "27 Oct · vs Rakdos Aggro" ("27 Oct · Won vs …" with both listed). */
+  title: string;
   note: string | null;
   tags: string[];
 }
@@ -119,14 +128,20 @@ export interface CoachReportModel {
     /** The draw-quality paragraph; null with no game to read. */
     drawText: string | null;
   } | null;
-  /** Losses with a note or tags, newest first, for page 1's cards (null with losses left out). */
-  notedLosses: CoachLossRow[] | null;
-  /** The newest losses for page 1's table. */
-  latestLosses: CoachLossRow[];
-  /** Every loss the report lists (page 2), newest first. */
-  losses: CoachLossRow[];
-  /** All losses in the period, listed or not. */
-  lossCount: number;
+  /** Which games are listed. */
+  results: CoachResults;
+  /** Both listed: each row carries a W / L mark. */
+  marks: boolean;
+  /** The words for the listed games ("Latest losses", "Every win", "Games with your notes"). */
+  words: CoachWords;
+  /** Listed games with a note or tags, newest first, for page 1's cards (null with the list left out). */
+  notedGames: CoachGameRow[] | null;
+  /** The newest listed games for page 1's table. */
+  latestGames: CoachGameRow[];
+  /** Every game the report lists (page 2), newest first. */
+  games: CoachGameRow[];
+  /** All the period's games of the chosen results (losses, wins or both), listed or not. */
+  gameCount: number;
   /** "Page 2: all 19 losses."; null without a page 2. */
   pageNote: string | null;
   /** The games whose turn tables follow, newest first. */
@@ -139,9 +154,45 @@ export interface CoachReportModel {
   lossesReview: CoachLossesReviewRow | null;
 }
 
-/** Losses on page 1's table; the rest are on page 2. */
-export const LATEST_LOSSES = 10;
-/** Noted losses drawn as cards on page 1. */
+/** The words for the listed games, one set per choice. */
+export interface CoachWords {
+  /** "loss", "win", "game". */
+  one: string;
+  /** "losses", "wins", "games". */
+  many: string;
+  /** Page 1's table: "Latest losses". */
+  latest: string;
+  /** Page 1's cards and page 2's title for only those with notes: "Losses with your notes". */
+  noted: string;
+  /** Page 2's title with every one listed: "Every loss". */
+  every: string;
+  /** "No losses in this period." */
+  none: string;
+}
+
+const WORDS: Record<CoachResults, CoachWords> = {
+  losses: {
+    one: 'loss',
+    many: 'losses',
+    latest: 'Latest losses',
+    noted: 'Losses with your notes',
+    every: 'Every loss',
+    none: 'No losses in this period.',
+  },
+  wins: { one: 'win', many: 'wins', latest: 'Latest wins', noted: 'Wins with your notes', every: 'Every win', none: 'No wins in this period.' },
+  both: {
+    one: 'game',
+    many: 'games',
+    latest: 'Latest games',
+    noted: 'Games with your notes',
+    every: 'Every win and loss',
+    none: 'No wins or losses in this period.',
+  },
+};
+
+/** Listed games on page 1's table; the rest are on page 2. */
+export const LATEST_GAMES = 10;
+/** Noted games drawn as cards on page 1. */
 export const NOTED_ON_PAGE_ONE = 3;
 
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
@@ -228,18 +279,22 @@ function opponentOf(loss: CoachLoss): string {
   return named || colorComboLabel(loss.colors) || 'Unknown deck';
 }
 
-function endingOf(loss: CoachLoss): { short: string; long: string } {
-  const reason = endReason(loss.outcome_reason, 'loss');
-  if (!reason) return { short: 'lost', long: 'lost' };
+function endingOf(loss: CoachLoss, result: 'loss' | 'win'): { short: string; long: string } {
+  const reason = endReason(loss.outcome_reason, result);
+  const plain = result === 'win' ? 'won' : 'lost';
+  if (!reason) return { short: plain, long: plain };
   const long = reason.subject === 'You' ? `you ${reason.verb}` : reason.subject === 'Opponent' ? `opponent ${reason.verb}` : reason.text;
-  return { short: reason.subject === 'Opponent' ? long : reason.verb, long };
+  // The table's column is narrow: "opp. reached 0 life" fits where "opponent reached 0 life" was cut.
+  return { short: reason.subject === 'Opponent' ? `opp. ${reason.verb}` : reason.verb, long };
 }
 
-function lossRow(loss: CoachLoss): CoachLossRow {
+/** A listed game's row; `marked` (wins and losses listed together) says Won or Lost before the opponent. */
+function gameRow(loss: CoachLoss, result: 'loss' | 'win', marked: boolean): CoachGameRow {
   const opponent = opponentOf(loss);
-  const ending = endingOf(loss);
+  const ending = endingOf(loss, result);
   const date = shortDate(loss.started_at);
-  const headline = [date, `vs ${opponent}`, loss.total_turns ? `turn ${loss.total_turns}` : null, ending.long].filter(Boolean).join(' · ');
+  const against = `${marked ? (result === 'win' ? 'Won ' : 'Lost ') : ''}vs ${opponent}`;
+  const headline = [date, against, loss.total_turns ? `turn ${loss.total_turns}` : null, ending.long].filter(Boolean).join(' · ');
   const life =
     loss.player_life === null || loss.player_life === undefined || loss.opponent_life === null || loss.opponent_life === undefined
       ? '–'
@@ -253,6 +308,7 @@ function lossRow(loss: CoachLoss): CoachLossRow {
   const flagWords: Record<string, string> = { flood: 'Flood', screw: 'Screw', land_streak: 'Streak' };
   return {
     gameId: loss.game_id,
+    result,
     date,
     opponent,
     colors: normalizeColors(loss.colors),
@@ -264,6 +320,7 @@ function lossRow(loss: CoachLoss): CoachLossRow {
     lands,
     flags: loss.flags.map((flag) => flagWords[flag] ?? flag),
     headline,
+    title: `${date} · ${against}`,
     note: printable(loss.note ?? '') || null,
     tags: loss.tags.map((tag) => printable(tag)).filter(Boolean),
   };
@@ -287,7 +344,8 @@ function matchupRows(data: CoachReportData): { rows: CoachMatchupRow[]; rest: st
   return { rows, rest: restText };
 }
 
-function reviewRow(review: CoachReview): CoachReviewRow {
+/** A saved game review; `mark` (wins and losses listed together) says Won or Lost before the opponent. */
+function reviewRow(review: CoachReview, mark: 'Won ' | 'Lost ' | '' = ''): CoachReviewRow {
   const opponent = review.opponent_deck ? printableName(review.opponent_deck, '') : '';
   const against = opponent || colorComboLabel(review.colors) || 'Unknown deck';
   const text = (value: string | null | undefined) => (value ? printable(value) || null : null);
@@ -295,7 +353,7 @@ function reviewRow(review: CoachReview): CoachReviewRow {
   return {
     gameId: review.game_id,
     mark: 'AI',
-    heading: `${shortDate(review.started_at)} · vs ${against}`,
+    heading: `${shortDate(review.started_at)} · ${mark}vs ${against}`,
     label: reviewLabel('game log', review.model, review.created_at),
     question: text(review.question),
     verdict: text(review.verdict),
@@ -352,7 +410,21 @@ function lossesReviewRow(review: CoachLossesReview): CoachLossesReviewRow {
   };
 }
 
-/** The report's model. Losses are listed newest first, as the payload gives them. */
+/** Newest first, as the payload orders each list (its start, then its id), so two lists merge as one. */
+function newestFirst<T extends { started_at: string | null; game_id: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const at = a.started_at ?? '';
+    const bt = b.started_at ?? '';
+    if (at !== bt) return at < bt ? 1 : -1;
+    return a.game_id === b.game_id ? 0 : a.game_id < b.game_id ? 1 : -1;
+  });
+}
+
+/**
+ * The report's model. The listed games (losses, wins or both, as chosen) are
+ * newest first, as the payload gives them; with both, the two lists are
+ * merged into one and each row is marked won or lost.
+ */
 export function coachReportModel(data: CoachReportData, options: CoachReportOptions): CoachReportModel {
   const deckTitle = data.deck ? printableName(data.deck, 'Unknown deck') : 'All decks';
   const sub = [
@@ -362,10 +434,21 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
   ].filter(Boolean);
   const nickname = printable(options.nickname ?? '').slice(0, 40).trim();
   const made = DAY_YEAR.format(options.madeAt ?? new Date());
-  const all = data.loss_games.map(lossRow);
+  const results: CoachResults = options.include.results ?? 'losses';
+  const withLosses = results !== 'wins';
+  const withWins = results !== 'losses';
+  const marks = results === 'both';
+  const words = WORDS[results];
+  const wins = withWins ? (data.win_games ?? []) : [];
+  const result = new Map<string, 'loss' | 'win'>([
+    ...wins.map((game) => [game.game_id, 'win'] as const),
+    ...(withLosses ? data.loss_games : []).map((game) => [game.game_id, 'loss'] as const),
+  ]);
+  const source = marks ? newestFirst([...data.loss_games, ...wins]) : withLosses ? data.loss_games : wins;
+  const all = source.map((game) => gameRow(game, result.get(game.game_id) ?? 'loss', marks));
   const choice = options.include.losses;
-  const listed = choice === 'all' ? all : choice === 'notes' ? all.filter((row) => row.note || row.tags.length) : [];
   const noted = all.filter((row) => row.note || row.tags.length);
+  const listed = choice === 'all' ? all : choice === 'notes' ? noted : [];
   let summary: CoachReportModel['summary'] = null;
   if (options.include.summary) {
     const { rows, rest } = matchupRows(data);
@@ -377,23 +460,31 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
       drawText: drawTextOf(data),
     };
   }
-  const latest = listed.slice(0, LATEST_LOSSES);
+  const latest = listed.slice(0, LATEST_GAMES);
   let pageNote: string | null = null;
   if (listed.length) {
-    pageNote =
-      choice === 'all'
-        ? `Page 2: all ${plural(listed.length, 'loss', 'losses')}.`
-        : `Page 2: the ${plural(listed.length, 'loss', 'losses')} with your notes.`;
-    if (options.include.turnTables) pageNote += ' Then each loss turn by turn.';
+    if (choice === 'notes') pageNote = `Page 2: the ${plural(listed.length, words.one, words.many)} with your notes.`;
+    else if (marks) {
+      const winCount = listed.filter((row) => row.result === 'win').length;
+      pageNote = `Page 2: all ${plural(winCount, 'win')} and ${plural(listed.length - winCount, 'loss', 'losses')}.`;
+    } else pageNote = `Page 2: all ${plural(listed.length, words.one, words.many)}.`;
+    if (options.include.turnTables) pageNote += ` Then each ${words.one} turn by turn.`;
   }
-  const lossesReview = options.include.reviews && data.losses_review ? lossesReviewRow(data.losses_review) : null;
-  const reviewCount = options.include.reviews ? (data.reviews ?? []).length + (lossesReview ? 1 : 0) : 0;
+  const lossesReview = options.include.reviews && withLosses && data.losses_review ? lossesReviewRow(data.losses_review) : null;
+  const lossReviews = options.include.reviews && withLosses ? (data.reviews ?? []) : [];
+  const winReviews = options.include.reviews && withWins ? (data.win_reviews ?? []) : [];
+  // One list keeps the payload's order; two are merged newest first.
+  const savedGames = marks ? newestFirst([...lossReviews, ...winReviews]) : [...lossReviews, ...winReviews];
+  const reviews = savedGames.map((review) =>
+    reviewRow(review, marks ? (result.get(review.game_id) === 'win' ? 'Won ' : 'Lost ') : ''),
+  );
+  const reviewCount = reviews.length + (lossesReview ? 1 : 0);
   if (reviewCount) {
     const said = `${plural(reviewCount, 'saved AI Coach answer')} in full`;
-    pageNote = pageNote ? `${pageNote} ${said.charAt(0).toUpperCase()}${said.slice(1)} after the losses.` : `${said.charAt(0).toUpperCase()}${said.slice(1)} on the next pages.`;
+    const upper = `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+    pageNote = pageNote ? `${pageNote} ${upper} after the ${words.many}.` : `${upper} on the next pages.`;
   }
   const names = options.hideNames ? "Opponents' names hidden" : "Opponents' names shown";
-  const reviews = options.include.reviews ? (data.reviews ?? []).map(reviewRow) : [];
   return {
     theme: options.theme,
     title: `Deck Report – ${deckTitle}`,
@@ -404,10 +495,13 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     madeLine: `Made ${made} · ${nickname || 'player not named'}`,
     footerNote: `${names} · Game dates are local time`,
     summary,
-    notedLosses: choice === 'none' ? null : noted,
-    latestLosses: latest,
-    losses: listed,
-    lossCount: all.length,
+    results,
+    marks,
+    words,
+    notedGames: choice === 'none' ? null : noted,
+    latestGames: latest,
+    games: listed,
+    gameCount: all.length,
     pageNote,
     turnGameIds: options.include.turnTables ? listed.map((row) => row.gameId) : [],
     reviews,

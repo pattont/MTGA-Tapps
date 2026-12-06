@@ -41,7 +41,7 @@ export function ReviewTeaser({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
       <Heading t={t} row={row} />
       <Text style={{ fontSize: 9, color: t.text, lineHeight: 1.4, marginTop: 3, maxLines: 3, textOverflow: 'ellipsis' }}>{lead}</Text>
       <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 2 }}>
-        {count > 1 ? `${count} AI Coach answers in full after the losses.` : 'In full after the losses.'}
+        {count > 1 ? `${count} AI Coach answers in full after the ${m.words.many}.` : `In full after the ${m.words.many}.`}
       </Text>
     </View>
   );

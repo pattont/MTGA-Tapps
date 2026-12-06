@@ -241,7 +241,7 @@ def build_requests(
             (f"typed.{_slug(text)}", lambda text=text: d.search_cards(db_path, text, 25))
         )
     # The deck report (a checkout from before it has none), over one deck and
-    # over every deck in the last 30 days.
+    # over every deck in the last 30 days, then its wins and losses together.
     try:
         from mtga_tracker import coach_report
     except ImportError:
@@ -252,6 +252,14 @@ def build_requests(
                 ("coach.deck", lambda: coach_report.coach_report(db_path, deck=top_deck))
             )
         requests.append(("coach.days-30", lambda: coach_report.coach_report(db_path, days=30)))
+        # Its wins and losses together (a checkout from before them has no ``results``).
+        if "results" in inspect.signature(coach_report.coach_report).parameters:
+            requests.append(
+                (
+                    "coach.both-30",
+                    lambda: coach_report.coach_report(db_path, days=30, results="both"),
+                )
+            )
     # The Review page (a checkout from before it has none): all time, the last
     # 30 days, and one deck; and its wins over the last 30 days (a checkout
     # from before them has no ``result``).

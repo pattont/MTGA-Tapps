@@ -326,13 +326,14 @@ export function SortableTable<T extends object>({
                     ))}
                   </tr>
                   {expanded && detail ? (
-                    <tr className="table-subrow table-detail-row">
+                    <tr className={selected ? 'table-subrow table-detail-row table-row-selected' : 'table-subrow table-detail-row'}>
                       <td colSpan={columnCount}>{detail}</td>
                     </tr>
                   ) : null}
                   {expanded && subRows
                     ? subRows.map((subRow) => (
-                        <tr key={getRowKey(subRow)} className="table-subrow">
+                        // A selected parent's rows read as selected: they go with it (no box of their own).
+                        <tr key={getRowKey(subRow)} className={selected ? 'table-subrow table-row-selected' : 'table-subrow'}>
                           {selection ? <td className="table-select-cell" /> : null}
                           {columns.map((column) => (
                             <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>

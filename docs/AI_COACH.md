@@ -598,10 +598,19 @@ report reads saved answers); estimates, previews and jobs leave every cached pag
 
 ## The deck report
 
-`GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0` gives
+`GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both` gives
 the report's data; nothing in it is written by an AI. With `hide_names` (the default) each
 loss's note, tags and opponent deck name have that game's names taken out; your own name
 is always taken out.
+
+`results` says which games the report lists: the losses (the default, and anything that is
+not `wins` or `both`), the wins, or both. Left out, the payload is byte for byte what it was
+before the parameter existed. `wins` or `both` adds `results`, `win_games` (every win in
+view, newest first, read by the losses' own reader, so each win has the same fields: lands
+seen against expected, colours, how it ended, the note, and its tags followed by the
+Review page's win reasons, through the same name rule), `win_reviews` and
+`win_reviews_available` (as `reviews` and `reviews_available` below, for the wins).
+`loss_games` is always there.
 
 Saved answers are added only while their feature is on:
 
@@ -625,8 +634,12 @@ The words of saved answers pass through the same name rule, with the names of th
 they came from. A history with no saved answers gives exactly the payload it gave before
 these fields existed.
 
-The dialog offers **Saved AI Coach answers** (unticked until you tick it) only
-when either is there. In the PDF, the losses review comes first on the AI Coach
+The dialog's Include section lists **Losses**, **Wins** or **Both** (Losses on every
+open). Saved answers follow that choice: a win's game review is offered and printed only
+with the wins, a loss's and the losses review only with the losses. With both, the PDF
+lists the games as one table newest first with a W or L on each row (in the win and loss
+colours), and page 1 shows the ten newest games. The dialog offers **Saved AI Coach
+answers** (unticked until you tick it) only when one of them is there. In the PDF, the losses review comes first on the AI Coach
 pages, headed "An AI opinion from game summaries, <model>, <date>", and each game review
 is headed "An AI opinion from the game log, <model>, <date>". Page 1 shows the newest game
 review's short version under What stands out, or the losses review's when no game review

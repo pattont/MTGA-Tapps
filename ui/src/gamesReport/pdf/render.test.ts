@@ -8,7 +8,7 @@ import { pdf } from '@react-pdf/renderer';
 import { describe, expect, it } from 'vitest';
 import type { FontSources } from '../../share/pdf/fonts';
 import { registerReportFonts } from '../../share/pdf/fonts';
-import { gamesReportModel, listPageCount, type GamesReportOptions } from '../gamesReportModel';
+import { gamesReportModel, listPageCount, selectGames, type GamesReportOptions, type GamesReportScope } from '../gamesReportModel';
 import { gameRows } from '../testRows';
 import { gamesDocumentOf } from './render';
 
@@ -18,9 +18,10 @@ const FONTS: FontSources = {
   mana: file('mana-cost.woff'),
 };
 
-async function render(count: number, options: Partial<GamesReportOptions> = {}) {
+async function render(count: number, options: Partial<GamesReportOptions> = {}, pick?: (rows: ReturnType<typeof gameRows>) => { rows: ReturnType<typeof gameRows>; scope: GamesReportScope }) {
   registerReportFonts(FONTS);
-  const model = gamesReportModel(gameRows(count), { days: 30 }, {
+  const picked = pick ? pick(gameRows(count)) : { rows: gameRows(count), scope: { days: 30 } };
+  const model = gamesReportModel(picked.rows, picked.scope, {
     theme: 'light',
     hideNames: true,
     include: { summary: true, games: true },
@@ -31,7 +32,7 @@ async function render(count: number, options: Partial<GamesReportOptions> = {}) 
   const blob = await pdf(gamesDocumentOf(model)).toBlob();
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const text = new TextDecoder('latin1').decode(bytes);
-  return { bytes, text, pages: (text.match(/\/Type \/Page\b(?!s)/g) ?? []).length };
+  return { bytes, text, games: picked.rows.length, pages: (text.match(/\/Type \/Page\b(?!s)/g) ?? []).length };
 }
 
 describe('games report PDF', () => {
@@ -48,6 +49,20 @@ describe('games report PDF', () => {
   it('makes the list alone, names shown, and the summary alone', async () => {
     expect((await render(60, { hideNames: false, include: { summary: false, games: true } })).pages).toBe(listPageCount(60, true));
     expect((await render(60, { include: { summary: true, games: false } })).pages).toBe(1);
+  }, 60_000);
+
+  it('makes a wins-only report and a newest-N losses report, every page whole', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const wins = await render(300, { theme }, (rows) => ({ rows: selectGames(rows, 'win', null).rows, scope: { days: 30, result: 'win' } }));
+      expect(wins.games).toBeGreaterThan(100);
+      expect(wins.pages).toBe(1 + listPageCount(wins.games, false));
+      const newest = await render(300, { theme, hideNames: false }, (rows) => {
+        const picked = selectGames(rows, 'loss', 100);
+        return { rows: picked.rows, scope: { result: 'loss', cut: picked.cut } };
+      });
+      expect(newest.games).toBe(100);
+      expect(newest.pages).toBe(1 + listPageCount(100, false));
+    }
   }, 60_000);
 
   it('makes 1,400 games in a few seconds', async () => {

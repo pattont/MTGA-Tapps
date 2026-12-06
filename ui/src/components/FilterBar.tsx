@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { FilterOptions, SnapshotFilters } from '../api';
 import { showInFormatAnalytics } from '../formatVisibility';
+import { DeckSelect } from './DeckSelect';
 
 interface FilterBarProps {
   filters: SnapshotFilters;
@@ -27,117 +28,6 @@ const DAY_CHOICES = [
   { value: 30, label: 'Last 30 days' },
   { value: 90, label: 'Last 90 days' },
 ];
-
-/** Deck picker with a search box in the dropdown — deck lists get long. */
-function DeckSelect({
-  value,
-  decks,
-  onChange,
-}: {
-  value?: string;
-  decks: string[];
-  onChange: (deck?: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const searchRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    searchRef.current?.focus();
-    const onDocPointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  const trimmed = query.trim().toLocaleLowerCase();
-  const filtered = trimmed
-    ? decks.filter((deck) => deck.toLocaleLowerCase().includes(trimmed))
-    : decks;
-
-  const select = (deck?: string) => {
-    onChange(deck);
-    setOpen(false);
-    setQuery('');
-  };
-
-  return (
-    <div className="deck-select" ref={rootRef}>
-      <button
-        type="button"
-        className="deck-select-trigger"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label="Deck filter"
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className="deck-select-value">{value ?? 'All decks'}</span>
-        <span className="deck-select-caret" aria-hidden="true">
-          ▾
-        </span>
-      </button>
-      {open ? (
-        <div className="deck-select-popup">
-          <input
-            ref={searchRef}
-            type="search"
-            placeholder="Search decks"
-            aria-label="Search decks in filter"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <ul role="listbox" aria-label="Decks">
-            <li>
-              <button
-                type="button"
-                className={!value ? 'deck-select-option deck-select-option-active' : 'deck-select-option'}
-                role="option"
-                aria-selected={!value}
-                onClick={() => select(undefined)}
-              >
-                All decks
-              </button>
-            </li>
-            {filtered.map((deck) => (
-              <li key={deck}>
-                <button
-                  type="button"
-                  className={
-                    deck === value
-                      ? 'deck-select-option deck-select-option-active'
-                      : 'deck-select-option'
-                  }
-                  role="option"
-                  aria-selected={deck === value}
-                  onClick={() => select(deck)}
-                >
-                  {deck}
-                </button>
-              </li>
-            ))}
-            {filtered.length === 0 ? <li className="deck-select-empty">No decks match</li> : null}
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 export function FilterBar({
   filters,

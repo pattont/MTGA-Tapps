@@ -285,3 +285,31 @@
   font-size: 0.66rem;
   vertical-align: 1px;
 }
+
+/* The deck report's searchable deck picker (components/DeckSelect), the dialog's width
+   and its fields' look; its dropdown floats over the dialog's scrolling body. */
+.coach-modal .coach-deck .deck-select,
+.coach-modal .coach-deck .deck-select-trigger {
+  width: 100%;
+}
+
+.coach-modal .coach-deck .deck-select-trigger {
+  max-width: none;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background-color: var(--panel-strong);
+  font-size: 0.9rem;
+}
+
+.coach-modal .coach-deck .deck-select-trigger:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.coach-modal .coach-deck .deck-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  text-align: left;
+}

@@ -82,13 +82,48 @@ export function coachFileBase({ deck, until }: { deck: string | null | undefined
   return safeFileBase([name, 'report', date].filter(Boolean).join('-')) ?? 'deck-report';
 }
 
+/** What a games report's name is made from: the page's deck, the games chosen, and the newest game. */
+export interface GamesFileFacts {
+  /** The deck the page is filtered to; nothing for every deck. */
+  deck?: string | null;
+  /** The period: "last N days", a From–To range (either end may be missing), or all time with none. */
+  days?: number | null;
+  since?: string | null;
+  until?: string | null;
+  /** "Newest N" when the report is the newest N games of all time. */
+  newest?: number | null;
+  /** Wins or losses only; nothing for both. */
+  result?: 'win' | 'loss' | null;
+  /** The newest game's start in the report. */
+  newestGame?: string | null;
+}
+
+function isoDay(value: string | null | undefined): string | undefined {
+  return /^\d{4}-\d{2}-\d{2}/.exec(value ?? '')?.[0];
+}
+
 /**
- * A games report's name, without the extension: `<deck>-games-<yyyy-mm-dd>`,
- * the deck as it is named or "all-decks", and the newest game's day. Made
- * safe as the other names are; never a player's name.
+ * A games report's name, without the extension:
+ * `games-<deck>-<range>-<result>-<yyyy-mm-dd>`. The deck only when the page
+ * is filtered to one; the range `last-30-days`, `all-time`, `newest-25`, or a
+ * From–To range's dates (`2026-03-01-to-2026-04-02`, `from-…`, `to-…`); the
+ * result only for wins or losses alone; and the newest game's day, left out
+ * after a From–To range, which already names its dates. Made safe as the
+ * other names are; never a player's name.
  */
-export function gamesFileBase({ deck, newest }: { deck: string | null | undefined; newest: string | null | undefined }): string {
-  const name = slugPart(deck) || 'all-decks';
-  const date = /^\d{4}-\d{2}-\d{2}/.exec(newest ?? '')?.[0];
-  return safeFileBase([name, 'games', date].filter(Boolean).join('-')) ?? 'games-report';
+export function gamesFileBase(facts: GamesFileFacts): string {
+  const deck = slugPart(facts.deck) || null;
+  const since = isoDay(facts.since);
+  const until = isoDay(facts.until);
+  let range: string;
+  let dated = true;
+  if (facts.newest && facts.newest > 0) range = `newest-${Math.floor(facts.newest)}`;
+  else if (since || until) {
+    range = since && until ? `${since}-to-${until}` : since ? `from-${since}` : `to-${until}`;
+    dated = false;
+  } else if (facts.days && facts.days > 0) range = facts.days === 1 ? 'today' : `last-${Math.floor(facts.days)}-days`;
+  else range = 'all-time';
+  const result = facts.result === 'win' ? 'wins' : facts.result === 'loss' ? 'losses' : null;
+  const date = dated ? isoDay(facts.newestGame) : undefined;
+  return safeFileBase(['games', deck, range, result, date].filter(Boolean).join('-')) ?? 'games';
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseDetail, baseShare } from '../../share/pdf/testGames';
-import { coachData } from './testData';
+import { coachBothData, coachData } from './testData';
 
 vi.mock('./render', () => ({ renderCoachBlob: vi.fn(async () => new Blob(['%PDF-1.3'], { type: 'application/pdf' })) }));
 
@@ -58,5 +58,22 @@ describe('downloadCoachReport', () => {
     expect(tables.map((table) => table.heading)).toEqual(['22 Nov · vs Rakdos Aggro']);
     expect(tables[0].report.opponentName).toBe('Opponent');
     expect(clicked).toHaveLength(1);
+  });
+
+  it('reads each listed win too, its table headed won or lost with both listed', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        asked.push(url);
+        if (url.startsWith('/api/game/share?')) return Response.json(baseShare());
+        return Response.json(baseDetail());
+      }),
+    );
+    await downloadCoachReport(coachBothData(), { ...options, include: { ...options.include, turnTables: true, results: 'both' } });
+    expect(asked.filter((url) => url.startsWith('/api/game?'))).toEqual(['/api/game?id=game-1', '/api/game?id=win-1', '/api/game?id=game-4']);
+    const tables = vi.mocked(renderCoachBlob).mock.calls.at(-1)?.[1] ?? [];
+    expect(tables.map((table) => table.heading)).toEqual(['22 Nov · Lost vs Rakdos Aggro', '21 Nov · Won vs Dimir Doomsday', '19 Nov · Lost vs Boros Dwarf']);
   });
 });

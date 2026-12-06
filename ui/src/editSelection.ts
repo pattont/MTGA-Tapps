@@ -1,6 +1,8 @@
 // Edit mode's selection on All Games and All Decks (pure, tested). A game of
 // a match is never picked alone: the tracker deletes a Best-of-3 whole, so
 // ticking any of its games ticks them all, and unticking one unticks them all.
+// All Games shows a Best-of-3 as one row (the match's checkbox stands for
+// every game of it; its nested game rows have none).
 import type { DeleteResult } from './deleteApi';
 
 export interface MatchGame {
@@ -67,13 +69,46 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
-/** "5 games selected", and how many their matches pulled in. */
-export function gameSelectionText(selected: number, picked: number): { count: string; added: string | null } {
-  const added = Math.max(0, selected - picked);
-  return {
-    count: `${plural(selected, 'game')} selected`,
-    added: added ? `${plural(added, 'game')} added from ${added === 1 ? 'its' : 'their'} Best-of-3 ${added === 1 ? 'match' : 'matches'}` : null,
-  };
+/** A game row as All Games' selection counts it. */
+export interface SelectableGame extends MatchGame {
+  best_of?: number | null;
+}
+
+/**
+ * What is ticked on All Games, where a Best-of-3 is one row: the games, the
+ * Best-of-3 matches among them, and how many of those games the page's
+ * filters hide (a match goes whole, its hidden games too).
+ */
+export function selectionTally(
+  rows: SelectableGame[],
+  selected: ReadonlySet<string>,
+  shown: Iterable<string>,
+): { games: number; matches: number; hidden: number } {
+  const listed = new Set(shown);
+  const matches = new Set<string>();
+  let hidden = 0;
+  for (const row of rows) {
+    if (!selected.has(row.game_id)) continue;
+    if (row.match_id && (row.best_of ?? 1) > 1) matches.add(row.match_id);
+    if (!listed.has(row.game_id)) hidden += 1;
+  }
+  return { games: selected.size, matches: matches.size, hidden };
+}
+
+/** "5 games selected", and the Best-of-3 matches among them ("Includes 2 Best-of-3 matches"). */
+export function gameSelectionText(tally: { games: number; matches: number; hidden: number }): {
+  count: string;
+  added: string | null;
+} {
+  const { games, matches, hidden } = tally;
+  let added: string | null = null;
+  if (matches) {
+    added = `Includes ${plural(matches, 'Best-of-3 match', 'Best-of-3 matches')}`;
+    if (hidden) added += `, and ${plural(hidden, 'game')} of ${matches === 1 ? 'it' : 'them'} the filters hide`;
+  } else if (hidden) {
+    added = `Includes ${plural(hidden, 'game')} the filters hide`;
+  }
+  return { count: `${plural(games, 'game')} selected`, added };
 }
 
 /** What goes with deleted games, in words; null when nothing does. */

@@ -2,14 +2,16 @@
 PDF the dashboard makes in the browser. No AI: every line is computed.
 
 ``GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0``
-goes through ``dashboard.cached_response``. The games are the dashboard's own
+``&results=losses|wins|both`` goes through ``dashboard.cached_response``. The games are the dashboard's own
 filter (``dashboard._games_filter``: "last N days" are calendar days), and the
 figures come from the readers the pages use, so the report never disagrees
 with them: the record and the game length are the deck page's
 (``_games_summary``, ``_games_profile``), the matchups are the Matchups rows
 (``_matchup_rows``), the flood / screw games are the deck page's land split
 (``_deck_land_profile``), and each loss's draw numbers are Game Detail's
-(``_draw_quality_batch``).
+(``_draw_quality_batch``). ``results`` (losses when left out) adds the wins:
+``win_games``, read as the losses are, and their saved game reviews; without
+it the payload is what it was before wins could be asked for.
 
 No player name is ever in the payload. With ``hide_names`` (the default) each
 loss's note, tags and opponent deck name pass through ``name_scrub.scrub``
@@ -44,6 +46,8 @@ PLAY_DRAW_GAMES = 10
 #: Under this many decided games a standout matchup says it is a small sample.
 SMALL_SAMPLE = 5
 MAX_STANDOUTS = 3
+#: Which games the report lists: its losses (the default), its wins, or both.
+RESULTS = ("losses", "wins", "both")
 
 
 def _record(wins: int, losses: int) -> Dict[str, Any]:
@@ -370,6 +374,7 @@ def coach_report(
     until: Optional[str] = None,
     hide_names: bool = True,
     reviews: bool = False,
+    results: str = "losses",
 ) -> Dict[str, Any]:
     """The deck report's payload. A period with no games gives zeros, not an
     error, so the dialog can say so. ``reviews`` asks for the saved game
@@ -378,8 +383,18 @@ def coach_report(
     its newest losses review against every opponent (only while Losses review
     is on; ``losses_review_available`` says there is one either way). Both
     counts are left out when there is nothing, so a history without saved
-    answers reads exactly as before."""
+    answers reads exactly as before.
+
+    ``results`` "wins" or "both" adds ``results``, ``win_games`` (every win in
+    view, newest first, read by the same reader as the losses, so with the
+    same name rule, draw numbers and tags with picked reasons) and, with the
+    feature on, ``win_reviews`` (asked for with ``reviews``) and
+    ``win_reviews_available`` (left out at 0). "losses" adds nothing."""
     from . import ai_settings, deck_llm
+
+    if results not in RESULTS:
+        raise ValueError(f"results must be one of {RESULTS}, not {results!r}")
+    with_wins = results != "losses"
 
     reviews_on = ai_settings.feature_enabled("game", deck_llm.settings_path())
     losses_on = ai_settings.feature_enabled("losses", deck_llm.settings_path())
@@ -399,6 +414,11 @@ def coach_report(
         names: Dict[str, Tuple[List[str], List[str]]] = {}
         losses = _loss_rows(conn, where, params, hide_names, names)
         saved = _saved_reviews(conn, losses, names) if reviews_on else []
+        # Not ``wins``: the split rows' loop below takes that name.
+        win_rows = (
+            _loss_rows(conn, where, params, hide_names, names, outcome="win") if with_wins else []
+        )
+        saved_wins = _saved_reviews(conn, win_rows, names) if reviews_on and win_rows else []
         losses_review = _saved_losses_review(conn, deck, hide_names) if losses_on and deck else None
         deck_colors = dashboard._deck_color_map(conn, [deck]).get(deck, "") if deck else ""
 
@@ -480,6 +500,12 @@ def coach_report(
         payload["losses_review_available"] = 1
         if reviews:
             payload["losses_review"] = losses_review
+    if with_wins:
+        payload["results"] = results
+        payload["win_games"] = win_rows
+        payload["win_reviews"] = saved_wins if reviews else []
+        if saved_wins:
+            payload["win_reviews_available"] = len(saved_wins)
     return payload
 
 
@@ -555,8 +581,8 @@ def _saved_reviews(
     losses: List[Dict[str, Any]],
     names: Dict[str, Tuple[List[str], List[str]]],
 ) -> List[Dict[str, Any]]:
-    """The newest saved game review of each loss, in the losses' order (newest
-    first), its words through the same name rule as the notes."""
+    """The newest saved game review of each loss (or win), in the games' order
+    (newest first), its words through the same name rule as the notes."""
     from . import ai_reviews
 
     found = ai_reviews.latest_for_games(conn, [loss["game_id"] for loss in losses])
@@ -614,6 +640,14 @@ def _flag(query: Dict[str, List[str]], key: str, default: bool) -> bool:
     return default
 
 
+def _results(query: Dict[str, List[str]]) -> str:
+    """``results=``: wins, both, anything else the losses (as before it existed)."""
+    value = (query.get("results") or [""])[0].strip().lower()
+    if value in ("win", "wins"):
+        return "wins"
+    return "both" if value == "both" else "losses"
+
+
 def handle_get(
     path: str, query: Dict[str, List[str]], db_path: Path
 ) -> Optional[Tuple[int, bytes]]:
@@ -624,6 +658,7 @@ def handle_get(
     common = dashboard._parse_common_filters(query)
     hide_names = _flag(query, "hide_names", True)
     reviews = _flag(query, "reviews", False)
+    results = _results(query)
     key = urlencode(
         sorted(
             (name, value)
@@ -635,6 +670,8 @@ def handle_get(
                 "until": common["until"],
                 "hide_names": int(hide_names),
                 "reviews": int(reviews),
+                # The losses' key is the one it had before wins could be asked for.
+                "results": None if results == "losses" else results,
             }.items()
             if value is not None
         )
@@ -654,6 +691,7 @@ def handle_get(
                     until=common["until"],
                     hide_names=hide_names,
                     reviews=reviews,
+                    results=results,
                 )
             ),
         )

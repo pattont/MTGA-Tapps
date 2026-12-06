@@ -9,7 +9,9 @@ import {
   ROWS_FIRST_PAGE,
   ROWS_PER_PAGE,
   ROWS_TITLED_PAGE,
+  rowsWithResult,
   scopeLine,
+  selectGames,
   winShare,
   type GamesReportOptions,
 } from './gamesReportModel';
@@ -19,7 +21,7 @@ const options = (extra: Partial<GamesReportOptions> = {}): GamesReportOptions =>
   theme: 'dark',
   hideNames: true,
   include: { summary: true, games: true },
-  fileBase: 'all-decks-games-2026-11-23',
+  fileBase: 'games-last-30-days-2026-11-23',
   madeAt: new Date(2026, 11, 1),
   ...extra,
 });
@@ -119,9 +121,14 @@ describe('games report model', () => {
     expect(scopeLine(rows, { since: '2026-03-01', until: '2026-04-02' })).toBe('2 games in view: All decks · 1 Mar – 2 Apr 2026');
     expect(scopeLine(rows, { since: '2026-03-01' })).toBe('2 games in view: All decks · From 1 Mar 2026');
     expect(scopeLine([], { days: 7 })).toBe('No games in view. Change the filters to choose some.');
+    expect(scopeLine(rows, {})).toBe('2 games in view: All decks · All time · 3 Mar – 1 Apr 2026');
     const model = gamesReportModel(rows, { days: 30, formatLabel: 'Standard' }, options());
-    expect(model.subLine).toBe('Last 30 days · Standard · 3 Mar – 1 Apr 2026 · 2 games');
-    expect(model.heading).toBe('All decks');
+    expect(model.subLine).toBe('All decks · Last 30 days · Standard · 3 Mar – 1 Apr 2026 · 2 games');
+    // The title is about games, never "All decks"; the sub line keeps the deck filter in words.
+    expect(model.heading).toBe('Your games');
+    expect(model.title).toBe('Games Report – Your games');
+    const deck = gamesReportModel(rows, { deck: 'Boros Mice', days: 30 }, options());
+    expect([deck.heading, deck.subLine]).toEqual(['Boros Mice', 'Last 30 days · 3 Mar – 1 Apr 2026 · 2 games']);
   });
 
   it('lists every game newest first, whatever order the table had', () => {
@@ -217,14 +224,24 @@ describe('games report model', () => {
     expect(one.subLine).toMatch(/· 1 game$/);
   });
 
-  it('names the file after the deck in view and the newest game', () => {
+  it('names the file after the games chosen, the deck only when the page has one, and the newest game', () => {
     const rows = [gameRow(1, { started_at: '2026-03-03T10:00:00' }), gameRow(2, { started_at: '2026-04-01T22:00:00' })];
-    expect(gamesReportFileBase(rows, {})).toBe('all-decks-games-2026-04-01');
-    expect(gamesReportFileBase(rows, { deck: 'Boros Mice (X)' })).toBe('boros-mice-x-games-2026-04-01');
-    expect(gamesReportFileBase([], {})).toBe('all-decks-games');
+    expect(gamesReportFileBase(rows, {})).toBe('games-all-time-2026-04-01');
+    expect(gamesReportFileBase(rows, { days: 30 })).toBe('games-last-30-days-2026-04-01');
+    expect(gamesReportFileBase(rows, { deck: 'Boros Mice (X)', result: 'win' })).toBe('games-boros-mice-x-all-time-wins-2026-04-01');
+    expect(gamesReportFileBase(rows, { cut: { newest: 25, of: 80 }, result: 'loss' })).toBe('games-newest-25-losses-2026-04-01');
+    expect(gamesReportFileBase(rows, { since: '2026-03-01', until: '2026-04-02', result: 'loss' })).toBe('games-2026-03-01-to-2026-04-02-losses');
+    expect(gamesReportFileBase([], {})).toBe('games-all-time');
   });
 
-  it('keeps the newest N games of a period, and names the cut only when it leaves games out', () => {
+  it('never puts an opponent in the file name', () => {
+    const rows = gameRows(40);
+    for (const scope of [{}, { days: 30 }, { cut: { newest: 10, of: 40 }, result: 'loss' as const }]) {
+      expect(gamesReportFileBase(rows, scope)).not.toMatch(/zibbleworth/i);
+    }
+  });
+
+  it('keeps the newest N games, and names the cut only when it leaves games out', () => {
     const rows = gameRows(108);
     const { rows: held, cut } = cutNewest(rows, 50);
     expect(held).toHaveLength(50);
@@ -234,17 +251,46 @@ describe('games report model', () => {
     expect(cutNewest(rows.slice(0, 20), 50)).toEqual({ rows: rows.slice(0, 20) });
   });
 
-  it('words a cut in the dialog line, the PDF sub line, page 1 and the list heading', () => {
-    const rows = [gameRow(1, { started_at: '2026-11-03T10:00:00' }), gameRow(2, { started_at: '2026-12-01T22:00:00' })];
-    const scope = { days: 30, formatLabel: 'Standard', cut: { newest: 50, of: 108 } };
-    expect(scopeLine(rows, scope, false)).toBe('2 games: All decks · Last 30 days · Standard · newest 50 of 108 · 3 Nov – 1 Dec 2026');
-    expect(scopeLine(rows, { days: 30 }, true)).toBe('2 games in view: All decks · Last 30 days · 3 Nov – 1 Dec 2026');
+  it('filters by result before the newest N, so Newest 25 with Losses is the last 25 losses', () => {
+    const rows = gameRows(200);
+    const losses = rows.filter((row) => row.outcome === 'loss');
+    expect(rowsWithResult(rows, 'both')).toBe(rows);
+    expect(rowsWithResult(rows, 'win').every((row) => row.outcome === 'win')).toBe(true);
+    // Draws and unfinished games are neither wins nor losses.
+    expect(rowsWithResult(rows, 'win').length + losses.length).toBeLessThan(rows.length);
+    const { rows: held, cut } = selectGames(rows, 'loss', 25);
+    expect(held).toHaveLength(25);
+    expect(held.every((row) => row.outcome === 'loss')).toBe(true);
+    expect(held.map((row) => row.game_id)).toEqual(newestFirst(losses).slice(0, 25).map((row) => row.game_id));
+    expect(cut).toEqual({ newest: 25, of: losses.length });
+    expect(selectGames(rows, 'win', null).cut).toBeUndefined();
+    expect(selectGames(rows.slice(0, 9), 'loss', 25)).toEqual({ rows: rows.slice(0, 9).filter((row) => row.outcome === 'loss') });
+  });
+
+  it('words the newest N and the result in the dialog line, the PDF sub line, page 1 and the list heading', () => {
+    const rows = [gameRow(1, { started_at: '2026-10-12T10:00:00', outcome: 'loss' }), gameRow(2, { started_at: '2026-12-01T22:00:00', outcome: 'loss' })];
+    const scope = { formatLabel: 'Standard', result: 'loss' as const, cut: { newest: 25, of: 108 } };
+    expect(scopeLine(rows, scope, false)).toBe('2 games: All decks · Newest 25 losses · Standard · 12 Oct – 1 Dec 2026');
+    expect(scopeLine(rows, { cut: { newest: 25, of: 60 } }, false)).toBe('2 games: All decks · Newest 25 games · 12 Oct – 1 Dec 2026');
+    expect(scopeLine(rows, { days: 30, result: 'win' }, false)).toBe('2 games: All decks · Last 30 days · wins only · 12 Oct – 1 Dec 2026');
+    expect(scopeLine(rows, { result: 'loss' }, false)).toBe('2 games: All decks · All time · losses only · 12 Oct – 1 Dec 2026');
+    expect(scopeLine(rows, { since: '2026-10-01', until: '2026-12-02', result: 'loss' }, false)).toBe('2 games: All decks · 1 Oct – 2 Dec 2026 · losses only');
+    expect(scopeLine(rows, { days: 30 }, true)).toBe('2 games in view: All decks · Last 30 days · 12 Oct – 1 Dec 2026');
     const model = gamesReportModel(rows, scope, options());
-    expect(model.subLine).toBe('Last 30 days · Standard · newest 50 of 108 · 3 Nov – 1 Dec 2026 · 2 games');
-    expect(model.cutNote).toBe('Every figure on this page is over the newest 50 of the 108 games in this period, not all of them.');
-    expect(model.listHeading).toBe('Newest 50 games');
-    expect(model.listRight).toBe('50 of 108 games · newest first');
-    expect(model.followLine).toBe('The newest 50 games follow, newest first.');
+    expect(model.heading).toBe('Your losses');
+    expect(model.subLine).toBe('All decks · Newest 25 losses · Standard · 12 Oct – 1 Dec 2026 · 2 losses');
+    expect(model.cutNote).toBe('Every figure on this page is over your newest 25 losses, not all 108.');
+    expect(model.listHeading).toBe('Newest 25 losses');
+    expect(model.listRight).toBe('25 of 108 losses · newest first');
+    expect(model.followLine).toBe('Your newest 25 losses follow, newest first.');
+    const wins = gamesReportModel(rows, { days: 30, result: 'win' }, options());
+    expect([wins.heading, wins.cutNote, wins.listHeading, wins.listRight, wins.followLine]).toEqual([
+      'Your wins',
+      null,
+      'Every win',
+      '2 wins · newest first',
+      'Every win follows, newest first: 2 rows.',
+    ]);
     const whole = gamesReportModel(rows, { days: 30 }, options());
     expect([whole.cutNote, whole.listHeading, whole.listRight, whole.followLine]).toEqual([
       null,
@@ -252,6 +298,52 @@ describe('games report model', () => {
       '2 games · newest first',
       'Every game follows, newest first: 2 rows.',
     ]);
+  });
+
+  it('leaves the record, win rate and form out of a losses-only summary, and shows shares instead', () => {
+    const normal = { is_flood: false, is_screw: false, is_land_streak: false };
+    const rows = [
+      gameRow(1, { ...normal, outcome: 'loss', went_first: 1, mulligans: 1, deck_name: 'Boros Mice', is_flood: true }),
+      gameRow(2, { ...normal, outcome: 'loss', went_first: 0, mulligans: 0, deck_name: 'Boros Mice' }),
+      gameRow(3, { ...normal, outcome: 'loss', went_first: 0, mulligans: 0, deck_name: 'Simic Ramp' }),
+      gameRow(4, { ...normal, outcome: 'loss', went_first: null, mulligans: null, deck_name: 'Boros Mice' }),
+    ];
+    const model = gamesReportModel(rows, { result: 'loss' }, options());
+    const summary = model.summary!;
+    expect(summary.side).toBe('loss');
+    expect(summary.form).toEqual([]);
+    expect(summary.tiles.map((tile) => [tile.label, tile.value, tile.extra])).toEqual([
+      ['Games', '4', 'Losses only'],
+      ['On the play', '1', '33% of 3 losses'],
+      ['On the draw', '2', '67% of 3 losses'],
+      ['Mulliganed', '1', '33% of 3 losses'],
+      expect.arrayContaining(['Game length']),
+    ]);
+    expect(summary.tiles.map((tile) => tile.label)).not.toContain('Win rate');
+    expect(summary.tiles.map((tile) => tile.label)).not.toContain('Record');
+    expect(summary.decks.rows[0]).toMatchObject({ name: 'Boros Mice', games: 3, record: '', rate: '75%', winShare: null, share: 0.75 });
+    expect(summary.drawQuality[0]).toMatchObject({ label: 'Flood', games: 1, record: '', rate: '', winShare: null, detail: '25% of losses', portion: 0.25 });
+    expect(summary.note).toBe('Losses only, so there is no record or win rate: each share is of the 4 losses in this report.');
+    // Nothing anywhere reads as a win rate.
+    expect(JSON.stringify(summary)).not.toMatch(/won|–0|0–/);
+  });
+
+  it('words a wins-only summary as wins, and sums the rest by share', () => {
+    const rows = [
+      ...Array.from({ length: 12 }, (_, index) => gameRow(index, { deck_name: 'Top Deck', outcome: 'win' })),
+      ...Array.from({ length: 10 }, (_, deck) => gameRow(100 + deck, { deck_name: `Deck ${deck}`, outcome: 'win' })),
+    ];
+    const summary = gamesReportModel(rows, { days: 30, result: 'win' }, options()).summary!;
+    expect(summary.tiles[0]).toMatchObject({ label: 'Games', value: '22', extra: 'Wins only' });
+    expect(summary.decks.rows).toHaveLength(BREAKDOWN_ROWS);
+    expect(summary.decks.rest).toBe('3 other decks · 3 wins · 14%');
+    expect(summary.drawQuality.every((cell) => cell.detail.endsWith('of wins'))).toBe(true);
+  });
+
+  it("keeps opponents' names out of a one-sided, newest-N model while hidden", () => {
+    const rows = selectGames(gameRows(80), 'loss', 10);
+    const text = JSON.stringify(gamesReportModel(rows.rows, { result: 'loss', cut: rows.cut }, options({ hideNames: true })));
+    expect(text).not.toContain('Zibbleworth');
   });
 
   it('says a period has no games once the line is not the table', () => {

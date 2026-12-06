@@ -7,6 +7,7 @@ import {
   keepListed,
   matchGroups,
   pickAll,
+  selectionTally,
   toggleGame,
 } from './editSelection';
 
@@ -35,13 +36,31 @@ describe('edit mode selection', () => {
     expect([...keepListed(picked, ['x1'])]).toEqual(['x1']);
   });
 
-  it('says how many games the matches pulled in', () => {
-    expect(gameSelectionText(1, 1)).toEqual({ count: '1 game selected', added: null });
-    expect(gameSelectionText(3, 1)).toEqual({
-      count: '3 games selected',
-      added: '2 games added from their Best-of-3 matches',
+  it('counts the games, the Best-of-3 matches among them and the games the filters hide', () => {
+    const games = [
+      { game_id: 'g1', match_id: 'm1', best_of: 3 },
+      { game_id: 'g2', match_id: 'm1', best_of: 3 },
+      { game_id: 'g3', match_id: 'm1', best_of: 3 },
+      { game_id: 'x1', match_id: 'm2', best_of: 1 },
+      { game_id: 'solo', match_id: null },
+    ];
+    expect(selectionTally(games, new Set(['x1', 'solo']), ['x1', 'solo'])).toEqual({ games: 2, matches: 0, hidden: 0 });
+    // g3 is out of view: its match goes whole, so it is counted as hidden.
+    expect(selectionTally(games, new Set(['g1', 'g2', 'g3', 'x1']), ['g1', 'g2', 'x1'])).toEqual({ games: 4, matches: 1, hidden: 1 });
+  });
+
+  it('says how many games are selected and the Best-of-3 matches among them', () => {
+    expect(gameSelectionText({ games: 1, matches: 0, hidden: 0 })).toEqual({ count: '1 game selected', added: null });
+    expect(gameSelectionText({ games: 5, matches: 2, hidden: 0 })).toEqual({
+      count: '5 games selected',
+      added: 'Includes 2 Best-of-3 matches',
     });
-    expect(gameSelectionText(2, 1).added).toBe('1 game added from its Best-of-3 match');
+    expect(gameSelectionText({ games: 3, matches: 1, hidden: 1 }).added).toBe(
+      'Includes 1 Best-of-3 match, and 1 game of it the filters hide',
+    );
+    expect(gameSelectionText({ games: 6, matches: 2, hidden: 2 }).added).toBe(
+      'Includes 2 Best-of-3 matches, and 2 games of them the filters hide',
+    );
   });
 
   it('names what goes with the games, or nothing', () => {

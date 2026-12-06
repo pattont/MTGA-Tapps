@@ -36,7 +36,7 @@ vi.mock('@react-pdf/renderer', () => {
 
 import { CoachReport } from './CoachReport';
 import { coachReportModel, type CoachReportOptions } from './model';
-import { coachData, coachLoss } from './testData';
+import { coachBothData, coachData, coachLoss } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
   theme: 'light',
@@ -166,5 +166,42 @@ describe('deck report pages', () => {
     expect(pages[2]).toContain('A BFull life, no way through  MATCHUP');
     expect(pages[2]).toContain('1. Watch game A in the replay.');
     expect(pages[2]).toContain('A  23 Nov · vs Selesnya Counters · turn 8');
+  });
+
+  it('draws the wins in their own words, with no loss among them', () => {
+    const include = { summary: true, losses: 'all' as const, turnTables: false, results: 'wins' as const };
+    const pages = pagesOf(coachReportModel(coachBothData(), options({ include })));
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toContain('WINS WITH YOUR NOTES');
+    expect(pages[0]).toContain('“Held up removal and curved out.”');
+    expect(pages[0]).toContain('LATEST WINS');
+    expect(pages[0]).not.toMatch(/LATEST LOSSES|Losses with your notes|W\/L/i);
+    expect(pages[1]).toContain('Every win');
+    expect(pages[1]).toContain('6 wins · newest first');
+    expect(pages[1]).toContain('opp. conceded');
+    expect(pages[1]).toContain('opp. reached 0 life');
+    // No loss among them: no game you conceded or lost on life.
+    expect(pages[1]).not.toMatch(/\b(?<!opp\. )(conceded|reached 0 life)/);
+  });
+
+  it('draws wins and losses as one list with a W / L mark on each row', () => {
+    const include = { summary: true, losses: 'all' as const, turnTables: false, results: 'both' as const };
+    const pages = pagesOf(coachReportModel(coachBothData(), options({ include })));
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toContain('LATEST GAMES (10 OF 25)');
+    expect(pages[0]).toContain('GAMES WITH YOUR NOTES');
+    expect(pages[0]).toContain('22 Nov · Lost vs Rakdos Aggro');
+    expect(pages[1]).toContain('Every win and loss');
+    expect(pages[1]).toContain('25 games · newest first');
+    expect(pages[1]).toContain('W/LDate');
+    // Each row starts with its mark, newest first: the newest win, then the newest loss.
+    expect(pages[1]).toMatch(/W23 Nov.*L23 Nov.*L22 Nov.*W21 Nov/s);
+    expect(pages[1].match(/[WL]\d{1,2} (Oct|Nov)/g)).toHaveLength(25);
+  });
+
+  it('keeps the losses report as it was without a W / L column', () => {
+    const pages = pagesOf(coachReportModel(coachBothData(), options()));
+    expect(pages[1]).toContain('Every loss');
+    expect(pages[1]).not.toContain('W/L');
   });
 });

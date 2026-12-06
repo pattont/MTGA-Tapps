@@ -43,8 +43,9 @@ export function formatLandsSeen(
 
 /**
  * The Overview's Recent Games columns, in one place so every table of games
- * that shows them reads the same: the Overview (with its Bo3 rollups) and
- * the matchup page's latest games. ``returnHash`` is where a game's page and
+ * that shows them reads the same: the Overview and All Games (both with
+ * `matchRollup.groupRecentGames`' Bo3 rollups) and the matchup page's latest
+ * games. ``returnHash`` is where a game's page and
  * its replay come back to. ``opponentDeck`` adds the opponent's deck name
  * after the opponent's colours, for a list whose games can differ in it (an
  * archetype group's).

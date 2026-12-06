@@ -1,4 +1,5 @@
-import { matchOutcome } from '../matchResult';
+import { rollUpMatches, sumOrNull, type MatchRollupRow } from '../matchRollup';
+import { formatTimeOnly } from '../recentGameColumns';
 import { useEffect, useState } from 'react';
 import { fetchOpponentDetail, type OpponentDetail, type OpponentGameRow, type SnapshotFilters } from '../api';
 import { formatPercent } from '../dashboardData';
@@ -17,69 +18,21 @@ type LoadState =
   | { status: 'loaded'; detail: OpponentDetail; refreshError?: string }
   | { status: 'error'; message: string };
 
-type OpponentGameOrMatchRow = OpponentGameRow & {
-  /** True for a synthetic Bo3 match rollup row. */
-  match_row?: boolean;
-  /** "Game N" label on the per-game sub-rows of a match rollup. */
-  game_label?: string;
-  /** The games of a Bo3 match, nested under its rollup row. */
-  sub_games?: OpponentGameOrMatchRow[];
-};
-
-/** Time of day only — the match rollup row already shows the date. */
-function formatTimeOnly(value: string): string {
-  const stamp = new Date(value);
-  if (Number.isNaN(stamp.getTime())) {
-    return formatDateTime(value);
-  }
-  return stamp.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
-
-function sumOrNull(values: Array<number | null | undefined>): number | null {
-  const present = values.filter((value): value is number => value !== null && value !== undefined);
-  return present.length ? present.reduce((total, value) => total + value, 0) : null;
-}
+type OpponentGameOrMatchRow = MatchRollupRow<OpponentGameRow>;
 
 /** Collapse each Bo3 match into one rollup row (you faced this opponent
-    once), with the individual games nested beneath — the same shape the
-    dashboard's Recent Games table uses. Bo1 games pass through untouched. */
+    once), with the individual games nested beneath — the same rollup the
+    dashboard's Recent Games table uses, with this page's own totals. */
 function groupOpponentGames(rows: OpponentGameRow[]): OpponentGameOrMatchRow[] {
-  const grouped: OpponentGameOrMatchRow[] = [];
-  const matchRowByMatchId = new Map<string, OpponentGameOrMatchRow>();
-  for (const row of rows) {
-    const matchId = row.match_id;
-    if (!matchId || (row.best_of ?? 1) <= 1) {
-      grouped.push(row);
-      continue;
-    }
-    const subRow: OpponentGameOrMatchRow = { ...row, game_label: `Game ${row.game_number ?? '?'}` };
-    const existing = matchRowByMatchId.get(matchId);
-    if (existing?.sub_games) {
-      existing.sub_games.push(subRow);
-      continue;
-    }
-    const matchRow: OpponentGameOrMatchRow = { ...row, match_row: true, sub_games: [subRow] };
-    matchRowByMatchId.set(matchId, matchRow);
-    grouped.push(matchRow);
-  }
-  for (const matchRow of matchRowByMatchId.values()) {
-    const games = (matchRow.sub_games ?? []).sort(
-      (a, b) => (a.game_number ?? 0) - (b.game_number ?? 0),
-    );
-    matchRow.sub_games = games;
-    const first = games[0];
+  return rollUpMatches(rows, (games) => {
     const last = games[games.length - 1];
-    Object.assign(matchRow, {
-      game_id: first?.game_id ?? matchRow.game_id,
-      started_at: first?.started_at ?? matchRow.started_at,
-      outcome: matchOutcome(matchRow, matchRow.outcome),
+    return {
       duration_seconds: sumOrNull(games.map((game) => game.duration_seconds)),
       total_turns: sumOrNull(games.map((game) => game.total_turns)),
       player_final_life: last?.player_final_life ?? null,
       opponent_final_life: last?.opponent_final_life ?? null,
-    });
-  }
-  return grouped;
+    };
+  });
 }
 
 const columns = (opponentName: string): Column<OpponentGameOrMatchRow>[] => [

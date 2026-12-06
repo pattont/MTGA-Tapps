@@ -26,6 +26,7 @@ export interface CoachMatchup {
   win_rate: number | null;
 }
 
+/** A listed game: a loss in `loss_games`, a win in `win_games` (the same fields). */
 export interface CoachLoss {
   game_id: string;
   started_at: string | null;
@@ -49,7 +50,7 @@ export interface CoachLoss {
   tags: string[];
 }
 
-/** A loss's newest saved game review (AI Coach), names already out. */
+/** A listed game's newest saved game review (AI Coach), names already out. */
 export interface CoachReview {
   game_id: string;
   started_at: string | null;
@@ -133,6 +134,14 @@ export interface CoachReportData {
   losses_review?: CoachLossesReview;
   /** 1 when the deck has a losses review and Losses review is on; absent otherwise. */
   losses_review_available?: number;
+  /** Asked for with `results=wins|both` (absent for the losses alone). */
+  results?: 'wins' | 'both';
+  /** Every win in view, newest first, read as the losses are; only with `results=wins|both`. */
+  win_games?: CoachLoss[];
+  /** The wins' saved game reviews, when asked for (`reviews=1`) and Game review is on. */
+  win_reviews?: CoachReview[];
+  /** Wins in view with a saved game review, while Game review is on; absent at 0. */
+  win_reviews_available?: number;
 }
 
 export interface CoachReportParams {
@@ -144,6 +153,8 @@ export interface CoachReportParams {
   hideNames: boolean;
   /** Ask for the saved AI Coach answers too. */
   reviews?: boolean;
+  /** Which games to list: the losses (left out of the query, as before), the wins, or both. */
+  results?: 'losses' | 'wins' | 'both';
 }
 
 /** The query string for the endpoint, `hide_names` always stated. */
@@ -156,6 +167,7 @@ export function coachReportQuery(params: CoachReportParams): string {
   if (params.until) query.set('until', params.until);
   query.set('hide_names', params.hideNames ? '1' : '0');
   if (params.reviews) query.set('reviews', '1');
+  if (params.results && params.results !== 'losses') query.set('results', params.results);
   return query.toString();
 }
 

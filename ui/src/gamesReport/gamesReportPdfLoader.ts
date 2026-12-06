@@ -6,8 +6,9 @@
  */
 import type { AllGamesRow } from '../api';
 import type { GamesReportOptions, GamesReportScope } from './gamesReportModel';
+import { PDF_MAKER_NOT_LOADED, pdfMakerError } from '../staleBuild';
 
-export const GAMES_PDF_NOT_LOADED = 'Could not load the PDF maker. Reload the page and try again.';
+export const GAMES_PDF_NOT_LOADED = PDF_MAKER_NOT_LOADED;
 
 /** Rejects with an Error whose message the dialog shows as it is. */
 export async function downloadGamesReport(rows: AllGamesRow[], scope: GamesReportScope, options: GamesReportOptions): Promise<void> {
@@ -15,8 +16,8 @@ export async function downloadGamesReport(rows: AllGamesRow[], scope: GamesRepor
   try {
     report = await import('./pdf');
   } catch (error) {
-    // A stale page after an update, or the dashboard gone.
-    throw new Error(GAMES_PDF_NOT_LOADED, { cause: error });
+    // A page left open across an update (it says so), or the dashboard gone.
+    throw await pdfMakerError(error);
   }
   await report.downloadGamesReport(rows, scope, options);
 }

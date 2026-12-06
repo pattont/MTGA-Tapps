@@ -5,6 +5,11 @@ export interface AppNavItem {
   route?: string;
   /** A route styled like a section link, without the gold `nav-route` emphasis. */
   plain?: boolean;
+  /**
+   * The entry is the page itself, not a section of it: it is always lit, and a
+   * click goes to the top of the page and leaves the address as it is.
+   */
+  page?: boolean;
 }
 
 // Live Log is not in this list: it renders as its own highlighted entry
@@ -31,33 +36,33 @@ export const dashboardNavItems: AppNavItem[] = [
 // repeats sit on either side of it on the page, so they need no entry.
 export const reviewNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'review-queue', label: 'To review' },
+  { id: 'review-queue', label: 'To review', page: true },
 ];
 
 // The Review page's wins (#/review?result=wins): nothing is owed, so the list is Wins.
 export const reviewWinsNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'review-queue', label: 'Wins' },
+  { id: 'review-queue', label: 'Wins', page: true },
 ];
 
 export const challengesNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'challenges-page', label: 'Challenges' },
+  { id: 'challenges-page', label: 'Challenges', page: true },
 ];
 
 export const gamesNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'all-games-list', label: 'All Games' },
+  { id: 'all-games-list', label: 'All Games', page: true },
 ];
 
 export const decksNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#decks' },
-  { id: 'all-decks-list', label: 'All Decks' },
+  { id: 'all-decks-list', label: 'All Decks', page: true },
 ];
 
 export const opponentsNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#opponents' },
-  { id: 'opponents-all', label: 'Opponents' },
+  { id: 'opponents-all', label: 'Opponents', page: true },
 ];
 
 // Database Health and Reset are short pages reached from Settings: the way back is all they need.
@@ -121,7 +126,7 @@ export const opponentNavItems: AppNavItem[] = [
 // An opponent deck's page (#/matchup/<name>): one short page, so the way back and its name.
 export const matchupNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#opponents' },
-  { id: 'matchup-summary', label: 'Matchup' },
+  { id: 'matchup-summary', label: 'Matchup', page: true },
 ];
 
 export const deckFinderNavItems: AppNavItem[] = [
@@ -135,7 +140,7 @@ export const deckManagerNavItems: AppNavItem[] = [
 
 export const liveNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'live-scoreboard', label: 'Scoreboard' },
+  { id: 'live-scoreboard', label: 'Scoreboard', page: true },
 ];
 
 export const settingsNavItems: AppNavItem[] = [
@@ -143,7 +148,7 @@ export const settingsNavItems: AppNavItem[] = [
   // the way back plus a single "Settings" label \u2014 no per-section anchors that
   // wouldn't scroll anywhere anyway.
   { id: 'back-to-dashboard', label: '\u2190 Back to dashboard', route: '#overview' },
-  { id: 'settings-tracker', label: 'Settings' },
+  { id: 'settings-tracker', label: 'Settings', page: true },
 ];
 
 // The Stream Kit page (#/stream-kit): one entry per group of widgets.
@@ -160,5 +165,5 @@ export const streamKitNavItems: AppNavItem[] = [
 // its own layout and no section nav.
 export const replayNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'replay-games', label: 'Recent games' },
+  { id: 'replay-games', label: 'Recent games', page: true },
 ];

@@ -80,7 +80,7 @@ function game(id: string, extra: Partial<AllGamesRow> = {}): AllGamesRow {
   };
 }
 
-it('ticks a Best-of-3 whole in edit mode and deletes after the confirmation', async () => {
+it('ticks a Best-of-3 whole from its match row in edit mode and deletes after the confirmation', async () => {
   const user = userEvent.setup();
   const games = [
     game('g1', { match_id: 'm1', best_of: 3, game_number: 1, format_label: 'Standard Best-of-3', started_at: '2026-11-01T18:00:00' }),
@@ -118,17 +118,18 @@ it('ticks a Best-of-3 whole in edit mode and deletes after the confirmation', as
   // No filter row while editing.
   expect(screen.queryByRole('group', { name: 'Dashboard filters' })).not.toBeInTheDocument();
 
+  // The match is one row with one box; the Bo1 game has its own.
   const boxes = screen.getAllByRole('checkbox');
-  expect(boxes).toHaveLength(3);
-  await user.click(screen.getByRole('checkbox', { name: /game of .*18:20|game of .*6:20/ }));
+  expect(boxes).toHaveLength(2);
+  await user.click(screen.getByRole('checkbox', { name: /Best-of-3 match of .*18:00|Best-of-3 match of .*6:00/ }));
   expect(within(toolbar).getByText('2 games selected')).toBeInTheDocument();
-  expect(within(toolbar).getByText('1 game added from its Best-of-3 match')).toBeInTheDocument();
-  expect(screen.getAllByRole('checkbox').filter((box) => (box as HTMLInputElement).checked)).toHaveLength(2);
+  expect(within(toolbar).getByText('Includes 1 Best-of-3 match')).toBeInTheDocument();
+  expect(screen.getAllByRole('checkbox').filter((box) => (box as HTMLInputElement).checked)).toHaveLength(1);
 
   await user.click(within(toolbar).getByRole('button', { name: 'Delete 2 games' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete 2 games?' });
-  // Only the game ticked by hand goes to the tracker, which adds its match.
-  expect(previewGameDelete).toHaveBeenCalledWith(['g2'], expect.anything());
+  // Every game of the ticked match goes to the tracker (which would add any it lacks).
+  expect([...vi.mocked(previewGameDelete).mock.calls[0][0]].sort()).toEqual(['g1', 'g2']);
   expect(within(dialog).getByText(/A Best-of-3 match is deleted whole, so 1 more game of that match is included/)).toBeInTheDocument();
   expect(within(dialog).getByText(/Also deleted: your notes and tags on 1 game\./)).toBeInTheDocument();
   expect(within(dialog).getByText(/A backup of the tracker/)).toBeInTheDocument();

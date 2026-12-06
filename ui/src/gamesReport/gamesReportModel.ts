@@ -13,7 +13,15 @@ import { gamesFileBase } from '../share/fileName';
 import { printable, printableName, queueText } from '../share/pdf/text';
 import type { ReportThemeName } from '../share/pdf/theme';
 
-/** What the report holds: the All Games page's filters, the period chosen and the cut. */
+/** Which results a report holds: every game, or wins or losses alone. */
+export type GamesResult = 'both' | 'win' | 'loss';
+
+/**
+ * What the report holds: the All Games page's filters, then the games the
+ * dialog chose, one way or the other: a period (`days`, or `since`/`until`;
+ * none of them is all time) or the newest N games of all time (`cut`, set
+ * only when it leaves games out). `result` is set for wins or losses alone.
+ */
 export interface GamesReportScope {
   deck?: string;
   formatLabel?: string;
@@ -23,7 +31,9 @@ export interface GamesReportScope {
   opponentColors?: string;
   /** Your deck's colors, when the page filters by them. */
   deckColors?: string;
-  /** "Newest N" when it leaves games out: the report holds the newest `newest` of the period's `of`. */
+  /** Wins or losses only (applied before the newest-N cut); absent for both. */
+  result?: 'win' | 'loss';
+  /** "Newest N" when it leaves games out: the newest `newest` of the `of` games of all time that match. */
   cut?: { newest: number; of: number };
 }
 
@@ -59,8 +69,10 @@ export interface BreakdownRow {
   record: string;
   /** "63%", "–" with nothing decided. */
   rate: string;
-  /** Wins over decided games, 0 to 1; null with none decided. */
+  /** Wins over decided games, 0 to 1; null with none decided (and always in a wins- or losses-only report). */
   winShare: number | null;
+  /** The row's games over the report's games, 0 to 1 (what a wins- or losses-only report draws). */
+  share: number;
   /** A row standing for "nothing known" (no colour seen). */
   muted: boolean;
 }
@@ -80,6 +92,10 @@ export interface DrawQualityCell {
   record: string;
   rate: string;
   winShare: number | null;
+  /** The status's games over the report's games, 0 to 1. */
+  portion: number;
+  /** The cell's bottom line: "3–1 · 75% won", or "12% of losses" in a one-sided report. */
+  detail: string;
 }
 
 export type ResultLetter = 'W' | 'L' | 'D' | '?';
@@ -116,10 +132,10 @@ export interface GamesReportModel {
   /** The document's title metadata. */
   title: string;
   fileName: string;
-  /** The deck in view, or "All decks". */
+  /** The deck in view, else "Your games" ("Your wins", "Your losses"). */
   heading: string;
   headingColors: string;
-  /** "Last 30 days · Standard · 3 Mar – 1 Apr 2026 · 412 games". */
+  /** "All decks · Last 30 days · Standard · 3 Mar – 1 Apr 2026 · 412 games". */
   subLine: string;
   /** Page 1's warning that its figures are over the newest N only; null without a cut. */
   cutNote: string | null;
@@ -134,14 +150,20 @@ export interface GamesReportModel {
   namesShown: boolean;
   gameCount: number;
   summary: {
+    /**
+     * Wins or losses alone: no record, win rate or form strip (every game
+     * would read the same), and the breakdowns show each row's share of the
+     * games instead. Null for both.
+     */
+    side: 'win' | 'loss' | null;
     tiles: GamesTile[];
-    /** The newest games' results, oldest first (at most FORM_GAMES). */
+    /** The newest games' results, oldest first (at most FORM_GAMES); empty in a one-sided report. */
     form: ResultLetter[];
     decks: Breakdown;
     formats: Breakdown;
     colors: Breakdown;
     drawQuality: DrawQualityCell[];
-    /** "Draws and unfinished games are left out of every win rate." */
+    /** "Draws and unfinished games are left out of every win rate.", or what a one-sided report shows instead. */
     note: string;
   } | null;
   /** The game list, already cut into pages: rows never split. */
@@ -178,6 +200,18 @@ function count(value: number): string {
 
 function plural(value: number, word: string, many = `${word}s`): string {
   return `${count(value)} ${value === 1 ? word : many}`;
+}
+
+/** What one game of the report is called: a game, a win or a loss. */
+function nounOf(result: GamesReportScope['result'] | null): { one: string; many: string } {
+  if (result === 'win') return { one: 'win', many: 'wins' };
+  if (result === 'loss') return { one: 'loss', many: 'losses' };
+  return { one: 'game', many: 'games' };
+}
+
+function counted(value: number, result: GamesReportScope['result'] | null): string {
+  const noun = nounOf(result);
+  return plural(value, noun.one, noun.many);
 }
 
 interface Tally {
@@ -265,17 +299,32 @@ function deckTitleOf(scope: GamesReportScope): string {
   return scope.deck ? printableName(scope.deck, 'Unknown deck') : 'All decks';
 }
 
-/** The view's filters in words, then the span of its games: "Last 30 days · Standard · vs Dimir · 3 Mar – 1 Apr 2026". */
+/** The PDF's heading: the deck in view, else the games it holds ("Your losses"), never "All decks" as a title. */
+function headingOf(scope: GamesReportScope): string {
+  if (scope.deck) return printableName(scope.deck, 'Unknown deck');
+  return `Your ${nounOf(scope.result).many}`;
+}
+
+/**
+ * The games chosen and the view's filters in words, then the span of its
+ * games: "Last 30 days · wins only · Standard · vs Dimir · 3 Mar – 1 Apr 2026",
+ * "Newest 25 losses · 12 Sep – 1 Dec 2026".
+ */
 function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
   const parts: string[] = [];
-  const ranged = Boolean(scope.since || scope.until);
-  if (ranged) {
+  const ranged = !scope.cut && Boolean(scope.since || scope.until);
+  if (scope.cut) {
+    parts.push(`Newest ${count(scope.cut.newest)} ${nounOf(scope.result).many}`);
+  } else if (ranged) {
     if (scope.since && scope.until) parts.push(periodText(scope.since, scope.until));
     else if (scope.since) parts.push(`From ${periodText(scope.since, scope.since)}`);
     else if (scope.until) parts.push(`Until ${periodText(scope.until, scope.until)}`);
   } else if (scope.days && scope.days > 0) {
     parts.push(scope.days === 1 ? 'Today' : `Last ${scope.days} days`);
+  } else {
+    parts.push('All time');
   }
+  if (!scope.cut && scope.result) parts.push(`${nounOf(scope.result).many} only`);
   if (scope.formatLabel) {
     const format = printable(scope.formatLabel);
     if (format) parts.push(format);
@@ -288,7 +337,6 @@ function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
     const colors = colorComboLabel(scope.opponentColors);
     if (colors) parts.push(`vs ${colors}`);
   }
-  if (scope.cut) parts.push(`newest ${count(scope.cut.newest)} of ${count(scope.cut.of)}`);
   if (!ranged && rows.length) {
     const { first, last } = spanOf(rows);
     const span = periodText(first, last);
@@ -300,8 +348,9 @@ function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
 /**
  * The dialog's line: "412 games in view: All decks · Last 30 days · Standard ·
  * 3 Mar – 1 Apr 2026" while the report is what the table shows (`inView`), and
- * without "in view" once the dialog's period or cut makes it something else
- * ("50 games: All decks · Last 30 days · newest 50 of 108 · 3 Nov – 1 Dec 2026").
+ * without "in view" once the dialog's choices make it something else
+ * ("25 games: All decks · Newest 25 losses · 12 Sep – 1 Dec 2026",
+ * "9 games: All decks · Last 30 days · wins only · 3 Nov – 1 Dec 2026").
  */
 export function scopeLine(rows: AllGamesRow[], scope: GamesReportScope, inView = true): string {
   if (!rows.length) {
@@ -314,6 +363,19 @@ export function scopeLine(rows: AllGamesRow[], scope: GamesReportScope, inView =
 export function cutNewest(rows: AllGamesRow[], newest: number | null): { rows: AllGamesRow[]; cut?: { newest: number; of: number } } {
   if (!newest || rows.length <= newest) return { rows };
   return { rows: newestFirst(rows).slice(0, newest), cut: { newest, of: rows.length } };
+}
+
+/** Wins or losses alone (every row for both): draws and unfinished games are in neither. */
+export function rowsWithResult(rows: AllGamesRow[], result: GamesResult): AllGamesRow[] {
+  return result === 'both' ? rows : rows.filter((row) => row.outcome === result);
+}
+
+/**
+ * The report's games: the result filter first, then the newest `newest`
+ * (none for a period), so "Newest 25" with Losses is the last 25 losses.
+ */
+export function selectGames(rows: AllGamesRow[], result: GamesResult, newest: number | null): { rows: AllGamesRow[]; cut?: { newest: number; of: number } } {
+  return cutNewest(rowsWithResult(rows, result), newest);
 }
 
 /** The pages the game list takes, for the dialog's "about N pages". */
@@ -371,7 +433,12 @@ interface Group extends Tally {
   latest: number;
 }
 
-function breakdown(rows: AllGamesRow[], keyOf: (row: AllGamesRow) => { key: string; name: string; colors: string; muted?: boolean }, restWord: string): Breakdown {
+function breakdown(
+  rows: AllGamesRow[],
+  keyOf: (row: AllGamesRow) => { key: string; name: string; colors: string; muted?: boolean },
+  restWord: string,
+  side: 'win' | 'loss' | null,
+): Breakdown {
   const groups = new Map<string, Group>();
   for (const row of rows) {
     const { key, name, colors, muted = false } = keyOf(row);
@@ -394,30 +461,67 @@ function breakdown(rows: AllGamesRow[], keyOf: (row: AllGamesRow) => { key: stri
       sum.wins += group.wins;
       sum.losses += group.losses;
     }
-    rest = `${others.length} other ${others.length === 1 ? restWord : `${restWord}s`} · ${plural(sum.games, 'game')} · ${record(sum)}`;
+    const otherText = `${others.length} other ${others.length === 1 ? restWord : `${restWord}s`}`;
+    rest = side
+      ? `${otherText} · ${counted(sum.games, side)} · ${roundRate(rows.length ? sum.games / rows.length : null)}`
+      : `${otherText} · ${plural(sum.games, 'game')} · ${record(sum)}`;
   }
   return {
     rows: shown.map((group) => {
+      const portion = rows.length ? group.games / rows.length : 0;
+      if (side) {
+        // One side only: a record would read 9–0, a win rate 100%; the row's share of the games says something.
+        return { name: group.name, colors: group.colors, games: group.games, record: '', rate: roundRate(portion), winShare: null, share: portion, muted: group.muted };
+      }
       const share = winShare(group);
-      return { name: group.name, colors: group.colors, games: group.games, record: record(group), rate: roundRate(share), winShare: share, muted: group.muted };
+      return { name: group.name, colors: group.colors, games: group.games, record: record(group), rate: roundRate(share), winShare: share, share: portion, muted: group.muted };
     }),
     rest,
   };
 }
 
-function tilesOf(rows: AllGamesRow[]): GamesTile[] {
-  const all = emptyTally();
-  const play = emptyTally();
-  const draw = emptyTally();
+/** A one-sided report's tiles: how many, how many on the play and on the draw, after a mulligan, and game length. */
+function sideTilesOf(rows: AllGamesRow[], side: 'win' | 'loss'): GamesTile[] {
+  let play = 0;
+  let draw = 0;
+  let mulliganed = 0;
+  let mulliganKnown = 0;
+  for (const row of rows) {
+    const order = playOrDraw(row.went_first);
+    if (order === 'Play') play += 1;
+    else if (order === 'Draw') draw += 1;
+    if (row.mulligans !== null && row.mulligans !== undefined) {
+      mulliganKnown += 1;
+      if (row.mulligans > 0) mulliganed += 1;
+    }
+  }
+  const known = play + draw;
+  const of = (part: number, whole: number) => `${roundRate(whole ? part / whole : null)} of ${counted(whole, side)}`;
+  const orderTile = (label: string, games: number, tone: 'play' | 'draw'): GamesTile => ({
+    label,
+    value: known ? count(games) : '–',
+    extra: known ? of(games, known) : 'Turn order not known',
+    tone,
+  });
+  return [
+    { label: 'Games', value: count(rows.length), extra: side === 'win' ? 'Wins only' : 'Losses only' },
+    orderTile('On the play', play, 'play'),
+    orderTile('On the draw', draw, 'draw'),
+    {
+      label: 'Mulliganed',
+      value: mulliganKnown ? count(mulliganed) : '–',
+      extra: mulliganKnown ? of(mulliganed, mulliganKnown) : 'Not recorded',
+    },
+    lengthTile(rows),
+  ];
+}
+
+function lengthTile(rows: AllGamesRow[]): GamesTile {
   let turns = 0;
   let turnGames = 0;
   let seconds = 0;
   let timedGames = 0;
   for (const row of rows) {
-    add(all, row);
-    const order = playOrDraw(row.went_first);
-    if (order === 'Play') add(play, row);
-    else if (order === 'Draw') add(draw, row);
     if (row.total_turns) {
       turns += row.total_turns;
       turnGames += 1;
@@ -427,6 +531,23 @@ function tilesOf(rows: AllGamesRow[]): GamesTile[] {
       timedGames += 1;
     }
   }
+  const averageTurns = turnGames ? Math.round((turns / turnGames) * 10) / 10 : null;
+  const averageMinutes = timedGames ? Math.round(seconds / timedGames / 60) : null;
+  return averageTurns !== null
+    ? { label: 'Game length', value: `${averageTurns}`, extra: averageMinutes !== null ? `turns · ${averageMinutes} min a game` : 'turns on average' }
+    : { label: 'Game length', value: averageMinutes !== null ? `${averageMinutes} min` : '–', extra: 'a game on average' };
+}
+
+function tilesOf(rows: AllGamesRow[]): GamesTile[] {
+  const all = emptyTally();
+  const play = emptyTally();
+  const draw = emptyTally();
+  for (const row of rows) {
+    add(all, row);
+    const order = playOrDraw(row.went_first);
+    if (order === 'Play') add(play, row);
+    else if (order === 'Draw') add(draw, row);
+  }
   const unfinished = all.games - all.wins - all.losses - all.draws;
   const decided = all.wins + all.losses;
   const side = (label: string, tally: Tally, tone: 'play' | 'draw'): GamesTile => ({
@@ -435,34 +556,47 @@ function tilesOf(rows: AllGamesRow[]): GamesTile[] {
     extra: tally.wins + tally.losses ? `${exactRate(winShare(tally))} · ${plural(tally.games, 'game')}` : 'No games',
     tone,
   });
-  const averageTurns = turnGames ? Math.round((turns / turnGames) * 10) / 10 : null;
-  const averageMinutes = timedGames ? Math.round(seconds / timedGames / 60) : null;
   return [
     { label: 'Games', value: all.games.toLocaleString('en-US'), extra: unfinished ? `${unfinished.toLocaleString('en-US')} unfinished` : 'All finished' },
     { label: 'Record', value: record(all), extra: all.draws ? `and ${plural(all.draws, 'draw')}` : 'Wins–losses' },
     { label: 'Win rate', value: exactRate(winShare(all)), extra: decided ? `of ${plural(decided, 'decided game')}` : 'No game decided' },
     side('On the play', play, 'play'),
     side('On the draw', draw, 'draw'),
-    averageTurns !== null
-      ? { label: 'Game length', value: `${averageTurns}`, extra: averageMinutes !== null ? `turns · ${averageMinutes} min a game` : 'turns on average' }
-      : { label: 'Game length', value: averageMinutes !== null ? `${averageMinutes} min` : '–', extra: 'a game on average' },
+    lengthTile(rows),
   ];
 }
 
-function drawQualityOf(rows: AllGamesRow[]): DrawQualityCell[] {
+function drawQualityOf(rows: AllGamesRow[], side: 'win' | 'loss' | null): DrawQualityCell[] {
   const tallies = new Map<DrawStatus, Tally>(DRAW_ORDER.map((status) => [status, emptyTally()]));
   for (const row of rows) add(tallies.get(drawStatusOf(row))!, row);
   return DRAW_ORDER.map((status) => {
     const tally = tallies.get(status)!;
+    const portion = rows.length ? tally.games / rows.length : 0;
+    const shareText = `${Math.round(portion * 100)}%`;
+    if (side) {
+      return {
+        status,
+        label: DRAW_WORDS[status],
+        games: tally.games,
+        share: shareText,
+        record: '',
+        rate: '',
+        winShare: null,
+        portion,
+        detail: `${shareText} of ${nounOf(side).many}`,
+      };
+    }
     const share = winShare(tally);
     return {
       status,
       label: DRAW_WORDS[status],
       games: tally.games,
-      share: rows.length ? `${Math.round((tally.games / rows.length) * 100)}%` : '0%',
+      share: shareText,
       record: record(tally),
       rate: roundRate(share),
       winShare: share,
+      portion,
+      detail: share === null ? record(tally) : `${record(tally)} · ${roundRate(share)} won`,
     };
   });
 }
@@ -482,23 +616,28 @@ function paginate(lines: GameLine[], titled: boolean): GameLine[][] {
 /** The report's model: page 1 from every row, then every game newest first. */
 export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, options: GamesReportOptions): GamesReportModel {
   const namesShown = !options.hideNames;
-  const heading = deckTitleOf(scope);
+  const heading = headingOf(scope);
+  const side = scope.result ?? null;
+  const noun = nounOf(side);
   const ordered = newestFirst(rows);
   const deckColors = scope.deck ? normalizeColors(ordered.find((row) => row.deck_colors)?.deck_colors) : '';
   let summary: GamesReportModel['summary'] = null;
   if (options.include.summary && rows.length) {
     summary = {
-      tiles: tilesOf(rows),
-      form: ordered.slice(0, FORM_GAMES).reverse().map((row) => resultOf(row.outcome)),
+      side,
+      tiles: side ? sideTilesOf(rows, side) : tilesOf(rows),
+      form: side ? [] : ordered.slice(0, FORM_GAMES).reverse().map((row) => resultOf(row.outcome)),
       decks: breakdown(
         rows,
         (row) => ({ key: row.deck_name, name: printableName(row.deck_name, 'Unknown deck'), colors: normalizeColors(row.deck_colors) }),
         'deck',
+        side,
       ),
       formats: breakdown(
         rows,
         (row) => ({ key: row.format_label, name: printable(queueText(row.format_label)) || 'Unknown format', colors: '' }),
         'format',
+        side,
       ),
       colors: breakdown(
         rows,
@@ -509,9 +648,12 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
             : { key: '', name: 'No color seen', colors: '', muted: true };
         },
         'combination',
+        side,
       ),
-      drawQuality: drawQualityOf(rows),
-      note: 'Draws and unfinished games are left out of every win rate.',
+      drawQuality: drawQualityOf(rows, side),
+      note: side
+        ? `${side === 'win' ? 'Wins' : 'Losses'} only, so there is no record or win rate: each share is of the ${counted(rows.length, side)} in this report.`
+        : 'Draws and unfinished games are left out of every win rate.',
     };
   }
   const titled = !summary;
@@ -524,15 +666,15 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
     fileName: `${options.fileBase}.pdf`,
     heading,
     headingColors: deckColors,
-    subLine: [...scopeParts(rows, scope), plural(rows.length, 'game')].join(' · '),
+    subLine: [...(scope.deck ? [] : ['All decks']), ...scopeParts(rows, scope), counted(rows.length, side)].join(' · '),
     cutNote: cut
-      ? `Every figure on this page is over the newest ${count(cut.newest)} of the ${count(cut.of)} games in this period, not all of them.`
+      ? `Every figure on this page is over your newest ${count(cut.newest)} ${noun.many}, not all ${count(cut.of)}.`
       : null,
-    listHeading: cut ? `Newest ${count(cut.newest)} games` : 'Every game',
-    listRight: cut ? `${count(cut.newest)} of ${count(cut.of)} games · newest first` : `${plural(rows.length, 'game')} · newest first`,
+    listHeading: cut ? `Newest ${count(cut.newest)} ${noun.many}` : `Every ${noun.one}`,
+    listRight: cut ? `${count(cut.newest)} of ${count(cut.of)} ${noun.many} · newest first` : `${counted(rows.length, side)} · newest first`,
     followLine: cut
-      ? `The newest ${count(cut.newest)} games follow, newest first.`
-      : `Every game follows, newest first: ${plural(rows.length, 'row')}.`,
+      ? `Your newest ${count(cut.newest)} ${noun.many} follow, newest first.`
+      : `Every ${noun.one} follows, newest first: ${plural(rows.length, 'row')}.`,
     madeLine: `Made ${made} · player not named`,
     footerNote: `${namesShown ? "Opponents' names shown" : "Opponents' names hidden"} · Game times are local time`,
     namesShown,
@@ -543,8 +685,16 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
   };
 }
 
-/** The file name base for the rows in view. */
+/** The file name base for the report's rows and choices (`share/fileName.gamesFileBase`). */
 export function gamesReportFileBase(rows: AllGamesRow[], scope: GamesReportScope): string {
-  return gamesFileBase({ deck: scope.deck ?? null, newest: newestStart(rows) });
+  return gamesFileBase({
+    deck: scope.deck ?? null,
+    days: scope.cut ? null : scope.days,
+    since: scope.cut ? null : scope.since,
+    until: scope.cut ? null : scope.until,
+    newest: scope.cut?.newest ?? null,
+    result: scope.result ?? null,
+    newestGame: newestStart(rows),
+  });
 }
 

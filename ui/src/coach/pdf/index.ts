@@ -4,7 +4,7 @@
  * in its own chunk until a report is made.
  *
  * It draws the report from `/api/coach-report`'s payload in the page and
- * starts a download. With turn tables asked for, it reads each listed loss's
+ * starts a download. With turn tables asked for, it reads each listed game's
  * `/api/game` and `/api/game/share` from the dashboard. Nothing leaves this
  * computer: the report has no images and makes no outside request.
  */
@@ -13,7 +13,7 @@ import { FONT_URLS } from '../../share/pdf/fontUrls';
 import { buildReportModel, type GameShare } from '../../share/pdf/model';
 import type { CoachReportData } from '../coachApi';
 import type { CoachTurnTable } from './CoachReport';
-import { coachReportModel, type CoachLossRow, type CoachReportOptions } from './model';
+import { coachReportModel, type CoachGameRow, type CoachReportOptions } from './model';
 import { renderCoachBlob } from './render';
 
 export type { CoachReportOptions } from './model';
@@ -34,8 +34,8 @@ function startDownload(blob: Blob, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Each listed loss's turn table, in the report's order; a game that cannot be read is left out. */
-async function readTurnTables(rows: CoachLossRow[], options: CoachReportOptions): Promise<CoachTurnTable[]> {
+/** Each listed game's turn table, in the report's order; a game that cannot be read is left out. */
+async function readTurnTables(rows: CoachGameRow[], options: CoachReportOptions): Promise<CoachTurnTable[]> {
   const out: Array<CoachTurnTable | null> = new Array(rows.length).fill(null);
   for (let start = 0; start < rows.length; start += READ_AT_ONCE) {
     await Promise.all(
@@ -46,7 +46,7 @@ async function readTurnTables(rows: CoachLossRow[], options: CoachReportOptions)
             fetchGameShare<GameShare['facts'][string]>(row.gameId),
           ]);
           const report = buildReportModel(detail, share, { theme: options.theme, hideOpponentName: options.hideNames });
-          out[start + offset] = { heading: `${row.date} · vs ${row.opponent}`, report };
+          out[start + offset] = { heading: row.title, report };
         } catch {
           // One unreadable game costs its table, never the report.
         }
@@ -62,7 +62,7 @@ async function readTurnTables(rows: CoachLossRow[], options: CoachReportOptions)
  */
 export async function downloadCoachReport(data: CoachReportData, options: CoachReportOptions): Promise<void> {
   const model = coachReportModel(data, options);
-  const listed = model.losses.filter((row) => model.turnGameIds.includes(row.gameId));
+  const listed = model.games.filter((row) => model.turnGameIds.includes(row.gameId));
   const turnTables = listed.length ? await readTurnTables(listed, options) : [];
   let blob: Blob;
   try {

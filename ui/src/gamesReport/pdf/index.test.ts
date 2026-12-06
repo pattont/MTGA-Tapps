@@ -6,7 +6,7 @@ vi.mock('./render', () => ({ renderGamesBlob: vi.fn(async () => new Blob(['%PDF-
 import { downloadGamesReport } from './index';
 import { renderGamesBlob } from './render';
 
-const options = { theme: 'dark' as const, hideNames: true, include: { summary: true, games: true }, fileBase: 'all-decks-games-2026-11-28' };
+const options = { theme: 'dark' as const, hideNames: true, include: { summary: true, games: true }, fileBase: 'games-last-30-days-2026-11-28' };
 
 describe('downloadGamesReport', () => {
   let clicked: string[];
@@ -29,7 +29,7 @@ describe('downloadGamesReport', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     await downloadGamesReport(gameRows(12), { days: 30 }, options);
-    expect(clicked).toEqual(['all-decks-games-2026-11-28.pdf']);
+    expect(clicked).toEqual(['games-last-30-days-2026-11-28.pdf']);
     expect(fetchMock).not.toHaveBeenCalled();
     const [model] = vi.mocked(renderGamesBlob).mock.calls[0];
     expect(model.gameCount).toBe(12);

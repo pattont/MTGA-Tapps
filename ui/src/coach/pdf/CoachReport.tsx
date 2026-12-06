@@ -1,4 +1,4 @@
-/** The deck report document: page 1, every listed loss, the saved AI Coach answers, then each loss turn by turn when asked. */
+/** The deck report document: page 1, every listed game, the saved AI Coach answers, then each listed game turn by turn when asked. */
 import { Document } from '@react-pdf/renderer';
 import type { ReportModel } from '../../share/pdf/model';
 import { THEMES } from '../../share/pdf/theme';
@@ -9,7 +9,7 @@ import { CoachPageOne } from './CoachPageOne';
 import { CoachReviews } from './CoachReviews';
 import type { CoachReportModel } from './model';
 
-/** One loss's turn table: the game report's model for it, under its own heading. */
+/** One listed game's turn table: the game report's model for it, under its own heading. */
 export interface CoachTurnTable {
   heading: string;
   report: ReportModel;

@@ -168,6 +168,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "search": dashboard.global_search(db_path, "Boros", 8),
                     "coach": coach_report.coach_report(db_path, deck="Boros Mouse"),
                     "coach_all": coach_report.coach_report(db_path),
+                    "coach_both": coach_report.coach_report(db_path, results="both"),
                     "review": review.review_payload(db_path),
                     "review_deck": review.review_payload(db_path, deck="Boros Mouse"),
                     "review_wins": review.review_payload(db_path, result="win"),
@@ -196,6 +197,9 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     assert unlimited["coach_all"]["games"] > limit
     # The deck report's losses are read in more than one slice of ids.
     assert len(unlimited["coach_all"]["loss_games"]) > 40
+    # And its wins, asked for beside the losses.
+    assert len(unlimited["coach_both"]["win_games"]) > 40
+    assert unlimited["coach_both"]["loss_games"] == unlimited["coach_all"]["loss_games"]
     assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
     # The Review page reads every loss, its reasons and its tags in slices.
     assert unlimited["review"]["losses"] > 40

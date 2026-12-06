@@ -1,19 +1,24 @@
-/** The losses: page 1's table of the newest, and page 2 onward, every loss with its notes. */
+/**
+ * The listed games (losses, wins or both): page 1's table of the newest, and
+ * page 2 onward, every listed game with its notes. With both listed, each row
+ * starts with a W or an L in the win / loss colour.
+ */
 import { Page, Text, View } from '@react-pdf/renderer';
 import { TEXT_FONT } from '../../share/pdf/fonts';
 import { MARGIN } from '../../share/pdf/layout';
 import { ColorPips } from '../../share/pdf/parts';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachChrome, FOOTER_SPACE, RUNNING_TOP } from './chrome';
-import type { CoachLossRow, CoachReportModel } from './model';
+import type { CoachGameRow, CoachReportModel } from './model';
 
 /** Fixed column widths; the opponent deck takes what is left. */
-const COLS = { date: 38, order: 32, mull: 26, turns: 28, ending: 74, life: 38, lands: 50, flags: 66 };
+const COLS = { result: 22, date: 38, order: 32, mull: 26, turns: 28, ending: 96, life: 38, lands: 50, flags: 66 };
 
-function Head({ t, flags }: { t: ReportTheme; flags: boolean }) {
+function Head({ t, flags, marks }: { t: ReportTheme; flags: boolean; marks: boolean }) {
   const cell = { fontSize: 7, fontWeight: 700, color: t.muted, letterSpacing: 0.3 } as const;
   return (
     <View style={{ flexDirection: 'row', backgroundColor: t.surface, borderBottomWidth: 0.75, borderBottomColor: t.border, paddingVertical: 4, paddingHorizontal: 5 }}>
+      {marks ? <Text style={{ ...cell, width: COLS.result }}>W/L</Text> : null}
       <Text style={{ ...cell, width: COLS.date }}>Date</Text>
       <Text style={{ ...cell, flex: 1 }}>Opponent deck</Text>
       <Text style={{ ...cell, width: COLS.order }}>Order</Text>
@@ -27,9 +32,24 @@ function Head({ t, flags }: { t: ReportTheme; flags: boolean }) {
   );
 }
 
-function Row({ t, row, flags, withNote, tint }: { t: ReportTheme; row: CoachLossRow; flags: boolean; withNote: boolean; tint: boolean }) {
+function Row({
+  t,
+  row,
+  flags,
+  withNote,
+  tint,
+  marks,
+}: {
+  t: ReportTheme;
+  row: CoachGameRow;
+  flags: boolean;
+  withNote: boolean;
+  tint: boolean;
+  marks: boolean;
+}) {
   const cell = { fontSize: 8, color: t.text } as const;
   const noted = withNote && (row.note || row.tags.length);
+  const win = row.result === 'win';
   return (
     <View
       wrap={false}
@@ -38,10 +58,11 @@ function Row({ t, row, flags, withNote, tint }: { t: ReportTheme; row: CoachLoss
         borderBottomColor: t.rowLine,
         paddingVertical: 3.4,
         paddingHorizontal: 5,
-        backgroundColor: noted && tint ? t.dangerBg : undefined,
+        backgroundColor: noted && tint ? (win ? t.successBg : t.dangerBg) : undefined,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        {marks ? <Text style={{ ...cell, width: COLS.result, fontWeight: 800, color: win ? t.success : t.danger }}>{win ? 'W' : 'L'}</Text> : null}
         <Text style={{ ...cell, width: COLS.date, color: t.muted }}>{row.date}</Text>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
           <Text style={{ ...cell, fontWeight: 600, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1, marginRight: 4 }}>{row.opponent}</Text>
@@ -52,7 +73,7 @@ function Row({ t, row, flags, withNote, tint }: { t: ReportTheme; row: CoachLoss
         </Text>
         <Text style={{ ...cell, width: COLS.mull, textAlign: 'right', paddingRight: 6 }}>{row.mulligans}</Text>
         <Text style={{ ...cell, width: COLS.turns, textAlign: 'right', paddingRight: 6 }}>{row.turns}</Text>
-        <Text style={{ ...cell, width: COLS.ending, maxLines: 1, textOverflow: 'ellipsis' }}>{row.ending}</Text>
+        <Text style={{ ...cell, width: COLS.ending, paddingRight: 6, maxLines: 1, textOverflow: 'ellipsis' }}>{row.ending}</Text>
         <Text style={{ ...cell, width: COLS.life }}>{row.life}</Text>
         <Text style={{ ...cell, width: COLS.lands }}>{row.lands}</Text>
         {flags ? (
@@ -62,7 +83,7 @@ function Row({ t, row, flags, withNote, tint }: { t: ReportTheme; row: CoachLoss
         ) : null}
       </View>
       {noted ? (
-        <View style={{ marginLeft: COLS.date, marginTop: 2.5, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+        <View style={{ marginLeft: COLS.date + (marks ? COLS.result : 0), marginTop: 2.5, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
           {row.note ? <Text style={{ fontSize: 8, color: t.text, lineHeight: 1.35, marginRight: 6 }}>{`“${row.note}”`}</Text> : null}
           {row.tags.map((tag) => (
             <Tag key={tag} t={t} text={tag} />
@@ -95,34 +116,46 @@ export function Tag({ t, text }: { t: ReportTheme; text: string }) {
 }
 
 /**
- * A table of losses: page 1's newest in a framed box, or page 2's every loss
- * with its note under it, running over pages with its head on each.
+ * A table of listed games: page 1's newest in a framed box, or page 2's every
+ * one with its note under it, running over pages with its head on each.
+ * `marks` adds the W / L column (wins and losses listed together).
  */
-export function LossTable({ t, rows, withNotes, runsOn = false }: { t: ReportTheme; rows: CoachLossRow[]; withNotes: boolean; runsOn?: boolean }) {
+export function GameTable({
+  t,
+  rows,
+  withNotes,
+  marks = false,
+  runsOn = false,
+}: {
+  t: ReportTheme;
+  rows: CoachGameRow[];
+  withNotes: boolean;
+  marks?: boolean;
+  runsOn?: boolean;
+}) {
   const flags = rows.some((row) => row.flags.length);
-  // A noted loss is tinted among the others; a list of noted losses only is not.
+  // A noted game is tinted among the others (in its result's colour); a list of noted games only is not.
   const tint = rows.some((row) => !row.note && !row.tags.length);
   const frame = runsOn ? { borderTopWidth: 0.75, borderTopColor: t.border } : { borderWidth: 0.75, borderColor: t.border, borderRadius: 5 };
   return (
     <View style={frame}>
       <View fixed={runsOn}>
-        <Head t={t} flags={flags} />
+        <Head t={t} flags={flags} marks={marks} />
       </View>
       {rows.map((row) => (
-        <Row key={row.gameId} t={t} row={row} flags={flags} withNote={withNotes} tint={tint} />
+        <Row key={row.gameId} t={t} row={row} flags={flags} withNote={withNotes} tint={tint} marks={marks} />
       ))}
     </View>
   );
 }
 
-/** Page 2 onward: every loss the report lists, newest first. */
+/** Page 2 onward: every game the report lists (losses, wins or both), newest first. */
 export function CoachLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
-  if (!m.losses.length) return null;
-  const allListed = m.losses.length === m.lossCount;
-  const title = allListed ? 'Every loss' : 'Losses with your notes';
-  const right = allListed
-    ? `${m.losses.length} loss${m.losses.length === 1 ? '' : 'es'} · newest first`
-    : `${m.losses.length} of ${m.lossCount} losses · newest first`;
+  if (!m.games.length) return null;
+  const allListed = m.games.length === m.gameCount;
+  const title = allListed ? m.words.every : m.words.noted;
+  const count = (n: number) => `${n} ${n === 1 ? m.words.one : m.words.many}`;
+  const right = allListed ? `${count(m.games.length)} · newest first` : `${m.games.length} of ${count(m.gameCount)} · newest first`;
   return (
     <Page
       size="LETTER"
@@ -132,7 +165,7 @@ export function CoachLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
         <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>{title}</Text>
         <Text style={{ fontSize: 8, color: t.muted }}>{right}</Text>
       </View>
-      <LossTable t={t} rows={m.losses} withNotes runsOn />
+      <GameTable t={t} rows={m.games} withNotes marks={m.marks} runsOn />
       <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 6 }}>
         Life is yours, then your opponent&apos;s, when the game ended. Lands are the lands seen against the number the deck&apos;s land count makes
         likely. Streak is a run of land draws long enough to be unlikely.

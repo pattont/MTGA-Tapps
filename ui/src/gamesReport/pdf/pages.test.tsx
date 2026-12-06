@@ -34,7 +34,7 @@ vi.mock('@react-pdf/renderer', () => {
   };
 });
 
-import { gamesReportModel, type GamesReportOptions } from '../gamesReportModel';
+import { gamesReportModel, selectGames, type GamesReportOptions } from '../gamesReportModel';
 import { gameRow, gameRows, opponentNameOf } from '../testRows';
 import { GamesReport } from './GamesReport';
 
@@ -122,11 +122,36 @@ describe('games report pages', () => {
   });
 
   it('says on page 1 and over the list when the report holds only the newest games', () => {
-    const pages = pagesOf(gamesReportModel(gameRows(25), { days: 30, cut: { newest: 25, of: 60 } }, options()));
-    expect(pages[0]).toContain('Every figure on this page is over the newest 25 of the 60 games in this period, not all of them.');
-    expect(pages[0]).toContain('newest 25 of 60');
-    expect(pages[0]).toContain('The newest 25 games follow, newest first.');
+    const pages = pagesOf(gamesReportModel(gameRows(25), { cut: { newest: 25, of: 60 } }, options()));
+    expect(pages[0]).toContain('Your games');
+    expect(pages[0]).toContain('All decks · Newest 25 games · ');
+    expect(pages[0]).not.toContain('Last 30 days');
+    expect(pages[0]).toContain('Every figure on this page is over your newest 25 games, not all 60.');
+    expect(pages[0]).toContain('Your newest 25 games follow, newest first.');
     expect(pages[1]).toContain('Newest 25 games');
     expect(pages[1]).toContain('25 of 60 games · newest first');
+  });
+
+  it('draws a losses-only page 1 with shares, and no record, win rate or form', () => {
+    const picked = selectGames(gameRows(200), 'loss', 25);
+    const pages = pagesOf(gamesReportModel(picked.rows, { result: 'loss', cut: picked.cut }, options()));
+    const [pageOne] = pages;
+    for (const text of ['Your losses', 'Newest 25 losses', 'GAMES', 'Losses only', 'ON THE PLAY', 'ON THE DRAW', 'MULLIGANED', 'GAME LENGTH', 'Share', 'of losses', 'Losses only, so there is no record or win rate']) {
+      expect(pageOne).toContain(text);
+    }
+    for (const text of ['WIN RATE', 'RECORD', 'FORM ·', 'W–L', '% won', '% of games']) {
+      expect(pageOne).not.toContain(text);
+    }
+    expect(pages[1]).toContain('Newest 25 losses');
+    expect(pages.join('\n')).not.toContain('Zibbleworth');
+  });
+
+  it('words a wins-only period over the list', () => {
+    const rows = gameRows(60).filter((row) => row.outcome === 'win');
+    const pages = pagesOf(gamesReportModel(rows, { days: 30, result: 'win' }, options({ include: { summary: false, games: true } })));
+    expect(pages[0]).toContain('Your wins');
+    expect(pages[0]).toContain('Last 30 days · wins only');
+    expect(pages[0]).toContain('Every win');
+    expect(pages[0]).toContain(`${rows.length} wins · newest first`);
   });
 });

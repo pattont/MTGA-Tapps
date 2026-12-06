@@ -50,9 +50,38 @@ describe('deck report file names', () => {
     expect(coachFileBase({ deck: '日本語', until: null })).toBe('all-decks-report');
   });
 
-  it('names a games report after the deck, or all decks, and the newest game', () => {
-    expect(gamesFileBase({ deck: 'Gearwright Artifacts (X)', newest: '2026-11-23T21:40:00' })).toBe('gearwright-artifacts-x-games-2026-11-23');
-    expect(gamesFileBase({ deck: null, newest: '2026-01-02 08:00:00' })).toBe('all-decks-games-2026-01-02');
-    expect(gamesFileBase({ deck: '', newest: null })).toBe('all-decks-games');
+});
+
+describe('games report file names', () => {
+  it('starts with games, then the range and the newest game, never "all-decks"', () => {
+    expect(gamesFileBase({ days: 30, newestGame: '2026-12-06T21:40:00' })).toBe('games-last-30-days-2026-12-06');
+    expect(gamesFileBase({ days: 7, newestGame: '2026-12-06 08:00:00' })).toBe('games-last-7-days-2026-12-06');
+    expect(gamesFileBase({ days: 90, newestGame: '2026-12-06' })).toBe('games-last-90-days-2026-12-06');
+    expect(gamesFileBase({ newestGame: '2026-12-06' })).toBe('games-all-time-2026-12-06');
+    expect(gamesFileBase({ days: 1, newestGame: '2026-12-06' })).toBe('games-today-2026-12-06');
+    expect(gamesFileBase({ days: 30, newestGame: null })).toBe('games-last-30-days');
+    expect(gamesFileBase({ deck: '', newestGame: '2026-12-06' })).not.toContain('all-decks');
+  });
+
+  it('names the newest N, the result alone and the deck only when the page has one', () => {
+    expect(gamesFileBase({ newest: 25, result: 'loss', newestGame: '2026-12-06T10:00:00' })).toBe('games-newest-25-losses-2026-12-06');
+    expect(gamesFileBase({ deck: 'Boros Mice', result: 'win', newestGame: '2026-12-06' })).toBe('games-boros-mice-all-time-wins-2026-12-06');
+    expect(gamesFileBase({ deck: 'Gearwright Artifacts (X)', days: 30, newestGame: '2026-11-23' })).toBe('games-gearwright-artifacts-x-last-30-days-2026-11-23');
+    expect(gamesFileBase({ deck: 'Café Combo', newest: 10, newestGame: '2026-11-23' })).toBe('games-cafe-combo-newest-10-2026-11-23');
+  });
+
+  it('writes a From–To range as its dates and leaves the newest game out after it', () => {
+    expect(gamesFileBase({ since: '2026-03-01', until: '2026-04-02', newestGame: '2026-04-01' })).toBe('games-2026-03-01-to-2026-04-02');
+    expect(gamesFileBase({ since: '2026-03-01', newestGame: '2026-04-01' })).toBe('games-from-2026-03-01');
+    expect(gamesFileBase({ until: '2026-04-02', result: 'loss', newestGame: '2026-04-01' })).toBe('games-to-2026-04-02-losses');
+    // A range wins over "last N days"; the newest N wins over both.
+    expect(gamesFileBase({ days: 30, since: '2026-03-01', until: '2026-04-02' })).toBe('games-2026-03-01-to-2026-04-02');
+    expect(gamesFileBase({ newest: 50, days: 30, newestGame: '2026-04-01' })).toBe('games-newest-50-2026-04-01');
+  });
+
+  it('keeps the name safe: lower case, no accents, no odd characters', () => {
+    const name = gamesFileBase({ deck: '  Ünïcode / Deck!! ', days: 30, newestGame: '2026-12-06' });
+    expect(name).toBe('games-unicode-deck-last-30-days-2026-12-06');
+    expect(gamesFileBase({ deck: '日本語', newestGame: null })).toBe('games-all-time');
   });
 });

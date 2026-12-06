@@ -31,7 +31,8 @@ import {
   storeDeckSort,
   type DeckSort,
 } from './deckColumns';
-import { makeRecentGameColumns, type RecentGameWithDrawQuality } from './recentGameColumns';
+import { makeRecentGameColumns } from './recentGameColumns';
+import { MatchRecordDetail } from './components/MatchRecordDetail';
 import { CardDetailPage } from './components/CardDetailPage';
 import { ColorPips } from './components/ColorPips';
 import { ColorSelect } from './components/ColorSelect';
@@ -75,7 +76,7 @@ import { auditNavItems, resetNavItems,
   challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, decksNavItems, matchupNavItems, opponentNavItems,
   opponentsNavItems, liveNavItems, replayNavItems, reviewNavItems, reviewWinsNavItems, settingsNavItems, streamKitNavItems } from './nav';
 import { quickFilterPredicate } from './quickFilters';
-import { matchOutcome, matchScore, type MatchTally } from './matchResult';
+import { groupRecentGames } from './matchRollup';
 import { FormatQuickFilters } from './components/FormatQuickFilters';
 import { RouteFiltersContext } from './routeFilters';
 import {
@@ -107,95 +108,18 @@ import {
   reviewRouteHash,
 } from './routes';
 import { scrollToReturnPlace, takeReturnPlace } from './returnSection';
+import { importOrReload, reloadIfBuildChanged } from './staleBuild';
 import './styles.css';
 
 const loadReplayPage = () => import('./replay/components/ReplayPage');
-const ReplayPage = lazy(loadReplayPage);
+// Opening it from a page left open across an update reloads the page; warming it up never does.
+const ReplayPage = lazy(() => importOrReload(loadReplayPage));
 import { getInitialTheme, hasStoredTheme, persistTheme, systemTheme, type ThemeName } from './theme';
 
 type LoadState =
   | { status: 'loading' }
   | { status: 'loaded'; snapshot: DashboardSnapshot; lastUpdated: string; refreshError?: string }
   | { status: 'error'; message: string };
-
-/** WUBRG-ordered union of opponent color strings ("C" only when everything
-    seen was colorless — it's noise next to real colors). */
-function unionColors(values: Array<string | undefined>): string {
-  const seen = new Set(values.flatMap((value) => (value ? value.split('') : [])));
-  const colored = ['W', 'U', 'B', 'R', 'G']
-    .filter((color) => seen.has(color))
-    .join('');
-  if (colored) {
-    return colored;
-  }
-  return seen.has('C') ? 'C' : '';
-}
-
-/** A Bo3 rollup's flyout line: the game score, and a note when the match ended early. */
-function MatchRecordDetail({ row }: { row: MatchTally }) {
-  const { score, note } = matchScore(row);
-  return (
-    <div className="match-record-detail">
-      {note ? 'Game score:' : 'Match record:'} <strong>{score}</strong>
-      {note ? `. ${note}` : null}
-    </div>
-  );
-}
-
-function sumOrNull(values: Array<number | null | undefined>): number | null {
-  const present = values.filter((value): value is number => value !== null && value !== undefined);
-  return present.length ? present.reduce((total, value) => total + value, 0) : null;
-}
-
-/**
- * Collapse the games of each Bo3 match into one rollup row with the
- * individual games nested beneath it. Bo1 games pass through untouched.
- */
-function groupRecentGames(rows: RecentGameWithDrawQuality[]): RecentGameWithDrawQuality[] {
-  const grouped: RecentGameWithDrawQuality[] = [];
-  const matchRowByMatchId = new Map<string, RecentGameWithDrawQuality>();
-  for (const row of rows) {
-    const matchId = row.match_id;
-    if (!matchId || (row.best_of ?? 1) <= 1) {
-      grouped.push(row);
-      continue;
-    }
-    const subRow = { ...row, game_label: `Game ${row.game_number ?? '?'}` };
-    const existing = matchRowByMatchId.get(matchId);
-    if (existing?.sub_games) {
-      existing.sub_games.push(subRow);
-      continue;
-    }
-    const matchRow: RecentGameWithDrawQuality = { ...row, match_row: true, sub_games: [subRow] };
-    matchRowByMatchId.set(matchId, matchRow);
-    grouped.push(matchRow);
-  }
-  for (const matchRow of matchRowByMatchId.values()) {
-    const games = (matchRow.sub_games ?? []).sort(
-      (a, b) => (a.game_number ?? 0) - (b.game_number ?? 0),
-    );
-    matchRow.sub_games = games;
-    const first = games[0];
-    Object.assign(matchRow, {
-      game_id: first?.game_id ?? matchRow.game_id,
-      started_at: first?.started_at ?? matchRow.started_at,
-      outcome: matchOutcome(matchRow, matchRow.outcome),
-      opp_colors: unionColors(games.map((game) => game.opp_colors)),
-      mulligans: sumOrNull(games.map((game) => game.mulligans)),
-      total_turns: sumOrNull(games.map((game) => game.total_turns)),
-      duration_seconds: sumOrNull(games.map((game) => game.duration_seconds)),
-      cards_seen: sumOrNull(games.map((game) => game.cards_seen)),
-      lands_seen: sumOrNull(games.map((game) => game.lands_seen)),
-      is_flood: games.some((game) => game.is_flood),
-      is_screw: games.some((game) => game.is_screw),
-      is_land_streak: games.some((game) => game.is_land_streak),
-    });
-    const cards = matchRow.cards_seen;
-    const lands = matchRow.lands_seen;
-    matchRow.land_seen_pct = cards && lands !== null ? (100 * lands) / cards : null;
-  }
-  return grouped;
-}
 
 const SNAPSHOT_REFRESH_MS = 20_000;
 const DASHBOARD_TITLE = 'Performance Overview';
@@ -749,8 +673,16 @@ export default function App() {
   );
 
   useEffect(() => {
+    let lastPage = window.location.hash.split('?')[0];
     function onHashChange() {
       const nextHash = window.location.hash;
+      // Moving to another page is the moment to pick up a new build: a page
+      // left open across an update cannot load its lazy parts any more.
+      const page = nextHash.split('?')[0];
+      if (page !== lastPage) {
+        lastPage = page;
+        void reloadIfBuildChanged();
+      }
       setRouteHash(nextHash);
       const dashboardFilters = parseDashboardRouteFilters(nextHash);
       if (dashboardFilters) {

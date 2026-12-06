@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coachReportModel, LATEST_LOSSES, periodText, type CoachReportOptions } from './model';
-import { coachData, coachLoss } from './testData';
+import { coachReportModel, LATEST_GAMES, periodText, type CoachReportOptions } from './model';
+import { coachBothData, coachData, coachLoss } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
   theme: 'light',
@@ -63,12 +63,12 @@ describe('deck report model', () => {
   it('lists every loss, newest first, ten of them on page 1', () => {
     const data = coachData();
     const model = coachReportModel(data, options());
-    expect(model.losses).toHaveLength(data.loss_games.length);
-    expect(model.losses.map((row) => row.gameId)).toEqual(data.loss_games.map((loss) => loss.game_id));
-    expect(model.latestLosses).toHaveLength(LATEST_LOSSES);
+    expect(model.games).toHaveLength(data.loss_games.length);
+    expect(model.games.map((row) => row.gameId)).toEqual(data.loss_games.map((loss) => loss.game_id));
+    expect(model.latestGames).toHaveLength(LATEST_GAMES);
     expect(model.pageNote).toBe('Page 2: all 19 losses.');
-    expect(model.notedLosses?.map((row) => row.gameId)).toEqual(['game-1', 'game-4']);
-    const row = model.losses[1];
+    expect(model.notedGames?.map((row) => row.gameId)).toEqual(['game-1', 'game-4']);
+    const row = model.games[1];
     expect(row).toMatchObject({
       date: '22 Nov',
       opponent: 'Rakdos Aggro',
@@ -81,18 +81,18 @@ describe('deck report model', () => {
       tags: ['Shuffler'],
     });
     // A loss without a deck name reads as its colours' name.
-    expect(model.losses[5].opponent).toBe('Rakdos');
-    expect(model.losses[5].flags).toEqual(['Screw', 'Streak']);
+    expect(model.games[5].opponent).toBe('Rakdos');
+    expect(model.games[5].flags).toEqual(['Screw', 'Streak']);
   });
 
   it('lists only the noted losses, or none, as chosen', () => {
     const notes = coachReportModel(coachData(), options({ include: { summary: true, losses: 'notes', turnTables: true } }));
-    expect(notes.losses.map((row) => row.gameId)).toEqual(['game-1', 'game-4']);
+    expect(notes.games.map((row) => row.gameId)).toEqual(['game-1', 'game-4']);
     expect(notes.pageNote).toBe('Page 2: the 2 losses with your notes. Then each loss turn by turn.');
     expect(notes.turnGameIds).toEqual(['game-1', 'game-4']);
     const none = coachReportModel(coachData(), options({ include: { summary: true, losses: 'none', turnTables: true } }));
-    expect(none.losses).toEqual([]);
-    expect(none.notedLosses).toBeNull();
+    expect(none.games).toEqual([]);
+    expect(none.notedGames).toBeNull();
     expect(none.turnGameIds).toEqual([]);
     const noSummary = coachReportModel(coachData(), options({ include: { summary: false, losses: 'all', turnTables: false } }));
     expect(noSummary.summary).toBeNull();
@@ -103,7 +103,7 @@ describe('deck report model', () => {
     data.loss_games[0] = coachLoss(0, { note: 'Opponent kept seven and curved out.', tags: ['Opponent'] });
     const model = coachReportModel(data, options());
     const text = JSON.stringify(model);
-    expect(model.losses[0].note).toBe('Opponent kept seven and curved out.');
+    expect(model.games[0].note).toBe('Opponent kept seven and curved out.');
     expect(text).not.toMatch(/player_name|display_name/);
     expect(coachReportModel(data, options({ hideNames: false })).footerNote).toBe("Opponents' names shown · Game dates are local time");
   });
@@ -197,5 +197,118 @@ describe('saved AI Coach answers', () => {
     ]);
     expect(model.pageNote).toContain('1 saved AI Coach answer in full after the losses.');
     expect(coachReportModel(coachData({ losses_review }), opts(false)).lossesReview).toBeNull();
+  });
+});
+
+describe('wins, losses or both', () => {
+  const pick = (results: 'losses' | 'wins' | 'both', extra: Partial<CoachReportOptions['include']> = {}) =>
+    options({ include: { summary: true, losses: 'all', turnTables: false, results, ...extra } });
+
+  it('lists the losses alone by default, even when the payload has wins', () => {
+    const plain = coachReportModel(coachData(), options());
+    const withWins = coachReportModel(coachBothData(), options());
+    expect(withWins.results).toBe('losses');
+    expect(withWins.marks).toBe(false);
+    expect(withWins.games.map((row) => row.gameId)).toEqual(plain.games.map((row) => row.gameId));
+    expect(withWins.games.every((row) => row.result === 'loss')).toBe(true);
+    expect(withWins.words.latest).toBe('Latest losses');
+    expect(withWins.pageNote).toBe(plain.pageNote);
+  });
+
+  it('lists the wins, newest first, in the wins’ words', () => {
+    const data = coachBothData();
+    const model = coachReportModel(data, pick('wins'));
+    expect(model.games.map((row) => row.gameId)).toEqual(data.win_games!.map((game) => game.game_id));
+    expect(model.games.every((row) => row.result === 'win')).toBe(true);
+    expect(model.gameCount).toBe(6);
+    expect(model.pageNote).toBe('Page 2: all 6 wins.');
+    expect(model.words).toMatchObject({ latest: 'Latest wins', noted: 'Wins with your notes', every: 'Every win', none: 'No wins in this period.' });
+    expect(model.notedGames?.map((row) => row.gameId)).toEqual(['win-1']);
+    expect(model.games[0]).toMatchObject({
+      ending: 'opp. conceded',
+      life: '12–9',
+      headline: '23 Nov · vs Rakdos Aggro · turn 8 · opponent conceded',
+      title: '23 Nov · vs Rakdos Aggro',
+    });
+    expect(model.games[1].ending).toBe('opp. reached 0 life');
+    const notes = coachReportModel(data, pick('wins', { losses: 'notes', turnTables: true }));
+    expect(notes.pageNote).toBe('Page 2: the 1 win with your notes. Then each win turn by turn.');
+    expect(notes.turnGameIds).toEqual(['win-1']);
+    expect(coachReportModel(coachBothData({ win_games: [] }), pick('wins')).words.none).toBe('No wins in this period.');
+  });
+
+  it('merges both into one list, newest first, each marked won or lost', () => {
+    const model = coachReportModel(coachBothData(), pick('both'));
+    expect(model.marks).toBe(true);
+    expect(model.games).toHaveLength(25);
+    expect(model.games.slice(0, 5).map((row) => [row.gameId, row.result])).toEqual([
+      ['win-0', 'win'],
+      ['game-0', 'loss'],
+      ['game-1', 'loss'],
+      ['win-1', 'win'],
+      ['game-2', 'loss'],
+    ]);
+    expect(model.latestGames).toHaveLength(LATEST_GAMES);
+    expect(model.pageNote).toBe('Page 2: all 6 wins and 19 losses.');
+    expect(model.words).toMatchObject({ latest: 'Latest games', noted: 'Games with your notes', every: 'Every win and loss' });
+    expect(model.games[0].headline).toBe('23 Nov · Won vs Rakdos Aggro · turn 8 · opponent conceded');
+    expect(model.games[1].headline).toBe('23 Nov · Lost vs Selesnya Counters · turn 8 · you conceded');
+    expect(model.games[0].title).toBe('23 Nov · Won vs Rakdos Aggro');
+    expect(model.notedGames?.map((row) => row.gameId)).toEqual(['game-1', 'win-1', 'game-4']);
+    const notes = coachReportModel(coachBothData(), pick('both', { losses: 'notes', turnTables: true }));
+    expect(notes.pageNote).toBe('Page 2: the 3 games with your notes. Then each game turn by turn.');
+  });
+
+  it("prints a win's saved review with the wins, and the losses review only with the losses", () => {
+    const review = (gameId: string, startedAt: string) => ({
+      game_id: gameId,
+      started_at: startedAt,
+      opponent_deck: 'Rakdos Aggro',
+      colors: 'BR',
+      provider: 'openai',
+      provider_label: 'OpenAI',
+      model: 'gpt-6-luna',
+      created_at: '2026-12-01T21:40:00',
+      status: 'structured' as const,
+      question: null,
+      verdict: 'A clean race.',
+      answer: null,
+      moments: [],
+      takeaways: [],
+      text: null,
+    });
+    const losses_review = {
+      provider: 'openai',
+      provider_label: 'OpenAI',
+      model: 'gpt-6-luna',
+      created_at: '2026-12-01T21:52:00',
+      status: 'structured' as const,
+      losses_sent: 2,
+      losses_total: 19,
+      summary: 'Control decks outlast you.',
+      patterns: [],
+      luck_note: null,
+      next_steps: [],
+      text: null,
+      games: [],
+    };
+    const data = coachBothData({
+      reviews: [review('game-1', '2026-11-22T20:11:00')],
+      win_reviews: [review('win-0', '2026-11-23T21:00:00')],
+      losses_review,
+    });
+    const both = coachReportModel(data, pick('both', { reviews: true }));
+    expect(both.reviews.map((row) => [row.gameId, row.heading])).toEqual([
+      ['win-0', '23 Nov · Won vs Rakdos Aggro'],
+      ['game-1', '22 Nov · Lost vs Rakdos Aggro'],
+    ]);
+    expect(both.lossesReview).not.toBeNull();
+    expect(both.pageNote).toBe('Page 2: all 6 wins and 19 losses. 3 saved AI Coach answers in full after the games.');
+    const wins = coachReportModel(data, pick('wins', { reviews: true }));
+    expect(wins.reviews.map((row) => [row.gameId, row.heading])).toEqual([['win-0', '23 Nov · vs Rakdos Aggro']]);
+    expect(wins.lossesReview).toBeNull();
+    const losses = coachReportModel(data, pick('losses', { reviews: true }));
+    expect(losses.reviews.map((row) => row.gameId)).toEqual(['game-1']);
+    expect(losses.lossesReview).not.toBeNull();
   });
 });

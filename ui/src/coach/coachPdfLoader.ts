@@ -5,11 +5,12 @@
  * the only import of it.
  */
 import type { CoachReportData } from './coachApi';
+import { PDF_MAKER_NOT_LOADED, pdfMakerError } from '../staleBuild';
 import type { CoachReportOptions } from './pdf/model';
 
 export type { CoachReportOptions } from './pdf/model';
 
-export const COACH_PDF_NOT_LOADED = 'Could not load the PDF maker. Reload the page and try again.';
+export const COACH_PDF_NOT_LOADED = PDF_MAKER_NOT_LOADED;
 
 /** Rejects with an Error whose message the dialog shows as it is. */
 export async function downloadCoachReport(data: CoachReportData, options: CoachReportOptions): Promise<void> {
@@ -17,8 +18,8 @@ export async function downloadCoachReport(data: CoachReportData, options: CoachR
   try {
     report = await import('./pdf');
   } catch (error) {
-    // A stale page after an update, or the dashboard gone.
-    throw new Error(COACH_PDF_NOT_LOADED, { cause: error });
+    // A page left open across an update (it says so), or the dashboard gone.
+    throw await pdfMakerError(error);
   }
   await report.downloadCoachReport(data, options);
 }

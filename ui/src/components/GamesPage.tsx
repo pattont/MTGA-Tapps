@@ -8,20 +8,17 @@ import {
 } from '../api';
 import { colorComboLabel } from '../colorCombos';
 import { countColorOptions, type ColorOption } from '../colorOptions';
-import { formatDateTime, formatDuration, formatNumber, outcomeLabel, outcomeTone, shortFormatLabel } from '../format';
+import { formatDateTime } from '../format';
+import { groupRecentGames } from '../matchRollup';
+import { makeRecentGameColumns, type RecentGameWithDrawQuality } from '../recentGameColumns';
+import { MatchRecordDetail } from './MatchRecordDetail';
 import { normalizeQuickFilterId, resolveQuickFilter } from '../quickFilters';
 import { FormatQuickFilters } from './FormatQuickFilters';
-import { gameRouteHash, gamesRouteHash } from '../routes';
-import { Badge } from './Badge';
-import { DrawStatusBadge } from './DrawStatusBadge';
-import { drawStatusSortValue } from '../drawStatus';
-import { ColorPips } from './ColorPips';
+import { gamesRouteHash } from '../routes';
 import { ColorSelect } from './ColorSelect';
-import { DeckLink } from './DeckLink';
-import { ReplayLink } from './ReplayLink';
 import { FilterBar } from './FilterBar';
 import { Section } from './Section';
-import { SortableTable, type Column } from './SortableTable';
+import { SortableTable } from './SortableTable';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
 import { GamesReportDialog, type GamesReportPeriod } from '../gamesReport/GamesReportDialog';
 import { rowsInView } from '../gamesReport/viewRows';
@@ -35,6 +32,7 @@ import {
   keepListed,
   matchGroups,
   pickAll,
+  selectionTally,
   toggleGame,
 } from '../editSelection';
 
@@ -44,86 +42,6 @@ type LoadState =
   | { status: 'loading' }
   | { status: 'loaded'; response: AllGamesResponse; refreshError?: string }
   | { status: 'error'; message: string };
-
-function landsSeenLabel(row: AllGamesRow): string {
-  const count = formatNumber(row.lands_seen);
-  return row.land_seen_pct === null || row.land_seen_pct === undefined
-    ? count
-    : `${count} (${Math.ceil(row.land_seen_pct)}%)`;
-}
-
-const columns: Column<AllGamesRow>[] = [
-  {
-    key: 'started_at',
-    header: 'Started',
-    render: (row) => <a href={gameRouteHash(row.game_id, '#/games')}>{formatDateTime(row.started_at)}</a>,
-    sortValue: (row) => row.started_at,
-  },
-  {
-    key: 'deck_name',
-    header: 'Deck',
-    render: (row) => <DeckLink deckName={row.deck_name} />,
-    sortValue: (row) => row.deck_name,
-  },
-  {
-    key: 'deck_colors',
-    header: 'Colors',
-    render: (row) => (row.deck_colors ? <ColorPips colors={row.deck_colors} /> : null),
-    sortValue: (row) => row.deck_colors ?? '',
-  },
-  {
-    key: 'format_label',
-    header: 'Format',
-    render: (row) => shortFormatLabel(row.format_label),
-    sortValue: (row) => row.format_label,
-  },
-  {
-    key: 'outcome',
-    header: 'Outcome',
-    render: (row) => <Badge tone={outcomeTone(row.outcome)}>{outcomeLabel(row.outcome)}</Badge>,
-    sortValue: (row) => row.outcome,
-    center: true,
-  },
-  {
-    key: 'opp_colors',
-    header: 'Opp',
-    render: (row) => <ColorPips colors={row.opp_colors} />,
-    sortValue: (row) => row.opp_colors ?? '',
-  },
-  {
-    key: 'is_flood',
-    header: 'Draw Status',
-    render: (row) => <DrawStatusBadge row={row} />,
-    sortValue: drawStatusSortValue,
-    center: true,
-  },
-  {
-    key: 'went_first',
-    header: 'Play/Draw',
-    render: (row) =>
-      row.went_first == null ? null : (
-        <Badge tone={row.went_first ? 'play' : 'drawside'}>{row.went_first ? 'Play' : 'Draw'}</Badge>
-      ),
-    sortValue: (row) => row.went_first ?? -1,
-    center: true,
-  },
-  { key: 'cards_seen', header: 'Cards Seen', numeric: true },
-  {
-    key: 'lands_seen',
-    header: 'Lands Seen',
-    render: (row) => landsSeenLabel(row),
-    sortValue: (row) => row.lands_seen,
-    numeric: true,
-  },
-  { key: 'total_turns', header: 'Turns', numeric: true },
-  {
-    key: 'duration_seconds',
-    header: 'Game Time',
-    render: (row) => formatDuration(row.duration_seconds),
-    sortValue: (row) => row.duration_seconds,
-    numeric: true,
-  },
-];
 
 /** The format pill in words for the Games Report ("Standard", "Standard · BO3"); none for All. */
 function quickFilterLabel(id: string): string | undefined {
@@ -136,17 +54,6 @@ function quickFilterLabel(id: string): string | undefined {
 function withPicked(options: ColorOption[], picked: string | undefined): ColorOption[] {
   if (!picked || options.some((option) => option.value === picked)) return options;
   return [{ value: picked, label: colorComboLabel(picked) ?? picked, games: 0 }, ...options];
-}
-
-function replayColumn(returnHash: string): Column<AllGamesRow> {
-  return {
-    key: 'replay',
-    header: '',
-    sortable: false,
-    render: (row) => (
-      <ReplayLink availability={row.replay} gameId={row.game_id} returnHash={returnHash} variant="icon" />
-    ),
-  };
 }
 
 export function GamesPage({
@@ -165,7 +72,7 @@ export function GamesPage({
   // page on screen for Select all, the confirmation's opener and the last result.
   const [editing, setEditing] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
-  const [pageRows, setPageRows] = useState<AllGamesRow[]>([]);
+  const [pageRows, setPageRows] = useState<RecentGameWithDrawQuality[]>([]);
   const [deleteOpener, setDeleteOpener] = useState<HTMLElement | null>(null);
   const [result, setResult] = useState('');
 
@@ -226,8 +133,12 @@ export function GamesPage({
     };
   }, [filters, retryToken]);
 
+  // Recent Games' columns: a game's page and replay come back to this list as it is filtered.
   const tableColumns = useMemo(
-    () => [...columns, replayColumn(gamesRouteHash({ ...filters, quick: quickFilter === 'all' ? undefined : quickFilter }))],
+    () =>
+      makeRecentGameColumns({
+        returnHash: gamesRouteHash({ ...filters, quick: quickFilter === 'all' ? undefined : quickFilter }),
+      }),
     [filters, quickFilter],
   );
   const loadedResponse = loadState.status === 'loaded' ? loadState.response : null;
@@ -257,6 +168,9 @@ export function GamesPage({
     () => rowsInView(rows, { quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors }),
     [filters.colors, filters.deckColors, quickFilter, rows],
   );
+  // The table: the games in view with each Best-of-3 match as one row, as Recent Games shows them
+  // (filtered per game first, then grouped). The Games Report keeps the per-game rows.
+  const tableRows = useMemo(() => groupRecentGames(visibleRows), [visibleRows]);
   // The color pickers offer the combinations of the games loaded; a picked one stays listed with none left.
   const deckColorChoices = useMemo(() => withPicked(countColorOptions(rows.map((row) => row.deck_colors)), filters.deckColors), [filters.deckColors, rows]);
   const oppColorChoices = useMemo(() => withPicked(countColorOptions(rows.map((row) => row.opp_colors)), filters.colors), [filters.colors, rows]);
@@ -286,9 +200,11 @@ export function GamesPage({
     setEditing(false);
     setPicked(new Set());
   }, []);
-  const pickedCount = shownPicked.size;
+  // The page's top rows: a page of 30 counts a Best-of-3 match once.
   const pageIds = pageRows.map((row) => row.game_id);
-  const selectionText = gameSelectionText(selected.size, pickedCount);
+  const selectionText = gameSelectionText(
+    selectionTally(rows, selected, visibleRows.map((row) => row.game_id)),
+  );
 
   if (loadState.status === 'loading') {
     return (
@@ -317,7 +233,7 @@ export function GamesPage({
       ) : null}
       <Section
         id="all-games-list"
-        description={`Every tracked game (${loadState.response.total} total), newest first.`}
+        description={`Every tracked game (${loadState.response.total} total), newest first. A Best-of-3 match is one row: open it for its games.`}
       >
         {!editing && onFiltersChange ? (
           <FilterBar
@@ -394,7 +310,7 @@ export function GamesPage({
             count={selected.size}
             countText={selectionText.count}
             note={selectionText.added}
-            emptyText="Tick the games to delete. A Best-of-3 match is deleted whole."
+            emptyText="Tick the games to delete. A Best-of-3 match is one row and is deleted whole, never one game of it."
             canSelectPage={pageIds.some((id) => !selected.has(id))}
             deleteText={`Delete ${selected.size === 1 ? '1 game' : `${selected.size.toLocaleString()} games`}`}
             onSelectNone={() => setPicked(new Set())}
@@ -435,7 +351,7 @@ export function GamesPage({
         ) : null}
         {deleteOpener ? (
           <DeleteGamesDialog
-            gameIds={[...shownPicked]}
+            gameIds={[...selected]}
             expectedCount={selected.size}
             returnFocus={deleteOpener}
             onClose={() => setDeleteOpener(null)}
@@ -453,16 +369,25 @@ export function GamesPage({
           pageSize={30}
           paginationControls="full"
           paginationKey={gamesRouteHash({ ...filters, quick: quickFilter })}
-          getRowKey={(row) => row.game_id}
+          getRowKey={(row) => (row.match_row ? `match:${row.match_id}` : row.game_id)}
+          getSubRows={(row) => row.sub_games}
+          renderDetailRow={(row) =>
+            // As on Recent Games: the match's game score in its flyout, and a note when it ended early.
+            row.match_row && row.match_wins !== null && row.match_wins !== undefined ? <MatchRecordDetail row={row} /> : null
+          }
           initialSort={{ key: 'started_at', direction: 'desc' }}
-          rows={visibleRows}
+          rows={tableRows}
           onPageRowsChange={setPageRows}
           selection={
             editing
               ? {
                   isSelected: (row) => selected.has(row.game_id),
                   onToggle: (row) => setPicked(toggleGame(shownPicked, row.game_id, groups)),
-                  label: (row) => `Select the ${row.deck_name} game of ${formatDateTime(row.started_at)}`,
+                  // A match row's box stands for every game of the match; its game rows have none.
+                  label: (row) =>
+                    row.match_row
+                      ? `Select the ${row.deck_name} Best-of-3 match of ${formatDateTime(row.started_at)}, every game of it`
+                      : `Select the ${row.deck_name} game of ${formatDateTime(row.started_at)}`,
                 }
               : undefined
           }

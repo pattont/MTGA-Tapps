@@ -377,3 +377,137 @@ def test_the_decks_losses_review_needs_the_feature_and_the_ask(tmp_path):
     ai_settings.save({"losses_review": False}, deck_llm.settings_path())
     off = coach_report.coach_report(db_path, deck=DECK, reviews=True)
     assert "losses_review" not in off and "losses_review_available" not in off
+
+
+#: The payload's keys before wins could be asked for: without ``results`` it has
+#: exactly these (no saved answers in the history).
+_LOSSES_KEYS = {
+    "deck",
+    "deck_colors",
+    "format",
+    "format_label",
+    "period",
+    "games",
+    "wins",
+    "losses",
+    "draws",
+    "win_rate",
+    "ranked",
+    "unranked",
+    "play",
+    "draw",
+    "flood_games",
+    "screw_games",
+    "normal_games",
+    "classified_games",
+    "flood_losses",
+    "screw_losses",
+    "deck_lands",
+    "deck_size",
+    "avg_turns",
+    "standouts",
+    "matchups",
+    "matchups_rest",
+    "loss_games",
+    "reviews",
+}
+
+
+def _with_win_note(db_path):
+    """A note, tags and a picked win reason on one win, all naming both players."""
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO game_annotations (game_id, note, tags, updated_at) VALUES "
+            "('b2-1', ?, ?, '2026-06-03T10:00:00')",
+            (f"{OPPONENT} kept a slow hand and {PLAYER} curved out.", f"Fast,{OPPONENT} again"),
+        )
+        conn.execute(
+            "INSERT INTO game_reasons (game_id, reason, created_at) VALUES "
+            "('b2-1', 'Played well', '2026-06-03T10:00:00')"
+        )
+
+
+def test_without_results_the_payload_is_the_losses_one(tmp_path):
+    from tests.test_sideboard_plans import _request
+
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    assert set(report) == _LOSSES_KEYS
+    assert report == coach_report.coach_report(db_path, deck=DECK, results="losses")
+    url = f"/api/coach-report?deck={DECK.replace(' ', '%20')}"
+    _, plain = _request(db_path, "GET", url)
+    _, losses = _request(db_path, "GET", f"{url}&results=losses")
+    _, unknown = _request(db_path, "GET", f"{url}&results=draws")
+    assert plain == losses == unknown
+    assert set(plain) == _LOSSES_KEYS
+
+
+def test_wins_are_read_as_the_losses_are(tmp_path):
+    db_path = _history(tmp_path)
+    _with_win_note(db_path)
+    report = coach_report.coach_report(db_path, deck=DECK, results="wins")
+    assert set(report) == _LOSSES_KEYS | {"results", "win_games", "win_reviews"}
+    assert report["results"] == "wins"
+    wins = report["win_games"]
+    assert len(wins) == report["wins"]
+    starts = [row["started_at"] for row in wins]
+    assert starts == sorted(starts, reverse=True)
+    # Every row has the losses' fields: the lands against expected, colours, the end.
+    assert set(wins[0]) == set(report["loss_games"][0])
+    # The losses are as they were.
+    assert report["loss_games"] == coach_report.coach_report(db_path, deck=DECK)["loss_games"]
+    noted = next(row for row in wins if row["note"])
+    assert noted["game_id"] == "b2-1"
+    assert noted["note"] == "Opponent kept a slow hand and you curved out."
+    # The tags, then the picked win reason.
+    assert noted["tags"] == ["Fast", "Opponent again", "Played well"]
+    for value in _walk(report):
+        if isinstance(value, str):
+            assert PLAYER not in value
+            assert OPPONENT not in value.replace("[Quillfeather's Charm]", "")
+    shown = coach_report.coach_report(db_path, deck=DECK, results="wins", hide_names=False)
+    noted = next(row for row in shown["win_games"] if row["note"])
+    assert noted["note"].startswith(OPPONENT)
+    assert PLAYER not in json.dumps(shown, ensure_ascii=False)
+
+    both = coach_report.coach_report(db_path, deck=DECK, results="both")
+    assert both["results"] == "both"
+    assert both["win_games"] == wins and both["loss_games"] == report["loss_games"]
+
+
+def test_saved_reviews_of_wins_come_with_the_wins(tmp_path):
+    from mtga_tracker import ai_settings, deck_llm
+
+    db_path = _history(tmp_path)
+    _save_review(db_path, "b2-1")
+    # The losses alone: no word of a win's review.
+    losses = coach_report.coach_report(db_path, deck=DECK, reviews=True)
+    assert "win_reviews" not in losses and "reviews_available" not in losses
+    report = coach_report.coach_report(db_path, deck=DECK, results="both", reviews=True)
+    assert report["win_reviews_available"] == 1 and report["reviews"] == []
+    [review] = report["win_reviews"]
+    assert review["game_id"] == "b2-1"
+    assert review["verdict"] == "Opponent raced you; turn 6 decided it."
+    # Not asked for: only the count.
+    plain = coach_report.coach_report(db_path, deck=DECK, results="wins")
+    assert plain["win_reviews"] == [] and plain["win_reviews_available"] == 1
+    ai_settings.save({"game_review": False}, deck_llm.settings_path())
+    off = coach_report.coach_report(db_path, deck=DECK, results="wins", reviews=True)
+    assert off["win_reviews"] == [] and "win_reviews_available" not in off
+
+
+def test_http_route_with_wins(tmp_path):
+    from tests.test_sideboard_plans import _request
+
+    db_path = _history(tmp_path)
+    _with_win_note(db_path)
+    url = f"/api/coach-report?deck={DECK.replace(' ', '%20')}"
+    status, body = _request(db_path, "GET", f"{url}&results=both")
+    assert status == 200 and body["results"] == "both"
+    assert len(body["win_games"]) == body["wins"]
+    noted = next(row for row in body["win_games"] if row["note"])
+    assert noted["note"].startswith("Opponent kept")
+    _, wins = _request(db_path, "GET", f"{url}&results=wins&hide_names=0")
+    assert wins["results"] == "wins"
+    noted = next(row for row in wins["win_games"] if row["note"])
+    assert noted["note"].startswith(OPPONENT)

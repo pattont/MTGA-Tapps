@@ -367,7 +367,7 @@ Primary code paths:
   by `match_results`' rule (`match_finished`), else it is `left_out`; `inferred_matches`
   counts the counted ones settled from a 1-0 stop. The matches with a
   game in view are picked first, then all their games read (a match is judged whole).
-- `src/mtga_tracker/coach_report.py`: the deck report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0`
+- `src/mtga_tracker/coach_report.py`: the deck report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both`
   (`handle_get` answers `(status, bytes)`: the body is encoded once, through
   `cached_response`; read-only; `hide_names` defaults to 1). No AI: it works with every AI
   switch off, and only its saved answers follow the switches. One deck
@@ -401,7 +401,13 @@ Primary code paths:
   from game summaries, <model>, <date>", the patterns, luck, next steps and the key to the
   letters), and on page 1 when no game review is in it.
   `tests/test_scaling_tools.py` reads it over more games than SQLite binds, and
-  `scripts/dashboard_payloads.py` dumps it (`coach.deck`, `coach.days-30`).
+  `scripts/dashboard_payloads.py` dumps it (`coach.deck`, `coach.days-30`, `coach.both-30`).
+  `results` (`RESULTS`; left out, or anything but `wins` / `both`, is the losses, and the
+  payload and cache key are then byte for byte what they were) `wins` or `both` adds
+  `results`, `win_games` (`_loss_rows(outcome="win")`, the losses' reader: same fields,
+  name rule and tags with picked win reasons), `win_reviews` (with `reviews=1`) and
+  `win_reviews_available` (left out at 0), the wins' saved game reviews by
+  `_saved_reviews`; `loss_games` stays.
   `_loss_rows`' `tags` are the game's tags, then its picked review reasons that no tag
   already says (`review_store.tags_with_reasons`, by `fold`), through the same name rule
   (`with_reasons=False` leaves them out; the Review page does); with no reasons the
@@ -624,7 +630,12 @@ Primary code paths:
   and All Decks (`#/decks`, `components/AllDecksPage.tsx`, the Overview's Decks table
   through `deckColumns.tsx`, sidebar entry after All Games) have an Edit button that
   turns on `SortableTable`'s `selection` checkboxes (`components/EditSelection.tsx`'s
-  `SelectionBar`; ticking a Bo3 game ticks its match, `editSelection.ts`; Edit reads in
+  `SelectionBar`; ticking a Bo3 game ticks its match, `editSelection.ts`; on All Games a
+  Bo3 match is one row, so its box is on the match row and stands for every game of it,
+  its nested game rows have none (a single game of a Bo3 is never deleted), the request
+  carries every loaded game of a ticked match, and the bar counts games with the Bo3
+  matches among them and any game of them the filters hide (`selectionTally`,
+  `gameSelectionText`: "2 games selected · Includes 1 Best-of-3 match"); Edit reads in
   the loss red, `.edit-mode-button`, because it leads to deleting), and
   `components/DeleteDialogs.tsx` confirms from the preview. Both pages are laid out
   alike: the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
@@ -634,7 +645,12 @@ Primary code paths:
   `.list-toolbar`, the row right above the table: the format pills (`FormatQuickFilters`)
   on the left and the table's own actions on the right (`.list-toolbar-actions`: Edit,
   Deck Report, and on All Games the Games Report), bottoms level with the pills; in edit mode the `SelectionBar` takes the actions' place, directly
-  above the table. Never put a table's actions back in the filter row. All Decks has no
+  above the table. Never put a table's actions back in the filter row. All Games' table
+  is Recent Games' (`recentGameColumns.makeRecentGameColumns`, rolled up by
+  `matchRollup.groupRecentGames` after the row filter, the expander and the match's
+  `components/MatchRecordDetail.tsx` line); 30 rows a page count a match once, a match
+  sorts by its rollup's values, the count above it stays games, and the Games Report
+  still gets one row a game. All Decks has no
   search box of its own: picking a deck (`filters.deck`, in the address) shows that
   deck's row alone, filtered in the browser. The color filters are in the address too and
   filtered in the browser, exact combinations (`colorOptions.hasColors`): `mine=`
@@ -1072,13 +1088,15 @@ Primary code paths:
   older database's payloads are byte-identical); `match_wins`/`match_losses` stay game
   counts. Challenges' per-friend record (`dashboard.challenges`) uses
   `stored_or_ahead` (stored result, else more game wins, as before); the UI's rollups
-  (Recent Games' `groupRecentGames` in `App.tsx`, the opponent page's
-  `groupOpponentGames`) use `ui/src/matchResult.ts` `matchOutcome`, the same rule
+  (`ui/src/matchRollup.ts`: `groupRecentGames` for Recent Games and All Games,
+  `rollUpMatches` under the opponent page's `groupOpponentGames`) use
+  `ui/src/matchResult.ts` `matchOutcome`, the same rule
   (change both). A match still being played has no stored result and reads as before.
   When the stored result is not what the game score says (won game 1, then quit at the
-  sideboard screen), Recent Games' flyout reads "Game score: 1–0. Match lost: it ended
-  early." (`matchScore`) instead of "Match record: 1–0". All Games and the Challenges
-  list show one row a game, so they have no rollup to switch; the Challenges page's
+  sideboard screen), the Recent Games and All Games flyout reads "Game score: 1–0.
+  Match lost: it ended early." (`matchScore`, `components/MatchRecordDetail.tsx`)
+  instead of "Match record: 1–0". The Challenges list shows one row a game, so it has no
+  rollup to switch; the Challenges page's
   streaks and Bragging rights count games or the per-friend rows.
   Swaps are each later game's main deck against game 1 of the same match by
   `game_number`. One statement per name or participant-id slice, never per game.
@@ -1606,12 +1624,19 @@ Primary code paths:
   opened by a Deck Report button beside Copy Arena Deck on the deck page and in the row
   right above the table on All Decks and All Games, the shared export button in Deck
   Manager's orange, `.deck-report-button` (`--deck-manager-accent`): gold stays Copy
-  Arena Deck's, green Buy on Paper's): deck ("All decks" first), Period (7 / 30 / 90 /
+  Arena Deck's, green Buy on Paper's): deck (`components/DeckSelect.tsx`, FilterBar's
+  searchable picker, "All decks" first, with `floating`: its list is `position: fixed`
+  under the button so the dialog's scrolling body cannot clip it, and Esc while it is open
+  closes the list, never the dialog), Period (7 / 30 / 90 /
   All / From–To: the page's period when it has one, else the last 30 days; the page's
   format is passed through), Include (Summary and matchups;
-  Losses with notes and tags, all or only noted; each loss's turn table; Saved AI Coach
-  answers, offered only when `reviews_available` and off until ticked, which
-  asks again with `reviews=1`), Privacy (Hide
+  the listed games with notes and tags, with a Losses | Wins | Both switch under it
+  (Losses on every open; `results=` is sent only for wins or both, so the default request
+  is the old one) and its wording following the choice ("Wins, with your notes and tags",
+  "All wins", "Each win's turn-by-turn table"), all or only noted; each game's turn
+  table; Saved AI Coach answers, offered only when the listed games have some
+  (`reviews_available` with the losses, `win_reviews_available` with the wins, the losses
+  review with the losses) and off until ticked, which asks again with `reviews=1`), Privacy (Hide
   opponents' names, on every time it opens and never remembered; Show my name as
   <nickname>), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. Both
   report dialogs share `coach.css`: small-caps section headings (`.coach-field-label`; a
@@ -1626,14 +1651,22 @@ Primary code paths:
   running header, `CoachReport.tsx`, `render.ts`, `index.ts` `downloadCoachReport`)
   reuses `share/pdf`'s theme, fonts, `parts` (`Wordmark` is exported for it) and
   `TurnPages` (which takes `heading`, `chrome` and `top` for it; the game report passes
-  none). Letter, like the game report. Page 1: header, six tiles, What stands out, the
-  matchups with win bars beside the losses with notes (tinted cards), draw quality, the
-  ten newest losses (with saved AI Coach answers included, the newest one's teaser under
-  What stands out, `CoachReviews.tsx` `ReviewTeaser`); then every listed loss (head
+  none). Letter, like the game report. The listed games are `include.results` (`losses`
+  when left out: the report as it was): the model's `games` / `latestGames` /
+  `notedGames` / `gameCount` and `words` (every heading per choice: "Latest wins",
+  "Every win and loss"); with `both` the two lists merge newest first, `marks` adds a W / L
+  column in `success` / `danger` and "Won vs" / "Lost vs" to headlines, review headings
+  and turn-table headings. Page 1: header, six tiles, What stands out, the
+  matchups with win bars beside the listed games with notes (cards tinted by result: red a
+  loss, green a win), draw quality, the
+  ten newest listed games (with saved AI Coach answers included, the newest one's teaser under
+  What stands out, `CoachReviews.tsx` `ReviewTeaser`); then every listed game (head
   repeated on each page, a noted row tinted among the others), the AI Coach pages
-  (each headed with an AI mark and "An AI opinion from the game log, <model>, <date>",
+  (the losses review only with the losses; game reviews of the listed results, merged
+  newest first with both;
+  each headed with an AI mark and "An AI opinion from the game log, <model>, <date>",
   a game review drawn with the game report's `share/pdf/reviewParts.tsx`),
-  and, when ticked, each loss's turn table read from `/api/game` and
+  and, when ticked, each listed game's turn table read from `/api/game` and
   `/api/game/share` (four at a time; an unreadable game loses its table only). Footer:
   "Opponents' names hidden" (or shown) and "Tapps Tracker · tappstracker.com · n / N". No
   links and no images anywhere: the dashboard is on this computer only. Keep
@@ -1644,11 +1677,18 @@ Primary code paths:
   browser from All Games rows. `GamesReportDialog.tsx` (`{rows: AllGamesRow[], scope:
   {deck?, formatLabel?, days?, since?, until?, opponentColors?}, loadRows(period, signal),
   onClose, returnFocus}`; a `DeckModal` on the coach dialog's classes, `coach.css` plus
-  `gamesReport.css`). Period (7 / 30 / 90 days / All / From–To, the Deck Report's control;
-  it starts on the page's period when it is one of those or a From/To range, else on 30
-  days) and Games (All / Newest 10 / 25 / 50 / 100, starting on All: `cutNewest` keeps the
-  period's newest N). The page's deck, format pill and opponent colors always apply. On
-  the page's own period the dialog uses `rows` and asks for nothing; another period comes
+  `gamesReport.css`). Which games is one filter, two ways, never both: a By period |
+  Newest games switch with only the chosen one's choices under it (`.coach-nested`). By
+  period: 7 / 30 / 90 days / All / From–To (the Deck Report's control; it starts there, on
+  the page's period when it is one of those or a From/To range, else on 30 days), every
+  game of it. Newest games: 10 / 25 / 50 / 100 (starting on 25), the newest N of ALL time
+  that match the page's filters, read with `loadRows({})` (no read when the page is all
+  time). Result: Both / Wins / Losses (Both: every game, draws and unfinished ones
+  included; Wins or Losses: that outcome alone), applied before the cut
+  (`selectGames` = `rowsWithResult` then `cutNewest`), so Newest 25 with Losses is the last
+  25 losses; the newest buttons read "25 losses". The page's deck, format pill and
+  opponent colors always apply. On the page's own period the dialog uses `rows` and asks
+  for nothing; another period comes
   from `loadRows`, which GamesPage answers with `fetchAllGames({...filters, days, since,
   until})` and then `viewRows.rowsInView` (the format pill and color filter: the table's
   own rows go through the same function, so the report never disagrees with it). Only the
@@ -1656,19 +1696,31 @@ Primary code paths:
   the line says "Reading your games…", a failed read shows its message, and Download waits
   for the rows. Then Include (Summary, Every game; Download is disabled with neither or no
   games), Hide opponents' names (on every time it opens), Light/Dark starting on Dark,
-  "Saved as <file>.pdf"; nothing is remembered. The line (`scopeLine`) names what the
-  report holds: the dialog's period, the cut when it leaves games out ("50 games: All decks
-  · Last 30 days · Standard · newest 50 of 108 · 3 Nov – 1 Dec 2026"), and "in view" only
-  while it is exactly the table (page period, no cut). The file is
-  `share/fileName.gamesFileBase({deck, newest})`: `<deck or all-decks>-games-<yyyy-mm-dd>`,
-  the newest game's day in the report. `gamesReportModel.ts` is pure and holds every
+  "Saved as <file>.pdf"; nothing is remembered. The scope (`GamesReportScope`) carries the
+  period, `result` (`win` / `loss`, absent for both) and `cut` (`{newest, of}`, set only when
+  the newest N leaves games out; a Newest choice that leaves nothing out reads as All
+  time). The line (`scopeLine`) names what the report holds ("25 games: All decks · Newest
+  25 losses · 12 Oct – 1 Dec 2026", "Last 30 days · wins only", "All time"), and "in view"
+  only while it is exactly the table (page period, Both, no cut). The file is
+  `share/fileName.gamesFileBase`: `games-<deck>-<range>-<result>-<yyyy-mm-dd>`, the deck
+  only when the page has one (never "all-decks"), the range `last-30-days` / `all-time` /
+  `newest-25` / a From–To range's dates (`2026-03-01-to-2026-04-02`, `from-…`, `to-…`), the
+  result only for `wins` / `losses`, and the newest game's day in the report, left out
+  after a From–To range. `gamesReportModel.ts` is pure and holds every
   figure and word, over the games the report holds: tiles (draws and unfinished games out
   of every win rate, unknown turn order out of play and draw), the form strip
   (`FORM_GAMES` newest results), breakdowns by deck, format and opponent colors
   (`BREAKDOWN_ROWS` 8, the rest summed in one line, colors named by `colorComboLabel`),
-  draw quality in `drawStatus.ts`' order, with a cut its warning on page 1 (`cutNote`) and
-  the list's heading ("Newest 50 games", "50 of 108 games · newest first"), and the game
-  list already cut into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`:
+  draw quality in `drawStatus.ts`' order, with a cut its warning on page 1 (`cutNote`:
+  "over your newest 25 losses, not all 108") and the list's heading ("Newest 25 losses",
+  "25 of 108 losses · newest first"; "Every win" for a wins-only period). The PDF's heading
+  is the deck, else "Your games" / "Your wins" / "Your losses" (the sub line starts "All
+  decks"). A one-sided report (`summary.side`) has no record, win rate or form strip: its
+  tiles are Games, On the play, On the draw, Mulliganed (each a count with its share,
+  "33% of 3 losses") and Game length; its breakdowns show Games and Share (of the
+  report's games) with a bar in the side's colour, no W–L or Win column; draw quality
+  shows each status's count and "12% of losses". The game
+  list comes already cut into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`:
   each row is one line of a fixed height, so a row never splits and each page draws the
   table head; change the counts with the row height, `pdf/render.test.ts` fails when a
   page overflows). With names hidden the opponent's name is in no part of the model. The
@@ -1728,6 +1780,24 @@ Primary code paths:
   Game widgets hide between games unless `idle=show`. The dashboard listens on
   127.0.0.1 only; a LAN listener for two-PC streaming is planned in
   `docs/plans/STREAMING.md`, which also holds the later streaming phases.
+- `ui/src/staleBuild.ts`: a page left open across a dashboard update (a release, or a
+  rebuild of `ui/dist`) runs the old build, whose lazy chunks (the Replay page, the Share
+  dialog, the three PDF makers) no longer exist: Vite names them after their content.
+  `buildChanged()` fetches the page (`no-store`) and compares its entry script with the one
+  this page runs (`loadedEntry`; null in development and tests, so nothing is fetched
+  there). App checks when the hash moves to another page (`reloadIfBuildChanged`, at most
+  every `CHECK_EVERY_MS`) and reloads then, since the address says where to land;
+  `importOrReload` wraps the lazy routes and reloads when the chunk is gone for that
+  reason (never the replay warm-up); the PDF loaders never reload (the dialog's choices
+  would be lost) and say "Tapps Tracker was updated while this page was open. Reload the
+  page, then download again." (`pdfMakerError`). `reloadForNewBuild` never reloads twice
+  within `RELOAD_GUARD_MS` (sessionStorage). Wrap any new lazy route in `importOrReload`.
+- `ui/src/nav.ts`: each page's sidebar entries. An entry with `page: true` is the page
+  itself (All Decks, All Games, Review's list, Replay's list, Challenges, Opponents,
+  Matchup, Scoreboard, Settings): AppShell keeps it lit (`aria-current="page"`), a click
+  goes to the page's top, and the scroll-spy leaves it out. A section entry scrolls to its
+  section; only on the Overview does the click also write `#<section>` into the address
+  (on a `#/...` page that would replace the page's own address).
 - `ui/src/supportLink.ts`: the Buy Me a Coffee username for the pink (`--coffee`) sidebar
   tile below Deck Manager (expanded and collapsed). Empty hides the tile; it opens
   `buymeacoffee.com/<username>` in a new tab and is covered by `ui/src/SupportLink.test.tsx`.
@@ -2436,7 +2506,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   is the deck's newest game ignoring the page filters (`deck_detail` `last_played`).
   Decks, All Games and Days opt into `SortableTable`'s full pagination controls:
   numbered pages with ellipses, first/last navigation and a validated page jump.
-  All Games retains 30 rows per page; sorting and filter changes reset the page.
+  All Games retains 30 rows per page (a Bo3 match is one row, as on Recent Games);
+  sorting and filter changes reset the page.
   Days (`days_played` in the snapshot) returns every local calendar day with games
   matching the current filters, a game in the day it started, with no total row cap,
   newest first and 15 rows per page: games, record, Time Played (summed game lengths)

@@ -1,7 +1,7 @@
 /**
  * Page 1 of the deck report: the deck and period, six tiles, what stands
- * out, the matchups with their bars, draw quality, the losses with notes and
- * the newest losses.
+ * out, the matchups with their bars, draw quality, the listed games with
+ * notes and the newest listed games (losses, wins or both).
  */
 import { Page, Rect, Svg, Text, View } from '@react-pdf/renderer';
 import { TEXT_FONT } from '../../share/pdf/fonts';
@@ -9,7 +9,7 @@ import { CONTENT_W, MARGIN } from '../../share/pdf/layout';
 import { ColorPips, Wordmark } from '../../share/pdf/parts';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachFooter, FOOTER_SPACE, Label, PAGE_ONE_TOP } from './chrome';
-import { LossTable, Tag } from './CoachLosses';
+import { GameTable, Tag } from './CoachLosses';
 import { ReviewTeaser } from './CoachReviews';
 import type { CoachMatchupRow, CoachReportModel } from './model';
 import { NOTED_ON_PAGE_ONE } from './model';
@@ -170,13 +170,14 @@ function Matchups({ t, rows, rest, width }: { t: ReportTheme; rows: CoachMatchup
   );
 }
 
-function NotedLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
-  const noted = m.notedLosses;
+/** Page 1's cards of the listed games with notes, each in its result's colour (red a loss, green a win). */
+function NotedGames({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
+  const noted = m.notedGames;
   if (!noted) return null;
   const shown = noted.slice(0, NOTED_ON_PAGE_ONE);
   return (
     <View>
-      <Label t={t}>Losses with your notes</Label>
+      <Label t={t}>{m.words.noted}</Label>
       {shown.length ? (
         shown.map((row) => (
           <View
@@ -184,9 +185,9 @@ function NotedLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
             wrap={false}
             style={{
               borderWidth: 0.75,
-              borderColor: t.dangerBorder,
+              borderColor: row.result === 'win' ? t.successBorder : t.dangerBorder,
               borderRadius: 5,
-              backgroundColor: t.dangerBg,
+              backgroundColor: row.result === 'win' ? t.successBg : t.dangerBg,
               paddingVertical: 5.5,
               paddingHorizontal: 8,
               marginBottom: 5,
@@ -207,7 +208,7 @@ function NotedLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
         ))
       ) : (
         <Text style={{ fontSize: 8.5, color: t.muted, lineHeight: 1.4 }}>
-          None of these losses has a note yet. A note or tag you add on a game&apos;s page shows here.
+          {`None of these ${m.words.many} has a note yet. A note or tag you add on a game's page shows here.`}
         </Text>
       )}
       {noted.length > shown.length ? (
@@ -223,7 +224,7 @@ export function CoachPageOne({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
   const leftW = ((CONTENT_W - 16) * 1.15) / 2.15;
   const rightW = CONTENT_W - 16 - leftW;
   const summary = m.summary;
-  const hasRight = Boolean(m.notedLosses) || Boolean(m.pageNote);
+  const hasRight = Boolean(m.notedGames) || Boolean(m.pageNote);
   return (
     <Page
       size="LETTER"
@@ -249,21 +250,21 @@ export function CoachPageOne({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
             ) : null}
             {hasRight ? (
               <View style={{ width: summary ? rightW : CONTENT_W }}>
-                <NotedLosses t={t} m={m} />
+                <NotedGames t={t} m={m} />
                 {m.pageNote ? <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 5 }}>{m.pageNote}</Text> : null}
               </View>
             ) : null}
           </View>
         ) : null}
-        {m.latestLosses.length ? (
+        {m.latestGames.length ? (
           <View>
             <Label t={t} right={null}>
-              {m.latestLosses.length < m.losses.length ? `Latest losses (${m.latestLosses.length} of ${m.losses.length})` : 'Latest losses'}
+              {m.latestGames.length < m.games.length ? `${m.words.latest} (${m.latestGames.length} of ${m.games.length})` : m.words.latest}
             </Label>
-            <LossTable t={t} rows={m.latestLosses} withNotes={false} />
+            <GameTable t={t} rows={m.latestGames} withNotes={false} marks={m.marks} />
           </View>
-        ) : m.lossCount === 0 ? (
-          <Text style={{ fontSize: 9, color: t.muted }}>No losses in this period.</Text>
+        ) : m.gameCount === 0 ? (
+          <Text style={{ fontSize: 9, color: t.muted }}>{m.words.none}</Text>
         ) : null}
       </View>
       <CoachFooter t={t} m={m} />

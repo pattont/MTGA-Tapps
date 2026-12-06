@@ -75,3 +75,25 @@ export function coachData(extra: Partial<CoachReportData> = {}): CoachReportData
     ...extra,
   };
 }
+
+/** An invented win, as `win_games` carries it (the losses' fields). */
+export function coachWin(index: number, extra: Partial<CoachLoss> = {}): CoachLoss {
+  const day = 23 - 2 * index;
+  return coachLoss(index, {
+    game_id: `win-${index}`,
+    started_at: `2026-11-${String(Math.max(1, day)).padStart(2, '0')}T21:00:00`,
+    opponent_deck: OPPONENTS[(index + 1) % OPPONENTS.length],
+    outcome_reason: index % 2 ? 'Opponent reached 0 life' : 'Opponent conceded',
+    player_life: 12,
+    opponent_life: index % 2 ? 0 : 9,
+    flags: [],
+    ...extra,
+  });
+}
+
+/** The payload asked for with `results=both`: the losses above and six wins, one with a note. */
+export function coachBothData(extra: Partial<CoachReportData> = {}): CoachReportData {
+  const wins = Array.from({ length: 6 }, (_, index) => coachWin(index));
+  wins[1] = { ...wins[1], note: 'Held up removal and curved out.', tags: ['Played well'] };
+  return coachData({ results: 'both', win_games: wins, win_reviews: [], ...extra });
+}

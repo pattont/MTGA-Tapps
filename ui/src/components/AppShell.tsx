@@ -297,7 +297,7 @@ export function AppShell({
   };
 
   useEffect(() => {
-    const sectionIds = navItems.filter((item) => !item.route).map((item) => item.id);
+    const sectionIds = navItems.filter((item) => !item.route && !item.page).map((item) => item.id);
     const sections = sectionIds
       .map((id) => document.getElementById(id))
       .filter((element): element is HTMLElement => Boolean(element));
@@ -431,6 +431,23 @@ export function AppShell({
                 <NavIcon id={item.id} />
                 <span className="sidebar-nav-label">{label}</span>
               </a>
+            ) : item.page ? (
+              // The page itself: lit while the page is open. A click goes to its
+              // top and leaves the address (the page and its filters) alone.
+              <a
+                key={item.id}
+                aria-current="page"
+                className="active"
+                href={window.location.hash || '#'}
+                title={label}
+                onClick={(event) => {
+                  event.preventDefault();
+                  window.scrollTo({ top: 0, left: 0 });
+                }}
+              >
+                <NavIcon id={item.id} />
+                <span className="sidebar-nav-label">{label}</span>
+              </a>
             ) : (
               <a
                 key={item.id}
@@ -448,8 +465,13 @@ export function AppShell({
                   }
                   event.preventDefault();
                   navigateToSection(item.id);
-                  // Reflect the section in the URL without re-triggering routing
-                  // (raw hash assignment would clobber scroll behavior).
+                  // On the Overview, reflect the section in the URL without
+                  // re-triggering routing (raw hash assignment would clobber
+                  // scroll behavior). A page of its own (`#/deck/...`) keeps its
+                  // address: a section id in its place would reload as the Overview.
+                  if (window.location.hash.startsWith('#/')) {
+                    return;
+                  }
                   try {
                     window.history.replaceState(null, '', `#${item.id}`);
                   } catch {

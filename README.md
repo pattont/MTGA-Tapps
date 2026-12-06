@@ -331,7 +331,8 @@ chart, with a season selector to replay any climb:
 profile judged from damage pace, win-rate bars, and per-game combat telemetry,
 searchable and sortable. Recorded deck history has no deck-count limit, including
 decks later removed from Arena; the table shows ten rows per page. Decks and
-All Games offer numbered pages, first/last controls and a Go to page field.
+All Games offer numbered pages, first/last controls and a Go to page field. All
+Games shows a Best-of-3 as one row that opens to its games, as Recent Games does.
 Days (every day you played, with its record) offers the same controls with 15 rows
 per page and no cap:
 
@@ -819,7 +820,7 @@ section is shown and nothing is sent to any provider.
 **Deck Report.** A **Deck Report** button on each deck page and on All Games
 makes a PDF of a deck's results for a period, to share with a friend or someone
 helping you improve: your record, what stands out, your matchups and every loss
-with your notes. It needs no AI, hides opponents' names by default, and can
+(or win, or both) with your notes. It needs no AI, hides opponents' names by default, and can
 include your saved AI Coach answers.
 
 The [AI Coach guide](docs/AI_COACH.md) covers what is sent, what it

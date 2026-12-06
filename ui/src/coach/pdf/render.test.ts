@@ -13,7 +13,7 @@ import { baseDetail, baseShare } from '../../share/pdf/testGames';
 import type { CoachTurnTable } from './CoachReport';
 import { coachReportModel, type CoachReportOptions } from './model';
 import { coachDocumentOf } from './render';
-import { coachData } from './testData';
+import { coachBothData, coachData } from './testData';
 
 const file = (name: string) => decodeURIComponent(new URL(`../../share/pdf/fonts/${name}`, import.meta.url).pathname);
 const FONTS: FontSources = {
@@ -21,9 +21,9 @@ const FONTS: FontSources = {
   mana: file('mana-cost.woff'),
 };
 
-async function render(options: Partial<CoachReportOptions> = {}, turnTables: CoachTurnTable[] = []) {
+async function render(options: Partial<CoachReportOptions> = {}, turnTables: CoachTurnTable[] = [], data = coachData()) {
   registerReportFonts(FONTS);
-  const model = coachReportModel(coachData(), {
+  const model = coachReportModel(data, {
     theme: 'light',
     hideNames: true,
     include: { summary: true, losses: 'all', turnTables: false },
@@ -60,5 +60,19 @@ describe('deck report PDF', () => {
     ]);
     expect(out.pages).toBeGreaterThanOrEqual(3);
     expect(out.text).not.toContain('/URI');
+  }, 30_000);
+
+  it('draws wins and losses together, light and dark, with no link', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const out = await render({ theme, include: { summary: true, losses: 'all', turnTables: false, results: 'both' } }, [], coachBothData());
+      expect(new TextDecoder().decode(out.bytes.slice(0, 5))).toBe('%PDF-');
+      expect(out.pages).toBeGreaterThanOrEqual(2);
+      expect(out.text).not.toContain('/URI');
+    }
+  }, 30_000);
+
+  it('draws the wins alone', async () => {
+    const out = await render({ include: { summary: true, losses: 'all', turnTables: false, results: 'wins' } }, [], coachBothData());
+    expect(out.pages).toBe(2);
   }, 30_000);
 });

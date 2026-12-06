@@ -1,19 +1,22 @@
 /**
- * The games report dialog (All Games): a period and how many of its newest
- * games, what to include, the privacy choice and the look, then Download PDF.
- * The page's other filters (deck, format pill, opponent colors) always apply;
- * the report is made in the browser.
+ * The games report dialog (All Games): which games, one way or the other (a
+ * period, or the newest N games of all time), which results (both, wins or
+ * losses), what to include, the privacy choice and the look, then Download
+ * PDF. The page's other filters (deck, format pill, opponent colors) always
+ * apply; the report is made in the browser.
  *
  * On the page's own period the rows are the table's and nothing is asked
- * for. Another period is read through `loadRows`, and only the answer to the
- * choices on screen counts. Hide opponents' names is on every time the dialog
+ * for. Another period, or the newest N (all time), is read through
+ * `loadRows`, and only the answer to the choices on screen counts. The
+ * result filter comes before the newest-N cut, so Newest 25 with Losses is
+ * the last 25 losses. Hide opponents' names is on every time the dialog
  * opens and the look starts on Dark; nothing in it is remembered.
  */
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { AllGamesRow } from '../api';
 import { DeckModal } from '../components/DeckModal';
-import { cutNewest, gamesReportFileBase, listPageCount, scopeLine, type GamesReportScope } from './gamesReportModel';
+import { gamesReportFileBase, listPageCount, scopeLine, selectGames, type GamesReportScope, type GamesResult } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
 import '../coach/coach.css';
 import './gamesReport.css';
@@ -35,13 +38,27 @@ const PERIODS: Array<{ value: GamesReportPeriodChoice; label: string }> = [
   { value: 'range', label: 'From–To' },
 ];
 
-const NEWEST: Array<{ value: number | null; label: string }> = [
-  { value: null, label: 'All' },
-  { value: 10, label: 'Newest 10' },
-  { value: 25, label: 'Newest 25' },
-  { value: 50, label: 'Newest 50' },
-  { value: 100, label: 'Newest 100' },
+/** How the games are chosen: a period, or the newest N of all time. Never both. */
+export type GamesReportMode = 'period' | 'newest';
+
+const MODES: Array<{ value: GamesReportMode; label: string }> = [
+  { value: 'period', label: 'By period' },
+  { value: 'newest', label: 'Newest games' },
 ];
+
+const NEWEST = [10, 25, 50, 100] as const;
+const NEWEST_START = 25;
+
+const RESULTS: Array<{ value: GamesResult; label: string }> = [
+  { value: 'both', label: 'Both' },
+  { value: 'win', label: 'Wins' },
+  { value: 'loss', label: 'Losses' },
+];
+
+/** What a newest-N choice counts: "25 games", "25 wins", "25 losses". */
+function newestLabel(value: number, result: GamesResult): string {
+  return `${value} ${result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'games'}`;
+}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -75,10 +92,12 @@ export function GamesReportDialog({
   returnFocus: HTMLElement | null;
 }) {
   const ids = useId().replace(/:/gu, '');
+  const [mode, setMode] = useState<GamesReportMode>('period');
   const [period, setPeriod] = useState<GamesReportPeriodChoice>(() => pageChoice(scope) ?? 30);
   const [since, setSince] = useState(scope.since ?? '');
   const [until, setUntil] = useState(scope.until ?? '');
-  const [newest, setNewest] = useState<number | null>(null);
+  const [newest, setNewest] = useState<number>(NEWEST_START);
+  const [result, setResult] = useState<GamesResult>('both');
   const [summary, setSummary] = useState(true);
   const [games, setGames] = useState(true);
   // On every time the dialog opens: never read from or written to storage.
@@ -88,12 +107,14 @@ export function GamesReportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The period the rows are read for: the newest N are of all time.
   const chosen = useMemo<GamesReportPeriod>(() => {
+    if (mode === 'newest') return {};
     if (period === 'range') {
       return { since: DATE.test(since) ? since : undefined, until: DATE.test(until) ? until : undefined };
     }
     return period === 'all' ? {} : { days: period };
-  }, [period, since, until]);
+  }, [mode, period, since, until]);
   const key = periodKey(chosen);
   const pagePeriod = scope.since || scope.until ? { since: scope.since, until: scope.until } : { days: scope.days };
   const onPagePeriod = key === periodKey(pagePeriod);
@@ -121,14 +142,20 @@ export function GamesReportDialog({
     if ('rows' in answer) periodRows = answer.rows;
     else failure = answer.message;
   }
-  const held = useMemo(() => (periodRows ? cutNewest(periodRows, newest) : null), [periodRows, newest]);
+  const held = useMemo(
+    () => (periodRows ? selectGames(periodRows, result, mode === 'newest' ? newest : null) : null),
+    [periodRows, result, mode, newest],
+  );
   const reportScope = useMemo<GamesReportScope>(() => {
     const out: GamesReportScope = { ...scope, days: chosen.days, since: chosen.since, until: chosen.until };
+    delete out.result;
+    delete out.cut;
+    if (result !== 'both') out.result = result;
     if (held?.cut) out.cut = held.cut;
-    else delete out.cut;
     return out;
-  }, [scope, chosen, held]);
-  const inView = onPagePeriod && !held?.cut;
+  }, [scope, chosen, held, result]);
+  // Exactly the table: its period, every result, nothing cut.
+  const inView = onPagePeriod && result === 'both' && !held?.cut;
   const heldRows = held?.rows ?? [];
   const ready = held !== null;
   const empty = ready && heldRows.length === 0;
@@ -169,37 +196,59 @@ export function GamesReportDialog({
         </p>
 
         <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-period`}>
-            Period
+          <span className="coach-field-label" id={`${ids}-which`}>
+            Which games
           </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-period`}>
-            {PERIODS.map((item) => (
-              <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
+          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-which`}>
+            {MODES.map((item) => (
+              <button key={item.value} type="button" aria-pressed={mode === item.value} disabled={busy} onClick={() => setMode(item.value)}>
                 {item.label}
               </button>
             ))}
           </div>
-          {period === 'range' ? (
-            <div className="coach-range">
-              <label>
-                From
-                <input type="date" value={since} max={until || undefined} disabled={busy} onChange={(event) => setSince(event.target.value)} />
-              </label>
-              <label>
-                To
-                <input type="date" value={until} min={since || undefined} disabled={busy} onChange={(event) => setUntil(event.target.value)} />
-              </label>
+          {mode === 'period' ? (
+            <div className="coach-nested">
+              <div className="opponents-section-switch coach-segments" role="group" aria-label="Period">
+                {PERIODS.map((item) => (
+                  <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {period === 'range' ? (
+                <div className="coach-range">
+                  <label>
+                    From
+                    <input type="date" value={since} max={until || undefined} disabled={busy} onChange={(event) => setSince(event.target.value)} />
+                  </label>
+                  <label>
+                    To
+                    <input type="date" value={until} min={since || undefined} disabled={busy} onChange={(event) => setUntil(event.target.value)} />
+                  </label>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          ) : (
+            <div className="coach-nested">
+              <div className="opponents-section-switch coach-segments" role="group" aria-label="How many">
+                {NEWEST.map((value) => (
+                  <button key={value} type="button" aria-pressed={newest === value} disabled={busy} onClick={() => setNewest(value)}>
+                    {newestLabel(value, result)}
+                  </button>
+                ))}
+              </div>
+              <p className="coach-fine">Your newest games of all time, with the page&apos;s filters.</p>
+            </div>
+          )}
         </div>
 
         <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-games`}>
-            Games
+          <span className="coach-field-label" id={`${ids}-result`}>
+            Result
           </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-games`}>
-            {NEWEST.map((item) => (
-              <button key={item.label} type="button" aria-pressed={newest === item.value} disabled={busy} onClick={() => setNewest(item.value)}>
+          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-result`}>
+            {RESULTS.map((item) => (
+              <button key={item.value} type="button" aria-pressed={result === item.value} disabled={busy} onClick={() => setResult(item.value)}>
                 {item.label}
               </button>
             ))}
@@ -212,7 +261,11 @@ export function GamesReportDialog({
             <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
             <span>
               Summary
-              <small>Record, play and draw, your decks, formats, opponent colors and draw quality on one page</small>
+              <small>
+                {result === 'both'
+                  ? 'Record, play and draw, your decks, formats, opponent colors and draw quality on one page'
+                  : 'Play and draw, mulligans, your decks, formats, opponent colors and draw quality on one page'}
+              </small>
             </span>
           </label>
           <label className="coach-check">

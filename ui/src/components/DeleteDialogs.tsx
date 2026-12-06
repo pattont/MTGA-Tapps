@@ -146,7 +146,7 @@ export function DeleteGamesDialog({
   onClose,
   onDeleted,
 }: {
-  /** The games ticked by hand: the tracker adds the rest of each match. */
+  /** The games ticked (All Games sends every loaded game of a ticked match): the tracker adds the rest of each match. */
   gameIds: string[];
   /** How many games go, whole matches included: the title before the tracker answers. */
   expectedCount?: number;

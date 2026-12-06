@@ -37,7 +37,7 @@ describe('reviewNavItems', () => {
     expect(dashboardNavItems.at(-1)).toEqual({ id: 'all-games', label: 'All Games', route: '#/games' });
     expect(reviewNavItems).toEqual([
       { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-      { id: 'review-queue', label: 'To review' },
+      { id: 'review-queue', label: 'To review', page: true },
     ]);
     // On the wins nothing is owed: the list is Wins.
     expect(reviewWinsNavItems.map((item) => item.label)).toEqual(['← Back to dashboard', 'Wins']);

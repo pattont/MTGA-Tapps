@@ -1,6 +1,7 @@
 /**
- * The deck report dialog (deck page and All Games): a deck and a period,
- * what to include, the privacy choices and the look, then Download PDF.
+ * The deck report dialog (deck page and All Games): a deck (the searchable
+ * deck picker) and a period, what to include (the losses, the wins or both,
+ * with their notes), the privacy choices and the look, then Download PDF.
  *
  * Hide opponents' names is on every time the dialog opens and is never
  * remembered; nothing else is remembered either. The data is read from
@@ -10,10 +11,11 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { DeckModal } from '../components/DeckModal';
+import { DeckSelect } from '../components/DeckSelect';
 import { coachFileBase } from '../share/fileName';
 import { fetchCoachReport, type CoachReportData } from './coachApi';
 import { downloadCoachReport } from './coachPdfLoader';
-import { periodText, type LossesChoice } from './pdf/model';
+import { periodText, type CoachResults, type LossesChoice } from './pdf/model';
 import './coach.css';
 
 export type CoachPeriod = 7 | 30 | 90 | 'all' | 'range';
@@ -48,12 +50,30 @@ type Answer = { key: string; data: CoachReportData } | { key: string; message: s
 
 type Load = { state: 'loading' } | { state: 'ready'; data: CoachReportData } | { state: 'error'; message: string };
 
-/** What the saved AI Coach answers box holds: game reviews of losses in view, the deck's losses review, or both. */
-function savedOpinionsText(games: number, losses: boolean): string {
-  const gamesText = games === 1 ? 'One loss has one' : `${games} losses have one`;
-  if (games > 0 && losses) return `${gamesText}, and your losses review. Each is marked as an AI opinion in the report`;
-  if (losses) return 'Your losses review. Marked as an AI opinion in the report';
-  return games === 1 ? 'One loss has one. Marked as an AI opinion in the report' : `${gamesText}. Each is marked as an AI opinion in the report`;
+const RESULTS: Array<{ value: CoachResults; label: string }> = [
+  { value: 'losses', label: 'Losses' },
+  { value: 'wins', label: 'Wins' },
+  { value: 'both', label: 'Both' },
+];
+
+/** The words for the listed games, per choice. */
+const LISTED: Record<CoachResults, { one: string; many: string; title: string }> = {
+  losses: { one: 'loss', many: 'losses', title: 'Losses' },
+  wins: { one: 'win', many: 'wins', title: 'Wins' },
+  both: { one: 'game', many: 'games', title: 'Losses and wins' },
+};
+
+/**
+ * What the saved AI Coach answers box holds: game reviews of the listed
+ * losses and wins in view, the deck's losses review, or both.
+ */
+function savedOpinionsText(losses: number, wins: number, lossesReview: boolean): string {
+  const games = losses + wins;
+  const noun = losses && wins ? ['game', 'games'] : wins ? ['win', 'wins'] : ['loss', 'losses'];
+  const gamesText = games === 1 ? `One ${noun[0]} has one` : `${games} ${noun[1]} have one`;
+  if (games > 0 && lossesReview) return `${gamesText}, and your losses review. Each is marked as an AI opinion in the report`;
+  if (lossesReview) return 'Your losses review. Marked as an AI opinion in the report';
+  return games === 1 ? `${gamesText}. Marked as an AI opinion in the report` : `${gamesText}. Each is marked as an AI opinion in the report`;
 }
 
 export function CoachReportDialog({
@@ -75,7 +95,9 @@ export function CoachReportDialog({
   const [since, setSince] = useState(start.since ?? '');
   const [until, setUntil] = useState(start.until ?? '');
   const [summary, setSummary] = useState(true);
-  const [losses, setLosses] = useState(true);
+  const [listGames, setListGames] = useState(true);
+  // Which games are listed: the losses (the report as it always was), the wins, or both.
+  const [results, setResults] = useState<CoachResults>('losses');
   const [onlyNoted, setOnlyNoted] = useState(false);
   const [turnTables, setTurnTables] = useState(false);
   // Saved AI Coach answers: off until asked for, and offered only when there are some.
@@ -102,8 +124,8 @@ export function CoachReportDialog({
   const format = start.format ?? null;
 
   const params = useMemo(
-    () => ({ deck: deck || null, format, days, since: rangeSince, until: rangeUntil, hideNames, reviews: withReviews }),
-    [deck, format, days, rangeSince, rangeUntil, hideNames, withReviews],
+    () => ({ deck: deck || null, format, days, since: rangeSince, until: rangeUntil, hideNames, reviews: withReviews, results }),
+    [deck, format, days, rangeSince, rangeUntil, hideNames, withReviews, results],
   );
   const key = JSON.stringify(params);
 
@@ -122,15 +144,22 @@ export function CoachReportDialog({
   const load: Load =
     !answer || answer.key !== key ? { state: 'loading' } : 'data' in answer ? { state: 'ready', data: answer.data } : { state: 'error', message: answer.message };
   const data = load.state === 'ready' ? load.data : null;
-  const lossCount = data?.loss_games.length ?? 0;
-  const notedCount = data?.loss_games.filter((loss) => loss.note || loss.tags.length).length ?? 0;
-  const lossesChoice: LossesChoice = !losses ? 'none' : onlyNoted ? 'notes' : 'all';
-  const listed = lossesChoice === 'all' ? lossCount : lossesChoice === 'notes' ? notedCount : 0;
+  const words = LISTED[results];
+  const withLosses = results !== 'wins';
+  const withWins = results !== 'losses';
+  const listedGames = data ? [...(withLosses ? data.loss_games : []), ...(withWins ? (data.win_games ?? []) : [])] : [];
+  const gameCount = listedGames.length;
+  const notedCount = listedGames.filter((game) => game.note || game.tags.length).length;
+  const lossesChoice: LossesChoice = !listGames ? 'none' : onlyNoted ? 'notes' : 'all';
+  const listed = lossesChoice === 'all' ? gameCount : lossesChoice === 'notes' ? notedCount : 0;
   const fileBase = coachFileBase({ deck: deck || null, until: rangeUntil ?? data?.period.last ?? null });
-  // The last answer's count keeps the box in place while a new answer is read.
-  const reviewsAvailable = answer && 'data' in answer ? (answer.data.reviews_available ?? 0) : 0;
-  const lossesReviewAvailable = answer && 'data' in answer ? Boolean(answer.data.losses_review_available) : false;
-  const includeReviews = withReviews && (reviewsAvailable > 0 || lossesReviewAvailable);
+  // The last answer's counts keep the box in place while a new answer is read.
+  // Saved answers follow the listed games: a win's game review with the wins, the losses review with the losses.
+  const last = answer && 'data' in answer ? answer.data : null;
+  const lossReviewsAvailable = withLosses ? (last?.reviews_available ?? 0) : 0;
+  const winReviewsAvailable = withWins ? (last?.win_reviews_available ?? 0) : 0;
+  const lossesReviewAvailable = withLosses && Boolean(last?.losses_review_available);
+  const includeReviews = withReviews && (lossReviewsAvailable > 0 || winReviewsAvailable > 0 || lossesReviewAvailable);
   const nothingIncluded = !summary && lossesChoice === 'none' && !includeReviews;
   const ready = Boolean(data?.games);
 
@@ -141,7 +170,11 @@ export function CoachReportDialog({
   else if (!data?.games) periodLine = 'No games in this period.';
   else {
     const span = periodText(data.period.first, data.period.last);
-    periodLine = `${scope}: ${span} · ${data.games} game${data.games === 1 ? '' : 's'}, ${data.losses} loss${data.losses === 1 ? '' : 'es'}`;
+    const gamesText = `${data.games} game${data.games === 1 ? '' : 's'}`;
+    const winsText = `${data.wins} win${data.wins === 1 ? '' : 's'}`;
+    const lossesText = `${data.losses} loss${data.losses === 1 ? '' : 'es'}`;
+    const counts = results === 'losses' ? lossesText : results === 'wins' ? winsText : `${winsText}, ${lossesText}`;
+    periodLine = `${scope}: ${span} · ${gamesText}, ${counts}`;
   }
 
   async function download() {
@@ -156,6 +189,7 @@ export function CoachReportDialog({
         include: {
           summary,
           losses: lossesChoice,
+          results,
           turnTables: lossesChoice !== 'none' && turnTables,
           reviews: includeReviews,
         },
@@ -171,16 +205,19 @@ export function CoachReportDialog({
   return (
     <DeckModal title="Deck Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal">
       <div className="coach-form">
-        <div className="coach-field">
-          <label htmlFor={`${ids}-deck`}>Deck</label>
-          <select id={`${ids}-deck`} value={deck} disabled={busy} onChange={(event) => setDeck(event.target.value)}>
-            <option value="">All decks</option>
-            {deckOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+        <div className="coach-field coach-deck">
+          <span className="coach-field-label" aria-hidden="true">
+            Deck
+          </span>
+          <DeckSelect
+            value={deck || undefined}
+            decks={deckOptions}
+            onChange={(name) => setDeck(name ?? '')}
+            label={`Deck: ${deck || 'All decks'}`}
+            searchLabel="Search decks"
+            disabled={busy}
+            floating
+          />
         </div>
 
         <div className="coach-field">
@@ -221,20 +258,27 @@ export function CoachReportDialog({
             </span>
           </label>
           <label className="coach-check">
-            <input type="checkbox" checked={losses} onChange={(event) => setLosses(event.target.checked)} />
+            <input type="checkbox" checked={listGames} onChange={(event) => setListGames(event.target.checked)} />
             <span>
-              Losses, with your notes and tags
+              {words.title}, with your notes and tags
               <small>
-                {data ? `All ${lossCount}, or only the ${notedCount} with notes` : 'Every loss, or only those with notes'}
+                {data ? `All ${gameCount}, or only the ${notedCount} with notes` : `Every ${words.one}, or only those with notes`}
               </small>
             </span>
           </label>
-          {losses ? (
+          {listGames ? (
             <div className="coach-nested">
-              <div className="coach-sub" role="radiogroup" aria-label="Which losses">
+              <div className="opponents-section-switch coach-segments" role="group" aria-label="Which games to list">
+                {RESULTS.map((item) => (
+                  <button key={item.value} type="button" aria-pressed={results === item.value} onClick={() => setResults(item.value)}>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className="coach-sub" role="radiogroup" aria-label={`Which ${words.many}`}>
                 <label>
                   <input type="radio" name={`${ids}-losses`} checked={!onlyNoted} onChange={() => setOnlyNoted(false)} />
-                  All losses
+                  All {words.many}
                 </label>
                 <label>
                   <input type="radio" name={`${ids}-losses`} checked={onlyNoted} onChange={() => setOnlyNoted(true)} />
@@ -244,18 +288,18 @@ export function CoachReportDialog({
               <label className="coach-check">
                 <input type="checkbox" checked={turnTables} onChange={(event) => setTurnTables(event.target.checked)} />
                 <span>
-                  Each loss&apos;s turn-by-turn table
-                  <small>{listed ? `Adds about 1 page per loss (${listed})` : 'Adds about 1 page per loss'}</small>
+                  Each {words.one}&apos;s turn-by-turn table
+                  <small>{listed ? `Adds about 1 page per ${words.one} (${listed})` : `Adds about 1 page per ${words.one}`}</small>
                 </span>
               </label>
             </div>
           ) : null}
-          {reviewsAvailable > 0 || lossesReviewAvailable ? (
+          {lossReviewsAvailable > 0 || winReviewsAvailable > 0 || lossesReviewAvailable ? (
             <label className="coach-check">
               <input type="checkbox" checked={withReviews} onChange={(event) => setWithReviews(event.target.checked)} />
               <span>
                 Saved AI Coach answers
-                <small>{savedOpinionsText(reviewsAvailable, lossesReviewAvailable)}</small>
+                <small>{savedOpinionsText(lossReviewsAvailable, winReviewsAvailable, lossesReviewAvailable)}</small>
               </span>
             </label>
           ) : null}

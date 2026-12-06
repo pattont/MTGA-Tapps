@@ -1,7 +1,9 @@
 /**
- * Page 1 of the games report: the view and its span, six tiles, the form
+ * Page 1 of the games report: the view and its span, the tiles, the form
  * strip of the newest games, then the breakdowns by deck, format and
- * opponent colors with their win bars, and draw quality.
+ * opponent colors with their win bars, and draw quality. A wins- or
+ * losses-only report has no form strip, and its breakdowns and draw quality
+ * show each row's share of the games instead of a record and win rate.
  */
 import { Page, Rect, Svg, Text, View } from '@react-pdf/renderer';
 import { CoachFooter, Label, PAGE_ONE_TOP } from '../../coach/pdf/chrome';
@@ -116,6 +118,19 @@ function Form({ t, form }: { t: ReportTheme; form: ResultLetter[] }) {
   );
 }
 
+/** A row's share of a one-sided report's games, in that side's colour over a plain track. */
+function ShareBar({ t, share, side, width }: { t: ReportTheme; share: number; side: 'win' | 'loss'; width: number }) {
+  const height = 5;
+  return (
+    <Svg style={{ width, height }} viewBox={`0 0 ${width} ${height}`}>
+      <Rect x={0} y={0} width={width} height={height} rx={2.5} ry={2.5} fill={t.rowLine} />
+      {share > 0 ? (
+        <Rect x={0} y={0} width={Math.max(height, width * share)} height={height} rx={2.5} ry={2.5} fill={side === 'win' ? t.success : t.danger} />
+      ) : null}
+    </Svg>
+  );
+}
+
 function WinBar({ t, share, width }: { t: ReportTheme; share: number | null; width: number }) {
   const height = 5;
   return (
@@ -126,9 +141,23 @@ function WinBar({ t, share, width }: { t: ReportTheme; share: number | null; wid
   );
 }
 
-const BREAKDOWN_COLS = { games: 30, record: 40, rate: 28, bar: 48 };
+const BREAKDOWN_COLS = { games: 30, record: 40, rate: 28, share: 34, bar: 48 };
 
-function BreakdownTable({ t, title, nameHead, data, empty }: { t: ReportTheme; title: string; nameHead: string; data: Breakdown; empty: string }) {
+function BreakdownTable({
+  t,
+  title,
+  nameHead,
+  data,
+  empty,
+  side,
+}: {
+  t: ReportTheme;
+  title: string;
+  nameHead: string;
+  data: Breakdown;
+  empty: string;
+  side: 'win' | 'loss' | null;
+}) {
   const head = { fontSize: 6.8, fontWeight: 700, color: t.muted } as const;
   const cell = { fontSize: 8.2, color: t.text } as const;
   return (
@@ -151,8 +180,8 @@ function BreakdownTable({ t, title, nameHead, data, empty }: { t: ReportTheme; t
           >
             <Text style={{ ...head, flex: 1 }}>{nameHead}</Text>
             <Text style={{ ...head, width: BREAKDOWN_COLS.games, textAlign: 'right', paddingRight: 7 }}>Games</Text>
-            <Text style={{ ...head, width: BREAKDOWN_COLS.record }}>W–L</Text>
-            <Text style={{ ...head, width: BREAKDOWN_COLS.rate, textAlign: 'right', paddingRight: 6 }}>Win</Text>
+            {side ? null : <Text style={{ ...head, width: BREAKDOWN_COLS.record }}>W–L</Text>}
+            <Text style={{ ...head, width: side ? BREAKDOWN_COLS.share : BREAKDOWN_COLS.rate, textAlign: 'right', paddingRight: 6 }}>{side ? 'Share' : 'Win'}</Text>
             <View style={{ width: BREAKDOWN_COLS.bar }} />
           </View>
           {data.rows.map((row, index) => (
@@ -176,9 +205,15 @@ function BreakdownTable({ t, title, nameHead, data, empty }: { t: ReportTheme; t
                 <Text style={{ ...cell, flexShrink: 1, color: row.muted ? t.muted : t.text, maxLines: 1, textOverflow: 'ellipsis' }}>{row.name}</Text>
               </View>
               <Text style={{ ...cell, width: BREAKDOWN_COLS.games, textAlign: 'right', paddingRight: 7 }}>{String(row.games)}</Text>
-              <Text style={{ ...cell, width: BREAKDOWN_COLS.record, fontWeight: 700 }}>{row.record}</Text>
-              <Text style={{ ...cell, width: BREAKDOWN_COLS.rate, textAlign: 'right', paddingRight: 6, color: t.muted }}>{row.rate}</Text>
-              <WinBar t={t} share={row.winShare} width={BREAKDOWN_COLS.bar} />
+              {side ? null : <Text style={{ ...cell, width: BREAKDOWN_COLS.record, fontWeight: 700 }}>{row.record}</Text>}
+              <Text style={{ ...cell, width: side ? BREAKDOWN_COLS.share : BREAKDOWN_COLS.rate, textAlign: 'right', paddingRight: 6, color: t.muted }}>
+                {row.rate}
+              </Text>
+              {side ? (
+                <ShareBar t={t} share={row.share} side={side} width={BREAKDOWN_COLS.bar} />
+              ) : (
+                <WinBar t={t} share={row.winShare} width={BREAKDOWN_COLS.bar} />
+              )}
             </View>
           ))}
           {data.rest ? (
@@ -202,7 +237,7 @@ function statusColor(t: ReportTheme, status: DrawQualityCell['status']): string 
 }
 
 /** Four cards, two by two: each status's games, its share of them and the win rate in it. */
-function DrawQuality({ t, cells }: { t: ReportTheme; cells: DrawQualityCell[] }) {
+function DrawQuality({ t, cells, side }: { t: ReportTheme; cells: DrawQualityCell[]; side: 'win' | 'loss' | null }) {
   const gap = 6;
   const width = (COLUMN_W - gap) / 2;
   return (
@@ -228,18 +263,27 @@ function DrawQuality({ t, cells }: { t: ReportTheme; cells: DrawQualityCell[] })
           >
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
               <Text style={{ fontSize: 6.5, fontWeight: 700, letterSpacing: 0.5, color: statusColor(t, cell.status) }}>{cell.label.toUpperCase()}</Text>
-              <Text style={{ fontSize: 6.8, color: t.subtle }}>{`${cell.share} of games`}</Text>
+              {side ? null : <Text style={{ fontSize: 6.8, color: t.subtle }}>{`${cell.share} of games`}</Text>}
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 3 }}>
               <Text style={{ fontSize: 13, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>{String(cell.games)}</Text>
               <Text style={{ fontSize: 7, color: t.muted, marginLeft: 4, marginBottom: 1.5 }}>{cell.games === 1 ? 'game' : 'games'}</Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-              <Text style={{ fontSize: 7.5, color: t.text }}>
-                <Text style={{ fontWeight: 700 }}>{cell.record}</Text>
-                {cell.winShare === null ? '' : ` · ${cell.rate} won`}
-              </Text>
-              <WinBar t={t} share={cell.winShare} width={44} />
+              {side ? (
+                <>
+                  <Text style={{ fontSize: 7.5, color: t.text }}>{cell.detail}</Text>
+                  <ShareBar t={t} share={cell.portion} side={side} width={44} />
+                </>
+              ) : (
+                <>
+                  <Text style={{ fontSize: 7.5, color: t.text }}>
+                    <Text style={{ fontWeight: 700 }}>{cell.record}</Text>
+                    {cell.winShare === null ? '' : ` · ${cell.rate} won`}
+                  </Text>
+                  <WinBar t={t} share={cell.winShare} width={44} />
+                </>
+              )}
             </View>
           </View>
         ))}
@@ -262,8 +306,8 @@ export function SummaryPage({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
         <Form t={t} form={summary.form} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <View style={{ width: COLUMN_W, gap: 13 }}>
-            <BreakdownTable t={t} title="By your deck" nameHead="Your deck" data={summary.decks} empty="No deck named in these games." />
-            <BreakdownTable t={t} title="By format" nameHead="Format" data={summary.formats} empty="No format in these games." />
+            <BreakdownTable t={t} title="By your deck" nameHead="Your deck" data={summary.decks} empty="No deck named in these games." side={summary.side} />
+            <BreakdownTable t={t} title="By format" nameHead="Format" data={summary.formats} empty="No format in these games." side={summary.side} />
           </View>
           <View style={{ width: COLUMN_W, gap: 13 }}>
             <BreakdownTable
@@ -272,8 +316,9 @@ export function SummaryPage({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
               nameHead="Their colors"
               data={summary.colors}
               empty="No opponent color seen in these games."
+              side={summary.side}
             />
-            <DrawQuality t={t} cells={summary.drawQuality} />
+            <DrawQuality t={t} cells={summary.drawQuality} side={summary.side} />
             <Text style={{ fontSize: 7.5, color: t.subtle, lineHeight: 1.45 }}>
               {`Draw quality reads the lands seen in each game against what its deck's land count makes likely. ${summary.note}`}
             </Text>

@@ -69,11 +69,15 @@ describe('GamesReportDialog', () => {
     expect(screen.getByRole('checkbox', { name: /Hide opponents' names/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^Summary/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^Every game/ })).toBeChecked();
-    expect(screen.getByText('Saved as all-decks-games-2026-04-01.pdf · made on this computer')).toBeInTheDocument();
+    expect(screen.getByText('Saved as games-last-30-days-2026-04-01.pdf · made on this computer')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(loadRows).not.toHaveBeenCalled();
+    expect(within(group('Which games')).getByRole('button', { name: 'By period' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group('Which games')).getByRole('button', { name: 'Newest games' })).toHaveAttribute('aria-pressed', 'false');
     expect(within(group('Period')).getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(group('Games')).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group('Result')).getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+    // One filter or the other: the newest-N choices are not on screen with a period.
+    expect(screen.queryByRole('group', { name: 'How many' })).toBeNull();
   });
 
   it('starts on 30 days and reads them when the page has no period', async () => {
@@ -136,37 +140,91 @@ describe('GamesReportDialog', () => {
     expect(screen.getByText('These games could not be read.')).toBeInTheDocument();
   });
 
-  it('keeps the newest N games of the period and says so', async () => {
-    const period = gameRows(60);
-    loadRows.mockResolvedValue(period);
-    await open(ROWS, {});
-    await pick('Games', 'Newest 25');
-    expect(screen.getByText(/^25 games: All decks · Last 30 days · newest 25 of 60 · /)).toBeInTheDocument();
+  it('reads every game for Newest games and keeps the newest N of all time, with no period', async () => {
+    const allTime = gameRows(60);
+    loadRows.mockResolvedValue(allTime);
+    await open();
+    await pick('Which games', 'Newest games');
+    expect(loadRows.mock.calls.at(-1)![0]).toEqual({});
+    expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
+    expect(within(group('How many')).getByRole('button', { name: '25 games' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/^25 games: All decks · Newest 25 games · Standard · /)).toBeInTheDocument();
+    expect(screen.getByText(/^Saved as games-newest-25-\d{4}-\d{2}-\d{2}\.pdf/)).toBeInTheDocument();
+    await pick('How many', '10 games');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });
-    const [rows, scope] = vi.mocked(downloadGamesReport).mock.calls[0];
-    expect(rows).toHaveLength(25);
-    expect(scope).toMatchObject({ days: 30, cut: { newest: 25, of: 60 } });
-    const newestFirst = [...period].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 25).map((row) => row.game_id);
+    const [rows, scope, options] = vi.mocked(downloadGamesReport).mock.calls[0];
+    expect(rows).toHaveLength(10);
+    expect(scope).toMatchObject({ cut: { newest: 10, of: 60 } });
+    expect(scope.days).toBeUndefined();
+    expect(scope.since).toBeUndefined();
+    const newestFirst = [...allTime].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 10).map((row) => row.game_id);
     expect(rows.map((row) => row.game_id)).toEqual(newestFirst);
+    expect(options.fileBase).toMatch(/^games-newest-10-\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('keeps "in view" and names no cut when Newest N leaves nothing out', async () => {
+  it('filters by result before the cut: Newest 25 with Losses is the last 25 losses', async () => {
+    const allTime = gameRows(200);
+    loadRows.mockResolvedValue(allTime);
     await open();
-    await pick('Games', 'Newest 10');
-    expect(screen.getByText('3 games in view: All decks · Last 30 days · Standard · 3 Mar – 1 Apr 2026')).toBeInTheDocument();
+    await pick('Which games', 'Newest games');
+    await pick('Result', 'Losses');
+    expect(within(group('How many')).getByRole('button', { name: '25 losses' })).toHaveAttribute('aria-pressed', 'true');
+    const losses = allTime.filter((row) => row.outcome === 'loss');
+    expect(screen.getByText(new RegExp(`^25 games: All decks · Newest 25 losses · Standard · `))).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+    });
+    const [rows, scope, options] = vi.mocked(downloadGamesReport).mock.calls[0];
+    expect(rows).toHaveLength(25);
+    expect(rows.every((row) => row.outcome === 'loss')).toBe(true);
+    expect(scope).toMatchObject({ result: 'loss', cut: { newest: 25, of: losses.length } });
+    expect(options.fileBase).toMatch(/^games-newest-25-losses-\d{4}-\d{2}-\d{2}$/);
+    expect(options.fileBase).not.toMatch(/zibbleworth|all-decks/i);
+  });
+
+  it('keeps wins alone over a period, without a cut and without "in view"', async () => {
+    await open(ROWS.map((row, index) => ({ ...row, outcome: index === 1 ? 'loss' : 'win' })), SCOPE);
+    await pick('Result', 'Wins');
+    expect(loadRows).not.toHaveBeenCalled();
+    expect(screen.getByText('2 games: All decks · Last 30 days · wins only · Standard · 3 Mar – 20 Mar 2026')).toBeInTheDocument();
+    expect(screen.getByText('Saved as games-last-30-days-wins-2026-03-20.pdf · made on this computer')).toBeInTheDocument();
+    expect(screen.getByText(/^Play and draw, mulligans/)).toBeInTheDocument();
+    await pick('Result', 'Both');
+    expect(screen.getByText(/^3 games in view: /)).toBeInTheDocument();
+  });
+
+  it('keeps "in view" and names no cut when Newest N leaves nothing out of an all-time page', async () => {
+    await open(ROWS, { formatLabel: 'Standard' });
+    // The page shows every game: Newest games needs no read.
+    await act(async () => undefined);
+    loadRows.mockClear();
+    await pick('Which games', 'Newest games');
+    await pick('How many', '10 games');
+    expect(loadRows).not.toHaveBeenCalled();
+    expect(screen.getByText('3 games in view: All decks · All time · Standard · 3 Mar – 1 Apr 2026')).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });
     expect(vi.mocked(downloadGamesReport).mock.calls[0][1].cut).toBeUndefined();
   });
 
-  it('drops "in view" when a cut on the page period leaves games out', async () => {
-    await open(gameRows(40), SCOPE);
-    await pick('Games', 'Newest 10');
-    expect(screen.getByText(/^10 games: All decks · Last 30 days · Standard · newest 10 of 40 · /)).toBeInTheDocument();
-    expect(loadRows).not.toHaveBeenCalled();
+  it('says when no games of the chosen result are there', async () => {
+    await open(ROWS.map((row) => ({ ...row, outcome: 'win' })), SCOPE);
+    await pick('Result', 'Losses');
+    expect(screen.getByText('No games: All decks · Last 30 days · losses only · Standard.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download PDF/ })).toBeDisabled();
+  });
+
+  it('goes back to the period chosen before after a trip to Newest games', async () => {
+    loadRows.mockResolvedValue(gameRows(5));
+    await open();
+    await pick('Period', '90 days');
+    await pick('Which games', 'Newest games');
+    await pick('Which games', 'By period');
+    expect(within(group('Period')).getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true');
+    expect(loadRows.mock.calls.at(-1)![0]).toEqual({ days: 90 });
   });
 
   it('says a period has no games and cannot download', async () => {
@@ -197,7 +255,7 @@ describe('GamesReportDialog', () => {
     const [rows, scope, options] = vi.mocked(downloadGamesReport).mock.calls[0];
     expect(rows).toBe(ROWS);
     expect(scope).toEqual({ deck: 'Boros Mice', days: 7 });
-    expect(options).toEqual({ theme: 'dark', hideNames: true, include: { summary: true, games: true }, fileBase: 'boros-mice-games-2026-04-01' });
+    expect(options).toEqual({ theme: 'dark', hideNames: true, include: { summary: true, games: true }, fileBase: 'games-boros-mice-last-7-days-2026-04-01' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Hide opponents' names/ }));
@@ -209,7 +267,7 @@ describe('GamesReportDialog', () => {
       theme: 'light',
       hideNames: false,
       include: { summary: false, games: true },
-      fileBase: 'boros-mice-games-2026-04-01',
+      fileBase: 'games-boros-mice-last-7-days-2026-04-01',
     });
   });
 

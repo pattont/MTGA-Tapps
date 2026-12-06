@@ -613,6 +613,12 @@ a {
   box-shadow: var(--preview-shadow);
 }
 
+/* Fixed under its button (DeckSelect `floating`): a scrolling dialog body cannot clip it. */
+.deck-select-popup.deck-select-popup-floating {
+  position: fixed;
+  z-index: 60;
+}
+
 .deck-select-popup input {
   min-height: 32px;
   padding: 0 10px;
@@ -628,7 +634,7 @@ a {
 
 .deck-select-popup ul {
   overflow-y: auto;
-  max-height: 300px;
+  max-height: var(--deck-select-list-max, 300px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -7409,7 +7415,7 @@ span.sidebar-update-mini {
   font-weight: 600;
 }
 
-/* Bo3 match rollup rows (Recent Games) */
+/* Bo3 match rollup rows (Recent Games, All Games) */
 .row-expander-cell {
   display: inline-flex;
   align-items: center;
@@ -7453,6 +7459,16 @@ tr.table-subrow > td {
 tr.table-subrow > td:first-child {
   padding-left: 34px;
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Edit mode (All Games): a match's game rows have no box of their own. The empty box cell
+   keeps its own padding and the nesting line at the row's edge; the game label keeps its indent. */
+tr.table-subrow > td.table-select-cell:first-child {
+  padding: 0 0 0 4px;
+}
+
+tr.table-subrow > td.table-select-cell + td {
+  padding-left: 34px;
 }
 
 .subrow-link {

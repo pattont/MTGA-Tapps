@@ -1,9 +1,10 @@
 import { lazy, Suspense } from 'react';
 import type { GameDetail, GameShare } from '../api';
+import { importOrReload } from '../staleBuild';
 import { ShareErrorBoundary } from './ShareErrorBoundary';
 
 // The Share dialog (and the replay maths it uses) loads only when it opens.
-const ShareDialog = lazy(() => import('../share/ShareDialog'));
+const ShareDialog = lazy(() => importOrReload(() => import('../share/ShareDialog')));
 
 /**
  * The "Share this game" dialog, loaded on first use. A chunk that cannot load
