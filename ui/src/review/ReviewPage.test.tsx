@@ -120,7 +120,11 @@ describe('Review page: what it shows', () => {
     expect(screen.queryByText(/Bookmarks/)).toBeNull();
 
     const first = card('Azorius Lifegain');
-    expect(within(first).getByText('AI Coach')).toHaveClass('review-ai-badge');
+    // The badge is a label, not a link or a button.
+    const badge = within(first).getByText('AI Coach');
+    expect(badge).toHaveClass('review-ai-badge');
+    expect(badge.tagName).toBe('SPAN');
+    expect(within(first).queryByRole('button', { name: 'AI Coach' })).toBeNull();
     expect(within(first).getByText('Conceded on turn 8')).toBeInTheDocument();
     expect(within(first).getByText('Flood', { selector: '.badge' })).toBeInTheDocument();
     // The tracker's suggestion is marked, never picked.

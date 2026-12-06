@@ -434,22 +434,22 @@ describe('Share from the Review page', () => {
 });
 
 describe('Game details: the AI Coach', () => {
-  async function open(user: ReturnType<typeof userEvent.setup>, opener = 'Game details') {
+  async function open(user: ReturnType<typeof userEvent.setup>) {
     render(<ReviewPage route={ROUTE} />);
     await screen.findByText('Azorius Lifegain');
-    await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: opener }));
+    await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: 'Game details' }));
     const dialog = screen.getByRole('dialog', { name: 'Loss to Azorius Lifegain' });
     await within(dialog).findByText('Kept 6 after one mulligan');
     return dialog;
   }
 
-  it('shows the saved answer first, opened from the card’s AI Coach badge, with no player’s name', async () => {
+  it('shows the saved answer first, with no player’s name', async () => {
     const losses = TWO();
     losses[0] = { ...losses[0], has_second_opinion: true };
     const server = stub(reviewData(losses));
     server.ai = { status: aiStatus(), reviews: [aiAnswer()] };
     const user = userEvent.setup();
-    const dialog = await open(user, 'AI Coach');
+    const dialog = await open(user);
     const heading = within(dialog).getByRole('heading', { level: 4, name: 'AI Coach' });
     // It comes before the game's own record.
     const hand = within(dialog).getByRole('heading', { name: 'Opening hand' });

@@ -515,7 +515,7 @@ Primary code paths:
   its note is the card's (`loss.note`, a takeaway added through the page's `onSaveNote`),
   its log the recap's own with names taken out, its replay links open a new tab, "Show in
   timeline" scrolls the Timeline below, and a saved answer reads the page again for the
-  card's badge. The card's **AI Coach** badge is a button that opens Game details), the
+  card's badge. The card's **AI Coach** badge is a plain label, not a link), the
   kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
   local urls, else the page's batched `ai/cardImages` lookup) in a grid of seven columns
   (never a fixed card size: the body's scrollbar wrapped the seventh; four columns under

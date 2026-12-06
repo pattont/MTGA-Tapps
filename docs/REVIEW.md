@@ -29,7 +29,7 @@ holds **Back to dashboard** and **To review** (**Wins** on the wins).
   a row). Under it, **What decided it?** with the reason chips, Add a note,
   Your own reason, Nothing to learn, and three buttons: **Game details**,
   **Share** and **Watch replay**. A loss with a saved AI game review carries an
-  **AI Coach** badge; click it to read the answer in Game details.
+  **AI Coach** badge; Game details shows the answer.
   - **Game details** opens a recap of the game over the page, to help you
     remember it; the list, the tab and where you were stay as they were. Its
     header holds the title ("Loss to <their deck>") and, beside it, **Previous

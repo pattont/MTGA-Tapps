@@ -122,17 +122,7 @@ export function LossCard({
         </div>
         <div className="review-card-when">
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
-          {loss.has_second_opinion ? (
-            // The saved answer is read in Game details, so the badge opens it.
-            <button
-              className="review-ai-badge"
-              title="Read the AI Coach's answer in Game details"
-              type="button"
-              onClick={(event) => links.onDetails(loss, event.currentTarget)}
-            >
-              AI Coach
-            </button>
-          ) : null}
+          {loss.has_second_opinion ? <span className="review-ai-badge">AI Coach</span> : null}
           {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} /> : null}
         </div>
       </div>

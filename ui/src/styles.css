@@ -14861,20 +14861,10 @@ select:not([multiple]):not([size]) {
   padding: 1px 8px;
   border: 1px solid color-mix(in srgb, var(--ai) 55%, var(--border));
   border-radius: 999px;
-  background: none;
   color: var(--ai-strong);
-  font: inherit;
   font-size: 0.74rem;
   font-weight: 700;
-  line-height: 1.2;
   white-space: nowrap;
-  cursor: pointer;
-}
-
-.review-ai-badge:hover,
-.review-ai-badge:focus-visible {
-  border-color: var(--ai);
-  background: color-mix(in srgb, var(--ai) 14%, transparent);
 }
 
 :root[data-theme='light'] .review-ai-badge {
