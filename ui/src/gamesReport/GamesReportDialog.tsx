@@ -16,7 +16,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { AllGamesRow } from '../api';
 import { DeckModal } from '../components/DeckModal';
-import { gamesReportFileBase, listPageCount, scopeLine, selectGames, type GamesReportScope, type GamesResult } from './gamesReportModel';
+import { gamesReportFileBase, holdsMatches, listPageCount, scopeLine, selectGames, type GamesReportScope, type GamesResult } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
 import '../coach/coach.css';
 import './gamesReport.css';
@@ -165,7 +165,8 @@ export function GamesReportDialog({
   else if (!ready) line = 'Reading your games…';
   else line = scopeLine(heldRows, reportScope, inView);
   const fileBase = gamesReportFileBase(heldRows, reportScope);
-  const pages = listPageCount(heldRows.length, !summary);
+  const pages = useMemo(() => listPageCount(held?.rows ?? [], !summary), [held, summary]);
+  const grouped = useMemo(() => holdsMatches(held?.rows ?? []), [held]);
   const nothingIncluded = !summary && !games;
 
   async function download() {
@@ -275,7 +276,7 @@ export function GamesReportDialog({
               <small>
                 {!ready || empty
                   ? 'One row a game, newest first'
-                  : `One row a game, newest first: ${pages} page${pages === 1 ? '' : 's'}`}
+                  : `One row a game, newest first${grouped ? ', a Best-of-3 match together' : ''}: ${pages} page${pages === 1 ? '' : 's'}`}
               </small>
             </span>
           </label>

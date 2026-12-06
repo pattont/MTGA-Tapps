@@ -13,7 +13,7 @@ import { baseDetail, baseShare } from '../../share/pdf/testGames';
 import type { CoachTurnTable } from './CoachReport';
 import { coachReportModel, type CoachReportOptions } from './model';
 import { coachDocumentOf } from './render';
-import { coachBothData, coachData } from './testData';
+import { bo3Game, coachBo3Data, coachBothData, coachData } from './testData';
 
 const file = (name: string) => decodeURIComponent(new URL(`../../share/pdf/fonts/${name}`, import.meta.url).pathname);
 const FONTS: FontSources = {
@@ -75,4 +75,31 @@ describe('deck report PDF', () => {
     const out = await render({ include: { summary: true, losses: 'all', turnTables: false, results: 'wins' } }, [], coachBothData());
     expect(out.pages).toBe(2);
   }, 30_000);
+
+  it('draws best-of-three matches grouped, light and dark, with groups running onto the next pages', async () => {
+    const base = coachBo3Data();
+    // Forty more matches of three lost-and-won games: groups meet each page's end.
+    const more = Array.from({ length: 40 }, (_, index) => {
+      const tally = { games: 3, wins: 1, losses: 2, result: 'loss' as const };
+      const day = `2026-10-${String(28 - Math.floor(index / 2)).padStart(2, '0')}`;
+      return [3, 2, 1].map((game) =>
+        bo3Game(`x-${index}`, game, game === 2 ? 'win' : 'loss', `${day}T${10 + (index % 2) * 5}:${game}0:00`, tally, {
+          note: game === 3 && index % 4 === 0 ? 'Took the long line and ran out of cards.' : '',
+        }),
+      );
+    }).flat();
+    const data = {
+      ...base,
+      loss_games: [...base.loss_games, ...more.filter((game) => game.game_id.endsWith('-1') || game.game_id.endsWith('-3'))],
+      win_games: [...(base.win_games ?? []), ...more.filter((game) => game.game_id.endsWith('-2'))],
+    };
+    for (const theme of ['light', 'dark'] as const) {
+      for (const results of ['losses', 'both'] as const) {
+        const out = await render({ theme, include: { summary: true, losses: 'all', turnTables: false, results } }, [], data);
+        expect(new TextDecoder().decode(out.bytes.slice(0, 5))).toBe('%PDF-');
+        expect(out.pages).toBeGreaterThanOrEqual(results === 'both' ? 5 : 4);
+        expect(out.text).not.toContain('/URI');
+      }
+    }
+  }, 60_000);
 });

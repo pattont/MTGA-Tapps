@@ -48,6 +48,16 @@ export interface CoachLoss {
   flags: Array<'flood' | 'screw' | 'land_streak'>;
   note: string;
   tags: string[];
+  /**
+   * The game's match (the tracker's id), so the report can group a Best-of-3.
+   * The tallies count every recorded game of the match, listed or not.
+   */
+  match_id?: string | null;
+  match_games?: number;
+  match_wins?: number;
+  match_losses?: number;
+  /** `match_results.match_outcome`: the stored result, else two game wins, else null (not finished). */
+  match_result?: 'win' | 'loss' | 'draw' | null;
 }
 
 /** A listed game's newest saved game review (AI Coach), names already out. */

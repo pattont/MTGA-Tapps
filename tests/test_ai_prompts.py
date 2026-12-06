@@ -709,9 +709,10 @@ def test_each_loss_reads_as_the_coach_report_reads_it(tmp_path, monkeypatch):
     facts = ai_losses.losses_facts(db_path, LOSSES_DECK, None, 10)
     report = coach_report.coach_report(db_path, deck=LOSSES_DECK)
     by_id = {row["game_id"]: row for row in report["loss_games"]}
-    keys = set(report["loss_games"][0])
+    # The report's rows add their match (to group a Best-of-3); the prompt does not need it.
+    keys = set(report["loss_games"][0]) - set(coach_report.MATCH_FIELDS)
     for row in facts["losses"]:
-        assert {key: row[key] for key in keys} == by_id[row["game_id"]]
+        assert {key: row[key] for key in keys} == {key: by_id[row["game_id"]][key] for key in keys}
     first = _losses_prompt(db_path).user.split("Game B", 1)[0]
     assert "Your note: Flooded again Tags: mana; tilt" in first
 

@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AllGamesRow } from '../api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gameRow, gameRows } from './testRows';
+import { gameRow, gameRows, matchHistory } from './testRows';
 
 vi.mock('./gamesReportPdfLoader', () => ({ downloadGamesReport: vi.fn(async () => undefined) }));
 
 import { GamesReportDialog } from './GamesReportDialog';
-import type { GamesReportScope } from './gamesReportModel';
+import { listPageCount, type GamesReportScope } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
 
 const ROWS = [gameRow(1, { started_at: '2026-03-03T10:00:00' }), gameRow(2, { started_at: '2026-04-01T22:00:00' }), gameRow(3, { started_at: '2026-03-20T12:00:00' })];
@@ -294,5 +294,22 @@ describe('GamesReportDialog', () => {
     });
     expect(screen.getByRole('alert')).toHaveTextContent('Could not make the PDF. Please try again.');
     expect(screen.getByRole('button', { name: /Download PDF/ })).not.toBeDisabled();
+  });
+
+  it('counts the pages of the grouped list exactly, and says a Best-of-3 match reads together', async () => {
+    const history = matchHistory(130);
+    await open(history, { days: 30 });
+    const pages = listPageCount(history, false);
+    expect(screen.getByText(`One row a game, newest first, a Best-of-3 match together: ${pages} pages`)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: /^Summary/ }));
+    });
+    expect(screen.getByText(`One row a game, newest first, a Best-of-3 match together: ${listPageCount(history, true)} pages`)).toBeInTheDocument();
+  });
+
+  it('keeps the plain wording when the report holds no Best-of-3 game', async () => {
+    const solo = matchHistory(130).filter((row) => row.best_of === 1);
+    await open(solo, { days: 30 });
+    expect(screen.getByText(`One row a game, newest first: ${listPageCount(solo, false)} page${listPageCount(solo, false) === 1 ? '' : 's'}`)).toBeInTheDocument();
   });
 });

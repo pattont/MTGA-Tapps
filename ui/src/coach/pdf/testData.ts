@@ -97,3 +97,73 @@ export function coachBothData(extra: Partial<CoachReportData> = {}): CoachReport
   wins[1] = { ...wins[1], note: 'Held up removal and curved out.', tags: ['Played well'] };
   return coachData({ results: 'both', win_games: wins, win_reviews: [], ...extra });
 }
+
+/** Newest first, as the payload orders a list. */
+function newest(rows: CoachLoss[]): CoachLoss[] {
+  return [...rows].sort((a, b) => ((a.started_at ?? '') < (b.started_at ?? '') ? 1 : -1));
+}
+
+/** One invented Best-of-3 game with its match's tallies (every recorded game of the match). */
+export function bo3Game(
+  match: string,
+  game: number,
+  result: 'win' | 'loss',
+  at: string,
+  tally: { games: number; wins: number; losses: number; result: 'win' | 'loss' | 'draw' | null },
+  extra: Partial<CoachLoss> = {},
+): CoachLoss {
+  const base = result === 'win' ? coachWin(0) : coachLoss(0);
+  return {
+    ...base,
+    game_id: `${match}-${game}`,
+    started_at: at,
+    format_label: 'Traditional Standard Best-of-3 (Ranked)',
+    game_number: game,
+    best_of: 3,
+    opponent_deck: 'Izzet Spellslinger',
+    colors: 'UR',
+    flags: [],
+    note: '',
+    tags: [],
+    match_id: match,
+    match_games: tally.games,
+    match_wins: tally.wins,
+    match_losses: tally.losses,
+    match_result: tally.result,
+    ...extra,
+  };
+}
+
+/**
+ * The wins-and-losses payload with five Best-of-3 matches mixed in: lost 1–2
+ * (newest), lost 0–2, won game 1 then left (Arena: lost), one game of an
+ * unfinished match, and won 2–1 (only its lost game 2 is a loss).
+ */
+export function coachBo3Data(extra: Partial<CoachReportData> = {}): CoachReportData {
+  const lost12 = { games: 3, wins: 1, losses: 2, result: 'loss' as const };
+  const lost02 = { games: 2, wins: 0, losses: 2, result: 'loss' as const };
+  const early = { games: 1, wins: 1, losses: 0, result: 'loss' as const };
+  const open = { games: 1, wins: 0, losses: 1, result: null };
+  const won21 = { games: 3, wins: 2, losses: 1, result: 'win' as const };
+  const bo3Losses = [
+    bo3Game('m-a', 1, 'loss', '2026-11-22T22:00:00', lost12),
+    bo3Game('m-a', 3, 'loss', '2026-11-22T22:40:00', lost12, { note: 'Kept a two-lander on the draw.', tags: ['Bad keep'] }),
+    bo3Game('m-b', 1, 'loss', '2026-11-20T22:00:00', lost02),
+    bo3Game('m-b', 2, 'loss', '2026-11-20T22:20:00', lost02),
+    bo3Game('m-d', 1, 'loss', '2026-11-16T22:00:00', open),
+    bo3Game('m-e', 2, 'loss', '2026-11-14T22:20:00', won21),
+  ];
+  const bo3Wins = [
+    bo3Game('m-a', 2, 'win', '2026-11-22T22:20:00', lost12),
+    bo3Game('m-c', 1, 'win', '2026-11-18T22:00:00', early),
+    bo3Game('m-e', 1, 'win', '2026-11-14T22:00:00', won21),
+    bo3Game('m-e', 3, 'win', '2026-11-14T22:40:00', won21),
+  ];
+  const both = coachBothData();
+  return {
+    ...both,
+    loss_games: newest([...both.loss_games, ...bo3Losses]),
+    win_games: newest([...(both.win_games ?? []), ...bo3Wins]),
+    ...extra,
+  };
+}

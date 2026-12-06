@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coachReportModel, LATEST_GAMES, periodText, type CoachReportOptions } from './model';
-import { coachBothData, coachData, coachLoss } from './testData';
+import { coachReportModel, LATEST_GAMES, matchResultText, periodText, type CoachListItem, type CoachReportOptions } from './model';
+import { bo3Game, coachBo3Data, coachBothData, coachData, coachLoss } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
   theme: 'light',
@@ -310,5 +310,120 @@ describe('wins, losses or both', () => {
     const losses = coachReportModel(data, pick('losses', { reviews: true }));
     expect(losses.reviews.map((row) => row.gameId)).toEqual(['game-1']);
     expect(losses.lossesReview).not.toBeNull();
+  });
+
+  describe('best-of-three matches', () => {
+    const pickBo3 = (results: 'losses' | 'wins' | 'both', losses: 'all' | 'notes' = 'all') =>
+      options({ include: { summary: true, losses, turnTables: false, results } });
+    /** Each entry as "game id" or "match: line words [game ids]". */
+    const shape = (items: CoachListItem[]) =>
+      items.map((item) =>
+        item.kind === 'game'
+          ? item.row.gameId
+          : `${item.line.date} ${item.line.opponent} ${item.line.colors}: ${item.line.resultText}${item.line.listedText ? ` (${item.line.listedText})` : ''} [${item.rows
+              .map((row) => `${row.gameTag} ${row.gameId}`)
+              .join(', ')}]`,
+      );
+
+    it('words a match by the one rule, from the whole match', () => {
+      const tally = (wins: number, losses: number, result: 'win' | 'loss' | 'draw' | null) => ({
+        match_wins: wins,
+        match_losses: losses,
+        match_result: result,
+      });
+      expect(matchResultText(tally(2, 1, 'win'))).toBe('Match won 2–1');
+      expect(matchResultText(tally(0, 2, 'loss'))).toBe('Match lost 0–2');
+      // Won game 1, then left the match: Arena says lost.
+      expect(matchResultText(tally(1, 0, 'loss'))).toBe('Match lost · game score 1–0, ended early');
+      expect(matchResultText(tally(1, 1, 'win'))).toBe('Match won · game score 1–1, ended early');
+      // No result yet: the game score alone, never a guess from who is ahead.
+      expect(matchResultText(tally(1, 0, null))).toBe('Game score 1–0');
+      expect(matchResultText(tally(1, 1, 'draw'))).toBe('Match drawn 1–1');
+    });
+
+    it('groups the listed losses of a match under its line, newest match first', () => {
+      const model = coachReportModel(coachBo3Data(), pickBo3('losses'));
+      const items = shape(model.listItems);
+      expect(items.slice(0, 3)).toEqual([
+        'game-0',
+        // Its newest listed game (game 3, 22:40) puts it before game-1 (20:11); inside, playing order.
+        '22 Nov Izzet Spellslinger UR: Match lost 1–2 (2 of 3 games listed) [G1 m-a-1, G3 m-a-3]',
+        'game-1',
+      ]);
+      expect(items).toContain('20 Nov Izzet Spellslinger UR: Match lost 0–2 [G1 m-b-1, G2 m-b-2]');
+      expect(items).toContain('16 Nov Izzet Spellslinger UR: Game score 0–1 [G1 m-d-1]');
+      // The match was won; only its lost game is listed.
+      expect(items).toContain('14 Nov Izzet Spellslinger UR: Match won 2–1 (1 of 3 games listed) [G2 m-e-2]');
+      // Counts and words still count games.
+      expect(model.games).toHaveLength(25);
+      expect(model.pageNote).toBe('Page 2: all 25 losses.');
+      expect(model.listItems.flatMap((item) => (item.kind === 'game' ? [item.row] : item.rows))).toHaveLength(25);
+      // A Bo1 game stays a single row.
+      expect(model.listItems.filter((item) => item.kind === 'game')).toHaveLength(19);
+    });
+
+    it('lists the whole match with wins and losses, and the match that ended early', () => {
+      const model = coachReportModel(coachBo3Data(), pickBo3('both'));
+      const items = shape(model.listItems);
+      expect(items).toContain('22 Nov Izzet Spellslinger UR: Match lost 1–2 [G1 m-a-1, G2 m-a-2, G3 m-a-3]');
+      expect(items).toContain('18 Nov Izzet Spellslinger UR: Match lost · game score 1–0, ended early [G1 m-c-1]');
+      expect(items).toContain('14 Nov Izzet Spellslinger UR: Match won 2–1 [G1 m-e-1, G2 m-e-2, G3 m-e-3]');
+      const group = model.listItems.find((item) => item.kind === 'match' && item.key === 'm-a');
+      expect(group?.kind === 'match' && group.rows.map((row) => row.result)).toEqual(['loss', 'win', 'loss']);
+      expect(group?.kind === 'match' && group.line.result).toBe('loss');
+      expect(model.pageNote).toBe('Page 2: all 10 wins and 25 losses.');
+    });
+
+    it('groups only the games with notes when only those are listed', () => {
+      const model = coachReportModel(coachBo3Data(), pickBo3('losses', 'notes'));
+      expect(shape(model.listItems)).toEqual([
+        '22 Nov Izzet Spellslinger UR: Match lost 1–2 (1 of 3 games listed) [G3 m-a-3]',
+        'game-1',
+        'game-4',
+      ]);
+    });
+
+    it('says the game number on page 1, in the noted headline, turn tables and AI Coach headings', () => {
+      const data = coachBo3Data({
+        reviews: [
+          {
+            game_id: 'm-a-3',
+            started_at: '2026-11-22T22:40:00',
+            opponent_deck: 'Izzet Spellslinger',
+            colors: 'UR',
+            provider: 'openai',
+            provider_label: 'OpenAI',
+            model: 'gpt-6-luna',
+            created_at: '2026-12-01T21:40:00',
+            status: 'structured',
+            question: null,
+            verdict: 'A slow hand.',
+            answer: null,
+            moments: [],
+            takeaways: [],
+            text: null,
+          },
+        ],
+      });
+      const model = coachReportModel(data, options({ include: { summary: true, losses: 'all', turnTables: true, reviews: true } }));
+      const latest = model.latestGames[1];
+      expect([latest.gameId, latest.gameTag, latest.game]).toEqual(['m-a-3', 'G3', 3]);
+      expect(latest.headline).toBe('22 Nov · vs Izzet Spellslinger · game 3 of a Bo3 · turn 8 · you conceded');
+      expect(latest.title).toBe('22 Nov · vs Izzet Spellslinger · game 3');
+      expect(model.notedGames?.find((row) => row.gameId === 'm-a-3')?.headline).toBe(latest.headline);
+      expect(model.reviews[0].heading).toBe('22 Nov · vs Izzet Spellslinger · game 3');
+      // A Bo1 game says none of it.
+      const bo1 = model.games.find((row) => row.gameId === 'game-0');
+      expect([bo1?.gameTag, bo1?.game, bo1?.title]).toEqual([null, null, '23 Nov · vs Selesnya Counters']);
+    });
+
+    it('leaves a payload without the match fields one row a game', () => {
+      const old = coachData({
+        loss_games: [bo3Game('m-x', 1, 'loss', '2026-11-22T22:00:00', { games: 2, wins: 0, losses: 2, result: 'loss' }, { match_id: undefined })],
+      });
+      const model = coachReportModel(old, options());
+      expect(model.listItems.map((item) => item.kind)).toEqual(['game']);
+      expect(model.games[0].gameTag).toBe('G1');
+    });
   });
 });

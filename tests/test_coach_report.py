@@ -511,3 +511,120 @@ def test_http_route_with_wins(tmp_path):
     assert wins["results"] == "wins"
     noted = next(row for row in wins["win_games"] if row["note"])
     assert noted["note"].startswith(OPPONENT)
+
+
+_MATCH_KEYS = set(coach_report.MATCH_FIELDS)
+
+
+def _match_fields(row):
+    return {key: row[key] for key in sorted(_MATCH_KEYS)}
+
+
+def test_each_listed_game_carries_its_whole_match(tmp_path):
+    db_path = _history(tmp_path)
+    report = coach_report.coach_report(db_path, deck=DECK, results="both")
+    rows = {row["game_id"]: row for row in report["loss_games"] + report["win_games"]}
+    # m1 is W L W: won 2–1 by the game score, every game listed or not counted.
+    assert _match_fields(rows["m1-2"]) == {
+        "match_games": 3,
+        "match_id": "m1",
+        "match_losses": 1,
+        "match_result": "win",
+        "match_wins": 2,
+    }
+    assert _match_fields(rows["m1-1"]) == _match_fields(rows["m1-2"])
+    # m2 is L L: lost 0–2.
+    assert _match_fields(rows["m2-2"])["match_result"] == "loss"
+    assert (rows["m2-1"]["match_wins"], rows["m2-1"]["match_losses"]) == (0, 2)
+    # A Bo1 game is a match of one game with no Best-of-3 result.
+    assert _match_fields(rows["b0-1"]) == {
+        "match_games": 1,
+        "match_id": "b0",
+        "match_losses": 1,
+        "match_result": None,
+        "match_wins": 0,
+    }
+    # The losses alone carry the same fields.
+    losses = coach_report.coach_report(db_path, deck=DECK)
+    assert all(_MATCH_KEYS <= set(row) for row in losses["loss_games"])
+
+
+def test_a_match_that_ended_early_and_one_not_finished(tmp_path):
+    from mtga_tracker import match_results
+
+    db_path = _build(
+        tmp_path,
+        [
+            # Won game 1, then left at the sideboard screen: Arena says lost.
+            ("early", BO3, 3, "2026-06-20", [_game(1, "win")]),
+            # One game played and nothing stored: not finished.
+            ("open", BO3, 3, "2026-06-21", [_game(1, "loss", 0)]),
+        ],
+        deck=DECK,
+    )
+    with sqlite3.connect(db_path) as conn:
+        match_results.add_columns(conn)
+        conn.execute(
+            "UPDATE matches SET match_result = 'loss', match_result_source = 'arena' "
+            "WHERE id = 'early'"
+        )
+    report = coach_report.coach_report(db_path, deck=DECK, results="both")
+    [early] = report["win_games"]
+    assert (early["match_wins"], early["match_losses"], early["match_result"]) == (1, 0, "loss")
+    [open_game] = report["loss_games"]
+    assert (open_game["match_wins"], open_game["match_losses"]) == (0, 1)
+    assert open_game["match_result"] is None
+
+    # A database without the result columns still answers, by the game score alone.
+    with sqlite3.connect(db_path) as conn:
+        for name, _kind in match_results.COLUMNS:
+            conn.execute(f"ALTER TABLE matches DROP COLUMN {name}")
+        assert not match_results.columns_ready(conn)
+    old = coach_report.coach_report(db_path, deck=DECK, results="both")
+    [early] = old["win_games"]
+    assert (early["match_wins"], early["match_losses"], early["match_result"]) == (1, 0, None)
+
+
+def test_the_match_read_is_one_statement_per_slice(tmp_path, monkeypatch):
+    db_path = _history(tmp_path)
+    monkeypatch.setattr(dashboard, "_SQL_IN_CHUNK", 2)
+    seen = []
+    real = coach_report._match_tallies
+
+    def counted(conn, match_ids):
+        ids = list(match_ids)
+        seen.append(len(set(ids)))
+        return real(conn, ids)
+
+    monkeypatch.setattr(coach_report, "_match_tallies", counted)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    # One call for the losses, over every listed game's match at once.
+    assert seen == [len({row["match_id"] for row in report["loss_games"]})]
+    assert all(row["match_games"] >= 1 for row in report["loss_games"])
+
+
+def test_the_review_page_and_the_losses_review_rows_have_no_match_fields(tmp_path):
+    from mtga_tracker import review
+
+    db_path = _history(tmp_path)
+    payload = review.review_payload(db_path)
+    assert payload["loss_games"]
+    for row in payload["loss_games"]:
+        assert not _MATCH_KEYS & set(row)
+    wins = review.review_payload(db_path, result="win")
+    for row in wins["loss_games"]:
+        assert not _MATCH_KEYS & set(row)
+    with sqlite3.connect(db_path) as conn:
+        where, params = dashboard._games_filter(DECK, None, None, None, None, db_path=db_path)
+        rows = coach_report._loss_rows(conn, where, params, True)
+    assert rows and not any(_MATCH_KEYS & set(row) for row in rows)
+
+
+def test_no_display_name_with_the_match_fields(tmp_path):
+    db_path = _history(tmp_path)
+    for hide in (True, False):
+        report = coach_report.coach_report(db_path, deck=DECK, results="both", hide_names=hide)
+        for row in report["loss_games"] + report["win_games"]:
+            for key in _MATCH_KEYS:
+                assert PLAYER not in str(row[key]) and OPPONENT not in str(row[key])
+        assert PLAYER not in json.dumps(report, ensure_ascii=False)

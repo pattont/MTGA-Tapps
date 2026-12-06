@@ -34,8 +34,8 @@ vi.mock('@react-pdf/renderer', () => {
   };
 });
 
-import { gamesReportModel, selectGames, type GamesReportOptions } from '../gamesReportModel';
-import { gameRow, gameRows, opponentNameOf } from '../testRows';
+import { gamesReportModel, listPageCount, selectGames, type GamesReportOptions } from '../gamesReportModel';
+import { gameRow, gameRows, matchHistory, opponentNameOf } from '../testRows';
 import { GamesReport } from './GamesReport';
 
 const options = (extra: Partial<GamesReportOptions> = {}): GamesReportOptions => ({
@@ -91,7 +91,7 @@ describe('games report pages', () => {
   it('lists every game newest first, with the head on every page', () => {
     const rows = gameRows(120);
     const pages = pagesOf(gamesReportModel(rows, {}, options()));
-    expect(pages).toHaveLength(4);
+    expect(pages).toHaveLength(1 + listPageCount(rows, false));
     expect(pages[1]).toContain('Every game');
     expect(pages[1]).toContain('120 games · newest first');
     for (const page of pages.slice(1)) {
@@ -108,7 +108,7 @@ describe('games report pages', () => {
     expect(hidden).not.toContain('Zibbleworth');
     expect(hidden).toContain('Opp.OrderMull.');
     const shown = pagesOf(gamesReportModel(rows, {}, options({ hideNames: false }))).join('\n');
-    expect(shown).toContain(opponentNameOf(0));
+    expect(shown).toContain(`${opponentNameOf(0).slice(0, 14)}…`);
     expect(shown).toContain("Opponents' names shown");
     expect(shown).toContain('Opp.OpponentOrder');
   });
@@ -127,7 +127,7 @@ describe('games report pages', () => {
     expect(pages[0]).toContain('All decks · Newest 25 games · ');
     expect(pages[0]).not.toContain('Last 30 days');
     expect(pages[0]).toContain('Every figure on this page is over your newest 25 games, not all 60.');
-    expect(pages[0]).toContain('Your newest 25 games follow, newest first.');
+    expect(pages[0]).toContain('Your newest 25 games follow, newest first, a Best-of-3 match together.');
     expect(pages[1]).toContain('Newest 25 games');
     expect(pages[1]).toContain('25 of 60 games · newest first');
   });
@@ -153,5 +153,20 @@ describe('games report pages', () => {
     expect(pages[0]).toContain('Last 30 days · wins only');
     expect(pages[0]).toContain('Every win');
     expect(pages[0]).toContain(`${rows.length} wins · newest first`);
+  });
+
+  it('draws a Best-of-3 match as one line with its games under it, and its record on page 1', () => {
+    const history = matchHistory(60);
+    const pages = pagesOf(gamesReportModel(history, { days: 30 }, options()));
+    expect(pages[0]).toContain('Best-of-3 matches: ');
+    expect(pages[0]).toContain('Every game follows, newest first, a Best-of-3 match together');
+    const list = pages.slice(1).join('\n');
+    for (const text of ['Won 2–1', 'Won 2–0', 'Lost 1–2', 'Lost 0–2', 'Lost · game score 1–0, ended early', 'Game score 1–1', 'G1', 'G2', 'G3']) {
+      expect(list).toContain(text);
+    }
+    expect(list).not.toContain('Zibbleworth');
+    const losses = pagesOf(gamesReportModel(selectGames(history, 'loss', null).rows, { days: 30, result: 'loss' }, options()));
+    expect(losses.join('\n')).toContain('1 of 3 games shown');
+    expect(losses[0]).not.toContain('Best-of-3 matches');
   });
 });

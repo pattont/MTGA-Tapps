@@ -61,3 +61,73 @@ export function gameRow(index: number, extra: Partial<AllGamesRow> = {}): AllGam
 export function gameRows(count: number): AllGamesRow[] {
   return Array.from({ length: count }, (_, index) => gameRow(index));
 }
+
+function localStamp(at: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:00`;
+}
+
+/**
+ * A made-up history of about `count` games, newest last, with many
+ * Best-of-3 matches among Bo1 games: 2–0, 0–2, 2–1 and 1–2 matches, a match
+ * that ended early (game 1 won, then the match lost at the sideboard screen:
+ * stored `loss` over a 1–0 score) and a level match still being played.
+ * Each row carries its match's whole game score, as All Games sends it.
+ */
+export function matchHistory(count: number): AllGamesRow[] {
+  const rows: AllGamesRow[] = [];
+  const start = new Date(2026, 5, 1, 9, 0);
+  let unit = 0;
+  while (rows.length < count) {
+    const kind = unit % 15;
+    const matchId = `match-${unit}`;
+    let results: Array<'win' | 'loss'>;
+    let stored: string | null | undefined;
+    if (kind % 5 === 0 || kind % 5 === 2) results = [];
+    else if (kind === 1 || kind === 11) results = ['win', 'win'];
+    else if (kind === 6) results = ['loss', 'loss'];
+    else if (kind === 3 || kind === 13) results = ['win', 'loss', 'win'];
+    else if (kind === 8) results = ['loss', 'win', 'loss'];
+    else if (kind === 4) [results, stored] = [['win'], 'loss'];
+    else if (kind === 9) [results, stored] = [['win', 'loss'], null];
+    else [results, stored] = [['loss', 'win', 'win'], 'win'];
+    const at = () => new Date(start.getTime() + rows.length * 25 * 60_000);
+    if (!results.length) {
+      const index = rows.length;
+      rows.push(
+        gameRow(index, {
+          game_id: `game-${index}`,
+          match_id: matchId,
+          game_number: 1,
+          best_of: 1,
+          format_label: unit % 2 ? 'Standard Best-of-1 (Ranked)' : 'Historic Best-of-1',
+          started_at: localStamp(at()),
+        }),
+      );
+    } else {
+      const wins = results.filter((result) => result === 'win').length;
+      const deck = DECKS[unit % DECKS.length];
+      results.forEach((outcome, number) => {
+        const index = rows.length;
+        const row = gameRow(index, {
+          game_id: `game-${index}`,
+          match_id: matchId,
+          game_number: number + 1,
+          best_of: 3,
+          format_label: 'Standard Best-of-3 (Ranked)',
+          deck_name: deck[0],
+          deck_colors: deck[1],
+          opponent_name: opponentNameOf(unit),
+          outcome,
+          match_wins: wins,
+          match_losses: results.length - wins,
+          started_at: localStamp(at()),
+        });
+        if (stored !== undefined) row.match_result = stored;
+        rows.push(row);
+      });
+    }
+    unit += 1;
+  }
+  return rows;
+}

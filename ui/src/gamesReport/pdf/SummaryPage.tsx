@@ -1,7 +1,8 @@
 /**
  * Page 1 of the games report: the view and its span, the tiles, the form
  * strip of the newest games, then the breakdowns by deck, format and
- * opponent colors with their win bars, and draw quality. A wins- or
+ * opponent colors with their win bars, and draw quality. Under the tiles,
+ * when the report holds Best-of-3 games, the matches' record. A wins- or
  * losses-only report has no form strip, and its breakdowns and draw quality
  * show each row's share of the games instead of a record and win rate.
  */
@@ -10,7 +11,7 @@ import { CoachFooter, Label, PAGE_ONE_TOP } from '../../coach/pdf/chrome';
 import { CONTENT_W } from '../../share/pdf/layout';
 import { ColorPips, Wordmark } from '../../share/pdf/parts';
 import type { ReportTheme } from '../../share/pdf/theme';
-import type { Breakdown, DrawQualityCell, GamesReportModel, ResultLetter } from '../gamesReportModel';
+import type { Breakdown, DrawQualityCell, GamesReportModel, MatchRecord, ResultLetter } from '../gamesReportModel';
 import { pageStyle } from './pageStyle';
 
 /** The win bar's empty track, per theme (a red that reads as losses), as the deck report's. */
@@ -82,6 +83,18 @@ function Tiles({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/** The Best-of-3 matches, a match counted once, on one line under the tiles (every figure above counts games). */
+function Matches({ t, record }: { t: ReportTheme; record: MatchRecord }) {
+  return (
+    <View wrap={false} style={{ marginTop: -4 }}>
+      <Text style={{ fontSize: 8.5, color: t.text, lineHeight: 1.35 }}>
+        <Text style={{ fontWeight: 700 }}>{record.text}</Text>
+        <Text style={{ color: t.muted }}>{record.detail ? ` · ${record.detail}` : ''}</Text>
+      </Text>
     </View>
   );
 }
@@ -303,6 +316,7 @@ export function SummaryPage({ t, m }: { t: ReportTheme; m: GamesReportModel }) {
           <Text style={{ fontSize: 8, fontWeight: 600, color: t.accent, marginBottom: -5 }}>{m.cutNote}</Text>
         ) : null}
         <Tiles t={t} m={m} />
+        {summary.matches ? <Matches t={t} record={summary.matches} /> : null}
         <Form t={t} form={summary.form} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <View style={{ width: COLUMN_W, gap: 13 }}>

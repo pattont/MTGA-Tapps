@@ -1,7 +1,9 @@
 /**
  * The listed games (losses, wins or both): page 1's table of the newest, and
  * page 2 onward, every listed game with its notes. With both listed, each row
- * starts with a W or an L in the win / loss colour.
+ * starts with a W or an L in the win / loss colour. On page 2 the listed games
+ * of a Best-of-3 match sit together under one match line (the whole match's
+ * result), each marked G1 / G2 / G3 behind a thin rule; page 1 tags them.
  */
 import { Page, Text, View } from '@react-pdf/renderer';
 import { TEXT_FONT } from '../../share/pdf/fonts';
@@ -9,10 +11,15 @@ import { MARGIN } from '../../share/pdf/layout';
 import { ColorPips } from '../../share/pdf/parts';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachChrome, FOOTER_SPACE, RUNNING_TOP } from './chrome';
-import type { CoachGameRow, CoachReportModel } from './model';
+import type { CoachGameRow, CoachListItem, CoachMatchLine, CoachReportModel } from './model';
 
 /** Fixed column widths; the opponent deck takes what is left. */
 const COLS = { result: 22, date: 38, order: 32, mull: 26, turns: 28, ending: 96, life: 38, lands: 50, flags: 66 };
+/** A row's side padding. */
+const PAD_X = 5;
+/** The rule left of a match's games, and how far its games sit in from the table's other rows. */
+const RULE = 1;
+const NEST = 7;
 
 function Head({ t, flags, marks }: { t: ReportTheme; flags: boolean; marks: boolean }) {
   const cell = { fontSize: 7, fontWeight: 700, color: t.muted, letterSpacing: 0.3 } as const;
@@ -39,6 +46,8 @@ function Row({
   withNote,
   tint,
   marks,
+  nested = false,
+  last = true,
 }: {
   t: ReportTheme;
   row: CoachGameRow;
@@ -46,27 +55,46 @@ function Row({
   withNote: boolean;
   tint: boolean;
   marks: boolean;
+  /** A game under its match's line: G1 / G2 / G3 where the date is, set in behind the match's rule. */
+  nested?: boolean;
+  /** The last game of a match (its group draws the line under it). */
+  last?: boolean;
 }) {
   const cell = { fontSize: 8, color: t.text } as const;
   const noted = withNote && (row.note || row.tags.length);
   const win = row.result === 'win';
+  // A nested row starts further in; its first column gives that room back, so every other column lines up.
+  const shift = nested ? RULE + NEST : 0;
+  const lead = (marks ? COLS.result : COLS.date) - shift;
   return (
     <View
       wrap={false}
       style={{
-        borderBottomWidth: 0.75,
+        borderBottomWidth: nested && last ? 0 : 0.75,
         borderBottomColor: t.rowLine,
         paddingVertical: 3.4,
-        paddingHorizontal: 5,
+        paddingLeft: nested ? NEST : PAD_X,
+        paddingRight: PAD_X,
         backgroundColor: noted && tint ? (win ? t.successBg : t.dangerBg) : undefined,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        {marks ? <Text style={{ ...cell, width: COLS.result, fontWeight: 800, color: win ? t.success : t.danger }}>{win ? 'W' : 'L'}</Text> : null}
-        <Text style={{ ...cell, width: COLS.date, color: t.muted }}>{row.date}</Text>
+        {marks ? <Text style={{ ...cell, width: lead, fontWeight: 800, color: win ? t.success : t.danger }}>{win ? 'W' : 'L'}</Text> : null}
+        {nested ? (
+          <Text style={{ ...cell, width: marks ? COLS.date : lead, fontWeight: 700, color: t.muted }}>{row.gameTag ?? ''}</Text>
+        ) : (
+          <Text style={{ ...cell, width: marks ? COLS.date : lead, color: t.muted }}>{row.date}</Text>
+        )}
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
-          <Text style={{ ...cell, fontWeight: 600, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1, marginRight: 4 }}>{row.opponent}</Text>
-          <ColorPips colors={row.colors} size={7.5} gap={1} />
+          {nested ? null : (
+            <>
+              {row.gameTag ? (
+                <Text style={{ fontSize: 6.5, fontWeight: 700, color: t.muted, marginRight: 4, flexShrink: 0 }}>{row.gameTag}</Text>
+              ) : null}
+              <Text style={{ ...cell, fontWeight: 600, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1, marginRight: 4 }}>{row.opponent}</Text>
+              <ColorPips colors={row.colors} size={7.5} gap={1} />
+            </>
+          )}
         </View>
         <Text style={{ ...cell, width: COLS.order, fontWeight: 700, color: row.order === 'Play' ? t.onPlay : row.order === 'Draw' ? t.onDraw : t.faint }}>
           {row.order ?? '–'}
@@ -83,7 +111,7 @@ function Row({
         ) : null}
       </View>
       {noted ? (
-        <View style={{ marginLeft: COLS.date + (marks ? COLS.result : 0), marginTop: 2.5, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+        <View style={{ marginLeft: COLS.date + (marks ? COLS.result : 0) - shift, marginTop: 2.5, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
           {row.note ? <Text style={{ fontSize: 8, color: t.text, lineHeight: 1.35, marginRight: 6 }}>{`“${row.note}”`}</Text> : null}
           {row.tags.map((tag) => (
             <Tag key={tag} t={t} text={tag} />
@@ -115,20 +143,86 @@ export function Tag({ t, text }: { t: ReportTheme; text: string }) {
   );
 }
 
+/** The right-hand columns a match line's result spans (Order to the end). */
+function resultWidth(flags: boolean): number {
+  return COLS.order + COLS.mull + COLS.turns + COLS.ending + COLS.life + COLS.lands + (flags ? COLS.flags : 0);
+}
+
+/** A Best-of-3 match's line: its day, the opponent deck and colours, then the whole match's result in words. */
+function MatchLineRow({ t, line, flags, marks }: { t: ReportTheme; line: CoachMatchLine; flags: boolean; marks: boolean }) {
+  const cell = { fontSize: 8, color: t.text } as const;
+  const tone = line.result === 'win' ? t.success : line.result === 'loss' ? t.danger : t.muted;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 3.4, paddingBottom: 1.5, paddingHorizontal: PAD_X }}>
+      {marks ? <View style={{ width: COLS.result }} /> : null}
+      <Text style={{ ...cell, width: COLS.date, color: t.muted }}>{line.date}</Text>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
+        <Text style={{ ...cell, fontWeight: 600, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1, marginRight: 4 }}>{line.opponent}</Text>
+        <ColorPips colors={line.colors} size={7.5} gap={1} />
+      </View>
+      <Text style={{ ...cell, width: resultWidth(flags), paddingRight: 6, maxLines: 1, textOverflow: 'ellipsis' }}>
+        <Text style={{ fontWeight: 700, color: tone }}>{line.resultText}</Text>
+        {line.listedText ? <Text style={{ color: t.muted }}>{`  ·  ${line.listedText}`}</Text> : null}
+      </Text>
+    </View>
+  );
+}
+
+/** A match and its listed games, kept on one page so its line never ends a page alone. */
+function MatchGroup({
+  t,
+  item,
+  flags,
+  withNote,
+  tint,
+  marks,
+}: {
+  t: ReportTheme;
+  item: Extract<CoachListItem, { kind: 'match' }>;
+  flags: boolean;
+  withNote: boolean;
+  tint: boolean;
+  marks: boolean;
+}) {
+  return (
+    <View wrap={false} style={{ borderBottomWidth: 0.75, borderBottomColor: t.rowLine }}>
+      <MatchLineRow t={t} line={item.line} flags={flags} marks={marks} />
+      <View style={{ marginLeft: PAD_X, marginBottom: 3, borderLeftWidth: RULE, borderLeftColor: t.faint }}>
+        {item.rows.map((row, index) => (
+          <Row
+            key={row.gameId}
+            t={t}
+            row={row}
+            flags={flags}
+            withNote={withNote}
+            tint={tint}
+            marks={marks}
+            nested
+            last={index === item.rows.length - 1}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /**
  * A table of listed games: page 1's newest in a framed box, or page 2's every
  * one with its note under it, running over pages with its head on each.
- * `marks` adds the W / L column (wins and losses listed together).
+ * `marks` adds the W / L column (wins and losses listed together). With
+ * `items` (page 2) a Best-of-3 match's games sit together under its line.
  */
 export function GameTable({
   t,
   rows,
+  items,
   withNotes,
   marks = false,
   runsOn = false,
 }: {
   t: ReportTheme;
   rows: CoachGameRow[];
+  items?: CoachListItem[];
   withNotes: boolean;
   marks?: boolean;
   runsOn?: boolean;
@@ -142,9 +236,15 @@ export function GameTable({
       <View fixed={runsOn}>
         <Head t={t} flags={flags} marks={marks} />
       </View>
-      {rows.map((row) => (
-        <Row key={row.gameId} t={t} row={row} flags={flags} withNote={withNotes} tint={tint} marks={marks} />
-      ))}
+      {items
+        ? items.map((item) =>
+            item.kind === 'match' ? (
+              <MatchGroup key={`match-${item.key}`} t={t} item={item} flags={flags} withNote={withNotes} tint={tint} marks={marks} />
+            ) : (
+              <Row key={item.row.gameId} t={t} row={item.row} flags={flags} withNote={withNotes} tint={tint} marks={marks} />
+            ),
+          )
+        : rows.map((row) => <Row key={row.gameId} t={t} row={row} flags={flags} withNote={withNotes} tint={tint} marks={marks} />)}
     </View>
   );
 }
@@ -165,10 +265,13 @@ export function CoachLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
         <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>{title}</Text>
         <Text style={{ fontSize: 8, color: t.muted }}>{right}</Text>
       </View>
-      <GameTable t={t} rows={m.games} withNotes marks={m.marks} runsOn />
+      <GameTable t={t} rows={m.games} items={m.listItems} withNotes marks={m.marks} runsOn />
       <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 6 }}>
         Life is yours, then your opponent&apos;s, when the game ended. Lands are the lands seen against the number the deck&apos;s land count makes
         likely. Streak is a run of land draws long enough to be unlikely.
+        {m.listItems.some((item) => item.kind === 'match')
+          ? " A best-of-three match's listed games sit under its line, G1 to G3, with the whole match's result."
+          : ''}
       </Text>
       <CoachChrome t={t} m={m} />
     </Page>

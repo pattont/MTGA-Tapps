@@ -36,7 +36,7 @@ vi.mock('@react-pdf/renderer', () => {
 
 import { CoachReport } from './CoachReport';
 import { coachReportModel, type CoachReportOptions } from './model';
-import { coachBothData, coachData, coachLoss } from './testData';
+import { coachBo3Data, coachBothData, coachData, coachLoss } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
   theme: 'light',
@@ -203,5 +203,34 @@ describe('deck report pages', () => {
     const pages = pagesOf(coachReportModel(coachBothData(), options()));
     expect(pages[1]).toContain('Every loss');
     expect(pages[1]).not.toContain('W/L');
+  });
+
+  it('groups a best-of-three match under one line on the list, and tags its games on page 1', () => {
+    const pages = pagesOf(coachReportModel(coachBo3Data(), options()));
+    expect(pages).toHaveLength(2);
+    // Page 1: one row a game, a Bo3 game tagged.
+    expect(pages[0]).toContain('G3Izzet Spellslinger');
+    expect(pages[0]).toContain('22 Nov · vs Izzet Spellslinger · game 3 of a Bo3');
+    // The list: the match line, then its listed games marked G1 / G3 where the date was.
+    expect(pages[1]).toContain('22 NovIzzet SpellslingerMatch lost 1–2  ·  2 of 3 games listed');
+    expect(pages[1]).toMatch(/2 of 3 games listedG1–.*G3–/s);
+    expect(pages[1]).toContain('Game score 0–1');
+    expect(pages[1]).toContain('Match won 2–1  ·  1 of 3 games listed');
+    expect(pages[1]).toContain('25 losses · newest first');
+    expect(pages[1]).toContain("A best-of-three match's listed games sit under its line");
+  });
+
+  it('marks each game of a match won or lost with wins and losses listed', () => {
+    const include = { summary: false, losses: 'all' as const, turnTables: false, results: 'both' as const };
+    const list = pagesOf(coachReportModel(coachBo3Data(), options({ include }))).join('\n');
+    expect(list).toMatch(/Match lost 1–2LG1.*WG2.*LG3/s);
+    expect(list).toContain('Match lost · game score 1–0, ended early');
+    expect(list).toContain('Match won 2–1WG1');
+  });
+
+  it('says nothing of matches on a list with none', () => {
+    const pages = pagesOf(coachReportModel(coachData(), options()));
+    expect(pages[1]).not.toContain('best-of-three');
+    expect(pages[1]).not.toMatch(/\bG[123]\b/);
   });
 });

@@ -9,6 +9,8 @@ import { colorComboLabel, normalizeColors } from '../colorCombos';
 import { periodText } from '../coach/pdf/model';
 import { drawStatusOf, type DrawStatus } from '../drawStatus';
 import { shortFormatLabel } from '../format';
+import { rollUpMatches, unionColors, type MatchRollupRow } from '../matchRollup';
+import { matchOutcome, matchScore } from '../matchResult';
 import { gamesFileBase } from '../share/fileName';
 import { printable, printableName, queueText } from '../share/pdf/text';
 import type { ReportThemeName } from '../share/pdf/theme';
@@ -44,7 +46,7 @@ export interface GamesReportOptions {
   include: {
     /** Page 1: tiles, the form strip, the breakdowns and draw quality. */
     summary: boolean;
-    /** Every game, one row each, newest first. */
+    /** Every game, one row each, newest first; a Best-of-3 match's games together under its line. */
     games: boolean;
   };
   /** The file name without `.pdf` (`share/fileName.gamesFileBase`). */
@@ -101,7 +103,16 @@ export interface DrawQualityCell {
 export type ResultLetter = 'W' | 'L' | 'D' | '?';
 
 export interface GameLine {
+  kind: 'game';
   key: string;
+  /** A game of a Best-of-3 match, drawn under its match line (which says the date, deck, format and opponent). */
+  inMatch: boolean;
+  /** In a match: the game's time, or its day when it is not the match line's ("24 Nov"); '' otherwise. */
+  when: string;
+  /** The last game under its match line (the group ends there). */
+  lastInMatch: boolean;
+  /** Every line of one Bo1 game or one match shares a shade, every other one shaded. */
+  shade: boolean;
   result: ResultLetter;
   /** "23 Nov 2026". */
   date: string;
@@ -125,6 +136,43 @@ export interface GameLine {
   turns: string;
   /** "14 min". */
   length: string;
+}
+
+/**
+ * The line over the games of one Best-of-3 match: what its games share, and
+ * the match's result by the one rule (`matchResult.matchOutcome`), over the
+ * whole match even when only some of its games are in the report.
+ */
+export interface MatchLine {
+  kind: 'match';
+  key: string;
+  /** The match's result; '?' while it has none (a level game score). */
+  result: ResultLetter;
+  /** The match's first game in the report. */
+  date: string;
+  time: string;
+  deck: string;
+  deckColors: string;
+  format: string;
+  /** Every colour its games in the report showed. */
+  oppColors: string;
+  /** Only when names are shown (the key is absent otherwise). */
+  opponent?: string;
+  /** "Won 2–1", "Lost 0–2", "Lost · game score 1–0, ended early", "Game score 1–1". */
+  outcome: string;
+  /** "2 of 3 games shown" when some of the match's games are not in the report; null when all are. */
+  shown: string | null;
+  shade: boolean;
+}
+
+export type ListLine = GameLine | MatchLine;
+
+/** Page 1's Best-of-3 match record, counting a match once. */
+export interface MatchRecord {
+  /** "Best-of-3 matches: 8–4 in 12". */
+  text: string;
+  /** "67% won · 2 left out: not every game of them is in this report"; '' with nothing to add. */
+  detail: string;
 }
 
 export interface GamesReportModel {
@@ -165,9 +213,11 @@ export interface GamesReportModel {
     drawQuality: DrawQualityCell[];
     /** "Draws and unfinished games are left out of every win rate.", or what a one-sided report shows instead. */
     note: string;
+    /** The Best-of-3 matches' record; null without Bo3 games and in a wins- or losses-only report. */
+    matches: MatchRecord | null;
   } | null;
-  /** The game list, already cut into pages: rows never split. */
-  pages: GameLine[][];
+  /** The game list, already cut into pages: rows never split, and a match's line and games share a page. */
+  pages: ListLine[][];
   /** The first list page carries the report's title (no summary page before it). */
   listTitled: boolean;
 }
@@ -183,8 +233,8 @@ export const ROWS_PER_PAGE = 50;
 
 const DAY_YEAR = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** An opponent's name in the list is cut here (the column is narrow). */
-const NAME_MAX = 18;
+/** An opponent's name in the list is cut here: the column is narrow, and a name has no space to break at. */
+const NAME_MAX = 15;
 const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 function parsed(value: string | null | undefined): Date | null {
@@ -378,11 +428,51 @@ export function selectGames(rows: AllGamesRow[], result: GamesResult, newest: nu
   return cutNewest(rowsWithResult(rows, result), newest);
 }
 
-/** The pages the game list takes, for the dialog's "about N pages". */
-export function listPageCount(games: number, titled: boolean): number {
-  if (!games) return 0;
-  const first = titled ? ROWS_TITLED_PAGE : ROWS_FIRST_PAGE;
-  return games <= first ? 1 : 1 + Math.ceil((games - first) / ROWS_PER_PAGE);
+/**
+ * The list's blocks, newest first: a Bo1 game alone, or a Best-of-3 match
+ * with its games in the report under it (`matchRollup.rollUpMatches`, the
+ * All Games rollup: a match sits where its newest game in the report is, its
+ * games in playing order).
+ */
+function listBlocks(rows: AllGamesRow[]): MatchRollupRow<AllGamesRow>[] {
+  return rollUpMatches(newestFirst(rows), (games) => ({ opp_colors: unionColors(games.map((game) => game.opp_colors)) }));
+}
+
+/** A block's lines: a game is one, a match its line and a line a game. */
+function blockSize(block: MatchRollupRow<AllGamesRow>): number {
+  return block.sub_games ? 1 + block.sub_games.length : 1;
+}
+
+/** Whether the rows hold a game of a Best-of-3 match (the list then groups them). */
+export function holdsMatches(rows: AllGamesRow[]): boolean {
+  return listBlocks(rows).some((block) => block.sub_games);
+}
+
+/**
+ * Cuts blocks of lines into pages: a block that does not fit what is left
+ * of a page starts the next one, so a match line is never left at a page's
+ * foot without its games. Gives each page's blocks.
+ */
+function cutPages<T>(blocks: T[], sizeOf: (block: T) => number, titled: boolean): T[][] {
+  const pages: T[][] = [];
+  let room = 0;
+  let size = titled ? ROWS_TITLED_PAGE : ROWS_FIRST_PAGE;
+  for (const block of blocks) {
+    const lines = sizeOf(block);
+    if (!pages.length || lines > room) {
+      if (pages.length) size = ROWS_PER_PAGE;
+      pages.push([]);
+      room = size;
+    }
+    pages[pages.length - 1].push(block);
+    room -= lines;
+  }
+  return pages;
+}
+
+/** The pages the game list takes, for the dialog's "N pages": the same cut the report makes. */
+export function listPageCount(rows: AllGamesRow[], titled: boolean): number {
+  return cutPages(listBlocks(rows), blockSize, titled).length;
 }
 
 function landsText(row: AllGamesRow): string {
@@ -397,13 +487,29 @@ const DRAW_WORDS: Record<DrawStatus, string> = { flood: 'Flood', screw: 'Mana sc
 const DRAW_ORDER: DrawStatus[] = ['flood', 'screw', 'streak', 'normal'];
 
 
-function gameLine(row: AllGamesRow, namesShown: boolean): GameLine {
+function dayText(at: Date | null): string {
+  // "1 Sep 2026": three letters a month, so every date fits its column.
+  return at ? `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}` : '–';
+}
+
+function opponentText(row: AllGamesRow): string {
+  const name = printableName(row.opponent_name, '–');
+  return name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
+}
+
+function gameLine(row: AllGamesRow, namesShown: boolean, shade: boolean, matchDay?: string, lastInMatch = false): GameLine {
   const at = parsed(row.started_at);
+  const inMatch = matchDay !== undefined;
+  const date = dayText(at);
   const line: GameLine = {
+    kind: 'game',
     key: row.game_id,
+    inMatch,
+    when: !inMatch ? '' : at && date !== matchDay ? `${at.getDate()} ${MONTHS[at.getMonth()]}` : at ? TIME.format(at) : '',
+    lastInMatch: inMatch && lastInMatch,
+    shade,
     result: resultOf(row.outcome),
-    // "1 Sep 2026": three letters a month, so every date fits its column.
-    date: at ? `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}` : '–',
+    date,
     time: at ? TIME.format(at) : '',
     deck: printableName(row.deck_name, 'Unknown deck'),
     deckColors: normalizeColors(row.deck_colors),
@@ -418,11 +524,101 @@ function gameLine(row: AllGamesRow, namesShown: boolean): GameLine {
     turns: row.total_turns ? String(row.total_turns) : '–',
     length: row.duration_seconds === null || row.duration_seconds === undefined ? '–' : `${Math.round(row.duration_seconds / 60)} min`,
   };
-  if (namesShown) {
-    const name = printableName(row.opponent_name, '–');
-    line.opponent = name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
-  }
+  if (namesShown) line.opponent = opponentText(row);
   return line;
+}
+
+/** The games a match has recorded: its decided games, or more when a game number in the report says so (a draw). */
+function matchGameCount(games: AllGamesRow[]): number {
+  const first = games[0];
+  const decided = (first?.match_wins ?? 0) + (first?.match_losses ?? 0);
+  return Math.max(decided, games.length, ...games.map((game) => game.game_number ?? 0));
+}
+
+const MATCH_WORDS: Record<string, string> = { win: 'Won', loss: 'Lost', draw: 'Drawn' };
+
+/**
+ * A match's result in words, by the dashboard's rule: the stored result
+ * first, else the side with more game wins ("Won 2–1", "Lost 0–2"); a stored
+ * result the game score does not show ended early ("Lost · game score 1–0,
+ * ended early"); a level score with no result is the score alone.
+ */
+export function matchResultText(row: AllGamesRow): string {
+  const { score, note } = matchScore(row);
+  const outcome = matchOutcome(row, null);
+  if (!outcome || !MATCH_WORDS[outcome]) return `Game score ${score}`;
+  return note ? `${MATCH_WORDS[outcome]} · game score ${score}, ended early` : `${MATCH_WORDS[outcome]} ${score}`;
+}
+
+function matchLine(block: MatchRollupRow<AllGamesRow>, namesShown: boolean, shade: boolean): MatchLine {
+  const games = block.sub_games ?? [];
+  const first = games[0] ?? block;
+  const at = parsed(first.started_at);
+  const total = matchGameCount(games);
+  const line: MatchLine = {
+    kind: 'match',
+    key: `match-${block.match_id ?? first.game_id}`,
+    result: resultOf(matchOutcome(first, null)),
+    date: dayText(at),
+    time: at ? TIME.format(at) : '',
+    deck: printableName(first.deck_name, 'Unknown deck'),
+    deckColors: normalizeColors(first.deck_colors),
+    format: printable(shortFormatLabel(first.format_label)) || '–',
+    oppColors: normalizeColors(block.opp_colors),
+    outcome: matchResultText(first),
+    shown: games.length < total ? `${games.length} of ${total} games shown` : null,
+    shade,
+  };
+  if (namesShown) line.opponent = opponentText(first);
+  return line;
+}
+
+/** A block's lines: the game alone, or the match line and its games under it. */
+function blockLines(block: MatchRollupRow<AllGamesRow>, namesShown: boolean, shade: boolean): ListLine[] {
+  if (!block.sub_games) return [gameLine(block, namesShown, shade)];
+  const head = matchLine(block, namesShown, shade);
+  const games = block.sub_games;
+  return [head, ...games.map((game, index) => gameLine(game, namesShown, shade, head.date, index === games.length - 1))];
+}
+
+/**
+ * Page 1's Best-of-3 record over the matches whose every recorded game is in
+ * the report, a match counted once by the one rule; null without one.
+ */
+function matchRecordOf(blocks: MatchRollupRow<AllGamesRow>[]): MatchRecord | null {
+  const matches = blocks.filter((block) => block.sub_games?.length);
+  if (!matches.length) return null;
+  let wins = 0;
+  let losses = 0;
+  let draws = 0;
+  let open = 0;
+  let whole = 0;
+  for (const block of matches) {
+    const games = block.sub_games!;
+    if (games.length < matchGameCount(games)) continue;
+    whole += 1;
+    const outcome = matchOutcome(games[0], null);
+    if (outcome === 'win') wins += 1;
+    else if (outcome === 'loss') losses += 1;
+    else if (outcome === 'draw') draws += 1;
+    else open += 1;
+  }
+  const left = matches.length - whole;
+  const details: string[] = [];
+  if (wins + losses) details.push(`${roundRate(winShare({ wins, losses }))} won`);
+  if (draws) details.push(`${count(draws)} drawn`);
+  if (open) details.push(`${count(open)} not decided`);
+  if (left) {
+    details.push(
+      whole
+        ? `${plural(left, 'match', 'matches')} left out: not every game of ${left === 1 ? 'it' : 'them'} is in this report`
+        : `${plural(left, 'match', 'matches')} only in part`,
+    );
+  }
+  return {
+    text: whole ? `Best-of-3 matches: ${wins}–${losses} in ${count(whole)}` : 'Best-of-3 matches: no whole match in this report',
+    detail: details.join(' · '),
+  };
 }
 
 interface Group extends Tally {
@@ -601,18 +797,6 @@ function drawQualityOf(rows: AllGamesRow[], side: 'win' | 'loss' | null): DrawQu
   });
 }
 
-function paginate(lines: GameLine[], titled: boolean): GameLine[][] {
-  const pages: GameLine[][] = [];
-  let at = 0;
-  let size = titled ? ROWS_TITLED_PAGE : ROWS_FIRST_PAGE;
-  while (at < lines.length) {
-    pages.push(lines.slice(at, at + size));
-    at += size;
-    size = ROWS_PER_PAGE;
-  }
-  return pages;
-}
-
 /** The report's model: page 1 from every row, then every game newest first. */
 export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, options: GamesReportOptions): GamesReportModel {
   const namesShown = !options.hideNames;
@@ -620,6 +804,8 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
   const side = scope.result ?? null;
   const noun = nounOf(side);
   const ordered = newestFirst(rows);
+  const blocks = listBlocks(rows);
+  const grouped = blocks.some((block) => block.sub_games);
   const deckColors = scope.deck ? normalizeColors(ordered.find((row) => row.deck_colors)?.deck_colors) : '';
   let summary: GamesReportModel['summary'] = null;
   if (options.include.summary && rows.length) {
@@ -654,10 +840,13 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
       note: side
         ? `${side === 'win' ? 'Wins' : 'Losses'} only, so there is no record or win rate: each share is of the ${counted(rows.length, side)} in this report.`
         : 'Draws and unfinished games are left out of every win rate.',
+      matches: side ? null : matchRecordOf(blocks),
     };
   }
   const titled = !summary;
-  const lines = options.include.games ? ordered.map((row) => gameLine(row, namesShown)) : [];
+  const pages = options.include.games
+    ? cutPages(blocks.map((block, index) => blockLines(block, namesShown, index % 2 === 1)), (lines) => lines.length, titled).map((page) => page.flat())
+    : [];
   const made = DAY_YEAR.format(options.madeAt ?? new Date());
   const cut = scope.cut;
   return {
@@ -673,14 +862,16 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
     listHeading: cut ? `Newest ${count(cut.newest)} ${noun.many}` : `Every ${noun.one}`,
     listRight: cut ? `${count(cut.newest)} of ${count(cut.of)} ${noun.many} · newest first` : `${counted(rows.length, side)} · newest first`,
     followLine: cut
-      ? `Your newest ${count(cut.newest)} ${noun.many} follow, newest first.`
-      : `Every ${noun.one} follows, newest first: ${plural(rows.length, 'row')}.`,
+      ? `Your newest ${count(cut.newest)} ${noun.many} follow, newest first${grouped ? ', a Best-of-3 match together' : ''}.`
+      : grouped
+        ? `Every ${noun.one} follows, newest first, a Best-of-3 match together: ${counted(rows.length, side)}.`
+        : `Every ${noun.one} follows, newest first: ${plural(rows.length, 'row')}.`,
     madeLine: `Made ${made} · player not named`,
     footerNote: `${namesShown ? "Opponents' names shown" : "Opponents' names hidden"} · Game times are local time`,
     namesShown,
     gameCount: rows.length,
     summary,
-    pages: paginate(lines, titled),
+    pages,
     listTitled: titled,
   };
 }

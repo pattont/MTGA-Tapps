@@ -612,6 +612,15 @@ Review page's win reasons, through the same name rule), `win_reviews` and
 `win_reviews_available` (as `reviews` and `reviews_available` below, for the wins).
 `loss_games` is always there.
 
+Every listed game (in `loss_games` and `win_games`) also carries its match, so the PDF
+can group a best-of-three: `match_id` (the tracker's own id for the match), `match_games`,
+`match_wins` and `match_losses` (every recorded game of the match, listed or not) and
+`match_result`, the match's result by the tracker's one rule (`match_results.match_outcome`:
+the result Arena stored, else two game wins, else `null` while the match is not finished;
+on a database without the stored-result columns, two game wins or `null`). They are read
+in one grouped statement per slice of match ids. The Review page reads the same rows
+without them, so `/api/review` is unchanged.
+
 Saved answers are added only while their feature is on:
 
 - **Game reviews** (Game review on): `reviews_available` counts the losses in view with a
@@ -638,7 +647,15 @@ The dialog's Include section lists **Losses**, **Wins** or **Both** (Losses on e
 open). Saved answers follow that choice: a win's game review is offered and printed only
 with the wins, a loss's and the losses review only with the losses. With both, the PDF
 lists the games as one table newest first with a W or L on each row (in the win and loss
-colours), and page 1 shows the ten newest games. The dialog offers **Saved AI Coach
+colours), and page 1 shows the ten newest games. On the full list the listed games of a
+best-of-three match sit together under one match line (the day, the opponent deck and
+colours, and the whole match's result: "Match won 2–1", "Match lost 0–2", "Match lost ·
+game score 1–0, ended early" when the stored result is not what the score says, "Game
+score 1–0" while the match has no result, and "2 of 3 games listed" when the filters left
+some of its games out), newest match first, its games under it as G1 / G2 / G3 behind a
+thin rule, never split across pages. Counts still count games. Page 1's table tags a
+best-of-three game G1 / G2 / G3, and its headline, its turn table's heading and its AI
+Coach heading say the game ("game 2 of a Bo3", "… · game 2"). The dialog offers **Saved AI Coach
 answers** (unticked until you tick it) only when one of them is there. In the PDF, the losses review comes first on the AI Coach
 pages, headed "An AI opinion from game summaries, <model>, <date>", and each game review
 is headed "An AI opinion from the game log, <model>, <date>". Page 1 shows the newest game

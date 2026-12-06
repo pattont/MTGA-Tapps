@@ -5,6 +5,8 @@
  * has already taken the opponents' out of the notes and tags.
  */
 import { colorComboLabel, normalizeColors } from '../../colorCombos';
+import { matchOutcome, matchScore, type MatchTally } from '../../matchResult';
+import { rollUpMatches, unionColors, type MatchRollupGame } from '../../matchRollup';
 import { endReason } from '../../share/endReason';
 import { num } from '../../share/pdf/layout';
 import { assessmentOf, assessmentWord, paragraphsOf, reviewLabel, type GameReviewRow } from '../../share/pdf/review';
@@ -76,13 +78,41 @@ export interface CoachGameRow {
   /** "5 / 7.3", seen against expected. */
   lands: string;
   flags: string[];
-  /** "27 Oct · vs Rakdos Aggro · turn 10 · you reached 0 life" ("27 Oct · Lost vs …" with wins and losses listed). */
+  /**
+   * "27 Oct · vs Rakdos Aggro · turn 10 · you reached 0 life" ("27 Oct · Lost vs …" with wins and losses listed;
+   * "… · game 2 of a Bo3 · …" for a Best-of-3 game).
+   */
   headline: string;
-  /** A turn table's heading: "27 Oct · vs Rakdos Aggro" ("27 Oct · Won vs …" with both listed). */
+  /** A turn table's heading: "27 Oct · vs Rakdos Aggro" ("27 Oct · Won vs …" with both listed; "… · game 2" in a Best-of-3). */
   title: string;
+  /** The game's number in its Best-of-3 match; null for a Bo1 game (or a number not known). */
+  game: number | null;
+  /** "G2" for a game of a Best-of-3, null otherwise. */
+  gameTag: string | null;
   note: string | null;
   tags: string[];
 }
+
+/**
+ * A Best-of-3 match on the full list: one line with what its games share and
+ * the whole match's result, then its listed games under it.
+ */
+export interface CoachMatchLine {
+  /** The match's earliest listed game's day. */
+  date: string;
+  opponent: string;
+  /** Every listed game's opponent colours. */
+  colors: string;
+  /** The match's result, null while it has none (not finished). */
+  result: 'win' | 'loss' | 'draw' | null;
+  /** "Match won 2–1", "Match lost · game score 1–0, ended early", "Game score 1–0". */
+  resultText: string;
+  /** "2 of 3 games listed"; null when every recorded game of the match is listed. */
+  listedText: string | null;
+}
+
+/** The full list's entries, newest first: a single game, or a Best-of-3 match with its listed games (G1, G2, G3). */
+export type CoachListItem = { kind: 'game'; row: CoachGameRow } | { kind: 'match'; key: string; line: CoachMatchLine; rows: CoachGameRow[] };
 
 /** A saved AI Coach answer as the report prints it (`share/pdf/review`): always marked AI. */
 export interface CoachReviewRow extends GameReviewRow {
@@ -140,6 +170,8 @@ export interface CoachReportModel {
   latestGames: CoachGameRow[];
   /** Every game the report lists (page 2), newest first. */
   games: CoachGameRow[];
+  /** The same games as page 2 draws them: a Best-of-3 match's games together under its line, newest match first. */
+  listItems: CoachListItem[];
   /** All the period's games of the chosen results (losses, wins or both), listed or not. */
   gameCount: number;
   /** "Page 2: all 19 losses."; null without a page 2. */
@@ -288,13 +320,88 @@ function endingOf(loss: CoachLoss, result: 'loss' | 'win'): { short: string; lon
   return { short: reason.subject === 'Opponent' ? `opp. ${reason.verb}` : reason.verb, long };
 }
 
+/** The game's number in a Best-of-3 match; null for a Bo1 game or a number not known. */
+function gameNumberOf(loss: CoachLoss): number | null {
+  return (loss.best_of ?? 1) > 1 && loss.game_number ? loss.game_number : null;
+}
+
+const MATCH_WORDS: Record<string, string> = { win: 'won', loss: 'lost', draw: 'drawn' };
+
+/**
+ * A match's result in words, by the one rule: the result the payload carries
+ * (`match_results.match_outcome`: stored, else two game wins) through
+ * `matchOutcome`, its score from the player's side, and `matchScore`'s
+ * "ended early" when the stored result is not what the score says. A match
+ * with no result yet reads as its game score only.
+ */
+export function matchResultText(tally: MatchTally): string {
+  const score = `${tally.match_wins ?? 0}–${tally.match_losses ?? 0}`;
+  const outcome = tally.match_result ? matchOutcome(tally, null) : null;
+  if (!outcome) return `Game score ${score}`;
+  const word = MATCH_WORDS[outcome] ?? outcome;
+  if (outcome !== 'draw' && matchScore(tally).note) return `Match ${word} · game score ${score}, ended early`;
+  return `Match ${word} ${score}`;
+}
+
+type Listed = MatchRollupGame & { row: CoachGameRow; source: CoachLoss };
+
+/**
+ * The full list's entries (`rollUpMatches`, the rollup the Overview and All
+ * Games use): the listed games of one Best-of-3 match together, where its
+ * newest listed game is, in playing order under one line; a Bo1 game alone.
+ * The line's score and result are the whole match's, listed games or not.
+ */
+export function listItemsOf(rows: CoachGameRow[], sources: Map<string, CoachLoss>): CoachListItem[] {
+  const listed: Listed[] = [];
+  for (const row of rows) {
+    const source = sources.get(row.gameId);
+    if (!source) continue;
+    listed.push({
+      game_id: row.gameId,
+      match_id: source.match_id ?? null,
+      game_number: source.game_number,
+      best_of: source.best_of,
+      started_at: source.started_at ?? '',
+      outcome: row.result,
+      match_result: source.match_result ?? null,
+      match_wins: source.match_wins ?? 0,
+      match_losses: source.match_losses ?? 0,
+      row,
+      source,
+    });
+  }
+  return rollUpMatches(listed, () => ({})).map((item): CoachListItem => {
+    if (!item.match_row || !item.sub_games) return { kind: 'game', row: item.row };
+    const games = item.sub_games;
+    const source = games[0].source;
+    const days = games.map((game) => game.source.started_at ?? '').filter(Boolean).sort();
+    const total = source.match_games ?? 0;
+    return {
+      kind: 'match',
+      key: item.match_id ?? item.game_id,
+      line: {
+        date: shortDate(days[0] ?? null),
+        opponent: games[0].row.opponent,
+        colors: normalizeColors(unionColors(games.map((game) => game.row.colors))),
+        result: source.match_result ? (matchOutcome(source, null) as CoachMatchLine['result']) : null,
+        resultText: matchResultText(source),
+        listedText: total > games.length ? `${games.length} of ${plural(total, 'game')} listed` : null,
+      },
+      rows: games.map((game) => game.row),
+    };
+  });
+}
+
 /** A listed game's row; `marked` (wins and losses listed together) says Won or Lost before the opponent. */
 function gameRow(loss: CoachLoss, result: 'loss' | 'win', marked: boolean): CoachGameRow {
   const opponent = opponentOf(loss);
   const ending = endingOf(loss, result);
   const date = shortDate(loss.started_at);
   const against = `${marked ? (result === 'win' ? 'Won ' : 'Lost ') : ''}vs ${opponent}`;
-  const headline = [date, against, loss.total_turns ? `turn ${loss.total_turns}` : null, ending.long].filter(Boolean).join(' · ');
+  const game = gameNumberOf(loss);
+  const headline = [date, against, game ? `game ${game} of a Bo3` : null, loss.total_turns ? `turn ${loss.total_turns}` : null, ending.long]
+    .filter(Boolean)
+    .join(' · ');
   const life =
     loss.player_life === null || loss.player_life === undefined || loss.opponent_life === null || loss.opponent_life === undefined
       ? '–'
@@ -320,7 +427,9 @@ function gameRow(loss: CoachLoss, result: 'loss' | 'win', marked: boolean): Coac
     lands,
     flags: loss.flags.map((flag) => flagWords[flag] ?? flag),
     headline,
-    title: `${date} · ${against}`,
+    title: game ? `${date} · ${against} · game ${game}` : `${date} · ${against}`,
+    game,
+    gameTag: game ? `G${game}` : null,
     note: printable(loss.note ?? '') || null,
     tags: loss.tags.map((tag) => printable(tag)).filter(Boolean),
   };
@@ -345,7 +454,7 @@ function matchupRows(data: CoachReportData): { rows: CoachMatchupRow[]; rest: st
 }
 
 /** A saved game review; `mark` (wins and losses listed together) says Won or Lost before the opponent. */
-function reviewRow(review: CoachReview, mark: 'Won ' | 'Lost ' | '' = ''): CoachReviewRow {
+function reviewRow(review: CoachReview, mark: 'Won ' | 'Lost ' | '' = '', game: number | null = null): CoachReviewRow {
   const opponent = review.opponent_deck ? printableName(review.opponent_deck, '') : '';
   const against = opponent || colorComboLabel(review.colors) || 'Unknown deck';
   const text = (value: string | null | undefined) => (value ? printable(value) || null : null);
@@ -353,7 +462,7 @@ function reviewRow(review: CoachReview, mark: 'Won ' | 'Lost ' | '' = ''): Coach
   return {
     gameId: review.game_id,
     mark: 'AI',
-    heading: `${shortDate(review.started_at)} · ${mark}vs ${against}`,
+    heading: `${shortDate(review.started_at)} · ${mark}vs ${against}${game ? ` · game ${game}` : ''}`,
     label: reviewLabel('game log', review.model, review.created_at),
     question: text(review.question),
     verdict: text(review.verdict),
@@ -475,8 +584,9 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
   const winReviews = options.include.reviews && withWins ? (data.win_reviews ?? []) : [];
   // One list keeps the payload's order; two are merged newest first.
   const savedGames = marks ? newestFirst([...lossReviews, ...winReviews]) : [...lossReviews, ...winReviews];
+  const gameOf = new Map(all.map((row) => [row.gameId, row.game]));
   const reviews = savedGames.map((review) =>
-    reviewRow(review, marks ? (result.get(review.game_id) === 'win' ? 'Won ' : 'Lost ') : ''),
+    reviewRow(review, marks ? (result.get(review.game_id) === 'win' ? 'Won ' : 'Lost ') : '', gameOf.get(review.game_id) ?? null),
   );
   const reviewCount = reviews.length + (lossesReview ? 1 : 0);
   if (reviewCount) {
@@ -501,6 +611,7 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     notedGames: choice === 'none' ? null : noted,
     latestGames: latest,
     games: listed,
+    listItems: listItemsOf(listed, new Map(source.map((game) => [game.game_id, game]))),
     gameCount: all.length,
     pageNote,
     turnGameIds: options.include.turnTables ? listed.map((row) => row.gameId) : [],

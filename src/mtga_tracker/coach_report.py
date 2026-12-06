@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
 
 from . import dashboard, deck_names_games, review_store
+from . import match_results as match_rules
 from .format_normalizer import format_label
 from .name_scrub import scrub
 
@@ -48,6 +49,9 @@ SMALL_SAMPLE = 5
 MAX_STANDOUTS = 3
 #: Which games the report lists: its losses (the default), its wins, or both.
 RESULTS = ("losses", "wins", "both")
+#: What ``_loss_rows(with_match=True)`` adds to a listed game: its match, so
+#: the report can group a Best-of-3 (the Review page's rows go without).
+MATCH_FIELDS = ("match_id", "match_games", "match_wins", "match_losses", "match_result")
 
 
 def _record(wins: int, losses: int) -> Dict[str, Any]:
@@ -238,13 +242,20 @@ def _loss_rows(
     names: Optional[Dict[str, Tuple[List[str], List[str]]]] = None,
     with_reasons: bool = True,
     outcome: str = "loss",
+    with_match: bool = False,
 ) -> List[Dict[str, Any]]:
     """Every loss in view (or every win, ``outcome="win"``: the Review page's
     wins), newest first, with its notes and its draw numbers.
     ``names`` collects each game's names to take out (opponent's, player's).
     ``tags`` holds the game's tags, then the reasons picked on the Review page
     that no tag already says (``review_store.tags_with_reasons``), through the
-    same name rule; ``with_reasons=False`` leaves the reasons out."""
+    same name rule; ``with_reasons=False`` leaves the reasons out.
+    ``with_match`` (the deck report's list, which groups a Best-of-3) adds the
+    game's match: ``match_id`` (the tracker's id), ``match_games``,
+    ``match_wins``, ``match_losses`` (every recorded game of the match, listed
+    or not) and ``match_result`` (``match_results.match_outcome``: the stored
+    result, else two game wins, else None). Without it, as the Review page
+    and the AI losses review read it, the rows are what they were."""
     has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
@@ -272,7 +283,8 @@ def _loss_rows(
           {shown_sql},
           p.display_name,
           po.display_name,
-          {notes_columns}
+          {notes_columns},
+          g.match_id
         FROM games g
         CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
         LEFT JOIN matches m ON m.id = g.match_id
@@ -288,6 +300,7 @@ def _loss_rows(
     letters = dashboard._opponent_letters(conn, (row[0] for row in rows))
     quality = dashboard._draw_quality_batch(conn, [(row[7], row[8]) for row in rows])
     picked = review_store.reasons_by_game(conn, (row[0] for row in rows)) if with_reasons else {}
+    tallies = _match_tallies(conn, (row[-1] for row in rows)) if with_match else {}
     out: List[Dict[str, Any]] = []
     for (
         game_id,
@@ -309,6 +322,7 @@ def _loss_rows(
         opponent_name,
         note,
         tags,
+        match_id,
     ) in rows:
         opponents = [str(opponent_name)] if hide_names and opponent_name else []
         players = [str(player_name)] if player_name else []
@@ -332,37 +346,81 @@ def _loss_rows(
                 )
                 if seen.get(key)
             ]
-        out.append(
-            {
-                "game_id": str(game_id),
-                "started_at": started_at,
-                "deck": deck_name,
-                "format_label": format_label(raw_format, default_best_of=int(best_of or 1)),
-                "game_number": game_number,
-                "best_of": int(best_of or 1),
-                "opponent_deck": (clean(opponent_deck) or None) if opponent_deck else None,
-                "colors": dashboard._display_opponent_colors(raw_format, revealed, commander),
-                "went_first": None if went_first is None else bool(went_first),
-                "mulligans": int(mulligans or 0),
-                "total_turns": total_turns,
-                "outcome_reason": dashboard._normalize_outcome_reason(reason),
-                "player_life": player_life,
-                "opponent_life": opponent_life,
-                "lands_seen": seen.get("lands_seen") if seen else None,
-                "total_cards_seen": seen.get("total_cards_seen") if seen else None,
-                "expected_lands_seen": seen.get("expected_lands_seen") if seen else None,
-                "flags": flags,
-                "note": clean(note).strip(),
-                "tags": [
-                    clean(tag).strip()
-                    for tag in review_store.tags_with_reasons(
-                        [tag for tag in str(tags or "").split(",") if tag.strip()],
-                        picked.get(str(game_id), []),
-                    )
-                ],
-            }
-        )
+        row = {
+            "game_id": str(game_id),
+            "started_at": started_at,
+            "deck": deck_name,
+            "format_label": format_label(raw_format, default_best_of=int(best_of or 1)),
+            "game_number": game_number,
+            "best_of": int(best_of or 1),
+            "opponent_deck": (clean(opponent_deck) or None) if opponent_deck else None,
+            "colors": dashboard._display_opponent_colors(raw_format, revealed, commander),
+            "went_first": None if went_first is None else bool(went_first),
+            "mulligans": int(mulligans or 0),
+            "total_turns": total_turns,
+            "outcome_reason": dashboard._normalize_outcome_reason(reason),
+            "player_life": player_life,
+            "opponent_life": opponent_life,
+            "lands_seen": seen.get("lands_seen") if seen else None,
+            "total_cards_seen": seen.get("total_cards_seen") if seen else None,
+            "expected_lands_seen": seen.get("expected_lands_seen") if seen else None,
+            "flags": flags,
+            "note": clean(note).strip(),
+            "tags": [
+                clean(tag).strip()
+                for tag in review_store.tags_with_reasons(
+                    [tag for tag in str(tags or "").split(",") if tag.strip()],
+                    picked.get(str(game_id), []),
+                )
+            ],
+        }
+        if with_match:
+            games, wins, losses, stored = tallies.get(str(match_id), (0, 0, 0, None))
+            row.update(
+                {
+                    "match_id": str(match_id) if match_id else None,
+                    "match_games": games,
+                    "match_wins": wins,
+                    "match_losses": losses,
+                    "match_result": match_rules.match_outcome(stored, wins, losses),
+                }
+            )
+        out.append(row)
     return out
+
+
+def _match_tallies(
+    conn: sqlite3.Connection, match_ids: Any
+) -> Dict[str, Tuple[int, int, int, Optional[str]]]:
+    """``{match_id: (games, game wins, game losses, stored result)}`` over every
+    recorded game of each match, one grouped statement per slice of ids; the
+    stored result is None on a database without the result columns."""
+    ids = sorted({str(match_id) for match_id in match_ids if match_id})
+    if not ids:
+        return {}
+    has_columns = match_rules.columns_ready(conn)
+    stored = "MAX(m.match_result)" if has_columns else "NULL"
+    join = "LEFT JOIN matches m ON m.id = g.match_id" if has_columns else ""
+    found: Dict[str, Tuple[int, int, int, Optional[str]]] = {}
+    for marks, chunk in dashboard._in_chunks(ids):
+        for match_id, games, wins, losses, result in conn.execute(
+            f"""
+            SELECT g.match_id, COUNT(*), SUM(g.outcome = 'win'), SUM(g.outcome = 'loss'),
+              {stored}
+            FROM games g
+            {join}
+            WHERE g.match_id IN ({marks})
+            GROUP BY g.match_id
+            """,
+            chunk,
+        ):
+            found[str(match_id)] = (
+                int(games or 0),
+                int(wins or 0),
+                int(losses or 0),
+                str(result) if result else None,
+            )
+    return found
 
 
 def coach_report(
@@ -412,11 +470,13 @@ def coach_report(
         land = dashboard._deck_land_profile(conn, where, params)
         loss_land = dashboard._deck_land_profile(conn, f"{where} AND g.outcome = 'loss'", params)
         names: Dict[str, Tuple[List[str], List[str]]] = {}
-        losses = _loss_rows(conn, where, params, hide_names, names)
+        losses = _loss_rows(conn, where, params, hide_names, names, with_match=True)
         saved = _saved_reviews(conn, losses, names) if reviews_on else []
         # Not ``wins``: the split rows' loop below takes that name.
         win_rows = (
-            _loss_rows(conn, where, params, hide_names, names, outcome="win") if with_wins else []
+            _loss_rows(conn, where, params, hide_names, names, outcome="win", with_match=True)
+            if with_wins
+            else []
         )
         saved_wins = _saved_reviews(conn, win_rows, names) if reviews_on and win_rows else []
         losses_review = _saved_losses_review(conn, deck, hide_names) if losses_on and deck else None

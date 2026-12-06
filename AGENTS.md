@@ -407,7 +407,13 @@ Primary code paths:
   `results`, `win_games` (`_loss_rows(outcome="win")`, the losses' reader: same fields,
   name rule and tags with picked win reasons), `win_reviews` (with `reviews=1`) and
   `win_reviews_available` (left out at 0), the wins' saved game reviews by
-  `_saved_reviews`; `loss_games` stays.
+  `_saved_reviews`; `loss_games` stays. Every listed game (`loss_games`, `win_games`) also
+  carries its match (`_loss_rows(with_match=True)`, `MATCH_FIELDS`): `match_id` (the
+  tracker's id), `match_games` / `match_wins` / `match_losses` (every recorded game of the
+  match) and `match_result` (`match_results.match_outcome`, the stored result read only
+  when `columns_ready`), one grouped read per slice of match ids (`_match_tallies`,
+  `_in_chunks`). The Review page and `ai_losses` call `_loss_rows` without it, so
+  `/api/review` and the losses prompt are unchanged.
   `_loss_rows`' `tags` are the game's tags, then its picked review reasons that no tag
   already says (`review_store.tags_with_reasons`, by `fold`), through the same name rule
   (`with_reasons=False` leaves them out; the Review page does); with no reasons the
@@ -1656,7 +1662,16 @@ Primary code paths:
   `notedGames` / `gameCount` and `words` (every heading per choice: "Latest wins",
   "Every win and loss"); with `both` the two lists merge newest first, `marks` adds a W / L
   column in `success` / `danger` and "Won vs" / "Lost vs" to headlines, review headings
-  and turn-table headings. Page 1: header, six tiles, What stands out, the
+  and turn-table headings. On the full list (`listItems`, `listItemsOf` over
+  `matchRollup.rollUpMatches`) a Best-of-3 match's listed games sit together where its
+  newest listed game is, G1 / G2 / G3 in playing order behind a thin rule (`GameTable`
+  `items`, `MatchGroup` with `wrap={false}`, so a match line never ends a page alone),
+  under a line with the day, the opponent deck and colours and the whole match's result
+  (`matchResultText`: `matchResult.matchOutcome` over the payload's `match_result`,
+  `matchScore`'s ended early, the game score alone with no result) and "2 of 3 games
+  listed"; filters and counts stay per game. Page 1's table tags a Bo3 game G1 / G2 /
+  G3, and its headline ("game 2 of a Bo3"), turn-table heading and review heading
+  ("… · game 2") name the game. Page 1: header, six tiles, What stands out, the
   matchups with win bars beside the listed games with notes (cards tinted by result: red a
   loss, green a win), draw quality, the
   ten newest listed games (with saved AI Coach answers included, the newest one's teaser under
@@ -1720,10 +1735,25 @@ Primary code paths:
   "33% of 3 losses") and Game length; its breakdowns show Games and Share (of the
   report's games) with a bar in the side's colour, no W–L or Win column; draw quality
   shows each status's count and "12% of losses". The game
-  list comes already cut into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`:
-  each row is one line of a fixed height, so a row never splits and each page draws the
-  table head; change the counts with the row height, `pdf/render.test.ts` fails when a
-  page overflows). With names hidden the opponent's name is in no part of the model. The
+  list groups a Best-of-3 match (`listBlocks`: `matchRollup.rollUpMatches` over the rows
+  newest first, so a match sits where its newest game in the report is, its games by game
+  number): a `MatchLine` (date, deck, format, the games' opponent colours, the name only
+  when shown, and `matchResultText` by `matchResult.matchOutcome` / `matchScore`: "Won
+  2–1", "Lost 0–2", "Lost · game score 1–0, ended early", "Game score 1–1" without a
+  result; `shown` "2 of 3 games shown" when the result filter or the cut left games out,
+  a match's games counted as its decided games or its highest game number), then a
+  `GameLine` a game (`inMatch`, `when` its time, `lastInMatch`), tied to the line by a thin
+  rule at the left; a Bo1 game is one line as before. Filters still pick games: counts and
+  words count games. Page 1's `summary.matches` (Result Both with a Bo3 game only):
+  "Best-of-3 matches: 8–4 in 12" over the matches whose every game is in the report, a
+  match once by the same rule, with how many were left out. The list comes already cut
+  into pages (`ROWS_FIRST_PAGE` / `ROWS_TITLED_PAGE` / `ROWS_PER_PAGE`: each line is one
+  line of a fixed height, a match line too, so a row never splits and each page draws the
+  table head; a match's line and games move to the next page whole when they do not fit;
+  `listPageCount(rows, titled)` makes the same cut, which the dialog's "One row a game,
+  newest first, a Best-of-3 match together: N pages" reads; change the counts with the
+  row height, `pdf/render.test.ts` fails when a page overflows and renders many Bo3
+  matches at page boundaries, light and dark). With names hidden the opponent's name is in no part of the model. The
   PDF (`gamesReport/pdf/`: `SummaryPage.tsx`, `GameListPages.tsx`, `GamesReport.tsx`,
   `render.ts`, `index.ts` `downloadGamesReport`) reuses `share/pdf`'s theme, fonts and
   parts and the deck report's `coach/pdf/chrome.tsx` (its footer and running header take
