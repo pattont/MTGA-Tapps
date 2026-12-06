@@ -113,6 +113,7 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 
 ### Settings
 
+- **How to get an API key.** Settings → AI's provider card has a **How to get a key** button beside the Provider list. It opens the steps for the provider you picked (OpenAI, Anthropic, Google or xAI), each with a link, and explains that an API key has its own bill, apart from a ChatGPT, Claude, Gemini or Grok subscription, and which plans include API credit you can claim. The Provider list now marks each provider whose key is saved, since every provider keeps its own key and model and you can switch between them. **See requests** links to your provider's own usage page to check the real bill, the master card is one short row, and every saved AI Coach answer names its model beside its date.
 - **A Deck naming card** under Features, on by default. The names come from one file the tracker downloads from GitHub (the MTGA-Tapps-DeckNames repository) at most once a day, and a copy ships with the app, so naming works offline and before the first download. Nothing about your games is sent. Switching it off stops the download; naming goes on with the file you have. Restore defaults switches it back on. The file is built from untapped.gg ladder data and MTGOFormatData's archetype rules (MIT).
 
 ### Replay list

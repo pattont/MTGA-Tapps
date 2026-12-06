@@ -1346,7 +1346,8 @@ describe('App', () => {
     expect(within(provider).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'OpenAI (ChatGPT)',
       'Anthropic (Claude)',
-      'Google (Gemini)',
+      // The provider whose key is saved says so: each keeps its own.
+      'Google (Gemini) · key saved',
       'xAI (Grok)',
     ]);
     const modelSelect = (await screen.findByRole('option', { name: 'Gemini 3 Flash (gemini-3-flash)' }))

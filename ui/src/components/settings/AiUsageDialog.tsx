@@ -3,6 +3,7 @@ import type { AiUsageMonth, AiUsageRow } from '../../api';
 import { fetchAiUsage } from '../../ai/aiApi';
 import { formatCost, kindLabel, usageSummary, usageTotal } from '../../ai/aiCost';
 import { monthTitle, shiftMonth, thisMonth } from '../../ai/aiModel';
+import { usageLinks } from '../../ai/providerHelp';
 import { formatDateTime } from '../../format';
 import { DeckModal } from '../DeckModal';
 
@@ -19,7 +20,16 @@ function cost(row: AiUsageRow): string {
 }
 
 /** Settings → AI → See requests: a month of AI requests, newest first. */
-export function AiUsageDialog({ returnFocus, onClose }: { returnFocus: HTMLElement | null; onClose: () => void }) {
+export function AiUsageDialog({
+  provider,
+  returnFocus,
+  onClose,
+}: {
+  /** The provider in use (its key), for the link to its own usage page. */
+  provider?: string | null;
+  returnFocus: HTMLElement | null;
+  onClose: () => void;
+}) {
   const [month, setMonth] = useState(() => thisMonth());
   // What the log answered, and for which month (a month change shows Loading).
   const [result, setResult] = useState<{ month: string; data?: AiUsageMonth; error?: string } | null>(null);
@@ -39,6 +49,11 @@ export function AiUsageDialog({ returnFocus, onClose }: { returnFocus: HTMLEleme
   const error = current?.error ?? null;
 
   const rows = data?.rows ?? [];
+  // A local provider has no bill, so no link.
+  const links = usageLinks(
+    rows.filter((row) => !row.local).map((row) => row.provider),
+    provider,
+  );
   return (
     <DeckModal
       busy={false}
@@ -115,6 +130,19 @@ export function AiUsageDialog({ returnFocus, onClose }: { returnFocus: HTMLEleme
               Costs are worked out from each provider&apos;s counts and the prices looked up for the model; a request
               the provider did not count is estimated. Your provider&apos;s bill is what counts.
             </p>
+            {links.length ? (
+              <p className="settings-hint ai-usage-links">
+                Check the real bill:{' '}
+                {links.map((link, index) => (
+                  <span key={link.url}>
+                    {index ? ' · ' : ''}
+                    <a href={link.url} rel="noreferrer" target="_blank">
+                      {link.label} ↗
+                    </a>
+                  </span>
+                ))}
+              </p>
+            ) : null}
           </>
         )}
       </div>

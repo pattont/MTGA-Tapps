@@ -124,6 +124,18 @@ cost with it, with a line saying where the prices come from and when they were l
 up (see [Cost](#cost)). A model with no price found shows its size in tokens and a link to
 the provider's own model page.
 
+Each provider keeps its own key and model: the Provider list marks a hosted provider
+whose key is saved ("· key saved"), and picking another one and saving switches to it
+without losing the first. One provider is in use at a time.
+
+**How to get a key**, beside the Provider box, opens the steps for the provider picked
+(sign in to its API site, add credit, create a key, paste it here), each with a link, and
+how the key is paid for: it has its own bill, apart from the provider's chat subscription.
+Some subscriptions include API credit to claim; the dialog names them as of the date it
+was checked and links to the provider's own page, and states no prices. The words are in
+`ui/src/ai/providerHelp.ts`. For Ollama or LM Studio the pill reads **What to expect** and
+opens the local-model notice.
+
 ### Local-model limits
 
 For Ollama or LM Studio the form also shows:
@@ -144,7 +156,9 @@ ran locally, "No price found", or "Nothing yet") and what it was made of ("38 re
 deck names, 7 AI Coach answers", with counts run locally and without a price).
 **See requests** opens a list of the month's requests, newest first (at most 200 shown),
 with each one's kind, provider and model, tokens and cost, "(estimated)" where the
-provider reported no counts; earlier months can be opened from it.
+provider reported no counts; earlier months can be opened from it. Under the list,
+**Check the real bill** links to the usage page of each hosted provider with a request in
+the month, and of the provider in use (none for a local model).
 
 ### `settings.json`
 

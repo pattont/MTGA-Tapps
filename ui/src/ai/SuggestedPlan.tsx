@@ -9,7 +9,7 @@ import { lastBoardedGame } from '../sideboardGuide';
 import { useCardImage } from './cardImages';
 import { JobProgress } from './JobProgress';
 import { SETTINGS_AI_HASH } from './ProviderMissing';
-import { actualCostText } from './secondOpinion';
+import { actualCostText, answeredBy } from './secondOpinion';
 import {
   CONFIDENCE_WIDTH,
   cardsAfter,
@@ -169,6 +169,7 @@ function Column({
 function Head({ review, onHide }: { review: AiSideboardReview | null; onHide?: () => void }) {
   const confidence = review ? confidenceOf(review.scope) : null;
   const cost = review ? actualCostText(review) : null;
+  const by = review ? answeredBy(review) : null;
   return (
     <div className="sbg-ai-head">
       <h3>Suggested plan</h3>
@@ -193,6 +194,7 @@ function Head({ review, onHide }: { review: AiSideboardReview | null; onHide?: (
           {review ? (
             <span className="sbg-ai-when">
               {formatDate(review.created_at)}
+              {by ? ` · ${by}` : ''}
               {cost ? ` · ${cost}` : ''}
             </span>
           ) : null}

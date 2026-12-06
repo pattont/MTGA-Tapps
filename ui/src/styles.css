@@ -8760,28 +8760,36 @@ tr.deck-change-row-out .card-link {
 /* The master card: the switch and what it stops, this month's total beside
    it. A plain card like the others, on or off. */
 
+/* One short row: what the switch does, filling the width, beside the month's
+   total and count on two lines. */
 .settings-ai-master {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(200px, auto);
-  gap: 12px 28px;
-  align-items: start;
-  margin: 12px 16px 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 24px;
+  align-items: center;
+  margin: 8px 16px 14px;
 }
 
 .settings-ai-master-text {
   display: grid;
   gap: 8px;
-  max-width: 640px;
 }
 
 .settings-ai-month {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   justify-items: start;
   min-width: 200px;
-  max-width: 340px;
+  max-width: 420px;
   padding-left: 20px;
   border-left: 1px solid var(--border);
+}
+
+.settings-ai-month-head {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: baseline;
 }
 
 .settings-ai-month-label {
@@ -8794,7 +8802,7 @@ tr.deck-change-row-out .card-link {
 
 .settings-ai-month-total {
   color: var(--text);
-  font-size: 1.3rem;
+  font-size: 1.1rem;
   line-height: 1.3;
 }
 
@@ -8805,9 +8813,8 @@ tr.deck-change-row-out .card-link {
 }
 
 .settings-ai-month .settings-inline-link {
-  margin-top: 2px;
-  font-size: 0.85rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 @container (max-width: 640px) {
@@ -13203,6 +13210,100 @@ select:not([multiple]):not([size]) {
   gap: 8px;
   align-items: center;
   font-size: 0.85rem;
+}
+
+/* Delete and Keep them: one size and shape, told apart by colour alone. */
+.settings-ai-confirm-button {
+  min-height: 32px;
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.settings-ai-confirm-button:hover:not(:disabled),
+.settings-ai-confirm-button:focus-visible {
+  border-color: var(--accent);
+}
+
+.settings-ai-confirm-delete {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.settings-ai-confirm-delete:hover:not(:disabled),
+.settings-ai-confirm-delete:focus-visible {
+  border-color: var(--danger);
+  filter: brightness(1.08);
+}
+
+.settings-ai-confirm-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* "How to get a key" beside the Provider box, and its dialog. */
+.settings-ai-help-pill {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.settings-ai-help-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+.provider-help-modal {
+  width: min(580px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.provider-help-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.provider-help-steps strong {
+  color: var(--text);
+}
+
+.provider-help-billing {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.provider-help-billing h4 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.modal .provider-help-fine {
+  font-size: 0.82rem;
 }
 
 .settings-ai-local-limits {

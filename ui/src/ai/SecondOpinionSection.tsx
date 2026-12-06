@@ -20,7 +20,7 @@ import { CoachTakeaways } from './CoachTakeaways';
 import { QUESTION_MAX, questionFromNote, readFullAnswer, writeFullAnswer } from './coachNote';
 import { KeyMoments, QuestionAnswer, Verdict, type ReviewHands } from './KeyMoments';
 import { ProviderMissing, SETTINGS_AI_HASH } from './ProviderMissing';
-import { LIMITS_TEXT, actualCostText, formatClock, readView, writeView, type ReviewView } from './secondOpinion';
+import { LIMITS_TEXT, actualCostText, answeredBy, formatClock, readView, writeView, type ReviewView } from './secondOpinion';
 import type { GameNote } from '../useGameNote';
 import { useAiJob } from './useAiJob';
 import { PlainReview, WrittenReview } from './WrittenReview';
@@ -275,6 +275,7 @@ export function SecondOpinionSection({
   const structured = shown?.status === 'structured' && shown.reply ? shown.reply : null;
   const running = Boolean(job);
   const cost = shown ? actualCostText(shown) : null;
+  const by = shown ? answeredBy(shown) : null;
   // The eyebrow says AI Coach, so no separate AI tag beside it.
   const meta =
     running && job ? (
@@ -287,6 +288,7 @@ export function SecondOpinionSection({
         <span className="so-saved">
           <span>
             {shown === saved[0] ? 'Saved with this game' : 'An earlier answer'} · {formatDateTime(shown.created_at)}
+            {by ? ` · ${by}` : ''}
             {cost ? ` · ${cost}` : ''}
           </span>
         </span>

@@ -444,6 +444,8 @@ describe('AI Coach on Game Detail', () => {
     stub({ reviews: [review({ status: 'plain', reply: null, text: 'You lost on turn 3. Keep removal.' })] });
     const { onShowTurn } = await renderSection();
     expect(await screen.findByText('Plain text')).toBeInTheDocument();
+    // The line beside the eyebrow names the model, whatever shape the answer took.
+    expect(screen.getByText(/^Saved with this game · .* · gpt-6-luna/u)).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'turn 3' }));
     expect(onShowTurn).toHaveBeenCalledWith(3);

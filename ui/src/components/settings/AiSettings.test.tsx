@@ -213,6 +213,11 @@ describe('Settings → AI', () => {
     expect(within(dialog).getByText('3,512 / 1,684')).toBeInTheDocument();
     expect(within(dialog).getByText('105 / 6 (estimated)')).toBeInTheDocument();
     expect(within(dialog).getByText('no price found')).toBeInTheDocument();
+    // The provider's own page, to check the month against the real bill.
+    expect(within(dialog).getByRole('link', { name: /OpenAI's usage dashboard/u })).toHaveAttribute(
+      'href',
+      'https://platform.openai.com/usage',
+    );
     expect(calls.usage[0]).toMatch(/^\/api\/ai-usage\?month=\d{4}-\d{2}$/u);
   });
 
@@ -302,6 +307,47 @@ describe('Settings → AI', () => {
     expect(within(row).getByText('not looked up yet')).toBeInTheDocument();
     expect(within(table).queryByText('no price found')).toBeNull();
     expect(calls.prices).toEqual([]);
+  });
+
+  it('explains how to get a key and how it is billed, from the pill beside the provider', async () => {
+    stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    const provider = card('AI provider');
+    // A saved key is marked in the list: each provider keeps its own.
+    expect(within(provider).getByRole('option', { name: 'OpenAI (ChatGPT) · key saved' })).toBeInTheDocument();
+    expect(within(provider).getByRole('option', { name: 'Ollama (local)' })).toBeInTheDocument();
+
+    const pill = within(provider).getByRole('button', { name: 'How to get a key' });
+    await user.click(pill);
+    const dialog = screen.getByRole('dialog', { name: 'Getting an API key from OpenAI' });
+    expect(within(dialog).getByRole('link', { name: /API keys/u })).toHaveAttribute(
+      'href',
+      'https://platform.openai.com/api-keys',
+    );
+    expect(within(dialog).getByText(/apart from a ChatGPT subscription/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ChatGPT Free, Go and Plus pay for no API use/u)).toBeInTheDocument();
+    for (const link of within(dialog).getAllByRole('link')) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.getAttribute('href')).toMatch(/^https:\/\//u);
+    }
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Getting an API key from OpenAI' })).toBeNull();
+    expect(pill).toHaveFocus();
+  });
+
+  it('gives the Delete confirmation two buttons of one shape', async () => {
+    stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings({ review_counts: { game: 3 } })} />);
+    const game = card('Game review');
+    await user.click(within(game).getByRole('button', { name: 'Delete saved game reviews' }));
+    const confirm = within(game).getByRole('group', { name: 'Delete saved game reviews' });
+    const [remove, keep] = within(confirm).getAllByRole('button');
+    expect(remove).toHaveClass('settings-ai-confirm-button', 'settings-ai-confirm-delete');
+    expect(keep).toHaveClass('settings-ai-confirm-button');
+    await user.click(keep);
+    expect(within(game).getByRole('button', { name: 'Delete saved game reviews' })).toBeInTheDocument();
   });
 
   it('shows a local model as free, with no price table', async () => {

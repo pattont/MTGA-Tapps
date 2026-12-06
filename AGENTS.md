@@ -705,13 +705,23 @@ Primary code paths:
   /api/settings/deck-ai/models` answers 400 (a model list is a request to the provider).
   The page: `components/settings/AiSettings.tsx` (`AiSettingsGroup`: the master card
   "AI in Tapps Tracker" with the month's total and See requests,
-  `AiUsageDialog.tsx`; then the AI provider card, the old Deck AI form moved there as
+  `AiUsageDialog.tsx`, which links to each hosted provider's usage page
+  (`ai/providerHelp.ts` `usageLinks`); then the AI provider card, the old Deck AI form moved there as
   `DeckAiForm`, with the model price table, beside a column of AI feature cards, Deck
   AI first, then Game review, Sideboard plan and Losses review (`ReviewDetails`, one per kind: its
   switch, `review_counts.<kind>` saved answers, this month's requests and cost, and Delete
   through `POST /api/ai-review/remove {kind}`)). For a local provider the form
   shows Local model context and Wait for a local model (saved at once through `POST
-  /api/settings/ai`). With the master off every card under it is `aria-disabled`, its body
+  /api/settings/ai`). Beside the Provider list (which marks a hosted provider whose key
+  is saved, "· key saved": each provider keeps its own key and model) a pill opens
+  `ProviderKeyHelp.tsx` for a hosted provider ("How to get a key": the steps with links, and
+  that the key has its own bill apart from the provider's chat subscription) or the
+  local-model notice ("What to expect"). The words and links are `ui/src/ai/providerHelp.ts`
+  (`PROVIDER_HELP` by provider key, no prices or amounts, `CHECKED` the month the
+  providers' pages were last read: update both when a provider changes its plans; a new
+  hosted provider in `deck_llm.PROVIDERS` needs an entry or gets no pill). A review card's
+  Delete confirmation is two buttons of one shape (`.settings-ai-confirm-button`). Every
+  saved answer's line beside its date names its model (`secondOpinion.answeredBy`). With the master off every card under it is `aria-disabled`, its body
   `inert`, and it says "AI is off. Nothing is sent to any AI provider."; the form asks
   the provider for nothing, not even its model list. `GET
   /api/settings` `ai` also carries `review_counts` (saved answers per kind), and each

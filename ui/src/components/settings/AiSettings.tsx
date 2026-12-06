@@ -18,6 +18,8 @@ import { LocalModelNotice } from '../LocalModelNotice';
 import { Section } from '../Section';
 import { AiUsageDialog } from './AiUsageDialog';
 import { AI_OFF_TEXT, priceOf } from '../../ai/aiModel';
+import { providerHelp } from '../../ai/providerHelp';
+import { ProviderKeyHelp } from './ProviderKeyHelp';
 import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settingsShared';
 import { StatusBadge } from './StatusBadge';
 
@@ -392,7 +394,7 @@ export function AiSettingsGroup({
       </div>
       {usageOpen ? (
         // Focus goes back to whatever opened it (See requests).
-        <AiUsageDialog returnFocus={null} onClose={() => setUsageOpen(false)} />
+        <AiUsageDialog provider={deckAi?.provider} returnFocus={null} onClose={() => setUsageOpen(false)} />
       ) : null}
     </div>
   );
@@ -445,26 +447,28 @@ function AiMasterBody({
         ) : null}
       </div>
       <div aria-labelledby="settings-ai-month-label" className="settings-ai-month" role="group">
-        <span className="settings-ai-month-label" id="settings-ai-month-label">
-          This month
+        <span className="settings-ai-month-head">
+          <span className="settings-ai-month-label" id="settings-ai-month-label">
+            This month
+          </span>
+          <strong className="settings-ai-month-total">{month && month.ready ? usageTotal(month) : '—'}</strong>
         </span>
         {month && month.ready ? (
-          <>
-            <strong className="settings-ai-month-total">{usageTotal(month)}</strong>
-            <span className="settings-ai-month-detail">{usageSummary(month)}</span>
+          <span className="settings-ai-month-detail">
+            <span>{usageSummary(month)}</span>
             {month.requests > 0 ? (
-              <button className="settings-inline-link" type="button" onClick={onSeeRequests}>
-                See requests
-              </button>
+              <>
+                {' · '}
+                <button className="settings-inline-link" type="button" onClick={onSeeRequests}>
+                  See requests
+                </button>
+              </>
             ) : null}
-          </>
+          </span>
         ) : (
-          <>
-            <strong className="settings-ai-month-total">—</strong>
-            <span className="settings-ai-month-detail">
-              The request log starts once the tracker has opened this database.
-            </span>
-          </>
+          <span className="settings-ai-month-detail">
+            The request log starts once the tracker has opened this database.
+          </span>
         )}
       </div>
     </div>
@@ -536,7 +540,7 @@ function ReviewDetails({
           <div className="settings-ai-confirm" role="group" aria-label={`Delete saved ${words.many}`}>
             <span>Delete all {saved.toLocaleString()}? The usage log keeps what they cost.</span>
             <button
-              className="danger-zone-button"
+              className="settings-ai-confirm-button settings-ai-confirm-delete"
               disabled={busy}
               type="button"
               onClick={() => {
@@ -546,7 +550,7 @@ function ReviewDetails({
             >
               Delete
             </button>
-            <button className="quick-filter" type="button" onClick={() => setConfirming(false)}>
+            <button className="settings-ai-confirm-button" type="button" onClick={() => setConfirming(false)}>
               Keep them
             </button>
           </div>
@@ -659,6 +663,9 @@ export function DeckAiForm({
   const [limitsError, setLimitsError] = useState<string | null>(null);
   // The local-model notice: when picking a local provider (confirm), or read again.
   const [notice, setNotice] = useState<{ provider: string; confirm: boolean } | null>(null);
+  // "How to get a key" for the provider picked; the pill gets the focus back.
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpPill = useRef<HTMLButtonElement>(null);
   const providerInfo = (target: string) => initial.providers.find((entry) => entry.key === target);
   /** A local server's address as typed, or its default. */
   const addressOf = (target: string) => {
@@ -802,19 +809,45 @@ export function DeckAiForm({
     "the provider's model page"
   );
   const noticeProvider = notice ? providerInfo(notice.provider) : undefined;
+  const help = providerHelp(provider);
+  const savedProvider = providerInfo(initial.provider);
+  /** A hosted provider whose key is saved: the list says so, since one stays saved per provider. */
+  const keySaved = (entry: DeckAiProviderSettings) => !entry.local && Boolean((entry.api_key ?? '').trim());
 
   return (
     <div className="settings-form settings-ai-form">
       <label className="settings-field">
         <span>Provider</span>
-        <select value={provider} onChange={(event) => changeProvider(event.target.value)}>
-          {initial.providers.map((entry) => (
-            <option key={entry.key} value={entry.key}>
-              {entry.label}
-            </option>
-          ))}
-        </select>
+        <div className="settings-key-row">
+          <select value={provider} onChange={(event) => changeProvider(event.target.value)}>
+            {initial.providers.map((entry) => (
+              <option key={entry.key} value={entry.key}>
+                {keySaved(entry) ? `${entry.label} · key saved` : entry.label}
+              </option>
+            ))}
+          </select>
+          {help || isLocal ? (
+            <button
+              ref={helpPill}
+              aria-haspopup="dialog"
+              className="quick-filter settings-ai-help-pill"
+              type="button"
+              onClick={() => (help ? setHelpOpen(true) : setNotice({ provider, confirm: false }))}
+            >
+              <span aria-hidden="true" className="settings-ai-help-mark">
+                ?
+              </span>
+              {help ? 'How to get a key' : 'What to expect'}
+            </button>
+          ) : null}
+        </div>
       </label>
+      {provider !== initial.provider && savedProvider ? (
+        <p className="settings-hint" role="status">
+          In use now: {savedProvider.label}. Save AI Provider to switch to {active?.label}; each provider keeps its own
+          key and model, so you can switch back at any time.
+        </p>
+      ) : null}
 
       {isLocal ? (
         <label className="settings-field">
@@ -983,6 +1016,15 @@ export function DeckAiForm({
           {saveLabel(status, 'Save AI Provider')}
         </button>
       </div>
+      {helpOpen && help ? (
+        <ProviderKeyHelp
+          help={help}
+          onClose={() => {
+            setHelpOpen(false);
+            helpPill.current?.focus();
+          }}
+        />
+      ) : null}
       {notice && noticeProvider ? (
         <LocalModelNotice
           confirmLabel={notice.confirm ? `Use ${localServerName(noticeProvider.label)}` : undefined}

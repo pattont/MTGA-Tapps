@@ -179,6 +179,11 @@ function tokens(value: number): string {
 }
 
 /** "about 0.1¢ (OpenAI counted 3,512 tokens in, 1,684 out)" / "about 0.1¢ (estimated)". */
+/** Which model wrote a saved answer, for the line beside its date (the cost names the provider). */
+export function answeredBy(review: { model?: string | null }): string | null {
+  return (review.model ?? '').trim() || null;
+}
+
 export function actualCostText(review: Pick<AiSavedReview, 'usage' | 'local' | 'provider_label'>): string | null {
   const usage = review.usage;
   if (review.local) {

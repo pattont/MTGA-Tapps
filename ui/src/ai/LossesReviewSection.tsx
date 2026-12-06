@@ -28,7 +28,7 @@ import {
   type LossesOpponent,
 } from './lossesReview';
 import { SETTINGS_AI_HASH } from './ProviderMissing';
-import { CONFIDENCE_WIDTH, actualCostText, confidenceText, formatClock } from './secondOpinion';
+import { CONFIDENCE_WIDTH, actualCostText, answeredBy, confidenceText, formatClock } from './secondOpinion';
 import { useLossesReview, type LossesReview } from './useLossesReview';
 
 const LEAVE_NOTE = 'You can leave this page. The answer is saved with this deck when it arrives.';
@@ -395,6 +395,7 @@ export function LossesReviewSection({
   const reply = shown?.status === 'structured' ? shown.reply : null;
   const cards = shown ? lossCards(shown.scope, ai.lossGames) : [];
   const cost = shown ? actualCostText(shown) : null;
+  const by = shown ? answeredBy(shown) : null;
   const opponent = fixed ?? pickedOpponent?.value ?? null;
   // The heading says AI Coach, so no separate AI tag beside it.
   const badge = (
@@ -405,6 +406,7 @@ export function LossesReviewSection({
           <span className="so-saved">
             <span>
               Saved {formatDateTime(shown.created_at)}
+              {by ? ` · ${by}` : ''}
               {cost ? ` · ${cost}` : ''}
             </span>
           </span>
