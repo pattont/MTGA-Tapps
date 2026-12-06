@@ -717,6 +717,17 @@ export function SettingsPage() {
         </Section>
 
         <Section
+          id="settings-creators"
+          title="Deck Finder Creators"
+          badge={creatorsBadge(creators)}
+          description="Creators Deck Finder follows. One per line, with an optional short name after a pipe."
+        >
+          {settingsBody(creators, (loaded) => (
+            <CreatorsForm initial={loaded} onSaved={setCreators} />
+          ))}
+        </Section>
+
+        <Section
           id="settings-deck-naming"
           title="Deck naming"
           badge={
@@ -727,17 +738,6 @@ export function SettingsPage() {
         >
           {settingsBody(deckNames, (loaded) => (
             <DeckNamingDetails error={deckNamesError} settings={loaded} />
-          ))}
-        </Section>
-
-        <Section
-          id="settings-creators"
-          title="Deck Finder Creators"
-          badge={creatorsBadge(creators)}
-          description="Creators Deck Finder follows. One per line, with an optional short name after a pipe."
-        >
-          {settingsBody(creators, (loaded) => (
-            <CreatorsForm initial={loaded} onSaved={setCreators} />
           ))}
         </Section>
       </SettingsGroup>
@@ -1279,6 +1279,23 @@ function BuyOnPaperDetails({ settings, error }: { settings: BuyOnPaperSettings; 
   );
 }
 
+/** Settings → Deck naming: the naming steps in the order `deck_names.match` and
+ * `deck_names_games.shown_name` apply them, each under its Matchups tag. */
+const DECK_NAMING_STEPS: Array<{ tag: string; text: string; list?: boolean }> = [
+  {
+    tag: 'Meta list',
+    text: "Most of the cards seen are in one of this period's popular ladder decks, well ahead of any other list.",
+    list: true,
+  },
+  { tag: 'Archetype', text: 'The cards seen match a named archetype rule, usually its signature cards.' },
+  { tag: 'Deck AI', text: 'When Deck AI is on (Settings → AI), one short AI request names the deck after the game.' },
+  {
+    tag: 'Deck type',
+    text: 'The cards fit a style: Aggro, Midrange, Control, Ramp, Combo or Tempo, from card lists or the mix of creatures, spells and costs.',
+  },
+  { tag: 'Colors', text: 'Nothing fits, or fewer than 3 cards were seen: the deck goes by its colors, such as Boros or Mono-Red, with no tag.' },
+];
+
 function DeckNamingDetails({ settings, error }: { settings: DeckNamesSettings; error: string | null }) {
   return (
     <div className="feature-body">
@@ -1287,6 +1304,31 @@ function DeckNamingDetails({ settings, error }: { settings: DeckNamesSettings; e
         opponent plays with them to name the deck you are facing, so you can see which decks beat the ones you
         play. Nothing about your games is sent.
       </p>
+      <div className="deck-naming-how">
+        <h4 className="deck-naming-how-title">How a deck gets its name</h4>
+        <p className="feature-text">
+          Once your opponent has played 3 cards that are not lands, Tapps tries these in order and keeps the first
+          that fits. The tag beside a name in Matchups says which step named it.
+        </p>
+        <ol className="deck-naming-steps">
+          {DECK_NAMING_STEPS.map((step) => (
+            <li key={step.tag} className="deck-naming-step">
+              <span className="deck-naming-step-tag">
+                <span className={step.list ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
+                  {step.tag}
+                </span>
+              </span>
+              <span className="deck-naming-step-text">{step.text}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="feature-text">
+          One name per match, and later games can only make it more exact. A name you set with Change on a game
+          page, or Rename on a matchup, always wins. Brawl skips the meta list and archetype steps; limited and
+          events use only Deck AI and colors. Turning the switch off stops the daily download; naming goes on with the deck data you
+          have.
+        </p>
+      </div>
       <p className="feature-keys">
         {settings.built
           ? `Deck data from ${settings.built} · Sources: untapped.gg ladder data, MTGOFormatData (MIT)`

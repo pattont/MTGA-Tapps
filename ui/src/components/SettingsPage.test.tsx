@@ -254,8 +254,8 @@ describe('Settings page layout', () => {
       'Saved game modes',
       'In-game overlay',
       'Buy on Paper',
-      'Deck naming',
       'Deck Finder Creators',
+      'Deck naming',
       'AI in Tapps Tracker',
       'AI provider',
       'Deck AI',
@@ -364,6 +364,16 @@ describe('Settings page layout', () => {
     expect(
       within(card).getByText('Deck data from 2026-11-26 · Sources: untapped.gg ladder data, MTGOFormatData (MIT)'),
     ).toBeInTheDocument();
+    // How a deck gets its name: the steps in the order they are tried, each under its Matchups tag.
+    expect(within(card).getByRole('heading', { name: 'How a deck gets its name' })).toBeInTheDocument();
+    const steps = within(within(card).getByRole('list')).getAllByRole('listitem');
+    expect(steps.map((step) => step.querySelector('.opponent-grid-source')?.textContent)).toEqual([
+      'Meta list',
+      'Archetype',
+      'Deck AI',
+      'Deck type',
+      'Colors',
+    ]);
     const toggle = within(card).getByRole('switch', { name: 'Deck naming' });
 
     await user.click(toggle);

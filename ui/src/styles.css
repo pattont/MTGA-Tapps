@@ -17146,3 +17146,43 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 @media (max-width: 640px) {
   .edit-bar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
 }
+
+/* Settings → Deck naming: how a deck gets its name, step by step. */
+.deck-naming-how {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.deck-naming-how-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.deck-naming-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-naming-step {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.deck-naming-step:first-child {
+  border-top: 0;
+}
+
+.deck-naming-step-text {
+  color: var(--muted);
+}
