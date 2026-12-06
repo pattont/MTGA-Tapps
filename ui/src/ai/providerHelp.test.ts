@@ -12,10 +12,17 @@ describe('providerHelp', () => {
     for (const help of Object.values(PROVIDER_HELP)) {
       const links = [help.usage, help.subscriptionLink, ...help.steps.flatMap((step) => (step.link ? [step.link] : []))];
       for (const link of links) expect(link.url).toMatch(/^https:\/\//u);
-      const words = [help.billing, help.subscription, help.free ?? '', ...help.steps.map((step) => step.lead + step.text)];
+      const words = [
+        help.billing,
+        help.included.label,
+        help.included.plans,
+        help.included.note,
+        help.notIncluded,
+        help.freeTier.note,
+        ...help.steps.map((step) => step.lead + step.text),
+      ];
       // Prices and credit amounts change: the provider's page has them.
       for (const text of words) expect(text).not.toMatch(/[$€£]|\d/u);
-      expect(help.subscription).toContain(help.plan);
       expect(help.steps.at(-1)?.lead).toBe('Paste it here.');
     }
   });

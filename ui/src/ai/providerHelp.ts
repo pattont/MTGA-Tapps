@@ -25,6 +25,21 @@ export interface HelpStep {
   link?: HelpLink;
 }
 
+export interface PlanCredit {
+  /** What those plans come with: "Free API credit every month". */
+  label: string;
+  /** Which plans: "ChatGPT Pro and Business". */
+  plans: string;
+  /** How to get it, or what is not known about it. */
+  note: string;
+}
+
+/** Most providers: a key does nothing until credit is added. */
+const NO_FREE_TIER = { has: false, note: 'A key needs credit first, and stops when it runs out.' };
+
+/** What most providers' higher plans come with. */
+const MONTHLY_CREDIT = 'Free API credit every month';
+
 export interface ProviderHelp {
   /** "OpenAI": the company, as the dialog's title names it. */
   name: string;
@@ -33,11 +48,14 @@ export interface ProviderHelp {
   steps: HelpStep[];
   /** How API use is paid for. */
   billing: string;
-  /** What a chat subscription does and does not cover. */
-  subscription: string;
+  /** The chat plans that come with API use, and how to get it. */
+  included: PlanCredit;
+  /** The chat plans that pay for no API use: "ChatGPT Free, Go and Plus". */
+  notIncluded: string;
+  /** The provider's own page on plans and API credit, for the current rule. */
   subscriptionLink: HelpLink;
-  /** A free allowance, where the provider has one. */
-  free?: string;
+  /** Whether a key works before any money is added, and on what terms. */
+  freeTier: { has: boolean; note: string };
   /** Where the provider shows what the key has used and cost. */
   usage: HelpLink;
 }
@@ -69,12 +87,17 @@ export const PROVIDER_HELP: Record<string, ProviderHelp> = {
       },
       PASTE_STEP,
     ],
-    billing: 'You pay OpenAI for what each request uses, out of credit you buy first. When the credit runs out, requests stop.',
-    subscription:
-      'ChatGPT and the API are billed apart: ChatGPT Free, Go and Plus pay for no API use. ChatGPT Pro and Business plans include monthly API credit, which you claim in your billing settings.',
+    billing: 'You pay OpenAI for what each request uses, out of credit you buy first.',
+    included: {
+      label: MONTHLY_CREDIT,
+      plans: 'ChatGPT Pro and Business',
+      note: 'Claim it in ChatGPT, under Settings, then Billing. It needs no card.',
+    },
+    notIncluded: 'ChatGPT Free, Go and Plus',
+    freeTier: NO_FREE_TIER,
     usage: { label: "OpenAI's usage dashboard", url: 'https://platform.openai.com/usage' },
     subscriptionLink: {
-      label: "OpenAI's page on API credit for ChatGPT plans",
+      label: 'OpenAI on API credit for ChatGPT plans',
       url: 'https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions',
     },
   },
@@ -99,13 +122,18 @@ export const PROVIDER_HELP: Record<string, ProviderHelp> = {
       },
       PASTE_STEP,
     ],
-    billing: 'You pay Anthropic for what each request uses, out of credits you buy first. When they run out, requests stop.',
-    subscription:
-      'A Claude plan and the API are billed apart: Claude Free and Pro pay for no API use. Claude Max, Ultra and Team plans include monthly API credits, which you claim by linking your plan to a Console organization.',
+    billing: 'You pay Anthropic for what each request uses, out of credits you buy first.',
+    included: {
+      label: MONTHLY_CREDIT,
+      plans: 'Claude Max, Ultra and Team',
+      note: 'Claim it on claude.ai, under Settings, then Billing, by linking a Console organization. It needs no card.',
+    },
+    notIncluded: 'Claude Free and Pro',
+    freeTier: NO_FREE_TIER,
     usage: { label: "Anthropic's Console billing", url: 'https://platform.claude.com/settings/billing' },
     subscriptionLink: {
-      label: "Anthropic's page on paying for the API",
-      url: 'https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage',
+      label: 'Anthropic on monthly API credits',
+      url: 'https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans',
     },
   },
   gemini: {
@@ -124,19 +152,25 @@ export const PROVIDER_HELP: Record<string, ProviderHelp> = {
       },
       {
         lead: 'Set up billing, if you want the paid tier.',
-        text: 'On the same page, Set up billing links a payment method and asks for a small first deposit.',
+        text: 'On the same page, Set up billing adds a card and takes a small first deposit.',
         link: { label: "Google's billing guide", url: 'https://aistudio.google.com/docs/billing' },
       },
       PASTE_STEP,
     ],
-    billing:
-      'On the paid tier you pay Google for what each request uses, out of credit you add first. Without billing set up, the key stays on the free tier.',
-    free: 'A new key starts on a free tier: some models, a low number of requests a day, and Google may use what is sent to improve its products. The paid tier lifts the limits and ends that use.',
-    subscription:
-      'A Google AI plan and the Gemini API are billed apart: the Gemini app, free or Google AI Plus, pays for no API use. Google AI Pro and Ultra plans include monthly API credit, which you claim in AI Studio.',
+    billing: 'On the paid tier you pay Google for what each request uses, out of credit you add first.',
+    freeTier: {
+      has: true,
+      note: 'A new key works at once, on some models, a few requests a day. Until billing is set up, Google may use what you send.',
+    },
+    included: {
+      label: MONTHLY_CREDIT,
+      plans: 'Google AI Pro and Ultra',
+      note: 'Claim it in AI Studio, under Claim monthly credits. It goes to a key with billing set up.',
+    },
+    notIncluded: 'The free plan and Google AI Plus',
     usage: { label: "Google AI Studio's usage page", url: 'https://aistudio.google.com/usage' },
     subscriptionLink: {
-      label: "Google's page on AI plans and API credit",
+      label: 'Google on AI plans and API credit',
       url: 'https://aistudio.google.com/docs/google-ai-plans',
     },
   },
@@ -160,9 +194,14 @@ export const PROVIDER_HELP: Record<string, ProviderHelp> = {
       },
       PASTE_STEP,
     ],
-    billing: 'You pay xAI for what each request uses, out of credits you load first. When they run out, requests stop.',
-    subscription:
-      'The Grok app and the API are billed apart: the free Grok plan pays for no API use. xAI lists API access with its paid Grok plans; its pricing page says what your plan covers.',
+    billing: 'You pay xAI for what each request uses, out of credits you load first.',
+    included: {
+      label: 'Lists API access as included',
+      plans: 'Every paid Grok plan, from Plus up',
+      note: 'xAI does not say how much: its pricing page has what your plan covers.',
+    },
+    notIncluded: 'The free Grok plan',
+    freeTier: NO_FREE_TIER,
     usage: { label: "xAI's console", url: 'https://console.x.ai/' },
     subscriptionLink: { label: "xAI's plans", url: 'https://grok.com/pricing' },
   },

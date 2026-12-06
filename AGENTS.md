@@ -713,13 +713,19 @@ Primary code paths:
   through `POST /api/ai-review/remove {kind}`)). For a local provider the form
   shows Local model context and Wait for a local model (saved at once through `POST
   /api/settings/ai`). Beside the Provider list (which marks a hosted provider whose key
-  is saved, "· key saved": each provider keeps its own key and model) a pill opens
-  `ProviderKeyHelp.tsx` for a hosted provider ("How to get a key": the steps with links, and
-  that the key has its own bill apart from the provider's chat subscription) or the
-  local-model notice ("What to expect"). The words and links are `ui/src/ai/providerHelp.ts`
+  is saved, "· key saved": each provider keeps its own key and model; an `<hr>` separates
+  the hosted providers from the local ones) a pill opens `ProviderKeyHelp.tsx` for a hosted
+  provider ("How to get a key": a tab a hosted provider, opened on the one picked; the
+  steps with links, and that the key has its own bill apart from the provider's chat
+  subscription, as three rows: plans with free monthly API credit and how to claim it,
+  plans with no API use, the free tier) or the local-model notice ("What to expect"). Every
+  tab's panel sits in one grid cell (the others `visibility: hidden` and `inert`), so the
+  dialog is as tall as the longest and keeps one size; its links keep their arrow on the
+  last word's line. After changing its words, look at every tab for a line that wraps to
+  one word. The words and links are `ui/src/ai/providerHelp.ts`
   (`PROVIDER_HELP` by provider key, no prices or amounts, `CHECKED` the month the
   providers' pages were last read: update both when a provider changes its plans; a new
-  hosted provider in `deck_llm.PROVIDERS` needs an entry or gets no pill). A review card's
+  hosted provider in `deck_llm.PROVIDERS` needs an entry or gets no tab). A review card's
   Delete confirmation is two buttons of one shape (`.settings-ai-confirm-button`). Every
   saved answer's line beside its date names its model (`secondOpinion.answeredBy`). With the master off every card under it is `aria-disabled`, its body
   `inert`, and it says "AI is off. Nothing is sent to any AI provider."; the form asks

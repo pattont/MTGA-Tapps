@@ -128,13 +128,18 @@ Each provider keeps its own key and model: the Provider list marks a hosted prov
 whose key is saved ("· key saved"), and picking another one and saving switches to it
 without losing the first. One provider is in use at a time.
 
-**How to get a key**, beside the Provider box, opens the steps for the provider picked
-(sign in to its API site, add credit, create a key, paste it here), each with a link, and
-how the key is paid for: it has its own bill, apart from the provider's chat subscription.
-Some subscriptions include API credit to claim; the dialog names them as of the date it
-was checked and links to the provider's own page, and states no prices. The words are in
+**How to get a key**, beside the Provider box, opens a dialog with a tab for each hosted
+provider (OpenAI, Anthropic, Google, xAI), on the one picked in the form. Each tab has the
+steps (sign in to its API site, add credit, create a key, paste it here), each with a
+link, and how the key is paid for: it has its own bill, apart from the provider's chat
+subscription. Three rows say which plans come with free monthly API credit and how to
+claim it, which plans include no API use, and whether a new key works before any money is
+added (only Google's does). The plans are named as of the date they were checked, with a
+link to the provider's own page, and no prices or amounts are stated. Every tab is laid
+out in the same space, so the dialog keeps one size. The words are in
 `ui/src/ai/providerHelp.ts`. For Ollama or LM Studio the pill reads **What to expect** and
-opens the local-model notice.
+opens the local-model notice. In the Provider list a rule separates the hosted providers
+from the models on this computer.
 
 ### Local-model limits
 

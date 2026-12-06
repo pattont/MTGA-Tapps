@@ -813,6 +813,13 @@ export function DeckAiForm({
   const savedProvider = providerInfo(initial.provider);
   /** A hosted provider whose key is saved: the list says so, since one stays saved per provider. */
   const keySaved = (entry: DeckAiProviderSettings) => !entry.local && Boolean((entry.api_key ?? '').trim());
+  const hosted = initial.providers.filter((entry) => !entry.local);
+  const onComputer = initial.providers.filter((entry) => entry.local);
+  const providerOption = (entry: DeckAiProviderSettings) => (
+    <option key={entry.key} value={entry.key}>
+      {keySaved(entry) ? `${entry.label} · key saved` : entry.label}
+    </option>
+  );
 
   return (
     <div className="settings-form settings-ai-form">
@@ -820,11 +827,10 @@ export function DeckAiForm({
         <span>Provider</span>
         <div className="settings-key-row">
           <select value={provider} onChange={(event) => changeProvider(event.target.value)}>
-            {initial.providers.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {keySaved(entry) ? `${entry.label} · key saved` : entry.label}
-              </option>
-            ))}
+            {hosted.map(providerOption)}
+            {/* A rule between the providers with a key and the models on this computer. */}
+            {hosted.length && onComputer.length ? <hr /> : null}
+            {onComputer.map(providerOption)}
           </select>
           {help || isLocal ? (
             <button
@@ -1018,7 +1024,8 @@ export function DeckAiForm({
       </div>
       {helpOpen && help ? (
         <ProviderKeyHelp
-          help={help}
+          initial={provider}
+          tabs={initial.providers.filter((entry) => !entry.local)}
           onClose={() => {
             setHelpOpen(false);
             helpPill.current?.focus();

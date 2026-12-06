@@ -318,22 +318,67 @@ describe('Settings → AI', () => {
     expect(within(provider).getByRole('option', { name: 'OpenAI (ChatGPT) · key saved' })).toBeInTheDocument();
     expect(within(provider).getByRole('option', { name: 'Ollama (local)' })).toBeInTheDocument();
 
+    // A rule between the providers with a key and the models on this computer.
+    const list = within(provider).getByLabelText('Provider');
+    expect([...list.children].map((child) => child.tagName)).toEqual(['OPTION', 'HR', 'OPTION']);
+
     const pill = within(provider).getByRole('button', { name: 'How to get a key' });
     await user.click(pill);
-    const dialog = screen.getByRole('dialog', { name: 'Getting an API key from OpenAI' });
-    expect(within(dialog).getByRole('link', { name: /API keys/u })).toHaveAttribute(
+    const dialog = screen.getByRole('dialog', { name: 'How to get an API key' });
+    // One tab a hosted provider, opened on the one picked in the form.
+    expect(within(dialog).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['OpenAI (ChatGPT)']);
+    expect(within(dialog).getByRole('tab', { name: 'OpenAI (ChatGPT)' })).toHaveAttribute('aria-selected', 'true');
+    const panel = within(dialog).getByRole('tabpanel', { name: 'OpenAI (ChatGPT)' });
+    expect(within(panel).getByRole('link', { name: /API keys/u })).toHaveAttribute(
       'href',
       'https://platform.openai.com/api-keys',
     );
-    expect(within(dialog).getByText(/apart from a ChatGPT subscription/u)).toBeInTheDocument();
-    expect(within(dialog).getByText(/ChatGPT Free, Go and Plus pay for no API use/u)).toBeInTheDocument();
-    for (const link of within(dialog).getAllByRole('link')) {
+    expect(within(panel).getByText(/apart from a ChatGPT subscription/u)).toBeInTheDocument();
+    expect(within(panel).getByText('Free API credit every month')).toBeInTheDocument();
+    expect(within(panel).getByText('ChatGPT Pro and Business.')).toBeInTheDocument();
+    expect(within(panel).getByText('ChatGPT Free, Go and Plus.')).toBeInTheDocument();
+    for (const link of within(panel).getAllByRole('link')) {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link.getAttribute('href')).toMatch(/^https:\/\//u);
     }
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog', { name: 'Getting an API key from OpenAI' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'How to get an API key' })).toBeNull();
     expect(pill).toHaveFocus();
+  });
+
+  it('has a tab for every hosted provider, each in the same cell so the dialog keeps its size', async () => {
+    stub();
+    const user = userEvent.setup();
+    const providers = [
+      DECK_AI.providers[0],
+      { key: 'claude', label: 'Anthropic (Claude)', api_key: '', model: '', default_model: 'claude-haiku-5-5' },
+      { key: 'gemini', label: 'Google (Gemini)', api_key: '', model: '', default_model: 'gemini-3.5-flash-lite' },
+      { key: 'grok', label: 'xAI (Grok)', api_key: '', model: '', default_model: 'grok-4.20-0309-non-reasoning' },
+      DECK_AI.providers[1],
+    ];
+    render(<Harness ai={aiSettings({ provider: 'claude' })} deckAi={{ ...DECK_AI, provider: 'claude', providers }} />);
+    await user.click(within(card('AI provider')).getByRole('button', { name: 'How to get a key' }));
+    const dialog = screen.getByRole('dialog', { name: 'How to get an API key' });
+    expect(within(dialog).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'OpenAI (ChatGPT)',
+      'Anthropic (Claude)',
+      'Google (Gemini)',
+      'xAI (Grok)',
+    ]);
+    // The provider picked in the form opens; the others are laid out but hidden and out of reach.
+    const claude = within(dialog).getByRole('tabpanel', { name: 'Anthropic (Claude)' });
+    expect(within(claude).getByText('Claude Max, Ultra and Team.')).toBeInTheDocument();
+    expect(dialog.querySelectorAll('.provider-help-panel')).toHaveLength(4);
+    expect(dialog.querySelectorAll('.provider-help-panel-off[inert]')).toHaveLength(3);
+
+    within(dialog).getByRole('tab', { name: 'Anthropic (Claude)' }).focus();
+    await user.keyboard('{ArrowRight}');
+    const google = within(dialog).getByRole('tab', { name: 'Google (Gemini)' });
+    expect(google).toHaveAttribute('aria-selected', 'true');
+    expect(google).toHaveFocus();
+    expect(within(within(dialog).getByRole('tabpanel', { name: 'Google (Gemini)' })).getByText('Yes.')).toBeInTheDocument();
+    await user.keyboard('{End}');
+    expect(within(dialog).getByRole('tab', { name: 'xAI (Grok)' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('gives the Delete confirmation two buttons of one shape', async () => {

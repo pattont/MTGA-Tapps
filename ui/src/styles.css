@@ -13269,9 +13269,72 @@ select:not([multiple]):not([size]) {
 }
 
 .provider-help-modal {
-  width: min(580px, 100%);
+  width: min(780px, 100%);
   max-height: calc(100vh - 40px);
   overflow-y: auto;
+}
+
+.provider-help-modal p,
+.provider-help-modal li,
+.provider-help-modal dd {
+  text-wrap: pretty;
+}
+
+.provider-help-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.provider-help-tab {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.provider-help-tab:hover {
+  color: var(--text);
+}
+
+.provider-help-tab[aria-selected='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent-strong);
+}
+
+.provider-help-tab:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* Every provider's panel sits in one cell, so the dialog is as tall as the
+   longest and does not change size from tab to tab. */
+.provider-help-panels {
+  display: grid;
+}
+
+.provider-help-panel {
+  display: grid;
+  grid-area: 1 / 1;
+  grid-template-rows: auto 1fr;
+  gap: 14px;
+  min-width: 0;
+}
+
+.provider-help-panel-off {
+  visibility: hidden;
 }
 
 .provider-help-steps {
@@ -13288,18 +13351,75 @@ select:not([multiple]):not([size]) {
   color: var(--text);
 }
 
+/* The box takes what is left of the panel, so it ends at the same place on
+   every tab; its last line sits at its foot. */
 .provider-help-billing {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+.provider-help-modal > p,
+.modal .provider-help-fine {
+  text-wrap: balance;
 }
 
 .provider-help-billing h4 {
   margin: 0;
   color: var(--text);
   font-size: 0.92rem;
+}
+
+/* The rows share whatever height the box has to spare, each line of text in
+   the middle of its row, so a shorter provider is roomier, not gappy. */
+.provider-help-plans {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: auto;
+  align-content: stretch;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.provider-help-plan {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 2px 16px;
+  align-content: center;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.provider-help-plan dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.provider-help-plan-in dt {
+  color: var(--success);
+}
+
+.provider-help-plan dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.provider-help-plan dd strong {
+  color: var(--text);
+}
+
+@media (max-width: 620px) {
+  .provider-help-plan {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .modal .provider-help-fine {
