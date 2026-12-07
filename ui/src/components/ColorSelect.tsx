@@ -15,6 +15,7 @@ export function ColorSelect({
   unit = 'game',
   value,
   options,
+  disabled = false,
   onChange,
 }: {
   /** The picker's name for screen readers, e.g. "Your colors". */
@@ -25,6 +26,8 @@ export function ColorSelect({
   /** WUBRG letters, '' for any. */
   value: string;
   options: ColorOption[];
+  /** The page is busy: the button cannot be opened. */
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -98,6 +101,7 @@ export function ColorSelect({
         className="deck-select-trigger"
         aria-haspopup="listbox"
         aria-expanded={open}
+        disabled={disabled}
         aria-label={`${label}: ${current ? current.label : anyLabel}`}
         onClick={() => {
           setQuery('');

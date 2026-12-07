@@ -367,6 +367,44 @@ it('shows deck colors on saved and Arena tiles and in the deck dialog', async ()
   expect(within(screen.getByRole('button', { name: /^Arena fixture B/ })).queryByRole('img', { name: /Colors/ })).not.toBeInTheDocument();
 });
 
+it('filters saved and Arena decks by an exact color combination', async () => {
+  const red = { ...saved, id: 'deck-r', name: 'Red deck', colors: 'R' };
+  const boros = { ...saved, id: 'deck-wr', name: 'Boros deck', colors: 'WR' };
+  const plain = { ...saved, id: 'deck-none', name: 'Colors unknown' };
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [red, boros, plain], capabilities });
+  vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, decks: [{ ...connected.decks[0], colors: 'UB' }, { ...connected.decks[1], colors: 'R' }] });
+  render(<DeckManagerPage />);
+  await screen.findByRole('checkbox', { name: 'Select Red deck' });
+  fireEvent.click(screen.getByRole('button', { name: 'Deck colors: All colors' }));
+  // Each choice counts the tab's decks; a deck with no color known is in none of them.
+  expect(screen.getByRole('option', { name: 'Mono-Red, 1 deck' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('option', { name: 'Boros, 1 deck' }));
+  expect(screen.getByRole('checkbox', { name: 'Select Boros deck' })).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Select Red deck' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Select Colors unknown' })).not.toBeInTheDocument();
+  // The Arena tab has no Boros deck, so the pick shows everything there.
+  fireEvent.click(screen.getByRole('button', { name: 'Arena (2)' }));
+  expect(await screen.findByRole('button', { name: /^Arena fixture A/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Deck colors: All colors' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Dimir, 1 deck' }));
+  expect(screen.getByRole('button', { name: /^Arena fixture A/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Arena fixture B/ })).not.toBeInTheDocument();
+});
+
+it('clears a color pick with the other filters when nothing matches', async () => {
+  const red = { ...saved, id: 'deck-r', name: 'Red deck', colors: 'R' };
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [red, { ...saved, colors: 'WR' }], capabilities });
+  render(<DeckManagerPage />);
+  await screen.findByRole('checkbox', { name: 'Select Red deck' });
+  fireEvent.click(screen.getByRole('button', { name: 'Deck colors: All colors' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Mono-Red, 1 deck' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search saved decks' }), { target: { value: 'Any format' } });
+  expect(screen.getByText(/No saved decks match your search or filters/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(await screen.findByRole('checkbox', { name: `Select ${saved.name}` })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Deck colors: All colors' })).toBeInTheDocument();
+});
+
 it('edits a revision in a dialog bound to the opened deck', async () => {
   render(<DeckManagerPage />);
   const tile = await screen.findByRole('button', { name: new RegExp(saved.name) });
@@ -805,7 +843,7 @@ it('shows one message when filters hide every deck, with a way to clear them', a
   render(<DeckManagerPage />);
   await screen.findByRole('checkbox', { name: `Select ${saved.name}` });
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search saved decks' }), { target: { value: 'no such deck' } });
-  expect(screen.getByText(/No saved decks match your search or status filter/)).toBeInTheDocument();
+  expect(screen.getByText(/No saved decks match your search or filters/)).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Unsorted collection' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Add your first deck/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));

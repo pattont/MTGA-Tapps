@@ -1933,7 +1933,8 @@ Primary code paths:
   to Arena (or Add to Arena for text-only revisions) appears as a yellow button
   in the deck dialog header beside Copy deck list and Close, hidden when Arena has the deck.
   Every tile (saved, trash and Arena) has a top-right 24px checkbox in a separate
-  44px target; selection never opens details, and clicking an Arena tile opens its
+  44px target (hover tints it; a click draws no ring, Tab rings the box itself);
+  selection never opens details, and clicking an Arena tile opens its
   dialog (`ArenaDeckDetail.tsx`) with the deck's cards from the last roster read:
   `_public_roster` keeps each deck's piles under the private `_cards` key (left out
   of the status poll) and `GET /api/deck-manager/native/deck?id=` names them from
@@ -1946,7 +1947,11 @@ Primary code paths:
   (`deck-manager-rescan`, re-reads the roster), Back up all (once Arena is read, on
   every tab; Capture Arena lists instead when native reads are unavailable) and a
   ? help button. There is no overflow menu. Then one bar. With nothing ticked
-  the bar holds search, status, sort and the tab's adds (Saved: New collection, Add
+  the bar holds search, the deck color picker (`ColorSelect` right after the search
+  box: exact combinations counted from the tab's decks by `colorOptions.ts`, filtered in
+  the browser, kept between tabs and read as All colors on a tab with no deck of it;
+  hidden while the tab's decks have no colors; styled as one of the bar's selects),
+  status, sort and the tab's adds (Saved: New collection, Add
   deck; Arena: Add deck); ticking a deck swaps it for the selection
   (✕ = Select none, count, Select all) and its actions (Saved: Move to collection,
   Restore to Arena, Compare, Move to trash; Arena: Back up, Move to collection,

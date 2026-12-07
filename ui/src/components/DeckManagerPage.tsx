@@ -17,6 +17,8 @@ import { DeckDetail } from './DeckDetail';
 import { ArenaDeckDetail } from './ArenaDeckDetail';
 import { DeckCompare, type CompareSide } from './DeckCompare';
 import { ColorPips } from './ColorPips';
+import { ColorSelect } from './ColorSelect';
+import { countColorOptions, hasColors } from '../colorOptions';
 import { ArenaStatusChip, DeckManagerStatus } from './DeckManagerStatus';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
 import { managedDeckSections } from '../paperDeck';
@@ -169,6 +171,8 @@ export function DeckManagerPage() {
   const [statusFilter, setStatusFilter] = useState<DeckStatus | 'all'>('all');
   // Saved tab: one collection ('' = Unsorted) or every collection.
   const [collectionFilter, setCollectionFilter] = useState<string>('all');
+  // Deck colors as WUBRG letters, an exact combination; '' = any.
+  const [colorFilter, setColorFilter] = useState('');
   const [sort, setSort] = useState<SortKey>(() => storedSort(SORT_KEY, 'name-asc'));
   const [arenaSort, setArenaSort] = useState<SortKey>(() => storedSort(ARENA_SORT_KEY, 'modified-desc'));
   // Arena tab sections the user folded: 'favorites' and 'others'.
@@ -239,11 +243,17 @@ export function DeckManagerPage() {
   const activeSort = view === 'arena' ? (sortOptions.includes(arenaSort) ? arenaSort : 'modified-desc') : (sortOptions.includes(sort) ? sort : 'name-asc');
   const collectionNames = new Map((library?.collections ?? []).map((collection) => [collection.id, collection.name]));
   const shownCollection = view === 'saved' && (collectionFilter === '' || collectionNames.has(collectionFilter)) ? collectionFilter : 'all';
-  const filtering = Boolean(query.trim()) || activeStatus !== 'all' || shownCollection !== 'all';
+  // The combinations the tab's decks hold; a pick the tab has no deck of shows everything.
+  const colorOptions = countColorOptions(view === 'arena'
+    ? (native?.decks ?? []).map((deck) => deck.colors)
+    : (library?.decks ?? []).filter((deck) => Boolean(deck.trashed_at) === (view === 'trash')).map((deck) => deck.colors));
+  const activeColor = colorOptions.some((option) => option.value === colorFilter) ? colorFilter : '';
+  const filtering = Boolean(query.trim()) || activeStatus !== 'all' || shownCollection !== 'all' || activeColor !== '';
   const visible = sortDecks((library?.decks ?? []).filter((deck) =>
     Boolean(deck.trashed_at) === (view === 'trash')
     && (activeStatus === 'all' || savedStatuses(deck).includes(activeStatus))
     && (shownCollection === 'all' || (deck.collection_id ?? '') === shownCollection)
+    && hasColors(deck.colors, activeColor)
     // Saved decks also match their collection's name.
     && `${deck.name} ${deck.format_name} ${deckFormatLabel(deck.format_name)} ${deck.tags.join(' ')} ${view === 'saved' ? collectionNames.get(deck.collection_id ?? '') ?? '' : ''}`
       .toLowerCase().includes(query.toLowerCase())), activeSort);
@@ -253,7 +263,8 @@ export function DeckManagerPage() {
   const editingRevision = modal === 'revision';
   const pageVisible = usePageVisible();
   const arenaDecks = sortDecks((native?.decks ?? []).filter((deck) => `${deck.name} ${deck.format_name} ${deckFormatLabel(deck.format_name)}`.toLowerCase().includes(query.toLowerCase())
-    && (activeStatus === 'all' || arenaStatuses(deck.id).includes(activeStatus))), activeSort);
+    && (activeStatus === 'all' || arenaStatuses(deck.id).includes(activeStatus))
+    && hasColors(deck.colors, activeColor)), activeSort);
   // Arena's favorites get their own section above the rest, each in the chosen order.
   const arenaFavorites = arenaDecks.filter((deck) => deck.is_favorite);
   const arenaOthers = arenaDecks.filter((deck) => !deck.is_favorite);
@@ -416,7 +427,7 @@ export function DeckManagerPage() {
 
   function filterByStatus(status: DeckStatus | 'all') { setStatusFilter(status); setChecked([]); expandAll(); }
 
-  const clearFilters = <button type="button" className="deck-manager-link-button" onClick={() => { setQuery(''); setCollectionFilter('all'); filterByStatus('all'); }}>Clear filters</button>;
+  const clearFilters = <button type="button" className="deck-manager-link-button" onClick={() => { setQuery(''); setCollectionFilter('all'); setColorFilter(''); filterByStatus('all'); }}>Clear filters</button>;
 
   /**
    * A tile's footer: its tracked-game record on the left, status pills on the
@@ -708,6 +719,10 @@ export function DeckManagerPage() {
             <Search size={16} aria-hidden="true" />
         <input type="search" aria-label="Search saved decks" placeholder={view === 'saved' ? 'Search deck names, tags, collections…' : view === 'arena' ? 'Search deck names or formats' : 'Search deck names, formats or tags'} value={query} disabled={busy} onChange={(e) => { setQuery(e.target.value); setChecked([]); expandAll(); }} />
           </label>
+        {colorOptions.length ? (
+          <ColorSelect label="Deck colors" anyLabel="All colors" unit="deck" value={activeColor} options={colorOptions} disabled={busy}
+            onChange={(next) => { setColorFilter(next); setChecked([]); expandAll(); }} />
+        ) : null}
         <select className="deck-manager-status-filter" aria-label="Filter decks by status" value={activeStatus} disabled={busy} onChange={(e) => filterByStatus(e.target.value as DeckStatus | 'all')}>
           <option value="all">All statuses</option>
           {[{ label: 'Location', statuses: ['arena', 'collection'] }, { label: view === 'arena' ? 'Backup' : 'Saved as', statuses: ['native', 'list', 'backed', 'unbacked'] }].map((group) => {
@@ -762,9 +777,9 @@ export function DeckManagerPage() {
           </section>;
         }))}
       </div>
-      {view === 'arena' && !arenaDecks.length ? <p className="empty-state">{!native?.connected ? `Arena decks aren’t loaded yet. Click ${loadLabel(native)} at the top right.` : filtering ? <>No Arena decks match your search or status filter. {clearFilters}</> : 'Arena reported no decks.'}</p> : null}
+      {view === 'arena' && !arenaDecks.length ? <p className="empty-state">{!native?.connected ? `Arena decks aren’t loaded yet. Click ${loadLabel(native)} at the top right.` : filtering ? <>No Arena decks match your search or filters. {clearFilters}</> : 'Arena reported no decks.'}</p> : null}
       {view !== 'arena' && (!library ? <p className="empty-state" role="status">Loading your collection…</p> : !visible.length ? (
-        <p className="empty-state">{filtering ? <>No {view === 'trash' ? 'decks in Trash' : 'saved decks'} match your search or status filter. {clearFilters}</> : view === 'trash' ? 'No decks in trash.' : 'Add your first deck, or back up your Arena decks.'}</p>
+        <p className="empty-state">{filtering ? <>No {view === 'trash' ? 'decks in Trash' : 'saved decks'} match your search or filters. {clearFilters}</> : view === 'trash' ? 'No decks in trash.' : 'Add your first deck, or back up your Arena decks.'}</p>
       ) : null)}
 
       {modal ? (

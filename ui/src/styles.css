@@ -11177,8 +11177,10 @@ a.sidebar-deck-finder {
 }
 .deck-manager-tile-select { position: absolute; z-index: 1; top: 0; right: 0; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; border-radius: 8px; }
 .deck-manager-tile-select:hover { background: color-mix(in srgb, var(--deck-manager-accent) 12%, var(--surface)); }
-.deck-manager-tile-select:focus-within { outline: 2px solid var(--deck-manager-accent); outline-offset: 1px; }
 .deck-manager-tile-check { accent-color: var(--deck-manager-accent); width: 24px; height: 24px; margin: 0; cursor: pointer; }
+/* A click draws no ring: the tick and the hover say enough. Tab still shows where the keyboard is. */
+.deck-manager-tile-check:focus { outline: none; }
+.deck-manager-tile-check:focus-visible { outline: 2px solid var(--deck-manager-accent); outline-offset: 2px; }
 .deck-manager-tile-wrapper:has(input:checked) { border-color: var(--deck-manager-accent); }
 .deck-manager-tile {
   display: flex; flex: 1; align-items: center; gap: 12px; min-height: 108px; box-sizing: border-box; padding: 10px 54px 4px 10px;
@@ -11426,9 +11428,9 @@ a.sidebar-deck-finder {
 .deck-manager-toolbar .deck-manager-icon-button { width: 40px; height: 40px; padding: 0; }
 .deck-manager-toolbar.deck-manager-bar { gap: 8px; min-height: 64px; box-sizing: border-box; margin: 0 0 20px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); transition: border-color 0.15s, background 0.15s; }
 .deck-manager-toolbar.deck-manager-bar-selecting { border-color: color-mix(in srgb, var(--deck-manager-accent) 55%, var(--border)); background: color-mix(in srgb, var(--deck-manager-accent) 8%, var(--panel)); }
-.deck-manager-search-field { position: relative; display: flex; flex: 1 1 280px; align-items: center; min-width: 200px; max-width: 520px; }
+.deck-manager-search-field { position: relative; display: flex; flex: 1 1 240px; align-items: center; min-width: 200px; max-width: 520px; }
 .deck-manager-search-field svg { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
-.deck-manager-search-field input { box-sizing: border-box; width: 100%; padding: 10px 12px 10px 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem; }
+.deck-manager-search-field input { box-sizing: border-box; width: 100%; text-overflow: ellipsis; padding: 10px 12px 10px 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem; }
 .deck-manager-search-field input:focus-visible { outline: 2px solid var(--deck-manager-accent); outline-offset: 1px; }
 .deck-manager-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .deck-manager-bar-selecting .deck-manager-bar-actions { margin-left: 0; }
@@ -11849,6 +11851,19 @@ a.sidebar-deck-finder {
 .filter-bar-break { flex-basis: 100%; height: 0; }
 /* In a filter row (All Games, All Decks) the picker is a field like the others. */
 .filter-bar .color-select .deck-select-trigger { width: 170px; }
+/* In Deck Manager's bar it is one of the bar's selects: their box, text and orange. */
+.deck-manager-bar .color-select .deck-select-trigger { width: 160px; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 0.9rem; }
+.deck-manager-bar .color-select .deck-select-trigger:hover:not(:disabled), .deck-manager-bar .color-select .deck-select-trigger:focus-visible { border-color: var(--deck-manager-accent); }
+.deck-manager-bar .color-select .deck-select-trigger:disabled { cursor: default; opacity: 0.6; }
+/* Its arrow is the selects' own (the rule under "Every dropdown draws its own arrow"). */
+.deck-manager-bar .color-select .deck-select-caret {
+  flex: 0 0 12px; width: 12px; height: 8px; font-size: 0;
+  background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8"><path d="M1 1.5l5 5 5-5" fill="none" stroke="%23848f9c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>') center / 12px 8px no-repeat;
+}
+@media (max-width: 640px) {
+  .deck-manager-bar .color-select { flex: 1; }
+  .deck-manager-bar .color-select .deck-select-trigger { width: 100%; }
+}
 .color-select-value { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .color-select-value .color-pips, .color-select-option .color-pips { flex: 0 0 auto; }
 .color-select-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
