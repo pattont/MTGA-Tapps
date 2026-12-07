@@ -719,6 +719,13 @@ export function DeckManagerPage() {
             <Search size={16} aria-hidden="true" />
         <input type="search" aria-label="Search saved decks" placeholder={view === 'saved' ? 'Search deck names, tags, collections…' : view === 'arena' ? 'Search deck names or formats' : 'Search deck names, formats or tags'} value={query} disabled={busy} onChange={(e) => { setQuery(e.target.value); setChecked([]); expandAll(); }} />
           </label>
+        <select className="deck-manager-status-filter deck-manager-sort" aria-label="Sort decks" value={activeSort} disabled={busy} onChange={(e) => {
+          const next = e.target.value as SortKey;
+          if (view === 'arena') setArenaSort(next); else setSort(next);
+          try { localStorage.setItem(view === 'arena' ? ARENA_SORT_KEY : SORT_KEY, next); } catch { /* Preference only. */ }
+        }}>
+          {sortOptions.map((key) => <option key={key} value={key}>{(view === 'arena' && arenaSortLabels[key]) || sortLabels[key]}</option>)}
+        </select>
         {colorOptions.length ? (
           <ColorSelect label="Deck colors" anyLabel="All colors" unit="deck" value={activeColor} options={colorOptions} disabled={busy}
             onChange={(next) => { setColorFilter(next); setChecked([]); expandAll(); }} />
@@ -739,13 +746,6 @@ export function DeckManagerPage() {
             <option value="">Unsorted</option>
           </select>
         ) : null}
-        <select className="deck-manager-status-filter deck-manager-sort" aria-label="Sort decks" value={activeSort} disabled={busy} onChange={(e) => {
-          const next = e.target.value as SortKey;
-          if (view === 'arena') setArenaSort(next); else setSort(next);
-          try { localStorage.setItem(view === 'arena' ? ARENA_SORT_KEY : SORT_KEY, next); } catch { /* Preference only. */ }
-        }}>
-          {sortOptions.map((key) => <option key={key} value={key}>{(view === 'arena' && arenaSortLabels[key]) || sortLabels[key]}</option>)}
-        </select>
           <div className="deck-manager-bar-actions">
             {view === 'saved' ? <>
               <button disabled={busy} onClick={() => openCollection()}><FolderOpen size={16} /> New collection</button>

@@ -11428,12 +11428,14 @@ a.sidebar-deck-finder {
 .deck-manager-toolbar .deck-manager-icon-button { width: 40px; height: 40px; padding: 0; }
 .deck-manager-toolbar.deck-manager-bar { gap: 8px; min-height: 64px; box-sizing: border-box; margin: 0 0 20px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); transition: border-color 0.15s, background 0.15s; }
 .deck-manager-toolbar.deck-manager-bar-selecting { border-color: color-mix(in srgb, var(--deck-manager-accent) 55%, var(--border)); background: color-mix(in srgb, var(--deck-manager-accent) 8%, var(--panel)); }
-.deck-manager-search-field { position: relative; display: flex; flex: 1 1 240px; align-items: center; min-width: 200px; max-width: 520px; }
+/* Find and filter on the left, the tab's adds on the right: the search box stops
+   growing at 340px and the adds keep 28px clear of the last dropdown at any width. */
+.deck-manager-search-field { position: relative; display: flex; flex: 1 1 220px; align-items: center; min-width: 200px; max-width: 340px; }
 .deck-manager-search-field svg { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
 .deck-manager-search-field input { box-sizing: border-box; width: 100%; text-overflow: ellipsis; padding: 10px 12px 10px 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem; }
 .deck-manager-search-field input:focus-visible { outline: 2px solid var(--deck-manager-accent); outline-offset: 1px; }
-.deck-manager-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.deck-manager-bar-selecting .deck-manager-bar-actions { margin-left: 0; }
+.deck-manager-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; padding-left: 20px; }
+.deck-manager-bar-selecting .deck-manager-bar-actions { margin-left: 0; padding-left: 0; }
 .deck-manager-selected-count { margin: 0 2px 0 4px; font-size: 0.95rem; white-space: nowrap; }
 .deck-manager-toolbar .deck-manager-select-button { padding: 8px 6px; border-color: transparent; background: transparent; color: var(--deck-manager-accent); font-weight: 600; }
 .deck-manager-toolbar .deck-manager-select-button:hover:not(:disabled) { border-color: transparent; text-decoration: underline; }
@@ -11444,7 +11446,7 @@ a.sidebar-deck-finder {
 @media (max-width: 640px) {
   .deck-manager-search-field { flex-basis: 100%; max-width: none; }
   .deck-manager-bar .deck-manager-status-filter { flex: 1; max-width: none; }
-  .deck-manager-bar-actions { margin-left: 0; }
+  .deck-manager-bar-actions { margin-left: 0; padding-left: 0; }
 }
 
 /* Arena deck dialog: its cards come from the saved copy. */

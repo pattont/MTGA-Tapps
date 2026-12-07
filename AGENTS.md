@@ -1947,11 +1947,12 @@ Primary code paths:
   (`deck-manager-rescan`, re-reads the roster), Back up all (once Arena is read, on
   every tab; Capture Arena lists instead when native reads are unavailable) and a
   ? help button. There is no overflow menu. Then one bar. With nothing ticked
-  the bar holds search, the deck color picker (`ColorSelect` right after the search
-  box: exact combinations counted from the tab's decks by `colorOptions.ts`, filtered in
-  the browser, kept between tabs and read as All colors on a tab with no deck of it;
-  hidden while the tab's decks have no colors; styled as one of the bar's selects),
-  status, sort and the tab's adds (Saved: New collection, Add
+  the bar holds, in this order, search (it stops growing at 340px), sort, the deck color
+  picker (`ColorSelect`: exact combinations counted from the tab's decks by
+  `colorOptions.ts`, filtered in the browser, kept between tabs and read as All colors on
+  a tab with no deck of it; hidden while the tab's decks have no colors; styled as one of
+  the bar's selects), status and, on Saved, collection; then, on the right and never
+  closer than 28px to the last dropdown, the tab's adds (Saved: New collection, Add
   deck; Arena: Add deck); ticking a deck swaps it for the selection
   (✕ = Select none, count, Select all) and its actions (Saved: Move to collection,
   Restore to Arena, Compare, Move to trash; Arena: Back up, Move to collection,
