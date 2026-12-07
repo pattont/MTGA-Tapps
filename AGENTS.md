@@ -492,8 +492,7 @@ Primary code paths:
   view's, and a line above the cards says "Showing losses against <colors>: N of M"); opened from the violet Review tile above
   Replay in the sidebar (`--review`, `.sidebar-review`, AppShell's `Launcher`, "Review your
   games: losses and wins"; shown at every width, not in `dashboardNavItems`),
-  `reviewNavItems` the way back and To review only (`reviewWinsNavItems`: the way back and
-  Wins); the Losses | Wins switch reads in the loss red and the win green (`--danger` /
+  `reviewNavItems` the way back only, on the losses and the wins; the Losses | Wins switch reads in the loss red and the win green (`--danger` /
   `--success`, the W/L badges' colours: the selected side filled and outlined, the other
   its colour as text);
   App keys the page by its address, so another filter is another page). `reviewApi.ts`
@@ -1856,9 +1855,11 @@ Primary code paths:
   page, then download again." (`pdfMakerError`). `reloadForNewBuild` never reloads twice
   within `RELOAD_GUARD_MS` (sessionStorage). Wrap any new lazy route in `importOrReload`.
 - `ui/src/nav.ts`: each page's sidebar entries. An entry with `page: true` is the page
-  itself (All Decks, All Games, Review's list, Replay's list, Challenges, Opponents,
-  Matchup, Scoreboard, Settings): AppShell keeps it lit (`aria-current="page"`), a click
-  goes to the page's top, and the scroll-spy leaves it out. A section entry scrolls to its
+  itself (All Decks, All Games, Challenges, Opponents, Matchup, Settings): AppShell keeps
+  it lit (`aria-current="page"`), a click goes to the page's top, and the scroll-spy leaves
+  it out. The pages a sidebar tile opens (Live Scoreboard, Review, Replay's list, Deck
+  Finder, Deck Manager) list only "← Back to dashboard": their tile is lit while they are
+  open, so they get no entry of their own. A section entry scrolls to its
   section; only on the Overview does the click also write `#<section>` into the address
   (on a `#/...` page that would replace the page's own address).
 - `ui/src/supportLink.ts`: the Buy Me a Coffee username for the pink (`--coffee`) sidebar

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashboardNavItems, deckNavItems, matchupNavItems, opponentsNavItems, reviewNavItems, reviewWinsNavItems } from './nav';
+import { dashboardNavItems, deckNavItems, matchupNavItems, opponentsNavItems, reviewNavItems } from './nav';
 
 describe('dashboardNavItems', () => {
   it('lists Matchups (id opponents) after Decks, one entry', () => {
@@ -31,15 +31,10 @@ describe('dashboardNavItems', () => {
 });
 
 describe('reviewNavItems', () => {
-  it('is not in the dashboard section list (a sidebar tile opens it) and holds the way back and the list', () => {
+  it('is not in the dashboard section list (a sidebar tile opens it) and holds only the way back', () => {
     expect(dashboardNavItems.some((item) => item.id === 'review')).toBe(false);
     expect(dashboardNavItems.at(-2)).toEqual({ id: 'all-decks', label: 'All Decks', route: '#/decks' });
     expect(dashboardNavItems.at(-1)).toEqual({ id: 'all-games', label: 'All Games', route: '#/games' });
-    expect(reviewNavItems).toEqual([
-      { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-      { id: 'review-queue', label: 'To review', page: true },
-    ]);
-    // On the wins nothing is owed: the list is Wins.
-    expect(reviewWinsNavItems.map((item) => item.label)).toEqual(['← Back to dashboard', 'Wins']);
+    expect(reviewNavItems).toEqual([{ id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' }]);
   });
 });

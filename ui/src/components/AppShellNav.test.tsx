@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { decksNavItems, deckNavItems, gamesNavItems, replayNavItems, reviewNavItems } from '../nav';
+import { decksNavItems, deckFinderNavItems, deckManagerNavItems, deckNavItems, gamesNavItems, liveNavItems, replayNavItems, reviewNavItems } from '../nav';
 import { AppShell } from './AppShell';
 
 beforeEach(() => {
@@ -26,8 +26,6 @@ function renderShell(navItems: typeof decksNavItems, sectionId: string) {
 it.each([
   ['#/decks?days=30', decksNavItems, 'All Decks', 'all-decks-list'],
   ['#/games?q=standard', gamesNavItems, 'All Games', 'all-games-list'],
-  ['#/review?days=7', reviewNavItems, 'To review', 'review-queue'],
-  ['#/replay', replayNavItems, 'Recent games', 'replay-games'],
 ])('keeps %s as the address when the page’s own entry is clicked', async (hash, items, label, sectionId) => {
   window.location.hash = hash;
   const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -45,6 +43,17 @@ it.each([
   expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0 });
   // It goes to the top of the page, never down to the list.
   expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['Live Scoreboard', liveNavItems],
+  ['Review', reviewNavItems],
+  ['Replay', replayNavItems],
+  ['Deck Finder', deckFinderNavItems],
+  ['Deck Manager', deckManagerNavItems],
+])('lists only the way back on %s, a page its own sidebar tile opens', (_page, items) => {
+  const nav = renderShell(items, 'content');
+  expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Back to dashboard']);
 });
 
 it('scrolls to a section of a page without replacing the page’s address', async () => {

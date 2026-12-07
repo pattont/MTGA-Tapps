@@ -3,7 +3,7 @@
 Your losses, one at a time, and what keeps coming back; and your wins, the
 ones worth a second look first. Open it from **Review** at the bottom of the
 sidebar (the violet tile above Replay), or at `#/review`. The page's sidebar
-holds **Back to dashboard** and **To review** (**Wins** on the wins).
+holds only **Back to dashboard**; the Review tile stays lit while you are on it.
 
 ## What the page shows
 

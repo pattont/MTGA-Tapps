@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
@@ -10,7 +9,6 @@ import {
   Coffee,
   Circle,
   ClipboardCheck,
-  ListChecks,
   Crown,
   Clock,
   FileText,
@@ -97,7 +95,6 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'all-decks-list': Layers,
   review: ClipboardCheck,
   'review-losses': ClipboardCheck,
-  'review-queue': ListChecks,
   'review-repeats': Repeat2,
   'audit-summary': FileText,
   'audit-findings': AlertTriangle,
@@ -136,9 +133,6 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'opponent-summary': FileText,
   'matchup-summary': Scale,
   'opponent-games': History,
-  'deck-finder-browse': Search,
-  'live-scoreboard': Activity,
-  'replay-games': Play,
   'settings-tracker': Info,
   'settings-deck-ai': Bot,
   'settings-creators': Users,

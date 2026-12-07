@@ -32,17 +32,10 @@ export const dashboardNavItems: AppNavItem[] = [
 ];
 // The Review page is not in this list: it is a launcher tile above Replay in AppShell.
 
-// The Review page (#/review): the way back and the list. Your losses and What
-// repeats sit on either side of it on the page, so they need no entry.
+// The pages a sidebar tile opens (Live Scoreboard, Review, Replay's list, Deck Finder,
+// Deck Manager) are one page each, lit by their own tile: the way back is all they list.
 export const reviewNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'review-queue', label: 'To review', page: true },
-];
-
-// The Review page's wins (#/review?result=wins): nothing is owed, so the list is Wins.
-export const reviewWinsNavItems: AppNavItem[] = [
-  { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'review-queue', label: 'Wins', page: true },
 ];
 
 export const challengesNavItems: AppNavItem[] = [
@@ -131,7 +124,6 @@ export const matchupNavItems: AppNavItem[] = [
 
 export const deckFinderNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '\u2190 Back to dashboard', route: '#overview' },
-  { id: 'deck-finder-browse', label: 'Browse Decks' },
 ];
 
 export const deckManagerNavItems: AppNavItem[] = [
@@ -140,7 +132,6 @@ export const deckManagerNavItems: AppNavItem[] = [
 
 export const liveNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'live-scoreboard', label: 'Scoreboard', page: true },
 ];
 
 export const settingsNavItems: AppNavItem[] = [
@@ -165,5 +156,4 @@ export const streamKitNavItems: AppNavItem[] = [
 // its own layout and no section nav.
 export const replayNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'replay-games', label: 'Recent games', page: true },
 ];

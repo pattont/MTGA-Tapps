@@ -11855,7 +11855,11 @@ a.sidebar-deck-finder {
 .filter-bar .color-select .deck-select-trigger { width: 170px; }
 /* In Deck Manager's bar it is one of the bar's selects: their box, text and orange. */
 .deck-manager-bar .color-select .deck-select-trigger { width: 160px; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 0.9rem; }
-.deck-manager-bar .color-select .deck-select-trigger:hover:not(:disabled), .deck-manager-bar .color-select .deck-select-trigger:focus-visible { border-color: var(--deck-manager-accent); }
+/* One highlight for the bar's search box and four dropdowns: an orange edge under
+   the pointer, an orange ring while one is focused or open (never the browser's blue). */
+.deck-manager-bar .deck-manager-search-field input:hover:not(:disabled), .deck-manager-bar .deck-manager-status-filter:hover:not(:disabled), .deck-manager-bar .color-select .deck-select-trigger:hover:not(:disabled) { border-color: var(--deck-manager-accent); }
+.deck-manager-bar .deck-manager-status-filter:focus-visible, .deck-manager-bar .color-select .deck-select-trigger:focus-visible, .deck-manager-bar .color-select .deck-select-trigger[aria-expanded='true'] { outline: 2px solid var(--deck-manager-accent); outline-offset: 1px; }
+.deck-manager-bar .color-select-popup input:focus-visible { border-color: var(--deck-manager-accent); }
 .deck-manager-bar .color-select .deck-select-trigger:disabled { cursor: default; opacity: 0.6; }
 /* Its arrow is the selects' own (the rule under "Every dropdown draws its own arrow"). */
 .deck-manager-bar .color-select .deck-select-caret {

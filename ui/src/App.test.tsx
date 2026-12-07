@@ -869,7 +869,8 @@ describe('App', () => {
     expect(screen.getByText('Boros Mouse')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Replay Beta' })).toHaveClass('sidebar-replay-active');
     expect(screen.getByRole('link', { name: 'Deck Finder' })).not.toHaveClass('sidebar-deck-finder-active');
-    expect(screen.getByRole('link', { name: 'Recent games' })).toBeInTheDocument();
+    // The Replay tile is the page's entry: the section list holds only the way back.
+    expect(screen.queryByRole('link', { name: 'Recent games' })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/snapshot'))).toBe(false);
     expect(document.title).toContain('Replay');
     window.location.hash = '';
