@@ -1675,8 +1675,7 @@ Primary code paths:
   have some (`reviews_available` with the losses, `win_reviews_available` with the wins,
   the losses review with the losses) and ticked on every open: every read sends
   `reviews=1` until it is unticked), Privacy (Hide
-  opponents' names, on every time it opens and never remembered; Show my name as
-  <nickname>), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. Both
+  opponents' names, on every time it opens and never remembered), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. Both
   report dialogs share `coach.css`: small-caps section headings (`.coach-field-label`; a
   `legend` carries its own gap), what the choices cover in a `.coach-summary` box, options
   that hang off another (which losses, their turn tables) in `.coach-nested`, and a foot

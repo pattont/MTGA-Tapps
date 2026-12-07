@@ -86,13 +86,12 @@ describe('CoachReportDialog', () => {
     expect(options).toMatchObject({
       theme: 'dark',
       hideNames: true,
-      nickname: null,
       include: { summary: true, losses: 'all', turnTables: true, reviews: false },
       fileBase: 'gearwright-artifacts-x-report-2026-11-23',
     });
   });
 
-  it('passes the choices: only noted losses, no turn tables, a nickname and the light look', async () => {
+  it('passes the choices: only noted losses, no turn tables and the light look', async () => {
     await open();
     expect(screen.getByText('All 19, or only the 2 with notes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Only those with notes' }));
@@ -100,14 +99,12 @@ describe('CoachReportDialog', () => {
     const tables = screen.getByRole('checkbox', { name: /turn-by-turn table/ });
     expect(tables).toBeChecked();
     fireEvent.click(tables);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Your name in the report' }), { target: { value: 'Coach Pip' } });
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });
     expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({
       theme: 'light',
-      nickname: 'Coach Pip',
       include: { summary: true, losses: 'notes', turnTables: false },
     });
   });

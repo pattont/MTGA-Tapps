@@ -7581,36 +7581,6 @@ a.match-game-pill:hover {
   font-size: 0.82rem;
 }
 
-/* Deck w/ Changes (Bo3 sideboarding) */
-.deck-change-delta {
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.deck-change-delta-in {
-  color: var(--success);
-}
-
-.deck-change-delta-out {
-  color: var(--danger);
-}
-
-tr.deck-change-row-in > td {
-  background: color-mix(in srgb, var(--success) 7%, transparent);
-}
-
-tr.deck-change-row-out > td {
-  background: color-mix(in srgb, var(--danger) 6%, transparent);
-}
-
-tr.deck-change-row-out > td:first-child {
-  text-decoration: none;
-}
-
-tr.deck-change-row-out .card-link {
-  opacity: 0.75;
-}
-
 /* Detailed Logs requirement callout on the empty state */
 .setup-card-warning {
   margin: 18px auto 0;

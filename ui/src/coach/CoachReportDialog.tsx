@@ -121,8 +121,6 @@ export function CoachReportDialog({
   const [withReviews, setWithReviews] = useState(true);
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
-  const [showNickname, setShowNickname] = useState(false);
-  const [nickname, setNickname] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -218,7 +216,6 @@ export function CoachReportDialog({
       await downloadCoachReport(data, {
         theme,
         hideNames,
-        nickname: showNickname ? nickname : null,
         include: {
           summary,
           losses: lossesChoice,
@@ -369,26 +366,6 @@ export function CoachReportDialog({
               <small>Also taken out of your notes</small>
             </span>
           </label>
-          <div className="coach-check coach-nickname">
-            <input
-              id={`${ids}-nick-on`}
-              type="checkbox"
-              checked={showNickname}
-              onChange={(event) => setShowNickname(event.target.checked)}
-            />
-            <label htmlFor={`${ids}-nick-on`}>Show my name as</label>
-            <input
-              type="text"
-              aria-label="Your name in the report"
-              placeholder="optional nickname"
-              maxLength={40}
-              value={nickname}
-              onChange={(event) => {
-                setNickname(event.target.value);
-                setShowNickname(event.target.value.trim() !== '');
-              }}
-            />
-          </div>
         </fieldset>
 
         <div className="coach-field">

@@ -23,8 +23,6 @@ export interface CoachReportOptions {
   theme: ReportThemeName;
   /** Whether the data was asked for with `hide_names=1` (the footer says so). */
   hideNames: boolean;
-  /** "Show my name as": printed in the header; nothing names the player otherwise. */
-  nickname?: string | null;
   include: {
     /** The tiles, what stands out, matchups and draw quality. */
     summary: boolean;
@@ -557,7 +555,6 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     periodText(data.period.first, data.period.last),
     cut ? '' : plural(data.games, 'game'),
   ].filter(Boolean);
-  const nickname = printable(options.nickname ?? '').slice(0, 40).trim();
   const made = DAY_YEAR.format(options.madeAt ?? new Date());
   const results: CoachResults = options.include.results ?? 'losses';
   const withLosses = results !== 'wins';
@@ -618,7 +615,7 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     deckTitle,
     deckColors: normalizeColors(data.deck_colors),
     subLine: sub.join(' · '),
-    madeLine: `Made ${made} · ${nickname || 'player not named'}`,
+    madeLine: `Made ${made} · player not named`,
     footerNote: `${names} · Game dates are local time`,
     inScope: cut ? `in these ${cut.newest} games` : 'in this period',
     summary,

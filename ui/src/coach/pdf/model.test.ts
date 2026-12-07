@@ -37,7 +37,6 @@ describe('deck report model', () => {
     expect(model.title).toBe('Deck Report – Gearwright Artifacts (X)');
     expect(model.fileName).toBe('gearwright-artifacts-x-report-2026-11-23.pdf');
     expect(model.footerNote).toBe("Opponents' names hidden · Game dates are local time");
-    expect(coachReportModel(coachData(), options({ nickname: '  Coach Pip  ' })).madeLine).toBe('Made 1 Dec 2026 · Coach Pip');
     expect(coachReportModel(coachData({ deck: null, format_label: null }), options()).deckTitle).toBe('All decks');
   });
 

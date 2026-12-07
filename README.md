@@ -453,7 +453,8 @@ one creator per line.
 Deck Manager is a local library independent of Arena's active roster and the
 dashboard's played-deck statistics. Keep decks even after removing them from
 Arena, with no library deck-count limit. Open it from the sidebar to organize
-decks in collections, search by name or tag, browse revisions, add notes, and
+decks in collections, search by name or tag, filter by deck colors, browse
+revisions, add notes, and
 recover decks from Trash. Add a list yourself, save one from Deck Finder, or
 capture lists available in Arena's log. The
 library works while Arena is closed and is included in tracker backups.
@@ -782,9 +783,9 @@ steps to the next loss. Beside the list, **What repeats** puts what you said
 next to what the tracker saw on its own, against the period before. A
 **Losses | Wins** switch turns the page to your wins: never a backlog, it
 opens on the wins the tracker picks out as worth a look, with reasons of their
-own. Game Detail's Notes & Tags
-has the same reasons, and both list the moments you bookmarked in the game's
-replay. The [Review guide](docs/REVIEW.md) covers what counts as
+own. An **Opp** color picker narrows either side to games against one color
+combination. Game Detail's **Your take** has the same reasons, and both list
+the moments you bookmarked in the game's replay. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
 ## AI Coach (optional)
@@ -793,10 +794,13 @@ The AI Coach reads your games and tells you what it sees, using the same provide
 Deck AI: your own key (OpenAI, Anthropic, Google or xAI) or a model on your
 computer (Ollama or LM Studio). Nothing is sent until you click.
 
-- **On a game.** Game Detail has an **AI Coach** block under your notes. Ask a question if
-  you like ("Should I have kept this hand?") and click **Ask the AI Coach**.
-  The answer picks out the turns that decided the game, each with a link to
-  that turn in the timeline and in the replay, and is saved with the game.
+- **On a game.** Game Detail's **AI Coach & Notes** section has the AI Coach
+  above your note. Write what you think happened or what you want to know
+  ("Should I have kept this hand?") and click **Ask the AI Coach**: the note is
+  saved and goes as your question. The answer opens with the short version and
+  the takeaways, then picks out the turns that decided the game, each with a
+  link to that turn in the timeline and in the replay, and is saved with the
+  game. The Review page's Game details shows the same answer.
 - **On your losses.** A deck's page (and an opponent deck's page, for your deck)
   can read your last 5, 10 or 20 losses with it together and say what keeps
   going wrong, which losses show it, and what was luck.
@@ -816,14 +820,37 @@ It is optional. **Settings → AI** has one switch that turns every AI feature
 off (Deck AI included) and a switch for each feature; off, no AI button or
 section is shown and nothing is sent to any provider.
 
-**Deck Report.** A **Deck Report** button on each deck page and on All Games
-makes a PDF of a deck's results for a period, to share with a friend or someone
-helping you improve: your record, what stands out, your matchups and every loss
-(or win, or both) with your notes. It needs no AI, hides opponents' names by default, and can
-include your saved AI Coach answers.
-
 The [AI Coach guide](docs/AI_COACH.md) covers what is sent, what it
 costs, the checks on each answer and the settings.
+
+## Deck Report and Games Report
+
+Two PDFs made on your computer, with no AI and nothing uploaded. Both hide
+opponents' names unless you untick it, and come in Dark or Light.
+
+**Deck Report.** A **Deck Report** button on each deck page, on All Decks and
+on All Games makes a PDF of a deck's results (or every deck's), to share with a
+friend or someone helping you improve. Choose the games by period or as your
+newest 10, 25, 50 or 100. Page 1 has your record, what stands out, your
+matchups and draw quality; then every loss (or win, or both) with your notes
+and tags, a Best-of-3 match's games together, and a turn-by-turn table for each
+game when ticked. It can include your saved AI Coach answers.
+
+**Games Report.** A **Games Report** button on All Games makes a PDF of the
+games the page is filtered to (deck, format and opponent colors), by period or
+your newest games, both results or only wins or only losses: a summary page
+(record, play and draw, your record by deck, format and opponent colors, draw
+quality), then one row a game.
+
+## Delete games and decks
+
+**Edit** on **All Games** puts a box beside every game; tick the ones you want
+gone and **Delete**. A confirmation lists each game and what goes with it (your
+notes, review reasons, replay bookmarks and AI Coach answers). A Best-of-3 goes
+whole. **Edit** on **All Decks** deletes a deck from the tracker: all of its
+games, its sideboard plans and its AI Coach answers; the deck stays in Arena
+and in Deck Manager. Every delete saves a backup first (Settings → Backup &
+restore brings it back), and nothing that is being played can be deleted.
 
 ## Quick start
 
@@ -982,19 +1009,20 @@ passed for that run.
 
 | Route | What you get |
 | --- | --- |
-| `#/` | Overview: metrics, best deck, trends, ranked progress, recent games, decks, opponents, Brawl |
+| `#/` | Overview: metrics, best deck, trends, ranked progress, recent games, decks, matchups, Brawl |
 | `#/live` | Live Scoreboard: the current game, today's record and games, play-by-play |
 | `#/deck/<name>` | Deck drill-down: cards, mulligans, versions, land stats, streaks, matchups, vs-colors, commanders |
-| `#/game/<id>` | Game detail: draw quality, life chart, hands, timeline, notes |
+| `#/game/<id>` | Game detail: draw quality, life chart, opening hand, your deck, the AI Coach and your notes, timeline; Share |
 | `#/card/<name>` | Card drill-down: by-deck performance, repeat draws, opener impact |
-| `#/games` | Every tracked game with deck picker, format pills, and period filter |
-| `#/review` | Review: your losses one at a time with one-click reasons, and what keeps coming back (deck, format and `days=7\|90\|all` in the address) |
+| `#/games` | Every tracked game with deck picker, color filters, format pills and period filter; Edit to delete games, Deck Report and Games Report |
+| `#/decks` | All Decks: every deck with games, filtered the same way; Edit to delete a deck, Deck Report |
+| `#/review` | Review: your losses (and wins, `result=wins`) one at a time with one-click reasons, and what keeps coming back (deck, format and `days=7\|90\|all` in the address) |
 | `#/opponents` | Everyone you've been paired against; `#/opponent/<name>` for one opponent |
 | `#/matchup/<name>` | One opponent deck: your record against it, your decks against it, the cards it played, your latest games (`?group=1` for an archetype group, plus the Overview's filters) |
 | `#/replay` | Replay (beta) list; `#/replay/<id>` plays a completed game and can export video |
 | `#/deckfinder` | Deck Finder: browse, export or save decklists from creators and sites |
 | `#/deck-manager` | Deck Manager (beta): saved collections, revisions, Trash and supported Arena transfers |
-| `#/settings` | Tracker status, startup, updates, saved game modes, overlay, Buy on Paper, Deck AI, creators, backup/restore, collection export |
+| `#/settings` | Tracker status, startup, updates, saved game modes, overlay, Buy on Paper, Deck naming, creators, AI (provider, Deck AI and the AI Coach's switches, costs), backup/restore, collection export |
 | `#/stream-kit` | Stream Kit: every widget's options, link, Copy link and Preview |
 | `#/challenges` | Challenges: your Direct Challenge games and record against each friend |
 | `/stream.html?widget=` | A Stream Kit widget (links built on the Stream Kit page, `#/stream-kit`) |
@@ -1002,12 +1030,14 @@ passed for that run.
 | `#/reset` | Reset tracker data: what a reset deletes and keeps, and the reset itself |
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
-`/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/opponents`,
-`/api/opponent`, `/api/matchup`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/review`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
+`/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/decks`, `/api/opponents`,
+`/api/opponent`, `/api/matchup`, `/api/matchup/sideboard`, `/api/sideboard-plans`, `/api/replay-bookmarks`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/review`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
 actions save game notes/tags
 (`/api/game/annotation`), review reasons (`/api/game/reasons`, `/api/review/reasons`,
 `/api/review/reasons/from-tags`), opponent deck names (`/api/game/deck-name`,
-`/api/deck-renames`, `/api/deck-renames/remove`) and settings (`/api/settings/*`), ask for
+`/api/deck-renames`, `/api/deck-renames/remove`), sideboard plans (`/api/sideboard-plans`),
+replay bookmarks (`/api/replay-bookmarks`) and settings (`/api/settings/*`), delete games or
+decks after a backup (`/api/games/delete`, `/api/decks/delete`), ask for
 or delete AI Coach answers (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
 (`/api/deck-downloader/launch`), and start collection exports
