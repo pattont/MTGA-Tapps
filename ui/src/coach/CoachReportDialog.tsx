@@ -1,7 +1,10 @@
 /**
  * The deck report dialog (deck page and All Games): a deck (the searchable
- * deck picker) and a period, what to include (the losses, the wins or both,
- * with their notes), the privacy choices and the look, then Download PDF.
+ * deck picker) and which games, one way or the other as in the games report
+ * (a period, or the newest N games of all time, whatever their result), what
+ * to include (the losses, the wins or both, with their notes; each one's turn
+ * table and the saved AI Coach answers are ticked from the start), the
+ * privacy choices and the look, then Download PDF.
  *
  * Hide opponents' names is on every time the dialog opens and is never
  * remembered; nothing else is remembered either. The data is read from
@@ -15,7 +18,7 @@ import { DeckSelect } from '../components/DeckSelect';
 import { coachFileBase } from '../share/fileName';
 import { fetchCoachReport, type CoachReportData } from './coachApi';
 import { downloadCoachReport } from './coachPdfLoader';
-import { periodText, type CoachResults, type LossesChoice } from './pdf/model';
+import { newestCut, periodText, type CoachResults, type LossesChoice } from './pdf/model';
 import './coach.css';
 
 export type CoachPeriod = 7 | 30 | 90 | 'all' | 'range';
@@ -27,6 +30,17 @@ const PERIODS: Array<{ value: CoachPeriod; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'range', label: 'From–To' },
 ];
+
+/** How the games are chosen: a period, or the newest N of all time. Never both (the games report's switch). */
+export type CoachMode = 'period' | 'newest';
+
+const MODES: Array<{ value: CoachMode; label: string }> = [
+  { value: 'period', label: 'By period' },
+  { value: 'newest', label: 'Newest games' },
+];
+
+const NEWEST = [10, 25, 50, 100] as const;
+const NEWEST_START = 25;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -91,7 +105,9 @@ export function CoachReportDialog({
 }) {
   const ids = useId().replace(/:/gu, '');
   const [deck, setDeck] = useState<string>(start.deck ?? '');
+  const [mode, setMode] = useState<CoachMode>('period');
   const [period, setPeriod] = useState<CoachPeriod>(() => startPeriod(start));
+  const [newest, setNewest] = useState<number>(NEWEST_START);
   const [since, setSince] = useState(start.since ?? '');
   const [until, setUntil] = useState(start.until ?? '');
   const [summary, setSummary] = useState(true);
@@ -99,9 +115,10 @@ export function CoachReportDialog({
   // Which games are listed: the losses (the report as it always was), the wins, or both.
   const [results, setResults] = useState<CoachResults>('losses');
   const [onlyNoted, setOnlyNoted] = useState(false);
-  const [turnTables, setTurnTables] = useState(false);
-  // Saved AI Coach answers: off until asked for, and offered only when there are some.
-  const [withReviews, setWithReviews] = useState(false);
+  const [turnTables, setTurnTables] = useState(true);
+  // Saved AI Coach answers: ticked every time the dialog opens (asked for with the first
+  // read), and offered only when there are some.
+  const [withReviews, setWithReviews] = useState(true);
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
   const [showNickname, setShowNickname] = useState(false);
@@ -117,15 +134,27 @@ export function CoachReportDialog({
     return names;
   }, [decks, start.deck]);
 
-  const range = period === 'range';
-  const days = typeof period === 'number' ? period : null;
+  const byPeriod = mode === 'period';
+  const range = byPeriod && period === 'range';
+  // The newest N are of all time: no period is sent with them.
+  const days = byPeriod && typeof period === 'number' ? period : null;
   const rangeSince = range && DATE.test(since) ? since : null;
   const rangeUntil = range && DATE.test(until) ? until : null;
   const format = start.format ?? null;
 
   const params = useMemo(
-    () => ({ deck: deck || null, format, days, since: rangeSince, until: rangeUntil, hideNames, reviews: withReviews, results }),
-    [deck, format, days, rangeSince, rangeUntil, hideNames, withReviews, results],
+    () => ({
+      deck: deck || null,
+      format,
+      days,
+      since: rangeSince,
+      until: rangeUntil,
+      hideNames,
+      reviews: withReviews,
+      results,
+      newest: byPeriod ? null : newest,
+    }),
+    [deck, format, days, rangeSince, rangeUntil, hideNames, withReviews, results, byPeriod, newest],
   );
   const key = JSON.stringify(params);
 
@@ -152,7 +181,9 @@ export function CoachReportDialog({
   const notedCount = listedGames.filter((game) => game.note || game.tags.length).length;
   const lossesChoice: LossesChoice = !listGames ? 'none' : onlyNoted ? 'notes' : 'all';
   const listed = lossesChoice === 'all' ? gameCount : lossesChoice === 'notes' ? notedCount : 0;
-  const fileBase = coachFileBase({ deck: deck || null, until: rangeUntil ?? data?.period.last ?? null });
+  // The newest N when they left games out; otherwise the report holds every game and reads as All.
+  const cut = data ? newestCut(data.period) : null;
+  const fileBase = coachFileBase({ deck: deck || null, until: rangeUntil ?? data?.period.last ?? null, newest: cut?.newest ?? null });
   // The last answer's counts keep the box in place while a new answer is read.
   // Saved answers follow the listed games: a win's game review with the wins, the losses review with the losses.
   const last = answer && 'data' in answer ? answer.data : null;
@@ -167,14 +198,16 @@ export function CoachReportDialog({
   let periodLine: string;
   if (load.state === 'loading') periodLine = 'Reading your games…';
   else if (load.state === 'error') periodLine = load.message;
-  else if (!data?.games) periodLine = 'No games in this period.';
+  else if (!data?.games) periodLine = byPeriod ? 'No games in this period.' : 'No games to put in a report.';
   else {
     const span = periodText(data.period.first, data.period.last);
     const gamesText = `${data.games} game${data.games === 1 ? '' : 's'}`;
     const winsText = `${data.wins} win${data.wins === 1 ? '' : 's'}`;
     const lossesText = `${data.losses} loss${data.losses === 1 ? '' : 'es'}`;
     const counts = results === 'losses' ? lossesText : results === 'wins' ? winsText : `${winsText}, ${lossesText}`;
-    periodLine = `${scope}: ${span} · ${gamesText}, ${counts}`;
+    periodLine = cut
+      ? `Newest ${cut.newest} of ${cut.of} games${deck ? ' with this deck' : ''}: ${span} · ${counts}`
+      : `${scope}: ${span} · ${gamesText}, ${counts}`;
   }
 
   async function download() {
@@ -221,28 +254,50 @@ export function CoachReportDialog({
         </div>
 
         <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-period`}>
-            Period
+          <span className="coach-field-label" id={`${ids}-which`}>
+            Which games
           </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-period`}>
-            {PERIODS.map((item) => (
-              <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
+          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-which`}>
+            {MODES.map((item) => (
+              <button key={item.value} type="button" aria-pressed={mode === item.value} disabled={busy} onClick={() => setMode(item.value)}>
                 {item.label}
               </button>
             ))}
           </div>
-          {range ? (
-            <div className="coach-range">
-              <label>
-                From
-                <input type="date" value={since} max={until || undefined} disabled={busy} onChange={(event) => setSince(event.target.value)} />
-              </label>
-              <label>
-                To
-                <input type="date" value={until} min={since || undefined} disabled={busy} onChange={(event) => setUntil(event.target.value)} />
-              </label>
+          {byPeriod ? (
+            <div className="coach-nested">
+              <div className="opponents-section-switch coach-segments" role="group" aria-label="Period">
+                {PERIODS.map((item) => (
+                  <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {range ? (
+                <div className="coach-range">
+                  <label>
+                    From
+                    <input type="date" value={since} max={until || undefined} disabled={busy} onChange={(event) => setSince(event.target.value)} />
+                  </label>
+                  <label>
+                    To
+                    <input type="date" value={until} min={since || undefined} disabled={busy} onChange={(event) => setUntil(event.target.value)} />
+                  </label>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          ) : (
+            <div className="coach-nested">
+              <div className="opponents-section-switch coach-segments" role="group" aria-label="How many">
+                {NEWEST.map((value) => (
+                  <button key={value} type="button" aria-pressed={newest === value} disabled={busy} onClick={() => setNewest(value)}>
+                    {value} games
+                  </button>
+                ))}
+              </div>
+              <p className="coach-fine">Your newest games of all time, whatever their result.</p>
+            </div>
+          )}
           <p className="coach-summary" role="status">
             {periodLine}
           </p>

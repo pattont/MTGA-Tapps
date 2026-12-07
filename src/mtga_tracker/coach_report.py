@@ -2,7 +2,8 @@
 PDF the dashboard makes in the browser. No AI: every line is computed.
 
 ``GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0``
-``&results=losses|wins|both`` goes through ``dashboard.cached_response``. The games are the dashboard's own
+``&results=losses|wins|both&newest=10|25|50|100`` goes through ``dashboard.cached_response``.
+The games are the dashboard's own
 filter (``dashboard._games_filter``: "last N days" are calendar days), and the
 figures come from the readers the pages use, so the report never disagrees
 with them: the record and the game length are the deck page's
@@ -11,7 +12,9 @@ with them: the record and the game length are the deck page's
 (``_deck_land_profile``), and each loss's draw numbers are Game Detail's
 (``_draw_quality_batch``). ``results`` (losses when left out) adds the wins:
 ``win_games``, read as the losses are, and their saved game reviews; without
-it the payload is what it was before wins could be asked for.
+it the payload is what it was before wins could be asked for. ``newest`` (one
+of ``NEWEST``) makes the report the deck's newest N games of all time instead
+of a period: those games are picked first and every reader reads only them.
 
 No player name is ever in the payload. With ``hide_names`` (the default) each
 loss's note, tags and opponent deck name pass through ``name_scrub.scrub``
@@ -49,6 +52,8 @@ SMALL_SAMPLE = 5
 MAX_STANDOUTS = 3
 #: Which games the report lists: its losses (the default), its wins, or both.
 RESULTS = ("losses", "wins", "both")
+#: ``newest=``: the report holds the newest N games of all time instead of a period.
+NEWEST = (10, 25, 50, 100)
 #: What ``_loss_rows(with_match=True)`` adds to a listed game: its match, so
 #: the report can group a Best-of-3 (the Review page's rows go without).
 MATCH_FIELDS = ("match_id", "match_games", "match_wins", "match_losses", "match_result")
@@ -433,6 +438,7 @@ def coach_report(
     hide_names: bool = True,
     reviews: bool = False,
     results: str = "losses",
+    newest: Optional[int] = None,
 ) -> Dict[str, Any]:
     """The deck report's payload. A period with no games gives zeros, not an
     error, so the dialog can say so. ``reviews`` asks for the saved game
@@ -447,12 +453,23 @@ def coach_report(
     view, newest first, read by the same reader as the losses, so with the
     same name rule, draw numbers and tags with picked reasons) and, with the
     feature on, ``win_reviews`` (asked for with ``reviews``) and
-    ``win_reviews_available`` (left out at 0). "losses" adds nothing."""
+    ``win_reviews_available`` (left out at 0). "losses" adds nothing.
+
+    ``newest`` (one of ``NEWEST``) replaces the period: the newest N games of
+    all time with the deck and format, whatever their result, are picked first
+    (``days`` / ``since`` / ``until`` are ignored) and every figure is over
+    them. ``period`` then adds ``newest`` (N) and ``of`` (every game with the
+    deck and format), so the page can say when nothing was left out. Without
+    it the payload is what it was before."""
     from . import ai_settings, deck_llm
 
     if results not in RESULTS:
         raise ValueError(f"results must be one of {RESULTS}, not {results!r}")
+    if newest is not None and newest not in NEWEST:
+        raise ValueError(f"newest must be one of {NEWEST}, not {newest!r}")
     with_wins = results != "losses"
+    if newest:
+        days = since = until = None
 
     reviews_on = ai_settings.feature_enabled("game", deck_llm.settings_path())
     losses_on = ai_settings.feature_enabled("losses", deck_llm.settings_path())
@@ -463,6 +480,13 @@ def coach_report(
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
+        newest_of: Optional[int] = None
+        if newest:
+            newest_of = int(
+                conn.execute(f"SELECT COUNT(*) FROM games g WHERE {where}", params).fetchone()[0]
+                or 0
+            )
+            where = _newest_where(where, newest)
         summary = dashboard._games_summary(conn, where, params)
         profile = dashboard._games_profile(conn, where, params)
         split_rows = _split_rows(conn, where, params)
@@ -519,7 +543,7 @@ def coach_report(
         "deck_colors": deck_colors,
         "format": fmt,
         "format_label": label,
-        "period": {"since": since, "until": until, "days": days, "first": first, "last": last},
+        "period": _period(since, until, days, first, last, newest, newest_of),
         "games": summary["games"],
         "wins": summary["wins"],
         "losses": summary["losses"],
@@ -567,6 +591,45 @@ def coach_report(
         if saved_wins:
             payload["win_reviews_available"] = len(saved_wins)
     return payload
+
+
+def _newest_where(where: str, newest: int) -> str:
+    """The filter of the newest ``newest`` games that ``where`` holds, newest
+    first as the listed games are ordered. A subquery, not an id list: it
+    binds no parameter per game, and each statement starts from those games.
+    Its ``g`` is its own (the inner alias hides the outer one), so ``where``
+    reads as it does anywhere else; ``newest`` is one of ``NEWEST``."""
+    if newest not in NEWEST:
+        raise ValueError(f"newest must be one of {NEWEST}, not {newest!r}")
+    return f"""g.id IN (
+          SELECT g.id FROM games g
+          WHERE {where}
+          ORDER BY COALESCE(g.started_at, g.ended_at) DESC, g.id DESC
+          LIMIT {int(newest)}
+        )"""
+
+
+def _period(
+    since: Optional[str],
+    until: Optional[str],
+    days: Optional[int],
+    first: Optional[str],
+    last: Optional[str],
+    newest: Optional[int],
+    newest_of: Optional[int],
+) -> Dict[str, Any]:
+    """The payload's ``period``; ``newest`` and ``of`` only when they were asked for."""
+    period: Dict[str, Any] = {
+        "since": since,
+        "until": until,
+        "days": days,
+        "first": first,
+        "last": last,
+    }
+    if newest:
+        period["newest"] = newest
+        period["of"] = newest_of or 0
+    return period
 
 
 def _saved_losses_review(
@@ -708,6 +771,12 @@ def _results(query: Dict[str, List[str]]) -> str:
     return "both" if value == "both" else "losses"
 
 
+def _newest(query: Dict[str, List[str]]) -> Optional[int]:
+    """``newest=``: one of ``NEWEST``; anything else is no cut (a period, as before it existed)."""
+    value = (query.get("newest") or [""])[0].strip()
+    return int(value) if value in {str(n) for n in NEWEST} else None
+
+
 def handle_get(
     path: str, query: Dict[str, List[str]], db_path: Path
 ) -> Optional[Tuple[int, bytes]]:
@@ -719,15 +788,21 @@ def handle_get(
     hide_names = _flag(query, "hide_names", True)
     reviews = _flag(query, "reviews", False)
     results = _results(query)
+    newest = _newest(query)
+    # The newest N are of all time: a period beside them is ignored, in the key too.
+    days, since, until = (
+        (None, None, None) if newest else (common["days"], common["since"], common["until"])
+    )
     key = urlencode(
         sorted(
             (name, value)
             for name, value in {
                 "deck": common["deck"],
                 "format": common["fmt"],
-                "days": common["days"],
-                "since": common["since"],
-                "until": common["until"],
+                "days": days,
+                "since": since,
+                "until": until,
+                "newest": newest,
                 "hide_names": int(hide_names),
                 "reviews": int(reviews),
                 # The losses' key is the one it had before wins could be asked for.
@@ -746,12 +821,13 @@ def handle_get(
                     db_path,
                     deck=common["deck"],
                     fmt=common["fmt"],
-                    days=common["days"],
-                    since=common["since"],
-                    until=common["until"],
+                    days=days,
+                    since=since,
+                    until=until,
                     hide_names=hide_names,
                     reviews=reviews,
                     results=results,
+                    newest=newest,
                 )
             ),
         )

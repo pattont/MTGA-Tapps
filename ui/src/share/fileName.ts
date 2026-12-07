@@ -73,13 +73,24 @@ export function safeFileBase(value: string | null | undefined): string | null {
 /**
  * A deck report's name, without the extension: `<deck>-report-<yyyy-mm-dd>`,
  * the deck as it is named (its tags kept: "kanister-artifacts-x"),
- * "all-decks" for every deck, and the period's last day. Never a player's
- * name: the deck is the player's own.
+ * "all-decks" for every deck, and the period's last day. The newest N games
+ * (only when they leave games out) add `newest-<N>` before the day, as the
+ * games report's name does: `<deck>-report-newest-25-<yyyy-mm-dd>`. Never a
+ * player's name: the deck is the player's own.
  */
-export function coachFileBase({ deck, until }: { deck: string | null | undefined; until: string | null | undefined }): string {
+export function coachFileBase({
+  deck,
+  until,
+  newest,
+}: {
+  deck: string | null | undefined;
+  until: string | null | undefined;
+  newest?: number | null;
+}): string {
   const name = slugPart(deck) || 'all-decks';
+  const cut = newest && newest > 0 ? `newest-${Math.floor(newest)}` : undefined;
   const date = /^\d{4}-\d{2}-\d{2}/.exec(until ?? '')?.[0];
-  return safeFileBase([name, 'report', date].filter(Boolean).join('-')) ?? 'deck-report';
+  return safeFileBase([name, 'report', cut, date].filter(Boolean).join('-')) ?? 'deck-report';
 }
 
 /** What a games report's name is made from: the page's deck, the games chosen, and the newest game. */

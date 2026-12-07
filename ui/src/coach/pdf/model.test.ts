@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coachReportModel, LATEST_GAMES, matchResultText, periodText, type CoachListItem, type CoachReportOptions } from './model';
+import { coachReportModel, LATEST_GAMES, matchResultText, newestCut, periodText, type CoachListItem, type CoachReportOptions } from './model';
 import { bo3Game, coachBo3Data, coachBothData, coachData, coachLoss } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
@@ -39,6 +39,21 @@ describe('deck report model', () => {
     expect(model.footerNote).toBe("Opponents' names hidden · Game dates are local time");
     expect(coachReportModel(coachData(), options({ nickname: '  Coach Pip  ' })).madeLine).toBe('Made 1 Dec 2026 · Coach Pip');
     expect(coachReportModel(coachData({ deck: null, format_label: null }), options()).deckTitle).toBe('All decks');
+  });
+
+  it('heads the newest N games with the count once, and reads as every game when none was left out', () => {
+    const period = { ...coachData().period, newest: 25, of: 140 };
+    const cut = coachReportModel(coachData({ games: 25, period }), options());
+    expect(cut.subLine).toBe('Standard Best-of-1 · Newest 25 games · 26 Oct – 23 Nov 2026');
+    expect(cut.inScope).toBe('in these 25 games');
+    expect(cut.words.none).toBe('No losses in these 25 games.');
+    expect(newestCut(period)).toEqual({ newest: 25, of: 140 });
+    // 25 asked for, 17 recorded: the report holds every game and reads as one.
+    const whole = coachReportModel(coachData({ games: 17, period: { ...period, of: 17 } }), options());
+    expect(whole.subLine).toBe('Standard Best-of-1 · 26 Oct – 23 Nov 2026 · 17 games');
+    expect(whole.inScope).toBe('in this period');
+    expect(whole.words.none).toBe('No losses in this period.');
+    expect(newestCut(coachData().period)).toBeNull();
   });
 
   it('keeps the computed standouts and the matchups with their bars', () => {

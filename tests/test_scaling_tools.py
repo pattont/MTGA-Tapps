@@ -169,6 +169,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "coach": coach_report.coach_report(db_path, deck="Boros Mouse"),
                     "coach_all": coach_report.coach_report(db_path),
                     "coach_both": coach_report.coach_report(db_path, results="both"),
+                    "coach_newest": coach_report.coach_report(db_path, newest=100, results="both"),
                     "review": review.review_payload(db_path),
                     "review_deck": review.review_payload(db_path, deck="Boros Mouse"),
                     "review_wins": review.review_payload(db_path, result="win"),
@@ -200,6 +201,10 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     # And its wins, asked for beside the losses.
     assert len(unlimited["coach_both"]["win_games"]) > 40
     assert unlimited["coach_both"]["loss_games"] == unlimited["coach_all"]["loss_games"]
+    # The newest 100 games of all time: picked first, then read as a period's are.
+    newest = unlimited["coach_newest"]
+    assert newest["games"] == 100 and newest["period"]["of"] > limit
+    assert len(newest["loss_games"]) + len(newest["win_games"]) + newest["draws"] <= 100
     assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
     # The Review page reads every loss, its reasons and its tags in slices.
     assert unlimited["review"]["losses"] > 40

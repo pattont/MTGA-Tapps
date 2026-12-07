@@ -71,8 +71,10 @@ describe('CoachReportDialog', () => {
 
   it('downloads with names hidden by default, under the deck and the last day', async () => {
     await open();
-    // A page with no period chosen starts on the last 30 days, in the dark look.
-    expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1');
+    // A page with no period chosen starts on the last 30 days, in the dark look, saved
+    // AI Coach answers asked for from the start (ticked whenever they are offered).
+    expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1');
+    expect(screen.getByRole('button', { name: 'By period' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Saved as gearwright-artifacts-x-report-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
     await act(async () => {
@@ -85,16 +87,19 @@ describe('CoachReportDialog', () => {
       theme: 'dark',
       hideNames: true,
       nickname: null,
-      include: { summary: true, losses: 'all', turnTables: false },
+      include: { summary: true, losses: 'all', turnTables: true, reviews: false },
       fileBase: 'gearwright-artifacts-x-report-2026-11-23',
     });
   });
 
-  it('passes the choices: only noted losses, turn tables, a nickname and the light look', async () => {
+  it('passes the choices: only noted losses, no turn tables, a nickname and the light look', async () => {
     await open();
     expect(screen.getByText('All 19, or only the 2 with notes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Only those with notes' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /turn-by-turn table/ }));
+    // Ticked from the start: unticking leaves them out.
+    const tables = screen.getByRole('checkbox', { name: /turn-by-turn table/ });
+    expect(tables).toBeChecked();
+    fireEvent.click(tables);
     fireEvent.change(screen.getByRole('textbox', { name: 'Your name in the report' }), { target: { value: 'Coach Pip' } });
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     await act(async () => {
@@ -103,7 +108,7 @@ describe('CoachReportDialog', () => {
     expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({
       theme: 'light',
       nickname: 'Coach Pip',
-      include: { summary: true, losses: 'notes', turnTables: true },
+      include: { summary: true, losses: 'notes', turnTables: false },
     });
   });
 
@@ -113,7 +118,7 @@ describe('CoachReportDialog', () => {
     await waitFor(() => expect(asked.at(-1)).toContain('days=7'));
     fireEvent.click(screen.getByRole('button', { name: `Deck: ${DECK}` }));
     fireEvent.click(screen.getByRole('option', { name: 'All decks' }));
-    await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?days=7&hide_names=1'));
+    await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?days=7&hide_names=1&reviews=1'));
     expect(screen.getByRole('button', { name: 'Deck: All decks' })).toBeInTheDocument();
   });
 
@@ -140,11 +145,11 @@ describe('CoachReportDialog', () => {
       }),
     );
     await open();
-    expect(screen.getByRole('checkbox', { name: /Saved AI Coach answers/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Saved AI Coach answers/ })).toBeChecked();
     expect(screen.getByText(/Your losses review\. Marked as an AI opinion in the report/)).toBeInTheDocument();
   });
 
-  it('offers the saved AI Coach answers when there are some, and asks for them when ticked', async () => {
+  it('offers the saved AI Coach answers ticked when there are some, asked for from the start', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -154,17 +159,25 @@ describe('CoachReportDialog', () => {
     );
     await open();
     const box = screen.getByRole('checkbox', { name: /Saved AI Coach answers/ });
-    expect(box).not.toBeChecked();
+    expect(box).toBeChecked();
     expect(screen.getByText(/2 losses have one/)).toBeInTheDocument();
-    expect(asked.at(-1)).not.toContain('reviews=1');
-    fireEvent.click(box);
-    await waitFor(() => expect(asked.at(-1)).toContain('reviews=1'));
-    await screen.findByText(/Every game with this deck/);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('reviews=1');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
     });
     expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({
       include: { reviews: true },
+    });
+    // Unticked: asked again without them, and left out of the report.
+    fireEvent.click(box);
+    await waitFor(() => expect(asked.at(-1)).not.toContain('reviews=1'));
+    await screen.findByText(/Every game with this deck/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+    });
+    expect(vi.mocked(downloadCoachReport).mock.calls[1][1]).toMatchObject({
+      include: { reviews: false },
     });
   });
 
@@ -181,7 +194,7 @@ describe('CoachReportDialog', () => {
       expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['All decks', 'Temur Battlecrier']);
       fireEvent.keyDown(search, { key: 'Enter' });
       expect(screen.queryByRole('searchbox')).toBeNull();
-      await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?deck=Temur+Battlecrier&days=30&hide_names=1'));
+      await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?deck=Temur+Battlecrier&days=30&hide_names=1&reviews=1'));
       expect(screen.getByRole('button', { name: 'Deck: Temur Battlecrier' })).toHaveFocus();
     });
 
@@ -245,7 +258,7 @@ describe('CoachReportDialog', () => {
     it('lists the losses by default, asked for as before', async () => {
       answerWith();
       await open();
-      expect(asked).toEqual(['/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1']);
+      expect(asked).toEqual(['/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1']);
       expect(screen.getByRole('button', { name: 'Losses' })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('checkbox', { name: /Losses, with your notes and tags/ })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'All losses' })).toBeChecked();
@@ -256,11 +269,11 @@ describe('CoachReportDialog', () => {
       await open();
       fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
       await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 27 wins');
-      expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&results=wins');
+      expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1&results=wins');
       expect(screen.getByRole('checkbox', { name: /Wins, with your notes and tags/ })).toBeChecked();
       expect(screen.getByText('All 6, or only the 1 with notes')).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'All wins' })).toBeChecked();
-      fireEvent.click(screen.getByRole('checkbox', { name: /turn-by-turn table/ }));
+      expect(screen.getByRole('checkbox', { name: /turn-by-turn table/ })).toBeChecked();
       expect(screen.getByText("Each win's turn-by-turn table")).toBeInTheDocument();
       expect(screen.getByText('Adds about 1 page per win (6)')).toBeInTheDocument();
       await act(async () => {
@@ -293,8 +306,8 @@ describe('CoachReportDialog', () => {
       expect(screen.queryByRole('checkbox', { name: /Saved AI Coach answers/ })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
       await screen.findByText(/2 wins have one\. Each is marked as an AI opinion/);
-      fireEvent.click(screen.getByRole('checkbox', { name: /Saved AI Coach answers/ }));
-      await waitFor(() => expect(asked.at(-1)).toContain('reviews=1&results=wins'));
+      expect(screen.getByRole('checkbox', { name: /Saved AI Coach answers/ })).toBeChecked();
+      expect(asked.at(-1)).toContain('reviews=1&results=wins');
     });
 
     it("words a mix of losses' and wins' answers, and leaves the losses review to the losses", async () => {
@@ -306,6 +319,69 @@ describe('CoachReportDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
       await screen.findByText(/2 wins have one\. Each is marked/);
       expect(screen.queryByText(/losses review/)).toBeNull();
+    });
+  });
+
+  describe('which games: by period or the newest', () => {
+    /** The endpoint: the newest N's payload (`of` games of all time) when `newest` is asked for. */
+    function answerNewest(of: number) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          asked.push(url);
+          const newest = Number(new URL(url, 'http://localhost').searchParams.get('newest'));
+          if (!newest) return Response.json(coachData());
+          const games = Math.min(newest, of);
+          const base = coachData();
+          return Response.json(
+            coachData({ games, wins: Math.max(0, games - 9), losses: Math.min(9, games), period: { ...base.period, first: '2026-10-12T19:00:00', last: '2026-12-01T21:40:00', newest, of } }),
+          );
+        }),
+      );
+    }
+
+    it('starts by period, and the newest games are of all time, 25 at first', async () => {
+      answerNewest(140);
+      await open();
+      expect(screen.getByRole('group', { name: 'Period' })).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'How many' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Newest games' }));
+      expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
+      expect(screen.getByRole('button', { name: '25 games' })).toHaveAttribute('aria-pressed', 'true');
+      await screen.findByText('Newest 25 of 140 games with this deck: 12 Oct – 1 Dec 2026 · 9 losses');
+      // No period is sent with them.
+      expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&hide_names=1&reviews=1&newest=25');
+      expect(screen.getByText('Saved as gearwright-artifacts-x-report-newest-25-2026-12-01.pdf · made on this computer')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '100 games' }));
+      await screen.findByText('Newest 100 of 140 games with this deck: 12 Oct – 1 Dec 2026 · 9 losses');
+      expect(asked.at(-1)).toContain('&newest=100');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      const [data, options] = vi.mocked(downloadCoachReport).mock.calls[0];
+      expect(data.period).toMatchObject({ newest: 100, of: 140 });
+      expect(options.fileBase).toBe('gearwright-artifacts-x-report-newest-100-2026-12-01');
+      // Back to the period it had.
+      fireEvent.click(screen.getByRole('button', { name: 'By period' }));
+      expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+      await waitFor(() => expect(asked.at(-1)).toContain('days=30'));
+    });
+
+    it('reads as every game when the deck has fewer games than asked for', async () => {
+      answerNewest(17);
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Newest games' }));
+      await screen.findByText('Every game with this deck: 12 Oct – 1 Dec 2026 · 17 games, 9 losses');
+      expect(screen.getByText('Saved as gearwright-artifacts-x-report-2026-12-01.pdf · made on this computer')).toBeInTheDocument();
+    });
+
+    it('says when there is no game at all', async () => {
+      answerNewest(0);
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Newest games' }));
+      await screen.findByText('No games to put in a report.');
+      expect(screen.getByRole('button', { name: /Download PDF/ })).toBeDisabled();
     });
   });
 });

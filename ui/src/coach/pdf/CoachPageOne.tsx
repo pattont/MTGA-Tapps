@@ -127,7 +127,7 @@ function WinBar({ t, share, width }: { t: ReportTheme; share: number | null; wid
   );
 }
 
-function Matchups({ t, rows, rest, width }: { t: ReportTheme; rows: CoachMatchupRow[]; rest: string | null; width: number }) {
+function Matchups({ t, rows, rest, width, inScope }: { t: ReportTheme; rows: CoachMatchupRow[]; rest: string | null; width: number; inScope: string }) {
   const head = { fontSize: 7, fontWeight: 700, color: t.muted } as const;
   const bar = 60;
   return (
@@ -164,7 +164,7 @@ function Matchups({ t, rows, rest, width }: { t: ReportTheme; rows: CoachMatchup
           ) : null}
         </View>
       ) : (
-        <Text style={{ fontSize: 8.5, color: t.muted }}>No constructed games with a named opponent deck in this period.</Text>
+        <Text style={{ fontSize: 8.5, color: t.muted }}>No constructed games with a named opponent deck {inScope}.</Text>
       )}
     </View>
   );
@@ -239,7 +239,7 @@ export function CoachPageOne({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             {summary ? (
               <View style={{ width: hasRight ? leftW : CONTENT_W }}>
-                <Matchups t={t} rows={summary.matchups} rest={summary.matchupsRest} width={hasRight ? leftW : CONTENT_W} />
+                <Matchups t={t} rows={summary.matchups} rest={summary.matchupsRest} width={hasRight ? leftW : CONTENT_W} inScope={m.inScope} />
                 {summary.drawText ? (
                   <View style={{ marginTop: 11 }}>
                     <Label t={t}>Draw quality</Label>

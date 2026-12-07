@@ -619,7 +619,7 @@ report reads saved answers); estimates, previews and jobs leave every cached pag
 
 ## The deck report
 
-`GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both` gives
+`GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both&newest=10|25|50|100` gives
 the report's data; nothing in it is written by an AI. With `hide_names` (the default) each
 loss's note, tags and opponent deck name have that game's names taken out; your own name
 is always taken out.
@@ -632,6 +632,11 @@ seen against expected, colours, how it ended, the note, and its tags followed by
 Review page's win reasons, through the same name rule), `win_reviews` and
 `win_reviews_available` (as `reviews` and `reviews_available` below, for the wins).
 `loss_games` is always there.
+
+`newest` (10, 25, 50 or 100; anything else is ignored) makes the report the newest N games
+of all time with the deck and format, whatever their result, in place of the period: every
+figure, list and saved answer is over those games, and `period` adds `newest` and `of`
+(every game with the deck and format). Left out, the payload is what it was before.
 
 Every listed game (in `loss_games` and `win_games`) also carries its match, so the PDF
 can group a best-of-three: `match_id` (the tracker's own id for the match), `match_games`,
@@ -677,7 +682,7 @@ some of its games out), newest match first, its games under it as G1 / G2 / G3 b
 thin rule, never split across pages. Counts still count games. Page 1's table tags a
 best-of-three game G1 / G2 / G3, and its headline, its turn table's heading and its AI
 Coach heading say the game ("game 2 of a Bo3", "… · game 2"). The dialog offers **Saved AI Coach
-answers** (unticked until you tick it) only when one of them is there. In the PDF, the losses review comes first on the AI Coach
+answers** (ticked every time it opens) only when one of them is there. In the PDF, the losses review comes first on the AI Coach
 pages, headed "An AI opinion from game summaries, <model>, <date>", and each game review
 is headed "An AI opinion from the game log, <model>, <date>". Page 1 shows the newest game
 review's short version under What stands out, or the losses review's when no game review

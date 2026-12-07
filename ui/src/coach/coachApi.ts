@@ -113,7 +113,17 @@ export interface CoachReportData {
   deck_colors: string;
   format: string | null;
   format_label: string | null;
-  period: { since: string | null; until: string | null; days: number | null; first: string | null; last: string | null };
+  period: {
+    since: string | null;
+    until: string | null;
+    days: number | null;
+    first: string | null;
+    last: string | null;
+    /** Asked for with `newest=N`: the report is the newest N games of all time (absent for a period). */
+    newest?: number;
+    /** With `newest`: every game of all time with the deck and format, so N of them were picked. */
+    of?: number;
+  };
   games: number;
   wins: number;
   losses: number;
@@ -165,6 +175,8 @@ export interface CoachReportParams {
   reviews?: boolean;
   /** Which games to list: the losses (left out of the query, as before), the wins, or both. */
   results?: 'losses' | 'wins' | 'both';
+  /** The newest N games of all time (10, 25, 50 or 100) instead of the period; null for the period. */
+  newest?: number | null;
 }
 
 /** The query string for the endpoint, `hide_names` always stated. */
@@ -178,6 +190,7 @@ export function coachReportQuery(params: CoachReportParams): string {
   query.set('hide_names', params.hideNames ? '1' : '0');
   if (params.reviews) query.set('reviews', '1');
   if (params.results && params.results !== 'losses') query.set('results', params.results);
+  if (params.newest) query.set('newest', String(params.newest));
   return query.toString();
 }
 

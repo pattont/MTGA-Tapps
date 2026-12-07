@@ -367,11 +367,17 @@ Primary code paths:
   by `match_results`' rule (`match_finished`), else it is `left_out`; `inferred_matches`
   counts the counted ones settled from a 1-0 stop. The matches with a
   game in view are picked first, then all their games read (a match is judged whole).
-- `src/mtga_tracker/coach_report.py`: the deck report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both`
+- `src/mtga_tracker/coach_report.py`: the deck report's data, `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both&newest=10|25|50|100`
   (`handle_get` answers `(status, bytes)`: the body is encoded once, through
   `cached_response`; read-only; `hide_names` defaults to 1). No AI: it works with every AI
   switch off, and only its saved answers follow the switches. One deck
-  or every deck over `_games_filter`'s games (calendar days), from the pages' own readers so
+  or every deck over `_games_filter`'s games (calendar days), or with `newest` (`NEWEST`;
+  any other value is ignored, as an unknown `results` is) the newest N games of all time
+  with the deck and format, whatever their result: picked first by `_newest_where` (a
+  `LIMIT` subquery over `_games_filter` without a period, so no parameter per game) and
+  then read by every reader below; the period is then ignored, in the cache key too, and
+  `period` adds `newest` and `of` (every game with the deck and format). Without
+  `newest` the payload and key are what they were. From the pages' own readers so
   the report never disagrees with them: the record and game length are `_games_summary` /
   `_games_profile` (split out of `deck_detail`, which calls them too), the matchups
   `_matchup_rows` merged over the player's decks (`MATCHUP_ROWS` 6, the rest summed in
@@ -1654,16 +1660,22 @@ Primary code paths:
   Arena Deck's, green Buy on Paper's): deck (`components/DeckSelect.tsx`, FilterBar's
   searchable picker, "All decks" first, with `floating`: its list is `position: fixed`
   under the button so the dialog's scrolling body cannot clip it, and Esc while it is open
-  closes the list, never the dialog), Period (7 / 30 / 90 /
-  All / From–To: the page's period when it has one, else the last 30 days; the page's
-  format is passed through), Include (Summary and matchups;
+  closes the list, never the dialog), Which games, the Games Report's By period | Newest
+  games switch with only the chosen one's choices under it in `.coach-nested` (By period
+  first on every open: 7 / 30 / 90 / All / From–To, the page's period when it has one, else
+  the last 30 days; Newest games: 10 / 25 / 50 / 100 games, 25 first, sent as `newest=`
+  with no period; when they leave games out (`model.newestCut`) the box says "Newest 25 of
+  140 games with this deck: <span> · …", the PDF's sub line "Newest 25 games · <span>" and
+  `coachFileBase` adds `newest-25`, else it reads as All; the page's format is passed
+  through), Include (Summary and matchups;
   the listed games with notes and tags, with a Losses | Wins | Both switch under it
   (Losses on every open; `results=` is sent only for wins or both, so the default request
   is the old one) and its wording following the choice ("Wins, with your notes and tags",
   "All wins", "Each win's turn-by-turn table"), all or only noted; each game's turn
-  table; Saved AI Coach answers, offered only when the listed games have some
-  (`reviews_available` with the losses, `win_reviews_available` with the wins, the losses
-  review with the losses) and off until ticked, which asks again with `reviews=1`), Privacy (Hide
+  table, ticked on every open; Saved AI Coach answers, offered only when the listed games
+  have some (`reviews_available` with the losses, `win_reviews_available` with the wins,
+  the losses review with the losses) and ticked on every open: every read sends
+  `reviews=1` until it is unticked), Privacy (Hide
   opponents' names, on every time it opens and never remembered; Show my name as
   <nickname>), Light/Dark (Dark first), Download PDF. Nothing in it is remembered. Both
   report dialogs share `coach.css`: small-caps section headings (`.coach-field-label`; a

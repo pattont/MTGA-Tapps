@@ -260,6 +260,11 @@ def build_requests(
                     lambda: coach_report.coach_report(db_path, days=30, results="both"),
                 )
             )
+        # The newest 25 games of all time (a checkout from before them has no ``newest``).
+        if "newest" in inspect.signature(coach_report.coach_report).parameters:
+            requests.append(
+                ("coach.newest-25", lambda: coach_report.coach_report(db_path, newest=25))
+            )
     # The Review page (a checkout from before it has none): all time, the last
     # 30 days, and one deck; and its wins over the last 30 days (a checkout
     # from before them has no ``result``).

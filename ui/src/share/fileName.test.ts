@@ -50,6 +50,14 @@ describe('deck report file names', () => {
     expect(coachFileBase({ deck: '日本語', until: null })).toBe('all-decks-report');
   });
 
+  it('names the newest N games before the day, as the games report does', () => {
+    expect(coachFileBase({ deck: 'Gearwright Artifacts (X)', until: '2026-12-01T21:40:00', newest: 25 })).toBe(
+      'gearwright-artifacts-x-report-newest-25-2026-12-01',
+    );
+    expect(coachFileBase({ deck: null, until: '2026-12-01', newest: 100 })).toBe('all-decks-report-newest-100-2026-12-01');
+    expect(coachFileBase({ deck: null, until: '2026-12-01', newest: null })).toBe('all-decks-report-2026-12-01');
+  });
+
 });
 
 describe('games report file names', () => {

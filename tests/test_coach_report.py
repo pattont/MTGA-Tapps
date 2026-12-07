@@ -5,6 +5,8 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 
+import pytest
+
 from mtga_tracker import coach_report, dashboard
 from tests.test_matchup_sideboard import BO3, _build, _game
 
@@ -628,3 +630,55 @@ def test_no_display_name_with_the_match_fields(tmp_path):
             for key in _MATCH_KEYS:
                 assert PLAYER not in str(row[key]) and OPPONENT not in str(row[key])
         assert PLAYER not in json.dumps(report, ensure_ascii=False)
+
+
+def _without_period(report):
+    return {key: value for key, value in report.items() if key != "period"}
+
+
+def test_newest_games_are_the_report_whatever_their_result(tmp_path):
+    db_path = _history(tmp_path)
+    # The ten newest of 17: m2 (2 games), m1 (3) and the Bo1 games of 8 to 12 June.
+    newest = coach_report.coach_report(db_path, deck=DECK, newest=10, results="both")
+    since = coach_report.coach_report(db_path, deck=DECK, since="2026-06-08", results="both")
+    assert newest["games"] == since["games"] == 10
+    assert _without_period(newest) == _without_period(since)
+    assert newest["period"] == {
+        "since": None,
+        "until": None,
+        "days": None,
+        "first": since["period"]["first"],
+        "last": since["period"]["last"],
+        "newest": 10,
+        "of": 17,
+    }
+    assert newest["wins"] + newest["losses"] + newest["draws"] == 10
+    # A period beside it is ignored: the newest are of all time.
+    assert coach_report.coach_report(
+        db_path, deck=DECK, newest=10, days=1
+    ) == coach_report.coach_report(db_path, deck=DECK, newest=10)
+    # Fewer games than asked for: every game, and ``of`` says nothing was left out.
+    every = coach_report.coach_report(db_path, deck=DECK, newest=25)
+    assert every["period"]["newest"] == 25 and every["period"]["of"] == 17
+    assert _without_period(every) == _without_period(coach_report.coach_report(db_path, deck=DECK))
+    # Every deck, one format.
+    ladder = coach_report.coach_report(db_path, fmt="Ladder", newest=10)
+    assert ladder["games"] == 10 and ladder["period"]["of"] == 12
+    assert ladder["format_label"] == "Standard Best-of-1 (Ranked)"
+    with pytest.raises(ValueError):
+        coach_report.coach_report(db_path, newest=7)
+
+
+def test_http_route_with_newest(tmp_path):
+    from tests.test_sideboard_plans import _request
+
+    db_path = _history(tmp_path)
+    url = f"/api/coach-report?deck={DECK.replace(' ', '%20')}"
+    status, body = _request(db_path, "GET", f"{url}&newest=10&days=7")
+    assert status == 200 and body["games"] == 10
+    assert body["period"]["newest"] == 10 and body["period"]["of"] == 17
+    assert body["period"]["days"] is None
+    # Anything but 10, 25, 50 or 100 is no cut: the payload it always was.
+    _, plain = _request(db_path, "GET", url)
+    _, odd = _request(db_path, "GET", f"{url}&newest=7")
+    assert plain == odd and "newest" not in plain["period"]

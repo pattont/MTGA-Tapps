@@ -60,6 +60,8 @@
   font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  /* A long line breaks before its last word can sit alone. */
+  text-wrap: pretty;
 }
 
 .coach-modal .coach-field select {

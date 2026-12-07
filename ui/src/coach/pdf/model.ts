@@ -148,6 +148,8 @@ export interface CoachReportModel {
   subLine: string;
   /** "Made 1 Dec 2026 · player not named". */
   madeLine: string;
+  /** What the report's games are, for "none" lines: "in this period", or "in these 25 games" for the newest N. */
+  inScope: string;
   footerNote: string;
   summary: {
     tiles: CoachTile[];
@@ -240,6 +242,17 @@ function parsed(value: string | null | undefined): Date | null {
 export function shortDate(value: string | null | undefined): string {
   const date = parsed(value);
   return date ? DAY.format(date) : '–';
+}
+
+/**
+ * The newest-N cut the payload states (`newest=`): the newest `newest` of the
+ * `of` games of all time. Null for a period, and when the newest N left no
+ * game out: that report holds every game, and reads as one.
+ */
+export function newestCut(period: CoachReportData['period']): { newest: number; of: number } | null {
+  const newest = period.newest ?? 0;
+  const of = period.of ?? 0;
+  return newest > 0 && of > newest ? { newest, of } : null;
 }
 
 /** "26 Oct – 23 Nov 2026", or "1 Dec 2025 – 3 Jan 2026" across a year. */
@@ -536,10 +549,13 @@ function newestFirst<T extends { started_at: string | null; game_id: string }>(r
  */
 export function coachReportModel(data: CoachReportData, options: CoachReportOptions): CoachReportModel {
   const deckTitle = data.deck ? printableName(data.deck, 'Unknown deck') : 'All decks';
+  const cut = newestCut(data.period);
+  // The newest N: "Newest 25 games · 12 Oct – 1 Dec 2026", the count said once.
   const sub = [
     data.format_label ? printable(data.format_label) : data.deck ? '' : 'Every format',
+    cut ? `Newest ${plural(cut.newest, 'game')}` : '',
     periodText(data.period.first, data.period.last),
-    plural(data.games, 'game'),
+    cut ? '' : plural(data.games, 'game'),
   ].filter(Boolean);
   const nickname = printable(options.nickname ?? '').slice(0, 40).trim();
   const made = DAY_YEAR.format(options.madeAt ?? new Date());
@@ -547,7 +563,7 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
   const withLosses = results !== 'wins';
   const withWins = results !== 'losses';
   const marks = results === 'both';
-  const words = WORDS[results];
+  const words = cut ? { ...WORDS[results], none: WORDS[results].none.replace('in this period', `in these ${cut.newest} games`) } : WORDS[results];
   const wins = withWins ? (data.win_games ?? []) : [];
   const result = new Map<string, 'loss' | 'win'>([
     ...wins.map((game) => [game.game_id, 'win'] as const),
@@ -604,6 +620,7 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     subLine: sub.join(' · '),
     madeLine: `Made ${made} · ${nickname || 'player not named'}`,
     footerNote: `${names} · Game dates are local time`,
+    inScope: cut ? `in these ${cut.newest} games` : 'in this period',
     summary,
     results,
     marks,
