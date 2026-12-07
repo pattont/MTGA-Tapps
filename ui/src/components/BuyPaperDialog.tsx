@@ -7,7 +7,7 @@ import {
   paperDeckFromSections, rowSelected, storeLookupName, withoutPrices, type BoardId, type CartSummary,
 } from '../paperDeck';
 import {
-  AFFILIATE_DISCLOSURE, DEFAULT_VENDOR_ID, PAPER_VENDORS, anyAffiliateActive, openVendorRequest, selectableVendor, type PaperVendor,
+  DEFAULT_VENDOR_ID, PAPER_VENDORS, affiliateDisclosure, openVendorRequest, selectableVendor, type PaperVendor,
 } from '../paperVendors';
 import { fetchStorePrices, type StorePriceResult, type StorePriceSource } from '../storePrices';
 import { DeckModal } from './DeckModal';
@@ -112,6 +112,7 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
   // deck doesn't have is greyed out. Other boards show only when the deck has them.
   const boardToggles = BOARD_ORDER.filter((board) => ALWAYS_SHOWN_BOARDS.includes(board) || presentBoards.includes(board));
   const [prefs, setPrefs] = useState(loadPrefs);
+  const disclosure = affiliateDisclosure();
   const [boards, setBoards] = useState<Set<BoardId>>(() => new Set(DEFAULT_BOARDS));
   const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
   const [scryfall, setScryfall] = useState<PaperPriceMap>(() => new Map());
@@ -452,7 +453,7 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
       <div className="buy-paper-footer">
         <div className="buy-paper-footer-text">
           <p className="buy-paper-status" role="status">{status}</p>
-          {anyAffiliateActive() ? <p className="buy-paper-disclosure">{AFFILIATE_DISCLOSURE}</p> : null}
+          {disclosure ? <p className="buy-paper-disclosure">{disclosure}</p> : null}
         </div>
         <button type="button" className="deck-neutral-button" onClick={onClose}>Cancel</button>
         <button type="button" className="buy-paper-buy" disabled={!cart.lines.length} onClick={() => void buy()}>

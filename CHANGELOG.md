@@ -150,8 +150,10 @@ An AI Coach can now look at a game, read your last losses with a deck together a
 ### Deck AI and Buy on Paper
 
 - **Deck AI can run on your own computer.** Settings → AI → AI provider now offers **Ollama (local)** and **LM Studio (local)** besides the hosted providers: no API key, no bill, and the opponent's card names never leave your machine. Picking one first shows what to expect (it must be running with a model downloaded, small models give rougher labels, and a computer without a graphics card or Apple silicon can take 30 seconds or more per game). **Load models** lists the models you have downloaded and picks the first; the **Server address** can point at another computer on your network.
-- **Buy on Paper: CoolStuffInc is gone from the store list.** It was only ever listed as coming soon. StarCityGames stays listed as coming soon.
+- **Buy on Paper: CoolStuffInc is gone from the store list.** It was only ever listed as coming soon.
 - **Buy on Paper: one commission note for every store.** The dialog used to name only the selected store; it now says that buying through any of the listed stores earns Tapps Tracker a small commission at no cost to you.
+- **Buy on Paper: Card Kingdom links now use Tapps Tracker's partner code**, as the TCGplayer and Mana Pool links already did. The note at the foot of the dialog now names the stores: "Tapps Tracker is an affiliate of Card Kingdom, Mana Pool and TCGplayer. Buying through any of them earns a small commission at no cost to you, which helps pay for Tapps Tracker's development."
+- **Buy on Paper: StarCityGames is off the store list for now.** It could never be chosen; it comes back once it can be priced.
 - **Buy on Paper: Card Kingdom's deck builder link follows their format.** Cards are now separated the way Card Kingdom's builder requires (a Windows line break), with spaces written as `%20`, as in their partner instructions.
 - **Stream Kit: Copy link and Preview sit at the bottom of every widget card.** Each widget's link and buttons now line up with the card beside it instead of following that widget's options.
 - **Buy on Paper: truer Card Kingdom prices.** A printing counts as in stock only while Card Kingdom has near-mint copies, since the price shown is the near-mint price; a cheaper printing with only played copies left no longer sets the total.

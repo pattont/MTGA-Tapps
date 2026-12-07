@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PaperCardInfo } from '../cardPrices';
 import type { StorePrice } from '../storePrices';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
-import { AFFILIATE_DISCLOSURE } from '../paperVendors';
+import { affiliateDisclosure } from '../paperVendors';
 import { resetBuyOnPaperSetting, saveBuyOnPaperEnabled } from '../buyOnPaperSetting';
 
 vi.mock('../cardPrices', async (importOriginal) => ({
@@ -143,7 +143,7 @@ describe('BuyPaperDialog', () => {
     // among stores that price every card.
     const compare = screen.getByRole('list', { name: 'Store' });
     expect(Array.from(compare.querySelectorAll('.buy-paper-compare-name'), (name) => name.firstChild?.textContent))
-      .toEqual(['Card Kingdom', 'Mana Pool', 'StarCityGames', 'TCGplayer']);
+      .toEqual(['Card Kingdom', 'Mana Pool', 'TCGplayer']);
     const rowFor = (name: string) => within(compare).getByRole('button', { name: new RegExp(`^${name}`, 'u') });
     expect(rowFor('Card Kingdom')).toHaveAttribute('aria-pressed', 'true');
     expect(rowFor('Card Kingdom').querySelector('.visually-hidden')).toHaveTextContent('$3.40');
@@ -151,10 +151,6 @@ describe('BuyPaperDialog', () => {
     expect(rowFor('Mana Pool').querySelector('.visually-hidden')).toHaveTextContent('$2.20');
     expect(rowFor('TCGplayer').querySelector('.visually-hidden')).toHaveTextContent('$3.50');
     expect(rowFor('Mana Pool')).toHaveTextContent('Lowest');
-    // A store with no way to price the cart is coming soon and can't be chosen.
-    expect(rowFor('StarCityGames')).toHaveTextContent('Coming soon');
-    expect(rowFor('StarCityGames')).not.toHaveTextContent('$');
-    expect(rowFor('StarCityGames')).toBeDisabled();
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
 
     fireEvent.click(rowFor('Mana Pool'));
@@ -181,7 +177,7 @@ describe('BuyPaperDialog', () => {
     expect(await screen.findByRole('button', { name: 'Buy @ TCGplayer' })).toBeInTheDocument();
   });
 
-  it('falls back to TCGplayer when the saved store is coming soon', async () => {
+  it('falls back to TCGplayer when the saved store is no longer listed', async () => {
     localStorage.setItem('mtga-tracker-buy-paper-v1', JSON.stringify({ vendor: 'starcitygames' }));
     render(<BuyPaperDialog sections={sections} onClose={() => {}} returnFocus={null} />);
     expect(await screen.findByRole('button', { name: 'Buy @ TCGplayer' })).toBeInTheDocument();
@@ -209,7 +205,7 @@ describe('BuyPaperDialog', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(<BuyPaperDialog sections={sections} onClose={() => {}} returnFocus={null} />);
     await screen.findByText('Cards');
-    expect(screen.getByText(AFFILIATE_DISCLOSURE)).toBeInTheDocument();
+    expect(screen.getByText(affiliateDisclosure()!)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Buy @ TCGplayer' }));
 
     await waitFor(() => expect(open).toHaveBeenCalled());
@@ -225,7 +221,7 @@ describe('BuyPaperDialog', () => {
     render(<BuyPaperDialog sections={sections} onClose={() => {}} returnFocus={null} />);
     await screen.findByText('Cards');
     fireEvent.click(within(screen.getByRole('list', { name: 'Store' })).getByRole('button', { name: /^Mana Pool/u }));
-    expect(screen.getByText(AFFILIATE_DISCLOSURE)).toBeInTheDocument();
+    expect(screen.getByText(affiliateDisclosure()!)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Buy @ Mana Pool' }));
 
     await waitFor(() => expect(open).toHaveBeenCalled());

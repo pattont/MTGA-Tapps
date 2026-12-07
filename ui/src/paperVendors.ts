@@ -4,14 +4,15 @@
  * tab. Nothing here talks to a store.
  *
  * Formats follow what EDHREC and Cube Cobra send today (see
- * docs/BUY_ON_PAPER.md). StarCityGames publishes no prices and documents no
- * way to prefill its deck builder, so the dialog lists it as coming soon and
- * it can't be chosen. Its copy-and-open handoff stays here for when a way to
- * price it turns up.
+ * docs/BUY_ON_PAPER.md). StarCityGames publishes no prices, documents no
+ * way to prefill its deck builder and has not answered about affiliate links,
+ * so its entry is commented out of PAPER_VENDORS. Its copy-and-open handoff
+ * stays there for when it can be priced; listed again, it shows as coming soon
+ * and can't be chosen.
  *
- * Fill in AFFILIATE once a store approves an account (TCGplayer and Mana
- * Pool have): an empty value sends a plain link. The dialog shows one
- * commission disclosure covering every store while any store's code is set.
+ * Fill in AFFILIATE once a store approves an account (TCGplayer, Card Kingdom
+ * and Mana Pool have): an empty value sends a plain link. The dialog shows one
+ * commission disclosure naming every store whose code is set.
  */
 
 import type { CartLine } from './paperDeck';
@@ -27,7 +28,7 @@ export const AFFILIATE = {
    */
   tcgplayer: 'https://partner.tcgplayer.com/c/7992527/1780961/21018',
   /** Card Kingdom partner code (their in-house program), sent as `partner`. */
-  cardkingdom: '',
+  cardkingdom: 'tappstracker',
   /** Mana Pool referral code (affiliates.manapool.com), sent as `ref`. */
   manapool: 'tappstracker',
   /** No affiliate program yet. */
@@ -152,18 +153,20 @@ export const PAPER_VENDORS: PaperVendor[] = [
       };
     },
   },
-  {
-    id: 'starcitygames',
-    comingSoon: true,
-    name: 'StarCityGames',
-    icon: `${ICON_BASE}starcitygames.png`,
-    priceSource: null,
-    note: 'Copies your list and opens the StarCityGames deck builder. Paste it there and choose Get My Deck!',
-    supportsSetCodes: false,
-    buildRequest(lines) {
-      return { kind: 'copy', url: 'https://starcitygames.com/shop/deck-builder/', text: plainLines(lines).join('\n') };
-    },
-  },
+  // Left out until StarCityGames can be priced and answers about affiliate
+  // links. Uncomment to list it again as coming soon.
+  // {
+  //   id: 'starcitygames',
+  //   comingSoon: true,
+  //   name: 'StarCityGames',
+  //   icon: `${ICON_BASE}starcitygames.png`,
+  //   priceSource: null,
+  //   note: 'Copies your list and opens the StarCityGames deck builder. Paste it there and choose Get My Deck!',
+  //   supportsSetCodes: false,
+  //   buildRequest(lines) {
+  //     return { kind: 'copy', url: 'https://starcitygames.com/shop/deck-builder/', text: plainLines(lines).join('\n') };
+  //   },
+  // },
   {
     id: 'tcgplayer',
     name: 'TCGplayer',
@@ -205,13 +208,16 @@ export function affiliateActive(vendor: PaperVendor): boolean {
   return Boolean(AFFILIATE[vendor.id]);
 }
 
-/** The dialog's footer note while any store sends an affiliate link. */
-export const AFFILIATE_DISCLOSURE =
-  'Buying through any of these stores earns Tapps Tracker a small commission at no cost to you, which helps support its ongoing development.';
-
-/** Whether any store the dialog lists sends an affiliate link. */
-export function anyAffiliateActive(): boolean {
-  return PAPER_VENDORS.some(affiliateActive);
+/**
+ * The dialog's footer note: names every listed store that sends an affiliate
+ * link, so it never claims one that doesn't. Null when none does.
+ */
+export function affiliateDisclosure(): string | null {
+  const names = PAPER_VENDORS.filter(affiliateActive).map((vendor) => vendor.name);
+  if (names.length === 0) return null;
+  const stores = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  const them = names.length === 1 ? 'it' : 'any of them';
+  return `Tapps Tracker is an affiliate of ${stores}. Buying through ${them} earns a small commission at no cost to you, which helps pay for Tapps Tracker’s development.`;
 }
 
 /**

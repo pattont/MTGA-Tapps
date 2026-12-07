@@ -144,8 +144,7 @@ below.
 **Buy on Paper.** From Deck Finder, Deck Manager or a deck page, see what a deck
 costs in paper card by card, untick what you already own, and compare totals at
 TCGplayer, Card Kingdom and Mana Pool from each store's own prices. Then open the
-rest in that store with one click. StarCityGames is coming
-soon. See [Buy on Paper](#buy-on-paper) below.
+rest in that store with one click. See [Buy on Paper](#buy-on-paper) below.
 
 **Backup & restore.** Everything the tracker knows — games, settings, Deck
 Finder creators, saved deck library, overlay preferences — in one `.tappsbackup` file, written
@@ -514,7 +513,6 @@ complete one **Lowest**, and switches stores with a click:
 | --- | --- |
 | Card Kingdom | Card Kingdom's own price list |
 | Mana Pool | Mana Pool's own price list |
-| StarCityGames | Coming soon |
 | TCGplayer | TCGplayer market prices via Scryfall (the default) |
 
 Each store only shows its own prices. A card a store doesn't list shows a dash
@@ -536,9 +534,10 @@ The **Buy @** button (for example **Buy @ Mana Pool**) opens that store's cart
 or deck import in a new tab with your list filled in; you review and check out
 there. The tracker never records what you own or buy.
 
-Store links carry Tapps Tracker's affiliate codes: buying through any of the
-listed stores earns Tapps Tracker a small commission at no cost to you, which
-helps support its ongoing development. The dialog says so under the store list.
+Tapps Tracker is an affiliate of all three stores, and its links carry its
+affiliate codes: buying through any of them earns a small commission at no cost
+to you, which helps pay for Tapps Tracker's development. The dialog says so at
+its foot.
 
 Card Kingdom's and Mana Pool's price lists are downloaded in the background the
 first time you open the dialog, at most once a day (50–70 MB each, about 16 MB

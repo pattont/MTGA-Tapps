@@ -17,7 +17,7 @@ the dialog shows a dash rather than another store's price, which would be
 wrong for that store. The **Store** list is the only store picker: it lists the
 stores alphabetically with each one's total for the current selection, and
 clicking a row switches stores. A store we have no way to price shows
-**Coming soon** and can't be chosen. TCGplayer is the default. When the store changes, each card's new price fades
+**Coming soon** and can't be chosen (none is listed now). TCGplayer is the default. When the store changes, each card's new price fades
 in one row after another and the total counts to its new value. While a list
 loads, prices shimmer.
 
@@ -25,7 +25,6 @@ loads, prices shimmer.
 | --- | --- |
 | Card Kingdom | Card Kingdom's published price list |
 | Mana Pool | Mana Pool's published price list |
-| StarCityGames | None published: coming soon |
 | TCGplayer | Scryfall's TCGplayer market price |
 
 ## Store price lists
@@ -137,19 +136,22 @@ EDHREC and Cube Cobra send today:
 | TCGplayer | `www.tcgplayer.com/massentry?productline=Magic&c=` with entries joined by `\|\|`. With set codes on, each entry reads `qty Name [SET] number`. Mass Entry opens with the list filled in, and one Add to Cart click puts it all in the cart; the page has no parameter that adds to the cart by itself. | Impact tracking link with the Mass Entry URL as `u` and `subId1=tappstracker` |
 | Card Kingdom | `cardkingdom.com/builder?c=`, one card per line, lines joined by CRLF (`%0D%0A`, which their builder requires) and spaces as `%20`, as in their partner instructions | `partner`, `partner_args=tappstracker` and the `utm_` fields (in-house program) |
 | Mana Pool | `manapool.com/add-deck?deck=`, the list as UTF-8, URL-safe base64 (`-` and `_` for `+` and `/`, no `=` padding), per Mana Pool's affiliate instructions. They also accept `qty Name [SET] number`; we don't send it, because the printing we know is TCGplayer's and Mana Pool's cart could then cost more than its total here. | `ref`, set to `tappstracker` |
-| StarCityGames | Coming soon. Kept for later: copy the list and open the deck builder for pasting | none found |
+| StarCityGames | Not listed. Kept for later, commented out: copy the list and open the deck builder for pasting | none found |
 
-StarCityGames publishes no prices and documents no way to prefill its deck
-builder, so it is marked `comingSoon` in `paperVendors.ts`. To turn it on, find a price source that is that store's own (never another
+StarCityGames publishes no prices, documents no way to prefill its deck
+builder and has not answered about affiliate links, so its entry is commented
+out of `PAPER_VENDORS` in `paperVendors.ts` (uncommented, it lists as `comingSoon`).
+To turn it on, find a price source that is that store's own (never another
 store's), give it a `priceSource`, and remove `comingSoon`. Double-faced and split cards are sent by their front face name.
 
 ## Turning on affiliate links
 
 Fill in `AFFILIATE` in `ui/src/paperVendors.ts`. An empty value sends a plain
 link. A store whose code is set gets the tracked link. While any store's code
-is set, the dialog's footer shows one disclosure covering every store
-(`AFFILIATE_DISCLOSURE`): buying through any of them earns Tapps Tracker a
-small commission at no cost to the buyer.
+is set, the dialog's footer shows one disclosure (`affiliateDisclosure()`)
+that names every listed store with a code set: "Tapps Tracker is an affiliate of
+Card Kingdom, Mana Pool and TCGplayer. Buying through any of them earns a small
+commission at no cost to you, which helps pay for Tapps Tracker's development."
 
 - **TCGplayer**: approved through Impact. The tracking link
   `https://partner.tcgplayer.com/c/7992527/1780961/21018` is set; the Mass
@@ -157,8 +159,9 @@ small commission at no cost to the buyer.
   survive Impact decoding it), and Impact redirects there with its click id
   added. See the
   [affiliate docs](https://docs.tcgplayer.com/docs/tcgplayer-affiliate-program).
-- **Card Kingdom**: there's no public signup page; ask Card Kingdom for a
-  partner code.
+- **Card Kingdom**: approved (in-house program, no public signup page). The
+  partner code `tappstracker` is set and sent as `partner`; `partner_args` is
+  free-form, and we send `tappstracker`.
 - **Mana Pool**: approved. The referral code `tappstracker` is set and sent as
   `ref`. Apply for others at [affiliates.manapool.com](https://affiliates.manapool.com).
 

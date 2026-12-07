@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CartLine } from './paperDeck';
-import { AFFILIATE, PAPER_VENDORS, openVendorRequest, selectableVendor, vendorById } from './paperVendors';
+import { AFFILIATE, PAPER_VENDORS, affiliateDisclosure, openVendorRequest, selectableVendor, vendorById } from './paperVendors';
 
 const lines: CartLine[] = [
   { name: 'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', quantity: 4, set: 'NEO', collector_number: '141' },
@@ -30,11 +30,9 @@ const decodeDeck = (value: string) => {
 
 describe('paper store requests', () => {
   it('lists every store once, alphabetically, with its bundled icon', () => {
-    expect(PAPER_VENDORS.map((vendor) => vendor.name)).toEqual(['Card Kingdom', 'Mana Pool', 'StarCityGames', 'TCGplayer']);
-    // Stores without their own price list never borrow another store's prices.
-    expect(vendorById('starcitygames')!.priceSource).toBeNull();
-    // ...and can't be chosen until there's a way to price them.
-    expect(PAPER_VENDORS.filter((vendor) => vendor.comingSoon).map((vendor) => vendor.id)).toEqual(['starcitygames']);
+    // StarCityGames is left out until it can be priced and has an affiliate answer.
+    expect(PAPER_VENDORS.map((vendor) => vendor.name)).toEqual(['Card Kingdom', 'Mana Pool', 'TCGplayer']);
+    expect(PAPER_VENDORS.filter((vendor) => vendor.comingSoon)).toEqual([]);
     expect(selectableVendor('starcitygames')).toBeUndefined();
     expect(selectableVendor('tcgplayer')?.id).toBe('tcgplayer');
     PAPER_VENDORS.forEach((vendor) => expect(vendor.icon).toMatch(/\/stores\/[a-z]+\.(png|ico)$/u));
@@ -67,6 +65,8 @@ describe('paper store requests', () => {
   });
 
   it('builds Card Kingdom and Mana Pool links, adding partner codes only when set', () => {
+    expect(AFFILIATE.cardkingdom).toBe('tappstracker');
+    AFFILIATE.cardkingdom = '';
     const plain = link('cardkingdom');
     expect(plain.origin + plain.pathname).toBe('https://www.cardkingdom.com/builder');
     // Card Kingdom requires CRLF between cards and documents %20 for spaces.
@@ -117,7 +117,7 @@ describe('paper store requests', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async (text: string) => { order.push(`copy:${text}`); }) } });
     const open = vi.spyOn(window, 'open').mockImplementation((url) => { order.push(`open:${String(url)}`); return null; });
 
-    const built = request('starcitygames');
+    const built = { kind: 'copy' as const, url: 'https://starcitygames.com/shop/deck-builder/', text: '4 Fable of the Mirror-Breaker\n2 Lightning Bolt' };
     expect(await openVendorRequest(built)).toEqual({ copied: true });
     expect(order).toEqual([
       'copy:4 Fable of the Mirror-Breaker\n2 Lightning Bolt',
@@ -126,5 +126,18 @@ describe('paper store requests', () => {
     expect(await openVendorRequest(request('tcgplayer'))).toEqual({ copied: null });
     expect(open).toHaveBeenCalledTimes(2);
     open.mockRestore();
+  });
+
+  it('names every store with an affiliate code in the commission note', () => {
+    expect(affiliateDisclosure()).toBe(
+      'Tapps Tracker is an affiliate of Card Kingdom, Mana Pool and TCGplayer. Buying through any of them earns a small commission at no cost to you, which helps pay for Tapps Tracker’s development.',
+    );
+    AFFILIATE.cardkingdom = '';
+    AFFILIATE.manapool = '';
+    expect(affiliateDisclosure()).toBe(
+      'Tapps Tracker is an affiliate of TCGplayer. Buying through it earns a small commission at no cost to you, which helps pay for Tapps Tracker’s development.',
+    );
+    AFFILIATE.tcgplayer = '';
+    expect(affiliateDisclosure()).toBeNull();
   });
 });
