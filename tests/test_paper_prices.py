@@ -236,8 +236,11 @@ def test_a_stale_list_still_answers_while_it_refreshes():
         "cardkingdom", ["Opt"], now=later, download=fake_download(CARD_KINGDOM_ROWS, calls=calls)
     )
     assert status == 200 and body["stale"] is True and body["prices"]["Opt"]["usd"] == 0.35
+    assert body["refreshing"] is True
     wait_for_refresh()
     assert calls == ["cardkingdom"]
+    status, body = paper_prices.get_prices("cardkingdom", ["Opt"])
+    assert status == 200 and body["stale"] is False and body["refreshing"] is False
 
 
 def test_a_failed_download_is_reported_and_not_retried_at_once():

@@ -16,7 +16,7 @@ by default). Turning it off stops any download in progress, refuses lookups
 and deletes the price folder.
 
 GET /api/paper-prices?vendor=cardkingdom&name=Opt&name=Negate
-    200 {"status": "ready", "vendor", "as_of", "prices": {name: entry | null}}
+    200 {"status": "ready", "vendor", "as_of", "stale", "refreshing", "prices": {name: entry | null}}
     202 {"status": "loading"}
     403 {"status": "disabled"}
     502 {"status": "error", "error"}
@@ -450,6 +450,8 @@ def get_prices(
             "vendor": vendor,
             "as_of": data.get("as_of") or "",
             "stale": not fresh,
+            # A newer list is downloading: the dialog asks again until it's in.
+            "refreshing": refreshing,
             "prices": lookup(data["cards"], names),
         }
     if refreshing:

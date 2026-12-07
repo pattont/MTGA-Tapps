@@ -96,7 +96,7 @@ describe('lookupPaperPrices', () => {
     expect(result.get('Forest')).toMatchObject({ status: 'paper', cheapest: true, printing: { set: 'M21', usd: 0.02 } });
     expect(result.get('Alchemy Thing')).toMatchObject({ status: 'digital_only', printing: null });
     expect(result.get('Not A Card')).toMatchObject({ status: 'not_found' });
-    expect(updates.at(-1)?.[1]).toEqual({ pending: 0, interrupted: false });
+    expect(updates.at(-1)?.[1]).toEqual({ pending: 0, interrupted: false, checkedAt: expect.any(Number) });
     expect(store.get('mtga-tracker-paper-prices-v1')).toContain('Ixalan');
 
     // A second lookup is served from the cache.
@@ -120,7 +120,7 @@ describe('lookupPaperPrices', () => {
     const result = await done;
     expect(times[1] - times[0]).toBeGreaterThanOrEqual(550);
     expect(result.get('Opt')).toMatchObject({ status: 'paper', cheapest: false, printing: { usd: 1.5 } });
-    expect(updates.at(-1)).toEqual({ pending: 0, interrupted: true });
+    expect(updates.at(-1)).toEqual({ pending: 0, interrupted: true, checkedAt: expect.any(Number) });
     expect(store.get('mtga-tracker-paper-prices-v1')).toBe('{}');
   });
 });

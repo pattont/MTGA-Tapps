@@ -2228,7 +2228,10 @@ Primary code paths:
   that failed to load show a dash and stay out of totals. A store we can't price
   (`priceSource: null`, `comingSoon`) shows "Coming soon" and can't be chosen;
   a saved choice of one, or of a store no longer listed, falls back to TCGplayer.
-  SCG's entry is commented out of `PAPER_VENDORS` (no prices, no affiliate answer). Stores are listed
+  SCG's entry is commented out of `PAPER_VENDORS` (no prices, no affiliate answer).
+  Every store row shows how old its prices are (`ui/src/priceDates.ts`: the list's
+  `as_of`, TCGplayer's Scryfall check time; amber from two days); a stale list answers
+  with `refreshing` while a newer one downloads and `fetchStorePrices` keeps polling. Stores are listed
   alphabetically; TCGplayer is the default.
   Tests (`tests/test_paper_prices.py`) never download.
   Settings → Buy on Paper (after In-game overlay; `settings.json`

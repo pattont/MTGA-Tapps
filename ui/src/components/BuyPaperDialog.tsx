@@ -10,6 +10,7 @@ import {
   DEFAULT_VENDOR_ID, PAPER_VENDORS, affiliateDisclosure, openVendorRequest, selectableVendor, type PaperVendor,
 } from '../paperVendors';
 import { fetchStorePrices, type StorePriceResult, type StorePriceSource } from '../storePrices';
+import { OLD_AFTER_DAYS, daysOld, priceDay, priceTimeText, updatedText } from '../priceDates';
 import { DeckModal } from './DeckModal';
 import { useBuyOnPaperEnabled } from '../buyOnPaperSetting';
 
@@ -97,8 +98,17 @@ function CartTotal({ cart, busy = false }: { cart: CartSummary; busy?: boolean }
 
 type StoreState =
   | { status: 'downloading' }
+  /** An older list is shown while a newer one downloads. */
+  | { status: 'updating' }
   | { status: 'error'; error: string }
   | undefined;
+
+/** The line under a store's name saying how old its prices are. */
+interface DateLine {
+  text: string;
+  title: string;
+  old: boolean;
+}
 
 const STORE_SOURCES: StorePriceSource[] = ['cardkingdom', 'manapool'];
 
@@ -119,6 +129,7 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
   // The lookup reports its real count as soon as it starts.
   const [pending, setPending] = useState(() => new Set(rows.map((row) => row.name)).size);
   const [interrupted, setInterrupted] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [storeData, setStoreData] = useState<Record<string, StorePriceResult>>({});
   const [storeState, setStoreState] = useState<Partial<Record<StorePriceSource, StoreState>>>({});
@@ -143,6 +154,7 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
       setScryfall(map);
       setPending(progress.pending);
       setInterrupted(progress.interrupted);
+      setCheckedAt(progress.checkedAt);
     }, controller.signal);
     return () => controller.abort();
   }, [names, attempt]);
@@ -156,6 +168,11 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
       fetchStorePrices(storeSource, lookupNames, {
         signal: controller.signal,
         onLoading: () => setStoreState((current) => ({ ...current, [storeSource]: { status: 'downloading' } })),
+        onStale: (result) => {
+          if (controller.signal.aborted) return;
+          setStoreData((current) => ({ ...current, [storeSource]: result }));
+          setStoreState((current) => ({ ...current, [storeSource]: { status: 'updating' } }));
+        },
       }).then((result) => {
         if (controller.signal.aborted) return;
         setStoreData((current) => ({ ...current, [storeSource]: result }));
@@ -205,6 +222,44 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
       noPriceReason: failed ? `Couldn’t load ${entry.name}’s price list.` : `${entry.name} has no price for these cards.`,
     };
   });
+  // Every store says how old its prices are, all the time.
+  const now = new Date();
+  const dateLine = (entry: PaperVendor): DateLine | null => {
+    const priceSource = entry.priceSource;
+    if (entry.comingSoon || priceSource === null) return null;
+    if (priceSource === 'tcgplayer') {
+      if (checkedAt === null) {
+        return pending > 0 ? { text: 'Checking prices…', title: 'Looking up TCGplayer market prices on Scryfall.', old: false } : null;
+      }
+      const checked = new Date(checkedAt);
+      return {
+        text: updatedText(checked, now),
+        title: `TCGplayer market prices from Scryfall, which updates them once a day. Checked ${checked.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.`,
+        old: daysOld(checked, now) >= OLD_AFTER_DAYS,
+      };
+    }
+    const state = storeState[priceSource];
+    const result = storeData[priceSource];
+    if (!result) {
+      if (state?.status === 'error') return { text: 'No price list', title: state.error, old: false };
+      return state?.status === 'downloading'
+        ? { text: 'Downloading prices…', title: `Downloading ${entry.name}’s price list. This happens once a day.`, old: false }
+        : { text: 'Checking prices…', title: `Loading ${entry.name}’s price list.`, old: false };
+    }
+    const day = priceDay(result.asOf);
+    const updating = state?.status === 'updating';
+    const text = day ? updatedText(day, now) : 'Date not given';
+    return {
+      text: updating ? `${text} · updating…` : text,
+      title: [
+        result.asOf ? `${entry.name}’s price list from ${priceTimeText(result.asOf)}.` : `${entry.name}’s price list gives no date.`,
+        updating ? 'A newer list is downloading.' : '',
+        result.stale ? 'A newer list couldn’t be downloaded, so these prices may be out of date.' : '',
+      ].filter(Boolean).join(' '),
+      old: !updating && day !== null && daysOld(day, now) >= OLD_AFTER_DAYS,
+    };
+  };
+
   // Only a store that prices every selected card can be called the lowest.
   const complete = comparison.filter((entry) => entry.cart && entry.cart.pricedCount > 0 && entry.cart.unpricedCount === 0);
   const lowest = complete.length > 1 && comparison.every((entry) => !entry.loading)
@@ -259,7 +314,7 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
       <button type="button" className="buy-paper-retry" onClick={() => { setInterrupted(false); setAttempt((value) => value + 1); }}>Try again</button>
     </>;
   } else if (storeResult) {
-    status = `${vendor.name} prices${storeResult.asOf ? ` as of ${storeResult.asOf.slice(0, 10)}` : ''}, cheapest in-stock copy of each card.`;
+    status = `${vendor.name} prices: the cheapest in-stock copy of each card.`;
   } else {
     status = 'TCGplayer market prices via Scryfall, cheapest printing of each card.';
   }
@@ -280,9 +335,19 @@ export function BuyPaperDialog({ sections, onClose, returnFocus }: BuyPaperDialo
                   onClick={() => { updatePrefs({ vendor: entry.vendor.id }); setOpened(null); }}
                 >
                   <VendorMark vendor={entry.vendor} />
-                  <span className="buy-paper-compare-name">
-                    {entry.vendor.name}
-                    {lowest === entry.vendor.id ? <em className="buy-paper-tag buy-paper-tag-best">Lowest</em> : null}
+                  <span className="buy-paper-compare-label">
+                    <span className="buy-paper-compare-name">
+                      {entry.vendor.name}
+                      {lowest === entry.vendor.id ? <em className="buy-paper-tag buy-paper-tag-best">Lowest</em> : null}
+                    </span>
+                    {(() => {
+                      const line = dateLine(entry.vendor);
+                      return line ? (
+                        <small className={`buy-paper-compare-updated${line.old ? ' buy-paper-compare-old' : ''}`} title={line.title}>
+                          {line.text}
+                        </small>
+                      ) : null;
+                    })()}
                   </span>
                   <span className="buy-paper-compare-total">
                     {entry.vendor.comingSoon

@@ -2,7 +2,9 @@
  * Store prices from the dashboard's /api/paper-prices endpoint, which keeps a
  * daily copy of Card Kingdom's and Mana Pool's public price lists
  * (src/mtga_tracker/paper_prices.py). A lookup with no copy yet answers
- * "loading" while the list downloads, so this polls until it's ready.
+ * "loading" while the list downloads, so this polls until it's ready. A copy
+ * older than a day still answers while a newer one downloads; that answer is
+ * handed to `onStale` and polling goes on until the newer list is in.
  */
 
 export type StorePriceSource = 'cardkingdom' | 'manapool';
@@ -20,7 +22,10 @@ export interface StorePrice {
 
 export interface StorePriceResult {
   prices: Map<string, StorePrice | null>;
+  /** The store's own date for its list, as the store wrote it. */
   asOf: string;
+  /** Over a day old, with no newer list on its way (the download failed). */
+  stale?: boolean;
 }
 
 const POLL_MS = 1500;
@@ -41,7 +46,7 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 export async function fetchStorePrices(
   vendor: StorePriceSource,
   names: string[],
-  options: { signal?: AbortSignal; onLoading?: () => void } = {},
+  options: { signal?: AbortSignal; onLoading?: () => void; onStale?: (result: StorePriceResult) => void } = {},
 ): Promise<StorePriceResult> {
   const params = new URLSearchParams({ vendor });
   names.forEach((name) => params.append('name', name));
@@ -49,10 +54,15 @@ export async function fetchStorePrices(
   for (;;) {
     const response = await fetch(`/api/paper-prices?${params}`, { signal: options.signal });
     const body = (await response.json().catch(() => ({}))) as {
-      status?: string; error?: string; as_of?: string; prices?: Record<string, StorePrice | null>;
+      status?: string; error?: string; as_of?: string; stale?: boolean; refreshing?: boolean;
+      prices?: Record<string, StorePrice | null>;
     };
     if (response.status === 200 && body.status === 'ready') {
-      return { prices: new Map(Object.entries(body.prices ?? {})), asOf: body.as_of ?? '' };
+      const result = { prices: new Map(Object.entries(body.prices ?? {})), asOf: body.as_of ?? '', stale: Boolean(body.stale) };
+      if (!(result.stale && body.refreshing) || Date.now() > deadline) return result;
+      options.onStale?.(result);
+      await wait(POLL_MS, options.signal);
+      continue;
     }
     if (response.status !== 202 || Date.now() > deadline) {
       throw new Error(body.error || 'The store’s price list is unavailable right now.');

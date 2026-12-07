@@ -21,6 +21,14 @@ clicking a row switches stores. A store we have no way to price shows
 in one row after another and the total counts to its new value. While a list
 loads, prices shimmer.
 
+Each store row says how old its prices are, all the time (`ui/src/priceDates.ts`):
+"Updated today", "Updated yesterday" or the date, amber from two calendar days
+old, with the store's own date on hover. Card Kingdom's and Mana Pool's date is
+the one in their list (`as_of`); TCGplayer's is when Scryfall was last asked,
+which updates its prices daily. A list over a day old still answers while a
+newer one downloads (`stale`, `refreshing`); the row reads "updating…" and the
+dialog keeps asking until the newer list is in.
+
 | Store | Prices |
 | --- | --- |
 | Card Kingdom | Card Kingdom's published price list |

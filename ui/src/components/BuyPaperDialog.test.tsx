@@ -42,7 +42,7 @@ beforeEach(() => {
       ['Negate', paper('Negate', 0.5, 'M21')],
       ['Alchemy Only', { status: 'digital_only', name: 'Alchemy Only', printing: null, rebalanced: false, cheapest: true }],
     ]);
-    onUpdate(map, { pending: 0, interrupted: false });
+    onUpdate(map, { pending: 0, interrupted: false, checkedAt: Date.now() });
     expect(names).toEqual(['Opt', 'Alchemy Only', 'Island', 'Negate']);
     return map;
   });
@@ -86,7 +86,7 @@ describe('BuyPaperDialog', () => {
   it('keeps the Sideboard choice, greyed out, for a deck without one', async () => {
     vi.mocked(lookupPaperPrices).mockImplementation(async (_names, onUpdate) => {
       const map = new Map<string, PaperCardInfo | null>([['Opt', paper('Opt', 0.25)]]);
-      onUpdate(map, { pending: 0, interrupted: false });
+      onUpdate(map, { pending: 0, interrupted: false, checkedAt: Date.now() });
       return map;
     });
     render(<BuyPaperDialog sections={[{ name: 'Deck', cards: [{ quantity: 4, name: 'Opt' }] }]} onClose={() => {}} returnFocus={null} />);
@@ -103,6 +103,8 @@ describe('BuyPaperDialog', () => {
   });
 
   it('reprices the cart from the chosen store’s own list', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 7, 16, 30));
     let finish!: (value: { prices: Map<string, StorePrice | null>; asOf: string }) => void;
     vi.mocked(fetchStorePrices).mockImplementation((vendor, _names, options) => {
       if (vendor === 'manapool') {
@@ -136,7 +138,7 @@ describe('BuyPaperDialog', () => {
     expect(screen.queryByText('$1.50')).not.toBeInTheDocument();
     expect(screen.getByText('Sold out at Card Kingdom')).toBeInTheDocument();
     expect(screen.getByText('Not listed at Card Kingdom (not in total)')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Card Kingdom prices as of 2026-10-18');
+    expect(screen.getByRole('status')).toHaveTextContent('Card Kingdom prices: the cheapest in-stock copy of each card.');
     expect(screen.getAllByText('Dominaria (DOM) #60')).toHaveLength(2);
 
     // The store list: alphabetical, each store's own total, lowest marked only
@@ -152,10 +154,42 @@ describe('BuyPaperDialog', () => {
     expect(rowFor('TCGplayer').querySelector('.visually-hidden')).toHaveTextContent('$3.50');
     expect(rowFor('Mana Pool')).toHaveTextContent('Lowest');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    // Every store says how old its prices are, all the time; an old list is marked.
+    const updated = (name: string) => rowFor(name).querySelector('.buy-paper-compare-updated')!;
+    expect(updated('Card Kingdom')).toHaveTextContent('Updated Oct 18');
+    expect(updated('Card Kingdom')).toHaveClass('buy-paper-compare-old');
+    expect(updated('Card Kingdom')).toHaveAttribute('title', 'Card Kingdom’s price list from Oct 18, 2026.');
+    expect(updated('Mana Pool')).toHaveTextContent('Date not given');
+    expect(updated('TCGplayer')).toHaveTextContent('Updated today');
+    expect(updated('TCGplayer')).not.toHaveClass('buy-paper-compare-old');
+    vi.useRealTimers();
 
     fireEvent.click(rowFor('Mana Pool'));
     expect(total()).toBe('$2.20');
     expect(screen.getByRole('button', { name: 'Buy @ Mana Pool' })).toBeInTheDocument();
+  });
+
+  it('shows an older list as updating until the newer one is in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 7, 16, 30));
+    let finish!: (value: { prices: Map<string, StorePrice | null>; asOf: string }) => void;
+    vi.mocked(fetchStorePrices).mockImplementation((vendor, _names, options) => {
+      if (vendor === 'manapool') return Promise.resolve({ prices: new Map(), asOf: '2026-12-06T21:02:39.166Z' });
+      options?.onStale?.({ prices: new Map([['Opt', store('Opt', 0.5)]]), asOf: '2026-12-01 13:11:18', stale: true });
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    render(<BuyPaperDialog sections={sections} onClose={() => {}} returnFocus={null} />);
+    await screen.findByText('Cards');
+    const compare = screen.getByRole('list', { name: 'Store' });
+    const updated = (name: string) => within(compare).getByRole('button', { name: new RegExp(`^${name}`, 'u') })
+      .querySelector('.buy-paper-compare-updated')!;
+    expect(updated('Card Kingdom')).toHaveTextContent('Updated Dec 1 · updating…');
+    expect(updated('Card Kingdom')).not.toHaveClass('buy-paper-compare-old');
+    expect(updated('Mana Pool')).toHaveTextContent('Updated yesterday');
+
+    await act(async () => { finish({ prices: new Map([['Opt', store('Opt', 0.4)]]), asOf: '2026-12-07 13:11:18' }); });
+    expect(updated('Card Kingdom')).toHaveTextContent(/^Updated today$/u);
+    vi.useRealTimers();
   });
 
   it('shows no prices when a store’s list can’t be loaded', async () => {

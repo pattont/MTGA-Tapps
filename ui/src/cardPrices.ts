@@ -171,6 +171,11 @@ export interface PaperLookupProgress {
   pending: number;
   /** Scryfall refused or failed a request; unsettled cards keep first-pass prices. */
   interrupted: boolean;
+  /**
+   * When the oldest price shown was fetched from Scryfall (ms since the
+   * epoch), counting cached ones; null before any price is in.
+   */
+  checkedAt: number | null;
 }
 
 /** One price search: `(!"A" or !"B" …) <filters>`, cheapest printing first. */
@@ -211,17 +216,27 @@ export async function lookupPaperPrices(
   loadStorage();
   const wanted = Array.from(new Set(arenaNames.map((name) => name.trim()).filter(Boolean)));
   const result: PaperPriceMap = new Map();
-  wanted.forEach((name) => result.set(name, cache.get(cacheKey(name))?.info ?? null));
+  const fetchedAt = new Map<string, number>();
+  wanted.forEach((name) => {
+    const entry = cache.get(cacheKey(name));
+    result.set(name, entry?.info ?? null);
+    if (entry) fetchedAt.set(name, entry.at);
+  });
   const missing = wanted.filter((name) => result.get(name) === null);
   let pending = missing.length;
   let interrupted = false;
-  const emit = () => onUpdate(new Map(result), { pending, interrupted });
+  const emit = () => {
+    const times = Array.from(fetchedAt.values());
+    onUpdate(new Map(result), { pending, interrupted, checkedAt: times.length ? Math.min(...times) : null });
+  };
   emit();
   if (!missing.length) return result;
 
   const settle = (name: string, info: PaperCardInfo) => {
+    const at = Date.now();
     result.set(name, info);
-    cache.set(cacheKey(name), { info, at: Date.now() });
+    cache.set(cacheKey(name), { info, at });
+    fetchedAt.set(name, at);
     pending -= 1;
   };
 
@@ -253,6 +268,7 @@ export async function lookupPaperPrices(
           rebalanced: lookup.rebalanced,
           cheapest: false,
         });
+        fetchedAt.set(name, Date.now());
       }
       emit();
     } catch {
