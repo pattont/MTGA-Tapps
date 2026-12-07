@@ -3785,6 +3785,16 @@ a.opponent-grid-tile:hover {
   overflow-wrap: anywhere;
 }
 
+/* The panel pads its own content, so the table and its pager start and end
+   where the panel's title does (a section's .table-wrap brings its own inset). */
+.matchup-focus-panel .table-wrap {
+  padding-inline: 0;
+}
+
+.matchup-focus-panel .table-pagination {
+  margin-inline: 0;
+}
+
 .matchup-focus-cards {
   display: grid;
   gap: 4px;
