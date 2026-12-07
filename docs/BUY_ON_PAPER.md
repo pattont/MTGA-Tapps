@@ -68,8 +68,8 @@ up over time.
 
 ## Turning it off
 
-**Settings → Buy on Paper**, right after In-game overlay, explains the
-downloads and has a Turn off / Turn on button. The switch is saved in
+**Settings → Buy on Paper**, right after In-game overlay, says where each
+store's prices come from, explains the downloads and has an on/off switch. The switch is saved in
 `settings.json` as `buy_on_paper.enabled` and is on by default. Turning it
 off does four things:
 

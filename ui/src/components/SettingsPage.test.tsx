@@ -350,6 +350,31 @@ describe('Settings page layout', () => {
     expect(api.state.buyOnPaper.enabled).toBe(false);
   });
 
+  it('says where each store prices from, and what each creator box takes', async () => {
+    stubSettings();
+    render(<SettingsPage />);
+    const buyOnPaper = sectionOf(await screen.findByRole('heading', { name: 'Buy on Paper' }));
+    const stores = within(within(buyOnPaper).getByRole('heading', { name: 'Where the prices come from' }).parentElement as HTMLElement);
+    // The stores the dialog can price, as it lists them; never one that is only coming soon.
+    expect(stores.getAllByRole('listitem').map((row) => row.querySelector('.feature-row-name')?.textContent)).toEqual([
+      'Card Kingdom',
+      'Mana Pool',
+      'TCGplayer',
+    ]);
+    expect(stores.getByText(/Market prices from Scryfall/)).toBeInTheDocument();
+    expect(stores.getByText(/about 120 MB together/)).toBeInTheDocument();
+
+    const creators = sectionOf(screen.getByRole('heading', { name: 'Deck Finder Creators' }));
+    const help = within(within(creators).getByRole('heading', { name: 'What to enter' }).parentElement as HTMLElement);
+    expect(help.getAllByRole('listitem').map((row) => row.querySelector('.feature-row-name')?.textContent)).toEqual([
+      'Moxfield',
+      'Aetherhub',
+      'TCGplayer',
+      'YouTube',
+    ]);
+    expect(help.getByText(/moxfield\.com\/users\/<name>/)).toBeInTheDocument();
+  });
+
   it('explains deck naming, names its sources and the deck data date, and saves its switch', async () => {
     const api = stubSettings();
     const user = userEvent.setup();

@@ -121,7 +121,9 @@ The provider, key, model and local server address (moved there from the old Deck
 shared by every AI feature. For a hosted provider it also holds the price table: each
 model's price per million tokens (in and out) and about what a typical game review would
 cost with it, with a line saying where the prices come from and when they were last looked
-up (see [Cost](#cost)). A model with no price found shows its size in tokens and a link to
+up (see [Cost](#cost)). The model in use is first, then the others from the cheapest typical
+review up; the table shows as many as fill the card beside the feature cards (six when the
+cards stack), and **Show all** lists the rest. A model with no price found shows its size in tokens and a link to
 the provider's own model page.
 
 Each provider keeps its own key and model: the Provider list marks a hosted provider

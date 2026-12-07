@@ -707,7 +707,12 @@ Primary code paths:
   "AI in Tapps Tracker" with the month's total and See requests,
   `AiUsageDialog.tsx`, which links to each hosted provider's usage page
   (`ai/providerHelp.ts` `usageLinks`); then the AI provider card, the old Deck AI form moved there as
-  `DeckAiForm`, with the model price table, beside a column of AI feature cards, Deck
+  `DeckAiForm`, with the model price table (`ModelPriceTable`: the model in use first, then
+  the cheapest typical review up, `aiModel.modelsByCost`; beside the feature cards it draws
+  as many rows as end the card where the last feature card ends, `useFillRows.ts` over the
+  pure `aiModel.fitRows`, whole rows with the leftover pixels spread over them; `PRICE_ROWS`
+  6 when the cards stack, a feature card is collapsed past it, or nothing can be measured),
+  beside a column of AI feature cards, Deck
   AI first, then Game review, Sideboard plan and Losses review (`ReviewDetails`, one per kind: its
   switch, `review_counts.<kind>` saved answers, this month's requests and cost, and Delete
   through `POST /api/ai-review/remove {kind}`)). For a local provider the form
@@ -1882,7 +1887,13 @@ Primary code paths:
   Each card's state tag is `Section`'s `badge`; forms report saves upward
   (`onChange`/`onSaved`) so the tags stay current. The overlay, Buy on Paper and Deck naming
   use a `FeatureSwitch` (role="switch") in that slot, and the page owns their
-  saves (the AI group saves its own and reports upward). Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
+  saves (the AI group saves its own and reports upward). Two cards of a two-column group are
+  one height: the shorter keeps its closing line (`.feature-keys`) at its foot, and a card's
+  reference rows (`.feature-how` / `.feature-rows`: Buy on Paper's "Where the prices come
+  from", one row a priced store from `PAPER_VENDORS`; Deck Finder Creators' "What to enter",
+  `CREATOR_HELP`) are sized so neither card of a row is left with a blank foot at a
+  1420 to 1730 px window; the creators' YouTube box takes what height is left. After
+  changing a Features card's words, measure both cards of its row again. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
   {enabled}`) switches only the daily download and shows the file's date and sources;
   under it the player's rename rules ("Renamed decks", each with its games and Remove).
   The Deck AI switch saves only on/off with the last saved provider, keys and models

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   fetchDeckAiModels,
   saveDeckAiSettings,
@@ -17,15 +17,16 @@ import { FeatureSwitch } from '../FeatureSwitch';
 import { LocalModelNotice } from '../LocalModelNotice';
 import { Section } from '../Section';
 import { AiUsageDialog } from './AiUsageDialog';
-import { AI_OFF_TEXT, priceOf } from '../../ai/aiModel';
+import { AI_OFF_TEXT, modelsByCost, priceOf } from '../../ai/aiModel';
 import { providerHelp } from '../../ai/providerHelp';
 import { ProviderKeyHelp } from './ProviderKeyHelp';
 import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settingsShared';
 import { StatusBadge } from './StatusBadge';
+import { useFillRows } from './useFillRows';
 
 /** Providers whose answers Google may give away (a note, never a price). */
 const FREE_TIER_PROVIDERS = new Set(['gemini']);
-/** Rows the price table shows before "Show all". */
+/** The fewest rows the price table shows before "Show all"; beside the feature cards it shows as many as fill its card. */
 const PRICE_ROWS = 6;
 const PRICE_POLL_MS = 2000;
 const PRICE_POLL_TRIES = 15;
@@ -1069,10 +1070,15 @@ function ModelPriceTable({
   prices: AiPrices | null;
 }) {
   const [showAll, setShowAll] = useState(false);
-  if (!provider) return null;
+  const table = useRef<HTMLTableElement>(null);
   const chosen = selected || defaultModel;
-  const ids = [...new Set([chosen, defaultModel, ...listed].filter(Boolean))];
-  const shown = showAll ? ids : ids.slice(0, PRICE_ROWS);
+  const ids = provider ? modelsByCost([chosen, defaultModel, ...listed], prices, provider.key, chosen) : [];
+  // As many rows as end the card where the feature cards beside it end.
+  const fit = useFillRows(table, { min: PRICE_ROWS, max: ids.length, off: showAll || !provider });
+  if (!provider) return null;
+  const shown = showAll ? ids : ids.slice(0, fit.rows);
+  const stretch = showAll ? 0 : fit.stretch;
+  const rest = showAll ? 0 : fit.rest;
   const typical = prices?.typical;
   const typicalTokens = typical ? typical.input_tokens + typical.expected_output : null;
   const chosenPrice = priceOf(prices, provider.key, chosen);
@@ -1088,8 +1094,18 @@ function ModelPriceTable({
 
   return (
     <div className="settings-ai-prices">
-      <div className="settings-ai-price-scroll">
-        <table className="settings-ai-price-table">
+      <div className="settings-ai-price-scroll" style={rest ? { marginBottom: rest } : undefined}>
+        <table
+          ref={table}
+          className="settings-ai-price-table"
+          data-rest={rest}
+          data-stretch={stretch}
+          style={
+            stretch
+              ? ({ '--price-row-above': `${Math.floor(stretch / 2)}px`, '--price-row-below': `${Math.ceil(stretch / 2)}px` } as CSSProperties)
+              : undefined
+          }
+        >
           <thead>
             <tr>
               <th scope="col">Model</th>
@@ -1131,7 +1147,7 @@ function ModelPriceTable({
           </tbody>
         </table>
       </div>
-      {ids.length > PRICE_ROWS ? (
+      {ids.length > shown.length || showAll ? (
         <button className="settings-inline-link" type="button" onClick={() => setShowAll((current) => !current)}>
           {showAll ? 'Show fewer models' : `Show all ${ids.length} models`}
         </button>

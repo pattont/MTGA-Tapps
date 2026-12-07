@@ -54,6 +54,7 @@ import {
   type UpdateStatus,
 } from '../updateStatus';
 import { saveBuyOnPaperEnabled } from '../buyOnPaperSetting';
+import { PAPER_VENDORS } from '../paperVendors';
 
 const CREATOR_SITES = [
   ['moxfield', 'Moxfield'],
@@ -709,7 +710,7 @@ export function SettingsPage() {
               <FeatureSwitch busy={buyOnPaperBusy} checked={buyOnPaper.enabled} label="Buy on Paper" onChange={(next) => void changeBuyOnPaper(next)} />
             ) : undefined
           }
-          description="Price a deck in paper and open it at a card store, from Deck Finder, Deck Manager and deck pages."
+          description="Price a deck in paper and open it at a store, from Deck Finder, Deck Manager and deck pages."
         >
           {settingsBody(buyOnPaper, (loaded) => (
             <BuyOnPaperDetails error={buyOnPaperError} settings={loaded} />
@@ -720,7 +721,7 @@ export function SettingsPage() {
           id="settings-creators"
           title="Deck Finder Creators"
           badge={creatorsBadge(creators)}
-          description="Creators Deck Finder follows. One per line, with an optional short name after a pipe."
+          description="One creator per line. A short name after a pipe is added to their imported deck names."
         >
           {settingsBody(creators, (loaded) => (
             <CreatorsForm initial={loaded} onSaved={setCreators} />
@@ -1249,20 +1250,42 @@ function formatMegabytes(bytes: number): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Settings → Buy on Paper: where each store's prices come from, by `PaperVendor.priceSource`. */
+const STORE_PRICE_TEXT: Record<string, string> = {
+  cardkingdom: 'Its own price list: near-mint copies in stock.',
+  manapool: 'Its own price list: the cheapest copy in stock.',
+  tcgplayer: 'Market prices from Scryfall. The store it starts on.',
+};
+
+/** The stores Settings lists: the ones the dialog can price. */
+const PRICED_STORES = PAPER_VENDORS.filter((vendor) => !vendor.comingSoon && vendor.priceSource);
+
 function BuyOnPaperDetails({ settings, error }: { settings: BuyOnPaperSettings; error: string | null }) {
-  const stored = settings.cache_bytes > 0 ? ` Saved price lists use ${formatMegabytes(settings.cache_bytes)}.` : '';
+  const summary = settings.cache_bytes > 0 ? `A ${formatMegabytes(settings.cache_bytes)} summary` : 'A small summary';
   return (
     <div className="feature-body">
       {settings.enabled ? (
         <>
-          <p className="feature-text" role="status">
-            Decks show a Buy on Paper button. To price cards, the tracker downloads Card Kingdom’s and
-            Mana Pool’s public price lists (about 120 MB together) the first time you open it each day,
-            and keeps a small summary in its data folder. TCGplayer prices come from Scryfall.{stored}
-          </p>
+          <div className="feature-how">
+            <h4 className="feature-how-title">Where the prices come from</h4>
+            <ul className="feature-rows feature-rows-stores">
+              {PRICED_STORES.map((vendor) => (
+                <li key={vendor.id} className="feature-row">
+                  <span className="feature-row-name">
+                    <img alt="" className="feature-row-icon" height={16} src={vendor.icon} width={16} />
+                    {vendor.name}
+                  </span>
+                  <span className="feature-row-text">{STORE_PRICE_TEXT[vendor.priceSource ?? ''] ?? ''}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="feature-text" role="status">
+              The two store lists are about 120 MB together, downloaded the first time you open Buy on Paper each
+              day. {summary} is kept in the data folder.
+            </p>
+          </div>
           <p className="feature-keys">
-            Turning it off hides the button, stops any download in progress and deletes the saved price
-            lists.
+            Turning it off hides the button, stops any download and deletes the saved price lists.
           </p>
         </>
       ) : (
@@ -1344,6 +1367,14 @@ function DeckNamingDetails({ settings, error }: { settings: DeckNamesSettings; e
   );
 }
 
+/** Settings → Deck Finder Creators: what each box takes and what Deck Finder shows for it. */
+const CREATOR_HELP: Array<[string, string]> = [
+  ['Moxfield', 'moxfield.com/users/<name>: their 15 most recently updated decks.'],
+  ['Aetherhub', 'aetherhub.com/User/<name>: their latest decks.'],
+  ['TCGplayer', 'tcgplayer.com/content/author/<name>: their latest decks.'],
+  ['YouTube', 'A channel link or @handle: decklists from its 15 newest videos.'],
+];
+
 function CreatorsForm({
   initial,
   onSaved,
@@ -1378,8 +1409,9 @@ function CreatorsForm({
   }
 
   // Size each editor to its content so nothing scrolls out of view; the
-  // side-by-side sites share the tallest one's height so they line up.
-  const lineRows = (key: string) => Math.max((drafts[key] ?? '').split('\n').length + 1, 3);
+  // side-by-side sites share the tallest one's height so they line up. The
+  // YouTube box also takes whatever height the card has left (styles.css).
+  const lineRows = (key: string) => Math.max((drafts[key] ?? '').split('\n').length, 3);
   const siteRows = Math.max(...CREATOR_SITES.filter(([key]) => key !== 'youtube').map(([key]) => lineRows(key)));
 
   function creatorField(key: string, label: string) {
@@ -1400,16 +1432,12 @@ function CreatorsForm({
   }
 
   return (
-    <div className="settings-form">
+    <div className="settings-form settings-creators-form">
       {/* Short creator names sit side by side; YouTube's channel links need the full width. */}
       <div className="settings-creator-sites">
         {CREATOR_SITES.filter(([key]) => key !== 'youtube').map(([key, label]) => creatorField(key, label))}
       </div>
       {CREATOR_SITES.filter(([key]) => key === 'youtube').map(([key, label]) => creatorField(key, label))}
-      <p className="settings-hint">
-        For YouTube, enter a channel URL or @handle: “@SlothMtg | Sloth” adds “(Sloth)” to imported
-        deck names.
-      </p>
       <div>
         <button
           className="deck-export-button"
@@ -1419,6 +1447,17 @@ function CreatorsForm({
         >
           {saveLabel(status, 'Save Creators')}
         </button>
+      </div>
+      <div className="feature-how">
+        <h4 className="feature-how-title">What to enter</h4>
+        <ul className="feature-rows">
+          {CREATOR_HELP.map(([name, text]) => (
+            <li key={name} className="feature-row">
+              <span className="feature-row-name">{name}</span>
+              <span className="feature-row-text">{text}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

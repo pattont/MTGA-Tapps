@@ -8552,6 +8552,7 @@ tr.deck-change-row-out .card-link {
   color: var(--muted);
   font-size: 0.85rem;
   line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .feature-keys {
@@ -8639,6 +8640,11 @@ tr.deck-change-row-out .card-link {
 .settings-group {
   container-type: inline-size;
   margin-top: 22px;
+}
+
+/* No paragraph or row of a Settings card ends on a word alone. */
+.settings-group :is(p, li, .feature-row-text, .deck-naming-step-text) {
+  text-wrap: pretty;
 }
 
 .settings-group-heading {
@@ -8896,6 +8902,13 @@ tr.deck-change-row-out .card-link {
   border-bottom: 0;
 }
 
+/* Beside the feature cards the table draws as many rows as fill its card, and
+   each takes a few pixels of what is left (useFillRows). */
+.settings-ai-price-table tbody tr > * {
+  padding-top: calc(7px + var(--price-row-above, 0px));
+  padding-bottom: calc(7px + var(--price-row-below, 0px));
+}
+
 .settings-ai-price-table tbody th {
   background: none;
   color: var(--text);
@@ -9018,7 +9031,8 @@ tr.deck-change-row-out .card-link {
 /* Deck Finder Creators: the short-name sites side by side. */
 .settings-creator-sites {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  /* Three across down to a 470px card. */
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 14px 12px;
 }
 
@@ -13362,7 +13376,8 @@ select:not([multiple]):not([size]) {
   border-radius: 8px;
 }
 
-.provider-help-modal > p,
+/* The fine line is two short halves; the closing paragraph fills its first
+   line like the rest (balanced, it broke long before the edge). */
 .modal .provider-help-fine {
   text-wrap: balance;
 }
@@ -17267,28 +17282,41 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   .edit-bar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
 }
 
-/* Settings → Deck naming: how a deck gets its name, step by step. */
-.deck-naming-how {
+/* Settings → Features: a card's reference block under a rule. A heading, then
+   rows of a name and what it means: how a deck gets its name step by step
+   (Deck naming), where each store's prices come from (Buy on Paper), what each
+   creator box takes (Deck Finder Creators). */
+.deck-naming-how,
+.feature-how {
   display: grid;
   gap: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
-.deck-naming-how-title {
+/* First in its card, the block needs no rule above it. */
+.feature-body > .feature-how:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.deck-naming-how-title,
+.feature-how-title {
   margin: 0;
   color: var(--text);
   font-size: 0.85rem;
 }
 
-.deck-naming-steps {
+.deck-naming-steps,
+.feature-rows {
   display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.deck-naming-step {
+.deck-naming-step,
+.feature-row {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
   align-items: baseline;
@@ -17299,8 +17327,74 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   line-height: 1.45;
 }
 
-.deck-naming-step:first-child {
+.deck-naming-step:first-child,
+.feature-row:first-child {
   border-top: 0;
+}
+
+.feature-row-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A store's icon and name: wider than a one-word label. */
+.feature-rows-stores .feature-row {
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+}
+
+.feature-rows-stores .feature-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.feature-row-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.feature-row-text {
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+/* Two cards side by side are one height. The shorter one keeps its closing
+   line (shortcuts, what turning it off does, where the data is from) at its
+   foot, and the creators card gives what is left to the YouTube box. */
+.settings-grid-2 > .dashboard-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-grid-2 > .dashboard-section > .section-content:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.settings-grid-2 .section-content > .feature-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.settings-grid-2 .section-content > .feature-body > .feature-keys {
+  margin-top: auto;
+}
+
+.settings-grid-2 .section-content > .settings-creators-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.settings-creators-form > .settings-field:has(textarea) {
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .deck-naming-step-text {

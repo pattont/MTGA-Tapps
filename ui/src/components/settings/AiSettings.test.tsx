@@ -279,6 +279,12 @@ describe('Settings → AI', () => {
     const table = await within(provider).findByRole('table');
     await within(table).findByText('gpt-5-mini');
     const row = (model: string) => within(table).getByText(model).closest('tr') as HTMLElement;
+    // The model in use, then the cheapest review up, a model without a price last.
+    expect(within(table).getAllByRole('rowheader').map((cell) => cell.querySelector('.settings-ai-model-id')?.textContent)).toEqual([
+      'gpt-6-luna',
+      'gpt-5-mini',
+      'gpt-6-luna-preview',
+    ]);
     expect(within(row('gpt-6-luna')).getByText('default')).toBeInTheDocument();
     expect(within(row('gpt-6-luna')).getByText('$0.10 / $0.50')).toBeInTheDocument();
     expect(within(row('gpt-6-luna')).getByText('about 0.1¢, at most 0.3¢')).toBeInTheDocument();
