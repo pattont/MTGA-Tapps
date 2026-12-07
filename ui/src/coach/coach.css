@@ -241,6 +241,8 @@
   min-width: 0;
   color: var(--muted);
   overflow-wrap: anywhere;
+  /* Two even lines, never one word under a full one. */
+  text-wrap: balance;
 }
 
 .coach-foot .coach-download {
