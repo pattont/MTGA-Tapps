@@ -365,6 +365,7 @@ export function GamesPage({
         ) : null}
         <SortableTable
           caption="All games"
+          fit
           columns={tableColumns}
           pageSize={30}
           paginationControls="full"

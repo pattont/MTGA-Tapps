@@ -1381,6 +1381,7 @@ function Dashboard({
         <FormatQuickFilters value={recentQuickFilter} onChange={setRecentQuickFilter} />
         <SortableTable
           caption="Recent games"
+          fit
           columns={recentColumns}
           pageSize={15}
           paginationKey={recentQuickFilter}
@@ -1467,6 +1468,7 @@ function Dashboard({
         </div>
         <SortableTable
           caption="Deck performance"
+          fit
           columns={visibleDeckColumns}
           getRowKey={(row) => row.deck_name}
           sort={deckSort}

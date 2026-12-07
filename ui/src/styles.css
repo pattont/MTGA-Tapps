@@ -1588,6 +1588,46 @@ table {
   min-width: 860px;
 }
 
+/* The wide lists (Recent Games, All Games, the Decks tables) need up to 1410px.
+   In a narrower box (a 1440px window with the sidebar open) their headers wrap
+   and cells pad less, so the table fits instead of scrolling sideways; with the
+   room, nothing changes. */
+.table-container-fit {
+  container: table-fit / inline-size;
+}
+
+/* The halves of a header such as "Dmg Dealt / Game": each stays whole. */
+.table-header-part {
+  white-space: nowrap;
+}
+
+@container table-fit (max-width: 1420px) {
+  .table-wrap-fit thead th {
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .table-wrap-fit th,
+  .table-wrap-fit td {
+    padding-inline: 6px;
+  }
+
+  /* A badge ("Mana Screw") stays on one line. */
+  .table-wrap-fit .badge {
+    white-space: nowrap;
+  }
+
+  /* A Best-of-3 row's date may break after the day, as a single game's does. */
+  .table-wrap-fit .row-expander-cell {
+    white-space: normal;
+  }
+
+  /* A deck's name may fold a little sooner (140px with the room). */
+  .table-wrap-fit .deck-cell {
+    grid-template-columns: 76px minmax(120px, 1fr);
+  }
+}
+
 caption {
   position: absolute;
   width: 1px;

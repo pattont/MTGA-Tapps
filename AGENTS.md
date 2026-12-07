@@ -2587,6 +2587,13 @@ Preserve these behaviors unless the user explicitly changes requirements:
   numbered pages with ellipses, first/last navigation and a validated page jump.
   All Games retains 30 rows per page (a Bo3 match is one row, as on Recent Games);
   sorting and filter changes reset the page.
+  Recent Games, All Games, the Overview's Decks table and All Decks pass `SortableTable`'s
+  `fit`: the table's container is a `table-fit` container, and while it is under 1420px
+  (the widest of them needs about 1410px) headers wrap, cells pad 6px, a Best-of-3 row's
+  date may break after the day and a deck's name folds at 120px, so each fits a 1366px
+  window with the sidebar open instead of scrolling sideways. With the room nothing
+  changes. A header holding " / " ("Dmg Dealt / Game") breaks only before the slash
+  (`headerText`). After adding a column to one of them, measure it at 1440 and 1366px.
   Days (`days_played` in the snapshot) returns every local calendar day with games
   matching the current filters, a game in the day it started, with no total row cap,
   newest first and 15 rows per page: games, record, Time Played (summed game lengths)

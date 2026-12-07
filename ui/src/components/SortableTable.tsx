@@ -58,6 +58,8 @@ interface SortableTableProps<T extends object> {
   caption: string;
   columns: Column<T>[];
   compact?: boolean;
+  /** A wide list: in a narrow box its headers wrap and cells pad less, so it fits a laptop window instead of scrolling. */
+  fit?: boolean;
   getRowKey: (row: T) => string | number;
   rows: T[];
   initialSort?: InitialSort<T>;
@@ -108,12 +110,27 @@ export interface TableSelection<T extends object> {
   disabled?: boolean;
 }
 
+/** "Dmg Dealt / Game" breaks only before its slash: never a slash or one word alone on a line. */
+function headerText(header: string): ReactNode {
+  const at = header.indexOf(' / ');
+  if (at < 0) {
+    return header;
+  }
+  return (
+    <span>
+      <span className="table-header-part">{header.slice(0, at)}</span>{' '}
+      <span className="table-header-part">{header.slice(at + 1)}</span>
+    </span>
+  );
+}
+
 const DEFAULT_EXPANDER_LABELS = { show: 'Show match games', hide: 'Hide match games' };
 
 export function SortableTable<T extends object>({
   caption,
   columns,
   compact = false,
+  fit = false,
   getRowKey,
   rows,
   initialSort,
@@ -222,9 +239,9 @@ export function SortableTable<T extends object>({
   }
 
   return (
-    <div className={isPaginated ? 'table-container table-container-paginated' : 'table-container'}>
+    <div className={`table-container${isPaginated ? ' table-container-paginated' : ''}${fit ? ' table-container-fit' : ''}`}>
       <div
-        className={compact ? 'table-wrap table-wrap-compact' : 'table-wrap'}
+        className={`table-wrap${compact ? ' table-wrap-compact' : ''}${fit ? ' table-wrap-fit' : ''}`}
         role="region"
         aria-label={caption}
         tabIndex={0}
@@ -256,13 +273,13 @@ export function SortableTable<T extends object>({
                         type="button"
                         onClick={() => toggleSort(column.key)}
                       >
-                        {column.header}
+                        {headerText(column.header)}
                         <span className="table-sort-icon" aria-hidden="true">
                           {isActive ? (activeDirection === 'asc' ? '↑' : '↓') : '↕'}
                         </span>
                       </button>
                     ) : (
-                      column.header
+                      headerText(column.header)
                     )}
                   </th>
                 );

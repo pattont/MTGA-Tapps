@@ -271,6 +271,7 @@ export function AllDecksPage({
         {shown.length ? (
           <SortableTable
             caption="All decks"
+            fit
             columns={columns}
             getRowKey={(row) => row.deck_name}
             sort={sort}
