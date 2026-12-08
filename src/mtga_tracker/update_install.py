@@ -12,7 +12,8 @@ process to exit before it touches any file.
 
 Nothing here runs at import time, and the updater calls into this module
 only after the user (or their opted-in auto-install) asked for an install.
-See docs/plans/auto-update/02-platform-mechanics.md.
+The research behind it was docs/plans/auto-update/02-platform-mechanics.md (in git
+history, last in 8bd52b7).
 """
 
 from __future__ import annotations
@@ -394,8 +395,9 @@ def spawn_windows_installer(
 # --- macOS ----------------------------------------------------------------------
 
 #: The swap helper, written to the updates folder from this string (never
-#: from a download) and run detached. Copied from
-#: docs/plans/auto-update/tapps_mac_swap.sh; the only change is the success
+#: from a download) and run detached. Copied from the reviewed
+#: docs/plans/auto-update/tapps_mac_swap.sh (in git history, last in 8bd52b7);
+#: the only change is the success
 #: relaunch, which adds --after-update so the new version waits for the old
 #: one's instance locks instead of reporting "already running".
 MAC_SWAP_SCRIPT = r"""#!/bin/bash

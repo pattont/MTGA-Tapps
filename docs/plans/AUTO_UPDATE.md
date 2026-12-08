@@ -4,13 +4,12 @@ Status: implemented on `auto-update` and validated 2026-10-31 with a real
 0.7.5rc1 → rc2 update on macOS and Windows 11 from a signed test feed. Behavior now
 lives in AGENTS.md (updater code paths and invariant) and `docs/RELEASING.md`;
 this plan keeps the design record and the remaining work in §10 and
-[the checklist](auto-update/VALIDATION.md). Researched 2026-10-11. The three research reports this plan distills live in
-[`auto-update/`](auto-update/): the industry survey and trust model
-([01](auto-update/01-industry-research.md)), the per-OS install and relaunch mechanics
-with the tested macOS swap helper ([02](auto-update/02-platform-mechanics.md),
-[`tapps_mac_swap.sh`](auto-update/tapps_mac_swap.sh)), and the file-by-file codebase
-integration ([03](auto-update/03-codebase-integration.md)). Each report labels its
-claims as verified against a cited source, tested on this machine, or inferred.
+the checklist (`auto-update/VALIDATION.md`, removed with the reports below). Researched 2026-10-11. The three research
+reports this plan distills were in `auto-update/`, now removed (in git history, last in
+8bd52b7): the industry survey and trust model (01), the per-OS install and relaunch
+mechanics with the tested macOS swap helper (02, `tapps_mac_swap.sh`), and the
+file-by-file codebase integration (03). Each labelled its claims as verified against a
+cited source, tested on this machine, or inferred.
 
 ## 1. The answer
 
@@ -314,7 +313,7 @@ under `/Volumes/` (running from the DMG), contains `/AppTranslocation/`, or its 
 not writable (standard user): show "Move Tapps Tracker to Applications, then update" or
 the release page.
 
-On Restart, spawn [`tapps_mac_swap.sh`](auto-update/tapps_mac_swap.sh) detached
+On Restart, spawn `tapps_mac_swap.sh` detached
 (`start_new_session=True`, written from a string embedded in `update_install.py`, never
 from the download). It waits for the parent PID, terminates any leftover overlay, validates
 the staged bundle again, moves the old bundle to `updates/rollback/` (not `/Applications`,

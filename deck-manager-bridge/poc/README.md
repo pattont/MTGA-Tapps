@@ -2,7 +2,8 @@
 
 An explicit, attach-only proof of concept for the running macOS Unity 6 IL2CPP
 Arena client. It is not loaded by the tracker, shipped in its bundle, or exposed
-through dashboard endpoints. See [live results](../../docs/plans/deck-manager/NATIVE_POC.md).
+through dashboard endpoints. Its live results were recorded in
+`docs/plans/deck-manager/NATIVE_POC.md`, since removed (in git history, last in 8bd52b7).
 
 The probe resolves exported IL2CPP APIs and checked managed signatures at runtime.
 Game service/UI operations run on Unity's main thread through a one-shot listener

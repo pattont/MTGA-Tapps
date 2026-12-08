@@ -2259,8 +2259,8 @@ Primary code paths:
   create another deck. Typed archives keep Int64 JSON as text and restore only
   physical summary fields, excluding computed setters. Never detach an existing
   Arena-owned IL2CPP thread; release only attachments made by the probe.
-  See its README
-  and `docs/plans/deck-manager/NATIVE_POC.md`; offline checks:
+  See its README (the old `docs/plans/deck-manager/NATIVE_POC.md` results are in git
+  history, last in 8bd52b7); offline checks:
   `PYTHONPATH=src venv/bin/python -m pytest tests/test_native_deck_poc.py -q`
   and `node --check deck-manager-bridge/poc/probe.js` followed by
   `node --test deck-manager-bridge/poc/probe.test.cjs`. Read polling allows a
