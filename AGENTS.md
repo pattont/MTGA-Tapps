@@ -1726,8 +1726,9 @@ Primary code paths:
   page's Share hosts it with `fixedDeck`) and `CoachReportDialog` (a `DeckModal` around
   the form, opened by a Deck
   Report button in the row right above the table on All Decks and All Games, the shared export button in Deck
-  Manager's orange, `.deck-report-button` (`--deck-manager-accent`): gold stays Copy
-  Arena Deck's, green Buy on Paper's): deck (`components/DeckSelect.tsx`, FilterBar's
+  Manager's orange, `.deck-report-button` (`--deck-manager-accent`): the deck page's Copy
+  Arena Deck wears the same orange, `.deck-arena-copy-button`; gold is Share's, green Buy on Paper's; the deck
+  page's row reads Share, Copy Arena Deck, Buy on Paper): deck (`components/DeckSelect.tsx`, FilterBar's
   searchable picker, "All decks" first, with `floating`: its list is `position: fixed`
   under the button so the dialog's scrolling body cannot clip it, and Esc while it is open
   closes the list, never the dialog), Which games, the Games Report's By period | Newest
@@ -2315,7 +2316,7 @@ Primary code paths:
 - `ui/src/components/BuyPaperDialog.tsx` + `cardPrices.ts` / `paperDeck.ts` /
   `paperVendors.ts` / `scryfallQueue.ts` / `storePrices.ts`: Buy on Paper (no
   schema). A green button sits between Source and Export to Arena in Deck Finder,
-  in the Deck Manager deck dialog header, and at the top of the deck page, left of Copy Arena Deck.
+  in the Deck Manager deck dialog header, and at the top of the deck page, right of Copy Arena Deck (the row's last button).
   Prices are Scryfall TCGplayer-market prices: one collection pass, then batched
   `(!"A" or !"B")` searches sorted by `usd`, with basics searched separately.
   Scryfall allows 2 requests per second on search/collection and locks the caller

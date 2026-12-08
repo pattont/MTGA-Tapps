@@ -1531,14 +1531,16 @@ describe('App', () => {
     render(<App />);
 
     const copy = await screen.findByRole('button', { name: 'Copy Arena Deck' });
-    // Buy on Paper sits at the top, just left of Copy Arena Deck, not down in the Deck List.
-    const buy = screen.getByRole('button', { name: 'Buy on Paper' });
-    expect(buy.nextElementSibling).toBe(copy);
-    expect(buy.closest('#deck-cards')).toBeNull();
-    // Share follows in the game page's Share look; the Deck Report is in its PDF tab now.
+    // The row at the top reads Share, Copy Arena Deck, Buy on Paper (not down in the Deck List).
+    // Share has the game page's Share look; the Deck Report is in its PDF tab now.
     const share = screen.getByRole('button', { name: 'Share' });
-    expect(copy.nextElementSibling).toBe(share);
     expect(share).toHaveClass('deck-export-button', 'game-share-button');
+    expect(share.nextElementSibling).toBe(copy);
+    // Copy Arena Deck wears Deck Manager's orange, so gold is Share's alone.
+    expect(copy).toHaveClass('deck-arena-copy-button');
+    const buy = screen.getByRole('button', { name: 'Buy on Paper' });
+    expect(copy.nextElementSibling).toBe(buy);
+    expect(buy.closest('#deck-cards')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Deck Report' })).not.toBeInTheDocument();
 
     await user.click(copy);

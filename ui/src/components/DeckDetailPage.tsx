@@ -837,7 +837,7 @@ export function DeckDetailPage({
   // Lives on the filter row (trailing slot), in line with Format/Period.
   const copyDeckButton = (
     <button
-      className="deck-export-button"
+      className="deck-export-button deck-arena-copy-button"
       disabled={!deckExport?.available}
       onClick={() => void copyArenaDeck()}
       title={
@@ -852,11 +852,10 @@ export function DeckDetailPage({
     </button>
   );
 
-  // Page actions at the top right: Buy on Paper first, then the Arena copy and Share (the deck report is in Share's PDF tab).
+  // Page actions at the top right: Share (gold; the deck report is in its PDF tab), the Arena copy
+  // (Deck Manager's orange), then Buy on Paper (green).
   const deckActions = (
     <>
-      <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
-      {copyDeckButton}
       <button
         className="deck-export-button game-share-button"
         type="button"
@@ -868,6 +867,8 @@ export function DeckDetailPage({
         {shareExtras !== null && !shareReady ? <span className="game-share-spinner" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
         Share
       </button>
+      {copyDeckButton}
+      <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
     </>
   );
 
