@@ -44,7 +44,6 @@ export default function DeckShareDialog({
   returnFocus,
   onClose,
   onReady,
-  onOpenReport,
 }: {
   detail: DeckDetail;
   filters: SnapshotFilters;
@@ -54,8 +53,6 @@ export default function DeckShareDialog({
   onClose: () => void;
   /** Called once the dialog is on screen (the page's Share button stops showing it is busy). */
   onReady?: () => void;
-  /** The PDF tab's button: Share closes and the page's Deck Report dialog opens. */
-  onOpenReport: () => void;
 }) {
   const stored = use(share);
   // Read once: the page refreshes its payload while the dialog is open.
@@ -66,6 +63,17 @@ export default function DeckShareDialog({
   }, [onReady]);
 
   const [tab, setTab] = useState<Tab>('x');
+  // The report's choices are read from the tracker: only once the PDF tab is opened.
+  const [reportOpened, setReportOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // The page's filters, as the Deck Report dialog starts from them.
+  const [reportStart] = useState(() => ({ deck: detail.deck_name, format: filters.format, days: filters.days, since: filters.since, until: filters.until }));
+
+  function openTab(next: Tab) {
+    if (busy) return;
+    setTab(next);
+    if (next === 'pdf') setReportOpened(true);
+  }
   const list = useMemo(() => deckSuggestions(facts), [facts]);
   const [brandLine, setBrandLine] = useState(() => loadSharePref('brandLine'));
   const [hashtag, setHashtag] = useState(() => loadSharePref('hashtag'));
@@ -103,7 +111,7 @@ export default function DeckShareDialog({
   }
 
   function selectTab(next: Tab, focus = false) {
-    setTab(next);
+    openTab(next);
     if (focus) document.getElementById(`deck-share-tab-${next}`)?.focus();
   }
 
@@ -133,7 +141,8 @@ export default function DeckShareDialog({
     'aria-controls': `deck-share-panel-${id}`,
     tabIndex: tab === id ? 0 : -1,
     className: 'share-tab',
-    onClick: () => setTab(id),
+    disabled: busy && tab !== id,
+    onClick: () => openTab(id),
   });
 
   const subtitle = (
@@ -151,7 +160,7 @@ export default function DeckShareDialog({
   );
 
   return (
-    <DeckModal title="Share this deck" subtitle={subtitle} busy={false} onClose={onClose} returnFocus={returnFocus} className="share-modal deck-share-modal">
+    <DeckModal title="Share this deck" subtitle={subtitle} busy={busy} onClose={onClose} returnFocus={returnFocus} className="share-modal deck-share-modal">
       <div className="share-tabs deck-share-tabs" role="tablist" aria-label="Share to" onKeyDown={onTabKey}>
         <button {...tabProps('x')} aria-label="X" title="X">
           <XGlyph className="share-tab-x" />
@@ -181,8 +190,8 @@ export default function DeckShareDialog({
           <DeckPictureBlock share={stored} header={header} fileBase={fileBase} deckListText={deckList} />
         </section>
 
-        <section className="share-panel share-panel-fill" id="deck-share-panel-pdf" role="tabpanel" aria-labelledby="deck-share-tab-pdf" hidden={tab !== 'pdf'}>
-          <DeckReportTab onOpenReport={onOpenReport} />
+        <section className="share-panel deck-share-report-panel" id="deck-share-panel-pdf" role="tabpanel" aria-labelledby="deck-share-tab-pdf" hidden={tab !== 'pdf'}>
+          {reportOpened ? <DeckReportTab deck={detail.deck_name} start={reportStart} onBusyChange={setBusy} /> : null}
         </section>
       </div>
     </DeckModal>

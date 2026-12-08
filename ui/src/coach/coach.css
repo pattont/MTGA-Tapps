@@ -64,7 +64,7 @@
   text-wrap: pretty;
 }
 
-.coach-modal .coach-field select {
+:is(.coach-modal, .coach-host) .coach-field select {
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -103,7 +103,7 @@
   font-weight: 600;
 }
 
-.coach-modal .coach-range input {
+:is(.coach-modal, .coach-host) .coach-range input {
   width: auto;
   margin: 0;
   padding: 6px 8px;
@@ -150,8 +150,8 @@
   line-height: 1.4;
 }
 
-.coach-modal .coach-check input[type='checkbox'],
-.coach-modal .coach-sub input[type='radio'] {
+:is(.coach-modal, .coach-host) .coach-check input[type='checkbox'],
+:is(.coach-modal, .coach-host) .coach-sub input[type='radio'] {
   display: inline-block;
   flex: 0 0 auto;
   width: 16px;
@@ -191,7 +191,7 @@
   cursor: pointer;
 }
 
-.coach-modal .coach-sub input[type='radio'] {
+:is(.coach-modal, .coach-host) .coach-sub input[type='radio'] {
   margin: 0;
 }
 

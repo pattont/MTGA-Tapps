@@ -12,7 +12,7 @@
  * `/api/coach-report` as the choices change (names hidden by the server, so
  * they are never in the page), and the PDF is made in the browser.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { DeckModal } from '../components/DeckModal';
 import { DeckSelect } from '../components/DeckSelect';
@@ -135,6 +135,10 @@ export function CoachReportForm({
   const [hideNames, setHideNames] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [answer, setAnswer] = useState<Answer | null>(null);
+  // A page with no period starts the report on the last 30 days. A deck not played
+  // in them would open on an empty report, so the first answer with no games moves
+  // it to All, once, unless a period or Newest games was picked first.
+  const widenOnce = useRef(!start.days && !start.since && !start.until);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -175,7 +179,16 @@ export function CoachReportForm({
   useEffect(() => {
     const controller = new AbortController();
     fetchCoachReport(params, controller.signal)
-      .then((data) => setAnswer({ key: JSON.stringify(params), data }))
+      .then((data) => {
+        if (widenOnce.current) {
+          widenOnce.current = false;
+          if (!data.games && params.days === 30) {
+            setPeriod('all');
+            return;
+          }
+        }
+        setAnswer({ key: JSON.stringify(params), data });
+      })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
         setAnswer({ key: JSON.stringify(params), message: reason instanceof Error ? reason.message : 'Could not read these games.' });
@@ -227,6 +240,16 @@ export function CoachReportForm({
     periodLine = cut
       ? `Newest ${cut.newest} of ${cut.of} games${deck ? ' with this deck' : ''}: ${span} · ${counts}`
       : `${scope}: ${span} · ${gamesText}, ${counts}`;
+  }
+
+  function pickMode(value: CoachMode) {
+    widenOnce.current = false;
+    setMode(value);
+  }
+
+  function pickPeriod(value: CoachPeriod) {
+    widenOnce.current = false;
+    setPeriod(value);
   }
 
   async function download() {
@@ -281,7 +304,7 @@ export function CoachReportForm({
           </span>
           <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-which`}>
             {MODES.map((item) => (
-              <button key={item.value} type="button" aria-pressed={mode === item.value} disabled={busy} onClick={() => setMode(item.value)}>
+              <button key={item.value} type="button" aria-pressed={mode === item.value} disabled={busy} onClick={() => pickMode(item.value)}>
                 {item.label}
               </button>
             ))}
@@ -290,7 +313,7 @@ export function CoachReportForm({
             <div className="coach-nested">
               <div className="opponents-section-switch coach-segments" role="group" aria-label="Period">
                 {PERIODS.map((item) => (
-                  <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
+                  <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => pickPeriod(item.value)}>
                     {item.label}
                   </button>
                 ))}

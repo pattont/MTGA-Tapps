@@ -20,7 +20,6 @@ export function LazyDeckShareDialog({
   onReady,
   onClose,
   onFailed,
-  onOpenReport,
 }: {
   attempt: number;
   detail: DeckDetail;
@@ -30,7 +29,6 @@ export function LazyDeckShareDialog({
   onReady: () => void;
   onClose: () => void;
   onFailed: () => void;
-  onOpenReport: () => void;
 }) {
   return (
     <ShareErrorBoundary key={attempt} onError={onFailed}>
@@ -42,7 +40,6 @@ export function LazyDeckShareDialog({
           share={share}
           returnFocus={returnFocus}
           onClose={onClose}
-          onOpenReport={onOpenReport}
         />
       </Suspense>
     </ShareErrorBoundary>

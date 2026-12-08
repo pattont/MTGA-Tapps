@@ -5,6 +5,17 @@ import type { DeckDetail, DeckShare } from '../api';
 import { SHARE_PREF_KEYS } from '../share/sharePrefs';
 import DeckShareDialog from './DeckShareDialog';
 
+// The Deck Report's form reads the tracker; here it only shows what it was given.
+vi.mock('../coach/CoachReportDialog', () => ({
+  CoachReportForm: ({ decks, start, fixedDeck, onBusyChange }: { decks: string[]; start: { deck?: string; days?: number }; fixedDeck?: boolean; onBusyChange?: (busy: boolean) => void }) => (
+    <div data-testid="report-form" data-decks={decks.join('|')} data-deck={start.deck} data-days={String(start.days ?? '')} data-fixed={String(Boolean(fixedDeck))}>
+      <button type="button" onClick={() => onBusyChange?.(true)}>
+        Download PDF
+      </button>
+    </div>
+  ),
+}));
+
 // A made-up deck; real card names.
 const EXPORT_TEXT = 'About\nName Gearwright Artifacts (X)\n\nDeck\n4 Ornithopter\n20 Island\n\nSideboard\n2 Negate';
 
@@ -44,15 +55,14 @@ const SHARE: DeckShare = {
 
 async function open(detail = makeDetail(), share: DeckShare | null = SHARE, filters = {}) {
   const onClose = vi.fn();
-  const onOpenReport = vi.fn();
   await act(async () => {
     render(
       <Suspense fallback={null}>
-        <DeckShareDialog detail={detail} filters={filters} share={Promise.resolve(share)} returnFocus={null} onClose={onClose} onOpenReport={onOpenReport} />
+        <DeckShareDialog detail={detail} filters={filters} share={Promise.resolve(share)} returnFocus={null} onClose={onClose} />
       </Suspense>,
     );
   });
-  return { onClose, onOpenReport, dialog: await screen.findByRole('dialog', { name: 'Share this deck' }) };
+  return { onClose, dialog: await screen.findByRole('dialog', { name: 'Share this deck' }) };
 }
 
 const postBox = () => screen.getByRole('textbox', { name: 'Post' }) as HTMLTextAreaElement;
@@ -118,19 +128,40 @@ describe('DeckShareDialog', () => {
     expect(postBox().value).toMatch(/^I'm 31–19 with Gearwright Artifacts in Ranked Standard in the last 30 days\./);
   });
 
-  it('moves between tabs with the arrow keys, Home and End, and opens the Deck Report from PDF', async () => {
-    const { onOpenReport } = await open();
+  it('moves between tabs with the arrow keys, Home and End', async () => {
+    await open();
     const x = screen.getByRole('tab', { name: 'X' });
     fireEvent.keyDown(x, { key: 'ArrowRight' });
     const pdf = screen.getByRole('tab', { name: 'PDF' });
     expect(pdf).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(pdf);
-    expect(screen.getByText("A PDF of this deck's results: record, matchups, every game with your notes.")).toBeVisible();
     fireEvent.keyDown(pdf, { key: 'Home' });
     expect(x).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(x, { key: 'End' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open Deck Report options' }));
-    expect(onOpenReport).toHaveBeenCalledTimes(1);
+    expect(pdf).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it("holds the Deck Report's choices in the PDF tab, for this deck and the page's period, read only once the tab is opened", async () => {
+    await open(makeDetail(), SHARE, { days: 30 });
+    expect(screen.queryByTestId('report-form')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+    const form = screen.getByTestId('report-form');
+    expect(form).toHaveAttribute('data-deck', 'Gearwright Artifacts (X)');
+    expect(form).toHaveAttribute('data-decks', 'Gearwright Artifacts (X)');
+    expect(form).toHaveAttribute('data-days', '30');
+    expect(form).toHaveAttribute('data-fixed', 'true');
+    // The choices stay as they are while the X tab is looked at.
+    fireEvent.click(screen.getByRole('tab', { name: 'X' }));
+    expect(screen.getByTestId('report-form')).toBeInTheDocument();
+  });
+
+  it('keeps the dialog on the PDF tab while a PDF is being made', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    expect(screen.getByRole('tab', { name: 'X' })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'PDF' }), { key: 'Home' });
+    expect(screen.getByRole('tab', { name: 'PDF' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('copies the Arena export text Copy Arena Deck copies', async () => {

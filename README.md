@@ -442,7 +442,7 @@ Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
   **Save picture** downloads it, named after the deck and the day of its list,
   and **Copy deck list** copies the same Arena list as Copy Arena Deck. Cards
   whose image cannot be loaded are drawn as their name and cost.
-- **PDF**: opens the [Deck Report](#deck-report-and-games-report)'s options.
+- **PDF**: the [Deck Report](#deck-report-and-games-report) for this deck, with all its choices in the tab and **Download PDF** at the foot.
 
 The picture shows the deck's newest list among the games the page is filtered
 to, the same list Copy Arena Deck copies. It has no player's name in it.

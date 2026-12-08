@@ -1713,12 +1713,18 @@ Primary code paths:
   page's `_game_deck_cards` (commanders from `participant_commanders`) and
   `_local_card_images`, plus `card_mana` and `list_date`; an empty list for a deck without
   one. Asked for only when Share is clicked (`components/deckShareLauncher.ts`, the game's
-  `SHARE_EXTRAS_TIMEOUT_MS`, null on failure). The PDF tab is `DeckReportTab.tsx`, one
-  component: a line and **Open Deck Report options**, which closes Share and opens the
-  page's `CoachReportDialog` (its options will move into the tab). Keep the dialog reachable
+  `SHARE_EXTRAS_TIMEOUT_MS`, null on failure). The PDF tab is `DeckReportTab.tsx`: the
+  Deck Report's own choices and Download row (`coach/CoachReportDialog.tsx`
+  `CoachReportForm` with `fixedDeck`, no deck picker, started from the page's filters),
+  mounted only once the tab is first opened (it reads `/api/coach-report`) and kept
+  while the X tab is looked at; the choices scroll and the Download row stays at the
+  dialog's foot (`.deck-share-report`, `coach.css` rules under `.coach-host`). While a
+  PDF is being made the other tab and the close button are held (`onBusyChange`). Keep the dialog reachable
   only through the lazy wrapper's dynamic `import()` (`deckShare/chunk.test.ts`).
-- `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
-  opened from the PDF tab of the deck page's Share (Open Deck Report options) and by a Deck
+- `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` holds `CoachReportForm`
+  (every choice and the Download row, no dialog around them: the PDF tab of the deck
+  page's Share hosts it with `fixedDeck`) and `CoachReportDialog` (a `DeckModal` around
+  the form, opened by a Deck
   Report button in the row right above the table on All Decks and All Games, the shared export button in Deck
   Manager's orange, `.deck-report-button` (`--deck-manager-accent`): gold stays Copy
   Arena Deck's, green Buy on Paper's): deck (`components/DeckSelect.tsx`, FilterBar's
@@ -1727,7 +1733,8 @@ Primary code paths:
   closes the list, never the dialog), Which games, the Games Report's By period | Newest
   games switch with only the chosen one's choices under it in `.coach-nested` (By period
   first on every open: 7 / 30 / 90 / All / From–To, the page's period when it has one, else
-  the last 30 days; Newest games: 10 / 25 / 50 / 100 games, 25 first, sent as `newest=`
+  the last 30 days, and when those hold no games the first answer moves it to All, once,
+  unless a period was picked first (`widenOnce`); Newest games: 10 / 25 / 50 / 100 games, 25 first, sent as `newest=`
   with no period; when they leave games out (`model.newestCut`) the box says "Newest 25 of
   140 games with this deck: <span> · …", the PDF's sub line "Newest 25 games · <span>" and
   `coachFileBase` adds `newest-25`, else it reads as All; the page's format is passed

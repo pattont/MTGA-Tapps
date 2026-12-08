@@ -120,6 +120,35 @@ describe('CoachReportDialog', () => {
     expect(screen.getByRole('button', { name: 'Deck: All decks' })).toBeInTheDocument();
   });
 
+  it('opens on All when the deck has no games in the last 30 days, once, and keeps a period that was picked', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        asked.push(url);
+        return Response.json(url.includes('days=') ? coachData({ games: 0, wins: 0, losses: 0, loss_games: [] }) : coachData());
+      }),
+    );
+    await act(async () => {
+      render(<CoachReportDialog decks={[DECK]} start={{ deck: DECK }} onClose={() => undefined} returnFocus={null} />);
+    });
+    await screen.findByText(/Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games/);
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    // Picked by hand, an empty period stays.
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    await screen.findByText('No games in this period.');
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it("keeps the page's own period even when it holds no games", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(coachData({ games: 0, wins: 0, losses: 0, loss_games: [] }))));
+    await act(async () => {
+      render(<CoachReportDialog decks={[DECK]} start={{ deck: DECK, days: 30 }} onClose={() => undefined} returnFocus={null} />);
+    });
+    await screen.findByText('No games in this period.');
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('cannot download with nothing to include or no games', async () => {
     await open();
     fireEvent.click(screen.getByRole('checkbox', { name: /Summary and matchups/ }));

@@ -69,7 +69,6 @@ import { DeckVisual } from './DeckVisual';
 import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
-import { CoachReportDialog } from '../coach/CoachReportDialog';
 import { copyPlainText } from '../copyText';
 import { LazyDeckShareDialog } from './LazyDeckShareDialog';
 import { deckShareExtrasOf } from './deckShareLauncher';
@@ -655,7 +654,6 @@ export function DeckDetailPage({
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [buyingOpener, setBuyingOpener] = useState<HTMLElement | null>(null);
-  const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
   // Share: its list is asked for as the dialog opens, and the dialog loads only then (as the game page's).
   const [shareExtras, setShareExtras] = useState<Promise<DeckShare | null> | null>(null);
   const [shareDetail, setShareDetail] = useState<DeckDetail | null>(null);
@@ -1386,18 +1384,6 @@ export function DeckDetailPage({
               setShareExtras(null);
             }}
             onClose={() => setShareExtras(null)}
-            onOpenReport={() => {
-              setShareExtras(null);
-              setCoachOpener(shareOpener);
-            }}
-          />
-        ) : null}
-        {coachOpener ? (
-          <CoachReportDialog
-            decks={[deckName]}
-            start={{ deck: deckName, format: filters.format, days: filters.days, since: filters.since, until: filters.until }}
-            onClose={() => setCoachOpener(null)}
-            returnFocus={coachOpener}
           />
         ) : null}
       </Section>

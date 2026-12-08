@@ -10,25 +10,19 @@ vi.mock('../api', async (importOriginal) => {
   return { ...actual, fetchDeckDetail: vi.fn() };
 });
 
-// Stand-ins: the deck Share dialog waits for its list like the real one and can fail; the Deck Report is a plain dialog.
+// A stand-in: the deck Share dialog waits for its list like the real one and can fail.
 const mode = vi.hoisted(() => ({ fail: false }));
 vi.mock('../deckShare/DeckShareDialog', () => ({
-  default: function FakeDeckShareDialog({ share, onReady, onOpenReport }: { share: Promise<DeckShare | null>; onReady?: () => void; onOpenReport: () => void }) {
+  default: function FakeDeckShareDialog({ share, onReady }: { share: Promise<DeckShare | null>; onReady?: () => void }) {
     if (mode.fail) throw new Error('chunk failed');
     const list = use(share);
     useEffect(() => onReady?.(), [onReady]);
     return (
       <div role="dialog" aria-label="Share this deck">
         {list ? `cards: ${list.deck_cards.length}` : 'no list'}
-        <button type="button" onClick={onOpenReport}>
-          Open Deck Report options
-        </button>
       </div>
     );
   },
-}));
-vi.mock('../coach/CoachReportDialog', () => ({
-  CoachReportDialog: () => <div role="dialog" aria-label="Deck Report" />,
 }));
 
 const DETAIL = {
@@ -92,20 +86,6 @@ describe('Share on the deck page', () => {
     await act(async () => answer(new Response(JSON.stringify(LIST), { status: 200 })));
     expect(await screen.findByRole('dialog', { name: 'Share this deck' })).toHaveTextContent('cards: 1');
     expect(button).toHaveAttribute('aria-busy', 'false');
-  });
-
-  it('opens the Deck Report from the PDF tab and closes Share', async () => {
-    stubList(async () => new Response(JSON.stringify(LIST), { status: 200 }));
-    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
-    const share = await screen.findByRole('button', { name: 'Share' });
-    // The dialog waits for its list with use(): click and let it settle inside one act.
-    await act(async () => {
-      fireEvent.click(share);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Deck Report options' }));
-    expect(await screen.findByRole('dialog', { name: 'Deck Report' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: 'Share this deck' })).not.toBeInTheDocument();
   });
 
   it('opens with no list when it cannot be read', async () => {

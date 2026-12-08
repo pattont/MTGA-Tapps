@@ -1,18 +1,15 @@
-import { ClipboardList } from 'lucide-react';
+import { CoachReportForm, type CoachDialogStart } from '../coach/CoachReportDialog';
 
 /**
- * The deck Share dialog's PDF tab. For now it opens the page's Deck Report
- * dialog (closing Share first); the report's options will move in here.
- * Keep this component the tab's whole body, so that swap stays one place.
+ * The deck Share dialog's PDF tab: the Deck Report's own choices and Download
+ * row (`CoachReportForm`), for this deck alone, so the PDF is the one the Deck
+ * Report button on All Decks and All Games makes. The choices scroll; the
+ * Download row stays at the dialog's foot.
  */
-export function DeckReportTab({ onOpenReport }: { onOpenReport: () => void }) {
+export function DeckReportTab({ deck, start, onBusyChange }: { deck: string; start: CoachDialogStart; onBusyChange: (busy: boolean) => void }) {
   return (
-    <div className="deck-share-report">
-      <p>A PDF of this deck&apos;s results: record, matchups, every game with your notes.</p>
-      <button type="button" className="deck-export-button deck-report-button" onClick={onOpenReport}>
-        <ClipboardList aria-hidden="true" />
-        Open Deck Report options
-      </button>
+    <div className="coach-host deck-share-report">
+      <CoachReportForm decks={[deck]} start={start} fixedDeck onBusyChange={onBusyChange} />
     </div>
   );
 }
