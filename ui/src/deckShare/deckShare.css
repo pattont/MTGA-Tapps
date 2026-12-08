@@ -1,7 +1,24 @@
 /* Share this deck (deckShare/DeckShareDialog). Loaded with the dialog's own
-   chunk, on top of the game Share dialog's share.css: the same width, tabs
-   and X composer. One fixed size for every tab; the body scrolls between the
-   fixed head and the dialog's edge when the window is short. */
+   chunk, on top of the game Share dialog's share.css: the same tabs and X
+   composer, in a wider, shorter dialog whose two tabs are each two columns,
+   so neither scrolls in a laptop window (1366x768). One fixed size for both
+   tabs. Under a 1000px window the columns stack and the body scrolls. */
+.deck-manager-modal.share-modal.deck-share-modal {
+  width: min(940px, calc(100% - 32px));
+  height: min(660px, calc(100dvh - 24px));
+}
+
+/* X: the post on the left, the deck's picture and its actions on the right. */
+.share-panel.deck-share-x-panel:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  align-items: stretch;
+  gap: 14px 26px;
+}
+
+.deck-share-x-panel .share-x-text {
+  flex: 1 1 auto;
+}
 
 /* Two tabs: X and PDF. The dialog keeps the game Share dialog's size. */
 .share-tabs.deck-share-tabs {
@@ -33,17 +50,17 @@
 
 .deck-share-file {
   min-width: 0;
+  margin: 0;
   color: var(--subtle);
   font-size: 0.76rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
-  text-align: right;
 }
 
 .deck-share-picture-row {
   display: grid;
-  grid-template-columns: 352px minmax(0, 1fr);
-  align-items: start;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 
 .deck-share-preview {
@@ -89,7 +106,7 @@
 /* PDF: the Deck Report's choices (coach.css) fill the tab. The panel is as
    tall as the dialog's body, the choices scroll inside it and the Download row
    stays at the foot. */
-.share-panel.deck-share-report-panel {
+.share-panel.deck-share-report-panel:not([hidden]) {
   display: block;
   height: 100%;
   padding: 0;
@@ -102,10 +119,25 @@
   min-height: 0;
 }
 
+/* Which games, Privacy and Look on the left; Include, the long one, on the
+   right. The last row takes what Include adds, so the left fields keep their gaps. */
 .deck-share-report .coach-form {
   flex: 1 1 auto;
   min-height: 0;
   padding: 14px var(--share-pad) 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr;
+  align-items: start;
+  column-gap: 30px;
+}
+
+.deck-share-report .coach-form > * {
+  grid-column: 1;
+}
+
+.deck-share-report .coach-form > :nth-child(2) {
+  grid-column: 2;
+  grid-row: 1 / span 4;
 }
 
 .deck-share-report .coach-foot {
@@ -139,4 +171,20 @@
 
 .deck-share-modal .share-pick-tag {
   white-space: nowrap;
+}
+
+@media (max-width: 1000px) {
+  .share-panel.deck-share-x-panel:not([hidden]) {
+    display: flex;
+  }
+
+  .deck-share-report .coach-form {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .deck-share-report .coach-form > :nth-child(2) {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }

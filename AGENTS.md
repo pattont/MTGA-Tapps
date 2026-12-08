@@ -1665,11 +1665,17 @@ Primary code paths:
     only when a report is made.
 - `ui/src/deckShare/` + `src/mtga_tracker/deck_share.py`: **Share this deck**. The deck
   page's gold Share button (`deck-export-button game-share-button`, the game page's look,
-  after Buy on Paper and Copy Arena Deck, where the Deck Report button was) opens a lazy
+  first in the row, before Copy Arena Deck and Buy on Paper) opens a lazy
   `DeckModal` (`DeckShareDialog.tsx`, `components/LazyDeckShareDialog.tsx` through
   `staleBuild.importOrReload`, `ShareErrorBoundary`, busy until `onReady`, "Couldn't open
-  Share" on a failed chunk) of the game dialog's size (it loads `share/share.css` and adds
-  `deckShare.css`), tabs X | PDF (arrow keys, Home, End), focus back to the button. The X
+  Share" on a failed chunk) on the game dialog's styles (it loads `share/share.css` and adds
+  `deckShare.css`) but wider and shorter, 940 by 660 px, with each tab in two columns so
+  neither scrolls in a 1366x768 window (X: the post on the left, the deck's picture and
+  its actions on the right; PDF: Which games, Privacy and Look on the left, Include on
+  the right; under a 1000 px window the columns stack and the body scrolls). A rule that
+  shows a `.share-panel` must carry `:not([hidden])`, or the hidden tab is drawn under the
+  open one. After changing either tab's content, measure both for overflow at 1366x768.
+  Tabs X | PDF (arrow keys, Home, End), focus back to the button. The X
   composer is shared with the game dialog: `share/XPostField.tsx` (`XPostField`, `XGlyph`,
   `Counter`, `CopyButton`, `FieldWarning`; ids by `idPrefix`, the game's "share") and
   `share/useCopied.ts`; the game dialog's markup and behaviour are unchanged. The words come

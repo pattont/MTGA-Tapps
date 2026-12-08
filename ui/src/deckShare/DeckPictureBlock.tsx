@@ -176,7 +176,6 @@ export function DeckPictureBlock({
     <section className="deck-share-picture" aria-labelledby="deck-share-picture-label">
       <div className="share-field-head">
         <h4 id="deck-share-picture-label">The deck</h4>
-        <span className="share-field-right deck-share-file">Saved as {fileBase}.png</span>
       </div>
       <div className="deck-share-picture-row">
         <canvas
@@ -207,6 +206,7 @@ export function DeckPictureBlock({
               ? 'X cannot take a picture from a link. Copy it here, then paste it into your post.'
               : 'X cannot take a picture from a link. Save it here, then add it to your post.'}
           </p>
+          <p className="deck-share-file">Saved as {fileBase}.png</p>
         </div>
       </div>
       {status.kind === 'error' ? (

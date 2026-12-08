@@ -172,7 +172,7 @@ export default function DeckShareDialog({
       </div>
 
       <div className="share-panels">
-        <section className="share-panel share-panel-fill" id="deck-share-panel-x" role="tabpanel" aria-labelledby="deck-share-tab-x" hidden={tab !== 'x'}>
+        <section className="share-panel share-panel-fill deck-share-x-panel" id="deck-share-panel-x" role="tabpanel" aria-labelledby="deck-share-tab-x" hidden={tab !== 'x'}>
           <XPostField
             idPrefix="deck-share"
             list={list}
