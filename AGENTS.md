@@ -1663,9 +1663,63 @@ Primary code paths:
     Mana symbol font cut to the cost symbols, in `ui/src/share/pdf/fonts/`, both SIL OFL
     1.1 with their licence files beside them; Vite emits them as separate assets fetched
     only when a report is made.
+- `ui/src/deckShare/` + `src/mtga_tracker/deck_share.py`: **Share this deck**. The deck
+  page's gold Share button (`deck-export-button game-share-button`, the game page's look,
+  after Buy on Paper and Copy Arena Deck, where the Deck Report button was) opens a lazy
+  `DeckModal` (`DeckShareDialog.tsx`, `components/LazyDeckShareDialog.tsx` through
+  `staleBuild.importOrReload`, `ShareErrorBoundary`, busy until `onReady`, "Couldn't open
+  Share" on a failed chunk) of the game dialog's size (it loads `share/share.css` and adds
+  `deckShare.css`), tabs X | PDF (arrow keys, Home, End), focus back to the button. The X
+  composer is shared with the game dialog: `share/XPostField.tsx` (`XPostField`, `XGlyph`,
+  `Counter`, `CopyButton`, `FieldWarning`; ids by `idPrefix`, the game's "share") and
+  `share/useCopied.ts`; the game dialog's markup and behaviour are unchanged. The words come
+  from the deck page's payload as loaded, read once (no request): `deckFacts.ts` (pure:
+  `deckShareFacts(detail, filters, grouping)`: the record, `formatOf` (one format's
+  `formatInfo` words, else the base every label shares, "Standard", else none), `periodOf`
+  (the page's days or From–To in words), best and toughest from `buildSingleDeckGrid` +
+  `matchupHighlights` at `DECK_HIGHLIGHT_MIN_GAMES` with the page's stored grouping
+  (`readGrouping`), the deck payload's `play_draw` (`dashboard._play_draw_record`:
+  `{play, draw}` games, wins, losses by `participants.went_first`), `cleanDeckName`;
+  `winRate` is null under `RATE_MIN_DECIDED` 5 decided games) and `deckTemplates.ts`
+  (pure: Record (default), Matchups (only with a best), Play and draw (5 decided games a
+  side); under `RECORD_MIN_DECIDED` 3 decided games only "I've been playing <deck>"; each
+  fits 280 with both lines on, the deck name cut at a word with "…", a post that cannot fit
+  is left out; draws in no rate; `deckSummaryParts` for the subtitle and the picture's line).
+  The picture (`DeckPictureBlock.tsx`, "The deck" under the composer): a 1600×900 canvas,
+  always the dark palette, previewed at 352 px; **Copy picture** (`navigator.clipboard.write`
+  with a promised `image/png` `ClipboardItem`, hidden where `canCopyPicture()` is false),
+  **Save picture** (`<deckPictureFileBase>.png`: `share/fileName.deckPictureFileBase`,
+  `<deck>-deck-<list day>`, tags kept, accents removed, "Saved as" shown) and **Copy deck
+  list** (the page's Arena export through `copyText.copyPlainText`, which Copy Arena Deck
+  uses too); both picture buttons wait at most `PICTURE_WAIT_MS` (3 s) for card images and
+  draw what has loaded; a failure is a plain line, never an alert. `pictureLayout.ts` (pure,
+  tested: every box inside `PICTURE_MARGIN` 48, nothing overlapping): stacks as
+  `gameDeck.ts` groups and orders them (`deckStacks`, `splitColumns`), only the title bar
+  showing (`STRIP_RATIO`, the page's `--deck-strip`) and the last card whole, the count in a
+  gutter, one-column groups sharing a column when the height allows, the card width the
+  largest over every column cut (at most `MAX_CARD_WIDTH` 236); the sideboard beside them
+  as a list of name strips (pictures that small cannot be read). Under `MIN_CARD_WIDTH`
+  (165, a 100-card Brawl deck or a draft pool) the whole picture is a list: the commander
+  whole on the left, then name strips (count, name, cost, the card's art behind) under the
+  type headings, the largest row that fits, a group kept whole when it fits a column. A name
+  comes before its cost: the cost is dropped before the name is cut. `pictureComposer.ts`
+  draws it (`canvas2d.ts`' `roundRect` / `ellipsize` / `drawCardImage`, shared with the
+  replay's `frameComposer.ts`; mana symbols from `/icons/*.svg`), loading cards.scryfall.io
+  images with CORS: the payload's local urls, else `cardImageBatch.requestCardImage`
+  (batched, never a request a card); a card without an image is a name-and-cost strip.
+  Data: `GET /api/deck/share?deck=&format=&days=&since=&until=` (`deck_share.py`,
+  read-only, no network, through `cached_response`; 400 without `deck`): the deck's list as
+  Copy Arena Deck picks it (`_deck_export_snapshot`'s `source_game_id`), read with the game
+  page's `_game_deck_cards` (commanders from `participant_commanders`) and
+  `_local_card_images`, plus `card_mana` and `list_date`; an empty list for a deck without
+  one. Asked for only when Share is clicked (`components/deckShareLauncher.ts`, the game's
+  `SHARE_EXTRAS_TIMEOUT_MS`, null on failure). The PDF tab is `DeckReportTab.tsx`, one
+  component: a line and **Open Deck Report options**, which closes Share and opens the
+  page's `CoachReportDialog` (its options will move into the tab). Keep the dialog reachable
+  only through the lazy wrapper's dynamic `import()` (`deckShare/chunk.test.ts`).
 - `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` (a `DeckModal`,
-  opened by a Deck Report button beside Copy Arena Deck on the deck page and in the row
-  right above the table on All Decks and All Games, the shared export button in Deck
+  opened from the PDF tab of the deck page's Share (Open Deck Report options) and by a Deck
+  Report button in the row right above the table on All Decks and All Games, the shared export button in Deck
   Manager's orange, `.deck-report-button` (`--deck-manager-accent`): gold stays Copy
   Arena Deck's, green Buy on Paper's): deck (`components/DeckSelect.tsx`, FilterBar's
   searchable picker, "All decks" first, with `floating`: its list is `position: fixed`

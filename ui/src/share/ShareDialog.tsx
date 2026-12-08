@@ -4,7 +4,7 @@
  * the links open X's composer and YouTube's upload page for you to finish.
  * Lazy-loaded by the game page, so none of this is in the main bundle.
  */
-import { Check, Copy, Download, FileText } from 'lucide-react';
+import { Download, FileText } from 'lucide-react';
 import { use, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ReplayUnavailableError, fetchReplay, type AiSavedReview, type GameDetail, type GameShare } from '../api';
 import { fetchGameReviews } from '../ai/aiApi';
@@ -36,16 +36,9 @@ import {
   youtubeTitle,
 } from './templates';
 import { videoLengths } from './videoLengths';
-import {
-  X_POST_LIMIT,
-  YOUTUBE_UPLOAD_URL,
-  composePost,
-  postCore,
-  validLink,
-  xIntentUrl,
-  xLength,
-  type PostOptions,
-} from './xPost';
+import { useCopied } from './useCopied';
+import { CopyButton, Counter, FieldWarning, XGlyph, XPostField } from './XPostField';
+import { YOUTUBE_UPLOAD_URL, composePost, postCore, validLink, type PostOptions } from './xPost';
 import './share.css';
 
 type Tab = 'x' | 'youtube' | 'pdf';
@@ -97,17 +90,6 @@ function previewOf(review: AiSavedReview): PdfPreviewReview {
   };
 }
 
-const X_PATH =
-  'M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z';
-
-function XGlyph({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={X_PATH} fill="currentColor" />
-    </svg>
-  );
-}
-
 function YouTubeGlyph({ play = 'var(--panel)' }: { play?: string }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -115,79 +97,6 @@ function YouTubeGlyph({ play = 'var(--panel)' }: { play?: string }) {
       <path d="m10 9 5 3-5 3z" fill={play} />
     </svg>
   );
-}
-
-/** A count against a limit, with X's ring when `ring` is set. */
-function Counter({ count, limit, ring = false }: { count: number; limit: number; ring?: boolean }) {
-  const over = count > limit;
-  const warn = !over && count > limit - 20;
-  const fmt = (n: number) => n.toLocaleString('en-US');
-  return (
-    <span className={['share-count', over ? 'is-over' : '', warn ? 'is-warn' : ''].filter(Boolean).join(' ')}>
-      {ring ? (
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <circle className="share-count-track" cx="10" cy="10" r="8" fill="none" strokeWidth="2.5" />
-          <circle
-            className="share-count-ring"
-            cx="10"
-            cy="10"
-            r="8"
-            fill="none"
-            strokeWidth="2.5"
-            strokeDasharray="50.27"
-            strokeDashoffset={50.27 * (1 - Math.min(1, count / limit))}
-          />
-        </svg>
-      ) : null}
-      <span>
-        {fmt(count)} / {fmt(limit)}
-      </span>
-    </span>
-  );
-}
-
-function useCopied(): [string | null, (key: string, text: string, field?: HTMLInputElement | HTMLTextAreaElement | null) => void] {
-  const [copied, setCopied] = useState<string | null>(null);
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  const copy = (key: string, text: string, field?: HTMLInputElement | HTMLTextAreaElement | null) => {
-    const done = () => {
-      setCopied(key);
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(null), 1600);
-    };
-    const fallback = () => {
-      if (!field) return;
-      field.select();
-      try {
-        if (document.execCommand('copy')) done();
-      } catch {
-        // Nothing more to try: the text is selected for a manual copy.
-      }
-    };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback);
-    else fallback();
-  };
-  return [copied, copy];
-}
-
-function CopyButton({ copied, label, onClick, small = false }: { copied: boolean; label: string; onClick: () => void; small?: boolean }) {
-  return (
-    <button type="button" className={['deck-neutral-button', 'share-copy', small ? 'share-copy-small' : '', copied ? 'is-copied' : ''].filter(Boolean).join(' ')} onClick={onClick}>
-      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      <span aria-live="polite">{copied ? 'Copied' : label}</span>
-    </button>
-  );
-}
-
-function FieldWarning({ id, text }: { id: string; text: string }) {
-  return text ? (
-    <p className="share-warn" id={id} role="alert">
-      {text}
-    </p>
-  ) : null;
 }
 
 export default function ShareDialog({
@@ -263,8 +172,6 @@ export default function ShareDialog({
   const options: PostOptions = { link, brandLine, hashtag };
   const [xText, setXText] = useState(() => composePost(suggestions(game, true)[0]?.text ?? '', options));
   const xTextRef = useRef<HTMLTextAreaElement>(null);
-  const pickRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const xCount = xLength(xText);
 
   // YouTube
   const [ytTitle, setYtTitle] = useState(() => youtubeTitle(game, true));
@@ -413,15 +320,6 @@ export default function ShareDialog({
   function choose(index: number, nextList = list, opts = options) {
     setPick(index);
     setXText(composePost(nextList[index]?.text ?? '', opts));
-  }
-
-  function onPickKey(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-    event.preventDefault();
-    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
-    const next = (Math.max(0, pick) + step + list.length) % list.length;
-    choose(next);
-    pickRefs.current[next]?.focus();
   }
 
   function onXText(value: string) {
@@ -617,60 +515,19 @@ export default function ShareDialog({
               />
             </div>
           </ShareVideoBlock>
-          <div className="share-post share-grow">
-            <div className="share-field-head">
-              <h4 id="share-post-label">Post</h4>
-              <span className="share-field-right">
-                <Counter count={xCount} limit={X_POST_LIMIT} ring />
-              </span>
-            </div>
-            <div className="share-picks" role="radiogroup" aria-label="Suggested posts" onKeyDown={onPickKey}>
-              {list.map((item, index) => (
-                <button
-                  key={item.tag}
-                  ref={(node) => {
-                    pickRefs.current[index] = node;
-                  }}
-                  type="button"
-                  role="radio"
-                  aria-checked={index === pick}
-                  tabIndex={index === Math.max(0, pick) ? 0 : -1}
-                  className="share-pick"
-                  title={item.text}
-                  onClick={() => choose(index)}
-                >
-                  <span className="share-pick-tag">{item.tag}</span>
-                  <span className="share-pick-text">{item.text.replace(/\n+/g, ' ')}</span>
-                </button>
-              ))}
-            </div>
-            <textarea
-              ref={xTextRef}
-              className="share-area share-x-text"
-              aria-labelledby="share-post-label"
-              aria-describedby={xCount > X_POST_LIMIT ? 'share-x-over' : undefined}
-              value={xText}
-              onChange={(event) => onXText(event.target.value)}
-            />
-            <div className="share-x-row">
-              <div className="share-x-options">
-                <FeatureSwitch label="@tappstracker line" checked={brandLine} busy={false} onChange={(on) => setPostOption('brandLine', on)} text="@tappstracker line" />
-                <FeatureSwitch label="#MTGArena" checked={hashtag} busy={false} onChange={(on) => setPostOption('hashtag', on)} text="#MTGArena" />
-              </div>
-              <div className="share-x-buttons">
-                <CopyButton copied={copied === 'x'} label="Copy text" onClick={() => copy('x', xText, xTextRef.current)} />
-                <a className="share-open-x" href={xIntentUrl(xText)} target="_blank" rel="noopener noreferrer">
-                  <XGlyph />
-                  <span>Open X</span>
-                </a>
-              </div>
-            </div>
-            <FieldWarning
-              id="share-x-over"
-              // The same words for as long as it is over, so it is announced once, not on every key.
-              text={xCount > X_POST_LIMIT ? "Over X's 280-character limit: X opens, but asks you to shorten it before posting." : ''}
-            />
-          </div>
+          <XPostField
+            list={list}
+            pick={pick}
+            onChoose={(index) => choose(index)}
+            text={xText}
+            textRef={xTextRef}
+            onText={onXText}
+            brandLine={brandLine}
+            hashtag={hashtag}
+            onOption={setPostOption}
+            copied={copied === 'x'}
+            onCopy={() => copy('x', xText, xTextRef.current)}
+          />
         </section>
 
         <section className="share-panel share-panel-fill" id="share-panel-youtube" role="tabpanel" aria-labelledby="share-tab-youtube" hidden={tab !== 'youtube'}>

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mtga_tracker import coach_report, dashboard, review, review_store
+from mtga_tracker import coach_report, dashboard, deck_share, review, review_store
 from tests.test_dashboard import _sample_dashboard_db
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -162,6 +162,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "trend": dashboard.dashboard_snapshot(db_path, trend_days=0),
                     "games": dashboard.all_games(db_path),
                     "deck": dashboard.deck_detail(db_path, "Boros Mouse"),
+                    "deck_share": deck_share.deck_share(db_path, "Boros Mouse"),
                     "game": dashboard.game_detail(db_path, "game-1"),
                     "opponents": dashboard.opponents_list(db_path),
                     "matchup": dashboard.matchup_detail(db_path, "Red Burn"),

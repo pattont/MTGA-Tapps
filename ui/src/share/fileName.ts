@@ -138,3 +138,15 @@ export function gamesFileBase(facts: GamesFileFacts): string {
   const date = dated ? isoDay(facts.newestGame) : undefined;
   return safeFileBase(['games', deck, range, result, date].filter(Boolean).join('-')) ?? 'games';
 }
+
+/**
+ * A deck picture's name, without the extension: `<deck>-deck-<yyyy-mm-dd>`,
+ * the deck as it is named (its tags kept, as `coachFileBase` keeps them;
+ * accents removed) and the day of the list it shows. "my-deck" without a name,
+ * and no day without a date. Never a player's name: the deck is the player's own.
+ */
+export function deckPictureFileBase({ deck, date }: { deck: string | null | undefined; date: string | null | undefined }): string {
+  const name = slugPart(deck) || 'my-deck';
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(date ?? '')?.[0];
+  return safeFileBase([name, 'deck', day].filter(Boolean).join('-')) ?? 'deck';
+}

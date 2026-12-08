@@ -77,6 +77,10 @@ kept on top or bottomed, with the choices recorded in the timeline.
 report from the **Share** button on its page, with the opponent's name hidden
 unless you choose otherwise. See [Share a game](#share-a-game).
 
+**Share a deck.** Post a deck's record to X with a picture of the deck to paste
+in, or open its Deck Report, from the **Share** button on the deck page. See
+[Share a deck](#share-a-deck).
+
 **Replay (beta).** Watch a completed game on a 3D table with card art, both
 players' zones, the stack, life totals, an action log and turn controls.
 New games tracked with replay capture show **Recorded** detail; older saved
@@ -417,6 +421,31 @@ names a turn, and the report says where its turn table stops (or leaves out a
 table that belongs to another game). Nothing is posted for you: X and YouTube
 open in a new tab with the text ready, and you finish there. A link that ends
 in `?share=1` (`#/game/<id>?share=1`) opens a game page with the dialog showing.
+
+## Share a deck
+
+Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
+**Share this deck** with two tabs:
+
+- **X**: up to three suggested posts written from the deck page's own figures
+  and filters (your record with the deck, your best and toughest matchup, your
+  win rate on the play and on the draw), with the same box, character count,
+  switches, **Copy text** and **Open X** as Share a game. A win rate is only
+  given over five or more decided games; with fewer than three decided games
+  the post just names the deck.
+- **The deck**: X cannot take a picture from a link, so the dialog draws one: a
+  1600×900 picture with the deck's name, colors, format, record and win rate,
+  the main deck in stacks by card type (as Your Deck on a game page shows it)
+  and the sideboard beside it. A deck too big for stacks, such as a 100-card
+  Brawl deck, becomes a list with the commander whole. **Copy picture** puts it
+  on the clipboard to paste into your post (where the browser allows it),
+  **Save picture** downloads it, named after the deck and the day of its list,
+  and **Copy deck list** copies the same Arena list as Copy Arena Deck. Cards
+  whose image cannot be loaded are drawn as their name and cost.
+- **PDF**: opens the [Deck Report](#deck-report-and-games-report)'s options.
+
+The picture shows the deck's newest list among the games the page is filtered
+to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
@@ -828,8 +857,8 @@ costs, the checks on each answer and the settings.
 Two PDFs made on your computer, with no AI and nothing uploaded. Both hide
 opponents' names unless you untick it, and come in Dark or Light.
 
-**Deck Report.** A **Deck Report** button on each deck page, on All Decks and
-on All Games makes a PDF of a deck's results (or every deck's), to share with a
+**Deck Report.** A **Deck Report** button on All Decks and on All Games (and
+the PDF tab of a deck page's **Share**) makes a PDF of a deck's results (or every deck's), to share with a
 friend or someone helping you improve. Choose the games by period or as your
 newest 10, 25, 50 or 100. Page 1 has your record, what stands out, your
 matchups and draw quality; for one deck, its deck list (type counts, a mana
@@ -957,6 +986,10 @@ Network requests are limited to the features that use them:
   travels in the **Open X** link's address, so X receives it only then. The PDF
   report fetches its card images from Scryfall by printing (set and number) or
   card name, nothing else about the game.
+- Share a deck sends nothing by itself either: **Open X** works the same way,
+  and the deck picture is drawn in your browser. Card images the tracker does
+  not already know are asked of Scryfall by card name, in batches, never one
+  request a card.
 
 Normal card identification uses Arena's own local card database
 (`Raw_CardDatabase_*.mtga`, found through Arena's log header and Steam/Epic
@@ -1014,7 +1047,7 @@ passed for that run.
 | --- | --- |
 | `#/` | Overview: metrics, best deck, trends, ranked progress, recent games, decks, matchups, Brawl |
 | `#/live` | Live Scoreboard: the current game, today's record and games, play-by-play |
-| `#/deck/<name>` | Deck drill-down: cards, mulligans, versions, land stats, streaks, matchups, vs-colors, commanders |
+| `#/deck/<name>` | Deck drill-down: cards, mulligans, versions, land stats, streaks, matchups, vs-colors, commanders; Share |
 | `#/game/<id>` | Game detail: draw quality, life chart, opening hand, your deck, the AI Coach and your notes, timeline; Share |
 | `#/card/<name>` | Card drill-down: by-deck performance, repeat draws, opener impact |
 | `#/games` | Every tracked game with deck picker, color filters, format pills and period filter; Edit to delete games, Deck Report and Games Report |
@@ -1033,7 +1066,7 @@ passed for that run.
 | `#/reset` | Reset tracker data: what a reset deletes and keeps, and the reset itself |
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
-`/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/decks`, `/api/opponents`,
+`/api/deck/share`, `/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/decks`, `/api/opponents`,
 `/api/opponent`, `/api/matchup`, `/api/matchup/sideboard`, `/api/sideboard-plans`, `/api/replay-bookmarks`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/review`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
 actions save game notes/tags
 (`/api/game/annotation`), review reasons (`/api/game/reasons`, `/api/review/reasons`,

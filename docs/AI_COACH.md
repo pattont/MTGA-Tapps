@@ -40,7 +40,7 @@ in [the plans index](plans/INDEX.md).
   <name>**, against that opponent deck only). It needs 3 or more losses in scope; with
   fewer the section is not shown.
 - **Deck Report.** A PDF made in the browser for a deck (or all decks) and a period, from
-  the **Deck Report** button on a deck page (beside Copy Arena Deck) and on All Games. It
+  the **PDF** tab of a deck page's **Share** and the **Deck Report** button on All Games. It
   uses no AI and works with every AI switch off. Only its **Saved AI Coach answers** option
   follows the AI switches (see [The deck report](#the-deck-report)).
 - **The game report.** Game Detail's **Share → PDF** prints a game's saved AI Coach answer

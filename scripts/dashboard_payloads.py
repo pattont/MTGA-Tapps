@@ -195,6 +195,16 @@ def build_requests(
         requests.append(
             ("deck.format", lambda: d.deck_detail(db_path, top_deck, fmt=top_format)),
         )
+    # The deck page's Share picture (a checkout from before it has none).
+    try:
+        from mtga_tracker import deck_share
+    except ImportError:
+        deck_share = None
+    if deck_share is not None and top_deck:
+        requests.append(("deck-share.deck", lambda: deck_share.deck_share(db_path, top_deck)))
+        requests.append(
+            ("deck-share.days-30", lambda: deck_share.deck_share(db_path, top_deck, days=30))
+        )
     for game_id in _spread(games, sample):
         requests.append(
             (f"game.{_slug(game_id)}", lambda game_id=game_id: d.game_detail(db_path, game_id))

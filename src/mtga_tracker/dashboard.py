@@ -4677,6 +4677,32 @@ def _deck_commanders(
     ]
 
 
+def _play_draw_record(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
+    """Games, wins and losses on the play and on the draw (``participants.went_first``)
+    of the games in view; games with no known turn order are in neither. The deck
+    page's Share post reads it."""
+    row = conn.execute(
+        f"""
+        SELECT
+          SUM(p.went_first = 1),
+          SUM(p.went_first = 1 AND g.outcome = 'win'),
+          SUM(p.went_first = 1 AND g.outcome = 'loss'),
+          SUM(p.went_first = 0),
+          SUM(p.went_first = 0 AND g.outcome = 'win'),
+          SUM(p.went_first = 0 AND g.outcome = 'loss')
+        FROM games g
+        JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+        WHERE {where}
+        """,
+        params,
+    ).fetchone()
+    values = [int(value or 0) for value in row]
+    return {
+        "play": {"games": values[0], "wins": values[1], "losses": values[2]},
+        "draw": {"games": values[3], "wins": values[4], "losses": values[5]},
+    }
+
+
 def deck_detail(
     db_path: Path = DEFAULT_DB_PATH,
     deck_name: str = "(unknown)",
@@ -4706,6 +4732,7 @@ def deck_detail(
             deck_params,
         ).fetchone()[0]
         profile = _games_profile(conn, where, params)
+        play_draw = _play_draw_record(conn, where, params)
         combat_rows = _combat_deck_rows(conn, where, params)
         combat_profile = combat_rows[0] if combat_rows else None
         interaction_profile = _interaction_deck_profile(conn, where, params)
@@ -5089,6 +5116,7 @@ def deck_detail(
         "deck_export": deck_export,
         "summary": summary,
         "profile": profile,
+        "play_draw": play_draw,
         "combat_profile": combat_profile,
         "interaction_profile": interaction_profile,
         "played_mana": played_mana,
@@ -9722,6 +9750,43 @@ class DashboardHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _send_deck_share(self, parsed: Any) -> None:
+        """GET /api/deck/share?deck=<name>[&format=&days=&since=&until=]: the deck
+        picture's list (``deck_share.py``). A deck with no list answers an empty one."""
+        from .deck_share import deck_share
+
+        no_store = {"Cache-Control": "no-store"}
+        text_type = "text/plain; charset=utf-8"
+        query = parse_qs(parsed.query)
+        common = _parse_common_filters(query)
+        deck_name = common["deck"]
+        if not deck_name:
+            _send_bytes(self, 400, b"Missing required query parameter: deck", text_type, no_store)
+            return
+        try:
+            body = cached_response(
+                self.db_path,
+                "/api/deck/share",
+                parsed.query,
+                lambda: render_snapshot_json(
+                    deck_share(
+                        self.db_path,
+                        deck_name,
+                        fmt=common["fmt"],
+                        days=common["days"],
+                        since=common["since"],
+                        until=common["until"],
+                    )
+                ),
+            )
+        except FileNotFoundError as exc:
+            _send_bytes(self, 404, str(exc).encode("utf-8"), text_type, no_store)
+            return
+        except Exception as exc:  # noqa: BLE001 - report, never crash the server
+            _send_bytes(self, 500, str(exc).encode("utf-8"), text_type, no_store)
+            return
+        _send_bytes(self, 200, body, "application/json; charset=utf-8", no_store)
+
     def _send_game_share(self, parsed: Any) -> None:
         """GET /api/game/share?id=<game_id>: the game report's extras (``game_share.py``)."""
         from .game_share import game_share
@@ -10124,6 +10189,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if request_path == "/api/game/share":
             self._send_game_share(parsed)
+            return
+        if request_path == "/api/deck/share":
+            self._send_deck_share(parsed)
             return
         if request_path == "/api/replay":
             self._send_replay(parsed)

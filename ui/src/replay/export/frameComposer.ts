@@ -7,6 +7,7 @@
  * them onto the video.
  */
 import { PRODUCT_DOMAIN, PRODUCT_NAME } from '../../branding';
+import { CANVAS_FONT as FONT, drawCardImage, ellipsize, roundRect } from '../../canvas2d';
 import { formatCardName } from '../../format';
 import type { LogItem, LogPart } from '../logText';
 import { formatClock } from '../logText';
@@ -170,36 +171,12 @@ const COLORS = {
   unknown: '#2bb3a3',
 } as const;
 
-const FONT = '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif';
 
 const EXIT_STAMPS = {
   resolved: { text: 'RESOLVED', color: '#2bb3a3' },
   countered: { text: 'COUNTERED', color: '#e5484d' },
   fizzled: { text: 'FIZZLED', color: '#f0c674' },
 } as const;
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let lo = 0;
-  let hi = text.length;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (ctx.measureText(`${text.slice(0, mid)}…`).width <= maxWidth) lo = mid;
-    else hi = mid - 1;
-  }
-  return `${text.slice(0, lo).trimEnd()}…`;
-}
 
 function drawPill(
   ctx: CanvasRenderingContext2D,
@@ -390,24 +367,6 @@ export function stackRects(layout: FrameLayout, items: readonly FrameStackItem[]
     y += h + gap;
   });
   return rects;
-}
-
-function drawCardImage(ctx: CanvasRenderingContext2D, image: CanvasImageSource | null, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.save();
-  roundRect(ctx, x, y, w, h, r);
-  ctx.clip();
-  if (image) {
-    try {
-      ctx.drawImage(image, x, y, w, h);
-    } catch {
-      ctx.fillStyle = '#1b222c';
-      ctx.fillRect(x, y, w, h);
-    }
-  } else {
-    ctx.fillStyle = '#1b222c';
-    ctx.fillRect(x, y, w, h);
-  }
-  ctx.restore();
 }
 
 function drawStack(ctx: CanvasRenderingContext2D, layout: FrameLayout, items: readonly FrameStackItem[], colors: FrameInput['colors']): StackRect[] {

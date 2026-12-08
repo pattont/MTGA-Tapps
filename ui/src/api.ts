@@ -851,6 +851,18 @@ export interface DeckModeSplits {
   };
 }
 
+export interface DeckPlayDrawSide {
+  games: number;
+  wins: number;
+  losses: number;
+}
+
+/** The deck's games by turn order; games with no known turn order are in neither. */
+export interface DeckPlayDraw {
+  play: DeckPlayDrawSide;
+  draw: DeckPlayDrawSide;
+}
+
 export interface DeckDetail {
   deck_name: string;
   deck_visual: DeckVisual;
@@ -865,6 +877,8 @@ export interface DeckDetail {
   deck_export: DeckExport;
   summary: Summary;
   profile: DeckProfile;
+  /** Games, wins and losses on the play and on the draw (absent from an older tracker). */
+  play_draw?: DeckPlayDraw | null;
   combat_profile: CombatDeckRow | null;
   interaction_profile?: DeckInteractionProfile | null;
   played_mana?: DeckPlayedMana | null;
@@ -1437,6 +1451,36 @@ export interface GameShare<F = unknown> {
   cards: Record<string, { image_url: string | null; art_url: string | null; print: string | null }>;
   art: { player: string | null; opponent: string | null };
   facts: Record<string, F>;
+}
+
+/**
+ * `GET /api/deck/share` (`src/mtga_tracker/deck_share.py`): the deck's newest
+ * registered list in view, as the game page reads a game's deck, for the
+ * deck page's Share picture. An empty list when the deck has none.
+ */
+export interface DeckShare {
+  deck_name: string;
+  source_game_id: string | null;
+  /** The day the list's game started (YYYY-MM-DD). */
+  list_date: string | null;
+  deck_cards: GameDeckCardRow[];
+  deck_card_images: Record<string, string>;
+  card_mana: CardManaMap;
+}
+
+export async function fetchDeckShare(
+  deckName: string,
+  filters: SnapshotFilters = {},
+  signal?: AbortSignal,
+): Promise<DeckShare> {
+  const params = new URLSearchParams({ deck: deckName });
+  if (filters.format) params.set('format', filters.format);
+  if (filters.days) params.set('days', String(filters.days));
+  if (filters.since) params.set('since', filters.since);
+  if (filters.until) params.set('until', filters.until);
+  const response = await fetch(`/api/deck/share?${params.toString()}`, { signal });
+  if (!response.ok) throw new Error(`Dashboard API returned ${response.status}`);
+  return response.json() as Promise<DeckShare>;
 }
 
 /** Thrown by fetchGameShare for a game the tracker has no record of. */

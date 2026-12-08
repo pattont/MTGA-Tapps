@@ -1,0 +1,103 @@
+/* Share this deck (deckShare/DeckShareDialog). Loaded with the dialog's own
+   chunk, on top of the game Share dialog's share.css: the same width, tabs
+   and X composer. One fixed size for every tab; the body scrolls between the
+   fixed head and the dialog's edge when the window is short. */
+
+/* Two tabs: X and PDF. The dialog keeps the game Share dialog's size. */
+.share-tabs.deck-share-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.deck-share-summary {
+  overflow-wrap: anywhere;
+}
+
+/* A record or rate never breaks inside itself: the line wraps between its parts. */
+.deck-share-summary-part {
+  white-space: nowrap;
+}
+
+.deck-share-summary-deck {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.deck-share-modal .share-x-text {
+  min-height: 96px;
+}
+
+/* The deck: the picture's preview beside its three actions. */
+.deck-share-picture {
+  flex: 0 0 auto;
+}
+
+.deck-share-file {
+  min-width: 0;
+  color: var(--subtle);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.deck-share-picture-row {
+  display: grid;
+  grid-template-columns: 352px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.deck-share-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #101418;
+}
+
+.deck-share-picture-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.deck-share-picture-actions .share-copy {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.deck-share-picture-actions .share-copy:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.deck-share-picture-note,
+.deck-share-picture-none {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.deck-share-picture-none {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+/* PDF: one line and the button that opens the Deck Report's options. */
+.deck-share-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.deck-share-report p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}

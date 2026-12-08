@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChartNoAxesCombined,
   Check,
-  ClipboardList,
   Clock,
   Copy,
   Crosshair,
@@ -12,6 +11,7 @@ import {
   Play,
   RefreshCw,
   Repeat,
+  Share2,
   Swords,
   Timer,
   TrendingDown,
@@ -26,6 +26,7 @@ import {
   type DeckGameRow,
   type DeckInteractionSide,
   type DeckPlayedManaSeat,
+  type DeckShare,
   type DeckVersionRow,
   type MulliganRow,
   type OpponentColorRow,
@@ -69,6 +70,9 @@ import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
+import { copyPlainText } from '../copyText';
+import { LazyDeckShareDialog } from './LazyDeckShareDialog';
+import { deckShareExtrasOf } from './deckShareLauncher';
 import { parseDeckFinderImport } from '../deckFinderImport';
 import { ManaReadinessTable } from './ManaReadinessTable';
 import { OpponentsSection } from './OpponentsSection';
@@ -652,6 +656,22 @@ export function DeckDetailPage({
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [buyingOpener, setBuyingOpener] = useState<HTMLElement | null>(null);
   const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
+  // Share: its list is asked for as the dialog opens, and the dialog loads only then (as the game page's).
+  const [shareExtras, setShareExtras] = useState<Promise<DeckShare | null> | null>(null);
+  const [shareDetail, setShareDetail] = useState<DeckDetail | null>(null);
+  const [shareOpener, setShareOpener] = useState<HTMLElement | null>(null);
+  const [shareReady, setShareReady] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
+  const [shareAttempt, setShareAttempt] = useState(0);
+  const markShareReady = useCallback(() => setShareReady(true), []);
+  const openShareDialog = (opener: HTMLElement | null, shown: DeckDetail) => {
+    setShareOpener(opener);
+    setShareDetail(shown);
+    setShareFailed(false);
+    setShareReady(false);
+    setShareAttempt((n) => n + 1);
+    setShareExtras(deckShareExtrasOf(deckName, filters));
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -808,21 +828,7 @@ export function DeckDetailPage({
       return;
     }
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(deckExport.text);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = deckExport.text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        const copied = document.execCommand('copy');
-        textarea.remove();
-        if (!copied) {
-          throw new Error('Clipboard copy failed');
-        }
-      }
+      await copyPlainText(deckExport.text);
       setCopyStatus('copied');
       window.setTimeout(() => setCopyStatus('idle'), 1800);
     } catch {
@@ -848,19 +854,21 @@ export function DeckDetailPage({
     </button>
   );
 
-  // Page actions at the top right: Buy on Paper first, then the Arena copy and the deck report.
+  // Page actions at the top right: Buy on Paper first, then the Arena copy and Share (the deck report is in Share's PDF tab).
   const deckActions = (
     <>
       <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
       {copyDeckButton}
       <button
-        className="deck-export-button deck-report-button"
+        className="deck-export-button game-share-button"
         type="button"
-        title="A PDF of this deck's results and losses to share with a friend or someone helping you improve"
-        onClick={(event) => setCoachOpener(event.currentTarget)}
+        aria-haspopup="dialog"
+        aria-busy={shareExtras !== null && !shareReady}
+        title="A post for X with a picture of the deck, and the deck's PDF report"
+        onClick={(event) => openShareDialog(event.currentTarget, detail)}
       >
-        <ClipboardList aria-hidden="true" />
-        Deck Report
+        {shareExtras !== null && !shareReady ? <span className="game-share-spinner" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
+        Share
       </button>
     </>
   );
@@ -1031,6 +1039,11 @@ export function DeckDetailPage({
           <div className="filter-bar-trailing">{deckActions}</div>
         </div>
       )}
+      {shareFailed ? (
+        <p className="game-share-error" role="alert">
+          Couldn&apos;t open Share. Reload the page and try again.
+        </p>
+      ) : null}
 
       <section className="metric-grid metric-grid-deck" aria-label="Deck metrics">
         {metrics.map((metric) => (
@@ -1358,6 +1371,25 @@ export function DeckDetailPage({
             sections={buySections}
             onClose={() => setBuyingOpener(null)}
             returnFocus={buyingOpener}
+          />
+        ) : null}
+        {shareExtras && shareDetail ? (
+          <LazyDeckShareDialog
+            attempt={shareAttempt}
+            detail={shareDetail}
+            filters={filters}
+            share={shareExtras}
+            returnFocus={shareOpener}
+            onReady={markShareReady}
+            onFailed={() => {
+              setShareFailed(true);
+              setShareExtras(null);
+            }}
+            onClose={() => setShareExtras(null)}
+            onOpenReport={() => {
+              setShareExtras(null);
+              setCoachOpener(shareOpener);
+            }}
           />
         ) : null}
         {coachOpener ? (
