@@ -382,7 +382,8 @@ def test_the_decks_losses_review_needs_the_feature_and_the_ask(tmp_path):
 
 
 #: The payload's keys before wins could be asked for: without ``results`` it has
-#: exactly these (no saved answers in the history).
+#: exactly these (no saved answers in the history), plus the deck's list (one
+#: deck with a registered list; the history has no Combat & Resources rows).
 _LOSSES_KEYS = {
     "deck",
     "deck_colors",
@@ -412,6 +413,7 @@ _LOSSES_KEYS = {
     "matchups_rest",
     "loss_games",
     "reviews",
+    "deck_list",
 }
 
 
@@ -682,3 +684,132 @@ def test_http_route_with_newest(tmp_path):
     _, plain = _request(db_path, "GET", url)
     _, odd = _request(db_path, "GET", f"{url}&newest=7")
     assert plain == odd and "newest" not in plain["period"]
+
+
+def _with_costs(db_path):
+    """Mana costs in the card table, as the tracker's backfill leaves them."""
+    with sqlite3.connect(db_path) as conn:
+        for name, cost, value in (
+            ("Llanowar Elves", "{G}", 1),
+            ("Cut Down", "{B}", 1),
+            ("Requiting Hex", "{B}", 1),
+            ("Duress", "{B}", 1),
+        ):
+            conn.execute(
+                "INSERT INTO cards (name, first_seen_at, mana_cost, mana_value) "
+                "VALUES (?, '2026-06-01', ?, ?)",
+                (name, cost, value),
+            )
+
+
+def test_the_deck_list_is_the_deck_pages_list(tmp_path):
+    db_path = _history(tmp_path)
+    _with_costs(db_path)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    export = dashboard.deck_detail(db_path, DECK)["deck_export"]
+    listed = report["deck_list"]
+    assert listed["source_game_id"] == export["source_game_id"]
+    for zone, section in (("deck", "main_deck"), ("sideboard", "sideboard")):
+        assert [
+            (card["display_name"], card["quantity"], card["type_category"])
+            for card in listed["cards"]
+            if card["deck_zone"] == zone
+        ] == [
+            (card["display_name"], card["quantity"], card["type_category"])
+            for card in export[section]
+        ]
+    by_name = {card["display_name"]: card for card in listed["cards"]}
+    assert by_name["Llanowar Elves"]["mana_cost"] == "{G}"
+    assert by_name["Llanowar Elves"]["mana_value"] == 1
+    # A land has no cost in the card table: null, never a guess.
+    assert by_name["Forest"]["mana_cost"] is None and by_name["Forest"]["mana_value"] is None
+    assert {card["deck_zone"] for card in listed["cards"]} == {"deck", "sideboard"}
+    # Card names only.
+    assert not {PLAYER, OPPONENT} & {str(value) for value in _walk(listed)}
+
+
+def test_every_deck_has_no_deck_list(tmp_path):
+    db_path = _history(tmp_path)
+    assert "deck_list" not in coach_report.coach_report(db_path)
+    # A deck without a registered list in view: left out too.
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DELETE FROM game_deck_cards")
+    assert "deck_list" not in coach_report.coach_report(db_path, deck=DECK)
+
+
+def test_a_brawl_deck_list_adds_its_commander_first(tmp_path):
+    db_path = _history(tmp_path)
+    _with_costs(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO cards (name, primary_type, first_seen_at, mana_cost, mana_value) "
+            "VALUES ('Tatyova, Benthic Druid', 'Creature', '2026-06-01', '{3}{G}{U}', 5)"
+        )
+        conn.execute(
+            "INSERT INTO participant_commanders (participant_id, card_name) "
+            "SELECT id, 'Tatyova, Benthic Druid' FROM participants WHERE role = 'player'"
+        )
+    cards = coach_report.coach_report(db_path, deck=DECK)["deck_list"]["cards"]
+    assert cards[0] == {
+        "display_name": "Tatyova, Benthic Druid",
+        "quantity": 1,
+        "type_category": "Creature",
+        "deck_zone": "commander",
+        "mana_cost": "{3}{G}{U}",
+        "mana_value": 5,
+    }
+    assert [card["deck_zone"] for card in cards].count("commander") == 1
+
+
+def test_the_newest_games_pick_the_deck_list_from_themselves(tmp_path):
+    db_path = _history(tmp_path)
+    # The ten newest games saved no list: only older games did.
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "DELETE FROM game_deck_cards WHERE game_id IN ("
+            "SELECT id FROM games ORDER BY started_at DESC, id DESC LIMIT 10)"
+        )
+    assert "deck_list" in coach_report.coach_report(db_path, deck=DECK)
+    assert "deck_list" not in coach_report.coach_report(db_path, deck=DECK, newest=10)
+    every = coach_report.coach_report(db_path, deck=DECK, newest=25)
+    assert every["deck_list"] == coach_report.coach_report(db_path, deck=DECK)["deck_list"]
+
+
+def _with_stats(db_path):
+    """Combat & Resources rows for both seats of every game, counted the new way."""
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute("SELECT id, game_id, role FROM participants").fetchall()
+        for index, (participant_id, game_id, role) in enumerate(rows):
+            conn.execute(
+                "INSERT INTO game_participant_stats (game_id, participant_id, attack_steps, "
+                "attacking_creatures, damage_dealt, damage_taken, life_lost, removal_played, "
+                "damage_to_permanents, life_paid, scries, scry_top, scry_bottom) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 1, 0)",
+                (
+                    game_id,
+                    participant_id,
+                    3 + index % 3,
+                    5,
+                    12 if role == "player" else 9,
+                    9 if role == "player" else 12,
+                    9,
+                    1,
+                    2,
+                ),
+            )
+
+
+def test_combat_and_resources_are_the_deck_pages(tmp_path):
+    db_path = _history(tmp_path)
+    assert "interaction" not in coach_report.coach_report(db_path, deck=DECK)
+    _with_stats(db_path)
+    report = coach_report.coach_report(db_path, deck=DECK)
+    detail = dashboard.deck_detail(db_path, DECK)
+    assert report["interaction"] == detail["interaction_profile"]
+    assert report["interaction"]["damage_basis"] == "new"
+    assert report["interaction"]["games"] == report["games"]
+    # Every deck: the same reader over every game in view.
+    every = coach_report.coach_report(db_path)
+    assert every["interaction"]["games"] == every["games"]
+    # The newest N: over those games only.
+    assert coach_report.coach_report(db_path, deck=DECK, newest=10)["interaction"]["games"] == 10

@@ -213,7 +213,7 @@ function NotedGames({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
       )}
       {noted.length > shown.length ? (
         <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 1 }}>
-          {`${noted.length - shown.length} more with notes on page 2.`}
+          {`${noted.length - shown.length} more with notes on page ${m.listPage}.`}
         </Text>
       ) : null}
     </View>

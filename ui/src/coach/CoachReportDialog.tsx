@@ -2,9 +2,10 @@
  * The deck report dialog (deck page and All Games): a deck (the searchable
  * deck picker) and which games, one way or the other as in the games report
  * (a period, or the newest N games of all time, whatever their result), what
- * to include (the losses, the wins or both, with their notes; each one's turn
- * table and the saved AI Coach answers are ticked from the start), the
- * privacy choices and the look, then Download PDF.
+ * to include (both wins and losses, the wins or the losses, with their notes;
+ * each one's turn table, the deck list, Combat & Resources and the saved AI
+ * Coach answers are ticked from the start), the privacy choices and the
+ * look, then Download PDF.
  *
  * Hide opponents' names is on every time the dialog opens and is never
  * remembered; nothing else is remembered either. The data is read from
@@ -64,10 +65,11 @@ type Answer = { key: string; data: CoachReportData } | { key: string; message: s
 
 type Load = { state: 'loading' } | { state: 'ready'; data: CoachReportData } | { state: 'error'; message: string };
 
+/** The games report's order: Both first, and the dialog starts on it. */
 const RESULTS: Array<{ value: CoachResults; label: string }> = [
-  { value: 'losses', label: 'Losses' },
-  { value: 'wins', label: 'Wins' },
   { value: 'both', label: 'Both' },
+  { value: 'wins', label: 'Wins' },
+  { value: 'losses', label: 'Losses' },
 ];
 
 /** The words for the listed games, per choice. */
@@ -112,13 +114,16 @@ export function CoachReportDialog({
   const [until, setUntil] = useState(start.until ?? '');
   const [summary, setSummary] = useState(true);
   const [listGames, setListGames] = useState(true);
-  // Which games are listed: the losses (the report as it always was), the wins, or both.
-  const [results, setResults] = useState<CoachResults>('losses');
+  // Which games are listed: both (every time the dialog opens), the wins, or the losses.
+  const [results, setResults] = useState<CoachResults>('both');
   const [onlyNoted, setOnlyNoted] = useState(false);
   const [turnTables, setTurnTables] = useState(true);
   // Saved AI Coach answers: ticked every time the dialog opens (asked for with the first
   // read), and offered only when there are some.
   const [withReviews, setWithReviews] = useState(true);
+  // The deck's list and Combat & Resources: ticked every time, offered when the answer has them.
+  const [withDeckList, setWithDeckList] = useState(true);
+  const [withCombat, setWithCombat] = useState(true);
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
@@ -189,7 +194,12 @@ export function CoachReportDialog({
   const winReviewsAvailable = withWins ? (last?.win_reviews_available ?? 0) : 0;
   const lossesReviewAvailable = withLosses && Boolean(last?.losses_review_available);
   const includeReviews = withReviews && (lossReviewsAvailable > 0 || winReviewsAvailable > 0 || lossesReviewAvailable);
-  const nothingIncluded = !summary && lossesChoice === 'none' && !includeReviews;
+  // One deck's list (never All decks), and Combat & Resources whenever there are stats.
+  const deckListAvailable = Boolean(deck) && Boolean(last?.deck_list?.cards.length);
+  const combatAvailable = Boolean(last?.interaction);
+  const includeDeckList = withDeckList && deckListAvailable;
+  const includeCombat = withCombat && combatAvailable;
+  const nothingIncluded = !summary && lossesChoice === 'none' && !includeReviews && !includeDeckList && !includeCombat;
   const ready = Boolean(data?.games);
 
   const scope = deck ? 'Every game with this deck' : 'Every game';
@@ -222,6 +232,8 @@ export function CoachReportDialog({
           results,
           turnTables: lossesChoice !== 'none' && turnTables,
           reviews: includeReviews,
+          deckList: includeDeckList,
+          combat: includeCombat,
         },
         fileBase,
       });
@@ -309,6 +321,24 @@ export function CoachReportDialog({
               <small>Record, play and draw, mana, what stands out, the most-faced decks</small>
             </span>
           </label>
+          {deckListAvailable ? (
+            <label className="coach-check">
+              <input type="checkbox" checked={withDeckList} onChange={(event) => setWithDeckList(event.target.checked)} />
+              <span>
+                Deck list
+                <small>The cards in the deck, by type</small>
+              </span>
+            </label>
+          ) : null}
+          {combatAvailable ? (
+            <label className="coach-check">
+              <input type="checkbox" checked={withCombat} onChange={(event) => setWithCombat(event.target.checked)} />
+              <span>
+                Combat &amp; Resources
+                <small>Per-game averages, you and your opponent</small>
+              </span>
+            </label>
+          ) : null}
           <label className="coach-check">
             <input type="checkbox" checked={listGames} onChange={(event) => setListGames(event.target.checked)} />
             <span>

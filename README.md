@@ -832,9 +832,12 @@ opponents' names unless you untick it, and come in Dark or Light.
 on All Games makes a PDF of a deck's results (or every deck's), to share with a
 friend or someone helping you improve. Choose the games by period or as your
 newest 10, 25, 50 or 100. Page 1 has your record, what stands out, your
-matchups and draw quality; then every loss (or win, or both) with your notes
-and tags, a Best-of-3 match's games together, and a turn-by-turn table for each
-game when ticked. It can include your saved AI Coach answers.
+matchups and draw quality; for one deck, its deck list (type counts, a mana
+curve and every card by type) follows, then Combat & Resources (the deck page's
+per-game averages for you and your opponent); then every win and loss (or only
+the wins, or only the losses) with your notes and tags, a Best-of-3 match's
+games together, and a turn-by-turn table for each game when ticked. It can
+include your saved AI Coach answers.
 
 **Games Report.** A **Games Report** button on All Games makes a PDF of the
 games the page is filtered to (deck, format and opponent colors), by period or

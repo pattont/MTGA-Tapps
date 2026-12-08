@@ -1,9 +1,14 @@
-/** The deck report document: page 1, every listed game, the saved AI Coach answers, then each listed game turn by turn when asked. */
+/**
+ * The deck report document: page 1, the deck list and Combat & Resources when
+ * asked, every listed game, the saved AI Coach answers, then each listed game
+ * turn by turn when asked.
+ */
 import { Document } from '@react-pdf/renderer';
 import type { ReportModel } from '../../share/pdf/model';
 import { THEMES } from '../../share/pdf/theme';
 import { TurnPages } from '../../share/pdf/TurnPages';
 import { CoachChrome, RUNNING_TOP } from './chrome';
+import { CoachDeckPages } from './CoachDeckPages';
 import { CoachLosses } from './CoachLosses';
 import { CoachPageOne } from './CoachPageOne';
 import { CoachReviews } from './CoachReviews';
@@ -20,6 +25,7 @@ export function CoachReport({ model, turnTables = [] }: { model: CoachReportMode
   return (
     <Document title={model.title} author="Tapps Tracker" creator="Tapps Tracker" producer="Tapps Tracker" language="en">
       <CoachPageOne t={t} m={model} />
+      <CoachDeckPages t={t} m={model} />
       <CoachLosses t={t} m={model} />
       <CoachReviews t={t} m={model} />
       {turnTables

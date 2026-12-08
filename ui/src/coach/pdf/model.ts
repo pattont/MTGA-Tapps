@@ -5,6 +5,7 @@
  * has already taken the opponents' out of the notes and tags.
  */
 import { colorComboLabel, normalizeColors } from '../../colorCombos';
+import { drawStatusOf, type DrawStatus } from '../../drawStatus';
 import { matchOutcome, matchScore, type MatchTally } from '../../matchResult';
 import { rollUpMatches, unionColors, type MatchRollupGame } from '../../matchRollup';
 import { endReason } from '../../share/endReason';
@@ -13,6 +14,7 @@ import { assessmentOf, assessmentWord, paragraphsOf, reviewLabel, type GameRevie
 import { printable, printableName } from '../../share/pdf/text';
 import type { ReportThemeName } from '../../share/pdf/theme';
 import type { CoachLoss, CoachLossesReview, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
+import { combatFitsUnder, combatModel, deckListModel, type CombatModel, type DeckListModel } from './deckPages';
 
 /** Which of the listed games: every one, only those with a note or tag, or none. */
 export type LossesChoice = 'all' | 'notes' | 'none';
@@ -34,6 +36,10 @@ export interface CoachReportOptions {
     turnTables: boolean;
     /** The listed games' saved AI Coach answers, when the payload carries them. */
     reviews?: boolean;
+    /** The deck's cards after page 1, when the payload carries them (one deck). */
+    deckList?: boolean;
+    /** Combat & Resources after the deck list, when the payload carries it. */
+    combat?: boolean;
   };
   /** The file name without `.pdf` (`share/fileName.coachFileBase`). */
   fileBase: string;
@@ -75,7 +81,10 @@ export interface CoachGameRow {
   life: string;
   /** "5 / 7.3", seen against expected. */
   lands: string;
-  flags: string[];
+  /** The Draw Status (`drawStatus.ts`: Flood, else Mana screw, else Land streak), one a game. */
+  draw: DrawStatus;
+  /** Its word in the Draws column: "Flood", "Screw", "Land streak"; null for a normal game. */
+  drawWord: string | null;
   /**
    * "27 Oct · vs Rakdos Aggro · turn 10 · you reached 0 life" ("27 Oct · Lost vs …" with wins and losses listed;
    * "… · game 2 of a Bo3 · …" for a Best-of-3 game).
@@ -174,7 +183,7 @@ export interface CoachReportModel {
   listItems: CoachListItem[];
   /** All the period's games of the chosen results (losses, wins or both), listed or not. */
   gameCount: number;
-  /** "Page 2: all 19 losses."; null without a page 2. */
+  /** "Page 2: all 19 losses." ("Page 2: the deck list. Page 3: all 19 losses."); null with nothing after page 1. */
   pageNote: string | null;
   /** The games whose turn tables follow, newest first. */
   turnGameIds: string[];
@@ -184,6 +193,14 @@ export interface CoachReportModel {
   reviewTeaser: CoachReviewRow | null;
   /** The deck's losses review, printed before the game reviews (null when left out). */
   lossesReview: CoachLossesReviewRow | null;
+  /** The deck's list, cut into pages, after page 1 (null when left out or with no list). */
+  deckList: DeckListModel | null;
+  /** Combat & Resources (null when left out or with no stats). */
+  combat: CombatModel | null;
+  /** Combat & Resources on a page of its own (else under the deck list's last page). */
+  combatOwnPage: boolean;
+  /** The page the full list of games starts on: 2, or later after the deck pages. */
+  listPage: number;
 }
 
 /** The words for the listed games, one set per choice. */
@@ -336,6 +353,9 @@ function gameNumberOf(loss: CoachLoss): number | null {
   return (loss.best_of ?? 1) > 1 && loss.game_number ? loss.game_number : null;
 }
 
+/** The Draws column's words: the dashboard's Draw Status, short. */
+export const DRAW_WORDS: Record<DrawStatus, string | null> = { flood: 'Flood', screw: 'Screw', streak: 'Land streak', normal: null };
+
 const MATCH_WORDS: Record<string, string> = { win: 'won', loss: 'lost', draw: 'drawn' };
 
 /**
@@ -423,7 +443,11 @@ function gameRow(loss: CoachLoss, result: 'loss' | 'win', marked: boolean): Coac
       : loss.expected_lands_seen === null || loss.expected_lands_seen === undefined
         ? String(loss.lands_seen)
         : `${loss.lands_seen} / ${Math.round(loss.expected_lands_seen * 10) / 10}`;
-  const flagWords: Record<string, string> = { flood: 'Flood', screw: 'Screw', land_streak: 'Streak' };
+  const draw = drawStatusOf({
+    is_flood: loss.flags.includes('flood'),
+    is_screw: loss.flags.includes('screw'),
+    is_land_streak: loss.flags.includes('land_streak'),
+  });
   return {
     gameId: loss.game_id,
     result,
@@ -436,7 +460,8 @@ function gameRow(loss: CoachLoss, result: 'loss' | 'win', marked: boolean): Coac
     ending: ending.short,
     life,
     lands,
-    flags: loss.flags.map((flag) => flagWords[flag] ?? flag),
+    draw,
+    drawWord: DRAW_WORDS[draw],
     headline,
     title: game ? `${date} · ${against} · game ${game}` : `${date} · ${against}`,
     game,
@@ -583,14 +608,24 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     };
   }
   const latest = listed.slice(0, LATEST_GAMES);
-  let pageNote: string | null = null;
+  const deckList = options.include.deckList && data.deck && data.deck_list ? deckListModel(data.deck, data.deck_list.cards) : null;
+  const combat = options.include.combat ? combatModel(data.interaction) : null;
+  const lastDeckPage = deckList ? deckList.pages[deckList.pages.length - 1] : null;
+  const combatOwnPage = combat ? !combatFitsUnder(lastDeckPage, combat) : false;
+  // The deck pages come right after page 1; the listed games after them.
+  const deckPages = (deckList?.pages.length ?? 0) + (combatOwnPage ? 1 : 0);
+  const listPage = 2 + deckPages;
+  const deckWords = deckList && combat ? 'the deck list and Combat & Resources' : deckList ? 'the deck list' : combat ? 'Combat & Resources' : '';
+  let pageNote: string | null = deckPages ? `${deckPages > 1 ? `Pages 2–${listPage - 1}` : 'Page 2'}: ${deckWords}.` : null;
   if (listed.length) {
-    if (choice === 'notes') pageNote = `Page 2: the ${plural(listed.length, words.one, words.many)} with your notes.`;
+    let listNote: string;
+    if (choice === 'notes') listNote = `Page ${listPage}: the ${plural(listed.length, words.one, words.many)} with your notes.`;
     else if (marks) {
       const winCount = listed.filter((row) => row.result === 'win').length;
-      pageNote = `Page 2: all ${plural(winCount, 'win')} and ${plural(listed.length - winCount, 'loss', 'losses')}.`;
-    } else pageNote = `Page 2: all ${plural(listed.length, words.one, words.many)}.`;
-    if (options.include.turnTables) pageNote += ` Then each ${words.one} turn by turn.`;
+      listNote = `Page ${listPage}: all ${plural(winCount, 'win')} and ${plural(listed.length - winCount, 'loss', 'losses')}.`;
+    } else listNote = `Page ${listPage}: all ${plural(listed.length, words.one, words.many)}.`;
+    if (options.include.turnTables) listNote += ` Then each ${words.one} turn by turn.`;
+    pageNote = pageNote ? `${pageNote} ${listNote}` : listNote;
   }
   const lossesReview = options.include.reviews && withLosses && data.losses_review ? lossesReviewRow(data.losses_review) : null;
   const lossReviews = options.include.reviews && withLosses ? (data.reviews ?? []) : [];
@@ -632,5 +667,9 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
     reviews,
     reviewTeaser: reviews[0] ?? null,
     lossesReview,
+    deckList,
+    combat,
+    combatOwnPage,
+    listPage,
   };
 }

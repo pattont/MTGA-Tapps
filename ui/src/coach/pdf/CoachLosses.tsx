@@ -9,6 +9,7 @@ import { Page, Text, View } from '@react-pdf/renderer';
 import { TEXT_FONT } from '../../share/pdf/fonts';
 import { MARGIN } from '../../share/pdf/layout';
 import { ColorPips } from '../../share/pdf/parts';
+import type { DrawStatus } from '../../drawStatus';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachChrome, FOOTER_SPACE, RUNNING_TOP } from './chrome';
 import type { CoachGameRow, CoachListItem, CoachMatchLine, CoachReportModel } from './model';
@@ -105,8 +106,8 @@ function Row({
         <Text style={{ ...cell, width: COLS.life }}>{row.life}</Text>
         <Text style={{ ...cell, width: COLS.lands }}>{row.lands}</Text>
         {flags ? (
-          <Text style={{ ...cell, width: COLS.flags, fontWeight: 700, color: row.flags.length ? t.danger : t.faint }}>
-            {row.flags.length ? row.flags.join(', ') : '–'}
+          <Text style={{ ...cell, width: COLS.flags, fontWeight: row.draw === 'flood' || row.draw === 'screw' ? 700 : 400, color: drawColor(t, row.draw) }}>
+            {row.drawWord ?? '–'}
           </Text>
         ) : null}
       </View>
@@ -120,6 +121,18 @@ function Row({
       ) : null}
     </View>
   );
+}
+
+/**
+ * A Draw Status word's colour, the dashboard's badges': Flood blue, Mana screw
+ * amber, Land streak a softer blue (in normal weight). Red and green are a
+ * loss's and a win's only.
+ */
+function drawColor(t: ReportTheme, status: DrawStatus): string {
+  if (status === 'flood') return t.drawFlood;
+  if (status === 'screw') return t.drawScrew;
+  if (status === 'streak') return t.drawStreak;
+  return t.faint;
 }
 
 export function Tag({ t, text }: { t: ReportTheme; text: string }) {
@@ -227,7 +240,7 @@ export function GameTable({
   marks?: boolean;
   runsOn?: boolean;
 }) {
-  const flags = rows.some((row) => row.flags.length);
+  const flags = rows.some((row) => row.drawWord);
   // A noted game is tinted among the others (in its result's colour); a list of noted games only is not.
   const tint = rows.some((row) => !row.note && !row.tags.length);
   const frame = runsOn ? { borderTopWidth: 0.75, borderTopColor: t.border } : { borderWidth: 0.75, borderColor: t.border, borderRadius: 5 };
@@ -268,7 +281,7 @@ export function CoachLosses({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
       <GameTable t={t} rows={m.games} items={m.listItems} withNotes marks={m.marks} runsOn />
       <Text style={{ fontSize: 7.5, color: t.subtle, marginTop: 6 }}>
         Life is yours, then your opponent&apos;s, when the game ended. Lands are the lands seen against the number the deck&apos;s land count makes
-        likely. Streak is a run of land draws long enough to be unlikely.
+        likely. Land streak is a run of land draws long enough to be unlikely.
         {m.listItems.some((item) => item.kind === 'match')
           ? " A best-of-three match's listed games sit under its line, G1 to G3, with the whole match's result."
           : ''}

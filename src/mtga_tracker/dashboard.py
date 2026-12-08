@@ -1163,6 +1163,28 @@ def _local_card_images(rows: Iterable[Tuple[Any, Any]]) -> Dict[str, str]:
 _DECK_ZONE_ORDER = {"commander": 0, "deck": 1, "sideboard": 2}
 
 
+def _commander_card(conn: sqlite3.Connection, name: Any) -> Optional[Dict[str, Any]]:
+    """A Brawl commander as a deck card (``deck_zone`` "commander"): Arena's
+    submitted main deck leaves it out. Its type is the card table's primary
+    type, a creature when that is not known (a commander is a legendary
+    creature or a planeswalker). Carries ``arena_id`` (None when not known);
+    None for an empty name."""
+    clean = _clean_card_name(str(name or "").strip())
+    if not clean:
+        return None
+    card_row = conn.execute(
+        "SELECT primary_type, arena_id FROM cards WHERE name = ?", (clean,)
+    ).fetchone()
+    primary = str(card_row[0] or "") if card_row else ""
+    return {
+        "display_name": clean,
+        "quantity": 1,
+        "type_category": primary if primary and primary != "Other" else "Creature",
+        "deck_zone": "commander",
+        "arena_id": card_row[1] if card_row else None,
+    }
+
+
 def _game_deck_cards(
     conn: sqlite3.Connection, game_id: str, participant_id: Any, commanders: List[str]
 ) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
@@ -1211,21 +1233,12 @@ def _game_deck_cards(
         entry["quantity"] += int(quantity or 0)
         arena_ids.setdefault(clean, arena_id)
     for name in commanders:
-        clean = _clean_card_name(str(name or "").strip())
-        if not clean or ("commander", clean) in cards:
+        commander = _commander_card(conn, name)
+        if commander is None or ("commander", commander["display_name"]) in cards:
             continue
-        card_row = conn.execute(
-            "SELECT primary_type, arena_id FROM cards WHERE name = ?", (clean,)
-        ).fetchone()
-        primary = str(card_row[0] or "") if card_row else ""
-        cards[("commander", clean)] = {
-            "display_name": clean,
-            "quantity": 1,
-            # A commander is a legendary creature or a planeswalker.
-            "type_category": primary if primary and primary != "Other" else "Creature",
-            "deck_zone": "commander",
-        }
-        arena_ids.setdefault(clean, card_row[1] if card_row else None)
+        clean = commander["display_name"]
+        cards[("commander", clean)] = commander
+        arena_ids.setdefault(clean, commander.pop("arena_id"))
     ordered = sorted(
         (entry for entry in cards.values() if entry["quantity"] > 0),
         key=lambda entry: (
@@ -4633,6 +4646,37 @@ def _games_profile(conn: sqlite3.Connection, where: str, params: List[Any]) -> D
     }
 
 
+def _deck_commanders(
+    conn: sqlite3.Connection, where: str, params: List[Any]
+) -> List[Dict[str, Any]]:
+    """The Brawl commander(s) of the games in view, most recent first, with
+    their colours. Empty outside Brawl (no ``participant_commanders`` rows) and
+    on a database without the table."""
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT
+              pc.card_name,
+              (SELECT c.color_identity FROM cards c WHERE c.name = pc.card_name) AS colors
+            FROM games g
+            JOIN matches m ON m.id = g.match_id
+            JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+            JOIN participant_commanders pc ON pc.participant_id = p.id
+            WHERE {where}
+            GROUP BY pc.card_name
+            ORDER BY MAX(g.started_at) DESC, pc.card_name
+            """,
+            params,
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [
+        {"card_name": str(name), "colors": normalize_colors(str(colors or ""))}
+        for name, colors in rows
+        if name
+    ]
+
+
 def deck_detail(
     db_path: Path = DEFAULT_DB_PATH,
     deck_name: str = "(unknown)",
@@ -4966,29 +5010,9 @@ def deck_detail(
         # Brawl: this deck's commander(s), most recent first, and the record
         # against each opponent commander faced with this deck. Both empty
         # outside Brawl (no participant_commanders rows).
-        deck_commanders: List[Dict[str, Any]] = []
+        deck_commanders = _deck_commanders(conn, where, params)
         deck_faced_commanders: List[Dict[str, Any]] = []
         try:
-            commander_name_rows = conn.execute(
-                f"""
-                SELECT
-                  pc.card_name,
-                  (SELECT c.color_identity FROM cards c WHERE c.name = pc.card_name) AS colors
-                FROM games g
-                JOIN matches m ON m.id = g.match_id
-                JOIN participants p ON p.game_id = g.id AND p.role = 'player'
-                JOIN participant_commanders pc ON pc.participant_id = p.id
-                WHERE {where}
-                GROUP BY pc.card_name
-                ORDER BY MAX(g.started_at) DESC, pc.card_name
-                """,
-                params,
-            ).fetchall()
-            deck_commanders = [
-                {"card_name": str(name), "colors": normalize_colors(str(colors or ""))}
-                for name, colors in commander_name_rows
-                if name
-            ]
             faced_outcome_rows = conn.execute(
                 f"""
                 SELECT

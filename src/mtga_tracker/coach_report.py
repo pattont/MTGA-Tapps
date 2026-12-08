@@ -460,7 +460,13 @@ def coach_report(
     (``days`` / ``since`` / ``until`` are ignored) and every figure is over
     them. ``period`` then adds ``newest`` (N) and ``of`` (every game with the
     deck and format), so the page can say when nothing was left out. Without
-    it the payload is what it was before."""
+    it the payload is what it was before.
+
+    ``deck_list`` (one deck with a registered list in view, else left out) is
+    the deck's cards (``_deck_list``); ``interaction`` (left out with no stats
+    row) is the deck page's Combat & Resources averages
+    (``dashboard._interaction_deck_profile``, with its ``damage_basis``), over
+    the same games, for one deck or every deck."""
     from . import ai_settings, deck_llm
 
     if results not in RESULTS:
@@ -505,6 +511,8 @@ def coach_report(
         saved_wins = _saved_reviews(conn, win_rows, names) if reviews_on and win_rows else []
         losses_review = _saved_losses_review(conn, deck, hide_names) if losses_on and deck else None
         deck_colors = dashboard._deck_color_map(conn, [deck]).get(deck, "") if deck else ""
+        deck_list = _deck_list(conn, where, params, deck) if deck else None
+        interaction = dashboard._interaction_deck_profile(conn, where, params)
 
     ranked = [0, 0]
     unranked = [0, 0]
@@ -576,6 +584,10 @@ def coach_report(
         "loss_games": losses,
         "reviews": saved if reviews else [],
     }
+    if deck_list:
+        payload["deck_list"] = deck_list
+    if interaction:
+        payload["interaction"] = interaction
     if saved:
         # Losses in view with a saved game review, while the feature is on (left
         # out at 0, so a history without any reads exactly as before).
@@ -591,6 +603,43 @@ def coach_report(
         if saved_wins:
             payload["win_reviews_available"] = len(saved_wins)
     return payload
+
+
+def _deck_list(
+    conn: sqlite3.Connection, where: str, params: List[Any], deck: str
+) -> Optional[Dict[str, Any]]:
+    """The deck's cards as the deck page's Copy Arena Deck has them: the newest
+    registered list among the games in view (``dashboard._deck_export_snapshot``),
+    the Brawl commander(s) added back (``_deck_commanders``, as the game
+    page's Your Deck adds them), each card with its type as stored with the list
+    and its mana cost and mana value from ``_card_mana_map`` (the deck page's
+    ``card_mana``; null when the card table has none). None without a list.
+    Card names only: nothing here can hold a player's name."""
+    export = dashboard._deck_export_snapshot(conn, where, params, deck)
+    if not export.get("available"):
+        return None
+    cards: List[Dict[str, Any]] = []
+    for commander in dashboard._deck_commanders(conn, where, params):
+        card = dashboard._commander_card(conn, commander["card_name"])
+        if card is not None:
+            card.pop("arena_id", None)
+            cards.append(card)
+    for zone, section in (("deck", "main_deck"), ("sideboard", "sideboard")):
+        for row in export.get(section) or []:
+            cards.append(
+                {
+                    "display_name": str(row["display_name"]),
+                    "quantity": int(row.get("quantity") or 0),
+                    "type_category": str(row.get("type_category") or "Other"),
+                    "deck_zone": zone,
+                }
+            )
+    mana = dashboard._card_mana_map(conn, (card["display_name"] for card in cards))
+    for card in cards:
+        cost = mana.get(card["display_name"]) or {}
+        card["mana_cost"] = cost.get("mana_cost")
+        card["mana_value"] = cost.get("mana_value")
+    return {"source_game_id": export.get("source_game_id"), "cards": cards}
 
 
 def _newest_where(where: str, newest: int) -> str:

@@ -424,6 +424,17 @@ Primary code paths:
   already says (`review_store.tags_with_reasons`, by `fold`), through the same name rule
   (`with_reasons=False` leaves them out; the Review page does); with no reasons the
   payload is what it was.
+  `deck_list` (one deck with a registered list in view, else left out; `_deck_list`) is
+  the deck page's Copy Arena Deck list (`dashboard._deck_export_snapshot` over the same
+  `where`, so with `newest` the newest N's list), the Brawl commanders added back
+  (`dashboard._deck_commanders`, shared with `deck_detail`, and `_commander_card`, shared
+  with Game Detail's `_game_deck_cards`), each card `{display_name, quantity,
+  type_category (as stored with the list), deck_zone deck|sideboard|commander, mana_cost,
+  mana_value}` (the cost from `_card_mana_map`, the deck page's `card_mana`; null when the
+  card table has none, never a network lookup), plus `source_game_id`. `interaction`
+  (left out when None) is `dashboard._interaction_deck_profile` over the same games, the
+  deck page's Combat & Resources with its `damage_basis` / `damage_games`, for one deck or
+  every deck. Card names only: neither can hold a player's name.
 - `src/mtga_tracker/review.py` / `review_store.py`: the Review page's data and storage
   (payload contract: `docs/plans/REVIEW_PAGE.md`; reference: `docs/REVIEW.md`). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
   through `cached_response` with today's date in the key; read-only; no period = all
@@ -1667,11 +1678,14 @@ Primary code paths:
   140 games with this deck: <span> · …", the PDF's sub line "Newest 25 games · <span>" and
   `coachFileBase` adds `newest-25`, else it reads as All; the page's format is passed
   through), Include (Summary and matchups;
-  the listed games with notes and tags, with a Losses | Wins | Both switch under it
-  (Losses on every open; `results=` is sent only for wins or both, so the default request
-  is the old one) and its wording following the choice ("Wins, with your notes and tags",
-  "All wins", "Each win's turn-by-turn table"), all or only noted; each game's turn
-  table, ticked on every open; Saved AI Coach answers, offered only when the listed games
+  Deck list ("The cards in the deck, by type", offered only for one deck whose answer has
+  `deck_list`) and Combat & Resources ("Per-game averages, you and your opponent", offered
+  when the answer has `interaction`), both ticked on every open; the listed games with
+  notes and tags, with a Both | Wins | Losses switch under it (the Games Report's order;
+  Both on every open, so the dialog sends `results=both`; the server's default without
+  `results=` stays the losses) and its wording following the choice ("Wins, with your
+  notes and tags", "All wins", "Each win's turn-by-turn table"), all or only noted; each
+  game's turn table, ticked on every open; Saved AI Coach answers, offered only when the listed games
   have some (`reviews_available` with the losses, `win_reviews_available` with the wins,
   the losses review with the losses) and ticked on every open: every read sends
   `reviews=1` until it is unticked), Privacy (Hide
@@ -1684,8 +1698,9 @@ Primary code paths:
   the choices on screen counts, so a PDF never carries names the switch hid. The file is
   `share/fileName.coachFileBase({deck, until})`: `<deck>-report-<yyyy-mm-dd>` (the deck's
   tags kept), the period's last day. The PDF (`coach/pdf/`: `model.ts` pure
-  `coachReportModel`, `CoachPageOne.tsx`, `CoachLosses.tsx`, `chrome.tsx` footer and
-  running header, `CoachReport.tsx`, `render.ts`, `index.ts` `downloadCoachReport`)
+  `coachReportModel`, `CoachPageOne.tsx`, `CoachDeckPages.tsx`, `CoachLosses.tsx`,
+  `chrome.tsx` footer and running header, `CoachReport.tsx`, `render.ts`, `index.ts`
+  `downloadCoachReport`)
   reuses `share/pdf`'s theme, fonts, `parts` (`Wordmark` is exported for it) and
   `TurnPages` (which takes `heading`, `chrome` and `top` for it; the game report passes
   none). Letter, like the game report. The listed games are `include.results` (`losses`
@@ -1715,7 +1730,38 @@ Primary code paths:
   and, when ticked, each listed game's turn table read from `/api/game` and
   `/api/game/share` (four at a time; an unreadable game loses its table only). Footer:
   "Opponents' names hidden" (or shown) and "Tapps Tracker · tappstracker.com · n / N". No
-  links and no images anywhere: the dashboard is on this computer only. Keep
+  links and no images anywhere: the dashboard is on this computer only.
+  The Draws column is one word a game by `drawStatus.ts`' rule (`drawStatusOf` over the
+  row's flags: Flood, else Screw, else Land streak, else a faint dash; `CoachGameRow.draw`
+  / `drawWord`), coloured as the dashboard's Draw Status badges through the themes'
+  `drawFlood` (`--draw`), `drawScrew` (`--accent-strong`) and `drawStreak` (the flood blue
+  70/30 with `--muted`, normal weight); red and green stay a loss's and a win's.
+  Between page 1 and the listed games (`include.deckList` / `include.combat`, false when
+  left out), `CoachDeckPages.tsx` draws the deck pages that pure `deckPages.ts` worked out:
+  the deck list (`deckListModel`: "60 cards · 23 lands · 15 in the sideboard", type tiles
+  in Creatures / Instants / Sorceries / Artifacts / Enchantments / Planeswalkers / Lands
+  order with cards only, a mana curve 0–6 and 7+ of nonland copies with the commander in,
+  drawn as `View` rectangles, "N cards with no known cost are left out"), then the cards
+  in `gameDeck.deckStacks`' groups and order (the dashboard's `TYPE_GROUPS`: commander
+  first, lands last, by mana value then name; the sideboard under its own full-width
+  heading), each row copies, name (one line, an ellipsis when long) and `parts.ManaCost`,
+  in two columns, or three when two would not hold the list on its page (a Brawl deck).
+  Every line has a fixed height (`CARD_LINE_H`, `GROUP_HEAD_H`, ...) used both to cut
+  pages (`layoutDeckList`: a heading never ends a column, a column that starts inside a
+  group repeats its heading "(continued)", the columns of a page's last section evened
+  out) and to draw them, so `render.test.ts` holds the page count exactly and fails when a
+  page runs over. Combat & Resources (`combatModel`) is three columns of the deck page's
+  groups (`ui/src/combatResources.ts`, shared with `DeckDetailPage.tsx`), each a small
+  You / Opp table whose value columns are as wide as their content ("(2.31 drawn)" and a
+  scry share on a second line), a long label broken in two by `textWidth.labelLines`
+  (Inter 400 advance widths, never one word alone; `textWidth.test.ts` measures every
+  line with the font itself through fontkit), and the deck page's old-count line; it
+  sits under the deck list's last page when it fits (`combatFitsUnder`), else on a page of
+  its own (always for every deck). The model's `listPage` is where the listed games
+  start, and `pageNote` / page 1's "N more with notes on page N" say so ("Pages 2–3: the
+  deck list and Combat & Resources. Page 4: all 19 losses."). The deck page's two mana
+  rows under Cards are left out of the report: the page fills missing costs from
+  Scryfall. Keep
   `coach/pdf/index.ts` reachable only through `coachPdfLoader.ts`'s dynamic `import()`
   (`coach/chunk.test.ts` reads the sources to hold it; `model.ts` is pure and may be
   imported statically, as the dialog does for `periodText`).

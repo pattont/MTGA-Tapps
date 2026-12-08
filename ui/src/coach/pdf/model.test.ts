@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { PAGE_CONTENT_H } from './deckPages';
 import { coachReportModel, LATEST_GAMES, matchResultText, newestCut, periodText, type CoachListItem, type CoachReportOptions } from './model';
-import { bo3Game, coachBo3Data, coachBothData, coachData, coachLoss } from './testData';
+import { brawlList, bo3Game, coachBo3Data, coachBothData, coachData, coachDeckData, coachLoss, deckList60, interactionProfile } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
   theme: 'light',
@@ -96,7 +97,7 @@ describe('deck report model', () => {
     });
     // A loss without a deck name reads as its colours' name.
     expect(model.games[5].opponent).toBe('Rakdos');
-    expect(model.games[5].flags).toEqual(['Screw', 'Streak']);
+    expect(model.games[5]).toMatchObject({ draw: 'screw', drawWord: 'Screw' });
   });
 
   it('lists only the noted losses, or none, as chosen', () => {
@@ -439,5 +440,176 @@ describe('wins, losses or both', () => {
       expect(model.listItems.map((item) => item.kind)).toEqual(['game']);
       expect(model.games[0].gameTag).toBe('G1');
     });
+  });
+
+  it('gives each game one Draw Status, the dashboard’s order', () => {
+    const model = coachReportModel(coachData(), options());
+    const byId = new Map(model.games.map((row) => [row.gameId, row]));
+    // Flood with a land streak reads Flood alone; a streak alone reads Land streak.
+    expect(byId.get('game-2')).toMatchObject({ draw: 'flood', drawWord: 'Flood' });
+    expect(byId.get('game-5')).toMatchObject({ draw: 'screw', drawWord: 'Screw' });
+    expect(byId.get('game-7')).toMatchObject({ draw: 'streak', drawWord: 'Land streak' });
+    expect(byId.get('game-0')).toMatchObject({ draw: 'normal', drawWord: null });
+    const both = coachReportModel(coachData({ loss_games: [coachLoss(0, { flags: ['screw', 'land_streak'] })] }), options());
+    expect(both.games[0].drawWord).toBe('Screw');
+  });
+});
+
+describe('deck report deck pages', () => {
+  const withPages = (extra: Partial<CoachReportOptions['include']> = {}) =>
+    options({ include: { summary: true, losses: 'all', turnTables: false, deckList: true, combat: true, ...extra } });
+
+  it('leaves the deck pages out unless asked for and carried', () => {
+    expect(coachReportModel(coachDeckData(), options()).deckList).toBeNull();
+    expect(coachReportModel(coachDeckData(), options()).combat).toBeNull();
+    expect(coachReportModel(coachData(), withPages()).deckList).toBeNull();
+    expect(coachReportModel(coachData(), withPages()).combat).toBeNull();
+    // Every deck: no list, even when one is carried.
+    expect(coachReportModel(coachDeckData(deckList60(), { deck: null }), withPages()).deckList).toBeNull();
+    const plain = coachReportModel(coachData(), options());
+    expect(plain.listPage).toBe(2);
+    expect(plain.pageNote).toBe('Page 2: all 19 losses.');
+  });
+
+  it('counts the deck, its types and its curve', () => {
+    const deck = coachReportModel(coachDeckData(), withPages()).deckList!;
+    expect(deck.deck).toBe('Gearwright Artifacts (X)');
+    expect(deck.countLine).toBe('60 cards · 23 lands · 15 in the sideboard');
+    expect(deck.tiles).toEqual([
+      { label: 'Creatures', count: 20 },
+      { label: 'Instants', count: 7 },
+      { label: 'Sorceries', count: 2 },
+      { label: 'Artifacts', count: 5 },
+      { label: 'Enchantments', count: 2 },
+      { label: 'Planeswalkers', count: 1 },
+      { label: 'Lands', count: 23 },
+    ]);
+    // 0: 4 Ornithopter; 1: Sentinel, Consider, Fading Hope; 7+: Thought Monitor and Tolarian Terror (affinity aside).
+    expect(deck.curve.bars.map((bar) => bar.count)).toEqual([4, 11, 4, 4, 2, 2, 2, 8]);
+    expect(deck.curve.bars[7].label).toBe('7+');
+    expect(deck.curve.max).toBe(11);
+    expect(deck.curve.average).toBe('Average 3.16');
+    expect(deck.curve.note).toBeNull();
+    expect(deck.columns).toBe(2);
+  });
+
+  it('orders the cards as the dashboard does and keeps the sideboard apart', () => {
+    const deck = coachReportModel(coachDeckData(), withPages()).deckList!;
+    expect(deck.pages).toHaveLength(1);
+    const [main, side] = deck.pages[0].sections;
+    const lines = main.columns.flat();
+    const headings = lines.filter((line) => line.kind === 'heading').map((line) => (line.kind === 'heading' ? `${line.label} ${line.count}` : ''));
+    expect(headings).toEqual(['Creatures 20', 'Planeswalkers 1', 'Instants 7', 'Sorceries 2', 'Artifacts 5', 'Enchantments 2', 'Lands 23']);
+    const names = lines.flatMap((line) => (line.kind === 'card' ? [line.card.name] : []));
+    // By mana value, then name.
+    expect(names.slice(0, 6)).toEqual(['Ornithopter', 'Esper Sentinel', 'Brazen Borrower // Petty Theft', 'Kappa Cannoneer', 'Thought Monitor', 'Tolarian Terror']);
+    expect(names.at(-1)).toBe('Seat of the Synod');
+    expect(side.heading).toBe('Sideboard');
+    expect(side.count).toBe(15);
+    const sideNames = side.columns.flat().flatMap((line) => (line.kind === 'card' ? [line.card.name] : []));
+    expect(sideNames[0]).toBe('Spell Pierce');
+    expect(side.columns.flat().some((line) => line.kind === 'heading')).toBe(false);
+  });
+
+  it('puts a Brawl deck’s commander first and pages it without a heading ending a column', () => {
+    const deck = coachReportModel(coachDeckData(brawlList()), withPages()).deckList!;
+    expect(deck.countLine).toBe('100 cards · 38 lands');
+    expect(deck.columns).toBe(3);
+    const first = deck.pages[0].sections[0].columns[0];
+    expect(first[0]).toMatchObject({ kind: 'heading', label: 'Commander', count: 1 });
+    expect(first[1]).toMatchObject({ kind: 'card', card: { name: 'Tatyova, Benthic Druid', cost: '{3}{G}{U}' } });
+    for (const page of deck.pages) {
+      for (const section of page.sections) {
+        for (const column of section.columns) {
+          expect(column.at(-1)?.kind).toBe('card');
+          if (column[0].kind === 'card') throw new Error('A column starts without its group heading');
+        }
+      }
+      expect(page.used).toBeLessThanOrEqual(PAGE_CONTENT_H);
+    }
+    // Copies are kept: 100 cards in the columns.
+    const listed = deck.pages.flatMap((page) => page.sections.flatMap((section) => section.columns.flat()));
+    expect(listed.reduce((sum, line) => sum + (line.kind === 'card' ? line.card.quantity : 0), 0)).toBe(100);
+    // Ghalta (12) is on the curve's 7+ bar; Hidetsugu Consumes All has no land in its count.
+    expect(deck.curve.bars[7].count).toBe(4);
+  });
+
+  it('runs a long list over pages, a group continued at the top of the next column', () => {
+    const long = brawlList().flatMap((card) =>
+      card.deck_zone === 'deck' && card.type_category !== 'Land'
+        ? [card, { ...card, display_name: `${card.display_name} Again` }, { ...card, display_name: `${card.display_name} Thrice` }]
+        : [card],
+    );
+    const deck = coachReportModel(coachDeckData(long), withPages()).deckList!;
+    expect(deck.pages.length).toBeGreaterThan(1);
+    expect(deck.pages[0].first).toBe(true);
+    expect(deck.pages[1].first).toBe(false);
+    const continued = deck.pages.flatMap((page) => page.sections.flatMap((section) => section.columns.map((column) => column[0])));
+    expect(continued.some((line) => line.kind === 'heading' && line.continued)).toBe(true);
+    for (const page of deck.pages) expect(page.used).toBeLessThanOrEqual(PAGE_CONTENT_H);
+    const listed = deck.pages.flatMap((page) => page.sections.flatMap((section) => section.columns.flat()));
+    expect(listed.filter((line) => line.kind === 'card')).toHaveLength(long.length);
+  });
+
+  it('says how many cards have no known cost', () => {
+    const list = deckList60().map((card) => (card.display_name === 'Consider' ? { ...card, mana_cost: null, mana_value: null } : card));
+    const deck = coachReportModel(coachDeckData(list), withPages()).deckList!;
+    expect(deck.curve.note).toBe('4 cards with no known cost are left out.');
+    expect(deck.curve.bars[1].count).toBe(7);
+  });
+
+  it('lays out Combat & Resources from the deck page’s groups', () => {
+    const model = coachReportModel(coachDeckData(), withPages());
+    const combat = model.combat!;
+    expect(combat.subLine).toBe('Per-game averages over 46 games · You / Opponent');
+    expect(combat.columns.map((column) => column.map((group) => group.title))).toEqual([
+      ['Attack', 'Block', 'Life'],
+      ['Cards', 'Scry', 'Removal'],
+      ['Bounce', 'Land Destruction', 'Counter Magic', 'Tokens'],
+    ]);
+    expect(combat.note).toBeNull();
+    const life = combat.columns[0][2];
+    expect(life.rows.map((row) => row.label.join(' '))).toContain('Damage to creatures & planeswalkers');
+    expect(life.rows.find((row) => row.label.join(' ') === 'Damage to creatures & planeswalkers')!.label).toEqual(['Damage to creatures', '& planeswalkers']);
+    const removal = combat.columns[1][2].rows[0];
+    expect(removal.you).toEqual({ value: '1.75', drawn: '2.31', share: null });
+    // The opponent's draws are hidden.
+    expect(removal.opp).toEqual({ value: '1.75', drawn: null, share: null });
+    // A dash where the page shows one.
+    expect(combat.columns[2][1].rows[3].you).toBeNull();
+    // No label line is a single word when it wraps.
+    for (const column of combat.columns) {
+      for (const group of column) {
+        for (const row of group.rows) {
+          if (row.label.length > 1) for (const line of row.label) expect(line.split(' ').length).toBeGreaterThan(1);
+        }
+      }
+    }
+    // Too tall to share the deck list's page with a sideboard: a page of its own, and the games after it.
+    expect(model.combatOwnPage).toBe(true);
+    expect(model.listPage).toBe(4);
+    expect(model.pageNote).toBe('Pages 2–3: the deck list and Combat & Resources. Page 4: all 19 losses.');
+  });
+
+  it('says the damage figures are the old count, with the page’s line', () => {
+    const combat = coachReportModel(coachDeckData(deckList60(), { interaction: interactionProfile('old') }), withPages()).combat!;
+    expect(combat.note).toBe('Damage figures average 31 games counted the old way.');
+    const life = combat.columns[0][2].rows.map((row) => row.label.join(' '));
+    expect(life).not.toContain('Life paid');
+    expect(life).not.toContain('Damage to creatures & planeswalkers');
+  });
+
+  it('puts Combat & Resources under a short list, and on its own page for every deck', () => {
+    const short = deckList60().filter((card) => card.deck_zone === 'deck');
+    const model = coachReportModel(coachDeckData(short), withPages());
+    expect(model.combatOwnPage).toBe(false);
+    expect(model.listPage).toBe(3);
+    expect(model.pageNote).toBe('Page 2: the deck list and Combat & Resources. Page 3: all 19 losses.');
+    const every = coachReportModel(coachDeckData(deckList60(), { deck: null }), withPages());
+    expect(every.deckList).toBeNull();
+    expect(every.combatOwnPage).toBe(true);
+    expect(every.pageNote).toBe('Page 2: Combat & Resources. Page 3: all 19 losses.');
+    const listOnly = coachReportModel(coachDeckData(), withPages({ combat: false }));
+    expect(listOnly.pageNote).toBe('Page 2: the deck list. Page 3: all 19 losses.');
   });
 });

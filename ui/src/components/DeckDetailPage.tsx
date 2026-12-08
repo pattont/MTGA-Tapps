@@ -57,7 +57,6 @@ import {
   bucketCombatGroups,
   CombatGroupColumns,
   withDrawnSuffix,
-  withScryShare,
 } from './CombatGroupColumns';
 import { ColorPips } from './ColorPips';
 import { CardLink } from './CardLink';
@@ -77,6 +76,14 @@ import { MetricCard } from './MetricCard';
 import { OldDamageNote } from './OldDamageCount';
 import { damageBasisOf, damageCoverage, damageTitle, OLD_DAMAGE_LABEL } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
+import {
+  DAMAGE_KEYS,
+  interactionGroups as interactionGroupsFor,
+  interactionText,
+  NO_VALUE,
+  oldDamageText,
+  type InteractionRow,
+} from '../combatResources';
 import { TrendChart } from './TrendChart';
 import { TypeChip } from './TypeChip';
 import { WinRateBar } from './WinRateBar';
@@ -622,15 +629,6 @@ function landsLabel(label: string, pct: number | null | undefined): string {
   return pct == null ? label : `${label} (${pct}%)`;
 }
 
-/** Life rows that average one kind of game only. */
-const DAMAGE_KEYS = new Set<keyof DeckInteractionSide>([
-  'damage_dealt',
-  'damage_to_permanents',
-  'damage_taken',
-  'self_damage',
-  'life_paid',
-]);
-
 /** The Profile card's line: which games the damage pace comes from. */
 function profileDetail(row: CombatDeckRow): string | undefined {
   if (!row.aggression_profile) return undefined;
@@ -912,135 +910,28 @@ export function DeckDetailPage({
   const withDamageTitle = (key: keyof DeckInteractionSide, cell: ReactNode): ReactNode =>
     interactionDamageTitle && DAMAGE_KEYS.has(key) ? <span title={interactionDamageTitle}>{cell}</span> : cell;
   /** Average cell: folds the drawn average into the played cell like the
-      game page ("1.2 (2.3 drawn)"); opponent drawn averages are always
-      null (hidden information) so their cells stay plain. */
-  const interactionCell = (
-    side: DeckInteractionSide | undefined,
-    key: keyof DeckInteractionSide,
-    drawnKey?: keyof DeckInteractionSide,
-  ): ReactNode => {
-    if (key === 'scry_top' || key === 'scry_bottom') {
-      return withScryShare(side?.[key], side?.scry_top, side?.scry_bottom) ?? '—';
+      game page ("1.2 (2.3 drawn)"), and a scry row's share ("1 (33%)");
+      opponent drawn averages are always null (hidden information) so their
+      cells stay plain. The words and numbers are `combatResources.ts`'. */
+  const interactionCell = (side: DeckInteractionSide | undefined, item: InteractionRow, withDrawn = true): ReactNode => {
+    const text = interactionText(side, item, withDrawn);
+    if (!text) {
+      return NO_VALUE;
     }
-    const value = side?.[key];
-    if (value == null) {
-      return '—';
+    if (text.drawn !== null) {
+      // Drawn renders as a small muted no-wrap suffix so cells stay one line.
+      return withDrawnSuffix(text.value, text.drawn);
     }
-    if (key === 'land_replacement_pct') {
-      return `${value}%`;
+    if (text.share !== null) {
+      return (
+        <span className="stat-with-drawn">
+          {text.value} <span className="stat-drawn-suffix">({text.share})</span>
+        </span>
+      );
     }
-    const drawn = drawnKey ? side?.[drawnKey] : null;
-    // Drawn renders as a small muted no-wrap suffix so cells stay one line.
-    return drawn != null ? withDrawnSuffix(value, drawn) : String(value);
+    return text.value;
   };
-  const interactionGroups: {
-    title: string;
-    rows: [string, keyof DeckInteractionSide, (keyof DeckInteractionSide)?][];
-  }[] = [
-    {
-      title: 'Attack',
-      rows: [
-        ['Attack steps', 'attack_steps'],
-        ['Attacking creatures', 'attacking_creatures'],
-        ['Attackers lost', 'attackers_lost'],
-      ],
-    },
-    {
-      title: 'Block',
-      rows: [
-        ['Blocking creatures', 'blocking_creatures'],
-        ['Blockers lost', 'blockers_lost'],
-      ],
-    },
-    {
-      title: 'Life',
-      // The damage rows average one kind of game only (damage_basis); the
-      // new kind also has damage to permanents and life paid.
-      rows:
-        interactionBasis === 'new'
-          ? [
-              ['Damage dealt', 'damage_dealt'],
-              ['Damage to creatures & planeswalkers', 'damage_to_permanents'],
-              ['Damage taken', 'damage_taken'],
-              ['Life lost', 'life_lost'],
-              ['Self damage', 'self_damage'],
-              ['Life paid', 'life_paid'],
-              ['Life gained', 'life_gained'],
-              ['Poison counters added', 'poison_added'],
-            ]
-          : [
-              ['Damage dealt', 'damage_dealt'],
-              ['Damage taken', 'damage_taken'],
-              ['Life lost', 'life_lost'],
-              ['Self damage', 'self_damage'],
-              ['Life gained', 'life_gained'],
-              ['Poison counters added', 'poison_added'],
-            ],
-    },
-    {
-      title: 'Cards',
-      rows: [
-        ['Played', 'cards_played'],
-        ['Drawn', 'cards_drawn'],
-        ['Discarded', 'cards_discarded'],
-        ['Milled', 'cards_milled'],
-        ['Exiled', 'cards_exiled'],
-        ['Library left at the end', 'library_remaining'],
-      ],
-    },
-    {
-      title: 'Scry',
-      rows: [
-        ['Scried', 'scries'],
-        ['Cards scried', 'scry_cards'],
-        ['Scried Top', 'scry_top'],
-        ['Scried Bottom', 'scry_bottom'],
-      ],
-    },
-    {
-      title: 'Removal',
-      rows: [
-        ['Removal played', 'removal_played', 'removal_drawn'],
-        ['Board wipes played', 'wipes_played', 'wipes_drawn'],
-        ['Creatures lost to removal', 'creatures_removed'],
-        ['Non-creatures lost to removal', 'noncreatures_removed'],
-      ],
-    },
-    {
-      title: 'Bounce',
-      rows: [
-        ['Bounce cards played', 'bounces_played', 'bounces_drawn'],
-        ['Creatures bounced to hand', 'creatures_bounced'],
-        ['Non-creatures bounced to hand', 'noncreatures_bounced'],
-      ],
-    },
-    {
-      title: 'Land Destruction',
-      rows: [
-        ['Lands Destroyed', 'lands_lost'],
-        ['Lands Successfully Replaced', 'lands_replaced'],
-        ['Lands Lost To Destruction', 'lands_unreplaced'],
-        ['Land Replacement Rate', 'land_replacement_pct'],
-      ],
-    },
-    {
-      title: 'Counter Magic',
-      rows: [
-        ['Counters played', 'counters_played', 'counters_drawn'],
-        ['Counters successful', 'counters_landed'],
-        ['Counters failed', 'counters_failed'],
-      ],
-    },
-    {
-      title: 'Tokens',
-      rows: [
-        ['Created', 'tokens_created'],
-        ['Destroyed', 'tokens_destroyed'],
-        ['Sacrificed', 'tokens_sacrificed'],
-        ['Exiled', 'tokens_exiled'],
-      ],
-    },
-  ];
+  const interactionGroups = interactionGroupsFor(interactionBasis);
   // Format rectangles: labels already carry the queue split (Ranked vs
   // Unranked, Best-of-1 vs Best-of-3, Competitive vs Casual Brawl).
   const formatCards = [...detail.formats].sort((a, b) => b.games - a.games);
@@ -1299,11 +1190,11 @@ export function DeckDetailPage({
               interactionGroups.map((group) => ({
                 title: group.title,
                 rows: [
-                  ...group.rows.map(([label, key, drawnKey]): [string, ReactNode, ReactNode] => [
-                    label,
-                    withDamageTitle(key, interactionCell(interaction.player, key, drawnKey)),
+                  ...group.rows.map((item): [string, ReactNode, ReactNode] => [
+                    item.label,
+                    withDamageTitle(item.key, interactionCell(interaction.player, item)),
                     // Opponent draws are hidden information — no drawn suffix.
-                    withDamageTitle(key, interactionCell(interaction.opponent, key)),
+                    withDamageTitle(item.key, interactionCell(interaction.opponent, item, false)),
                   ]),
                   ...(group.title === 'Cards' ? playedManaRows : []),
                 ],
@@ -1315,7 +1206,7 @@ export function DeckDetailPage({
         )}
         {interaction && interactionBasis === 'old' ? (
           <OldDamageNote>
-            Damage figures average {interaction.damage_games ?? interaction.games_tracked} games counted the old way.
+            {oldDamageText(interaction)}
           </OldDamageNote>
         ) : null}
       </Section>

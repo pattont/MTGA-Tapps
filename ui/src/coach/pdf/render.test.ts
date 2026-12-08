@@ -13,7 +13,7 @@ import { baseDetail, baseShare } from '../../share/pdf/testGames';
 import type { CoachTurnTable } from './CoachReport';
 import { coachReportModel, type CoachReportOptions } from './model';
 import { coachDocumentOf } from './render';
-import { bo3Game, coachBo3Data, coachBothData, coachData } from './testData';
+import { bo3Game, brawlList, coachBo3Data, coachBothData, coachData, coachDeckData, deckList60, interactionProfile } from './testData';
 
 const file = (name: string) => decodeURIComponent(new URL(`../../share/pdf/fonts/${name}`, import.meta.url).pathname);
 const FONTS: FontSources = {
@@ -34,7 +34,7 @@ async function render(options: Partial<CoachReportOptions> = {}, turnTables: Coa
   const blob = await pdf(coachDocumentOf(model, turnTables)).toBlob();
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const text = new TextDecoder('latin1').decode(bytes);
-  return { bytes, text, pages: (text.match(/\/Type \/Page\b(?!s)/g) ?? []).length };
+  return { bytes, text, model, pages: (text.match(/\/Type \/Page\b(?!s)/g) ?? []).length };
 }
 
 describe('deck report PDF', () => {
@@ -101,5 +101,44 @@ describe('deck report PDF', () => {
         expect(out.text).not.toContain('/URI');
       }
     }
+  }, 60_000);
+
+  /** Page 1, the deck pages as the model cut them, then the one page of listed games: a page that ran over adds one. */
+  const deckPagesOf = (model: ReturnType<typeof coachReportModel>) => (model.deckList?.pages.length ?? 0) + (model.combatOwnPage ? 1 : 0);
+  const withDeck = { summary: true, losses: 'all' as const, turnTables: false, deckList: true, combat: true };
+
+  it('draws a 60-card list with a sideboard and Combat & Resources, light and dark, every page whole', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const out = await render({ theme, include: withDeck }, [], coachDeckData(deckList60()));
+      expect(out.model.deckList?.pages).toHaveLength(1);
+      expect(out.pages).toBe(2 + deckPagesOf(out.model));
+      expect(out.text).not.toContain('/URI');
+    }
+  }, 60_000);
+
+  it('draws a 100-card Brawl list and the old damage count, light and dark, every page whole', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const out = await render({ theme, include: withDeck }, [], coachDeckData(brawlList(), { interaction: interactionProfile('old') }));
+      expect(out.model.deckList?.columns).toBe(3);
+      expect(out.pages).toBe(2 + deckPagesOf(out.model));
+      expect(out.text).not.toContain('/URI');
+    }
+  }, 60_000);
+
+  it('runs a long list over pages and puts Combat & Resources under a short one, every page whole', async () => {
+    const long = brawlList().flatMap((card) =>
+      card.deck_zone === 'deck' && card.type_category !== 'Land'
+        ? [card, { ...card, display_name: `${card.display_name} Again` }, { ...card, display_name: `${card.display_name} Thrice` }]
+        : [card],
+    );
+    const tall = await render({ theme: 'dark', include: withDeck }, [], coachDeckData(long));
+    expect(tall.model.deckList!.pages.length).toBeGreaterThan(1);
+    expect(tall.pages).toBe(2 + deckPagesOf(tall.model));
+    const short = await render({ include: withDeck }, [], coachDeckData(deckList60().filter((card) => card.deck_zone === 'deck')));
+    expect(short.model.combatOwnPage).toBe(false);
+    expect(short.pages).toBe(3);
+    // Every deck: Combat & Resources alone after page 1.
+    const every = await render({ include: withDeck }, [], coachDeckData(deckList60(), { deck: null }));
+    expect(every.pages).toBe(3);
   }, 60_000);
 });

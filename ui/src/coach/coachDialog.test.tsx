@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoachReportData } from './coachApi';
-import { coachBothData, coachData } from './pdf/testData';
+import { coachBothData, coachData, coachDeckData } from './pdf/testData';
 
 vi.mock('./coachPdfLoader', () => ({ downloadCoachReport: vi.fn(async () => undefined) }));
 
@@ -52,7 +52,7 @@ describe('CoachReportDialog', () => {
     await act(async () => {
       view = render(<CoachReportDialog decks={[DECK, 'Temur Battlecrier', 'Orzhov Tokens']} start={{ deck: DECK }} onClose={onClose} returnFocus={null} />);
     });
-    await screen.findByText(/Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 19 losses/);
+    await screen.findByText(/Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 27 wins, 19 losses/);
     return view;
   }
 
@@ -71,9 +71,10 @@ describe('CoachReportDialog', () => {
 
   it('downloads with names hidden by default, under the deck and the last day', async () => {
     await open();
-    // A page with no period chosen starts on the last 30 days, in the dark look, saved
-    // AI Coach answers asked for from the start (ticked whenever they are offered).
-    expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1');
+    // A page with no period chosen starts on the last 30 days, in the dark look, wins and
+    // losses listed, saved AI Coach answers asked for from the start (ticked whenever they
+    // are offered).
+    expect(asked[0]).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1&results=both');
     expect(screen.getByRole('button', { name: 'By period' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Saved as gearwright-artifacts-x-report-2026-11-23.pdf · made on this computer')).toBeInTheDocument();
@@ -86,7 +87,7 @@ describe('CoachReportDialog', () => {
     expect(options).toMatchObject({
       theme: 'dark',
       hideNames: true,
-      include: { summary: true, losses: 'all', turnTables: true, reviews: false },
+      include: { summary: true, losses: 'all', results: 'both', turnTables: true, reviews: false, deckList: false, combat: false },
       fileBase: 'gearwright-artifacts-x-report-2026-11-23',
     });
   });
@@ -115,14 +116,14 @@ describe('CoachReportDialog', () => {
     await waitFor(() => expect(asked.at(-1)).toContain('days=7'));
     fireEvent.click(screen.getByRole('button', { name: `Deck: ${DECK}` }));
     fireEvent.click(screen.getByRole('option', { name: 'All decks' }));
-    await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?days=7&hide_names=1&reviews=1'));
+    await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?days=7&hide_names=1&reviews=1&results=both'));
     expect(screen.getByRole('button', { name: 'Deck: All decks' })).toBeInTheDocument();
   });
 
   it('cannot download with nothing to include or no games', async () => {
     await open();
     fireEvent.click(screen.getByRole('checkbox', { name: /Summary and matchups/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Losses, with your notes/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Losses and wins, with your notes/ }));
     expect(screen.getByRole('button', { name: /Download PDF/ })).toBeDisabled();
     expect(screen.getByText('Choose something to include.')).toBeInTheDocument();
   });
@@ -191,7 +192,7 @@ describe('CoachReportDialog', () => {
       expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['All decks', 'Temur Battlecrier']);
       fireEvent.keyDown(search, { key: 'Enter' });
       expect(screen.queryByRole('searchbox')).toBeNull();
-      await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?deck=Temur+Battlecrier&days=30&hide_names=1&reviews=1'));
+      await waitFor(() => expect(asked.at(-1)).toBe('/api/coach-report?deck=Temur+Battlecrier&days=30&hide_names=1&reviews=1&results=both'));
       expect(screen.getByRole('button', { name: 'Deck: Temur Battlecrier' })).toHaveFocus();
     });
 
@@ -252,13 +253,29 @@ describe('CoachReportDialog', () => {
   });
 
   describe('losses, wins or both', () => {
-    it('lists the losses by default, asked for as before', async () => {
+    it('lists both by default, Both first as in the games report', async () => {
       answerWith();
       await open();
-      expect(asked).toEqual(['/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1']);
-      expect(screen.getByRole('button', { name: 'Losses' })).toHaveAttribute('aria-pressed', 'true');
+      expect(asked).toEqual(['/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1&results=both']);
+      const group = screen.getByRole('group', { name: 'Which games to list' });
+      expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Both', 'Wins', 'Losses']);
+      expect(screen.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('checkbox', { name: /Losses and wins, with your notes and tags/ })).toBeChecked();
+      expect(screen.getByRole('radio', { name: 'All games' })).toBeChecked();
+    });
+
+    it('lists the losses: asked for as before results could be', async () => {
+      answerWith();
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Losses' }));
+      await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 19 losses');
+      expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1');
       expect(screen.getByRole('checkbox', { name: /Losses, with your notes and tags/ })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'All losses' })).toBeChecked();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({ include: { losses: 'all', results: 'losses' } });
     });
 
     it('lists the wins: asked for, worded and passed to the report', async () => {
@@ -281,9 +298,11 @@ describe('CoachReportDialog', () => {
       });
     });
 
-    it('lists both together', async () => {
+    it('lists both together, and back to both after the wins', async () => {
       answerWith();
       await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
+      await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 27 wins');
       fireEvent.click(screen.getByRole('button', { name: 'Both' }));
       await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 27 wins, 19 losses');
       expect(asked.at(-1)).toContain('&results=both');
@@ -300,6 +319,8 @@ describe('CoachReportDialog', () => {
     it("offers a win's saved AI Coach answer only when the wins are listed", async () => {
       answerWith({ win_reviews_available: 2 });
       await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Losses' }));
+      await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 19 losses');
       expect(screen.queryByRole('checkbox', { name: /Saved AI Coach answers/ })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
       await screen.findByText(/2 wins have one\. Each is marked as an AI opinion/);
@@ -310,9 +331,9 @@ describe('CoachReportDialog', () => {
     it("words a mix of losses' and wins' answers, and leaves the losses review to the losses", async () => {
       answerWith({ reviews_available: 1, win_reviews_available: 2, losses_review_available: 1 });
       await open();
-      expect(screen.getByText(/One loss has one, and your losses review/)).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Both' }));
-      await screen.findByText(/3 games have one, and your losses review/);
+      expect(screen.getByText(/3 games have one, and your losses review/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Losses' }));
+      await screen.findByText(/One loss has one, and your losses review/);
       fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
       await screen.findByText(/2 wins have one\. Each is marked/);
       expect(screen.queryByText(/losses review/)).toBeNull();
@@ -346,12 +367,12 @@ describe('CoachReportDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Newest games' }));
       expect(screen.queryByRole('group', { name: 'Period' })).toBeNull();
       expect(screen.getByRole('button', { name: '25 games' })).toHaveAttribute('aria-pressed', 'true');
-      await screen.findByText('Newest 25 of 140 games with this deck: 12 Oct – 1 Dec 2026 · 9 losses');
+      await screen.findByText('Newest 25 of 140 games with this deck: 12 Oct – 1 Dec 2026 · 16 wins, 9 losses');
       // No period is sent with them.
-      expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&hide_names=1&reviews=1&newest=25');
+      expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&hide_names=1&reviews=1&results=both&newest=25');
       expect(screen.getByText('Saved as gearwright-artifacts-x-report-newest-25-2026-12-01.pdf · made on this computer')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: '100 games' }));
-      await screen.findByText('Newest 100 of 140 games with this deck: 12 Oct – 1 Dec 2026 · 9 losses');
+      await screen.findByText('Newest 100 of 140 games with this deck: 12 Oct – 1 Dec 2026 · 91 wins, 9 losses');
       expect(asked.at(-1)).toContain('&newest=100');
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
@@ -369,7 +390,7 @@ describe('CoachReportDialog', () => {
       answerNewest(17);
       await open();
       fireEvent.click(screen.getByRole('button', { name: 'Newest games' }));
-      await screen.findByText('Every game with this deck: 12 Oct – 1 Dec 2026 · 17 games, 9 losses');
+      await screen.findByText('Every game with this deck: 12 Oct – 1 Dec 2026 · 17 games, 8 wins, 9 losses');
       expect(screen.getByText('Saved as gearwright-artifacts-x-report-2026-12-01.pdf · made on this computer')).toBeInTheDocument();
     });
 
@@ -379,6 +400,69 @@ describe('CoachReportDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Newest games' }));
       await screen.findByText('No games to put in a report.');
       expect(screen.getByRole('button', { name: /Download PDF/ })).toBeDisabled();
+    });
+  });
+
+  describe('the deck list and Combat & Resources', () => {
+    function answerDeck(extra: Partial<CoachReportData> = {}) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          asked.push(url);
+          const deck = new URL(url, 'http://localhost').searchParams.get('deck');
+          // One deck carries its list; every deck only Combat & Resources.
+          const data = coachDeckData(undefined, extra);
+          return Response.json(deck ? data : { ...data, deck: null, deck_list: undefined });
+        }),
+      );
+    }
+
+    it('offers both ticked when the answer has them, and passes them to the report', async () => {
+      answerDeck();
+      await open();
+      const list = screen.getByRole('checkbox', { name: /Deck list/ });
+      const combat = screen.getByRole('checkbox', { name: /Combat & Resources/ });
+      expect(list).toBeChecked();
+      expect(combat).toBeChecked();
+      expect(screen.getByText('The cards in the deck, by type')).toBeInTheDocument();
+      expect(screen.getByText('Per-game averages, you and your opponent')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({ include: { deckList: true, combat: true } });
+      // Unticked: left out.
+      fireEvent.click(list);
+      fireEvent.click(combat);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadCoachReport).mock.calls[1][1]).toMatchObject({ include: { deckList: false, combat: false } });
+    });
+
+    it('offers no deck list for every deck, and either alone is enough to download', async () => {
+      answerDeck();
+      await open();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Summary and matchups/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Losses and wins, with your notes/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Combat & Resources/ }));
+      // The deck list alone.
+      expect(screen.getByRole('button', { name: /Download PDF/ })).toBeEnabled();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Deck list/ }));
+      expect(screen.getByRole('button', { name: /Download PDF/ })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: `Deck: ${DECK}` }));
+      fireEvent.click(screen.getByRole('option', { name: 'All decks' }));
+      await screen.findByText(/Every game: 26 Oct – 23 Nov 2026/);
+      expect(screen.queryByRole('checkbox', { name: /Deck list/ })).toBeNull();
+      expect(screen.getByRole('checkbox', { name: /Combat & Resources/ })).not.toBeChecked();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Combat & Resources/ }));
+      expect(screen.getByRole('button', { name: /Download PDF/ })).toBeEnabled();
+    });
+
+    it('offers neither when the answer has neither', async () => {
+      await open();
+      expect(screen.queryByRole('checkbox', { name: /Deck list/ })).toBeNull();
+      expect(screen.queryByRole('checkbox', { name: /Combat & Resources/ })).toBeNull();
     });
   });
 });

@@ -624,9 +624,10 @@ the report's data; nothing in it is written by an AI. With `hide_names` (the def
 loss's note, tags and opponent deck name have that game's names taken out; your own name
 is always taken out.
 
-`results` says which games the report lists: the losses (the default, and anything that is
-not `wins` or `both`), the wins, or both. Left out, the payload is byte for byte what it was
-before the parameter existed. `wins` or `both` adds `results`, `win_games` (every win in
+`results` says which games the report lists: the losses (the server's default when the
+parameter is left out, and anything that is not `wins` or `both`), the wins, or both (what
+the dialog asks for unless the player picks another). Left out, the payload is byte for
+byte what it was before the parameter existed. `wins` or `both` adds `results`, `win_games` (every win in
 view, newest first, read by the losses' own reader, so each win has the same fields: lands
 seen against expected, colours, how it ended, the note, and its tags followed by the
 Review page's win reasons, through the same name rule), `win_reviews` and
@@ -669,7 +670,17 @@ The words of saved answers pass through the same name rule, with the names of th
 they came from. A history with no saved answers gives exactly the payload it gave before
 these fields existed.
 
-The dialog's Include section lists **Losses**, **Wins** or **Both** (Losses on every
+Two more keys carry no AI and no name. `deck_list` (one deck with a registered list in
+view; left out for every deck or with no list) is the deck's cards as the deck page's Copy
+Arena Deck has them (`dashboard._deck_export_snapshot`, the newest registered list among
+the games in view, so with `newest` among those games), the Brawl commander added back:
+each card's `display_name`, `quantity`, `type_category`, `deck_zone` (`deck`, `sideboard`,
+`commander`), `mana_cost` and `mana_value` (the card table's, as the deck page's
+`card_mana`; null when it has none), and `source_game_id`. `interaction` (left out with no
+stats rows) is the deck page's Combat & Resources over the same games
+(`dashboard._interaction_deck_profile`, with its `damage_basis`), for one deck or every deck.
+
+The dialog's Include section lists **Both**, **Wins** or **Losses** (Both on every
 open). Saved answers follow that choice: a win's game review is offered and printed only
 with the wins, a loss's and the losses review only with the losses. With both, the PDF
 lists the games as one table newest first with a W or L on each row (in the win and loss
@@ -687,6 +698,15 @@ pages, headed "An AI opinion from game summaries, <model>, <date>", and each gam
 is headed "An AI opinion from the game log, <model>, <date>". Page 1 shows the newest game
 review's short version under What stands out, or the losses review's when no game review
 is included.
+
+With **Deck list** and **Combat & Resources** ticked (both every time the dialog opens,
+offered only when the answer has `deck_list`, one deck, and `interaction`), the PDF adds
+after page 1 the deck list (type tiles, a mana curve, the cards under their types in the
+dashboard's order, the sideboard under its own heading) and Combat & Resources (the deck
+page's groups, labels and old-count line, from `ui/src/combatResources.ts`), on the deck
+list's last page when it fits there, else on a page of its own. The deck page's two mana
+rows under Cards are not in the report: the page fills missing costs from Scryfall, which
+the report never asks.
 
 ## The game report
 

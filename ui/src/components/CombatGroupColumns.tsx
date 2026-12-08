@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { scryShare } from '../combatResources';
 
 /** One Combat & Resources category table: rows are [label, you, opp] cells. */
 export interface CombatGroupTable {
@@ -35,13 +36,13 @@ export function withScryShare(
   if (value == null) {
     return null;
   }
-  const total = (top ?? 0) + (bottom ?? 0);
-  if (total <= 0) {
+  const share = scryShare(value, top, bottom);
+  if (share === null) {
     return String(value);
   }
   return (
     <span className="stat-with-drawn">
-      {value} <span className="stat-drawn-suffix">({Math.round((100 * value) / total)}%)</span>
+      {value} <span className="stat-drawn-suffix">({share}%)</span>
     </span>
   );
 }

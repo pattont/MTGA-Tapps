@@ -3,6 +3,7 @@
  * deck report PDF (coach_report.py). No player name is ever in it; with
  * `hide_names` the opponents' names are also out of the notes and tags.
  */
+import type { DeckInteractionProfile } from '../api';
 
 export interface CoachRecord {
   wins: number;
@@ -108,6 +109,21 @@ export interface CoachLossesReview {
   }>;
 }
 
+/**
+ * One card of the deck's list (`deck_list`): the deck page's Copy Arena Deck
+ * list, the Brawl commander added back, the type as stored with the list and
+ * the printed cost from the card table (null when it has none).
+ */
+export interface CoachDeckCard {
+  display_name: string;
+  quantity: number;
+  type_category: string;
+  deck_zone: 'deck' | 'sideboard' | 'commander';
+  /** "{1}{U}{U}"; null for a land or a card the card table has no cost for. */
+  mana_cost: string | null;
+  mana_value: number | null;
+}
+
 export interface CoachReportData {
   deck: string | null;
   deck_colors: string;
@@ -162,6 +178,10 @@ export interface CoachReportData {
   win_reviews?: CoachReview[];
   /** Wins in view with a saved game review, while Game review is on; absent at 0. */
   win_reviews_available?: number;
+  /** One deck with a registered list in view: its cards (absent for every deck, or with no list). */
+  deck_list?: { source_game_id: string | null; cards: CoachDeckCard[] };
+  /** The deck page's Combat & Resources averages over the same games (absent with no stats). */
+  interaction?: DeckInteractionProfile;
 }
 
 export interface CoachReportParams {

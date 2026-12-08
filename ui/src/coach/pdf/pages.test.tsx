@@ -36,7 +36,7 @@ vi.mock('@react-pdf/renderer', () => {
 
 import { CoachReport } from './CoachReport';
 import { coachReportModel, type CoachReportOptions } from './model';
-import { coachBo3Data, coachBothData, coachData, coachLoss } from './testData';
+import { brawlList, coachBo3Data, coachBothData, coachData, coachDeckData, coachLoss, interactionProfile } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
   theme: 'light',
@@ -232,5 +232,52 @@ describe('deck report pages', () => {
     const pages = pagesOf(coachReportModel(coachData(), options()));
     expect(pages[1]).not.toContain('best-of-three');
     expect(pages[1]).not.toMatch(/\bG[123]\b/);
+  });
+
+  it('words each game’s Draw Status in the Draws column, one a game', () => {
+    const pages = pagesOf(coachReportModel(coachData(), options()));
+    // game-2 flooded with a land streak: Flood alone. game-5 Screw, game-7 a land streak alone.
+    expect(pages[1]).toContain('Flood');
+    expect(pages[1]).toContain('Screw');
+    expect(pages[1]).toContain('Land streak');
+    expect(pages[1]).not.toMatch(/Flood, |Streak/);
+    expect(pages[1]).toContain('Land streak is a run of land draws long enough to be unlikely.');
+  });
+
+  it('draws the deck list and Combat & Resources after page 1', () => {
+    const include = { summary: true, losses: 'all' as const, turnTables: false, deckList: true, combat: true };
+    const pages = pagesOf(coachReportModel(coachDeckData(), options({ include })));
+    expect(pages).toHaveLength(4);
+    expect(pages[0]).toContain('Pages 2–3: the deck list and Combat & Resources. Page 4: all 19 losses.');
+    const deck = pages[1];
+    for (const text of ['Deck list', 'Gearwright Artifacts (X)', '60 cards · 23 lands · 15 in the sideboard', 'MANA CURVE', 'Average 3.16', '20Creatures', '23Lands']) {
+      expect(deck).toContain(text);
+    }
+    // Under their types, by mana value; the sideboard under its own heading.
+    expect(deck.indexOf('CREATURES')).toBeLessThan(deck.indexOf('4Ornithopter'));
+    expect(deck.indexOf('4Ornithopter')).toBeLessThan(deck.indexOf('4Tolarian Terror'));
+    expect(deck.indexOf('LANDS')).toBeGreaterThan(deck.indexOf('ENCHANTMENTS'));
+    expect(deck).toContain('Sideboard15 cards');
+    expect(deck).toContain('3Spell Pierce');
+    const combat = pages[2];
+    expect(combat).toContain('Combat & Resources');
+    expect(combat).toContain('Per-game averages over 46 games · You / Opponent');
+    expect(combat).toContain('Removal played');
+    expect(combat).toContain('1.75(2.31 drawn)1.75');
+    expect(combat).toContain('Damage to creatures& planeswalkers');
+    expect(combat).toContain('Land Replacement Rate——');
+    expect(combat).not.toContain('Old count');
+    expect(pages[3]).toContain('Every loss');
+  });
+
+  it('puts a Brawl commander first and the old damage count’s line under Combat & Resources', () => {
+    const include = { summary: true, losses: 'none' as const, turnTables: false, deckList: true, combat: true };
+    const pages = pagesOf(coachReportModel(coachDeckData(brawlList(), { interaction: interactionProfile('old') }), options({ include })));
+    expect(pages[1]).toContain('100 cards · 38 lands');
+    expect(pages[1].indexOf('COMMANDER')).toBeLessThan(pages[1].indexOf('CREATURES'));
+    expect(pages[1]).toContain('1Tatyova, Benthic Druid');
+    const combat = pages[pages.length - 1];
+    expect(combat).toContain('Old count Damage figures average 31 games counted the old way.');
+    expect(combat).not.toContain('Life paid');
   });
 });
