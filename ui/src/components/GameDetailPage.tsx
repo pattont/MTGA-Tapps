@@ -223,7 +223,7 @@ function calculateLowLandDrought(
   return { draws: longest, lands: landsAtLongest };
 }
 
-/** Where the Opponent Deck Type name came from: the hover note on the name. */
+/** Where the Opponent Deck name came from: the hover note on the name. */
 const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
   list: 'Matches current meta decks',
   rule: 'From its signature cards',
@@ -233,7 +233,7 @@ const DECK_LABEL_SOURCE_LINES: Record<string, string> = {
   user: 'Named by you',
 };
 
-/** Opponent Deck Type: the server's shown name (a matched deck name or the
+/** Opponent Deck: the server's shown name (a matched deck name or the
  * Deck AI name, else the colour label), where it came from, and the Deck AI
  * name when it differs. The pips still show every colour actually seen. An
  * older server sends no ``deck_label``: the AI name, else the colour label.
@@ -280,8 +280,8 @@ export function OpponentDeckTypeCard({
 
   if (editing && editable && gameId && onChanged) {
     return (
-      <article className="deck-name-edit-card" aria-label="Opponent Deck Type">
-        <span className="deck-name-edit-card-label">Opponent Deck Type</span>
+      <article className="deck-name-edit-card" aria-label="Opponent Deck">
+        <span className="deck-name-edit-card-label">Opponent Deck</span>
         <DeckNameEditor
           colors={opponent.colors ?? ''}
           type={opponent.deck_label_type ?? ''}
@@ -365,7 +365,7 @@ export function OpponentDeckTypeCard({
   ) : null;
   // No icon on the right: the pips are this card's picture, and the name gets
   // the width (most names then fit on one line).
-  return <MetricCard label="Opponent Deck Type" labelAction={change} value={value} />;
+  return <MetricCard label="Opponent Deck" labelAction={change} value={value} />;
 }
 
 function formatWholePercent(value: number | null | undefined): string {
@@ -872,7 +872,7 @@ export function GameDetailPage({
   const metricCards = [
     { label: 'Play / Draw', value: playDraw, icon: <Play /> },
     {
-      label: 'Opponent Deck Type',
+      label: 'Opponent Deck',
       card: (
         <OpponentDeckTypeCard
           opponent={detail.opponent}

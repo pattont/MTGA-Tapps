@@ -693,7 +693,7 @@ the same editor: pick the colors, type the deck type (up to 30 characters, with
 suggestions from the format's decks and the types you have used before) and see the
 name it will read.
 
-- **Change** on a game page (Opponent Deck Type, constructed games) names the
+- **Change** on a game page (Opponent Deck, constructed games) names the
   opponent's deck for that match, every game of it. Your name comes before every
   other and is never replaced; **Use the automatic name again** undoes it.
 - **Rename** on an opponent deck's page renames that name everywhere, for the games
@@ -739,7 +739,7 @@ chosen and how the file is made.
 
 With an API key, the tracker starts one identification job per completed
 tracked game and names the opponent's deck — the Game Detail page shows it
-as the Opponent Deck Type when the [deck names](#opponent-deck-names-and-matchups)
+as the Opponent Deck when the [deck names](#opponent-deck-names-and-matchups)
 file has no fixed name for it, falling back to plain colors when there's no guess.
 The model is asked for a color word and a deck type, using one of the types the
 format's meta decks go by when one fits (or Aggro, Midrange, Control, Ramp, Combo or

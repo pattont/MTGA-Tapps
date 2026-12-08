@@ -16,7 +16,7 @@
 
 ### Fix a name
 
-- **Change one match's name.** On a game page, the Opponent Deck Type box has a **Change** button for constructed games. Pick the colors, type the deck type (up to 30 characters; suggestions come from the format's decks and the types you have used before) and see the name it will read before you save. It names every game of that match, shows as **Named by you**, comes before every other name and is never replaced. **Use the automatic name again** undoes it.
+- **Change one match's name.** On a game page, the Opponent Deck box has a **Change** button for constructed games. Pick the colors, type the deck type (up to 30 characters; suggestions come from the format's decks and the types you have used before) and see the name it will read before you save. It names every game of that match, shows as **Named by you**, comes before every other name and is never replaced. **Use the automatic name again** undoes it.
 - **Rename a name everywhere.** On an opponent deck's page, **Rename** changes that name in every game that carries it and in the games to come, except games you named yourself. The dialog tells you how many games it changes. It is a rule, not a rewrite: those games show **Renamed from** the old name, **Settings → Deck naming** lists your renames, and removing one brings the old names back. Names that differ only in capital letters are one name.
 - Your names and renames stay on your computer. Backups carry the renames (a merge keeps yours when both have one), and Reset tracker data clears them.
 

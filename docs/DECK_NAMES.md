@@ -17,7 +17,7 @@ and a read-only report on one history.
 
 ## What you see
 
-- **Game Detail**: the Opponent Deck Type card shows the name ("Mono-Green
+- **Game Detail**: the Opponent Deck card shows the name ("Mono-Green
   Landfall" where it used to read "Mono-Green"), a line saying where it came from
   ("Matches current meta decks", "From its signature cards", "Named by Deck AI",
   "By its colors and cards", "Named by you", "Renamed from <automatic name>") and,
@@ -249,7 +249,7 @@ suggestions that narrow as you type (the format's types, then the types you have
 <name>" line. A type is trimmed, runs of spaces inside it become one, and an empty type,
 one over 30 characters or one with a character that does not print is refused.
 
-- **Change (one match).** On the game page, in the Opponent Deck Type card of a
+- **Change (one match).** On the game page, in the Opponent Deck card of a
   constructed game. It saves the name on the opponent's row of every game of the match
   with source `user`, shown before every other name. **Use the automatic name again**
   clears it and names the match again at once with the file in use (with no file, the

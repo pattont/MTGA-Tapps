@@ -12893,7 +12893,7 @@ select:not([multiple]):not([size]) {
   border-color: var(--accent);
 }
 
-/* The pencil after a card's label (Game Detail's Opponent Deck Type). It flows
+/* The pencil after a card's label (Game Detail's Opponent Deck). It flows
    with the label's last word, so a narrow card's label wraps as it did, and
    its negative margins keep the line as tall as a label without one. */
 .deck-name-change-icon {
@@ -12934,7 +12934,7 @@ select:not([multiple]):not([size]) {
   padding: 0 7px;
 }
 
-/* The Opponent Deck Type card while it is being changed takes a row of its own
+/* The Opponent Deck card while it is being changed takes a row of its own
    under the other cards, which keep their width (at most five to a row). */
 .metric-grid:has(> .deck-name-edit-card) {
   grid-template-columns: repeat(auto-fit, minmax(max(130px, calc((100% - 48px) / 5)), 1fr));

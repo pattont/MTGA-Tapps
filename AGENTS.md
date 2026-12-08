@@ -2863,7 +2863,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the Overview uses too; one row a game, no Bo3 rollup, so every column sorts), game and
   replay links returning to this page, an "Opp Deck" column on a group's page only,
   headers that wrap and narrower cell padding so the table fits, and "Latest 30 of N
-  games" when more are in view. Game Detail's Opponent Deck Type name links to
+  games" when more are in view. Game Detail's Opponent Deck name links to
   `#/matchup/<name>` when the game payload's `opponent.matchup_name` is set: the shown
   name of a constructed game (`deck_pool` not None or Brawl), the rule `matchup_detail`
   picks its games by; null for Brawl, limited and a colour label.
@@ -2872,7 +2872,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   sits beside the heading for one name and beside each entry of "Names in this group"
   otherwise. After a rename an exact name's page replaces its address with the new name
   (`location.replace`: no extra history entry); a group's page reads its names again and
-  follows the renamed name only if the group then answers 404. Game Detail's Opponent Deck Type
+  follows the renamed name only if the group then answers 404. Game Detail's Opponent Deck
   card has a Change button when `deck_name_editable`. Both open
   `components/DeckNameEditor.tsx` (pure helpers in `ui/src/deckNames.ts`, which mirror
   `deck_names.colour_word`, `compose_name` and `deck_name_edits.clean_type`): five
@@ -3022,7 +3022,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   with a larger one) and one more try two seconds after an HTTP 503 (the provider was
   overloaded and billed nothing).
   Keep it cheap. The result lands in
-  `participants.deck_archetype`; Game Detail shows it as the Opponent Deck Type after a
+  `participants.deck_archetype`; Game Detail shows it as the Opponent Deck after a
   name the player set and a `list`/`rule` deck name and before a `role`/`makeup` one
   (`shown_name`; a rename rule on it shows the rule's name), with the plain
   color label as fallback. Its usage is logged (`ai_usage`) after the name, on its thread;

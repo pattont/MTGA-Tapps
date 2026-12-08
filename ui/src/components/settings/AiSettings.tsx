@@ -287,7 +287,7 @@ export function AiSettingsGroup({
                     </>
                   ) : undefined
                 }
-                description="Names your opponent's deck after each game, shown as the game's Opponent Deck Type."
+                description="Names your opponent's deck after each game, shown as the game's Opponent Deck."
               >
                 {off ? <AiOffNote /> : null}
                 <div className="settings-ai-card-body" inert={off}>

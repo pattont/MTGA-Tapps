@@ -34,7 +34,7 @@ describe('OpponentDeckTypeCard', () => {
           opponent={opponent({ deck_label: 'Izzet Prowess', deck_label_source: source })}
         />,
       );
-      expect(screen.getByText('Opponent Deck Type')).toBeInTheDocument();
+      expect(screen.getByText('Opponent Deck')).toBeInTheDocument();
       expect(screen.getByText('Izzet Prowess')).toBeInTheDocument();
       expect(shownLines()).toEqual([line]);
       unmount();

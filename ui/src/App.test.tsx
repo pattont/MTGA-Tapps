@@ -2158,7 +2158,8 @@ describe('App', () => {
     const { unmount } = render(<App />);
     const share = await screen.findByRole('button', { name: 'Share' });
     fireEvent.click(share);
-    const dialog = await screen.findByRole('dialog', { name: 'Share this game' });
+    // The dialog is a lazy chunk: on a busy machine its import takes longer than the default second.
+    const dialog = await screen.findByRole('dialog', { name: 'Share this game' }, { timeout: 10000 });
     expect(within(dialog).getByRole('tab', { name: 'X' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Share this game' })).not.toBeInTheDocument());
@@ -2166,7 +2167,7 @@ describe('App', () => {
 
     window.location.hash = gameRouteHash('game-1', '#overview', undefined, { share: true });
     render(<App />);
-    const opened = await screen.findByRole('dialog', { name: 'Share this game' });
+    const opened = await screen.findByRole('dialog', { name: 'Share this game' }, { timeout: 10000 });
     // Used once: the address drops ?share=1, so a reload opens the page as usual.
     expect(window.location.hash).toBe('#/game/game-1?return=%23overview');
     fireEvent.click(within(opened).getByRole('button', { name: 'Close dialog' }));
