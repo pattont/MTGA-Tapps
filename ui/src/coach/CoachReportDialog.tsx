@@ -92,18 +92,25 @@ function savedOpinionsText(losses: number, wins: number, lossesReview: boolean):
   return games === 1 ? `${gamesText}. Marked as an AI opinion in the report` : `${gamesText}. Each is marked as an AI opinion in the report`;
 }
 
-export function CoachReportDialog({
+/**
+ * The report's choices and its Download row, without a dialog around them: the
+ * Deck Report dialog below hosts it, and so does the PDF tab of the deck
+ * page's Share dialog (`fixedDeck`: the report is of `start.deck`, no picker).
+ */
+export function CoachReportForm({
   decks,
   start = {},
-  onClose,
-  returnFocus,
+  fixedDeck = false,
+  onBusyChange,
 }: {
   /** The decks the picker offers (with "All decks" first). */
   decks: string[];
-  /** The page's filters the dialog starts from. */
+  /** The page's filters the form starts from. */
   start?: CoachDialogStart;
-  onClose: () => void;
-  returnFocus: HTMLElement | null;
+  /** The report is of `start.deck` alone: the Deck picker is left out. */
+  fixedDeck?: boolean;
+  /** Told while a PDF is being made, so the host can hold its close button. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const ids = useId().replace(/:/gu, '');
   const [deck, setDeck] = useState<string>(start.deck ?? '');
@@ -130,6 +137,10 @@ export function CoachReportDialog({
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   const deckOptions = useMemo(() => {
     const names = [...new Set(decks.filter(Boolean))];
@@ -245,22 +256,24 @@ export function CoachReportDialog({
   }
 
   return (
-    <DeckModal title="Deck Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal">
+    <>
       <div className="coach-form">
-        <div className="coach-field coach-deck">
-          <span className="coach-field-label" aria-hidden="true">
-            Deck
-          </span>
-          <DeckSelect
-            value={deck || undefined}
-            decks={deckOptions}
-            onChange={(name) => setDeck(name ?? '')}
-            label={`Deck: ${deck || 'All decks'}`}
-            searchLabel="Search decks"
-            disabled={busy}
-            floating
-          />
-        </div>
+        {fixedDeck ? null : (
+          <div className="coach-field coach-deck">
+            <span className="coach-field-label" aria-hidden="true">
+              Deck
+            </span>
+            <DeckSelect
+              value={deck || undefined}
+              decks={deckOptions}
+              onChange={(name) => setDeck(name ?? '')}
+              label={`Deck: ${deck || 'All decks'}`}
+              searchLabel="Search decks"
+              disabled={busy}
+              floating
+            />
+          </div>
+        )}
 
         <div className="coach-field">
           <span className="coach-field-label" id={`${ids}-which`}>
@@ -432,6 +445,27 @@ export function CoachReportDialog({
           </p>
         ) : null}
       </div>
+    </>
+  );
+}
+
+export function CoachReportDialog({
+  decks,
+  start = {},
+  onClose,
+  returnFocus,
+}: {
+  /** The decks the picker offers (with "All decks" first). */
+  decks: string[];
+  /** The page's filters the dialog starts from. */
+  start?: CoachDialogStart;
+  onClose: () => void;
+  returnFocus: HTMLElement | null;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <DeckModal title="Deck Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal">
+      <CoachReportForm decks={decks} start={start} onBusyChange={setBusy} />
     </DeckModal>
   );
 }
