@@ -1468,6 +1468,25 @@ def test_a_card_bottomed_for_a_mulligan_starts_in_the_opening_hand():
     assert "280" in dealt
     bottom = next(e for e in stream["events"] if e.get("obj") == "280" and e["turn"] == 1)
     assert (bottom["from"], bottom["to"]) == ("hand", "library")
+    # The mulligan names the card it bottoms. With seven cards in hand and
+    # nothing named, the page reads it as a new deal and hides the whole hand.
+    mulligan = next(e for e in stream["events"] if e["kind"] == "mulligan")
+    assert (mulligan["from_size"], mulligan["to_size"], mulligan["bottomed"]) == (7, 6, ["280"])
+
+
+def test_a_bottomed_card_moved_before_the_turn_header_is_named_by_the_mulligan():
+    """As Arena logged it on 2026-12-06: the bottoming row comes before turn 1's header."""
+    r = _Rows()
+    r.add("mulligan", seat_id=PLAYER, amount=6, payload={"from_size": 7, "to_size": 6})
+    for obj in range(281, 287):
+        r.move(obj, "library", "hand", "draw", PLAYER, arena_id=9001, name="Forest", opening=True)
+    r.move(280, "hand", "library", "put", PLAYER, arena_id=9002, name="Island", by=PLAYER)
+    r.turn_row(1, PLAYER)
+    r.move(281, "hand", "battlefield", "play_land", PLAYER, arena_id=9001, name="Forest")
+    stream = build_recorded(_game_rows(r.rows))
+    assert validate_stream(stream) == []
+    mulligan = next(e for e in stream["events"] if e["kind"] == "mulligan")
+    assert mulligan["bottomed"] == ["280"]
 
 
 def _hand_reveal_rows(with_zone):

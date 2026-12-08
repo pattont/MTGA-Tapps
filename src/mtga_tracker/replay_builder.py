@@ -1042,7 +1042,7 @@ class RecordedBuilder:
             elif kind == "mulligan":
                 mulligan_rows.append(row)
                 consumed.add(id(row))
-        self._add_bottomed(rows, first_turn, opening_rows, mulligan_rows)
+        bottomed_by_seat = self._add_bottomed(rows, first_turn, opening_rows, mulligan_rows)
         self._add_pregame_departures(rows, first_turn, opening_rows)
 
         player = self.participants.get("player") or {}
@@ -1080,15 +1080,18 @@ class RecordedBuilder:
         if mulligan_rows:
             for row in mulligan_rows:
                 payload = _payload(row)
+                seat = self._seat(row, self.player_seat)
+                # A card dealt back into the hand by _add_bottomed is named here,
+                # or the page reads a hand over to_size as a fresh deal and
+                # hides every card in it.
+                named = payload.get("bottomed") or bottomed_by_seat.pop(seat, [])
                 self.log.emit(
                     "mulligan",
-                    seat=self._seat(row, self.player_seat),
+                    seat=seat,
                     from_size=_int(payload.get("from_size")) or 7,
                     to_size=_int(payload.get("to_size")) or _int(row.get("amount")) or 0,
                     bottomed=[
-                        str(value)
-                        for value in payload.get("bottomed") or []
-                        if self.zone_of.get(str(value)) == "hand"
+                        str(value) for value in named if self.zone_of.get(str(value)) == "hand"
                     ],
                 )
         else:
@@ -1110,13 +1113,15 @@ class RecordedBuilder:
         first_turn: int,
         opening_rows: Dict[int, List[Dict[str, Any]]],
         mulligan_rows: List[Dict[str, Any]],
-    ) -> None:
+    ) -> Dict[int, List[str]]:
         """Put the cards a mulligan bottoms back into the opening hand.
 
         Capture records only the cards kept, then the bottoming as a move from
-        hand to library once turn 1 has begun. Without the bottomed card in the
-        hand that move leaves the hand one card short for the rest of the game.
+        hand to library around the start of turn 1. Without the bottomed card in
+        the hand that move leaves the hand one card short for the rest of the
+        game. Returns the cards added, by seat, for the mulligan to name.
         """
+        added: Dict[int, List[str]] = {}
         to_bottom: Dict[int, int] = {}
         for row in mulligan_rows:
             payload = _payload(row)
@@ -1125,7 +1130,7 @@ class RecordedBuilder:
             if drop > 0 and seat is not None:
                 to_bottom[seat] = max(to_bottom.get(seat, 0), drop)
         if not to_bottom:
-            return
+            return added
         dealt = {
             _obj(row.get("object_id")) for seat_rows in opening_rows.values() for row in seat_rows
         }
@@ -1152,7 +1157,9 @@ class RecordedBuilder:
                 and 0 < len(opening_rows.get(seat, [])) < 7
             ):
                 opening_rows.setdefault(seat, []).append(row)
+                added.setdefault(seat, []).append(obj)
                 to_bottom[seat] -= 1
+        return added
 
     def _add_pregame_departures(
         self,
