@@ -1730,7 +1730,11 @@ Primary code paths:
 - `ui/src/coach/`: the **Deck Report** (no AI of its own). `CoachReportDialog.tsx` holds `CoachReportForm`
   (every choice and the Download row, no dialog around them: the PDF tab of the deck
   page's Share hosts it with `fixedDeck`) and `CoachReportDialog` (a `DeckModal` around
-  the form, opened by a Deck
+  the form, 940 px wide, `.coach-modal-wide`; the form is two columns, `.coach-form-split`:
+  Deck, Which games, Privacy and Look on the left, Include (`.coach-include`) on the right,
+  so neither host scrolls in a 1366x768 window; one column under a 1000 px window; the
+  Games Report keeps its 560 px single column and must not scroll there either: measure
+  all three after adding an option), opened by a Deck
   Report button in the row right above the table on All Decks and All Games, the shared export button in Deck
   Manager's orange, `.deck-report-button` (`--deck-manager-accent`): the deck page's Copy
   Arena Deck wears the same orange, `.deck-arena-copy-button`; gold is Share's, green Buy on Paper's; the deck

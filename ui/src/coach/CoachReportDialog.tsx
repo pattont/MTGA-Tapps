@@ -280,7 +280,7 @@ export function CoachReportForm({
 
   return (
     <>
-      <div className="coach-form">
+      <div className="coach-form coach-form-split">
         {fixedDeck ? null : (
           <div className="coach-field coach-deck">
             <span className="coach-field-label" aria-hidden="true">
@@ -348,13 +348,13 @@ export function CoachReportForm({
           </p>
         </div>
 
-        <fieldset className="coach-field coach-checks" disabled={busy}>
+        <fieldset className="coach-field coach-checks coach-include" disabled={busy}>
           <legend className="coach-field-label">Include</legend>
           <label className="coach-check">
             <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
             <span>
               Summary and matchups
-              <small>Record, play and draw, mana, what stands out, the most-faced decks</small>
+              <small>Record, play and draw, mana, what stands out, most-faced decks</small>
             </span>
           </label>
           {deckListAvailable ? (
@@ -487,7 +487,7 @@ export function CoachReportDialog({
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <DeckModal title="Deck Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal">
+    <DeckModal title="Deck Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal coach-modal-wide">
       <CoachReportForm decks={decks} start={start} onBusyChange={setBusy} />
     </DeckModal>
   );

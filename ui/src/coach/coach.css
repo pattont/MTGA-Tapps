@@ -22,6 +22,46 @@
   overflow-y: auto;
 }
 
+/* The Deck Report's form: Deck, Which games, Privacy and Look on the left and
+   Include, the long one, on the right, so the dialog does not scroll in a
+   laptop window. The last row takes what Include adds, so the left fields keep
+   their gaps. Under a 1000px window it is one column again and scrolls. */
+.deck-manager-modal.coach-modal.coach-modal-wide {
+  width: min(940px, calc(100% - 32px));
+}
+
+.coach-form-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto 1fr;
+  align-items: start;
+  column-gap: 30px;
+}
+
+.coach-form-split > * {
+  grid-column: 1;
+}
+
+.coach-form-split > .coach-include {
+  grid-column: 2;
+  grid-row: 1 / -1;
+}
+
+@media (max-width: 1000px) {
+  .deck-manager-modal.coach-modal.coach-modal-wide {
+    width: min(560px, calc(100% - 32px));
+  }
+
+  .coach-form-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .coach-form-split > .coach-include {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
 .coach-field {
   display: grid;
   gap: 8px;
@@ -148,6 +188,8 @@
   color: var(--muted);
   font-size: 0.78rem;
   line-height: 1.4;
+  /* Two even lines when it wraps, never one word under a full line. */
+  text-wrap: balance;
 }
 
 :is(.coach-modal, .coach-host) .coach-check input[type='checkbox'],

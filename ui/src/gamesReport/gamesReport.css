@@ -15,3 +15,8 @@
 .games-report-scope-failed {
   color: var(--danger);
 }
+
+/* A little tighter between fields, so the dialog does not scroll in a 1366x768 window. */
+.games-report-modal .coach-form {
+  gap: 17px;
+}
