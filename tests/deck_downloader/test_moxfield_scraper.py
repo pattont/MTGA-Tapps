@@ -99,5 +99,27 @@ class MoxfieldScraperTests(unittest.TestCase):
         self.assertEqual(deck_text, "Sideboard\n2 Mjölnir, Hammer of Thor")
 
 
+class MoxfieldListingColorTests(unittest.TestCase):
+    """Deck-row color percentages from real decks, against the colors their
+    own lists give."""
+
+    def test_percentages_leave_out_a_stray_color(self) -> None:
+        cases = [
+            ({"red": 1}, "R"),
+            ({"white": 0.53, "blue": 0.42, "green": 0.05}, "WU"),
+            ({"white": 0.0833, "blue": 0.42, "red": 0.25, "green": 0.25}, "WURG"),
+            ({"blue": 0.07, "red": 0.5, "green": 0.43}, "RG"),
+            ({"white": 0.35, "black": 0.3, "red": 0.35}, "WBR"),
+        ]
+        for shares, expected in cases:
+            row = {"colorPercentages": shares, "colors": ["W", "U", "B", "R", "G"]}
+            self.assertEqual(MoxfieldScraper._listing_colors(row), expected, shares)
+
+    def test_color_list_when_there_are_no_percentages(self) -> None:
+        self.assertEqual(MoxfieldScraper._listing_colors({"colors": ["G", "B"]}), "BG")
+        self.assertIsNone(MoxfieldScraper._listing_colors({"colors": []}))
+        self.assertIsNone(MoxfieldScraper._listing_colors({}))
+
+
 if __name__ == "__main__":
     unittest.main()

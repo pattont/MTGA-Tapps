@@ -17,6 +17,12 @@ Endpoints (all under /api/deckfinder/):
 - POST variants {provider, format, deck, source_name?}
                                  -> {job} (archetype variants / event decklists)
 - POST surprise {format?}        -> {job} resolving to one random hydrated deck
+- POST card-info {deck_text}     -> {colors, card_info} from Arena's local card DB
+
+A deck that carries its list also carries "colors" (WUBRG letters), worked out
+from the same local card DB; a deck listed without its cards carries the colors
+its site's results gave (Aetherhub and Moxfield creator lists), if any. Nothing
+here asks a website for card data.
 
 Result payloads carry a per-site table spec ("columns" on the view plus a
 "cells" dict per deck) computed with the same column rules as the terminal
@@ -105,7 +111,60 @@ def _serialize_source(source) -> Dict[str, Any]:
 
 
 def _serialize_deck(deck) -> Dict[str, Any]:
-    return dataclasses.asdict(deck)
+    data = dataclasses.asdict(deck)
+    # The list's own colors win over what a site's results say (a guess from
+    # its color counts, for decks it lists without their cards).
+    colors = _deck_colors(_deck_cards(data.get("deck_text"))) or data.get("colors")
+    if colors:
+        data["colors"] = colors
+    else:
+        data.pop("colors", None)
+    return data
+
+
+# --------------------------------------------------------------------------
+# Card facts from Arena's local card DB (no network)
+
+
+def _deck_cards(text: Any) -> Optional[List[Dict[str, Any]]]:
+    """The deck text's cards as Deck Manager parses an import; None when unreadable."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        from .deck_manager import parse_import
+
+        return parse_import(text)["cards"] or None
+    except Exception:
+        return None
+
+
+def _deck_colors(cards: Optional[List[Dict[str, Any]]]) -> Optional[str]:
+    """WUBRG letters (C colorless) scored as Deck Manager's tiles; None when unknown."""
+    if not cards:
+        return None
+    try:
+        from .deck_colors import deck_colors
+
+        return deck_colors(cards) or None
+    except Exception:
+        return None
+
+
+def _handle_card_info(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """The open deck's colors and each card's mana cost and type.
+
+    Local lookups only (the indexes Deck Manager's dialogs use, kept in
+    memory), so opening a deck asks no website for anything.
+    """
+    text = payload.get("deck_text")
+    if not isinstance(text, str):
+        raise ValueError("card-info requires deck_text")
+    cards = _deck_cards(text)
+    if not cards:
+        return {"colors": None, "card_info": {}}
+    from .deck_manager_api import _card_info
+
+    return {"colors": _deck_colors(cards), "card_info": _card_info(cards)}
 
 
 def _deck_from_payload(payload: Dict[str, Any]):
@@ -699,6 +758,8 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
             return 200, _handle_hydrate(payload)
         if path == "/api/deckfinder/surprise":
             return 200, _handle_surprise(payload)
+        if path == "/api/deckfinder/card-info":
+            return 200, _handle_card_info(payload)
     except LookupError as exc:
         return 404, {"error": str(exc)}
     except (ValueError, TypeError) as exc:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDeckFinderImport } from './deckFinderImport';
+import { mergeCards, parseDeckFinderImport } from './deckFinderImport';
 
 describe('Deck Finder import display', () => {
   it('counts only main-deck cards and preserves all import sections', () => {
@@ -24,5 +24,13 @@ describe('Deck Finder import display', () => {
     expect(parseDeckFinderImport('Deck\n60 Forest\nUnrecognized section')).toBeNull();
     expect(parseDeckFinderImport('Deck\n0 Forest')).toBeNull();
     expect(parseDeckFinderImport(null)).toBeNull();
+  });
+});
+
+describe('mergeCards', () => {
+  it('shows a card named twice on one line, in the order it first appears', () => {
+    expect(mergeCards([
+      { quantity: 3, name: 'Primal Might' }, { quantity: 4, name: 'Forest' }, { quantity: 1, name: 'Primal Might' },
+    ])).toEqual([{ quantity: 4, name: 'Primal Might' }, { quantity: 4, name: 'Forest' }]);
   });
 });

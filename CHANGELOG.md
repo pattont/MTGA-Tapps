@@ -164,6 +164,8 @@ An AI Coach can look at a game, read your last losses with a deck together and s
 
 - **More creators to start with.** A new install's Deck Finder also lists ProAdvencher (Moxfield) and the YouTube channels MTGJace and PowderedCheeseAficionado. A creator list you have saved in Settings is yours and an update never changes it; if you never changed the list, the new creators appear.
 - **YouTube videos that link a Moxfield deck.** A creator video with no decklist in its description but a link to a Moxfield deck (public or unlisted) now shows up, and opening it loads that deck's cards from Moxfield. A list written in the description still comes first. If the linked deck cannot be loaded, the video's Source link still opens it on YouTube.
+- **Deck colors and mana costs.** An open deck shows its colors beside its name, its main deck under type headings (Creatures, Instants and so on, lands last, each by mana value) in as many columns as fit, and every card's mana cost, as Deck Manager's deck dialogs do. A card the site lists twice shows on one line. Both come from Arena's card database on your computer, so opening a deck asks no website for anything; without Arena's card database the list keeps the site's order.
+- **Colors in the results list.** Each result shows its deck's colors beside its name: from its list when the site sends one, and for AetherHub and Moxfield creator decks from the colors the site gives with its results. Those can miss a light splash, so once you open a deck its row shows the colors of its actual list.
 
 ### Fixes
 

@@ -82,9 +82,33 @@ class MoxfieldScraper:
                     format_label=format_label,
                     event_date=updated_at,
                     notes=notes,
+                    colors=self._listing_colors(row),
                 )
             )
         return results
+
+    # Moxfield lists every color with a pip anywhere in the deck; a color under
+    # this share of the pips is a stray card, not one of the deck's colors.
+    # Measured against the decks' own lists.
+    LISTING_COLOR_SHARE = 0.08
+    _COLOR_WORDS = (("W", "white"), ("U", "blue"), ("B", "black"), ("R", "red"), ("G", "green"))
+
+    @classmethod
+    def _listing_colors(cls, row: dict) -> str | None:
+        """WUBRG letters from a deck row's color percentages, else its color list."""
+        shares = row.get("colorPercentages")
+        if isinstance(shares, dict) and shares:
+            letters = ""
+            for letter, word in cls._COLOR_WORDS:
+                value = shares.get(word)
+                if isinstance(value, (int, float)) and value >= cls.LISTING_COLOR_SHARE:
+                    letters += letter
+            return letters or None
+        colors = row.get("colors")
+        if isinstance(colors, list):
+            letters = "".join(letter for letter, _ in cls._COLOR_WORDS if letter in colors)
+            return letters or None
+        return None
 
     def fetch_deck_text(self, public_url: str) -> str | None:
         public_id = self._extract_public_id(public_url)

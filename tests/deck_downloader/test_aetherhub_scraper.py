@@ -148,5 +148,38 @@ class AetherhubScraperTests(unittest.TestCase):
         )
 
 
+class AetherhubListingColorTests(unittest.TestCase):
+    """Creator-list color counts (W, U, B, R, G, C) from real decks, against
+    the colors their own lists give."""
+
+    def test_listing_counts_name_the_deck_colors(self) -> None:
+        cases = [
+            ([0, 0, 0, 0, 60, 0], "G"),
+            ([6, 0, 50, 0, 1, 0], "B"),  # a few W/B duals in a mono-black deck
+            ([0, 0, 4, 39, 0, 0], "R"),
+            ([0, 7, 35, 0, 0, 0], "UB"),
+            ([9, 0, 23, 14, 0, 0], "WBR"),
+            ([8, 0, 37, 11, 0, 0], "BR"),
+            ([0, 0, 42, 0, 12, 0], "BG"),
+        ]
+        for counts, expected in cases:
+            self.assertEqual(AetherhubScraper._listing_colors(counts), expected, counts)
+
+    def test_colorless_and_unreadable_counts(self) -> None:
+        self.assertEqual(AetherhubScraper._listing_colors([0, 0, 0, 0, 0, 40]), "C")
+        self.assertIsNone(AetherhubScraper._listing_colors([0, 0, 0, 0, 0, 0]))
+        self.assertIsNone(AetherhubScraper._listing_colors(None))
+        self.assertIsNone(AetherhubScraper._listing_colors(["x", 1, 2, 3, 4]))
+
+    def test_creator_row_carries_its_colors(self) -> None:
+        deck = AetherhubScraper()._parse_user_deck_row(
+            row={"url": "/Deck/x", "name": "Golgari", "color": [0, 0, 42, 0, 12, 0]},
+            creator_name="Creator",
+            selected_format=MatchFormat.BO1,
+        )
+        self.assertIsNotNone(deck)
+        self.assertEqual(deck.colors, "BG")
+
+
 if __name__ == "__main__":
     unittest.main()

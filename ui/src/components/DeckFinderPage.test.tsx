@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
+  fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
   hydrateDeckFinderDeck, startDeckFinderFetch,
   type DeckFinderDeck, type DeckFinderJobStatus, type DeckFinderProvider, type DeckFinderView,
 } from '../api';
@@ -12,7 +12,7 @@ import { exportedDeckName } from '../deckFinderName';
 vi.mock('../deckManagerApi', () => ({ fetchDeckLibrary: vi.fn().mockResolvedValue({ collections: [], decks: [] }), importManagedDeck: vi.fn(), addDeckToArena: vi.fn(), fetchNativeDeckStatus: vi.fn(), fetchNativeDeckJob: vi.fn() }));
 
 vi.mock('../api', () => ({
-  fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
+  fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
   fetchDeckFinderSources: vi.fn(), hydrateDeckFinderDeck: vi.fn(),
   startDeckFinderFetch: vi.fn(), startDeckFinderSurprise: vi.fn(),
   startDeckFinderVariants: vi.fn(),
@@ -51,6 +51,7 @@ beforeEach(() => {
   vi.mocked(fetchDeckLibrary).mockResolvedValue({ collections: [], decks: [], capabilities: { arena_transfers: false, native_section: false, capacity: null, message: '' } });
   vi.mocked(fetchDeckFinderProviders).mockResolvedValue([youtube]);
   vi.mocked(fetchDeckFinderSources).mockResolvedValue(sources);
+  vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({ colors: null, card_info: {} });
   vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [deck], view });
   vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ available: false, connected: false, busy: false,
     decks: [], limit: null, limit_reached: null, deck_screen_open: false, message: '' });
@@ -63,6 +64,59 @@ async function chooseCreator(name = 'Hello Good Game') {
 }
 
 describe('YouTube Deck Finder', () => {
+  it('shows the deck colors beside its name and each card cost, the main deck by type', async () => {
+    const listed = { ...deck, colors: 'U', deck_text: 'Deck\n4 Opt (STA) 19\n2 Tolarian Terror\n54 Island\nSideboard\n2 Negate (MOM) 68' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({
+      colors: 'U',
+      card_info: {
+        Opt: { mana_cost: '{U}', mana_value: 1, type: 'Instant' },
+        'Tolarian Terror': { mana_cost: '{6}{U}', mana_value: 7, type: 'Creature' },
+        Island: { type: 'Land' },
+        Negate: { mana_cost: '{1}{U}', mana_value: 2, type: 'Instant' },
+      },
+    });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+
+    const browser = await screen.findByRole('table', { name: 'Deck Finder results' });
+    expect(within(browser).getByRole('img', { name: 'Colors: U' })).toBeInTheDocument();
+    const detail = await screen.findByRole('complementary', { name: 'Selected deck' });
+    expect(fetchDeckFinderCardInfo).toHaveBeenCalledWith(listed.deck_text, expect.any(AbortSignal));
+    expect(within(detail).getByRole('heading', { level: 3 })).toContainElement(within(detail).getByRole('img', { name: 'Colors: U' }));
+    const groups = await within(detail).findAllByRole('list', { name: /\(\d+\)$/ });
+    expect(groups.map((list) => list.getAttribute('aria-label'))).toEqual(['Creatures (2)', 'Instants (4)', 'Lands (54)']);
+    expect(within(detail).getByLabelText('Mana cost {6}{U}')).toBeInTheDocument();
+    expect(within(detail).getByLabelText('Mana cost {1}{U}')).toBeInTheDocument();
+  });
+
+  it('replaces a site\'s listed colors with the opened list\'s', async () => {
+    const listed = { ...deck, colors: 'URG', deck_text: null };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
+    vi.mocked(hydrateDeckFinderDeck).mockResolvedValue({ ...listed, colors: 'RG', deck_text: 'Deck\n4 Opt\n56 Mountain' });
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({ colors: 'RG', card_info: {} });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+
+    const browser = await screen.findByRole('table', { name: 'Deck Finder results' });
+    await waitFor(() => expect(within(browser).getByRole('img', { name: 'Colors: R, G' })).toBeInTheDocument());
+    expect(within(browser).queryByRole('img', { name: 'Colors: U, R, G' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the site order without costs when the card facts cannot be read', async () => {
+    const listed = { ...deck, deck_text: 'Deck\n56 Island\n4 Opt' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
+    vi.mocked(fetchDeckFinderCardInfo).mockRejectedValue(new Error('offline'));
+    render(<DeckFinderPage />);
+    await chooseCreator();
+
+    const detail = await screen.findByRole('complementary', { name: 'Selected deck' });
+    const list = within(detail).getByRole('list', { name: 'Deck cards' });
+    await waitFor(() => expect(fetchDeckFinderCardInfo).toHaveBeenCalled());
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['56Island', '4Opt']);
+    expect(within(detail).queryByRole('img', { name: /^Colors/ })).not.toBeInTheDocument();
+  });
+
   it('opens the first deck in the selected panel and keeps the browser available', async () => {
     const listed = { ...deck, deck_text: 'About\nName Ramp 5 Lands at Once (HGG)\n\nDeck\n4 Opt (STA) 19\n56 Island\nSideboard\n2 Negate (MOM) 68' };
     vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });

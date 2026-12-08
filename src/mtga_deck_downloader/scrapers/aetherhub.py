@@ -505,7 +505,32 @@ class AetherhubScraper:
             format_label=format_label,
             event_date=updated,
             notes=" | ".join(note_parts),
+            colors=self._listing_colors(row.get("color")),
         )
+
+    # A color with under this share of the deck's colored cards is left out:
+    # Aetherhub counts a dual land for both its colors, so a mono deck with a
+    # few duals reads as two colors. Measured against the decks' own lists.
+    LISTING_COLOR_SHARE = 0.15
+
+    @classmethod
+    def _listing_colors(cls, counts: object) -> str | None:
+        """WUBRG letters from the creator list's per-color card counts (W, U, B, R, G, C)."""
+        if not isinstance(counts, list) or len(counts) < 5:
+            return None
+        try:
+            values = [max(0.0, float(value or 0)) for value in counts[:6]]
+        except (TypeError, ValueError):
+            return None
+        colored = sum(values[:5])
+        if colored <= 0:
+            return "C" if len(values) > 5 and values[5] > 0 else None
+        letters = "".join(
+            letter
+            for letter, value in zip("WUBRG", values)
+            if value / colored >= cls.LISTING_COLOR_SHARE
+        )
+        return letters or None
 
     def _fetch_deck_id_from_page(self, source_url: str) -> str:
         if source_url in self._deck_id_cache:

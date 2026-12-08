@@ -59,3 +59,13 @@ export function parseDeckFinderImport(text: string | null | undefined): ParsedDe
     mainNames: new Set(main.map((card) => card.name)).size,
   };
 }
+
+/** One line per card: a list can name a card twice (two printings, "3 X" and "1 X"). */
+export function mergeCards(cards: ImportCard[]): ImportCard[] {
+  const merged = new Map<string, ImportCard>();
+  for (const card of cards) {
+    const seen = merged.get(card.name);
+    merged.set(card.name, seen ? { ...seen, quantity: seen.quantity + card.quantity } : card);
+  }
+  return [...merged.values()];
+}

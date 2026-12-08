@@ -1,4 +1,7 @@
-import type { CardFacts, ManagedCard } from './deckManagerApi';
+import type { CardFacts } from './deckManagerApi';
+
+/** Any list entry with a name and a count: a saved deck's card or a Deck Finder line. */
+export interface CountedCard { name: string; quantity: number }
 
 /** Type headings in deck-list order, lands last (Arena and most deckbuilders do the same). */
 export const TYPE_GROUPS = [
@@ -15,13 +18,13 @@ export const TYPE_GROUPS = [
 
 export type TypeGroup = (typeof TYPE_GROUPS)[number];
 
-export interface CardGroup { group: TypeGroup; cards: ManagedCard[]; count: number }
+export interface CardGroup<T extends CountedCard = CountedCard> { group: TypeGroup; cards: T[]; count: number }
 
-const sum = (cards: ManagedCard[]) => cards.reduce((total, card) => total + card.quantity, 0);
+const sum = (cards: CountedCard[]) => cards.reduce((total, card) => total + card.quantity, 0);
 
 /** Cheapest first, then by name; a card without a known cost goes last. */
-export function byManaValue(cards: ManagedCard[], facts: Record<string, CardFacts> = {}): ManagedCard[] {
-  const value = (card: ManagedCard) => facts[card.name]?.type === 'Land' ? 1000 : facts[card.name]?.mana_value ?? 100;
+export function byManaValue<T extends CountedCard>(cards: T[], facts: Record<string, CardFacts> = {}): T[] {
+  const value = (card: T) => facts[card.name]?.type === 'Land' ? 1000 : facts[card.name]?.mana_value ?? 100;
   return [...cards].sort((a, b) => value(a) - value(b) || a.name.localeCompare(b.name));
 }
 
@@ -29,7 +32,7 @@ export function byManaValue(cards: ManagedCard[], facts: Record<string, CardFact
  * The main deck under type headings, each sorted by mana value. Without any
  * type facts (no Arena card DB) it returns null, and the list stays as saved.
  */
-export function groupByType(cards: ManagedCard[], facts: Record<string, CardFacts> = {}): CardGroup[] | null {
+export function groupByType<T extends CountedCard>(cards: T[], facts: Record<string, CardFacts> = {}): CardGroup<T>[] | null {
   if (!cards.some((card) => facts[card.name]?.type)) return null;
   const known = new Set<string>(TYPE_GROUPS.map((group) => group.type));
   return TYPE_GROUPS.map((group) => {

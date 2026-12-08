@@ -45,6 +45,9 @@ class DeckEntry:
     event_date: str | None = None
     deck_text: str | None = None
     notes: str | None = None
+    # WUBRG letters a site's list states for a deck whose cards it does not
+    # send ("C" colorless); the dashboard shows them until the list is opened.
+    colors: str | None = None
 
 
 class DeckFetchResult(list):

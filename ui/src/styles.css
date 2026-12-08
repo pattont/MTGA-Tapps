@@ -8105,10 +8105,12 @@ a.match-game-pill:hover {
 
 .deckfinder-card-list li {
   display: flex;
-  gap: 12px;
-  padding: 6px 10px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
+  line-height: 1.35;
+  break-inside: avoid;
 }
 
 .deckfinder-card-list li:nth-child(odd) {
@@ -8124,6 +8126,64 @@ a.match-game-pill:hover {
   color: var(--muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* Name takes the row (cut with an ellipsis in a narrow column, whole in its
+   tooltip); the cost sits at its right edge (Deck Manager's symbols). */
+.deckfinder-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The main deck under type headings in as many columns as fit, each heading
+   kept with its cards, as Deck Manager's deck dialogs lay it out. The other
+   sections flow into the same columns. */
+.deckfinder-type-groups,
+.deckfinder-card-columns {
+  columns: 3 220px;
+  column-gap: 20px;
+}
+
+.deckfinder-type-group {
+  margin-bottom: 12px;
+  break-inside: avoid;
+}
+
+.deckfinder-type-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.deckfinder-type-heading .ms {
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.deckfinder-type-heading span {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Deck colors beside the open deck's name and each result's name. */
+.deckfinder-detail h3 .color-pips {
+  margin-left: 10px;
+  vertical-align: -2px;
+}
+
+.deckfinder-browser .deckfinder-deck-link + .color-pips {
+  margin-left: 8px;
+  vertical-align: -2px;
 }
 
 .deckfinder-detail-actions {

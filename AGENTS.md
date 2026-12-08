@@ -2289,7 +2289,24 @@ Primary code paths:
   The selected deck's card names use `CardLink previewOnly`: a hover image with
   no link to the card page (images load only on hover).
   Stale hydration responses cannot replace a newer selection or clear its
-  loading state. `ui/src/deckFinderImport.ts` parses import text for display,
+  loading state.
+  An open deck with a readable list asks `POST /api/deckfinder/card-info
+  {deck_text}` (`deckfinder_api._handle_card_info`: the list parsed by
+  `deck_manager.parse_import`, `deck_colors.deck_colors` and
+  `deck_manager_api._card_info`, Arena's local card DB only, no network) for
+  `{colors, card_info}`: pips beside the title, the main deck under
+  `deckCardGroups.groupByType`'s type headings and each card's cost with
+  `stream/widgets/ManaCost.tsx` (`DeckFinderDeckList`), the answer kept only for
+  the text on screen; a failure leaves the site's order without costs. Every
+  serialized deck that carries `deck_text` also carries `colors` (`_serialize_deck`),
+  which the results list shows beside the name. A deck listed without its cards
+  keeps the `DeckEntry.colors` its site's results gave (Aetherhub's per-color card
+  counts and Moxfield's `colorPercentages`, read by each scraper's `_listing_colors`
+  with a share cut-off measured against the decks' own lists), else none: the list
+  never fetches decks for colors. Once a deck is opened, the page shows its
+  card-info colors on its row (`listColors`). The list merges a card named twice
+  in a section (`deckFinderImport.mergeCards`) and flows the type groups, and the
+  other sections, into CSS columns. `ui/src/deckFinderImport.ts` parses import text for display,
   retaining separate Deck/Sideboard/Commander/Companion sections; clipboard
   export uses the original text. Unrecognized imports fall back to raw text.
   The Deck Finder route skips the Overview snapshot request in `ui/src/App.tsx`.

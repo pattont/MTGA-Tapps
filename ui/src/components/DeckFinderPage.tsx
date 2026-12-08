@@ -6,6 +6,7 @@ import { DeckTransferProgress } from './DeckTransferProgress';
 import { DeckModal } from './DeckModal';
 import { exportedDeckName } from '../deckFinderName';
 import {
+  fetchDeckFinderCardInfo,
   fetchDeckFinderJob,
   fetchDeckFinderProviders,
   fetchDeckFinderSources,
@@ -13,6 +14,7 @@ import {
   startDeckFinderFetch,
   startDeckFinderSurprise,
   startDeckFinderVariants,
+  type DeckFinderCardInfo,
   type DeckFinderDeck,
   type DeckFinderProvider,
   type DeckFinderResults,
@@ -23,8 +25,12 @@ import { SortableTable, type Column } from './SortableTable';
 import { parseDeckFinderImport } from '../deckFinderImport';
 import { DeckFinderDeckList } from './DeckFinderDeckList';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
+import { ColorPips } from './ColorPips';
 
 const JOB_POLL_MS = 700;
+
+/** One result row: a site can list two decks at one address (an event's decklists). */
+const deckRowKey = (deck: DeckFinderDeck) => `${deck.source_url}#${deck.name}`;
 /** Arena status refresh while a deck is open; Add to Arena re-checks everything when clicked. */
 const NATIVE_STATUS_MS = 10_000;
 const JOB_TIMEOUT_MS = 120_000;
@@ -133,6 +139,13 @@ export function DeckFinderPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedDeck, setSelectedDeck] = useState<DeckFinderDeck | null>(null);
   const [hydrating, setHydrating] = useState(false);
+  // Colors, costs and types for the open deck's list, keyed by its text so a
+  // late answer for another deck is never shown.
+  const [cardInfo, setCardInfo] = useState<{ text: string; info: DeckFinderCardInfo } | null>(null);
+  // Colors worked out from an opened deck's list, by result row: they replace
+  // the site's guess in the results list (Aetherhub and Moxfield send colors
+  // from their own counts, which can include a stray color).
+  const [listColors, setListColors] = useState<Record<string, string>>({});
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [savedDeckId, setSavedDeckId] = useState<{ id: string; source: string; collection: string } | null>(null);
   const [saveError, setSaveError] = useState<{ message: string; source: string } | null>(null);
@@ -488,6 +501,7 @@ export function DeckFinderPage() {
             >
               {row.name}
             </button>
+            <ColorPips colors={listColors[deckRowKey(row)] ?? row.colors} size={14} />
             <span className="deckfinder-row-meta">
               {metadataColumns.map((column) => row.cells?.[column.key])
                 .filter((value) => value && value !== '-' && value !== '—').join(' · ')}
@@ -538,6 +552,23 @@ export function DeckFinderPage() {
     : '';
 
   const parsedDeck = useMemo(() => parseDeckFinderImport(selectedDeck?.deck_text), [selectedDeck?.deck_text]);
+  const selectedText = parsedDeck ? selectedDeck?.deck_text ?? null : null;
+  const selectedKey = selectedDeck ? deckRowKey(selectedDeck) : null;
+  useEffect(() => {
+    if (!selectedText) return undefined;
+    const controller = new AbortController();
+    fetchDeckFinderCardInfo(selectedText, controller.signal)
+      .then((info) => {
+        setCardInfo({ text: selectedText, info });
+        const colors = info.colors;
+        if (colors && selectedKey) setListColors((known) => (known[selectedKey] === colors ? known : { ...known, [selectedKey]: colors }));
+      })
+      // Without the facts the list keeps the site's order and shows no costs.
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [selectedText, selectedKey]);
+  const openFacts = cardInfo && cardInfo.text === selectedText ? cardInfo.info : null;
+  const openColors = openFacts?.colors ?? selectedDeck?.colors;
 
   return (
     <div className="deckfinder-page" data-provider={provider?.key}>
@@ -810,7 +841,10 @@ export function DeckFinderPage() {
               <aside className="deckfinder-detail" aria-label="Selected deck">
                 <div className="deckfinder-detail-heading">
                   <div className="deckfinder-detail-title-row">
-                    <h3>{parsedDeck?.name || selectedDeck.name}</h3>
+                    <h3>
+                      {parsedDeck?.name || selectedDeck.name}
+                      {openColors ? <ColorPips colors={openColors} size={18} /> : null}
+                    </h3>
                     <div className="deckfinder-title-actions">
                       <a
                         className="deck-neutral-button"
@@ -873,7 +907,7 @@ export function DeckFinderPage() {
                   {collections.length && ![{ name: 'Unsorted' }, ...collections].some((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase())) ? <p className="deck-manager-description">No collections match “{collectionQuery}”.</p> : null}
                 </DeckModal> : null}
                 {selectedDeck.deck_text ? (
-                  parsedDeck ? <DeckFinderDeckList deck={parsedDeck} /> : (
+                  parsedDeck ? <DeckFinderDeckList deck={parsedDeck} facts={openFacts?.card_info} /> : (
                     <pre className="deckfinder-decklist">{formatArenaImportText(selectedDeck.deck_text)}</pre>
                   )
                 ) : hydrating ? (

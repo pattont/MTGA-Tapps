@@ -2,6 +2,7 @@ import type { ReasonOption } from './review/reviewApi';
 import type { ReplayAvailability, ReplayStream } from './replay/types';
 import type { UpdateSettings } from './updateStatus';
 import type { DamageBasis } from './damageCount';
+import type { CardFacts } from './deckManagerApi';
 
 export type { ReplayAvailability, ReplayStream } from './replay/types';
 
@@ -1915,6 +1916,9 @@ export interface DeckFinderDeck {
   event_date: string | null;
   deck_text: string | null;
   notes: string | null;
+  /** WUBRG letters (C colorless) from Arena's local card DB; only on a deck
+      whose list came with it. */
+  colors?: string;
   /** Display strings per table column, computed server-side to match the
       terminal Deck Finder's per-site tables. */
   cells?: Record<string, string>;
@@ -2028,6 +2032,22 @@ export async function hydrateDeckFinderDeck(
   });
   const body = await deckFinderJson<{ deck: DeckFinderDeck }>(response);
   return body.deck;
+}
+
+/** The open deck's colors and each card's cost and type, from Arena's local card DB. */
+export interface DeckFinderCardInfo {
+  colors: string | null;
+  card_info: Record<string, CardFacts>;
+}
+
+export async function fetchDeckFinderCardInfo(deckText: string, signal?: AbortSignal): Promise<DeckFinderCardInfo> {
+  const response = await fetch('/api/deckfinder/card-info', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deck_text: deckText }),
+    signal,
+  });
+  return deckFinderJson<DeckFinderCardInfo>(response);
 }
 
 export async function startDeckFinderVariants(payload: {

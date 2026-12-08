@@ -195,6 +195,80 @@ def test_hydrate_resolves_deck_text(stub_provider):
     assert body["deck"]["deck_text"] == "4 Stub Bear\n20 Forest"
 
 
+@pytest.fixture()
+def local_card_db(monkeypatch):
+    """Arena's card DB as two lookups: colors by the cards seen, facts per name."""
+    from mtga_tracker import deck_colors, deck_manager_api
+
+    seen = []
+
+    def fake_colors(cards):
+        seen.append([(card["section"], card["quantity"], card["name"]) for card in cards])
+        return "G" if any(card["name"] == "Stub Bear" for card in cards) else ""
+
+    def fake_info(cards):
+        return {
+            card["name"]: {"mana_cost": "{1}{G}", "mana_value": 2, "type": "Creature"}
+            for card in cards
+            if card["name"] == "Stub Bear"
+        }
+
+    monkeypatch.setattr(deck_colors, "deck_colors", fake_colors)
+    monkeypatch.setattr(deck_manager_api, "_card_info", fake_info)
+    return seen
+
+
+def test_hydrated_deck_carries_its_colors(stub_provider, local_card_db):
+    deck = {
+        "name": "Stub Aggro",
+        "source_site": "x",
+        "source_url": "https://example.invalid/deck/1",
+        "format_label": "Standard / Bo1",
+    }
+    status, body = deckfinder_api.handle_post(
+        "/api/deckfinder/hydrate", {"provider": "stub", "deck": deck}
+    )
+    assert status == 200
+    assert body["deck"]["colors"] == "G"
+    assert local_card_db == [[("Deck", 4, "Stub Bear"), ("Deck", 20, "Forest")]]
+
+
+def test_a_deck_without_a_list_has_no_colors(stub_provider, local_card_db):
+    result = deckfinder_api._run_fetch("stub", "bo1", "", "", 50)
+    assert "colors" not in result["decks"][0]
+    assert local_card_db == []
+
+
+def test_a_list_overrides_the_colors_a_site_listed(local_card_db):
+    from mtga_deck_downloader.models import DeckEntry
+
+    listed = DeckEntry(
+        name="x", source_site="x", source_url="u", format_label="Standard", colors="WG"
+    )
+    assert deckfinder_api._serialize_deck(listed)["colors"] == "WG"
+    opened = DeckEntry(**{**listed.__dict__, "deck_text": "4 Stub Bear\n20 Forest"})
+    assert deckfinder_api._serialize_deck(opened)["colors"] == "G"
+
+
+def test_card_info_answers_colors_and_costs_from_the_local_card_db(local_card_db):
+    text = "Deck\n4 Stub Bear (FDN) 123\n20 Forest\n\nSideboard\n2 Other Card"
+    status, body = deckfinder_api.handle_post("/api/deckfinder/card-info", {"deck_text": text})
+    assert status == 200
+    assert body == {
+        "colors": "G",
+        "card_info": {"Stub Bear": {"mana_cost": "{1}{G}", "mana_value": 2, "type": "Creature"}},
+    }
+
+
+def test_card_info_on_text_that_is_not_a_list_is_empty(local_card_db):
+    status, body = deckfinder_api.handle_post(
+        "/api/deckfinder/card-info", {"deck_text": "Watch the video for the list"}
+    )
+    assert status == 200 and body == {"colors": None, "card_info": {}}
+    status, body = deckfinder_api.handle_post("/api/deckfinder/card-info", {})
+    assert status == 400
+
+
 def test_creator_config_roundtrip(tmp_path, monkeypatch, stub_provider):
     """The Settings dialog reads/writes creators through these helpers."""
     config_path = tmp_path / "deckfinder_config.json"
