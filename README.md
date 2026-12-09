@@ -740,7 +740,7 @@ name it will read.
   a rewrite: **Settings → Deck naming** lists your renames, and removing one brings
   the old names back.
 
-![The name editor on a game page: color toggles, a type box with suggestions and the name it will read](docs/images/deck-type-change.png)
+<img src="docs/images/deck-type-change.png" alt="The name editor on a game page: color toggles, a type box with suggestions and the name it will read" width="480">
 
 Your names and renames stay on your computer. Backups carry the renames, and Reset
 tracker data clears them.
