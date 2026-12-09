@@ -5,7 +5,7 @@ Nothing here touches the network or the filesystem. `updater.py` fetches
 :func:`load_signed_manifest`, and only a manifest whose Ed25519 signature
 verifies against a key embedded in this module is ever parsed.
 
-Manifest schema 1 (docs/plans/AUTO_UPDATE.md section 3.1)::
+Manifest schema 1::
 
     {"schema": 1, "version": "0.6.6", "tag": "v0.6.6",
      "released_at": "...", "notes_url": "https://github.com/...",

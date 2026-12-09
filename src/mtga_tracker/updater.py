@@ -22,7 +22,7 @@ asks (or, opted in, when no game is running and Arena is closed).
   joins the redirect/download allow-list for the session (http allowed for
   that host only). The Ed25519 signature check stays mandatory.
 
-See docs/plans/AUTO_UPDATE.md.
+See docs/RELEASING.md (Updates and user data).
 """
 
 from __future__ import annotations

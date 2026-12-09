@@ -36,7 +36,7 @@ class AetherhubScraper:
             import cloudscraper  # noqa: F401  (CloudflareSession uses it)
         except ImportError as exc:
             raise ScrapeError(
-                "Aetherhub scraping requires cloudscraper. Install dependencies from requirements.txt."
+                "Aetherhub scraping requires cloudscraper. Install the project's dependencies (pip install -e .)."
             ) from exc
 
         self._session = CloudflareSession(

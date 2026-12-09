@@ -2,6 +2,7 @@
 swap helper itself runs only against dummy bundles in a temp folder, with
 its relaunch suppressed; nothing here touches an installed app."""
 
+import hashlib
 import os
 import plistlib
 import shutil
@@ -361,17 +362,16 @@ def test_macos_dmg_fallback_attaches_copies_and_detaches(tmp_path):
     assert plan.staged_app.name == "MTGA Tracker.app"
 
 
+#: SHA-256 of the reviewed macOS swap helper. The helper replaces the installed
+#: app, so any edit to it must be reviewed and this digest updated with it.
+REVIEWED_SWAP_SCRIPT_SHA256 = "fe1e02bbf4a73089b820a8dc73e4980e94c877faac205a657e36f08290b13f64"
+
+
 def test_swap_helper_matches_the_reviewed_script():
     script = ui.MAC_SWAP_SCRIPT
     assert 'relaunch --after-update --updated-from "$OLD_VER"' in script
     assert script.count("relaunch --update-failed") == 6
-    reviewed = Path(__file__).resolve().parents[1] / "docs/plans/auto-update/tapps_mac_swap.sh"
-    if reviewed.is_file():
-        expected = reviewed.read_text(encoding="utf-8").replace(
-            'relaunch --updated-from "$OLD_VER"',
-            'relaunch --after-update --updated-from "$OLD_VER"',
-        )
-        assert script == expected
+    assert hashlib.sha256(script.encode("utf-8")).hexdigest() == REVIEWED_SWAP_SCRIPT_SHA256
 
 
 def test_swap_helper_is_valid_bash(tmp_path):

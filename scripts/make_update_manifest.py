@@ -10,7 +10,7 @@ platform builds, against the downloaded release artifacts:
 
 Outputs, all in ``--out``:
 
-- ``latest.json``: schema-1 manifest (docs/plans/AUTO_UPDATE.md section 3.1).
+- ``latest.json``: schema-1 manifest (src/mtga_tracker/updater_manifest.py).
   Serialized once with ``json.dumps(indent=2, sort_keys=True)`` plus a trailing
   newline; the signature covers exactly those bytes, so never re-serialize it.
 - ``latest.json.sig``: one line of base64 (no trailing newline, like

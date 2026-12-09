@@ -1,16 +1,10 @@
 # Opponent deck names and the matchup table: design
 
-**Status (2026-11-27): built, needs a live check.** The design below was built as
-the [implementation plan](opponent_deck_names_plan.md) describes; where the build
-differs, see "As built" at the end. Section 8a, the Opponents section, was built on
-2026-11-28 from [its own plan](opponents_section_plan.md), and section 8b (two-part
-names, grouping, Deck AI's vocabulary and names the player sets) on 2026-11-29 from
-[its plan](deck_name_editing_plan.md). Current behaviour, the
-bucket setup (section 2a) and the builder's use are in the
-[deck names guide](../DECK_NAMES.md). Left: publish the file from the bucket (until
-then trackers use the bundled copy), a live check during real games on macOS and
-Windows 11, a browser layout check of the Deck naming card, and Change and Rename
-tried against a running dashboard (so far checked with tests and stubbed answers). The matcher's
+**Status (2026-12-08): built and in daily use on macOS.** Where the build differs from the
+design below, see "As built" at the end (the three implementation plans it was built from are
+in git history). The file is published daily to the public `MTGA-Tapps-DeckNames` repository,
+not the bucket section 2a describes. Current behaviour and the builder's use are in the
+[deck names guide](../DECK_NAMES.md). Left: a check on Windows 11. The matcher's
 numbers below were measured with a throwaway script against one real history.
 
 ## Why
@@ -708,7 +702,7 @@ Where the code differs from the design above:
   (268 Standard games since 2026-09-29) 43% were named by lists (75% in ranked, 34% in
   unranked Play) and 71% in all.
 
-Section 8a, built 2026-11-28 ([plan](opponents_section_plan.md)), differs from its text
+Section 8a, built 2026-11-28, differs from its text
 here:
 
 - **No Toughest at the Best rate.** The Toughest matchup tile is left out when its win
@@ -747,7 +741,7 @@ here:
 - **Narrow widths.** Below 700 px the grid's name tag drops under the name to keep the
   fixed column narrow; the focus view's two columns stack under 900 px of section width.
 
-Section 8b, built 2026-11-29 ([plan](deck_name_editing_plan.md)), differs from its text
+Section 8b, built 2026-11-29, differs from its text
 here:
 
 - **No colours known, no colour word.** The matcher puts the colour word of the match's

@@ -3,8 +3,7 @@
 Mixed into `UpdateManager`. Reads in-process tracker state when the tracker
 runs in this process, the database's live row otherwise, the Arena process
 probe, and the job flags of the Deck Manager, collection export, backup
-restore and (automatic installs only) an AI Coach request. See
-docs/plans/AUTO_UPDATE.md section 7.
+restore and (automatic installs only) an AI Coach request.
 """
 
 from __future__ import annotations

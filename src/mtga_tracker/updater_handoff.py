@@ -5,7 +5,7 @@ Mixed into `UpdateManager`: `_perform_install` runs plan section 6 in order
 handles, stop overlay, spawn the detached installer, request exit), and the
 startup tasks reconcile `pending.json`, re-validate a cached download, clean
 stale files, and after a minute of healthy runtime drop the macOS rollback
-copy. See docs/plans/AUTO_UPDATE.md sections 6 and 9.
+copy.
 """
 
 from __future__ import annotations

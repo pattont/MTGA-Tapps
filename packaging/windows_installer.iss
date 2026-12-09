@@ -10,7 +10,7 @@
 ; all data lives in %LOCALAPPDATA%\MTGA Tracker — so Program Files' read-only
 ; permissions are safe.
 ;
-; In-app updates (docs/plans/AUTO_UPDATE.md, section 5.1): the running
+; In-app updates (src/mtga_tracker/update_install.py): the running
 ; tracker downloads a newer setup.exe, verifies it, starts it detached with
 ;   /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOCANCEL
 ;   /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /LOG="<data>\updates\install-<new>.log"

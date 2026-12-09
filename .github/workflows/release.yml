@@ -196,7 +196,7 @@ jobs:
           path: ${{ matrix.artifact }}
           if-no-files-found: error
 
-  # Signed in-app update manifest (docs/plans/AUTO_UPDATE.md, section 3).
+  # Signed in-app update manifest (docs/RELEASING.md, Updates and user data).
   # Runs only after BOTH platform builds succeed, so a release never gets a
   # manifest that points at a missing asset. The Ed25519 private key is the
   # UPDATE_SIGNING_KEY secret; the maintainer keeps the same PEM offline.

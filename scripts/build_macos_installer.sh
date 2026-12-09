@@ -33,7 +33,7 @@ hdiutil create \
 
 echo "Built: $DMG_PATH"
 
-# The in-app updater's payload: a zip of the .app (docs/plans/AUTO_UPDATE.md).
+# The in-app updater's payload: a zip of the .app (docs/RELEASING.md).
 # Only ditto keeps the bundle's symlinks and code signature intact (zip -r and
 # Python's zipfile both break the seal), and these flags leave out resource
 # forks, extended attributes, ACLs and quarantine, so a quarantined build

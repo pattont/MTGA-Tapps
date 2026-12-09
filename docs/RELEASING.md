@@ -248,8 +248,8 @@ venv/bin/python -m pytest tests -q --ignore=tests/test_menu_app.py \
 ## Updates and user data
 
 Installed copies update themselves from the signed manifest
-(`src/mtga_tracker/updater.py`; design in
-[`docs/plans/AUTO_UPDATE.md`](plans/AUTO_UPDATE.md)):
+(`src/mtga_tracker/updater.py` and the `updater_*.py` / `update_install.py`
+modules beside it):
 
 - The app checks `releases/latest/download/latest.json` shortly after
   start and every few hours, verifies `latest.json.sig` against its

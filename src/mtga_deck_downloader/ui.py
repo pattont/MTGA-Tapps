@@ -19,7 +19,6 @@ from mtga_deck_downloader.providers.base import DeckProvider, ResultViewConfig
 from mtga_deck_downloader.providers.registry import LAST_PROVIDER_ERRORS, load_providers
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REQUIREMENTS_PATH = REPO_ROOT / "requirements.txt"
 
 MTGA_COLOSSAL_LOGO = r'''888b     d888                d8b              88888888888888                 .d8888b.         888   888                    d8b                          d8888
 8888b   d8888                Y8P                  888    888                d88P  Y88b        888   888                    Y8P                         d88888
@@ -141,7 +140,7 @@ def _render_dependency_error(console: Console, missing_packages: list[str]) -> N
             ]
         )
     else:
-        install_cmd = f"{sys.executable} -m pip install -r {REQUIREMENTS_PATH}"
+        install_cmd = f"{sys.executable} -m pip install -e {REPO_ROOT}"
         lines.extend(
             [
                 "",
