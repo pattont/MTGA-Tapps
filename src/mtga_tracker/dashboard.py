@@ -1185,6 +1185,35 @@ def _commander_card(conn: sqlite3.Connection, name: Any) -> Optional[Dict[str, A
     }
 
 
+def _place_other_types(cards: Iterable[Dict[str, Any]], arena_ids: Dict[str, Any]) -> None:
+    """Give the cards a deck list stored as "Other" a type heading of their own.
+
+    The tracker stores a type only for a card with one card type, so an artifact
+    creature, an enchantment creature and a Kindred Artifact are all "Other" in
+    ``game_deck_cards``. Arena's local card DB places them the way Deck Manager's
+    lists do (``deck_manager_api.list_types``: an artifact creature with the
+    creatures, a Kindred Artifact with the artifacts), by Arena id and then by
+    name. A card it does not know stays "Other"; without Arena's DB nothing changes.
+    """
+    untyped = [card for card in cards if card.get("type_category") in (None, "", "Other")]
+    if not untyped:
+        return
+    from . import deck_manager_api
+
+    by_id, by_name = deck_manager_api.list_types()
+    if not by_id and not by_name:
+        return
+    for card in untyped:
+        name = str(card.get("display_name") or "")
+        try:
+            kind = by_id.get(int(arena_ids.get(name) or 0))
+        except (TypeError, ValueError):
+            kind = None
+        kind = kind or by_name.get(name) or by_name.get(deck_manager_api._front_face(name))
+        if kind:
+            card["type_category"] = kind
+
+
 def _game_deck_cards(
     conn: sqlite3.Connection, game_id: str, participant_id: Any, commanders: List[str]
 ) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
@@ -1239,6 +1268,7 @@ def _game_deck_cards(
         clean = commander["display_name"]
         cards[("commander", clean)] = commander
         arena_ids.setdefault(clean, commander.pop("arena_id"))
+    _place_other_types(cards.values(), arena_ids)
     ordered = sorted(
         (entry for entry in cards.values() if entry["quantity"] > 0),
         key=lambda entry: (

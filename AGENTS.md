@@ -2655,7 +2655,13 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`dashboard._game_deck_cards`: the player's `game_deck_cards`, names through
   `_clean_card_name`, variants merged, plus the Brawl commanders as `deck_zone`
   `commander`) and `deck_card_images` (`_local_card_images`, as `opening_hand_images`)
-  are left out when empty; the deck's names join `card_mana`. No decklist: one sentence.
+  are left out when empty; the deck's names join `card_mana`. The tracker stores a
+  type only for a card with one card type, so a multi-type card (artifact creature,
+  enchantment creature, Kindred Artifact) is "Other" in `game_deck_cards`:
+  `dashboard._place_other_types` gives those the heading Deck Manager's lists use
+  (`deck_manager_api.list_types`, Arena's local card DB by Arena id then name; unknown
+  cards and a machine without Arena's DB keep "Other"), here and in the deck report's
+  `deck_list`. Stored values are never changed. No decklist: one sentence.
 - SQLite analytics should support future dashboards. Prefer structured tables over stuffing summary text into one blob.
 - Game Detail marks Flood from the land count only: more than 50% post-opening land draws
   (at least six draws), a land share clearly above the deck's expected rate (opening hand

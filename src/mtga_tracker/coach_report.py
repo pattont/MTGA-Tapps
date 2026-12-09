@@ -634,6 +634,7 @@ def _deck_list(
                     "deck_zone": zone,
                 }
             )
+    dashboard._place_other_types(cards, {})
     mana = dashboard._card_mana_map(conn, (card["display_name"] for card in cards))
     for card in cards:
         cost = mana.get(card["display_name"]) or {}

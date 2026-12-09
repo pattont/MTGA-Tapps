@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from mtga_tracker import coach_report, dashboard
+from mtga_tracker import coach_report, dashboard, deck_manager_api
 from tests.test_matchup_sideboard import BO3, _build, _game
 
 DECK = "Golgari Midrange"
@@ -726,6 +726,26 @@ def test_the_deck_list_is_the_deck_pages_list(tmp_path):
     assert {card["deck_zone"] for card in listed["cards"]} == {"deck", "sideboard"}
     # Card names only.
     assert not {PLAYER, OPPONENT} & {str(value) for value in _walk(listed)}
+
+
+def test_a_card_stored_as_other_takes_arenas_type_in_the_deck_list(tmp_path, monkeypatch):
+    db_path = _history(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        changed = conn.execute(
+            "UPDATE game_deck_cards SET type_category = 'Other' "
+            "WHERE display_name LIKE 'Llanowar Elves%'"
+        ).rowcount
+    assert changed
+    monkeypatch.setattr(
+        deck_manager_api, "list_types", lambda: ({}, {"Llanowar Elves": "Creature"})
+    )
+    cards = coach_report.coach_report(db_path, deck=DECK)["deck_list"]["cards"]
+    assert {c["type_category"] for c in cards if c["display_name"] == "Llanowar Elves"} == {
+        "Creature"
+    }
+    monkeypatch.setattr(deck_manager_api, "list_types", lambda: ({}, {}))
+    cards = coach_report.coach_report(db_path, deck=DECK)["deck_list"]["cards"]
+    assert {c["type_category"] for c in cards if c["display_name"] == "Llanowar Elves"} == {"Other"}
 
 
 def test_every_deck_has_no_deck_list(tmp_path):

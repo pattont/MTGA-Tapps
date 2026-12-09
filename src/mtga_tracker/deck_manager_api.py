@@ -79,12 +79,8 @@ def _front_face(name):
     return name
 
 
-def _card_info(cards):
-    """Mana cost and card type per card name, from Arena's local card DB.
-
-    The deck dialogs group cards by type and show costs; Deck Compare sorts
-    lands last. Missing data is left out; the dialog shows the name alone.
-    """
+def _card_db():
+    """The shared reader of Arena's local card DB, or None when it cannot be made."""
     global _CARD_DB
     if _CARD_DB is None:
         try:
@@ -93,16 +89,36 @@ def _card_info(cards):
             _CARD_DB = CardDatabase()
         except Exception:
             _CARD_DB = False
-    if not _CARD_DB:
+    return _CARD_DB or None
+
+
+def list_types():
+    """``(arena id -> type, card name -> type)`` for card-list headings, from Arena's
+    local card DB (``CardDatabase.list_type_indexes``: an artifact creature is a
+    Creature, a Kindred Artifact an Artifact). Both empty without Arena's DB."""
+    card_db = _card_db()
+    if not card_db:
+        return {}, {}
+    try:
+        return card_db.list_type_indexes()
+    except Exception:
+        return {}, {}
+
+
+def _card_info(cards):
+    """Mana cost and card type per card name, from Arena's local card DB.
+
+    The deck dialogs group cards by type and show costs; Deck Compare sorts
+    lands last. Missing data is left out; the dialog shows the name alone.
+    """
+    card_db = _card_db()
+    if not card_db:
         return {}
     try:
-        mana = _CARD_DB.mana_cost_index_by_name()
+        mana = card_db.mana_cost_index_by_name()
     except Exception:
         mana = {}
-    try:
-        types_by_id, types_by_name = _CARD_DB.list_type_indexes()
-    except Exception:
-        types_by_id, types_by_name = {}, {}
+    types_by_id, types_by_name = list_types()
     info = {}
     for card in cards:
         name = card.get("name") or ""

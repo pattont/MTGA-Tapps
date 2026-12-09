@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import pytest
 
-from mtga_tracker import card_art, dashboard, deck_share
+from mtga_tracker import card_art, dashboard, deck_manager_api, deck_share
 from mtga_tracker.analytics import AnalyticsStore
 from mtga_tracker.dashboard import DashboardHandler, _response_cache
 
@@ -217,3 +217,38 @@ def test_endpoint_statuses(db_path, fake_images):
     assert [status for status, _ in results] == [400, 200, 200]
     assert json.loads(results[1][1])["deck_cards"] == []
     assert json.loads(results[2][1])["source_game_id"] == "g2"
+
+
+def _store_as_other(db_path, game_id, card_ids):
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "update game_deck_cards set type_category = 'Other' where game_id = ? "
+            f"and card_id in ({', '.join('?' for _ in card_ids)})",
+            (game_id, *card_ids),
+        )
+
+
+def _types(payload):
+    return {card["display_name"]: card["type_category"] for card in payload["deck_cards"]}
+
+
+def test_a_card_stored_as_other_takes_arenas_type(db_path, fake_images, monkeypatch):
+    # The tracker stores a type only for a card with one card type: an artifact
+    # creature or a Kindred Artifact is "Other" in the list as saved.
+    _store_as_other(db_path, "g2", [1, 3, 6])
+    monkeypatch.setattr(
+        deck_manager_api,
+        "list_types",
+        lambda: ({9001: "Creature"}, {"Lightning Strike": "Artifact"}),
+    )
+    types = _types(deck_share.deck_share(db_path, "Izzet Tempo"))
+    assert types["Opt"] == "Creature"  # by Arena id
+    assert types["Lightning Strike"] == "Artifact"  # by name
+    assert types["Negate"] == "Other"  # Arena's card DB does not know it
+    assert types["Island"] == "Land"  # a stored type is never replaced
+
+
+def test_other_stays_other_without_arenas_card_db(db_path, fake_images, monkeypatch):
+    _store_as_other(db_path, "g2", [1])
+    monkeypatch.setattr(deck_manager_api, "list_types", lambda: ({}, {}))
+    assert _types(deck_share.deck_share(db_path, "Izzet Tempo"))["Opt"] == "Other"
