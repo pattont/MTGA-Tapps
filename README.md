@@ -341,6 +341,16 @@ per page and no cap:
 
 ![Decks table on the Overview](docs/images/deck-overview.png)
 
+**All Decks** — every deck you have games with, filtered by deck, colors, period and
+format, with **Edit** (to delete decks) and **Deck Report** above the table:
+
+![All Decks: every deck with its profile, colors, win rate and combat stats](docs/images/all-decks.png)
+
+**All Games** — every tracked game, newest first, with a replay button on each row.
+A Best-of-3 match is one row that opens to its games:
+
+![All Games: each game's deck, colors, format, outcome, opponent colors, draw status and length](docs/images/all-games.png)
+
 **Deck drill-down** — combat profile, streaks, decklist performance, land statistics:
 
 ![Deck detail page](docs/images/deck-detail.png)
@@ -348,6 +358,15 @@ per page and no cap:
 **Game forensics** — turn timing, draw quality, combat & resources, life chart, full timeline:
 
 ![Game detail page](docs/images/game-detail.png)
+
+**Opening hand and Your Deck** — every hand you saw before keeping, the kept hand as
+cards, and the deck you played as stacks by card type with the sideboard below:
+
+![Game page: the mulligan history, the kept hand and Your Deck in stacks by type](docs/images/game-detail-hand.png)
+
+In games 2 and 3 of a Best-of-3, the cards you boarded in and out sit above the deck:
+
+![Your Deck in game 2 of a Best-of-3, with the sideboard changes from game 1 above it](docs/images/game-your-deck-bo3sideboard.png)
 
 **All Opponents** — everyone you've been paired against, searchable, each
 name opening a page with your full history against them:
@@ -422,6 +441,14 @@ table that belongs to another game). Nothing is posted for you: X and YouTube
 open in a new tab with the text ready, and you finish there. A link that ends
 in `?share=1` (`#/game/<id>?share=1`) opens a game page with the dialog showing.
 
+<table>
+<tr>
+<td><img src="docs/images/share-game-x.png" alt="Share this game, X tab: video lengths against X's limit, suggested posts and the post box" width="250"></td>
+<td><img src="docs/images/share-game-yt.png" alt="Share this game, YouTube tab: a title and a description, each with Copy" width="250"></td>
+<td><img src="docs/images/share-game-pdf.png" alt="Share this game, PDF tab: Light or Dark, the AI Coach switch and a drawing of the report's pages" width="250"></td>
+</tr>
+</table>
+
 ## Share a deck
 
 Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
@@ -433,7 +460,8 @@ Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
   switches, **Copy text** and **Open X** as Share a game. A win rate is only
   given over five or more decided games; with fewer than three decided games
   the post just names the deck.
-- **The deck**: X cannot take a picture from a link, so the dialog draws one: a
+
+  Beside the post is **The deck**. X cannot take a picture from a link, so the dialog draws one: a
   1600×900 picture with the deck's name, colors, format, record and win rate,
   the main deck in stacks by card type (as Your Deck on a game page shows it)
   and the sideboard beside it. A deck too big for stacks, such as a 100-card
@@ -446,6 +474,13 @@ Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
 
 The picture shows the deck's newest list among the games the page is filtered
 to, the same list Copy Arena Deck copies. It has no player's name in it.
+
+<table>
+<tr>
+<td><img src="docs/images/share-deck-x.png" alt="Share this deck, X tab: the post on the left, the deck's picture with Copy picture, Save picture and Copy deck list on the right" width="400"></td>
+<td><img src="docs/images/share-deck-pdf.png" alt="Share this deck, PDF tab: the Deck Report's choices and Download PDF" width="400"></td>
+</tr>
+</table>
 
 ## Deck Finder
 
@@ -668,6 +703,8 @@ your choice:
   for those colors.
 - **People**: your 50 most-faced opponents, 15 to a page, with a link to All Opponents for the rest.
 
+![Matchups on the Overview: Most faced, Best and Toughest matchup, then opponent decks against your decks](docs/images/matchups.png)
+
 Each opponent deck has its own page. Click one (its name, a cell or a tile) to see
 your record against it, on the play and on the draw, in ranked and casual queues,
 in Best-of-1 and in Best-of-3 (with your match record and games 1, 2 and 3 apart)
@@ -679,6 +716,8 @@ opponent deck. On a game's page, the opponent's deck name links to its matchup p
 opens the same in a new tab or from a bookmark, and the browser's Back button returns
 to the Matchups section with its view, grouping, sort, page and search as you left
 them.
+
+![An opponent deck's page: your record on the play and the draw, ranked and casual, your decks against it, the cards it played and your latest games](docs/images/matchup-page.png)
 
 Each deck page has a **Matchups** section that looks like the Overview's, for that
 deck alone: by opponent deck (with Bo3 game 1 and games 2–3 split out when Bo3 matches
@@ -701,8 +740,20 @@ name it will read.
   a rewrite: **Settings → Deck naming** lists your renames, and removing one brings
   the old names back.
 
+![The name editor on a game page: color toggles, a type box with suggestions and the name it will read](docs/images/deck-type-change.png)
+
 Your names and renames stay on your computer. Backups carry the renames, and Reset
 tracker data clears them.
+
+The names come from one file that the tracker downloads from the project's
+[MTGA-Tapps-DeckNames](https://github.com/pattont/MTGA-Tapps-DeckNames) repository on
+GitHub at most once a day; the app also ships a copy, so it
+works offline and before the first download. Nothing about your games is sent.
+**Settings → Deck naming** turns the download off; naming goes on with the copy
+you have. The file is built from [untapped.gg](https://untapped.gg) ladder data
+and the archetype rules of [MTGOFormatData](https://github.com/Badaro/MTGOFormatData)
+(MIT license), with thanks to both. The [deck names guide](docs/DECK_NAMES.md) covers how a name is
+chosen and how the file is made.
 
 ### Sideboard guide
 
@@ -725,15 +776,7 @@ one) and Reset tracker data keeps them. Between games in Arena, the
 [overlay](#the-panel) shows the plan. The [sideboard guide reference](docs/SIDEBOARD_GUIDE.md)
 covers the details.
 
-The names come from one file that the tracker downloads from the project's
-[MTGA-Tapps-DeckNames](https://github.com/pattont/MTGA-Tapps-DeckNames) repository on
-GitHub at most once a day; the app also ships a copy, so it
-works offline and before the first download. Nothing about your games is sent.
-**Settings → Deck naming** turns the download off; naming goes on with the copy
-you have. The file is built from [untapped.gg](https://untapped.gg) ladder data
-and the archetype rules of [MTGOFormatData](https://github.com/Badaro/MTGOFormatData)
-(MIT license), with thanks to both. The [deck names guide](docs/DECK_NAMES.md) covers how a name is
-chosen and how the file is made.
+![Sideboard guide: your plan on the left, an AI suggested plan with reasons on the right](docs/images/sideboard-guide.png)
 
 ## AI deck identification (optional)
 
@@ -817,6 +860,14 @@ combination. Game Detail's **Your take** has the same reasons, and both list
 the moments you bookmarked in the game's replay. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
+![Review, losses: one mark per loss, a card per loss with reasons to click, and What repeats beside them](docs/images/review.png)
+
+The **Wins** side, and **Game details** over the page:
+
+![Review, wins: the wins worth a look, each with why the tracker flagged it](docs/images/review-wins.png)
+
+![Game details on the Review page: the kept hand, life by turn and the game's timeline, with the reasons at the foot](docs/images/review-game-details.png)
+
 ## AI Coach (optional)
 
 The AI Coach reads your games and tells you what it sees, using the same provider as
@@ -852,6 +903,12 @@ section is shown and nothing is sent to any provider.
 The [AI Coach guide](docs/AI_COACH.md) covers what is sent, what it
 costs, the checks on each answer and the settings.
 
+![AI Coach on a game: the short version, takeaways to add to your note, and Your take below](docs/images/ai-coach.png)
+
+![AI Coach on your losses: the ten newest losses as cards, the patterns across them, and what was luck](docs/images/ai-losses-review.png)
+
+![Settings, AI: the master switch with this month's total, the provider with model prices, and a card per feature](docs/images/settings-ai.png)
+
 ## Deck Report and Games Report
 
 Two PDFs made on your computer, with no AI and nothing uploaded. Both hide
@@ -873,6 +930,13 @@ games the page is filtered to (deck, format and opponent colors), by period or
 your newest games, both results or only wins or only losses: a summary page
 (record, play and draw, your record by deck, format and opponent colors, draw
 quality), then one row a game.
+
+<table>
+<tr>
+<td><img src="docs/images/deck-report-settings.png" alt="The Deck Report dialog: deck, which games, privacy and look on the left, what to include on the right" width="480"></td>
+<td><img src="docs/images/game-report-settings.png" alt="The Games Report dialog: which games, result, what to include, privacy and look" width="280"></td>
+</tr>
+</table>
 
 ## Delete games and decks
 
