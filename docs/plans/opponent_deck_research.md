@@ -551,7 +551,7 @@ any text up to 30 characters, with suggestions that narrow as the player types: 
 format's types, then types the player has used; a "Use '<text>'" suggestion for a new
 type; "Show all"; a line "Will read: <name>").
 
-- **Change (one match).** On the game page, in the Opponent Deck Type box, for
+- **Change (one match).** On the game page, in the Opponent Deck box, for
   constructed games. Saves the name on every opponent row of the match with source
   `user`. A `user` name is shown before every other, and the matcher and re-naming
   passes never overwrite it. "Use the automatic name again" clears it and the match is
