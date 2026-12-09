@@ -42,7 +42,7 @@ def asset(
         "app-zip": f"MTGA-Tracker-{version}-macos.zip",
         "dmg": f"MTGA-Tracker-{version}.dmg",
         "inno-setup": f"MTGA-Tracker-{version}-setup.exe",
-        "portable-zip": f"MTGA-Tracker-{version}-windows.zip",
+        "portable-zip": f"MTGA-Tracker-{version}-windows-portable.zip",
     }.get(kind, f"MTGA-Tracker-{version}-{kind}")
     return {
         "platform": platform,

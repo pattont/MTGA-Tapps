@@ -962,7 +962,7 @@ restore brings it back), and nothing that is being played can be deleted.
 [tappstracker.com](https://tappstracker.com) or the
 [Releases page](https://github.com/pattont/MTGA-Tapps/releases) — on Windows, `MTGA-Tracker-<version>-setup.exe`
 gives you a Start Menu entry, an Apps & Features uninstaller, and in-place
-upgrades (a portable `-windows.zip` is also published); on macOS, a
+upgrades (a portable `-windows-portable.zip` is also published); on macOS, a
 drag-to-Applications DMG. One install gets you everything: the tracker, the
 dashboard, the in-game overlay, and the Deck Finder. The builds are unsigned,
 so expect a one-time Gatekeeper / SmartScreen prompt —

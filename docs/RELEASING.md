@@ -63,7 +63,7 @@ py -m venv venv
 powershell -ExecutionPolicy Bypass -File scripts\build_windows_app.ps1
 ```
 
-Windows produces `MTGA-Tracker-<version>-windows.zip` and, with Inno Setup
+Windows produces `MTGA-Tracker-<version>-windows-portable.zip` and, with Inno Setup
 installed, `MTGA-Tracker-<version>-setup.exe`. CI installs Inno Setup. Keep
 the installer's `AppId` unchanged so upgrades find the existing install.
 
@@ -109,7 +109,7 @@ Actions artifacts and runs
 [`scripts/make_update_manifest.py`](../scripts/make_update_manifest.py). It
 
 - requires all four assets (`MTGA-Tracker-<v>.dmg`, `-macos.zip`,
-  `-setup.exe`, `-windows.zip`) and fails if any filename's version
+  `-setup.exe`, `-windows-portable.zip`) and fails if any filename's version
   differs from the tag's PEP 440 form (`v0.6.3-rc.8` → `0.6.3rc8`);
 - writes `latest.json` (schema 1: version, tag, release time, notes URL,
   `minimum_version`, `mandatory`, and each asset's platform, arch, kind,
@@ -217,7 +217,7 @@ venv/bin/python -m pytest tests -q --ignore=tests/test_menu_app.py \
   check the portable zip separately. Verify the macOS DMG installs and its
   nested overlay signature passes the build's verification.
 - Check the draft carries all seven assets: the DMG, `-macos.zip`,
-  `-setup.exe`, `-windows.zip`, `latest.json`, `latest.json.sig` and
+  `-setup.exe`, `-windows-portable.zip`, `latest.json`, `latest.json.sig` and
   `SHA256SUMS`, and that the `manifest` job printed "Verified
   latest.json.sig against embedded public key". Immutable releases mean
   anything missing at publish time cannot be added afterwards.

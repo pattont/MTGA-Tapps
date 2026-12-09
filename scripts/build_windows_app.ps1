@@ -6,7 +6,7 @@
 #
 # Requirements: Python 3.9+ and Node 18+ on PATH; Rust (rustup) for the
 # in-game overlay, which is skipped with a warning when cargo is missing.
-# Output: dist\MTGA Tracker\MTGA Tracker.exe and dist\MTGA-Tracker-<version>-windows.zip
+# Output: dist\MTGA Tracker\MTGA Tracker.exe and dist\MTGA-Tracker-<version>-windows-portable.zip
 
 $ErrorActionPreference = "Stop"
 
@@ -66,7 +66,7 @@ $Version = try {
     ("$(& $Python -c "from importlib.metadata import version; print(version('mtga-tracker'))" 2>&1)").Trim()
 } catch { "" }
 if ($Version -notmatch '^\d+(\.\d+)+') { $Version = "dev" }
-$ZipPath = Join-Path $RootDir "dist\MTGA-Tracker-$Version-windows.zip"
+$ZipPath = Join-Path $RootDir "dist\MTGA-Tracker-$Version-windows-portable.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath }
 Compress-Archive -Path $AppDir -DestinationPath $ZipPath
 

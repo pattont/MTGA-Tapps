@@ -59,7 +59,12 @@ ASSET_PATTERNS = (
     (re.compile(r"^MTGA-Tracker-(?P<ver>.+)-macos\.zip$"), "macos", "arm64", "app-zip"),
     (re.compile(r"^MTGA-Tracker-(?P<ver>.+)\.dmg$"), "macos", "arm64", "dmg"),
     (re.compile(r"^MTGA-Tracker-(?P<ver>.+)-setup\.exe$"), "windows", "x64", "inno-setup"),
-    (re.compile(r"^MTGA-Tracker-(?P<ver>.+)-windows\.zip$"), "windows", "x64", "portable-zip"),
+    (
+        re.compile(r"^MTGA-Tracker-(?P<ver>.+)-windows-portable\.zip$"),
+        "windows",
+        "x64",
+        "portable-zip",
+    ),
 )
 REQUIRED_KINDS = tuple(kind for _, _, _, kind in ASSET_PATTERNS)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -473,7 +478,7 @@ def self_test(openssl_explicit: Optional[str]) -> None:
             f"macos-latest-build/MTGA-Tracker-{version}-macos.zip": b"zip" * 100,
             f"macos-latest-build/MTGA-Tracker-{version}.dmg": b"dmg" * 200,
             f"windows-latest-build/MTGA-Tracker-{version}-setup.exe": b"exe" * 300,
-            f"windows-latest-build/MTGA-Tracker-{version}-windows.zip": b"win" * 400,
+            f"windows-latest-build/MTGA-Tracker-{version}-windows-portable.zip": b"win" * 400,
             "windows-latest-build/notes.txt": b"ignored",
         }
         for rel, data in contents.items():
@@ -620,14 +625,14 @@ def _asset_validation_self_test() -> None:
         "MTGA-Tracker-2.0.0-macos.zip",
         "MTGA-Tracker-2.0.0.dmg",
         "MTGA-Tracker-2.0.0-setup.exe",
-        "MTGA-Tracker-2.0.0-windows.zip",
+        "MTGA-Tracker-2.0.0-windows-portable.zip",
     ]
     for missing in full:
         rest = [name for name in full if name != missing]
         expect(f"missing {missing} rejected", rest, "missing required")
     expect(
         "filename version differing from the tag rejected",
-        full[:3] + ["MTGA-Tracker-2.0.1-windows.zip"],
+        full[:3] + ["MTGA-Tracker-2.0.1-windows-portable.zip"],
         "differs from the tag",
     )
     expect(

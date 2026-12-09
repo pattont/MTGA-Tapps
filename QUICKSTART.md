@@ -21,7 +21,7 @@ page, install, and launch **MTGA Tracker**.
 On Windows that's `MTGA-Tracker-<version>-setup.exe` — a normal installer with a Start
 Menu entry, an entry in Apps & Features, and in-place upgrades. It installs per-user by
 default (no admin prompt); pick "Install for all users" during setup if you want it in
-Program Files. Prefer a no-install portable copy? Grab the `-windows.zip` instead and
+Program Files. Prefer a no-install portable copy? Grab the `-windows-portable.zip` instead and
 run `MTGA Tracker.exe` from anywhere.
 
 On macOS it's a DMG — drag **MTGA Tracker** to Applications and you're done. The

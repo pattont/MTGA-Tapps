@@ -34,7 +34,7 @@ jobs:
           - os: windows-latest
             build: pwsh scripts/build_windows_app.ps1
             artifact: |
-              dist/MTGA-Tracker-*-windows.zip
+              dist/MTGA-Tracker-*-windows-portable.zip
               dist/MTGA-Tracker-*-setup.exe
     runs-on: ${{ matrix.os }}
     env:
