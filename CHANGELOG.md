@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 **Your opponent's deck gets a real name, for free, and a Matchups section shows your record against each one, with each of your decks. An AI Coach can look at a game, read your last losses with a deck together or suggest a sideboard plan, with your own key or a model on your computer. A Review page sorts your losses and wins by what decided them, any game can be shared as a post, a video or a PDF, and games and decks can be deleted.**
 
