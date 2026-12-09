@@ -1469,7 +1469,11 @@ Primary code paths:
   fit its box at a 1240 px window, since a scrolling table lets the Watch column's hidden
   label stretch the page). Teal `--replay` is reserved for replay
   affordances; everything replay-related carries `replay-wide-only` and is hidden below
-  900 px.
+  900 px. `ReplayLink`'s full button (`.replay-link-button`: the game page's header and
+  foot, the Review cards and Game details, the Live Scoreboard's game-ended line) is
+  hollow, the Share button's look in teal (teal edge and text on `--panel-strong`), with
+  a dashed edge for a reconstructed game; its round icon (`.replay-link-icon`, tables and
+  Today's Games) and Export video (`.share-export`) stay filled.
   On Live Scoreboard, the header replay link matches the other pills, the
   between-game waiting status sits beside the format on the right, and Today's
   Games uses compact 20 px replay icons and one-letter W/L/D results in filled rounded

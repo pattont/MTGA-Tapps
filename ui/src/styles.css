@@ -11708,6 +11708,28 @@ a.sidebar-deck-finder {
   opacity: 0.6;
 }
 
+/* The full "Watch replay" button is hollow, the Share button's look
+   (`.deck-export-button`) in teal: it sits beside Share on the game page and
+   the Review cards, and a filled teal button shouted over it. A reconstructed
+   game's button has a dashed edge. The round icon in tables stays filled, and
+   so does Export video (`.share-export`), a dialog's own action. */
+.replay-link-button:not(.share-export):not(:disabled) {
+  border-color: var(--replay);
+  background: var(--panel-strong);
+  color: color-mix(in srgb, var(--replay) 85%, var(--text));
+}
+
+.replay-link-button:not(.share-export):not(:disabled):hover,
+.replay-link-button:not(.share-export):not(:disabled):focus-visible {
+  border-color: var(--replay);
+  background: color-mix(in srgb, var(--replay) 12%, var(--panel));
+  color: color-mix(in srgb, var(--replay) 85%, var(--text));
+}
+
+.replay-link-button.replay-link-reconstructed:not(.share-export) {
+  border-style: dashed;
+}
+
 /* Game Detail: back link row above the summary title. */
 .game-header-top {
   display: flex;
