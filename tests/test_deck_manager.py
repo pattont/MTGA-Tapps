@@ -8,6 +8,7 @@ from threading import Thread
 
 import pytest
 
+from mtga_tracker.analytics import AnalyticsStore
 from mtga_tracker.backup import merge_snapshot_into
 from mtga_tracker import backup
 from mtga_tracker.deck_capture import DeckCapture, capture_log
@@ -53,6 +54,96 @@ def test_a_set_code_with_an_underscore_is_not_part_of_the_name():
         ("Omniscience", "MPS_AMONKHET", "34"),
         ("Opt", "STA", "19"),
     ]
+
+
+OLD_NAME = "Omniscience (MPS_AMONKHET) 34"
+OLD_TEXT = "Deck\n4 Omniscience (MPS_AMONKHET) 34\n56 Island (DMU) 264\n"
+
+
+def _saved_before_the_fix(connection):
+    """A deck as 0.7.x saved it: the printing left in the card's name."""
+    deck = dm.parse_import(OLD_TEXT, "Old import")
+    deck["cards"][0].update(name=OLD_NAME, set_code=None, collector_number=None)
+    return dm.save_deck(connection, deck)
+
+
+def test_a_saved_deck_with_a_printing_in_a_card_name_is_repaired_once(conn):
+    saved = _saved_before_the_fix(conn)
+    untouched = dm.save_deck(conn, dm.parse_import(TEXT))
+    assert dm.repair_import_names(conn) == 1
+    detail = dm.deck_detail(conn, saved["id"])
+    first = detail["deck"]["cards"][0]
+    assert (first["name"], first["set_code"], first["collector_number"], first["quantity"]) == (
+        "Omniscience",
+        "MPS_AMONKHET",
+        "34",
+        4,
+    )
+    assert detail["deck"]["import_text"] == OLD_TEXT
+    # A new revision, made current; the old one is kept exactly as it was.
+    assert detail["revision_id"] != saved["revision_id"]
+    assert len(detail["revisions"]) == 2
+    old = dm.deck_detail(conn, saved["id"], saved["revision_id"])
+    assert old["deck"]["cards"][0]["name"] == OLD_NAME
+    stored = conn.execute(
+        "SELECT name, set_code FROM managed_deck_cards WHERE revision_id = ? AND position = 0",
+        (detail["revision_id"],),
+    ).fetchone()
+    assert tuple(stored) == ("Omniscience", "MPS_AMONKHET")
+    # Other decks are not touched, and a second pass finds nothing.
+    assert len(dm.deck_detail(conn, untouched["id"])["revisions"]) == 1
+    assert dm.repair_import_names(conn) == 0
+    # What a fresh import of the same text gives: Add to Arena compares the two.
+    assert [(c["name"], c["quantity"]) for c in detail["deck"]["cards"]] == [
+        (c["name"], c["quantity"]) for c in dm.parse_import(OLD_TEXT)["cards"]
+    ]
+
+
+def test_a_deck_with_a_transfer_under_way_waits_for_its_repair(conn):
+    saved = _saved_before_the_fix(conn)
+    conn.execute(
+        "INSERT INTO managed_deck_transfers VALUES "
+        "('t1', 'account', ?, ?, 'arena-1', 'store', 'intent', '[]', NULL, 'now', 'now')",
+        (saved["id"], saved["revision_id"]),
+    )
+    conn.commit()
+    assert dm.repair_import_names(conn) == 0
+    conn.execute("UPDATE managed_deck_transfers SET phase = 'complete'")
+    conn.commit()
+    assert dm.repair_import_names(conn) == 1
+
+
+def test_a_backup_from_before_the_repair_still_merges(tmp_path):
+    local_path, backup_path = tmp_path / "local.db", tmp_path / "backup.db"
+    with dm.library_connection(local_path) as local:
+        saved = _saved_before_the_fix(local)
+        local.commit()
+        local.execute("VACUUM INTO ?", (str(backup_path),))
+    # Opening the library repairs it.
+    with dm.library_connection(local_path) as local:
+        repaired = dm.deck_detail(local, saved["id"])
+        assert repaired["deck"]["cards"][0]["name"] == "Omniscience"
+        merge_snapshot_into(local, backup_path)
+        after = dm.deck_detail(local, saved["id"])
+        assert after["revision_id"] == repaired["revision_id"]
+        assert after["deck"]["cards"][0]["name"] == "Omniscience"
+        assert len(after["revisions"]) == 2
+
+
+def test_a_backup_holding_an_unrepaired_deck_merges_and_is_repaired(tmp_path):
+    local_path, backup_path = tmp_path / "local.db", tmp_path / "backup.db"
+    backup = sqlite3.connect(backup_path)
+    backup.row_factory = sqlite3.Row
+    AnalyticsStore.ensure_schema(backup)
+    saved = _saved_before_the_fix(backup)
+    backup.commit()
+    backup.close()
+    with dm.library_connection(local_path) as local:
+        # The old list is still the list its text describes: the merge takes it.
+        assert merge_snapshot_into(local, backup_path)["managed_decks"] == 1
+        assert dm.deck_detail(local, saved["id"])["deck"]["cards"][0]["name"] == OLD_NAME
+    with dm.library_connection(local_path) as local:
+        assert dm.deck_detail(local, saved["id"])["deck"]["cards"][0]["name"] == "Omniscience"
 
 
 def test_lossless_portable_backup_and_duplicate_names(conn):

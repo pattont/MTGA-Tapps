@@ -2138,6 +2138,16 @@ Primary code paths:
   every selected deck; `/api/deck-manager/remove-selected` validates explicit
   confirmation and applies the entire selection in one transaction. Permanent
   deletion still requires Trash and protects pending transfer backups.
+  A card line's printing is read by `deck_manager._PRINTING` ("Opt (STA) 19"; the set code
+  may hold an underscore, "(MPS_AMONKHET) 34"). Before 0.8.0 an underscore was not
+  allowed, and such a card was saved with the printing in its name. `validate_deck`
+  compares a saved list with a fresh parse of its text, so both sides go through
+  `_with_printing_split`: change the pattern and a list saved under the old one must
+  still validate, or its backups stop merging. `repair_import_names` (run from
+  `apply_pending_migrations`, so on every tracker launch and library connection; one
+  small query when nothing needs it) saves the corrected list as a new current
+  revision. A stored revision is never rewritten: its hash is what a backup merge
+  checks ("A deck revision UUID has conflicting contents").
   Migration 33 creates independent `managed_decks`, `managed_deck_revisions`,
   `managed_deck_cards` and `managed_deck_bindings` tables. Library trash/reset
   never deletes Arena decks; gameplay reset preserves the library. Permanent local

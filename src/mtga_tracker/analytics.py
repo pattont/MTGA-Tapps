@@ -898,6 +898,14 @@ class AnalyticsStore:
         # tracker was off when a match ended) and now certainly over: once a
         # launch, in its own transaction, never raised.
         match_results.settle_now(conn)
+        # Saved decks imported before 0.8.0 with a printing left in a card's name
+        # ("Omniscience (MPS_AMONKHET) 34"): corrected once, never raised.
+        try:
+            from . import deck_manager
+
+            deck_manager.repair_import_names(conn)
+        except Exception as exc:  # noqa: BLE001 - a repair must never stop the launch
+            print(f"Warning: could not repair saved deck card names: {exc}")
         # Cheap per-launch maintenance: refreshes stale query-planner stats
         # for whichever indexes need it (no-op most launches).
         try:

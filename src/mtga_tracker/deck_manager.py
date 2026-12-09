@@ -20,6 +20,22 @@ SECTIONS = {
 }
 
 
+#: A card line's name, set code and collector number: "Opt (STA) 19". A set code
+#: may hold an underscore: some sites write "(MPS_AMONKHET) 34".
+_PRINTING = re.compile(r"(.+?)\s+\(([A-Za-z0-9_]+)\)\s+(\d+[A-Za-z]?)")
+
+
+def _with_printing_split(card: Dict[str, Any]) -> Dict[str, Any]:
+    """The card with a printing left in its name ("Opt (STA) 19", no set code)
+    moved to its set code and collector number; any other card as it is."""
+    if card.get("set_code") or card.get("arena_id"):
+        return card
+    printing = _PRINTING.fullmatch(str(card.get("name") or ""))
+    if not printing:
+        return card
+    return {**card, "name": printing[1], "set_code": printing[2], "collector_number": printing[3]}
+
+
 class DeckManagerError(ValueError):
     """A validation error that can be shown directly to the user."""
 
@@ -177,8 +193,7 @@ def parse_import(text: str, name: Optional[str] = None, format_name: str = "") -
         if not match or not 1 <= int(match[1]) <= 10_000:
             raise DeckManagerError(f"Unrecognized card or section on line {line_number}.")
         card_text = match[2]
-        # A set code may hold an underscore: some sites write "(MPS_AMONKHET) 34".
-        printing = re.fullmatch(r"(.+?)\s+\(([A-Za-z0-9_]+)\)\s+(\d+[A-Za-z]?)", card_text)
+        printing = _PRINTING.fullmatch(card_text)
         cards.append(
             {
                 "section": section,
@@ -259,6 +274,10 @@ def validate_deck(deck: Any) -> Dict[str, Any]:
         parsed = parse_import(deck["import_text"])
 
         def text_cards(items):
+            # A list saved before 0.8.0 can hold a printing in a card's name
+            # ("Omniscience (MPS_AMONKHET) 34", see ``repair_import_names``): it
+            # is the same list as today's reading of its text, so both sides
+            # are compared with the printing split off.
             return sorted(
                 encoded(
                     {
@@ -266,7 +285,7 @@ def validate_deck(deck: Any) -> Dict[str, Any]:
                         for key in ("section", "quantity", "name", "set_code", "collector_number")
                     }
                 )
-                for c in items
+                for c in map(_with_printing_split, items)
             )
 
         if text_cards(parsed["cards"]) != text_cards(cards):
@@ -379,6 +398,48 @@ def deck_detail(
         "main_count": sum(c["quantity"] for c in deck["cards"] if c["section"] == "Deck"),
         "art_card": deck["cards"][0]["name"] if deck["cards"] else None,
     }
+
+
+def repair_import_names(conn: sqlite3.Connection) -> int:
+    """Give saved decks whose import kept a printing in the card's name a corrected list.
+
+    Before 0.8.0 a set code with an underscore was not read as one, so
+    "4 Omniscience (MPS_AMONKHET) 34" was saved as a card named
+    "Omniscience (MPS_AMONKHET) 34": no cost, type or art, and Add to Arena
+    refused the deck as changed. For each saved deck whose current list holds
+    such a card (no Arena id, no set code, the name ending in a printing), the
+    corrected list is saved as a new revision and made current, the way an edit
+    is. The old revision stays as it was: revisions are verified by their hash,
+    and a backup made before the repair must still merge. A deck with a transfer
+    under way is left for the next launch. Returns the decks repaired; a deck
+    that needs nothing costs one small query.
+    """
+    deck_ids = [
+        row[0]
+        for row in conn.execute(
+            """
+            SELECT DISTINCT d.id FROM managed_decks d
+            JOIN managed_deck_cards c ON c.revision_id = d.current_revision_id
+            WHERE c.arena_id IS NULL AND c.set_code IS NULL
+              AND c.name GLOB '* (*_*) [0-9]*'
+              AND NOT EXISTS (
+                  SELECT 1 FROM managed_deck_transfers t
+                  WHERE t.deck_id = d.id AND t.phase NOT IN ('complete', 'cancelled')
+              )
+            """
+        ).fetchall()
+    ]
+    repaired = 0
+    for deck_id in deck_ids:
+        deck = deck_detail(conn, deck_id)["deck"]
+        changed = False
+        cards = [_with_printing_split(card) for card in deck["cards"]]
+        changed = cards != deck["cards"]
+        deck["cards"] = cards
+        if changed:
+            save_deck(conn, deck, deck_id=deck_id)
+            repaired += 1
+    return repaired
 
 
 def list_decks(conn: sqlite3.Connection) -> list:
