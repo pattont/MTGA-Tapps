@@ -19,6 +19,11 @@ describe('Deck Finder import display', () => {
     expect(result?.sections[0].cards[0].name).toBe('Fire // Ice');
   });
 
+  it('takes a set code with an underscore off the card name', () => {
+    const result = parseDeckFinderImport('Deck\n4 Omniscience (MPS_AMONKHET) 34\n56 Island');
+    expect(result?.sections[0].cards[0].name).toBe('Omniscience');
+  });
+
   it('accepts card-only lists and refuses to hide unknown import content', () => {
     expect(parseDeckFinderImport('60 Forest')?.mainCount).toBe(60);
     expect(parseDeckFinderImport('Deck\n60 Forest\nUnrecognized section')).toBeNull();

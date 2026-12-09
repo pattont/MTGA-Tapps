@@ -169,6 +169,7 @@ An AI Coach can look at a game, read your last losses with a deck together and s
 
 ### Fixes
 
+- **A set name with an underscore is no longer read as part of the card's name.** Some Deck Finder decks list a special printing as "4 Omniscience (MPS_AMONKHET) 34". Deck Finder and Deck Manager took the whole line as the name, so the card showed no cost, type or picture. They now read the card as Omniscience.
 - **"Could not load the PDF maker" after an update.** A dashboard page left open while Tapps Tracker updated could no longer make a PDF, open a replay or open Share until it was reloaded by hand. The page now picks up the new version by itself the next time you move to another page, and if you click Download first it says the app was updated and to reload.
 - **Recent Games, All Games and the Decks tables fit a laptop window.** On a window narrower than about 1650 pixels their last columns were cut off until you scrolled the table sideways. Their headers now go on two lines and the columns sit closer together when room is short, so each table fits a 1366-pixel window with the sidebar open. On a wide window nothing changes.
 - **A simpler sidebar on Live Scoreboard, Review, Replay and Deck Finder.** Like Deck Manager, they list only **Back to dashboard**: the page's own tile is already lit, so its one extra link is gone.

@@ -177,7 +177,8 @@ def parse_import(text: str, name: Optional[str] = None, format_name: str = "") -
         if not match or not 1 <= int(match[1]) <= 10_000:
             raise DeckManagerError(f"Unrecognized card or section on line {line_number}.")
         card_text = match[2]
-        printing = re.fullmatch(r"(.+?)\s+\(([A-Za-z0-9]+)\)\s+(\d+[A-Za-z]?)", card_text)
+        # A set code may hold an underscore: some sites write "(MPS_AMONKHET) 34".
+        printing = re.fullmatch(r"(.+?)\s+\(([A-Za-z0-9_]+)\)\s+(\d+[A-Za-z]?)", card_text)
         cards.append(
             {
                 "section": section,

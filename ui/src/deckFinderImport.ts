@@ -47,7 +47,7 @@ export function parseDeckFinderImport(text: string | null | undefined): ParsedDe
     }
     section.cards.push({
       quantity: Number(match[1]),
-      name: match[2].replace(/\s+\([a-z0-9]+\)\s+\d+[a-z]?$/iu, ''),
+      name: match[2].replace(/\s+\([a-z0-9_]+\)\s+\d+[a-z]?$/iu, ''),
     });
   }
   const filled = sections.filter((entry) => entry.cards.length > 0);

@@ -46,6 +46,15 @@ def entry(name="DeckUpsertDeckV3", *, deck_id="original-deck", quantity=4):
     return LogEntry(header="[UnityCrossThreadLogger]", body=body, first_line=body)
 
 
+def test_a_set_code_with_an_underscore_is_not_part_of_the_name():
+    # Some sites write a special printing's set as "MPS_AMONKHET".
+    parsed = dm.parse_import("Deck\n4 Omniscience (MPS_AMONKHET) 34\n2 Opt (STA) 19\n")
+    assert [(c["name"], c["set_code"], c["collector_number"]) for c in parsed["cards"]] == [
+        ("Omniscience", "MPS_AMONKHET", "34"),
+        ("Opt", "STA", "19"),
+    ]
+
+
 def test_lossless_portable_backup_and_duplicate_names(conn):
     parsed = dm.parse_import(TEXT)
     assert parsed["import_text"] == TEXT

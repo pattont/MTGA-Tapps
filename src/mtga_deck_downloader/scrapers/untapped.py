@@ -417,7 +417,7 @@ class UntappedScraper:
                 if lowered != "deck":
                     break
                 continue
-            match = re.match(r"^\d+\s+(.+?)(?:\s+\([A-Za-z0-9]+\)\s+[^\s]+)?$", line)
+            match = re.match(r"^\d+\s+(.+?)(?:\s+\([A-Za-z0-9_]+\)\s+[^\s]+)?$", line)
             if not match:
                 continue
             names.append(match.group(1).strip())
