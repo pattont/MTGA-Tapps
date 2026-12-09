@@ -3135,9 +3135,19 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - Cube event IDs such as `CubeDraft_Powered_20260908` are authoritative queue metadata,
   normalize to **Powered Cube**, and count as explicit non-Brawl formats even when Arena exposes
   a populated command zone. They outrank the deck's generic `Draft` format attribute.
-- The Overview's Brawl section (record strip, Best Commander / Toughest Opponent Commander
-  art boxes, Your/Faced Commanders tables paged at 8) is always rendered with an empty state
-  and has its own nav entry. Brawl is recognized from the match format, never from deck size.
+- The Overview's Brawl section (the summary row, Your/Faced Commanders tables paged at 8)
+  is always rendered with an empty state and has its own nav entry. The summary row is
+  `components/BrawlSummary.tsx` over pure `ui/src/brawlSummary.ts`, not the Overview's
+  generic tiles (a commander's name in the tile's number font made every tile three lines
+  tall): a **Brawl record** card (rate, "21–17 in 38 games", a bar), a **By queue** card
+  (a row a Brawl queue: name, bar, record, rate; only when more than one queue was played,
+  `queuesToShow`), then **Best commander** and **Worst opponent commander** with the
+  commander's art fading in from the right. Every card is 128 px tall and a name takes at
+  most two lines. Best is the highest win rate and worst the lowest among commanders with
+  `COMMANDER_MIN_GAMES` (5) decided games (so 1–0 never outranks 6–2); with none, the best
+  of all and the opponent commander that beat you most. Four cards in one row down to a
+  1300 px window, then two rows of two. Commander names here and in both tables are
+  `CardLink`s (the card page, with the hover preview). Brawl is recognized from the match format, never from deck size.
   The commander is absent from Arena's submitted maindeck, so deck pages and exports add it
   back (`Commander` export section; Games Seen 100%). The Formats table groups per-set
   limited entries ("Premier Draft - MSH") under an expandable base row.

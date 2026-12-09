@@ -1,11 +1,14 @@
 import type { CommanderRow } from './api';
+import { CardLink } from './components/CardLink';
 import { ColorPips } from './components/ColorPips';
 import type { Column } from './components/SortableTable';
 import { WinRateBar } from './components/WinRateBar';
 
 /**
  * Columns for a record-by-commander table (Brawl). Shared by the
- * "Your Commanders" and "Faced Commanders" overview tables.
+ * "Your Commanders" and "Faced Commanders" overview tables. A commander's
+ * name opens its card page and shows the card on hover, as card names do
+ * everywhere else.
  */
 export function makeCommanderColumns(header: string): Column<CommanderRow>[] {
   return [
@@ -15,7 +18,7 @@ export function makeCommanderColumns(header: string): Column<CommanderRow>[] {
       render: (row) => (
         <span className="color-combo">
           {row.colors ? <ColorPips colors={row.colors} /> : null}
-          {row.commander}
+          <CardLink cardName={row.commander} />
         </span>
       ),
       sortValue: (row) => row.commander,

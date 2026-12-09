@@ -17532,3 +17532,170 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 .deck-naming-step-text {
   color: var(--muted);
 }
+
+/* ---------------------------------------------------------------------------
+   Overview → Brawl: the summary row (`components/BrawlSummary.tsx`). One height
+   for every card whatever a commander is called: the record, the record in
+   each Brawl queue (only when more than one was played), then the two
+   commander cards with art fading in from the right. */
+.brawl-summary {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.8fr) minmax(310px, 1.3fr) repeat(2, minmax(250px, 1.2fr));
+  gap: 12px;
+  /* The section's own inset, as its tiles had (`.section-content > .metric-grid`). */
+  padding: 12px 16px 16px;
+}
+
+.brawl-summary[data-cards='3'] {
+  grid-template-columns: minmax(190px, 0.8fr) repeat(2, minmax(250px, 1.3fr));
+}
+
+.brawl-summary[data-cards='2'] {
+  grid-template-columns: minmax(190px, 0.8fr) minmax(250px, 1.3fr);
+}
+
+.brawl-summary[data-cards='1'] {
+  grid-template-columns: minmax(190px, 320px);
+}
+
+.brawl-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 128px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  overflow: hidden;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.brawl-card > :not(.brawl-commander-art) {
+  position: relative;
+}
+
+.brawl-eyebrow {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.brawl-rate {
+  color: var(--text);
+  font-size: 1.7rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.brawl-record-line {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.brawl-record .brawl-bar {
+  width: 100%;
+  max-width: 180px;
+  margin-top: 4px;
+}
+
+.brawl-queue-list {
+  display: grid;
+  gap: 7px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brawl-queue-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px 42px 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.brawl-queue-name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brawl-queue-list .brawl-bar {
+  width: 100%;
+}
+
+.brawl-queue-record {
+  color: var(--muted);
+  text-align: right;
+}
+
+.brawl-queue-rate {
+  color: var(--text);
+  font-weight: 700;
+  text-align: right;
+}
+
+.brawl-commander-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(52%, 260px);
+  background-position: center 22%;
+  background-size: cover;
+  opacity: 0.5;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 65%);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 65%);
+}
+
+.brawl-commander-name {
+  display: -webkit-box;
+  max-width: 78%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.22;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.brawl-commander-detail {
+  display: flex;
+  max-width: 78%;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.brawl-commander-detail > span:last-child {
+  min-width: 0;
+}
+
+/* Two rows of two when four cards no longer fit in one row; one column on a
+   narrow window. */
+@media (max-width: 1300px) {
+  .brawl-summary[data-cards='4'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .brawl-summary[data-cards] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

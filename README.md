@@ -118,9 +118,9 @@ each game.
 
 **Brawl, done properly.** Commanders are tracked from the command zone of
 every Brawl game — yours and your opponent's. The Brawl section on the
-Overview shows your overall and per-queue record (Brawl, Brawl (Ranked),
-Standard Brawl), **Best Commander** and **Toughest Opponent
-Commander** boxes with card art, and **Your Commanders** / **Faced
+Overview shows your overall record, your record in each queue (Brawl, Brawl (Ranked),
+Standard Brawl), **Best commander** and **Worst opponent
+commander** cards with card art, and **Your Commanders** / **Faced
 Commanders** win-rate tables, because Brawl players think in commanders, not
 deck names. Game pages open with a commander-vs-commander strip; deck pages
 use the commander as the deck's signature art, keep it in the decklist and

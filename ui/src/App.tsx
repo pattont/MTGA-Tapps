@@ -5,7 +5,6 @@ import { pageTitle } from './branding';
 import {
   fetchDashboardSnapshot,
   type CombatSplitRow,
-  type CommanderRow,
   type DashboardSnapshot,
   type DeckRow,
   type FatigueRow,
@@ -38,9 +37,9 @@ import { ColorPips } from './components/ColorPips';
 import { ColorSelect } from './components/ColorSelect';
 import { countColorOptions, hasColors } from './colorOptions';
 import { makeCommanderColumns } from './commanderColumns';
-import { useCommanderArt } from './commanderArt';
 import { DeckDetailPage } from './components/DeckDetailPage';
 import { ArtLayer } from './components/ArtLayer';
+import { BrawlSummary } from './components/BrawlSummary';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
 import { OpponentsSection } from './components/OpponentsSection';
@@ -53,7 +52,7 @@ import { DeckManagerPage } from './components/DeckManagerPage';
 import { LiveLogPage } from './components/LiveLogPage';
 import { SettingsPage } from './components/SettingsPage';
 import { StreamKitSettings } from './components/StreamKitSettings';
-import { MetricCard, type MetricCardProps } from './components/MetricCard';
+import { MetricCard } from './components/MetricCard';
 import { WildcardStrip } from './components/WildcardStrip';
 import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
@@ -222,11 +221,6 @@ function rankedMetricCards(summary: MatchLevelSummary, matchesLabel: string): Re
 
 
 /** A Brawl metric card with its commander's art behind it. */
-function CommanderMetricCard({ commander, ...props }: Omit<MetricCardProps, 'artUrl'> & { commander: string }) {
-  const artUrl = useCommanderArt(commander);
-  return <MetricCard {...props} artUrl={artUrl ?? undefined} />;
-}
-
 function BestDeckBar({
   metric,
   visual,
@@ -479,28 +473,6 @@ const openerLandColumns: Column<OpenerLandRow>[] = [
 
 const yourCommanderColumns = makeCommanderColumns('Your Commander');
 const facedCommanderColumns = makeCommanderColumns('Opponent Commander');
-
-/** Your highest-win-rate commander (ties broken by games played). */
-function bestCommander(rows: CommanderRow[]): CommanderRow | null {
-  const played = rows.filter((row) => row.games > 0);
-  if (played.length === 0) {
-    return null;
-  }
-  return [...played].sort(
-    (a, b) => (b.win_rate ?? -1) - (a.win_rate ?? -1) || b.games - a.games,
-  )[0];
-}
-
-/** The opponent commander that has beaten you most often. */
-function toughestOpponentCommander(rows: CommanderRow[]): CommanderRow | null {
-  const beatUs = rows.filter((row) => row.losses > 0);
-  if (beatUs.length === 0) {
-    return null;
-  }
-  return [...beatUs].sort(
-    (a, b) => b.losses - a.losses || (a.win_rate ?? 101) - (b.win_rate ?? 101),
-  )[0];
-}
 
 const recentColumns = makeRecentGameColumns({ returnHash: '#recent-games' });
 
@@ -1635,44 +1607,11 @@ function Dashboard({
         ) : (
           <>
             {snapshot.brawl && snapshot.brawl.games > 0 ? (
-              <section className="metric-grid" aria-label="Brawl record">
-                <MetricCard label="Brawl Games" value={formatNumber(snapshot.brawl.games)} />
-                <MetricCard
-                  label="Brawl Record"
-                  value={`${formatNumber(snapshot.brawl.wins)} – ${formatNumber(snapshot.brawl.losses)}`}
-                />
-                <MetricCard label="Brawl Win Rate" value={formatPercent(snapshot.brawl.win_rate)} />
-                {(() => {
-                  const best = bestCommander(snapshot.your_commanders ?? []);
-                  return best ? (
-                    <CommanderMetricCard
-                      commander={best.commander}
-                      label="Best Commander"
-                      value={best.commander}
-                      detail={`${formatNumber(best.wins)} – ${formatNumber(best.losses)} · ${formatPercent(best.win_rate)}`}
-                    />
-                  ) : null;
-                })()}
-                {(() => {
-                  const toughest = toughestOpponentCommander(snapshot.faced_commanders ?? []);
-                  return toughest ? (
-                    <CommanderMetricCard
-                      commander={toughest.commander}
-                      label="Toughest Opponent Commander"
-                      value={toughest.commander}
-                      detail={`you're ${formatNumber(toughest.wins)} – ${formatNumber(toughest.losses)} vs it · ${formatPercent(toughest.win_rate)}`}
-                    />
-                  ) : null;
-                })()}
-                {snapshot.brawl.queues.map((queue) => (
-                  <MetricCard
-                    key={queue.format_label}
-                    label={queue.format_label}
-                    value={`${formatNumber(queue.wins)} – ${formatNumber(queue.losses)}`}
-                    detail={formatPercent(queue.win_rate)}
-                  />
-                ))}
-              </section>
+              <BrawlSummary
+                facedCommanders={snapshot.faced_commanders ?? []}
+                summary={snapshot.brawl}
+                yourCommanders={snapshot.your_commanders ?? []}
+              />
             ) : null}
             <div className="section-heading">
               <div>
