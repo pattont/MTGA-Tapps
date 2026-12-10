@@ -825,6 +825,11 @@ export default function App() {
     ? `${playerName}${playerName.endsWith('s') ? "'" : "'s"} Performance Overview`
     : DASHBOARD_TITLE;
 
+  function chooseTheme(next: ThemeName) {
+    themeChosenRef.current = true;
+    setTheme(next);
+  }
+
   function toggleTheme() {
     themeChosenRef.current = true;
     setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
@@ -941,7 +946,7 @@ export default function App() {
         ) : deckFinderRoute ? (
           <DeckFinderPage />
         ) : settingsRoute ? (
-          <SettingsPage />
+          <SettingsPage theme={theme} onThemeChange={chooseTheme} />
         ) : streamKitRoute ? (
           <StreamKitSettings />
         ) : liveRoute ? (

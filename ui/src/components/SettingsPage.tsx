@@ -34,6 +34,7 @@ import { formatDateTime } from '../format';
 import { FeatureSwitch } from './FeatureSwitch';
 import { RestoreDefaults } from './RestoreDefaults';
 import { AiSettingsGroup } from './settings/AiSettings';
+import { AppearanceSettings } from './settings/AppearanceSettings';
 import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settings/settingsShared';
 import { StatusBadge } from './settings/StatusBadge';
 import { SavedGameModes } from './SavedGameModes';
@@ -55,6 +56,7 @@ import {
 } from '../updateStatus';
 import { saveBuyOnPaperEnabled } from '../buyOnPaperSetting';
 import { PAPER_VENDORS } from '../paperVendors';
+import { getInitialTheme, persistTheme, type ThemeName } from '../theme';
 
 const CREATOR_SITES = [
   ['moxfield', 'Moxfield'],
@@ -487,7 +489,37 @@ function CollectionExport({ platform, games }: { platform: PlatformSettings; gam
   );
 }
 
-export function SettingsPage() {
+/** The theme when the page is shown without the app's (tests): this browser's choice. */
+function storedTheme(): ThemeName {
+  try {
+    return getInitialTheme();
+  } catch {
+    return 'dark';
+  }
+}
+
+export function SettingsPage({
+  theme: appTheme,
+  onThemeChange,
+}: {
+  /** The app's theme, the topbar toggle's state, so the two stay in step. */
+  theme?: ThemeName;
+  onThemeChange?: (theme: ThemeName) => void;
+} = {}) {
+  const [ownTheme, setOwnTheme] = useState<ThemeName>(() => appTheme ?? storedTheme());
+  const theme = appTheme ?? ownTheme;
+  function changeTheme(next: ThemeName) {
+    if (onThemeChange) {
+      onThemeChange(next);
+      return;
+    }
+    setOwnTheme(next);
+    try {
+      persistTheme(next);
+    } catch {
+      document.documentElement.dataset.theme = next;
+    }
+  }
   const [error, setError] = useState<string | null>(null);
   const [trackerInfo, setTrackerInfo] = useState<TrackerInfoSettings | null>(null);
   const [deckAi, setDeckAi] = useState<DeckAiSettings | null>(null);
@@ -661,6 +693,14 @@ export function SettingsPage() {
           ) : (
             <UpdatesForm initial={updates} onChange={setUpdates} />
           )}
+        </Section>
+
+        <Section
+          id="settings-appearance"
+          title="Appearance"
+          description="How the dashboard looks in this browser. Saved as you choose."
+        >
+          <AppearanceSettings theme={theme} onThemeChange={changeTheme} />
         </Section>
       </SettingsGroup>
 

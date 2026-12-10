@@ -9,12 +9,16 @@
   --surface: #141a20;
   --text: #edf2f7;
   --muted: #9aa7b5;
-  --subtle: #728092;
+  /* Raised from #728092 to reach 4.5:1 as text on every background here. */
+  --subtle: #818e9e;
   --border: #303a45;
   --accent: #d7aa49;
   --accent-strong: #f0c66c;
   --danger: #f28b82;
   --success: #7bd88f;
+  /* --success as an "r g b" triplet, for tints that set their own alpha:
+     rgb(var(--success-rgb) / 12%). */
+  --success-rgb: 123 216 143;
   --draw: #8ab4f8;
   /* Teal is reserved for replay affordances only. */
   --replay: #2bb3a3;
@@ -57,21 +61,25 @@
   --muted: #45536a;
   --subtle: #5c6b80;
   --border: #d5dce5;
-  --accent: #b26a00;
+  /* --accent, --replay, --success, --on-play and --life-opp were darkened a
+     little (from #b26a00, #0f8f82, #0d8040, #0b7d6e, #c2541f) to reach 4.5:1
+     as text on every background here (--panel-strong is the hardest). */
+  --accent: #9f5f00;
   --accent-strong: #8f5400;
   --danger: #d3222a;
-  --success: #0d8040;
+  --success: #0d7e3f;
+  --success-rgb: 13 126 63;
   --draw: #155fd0;
-  --replay: #0f8f82;
+  --replay: #0d7b70;
   --update: #7c3aed;
   --update-strong: #6d28d9;
-  --on-play: #0b7d6e;
+  --on-play: #0b7c6d;
   --on-draw: #6b46c1;
   --tie: #9333b8;
   --ai: #2f5fc4;
   --ai-strong: #1f4aa8;
   --life-you: #1f6fc2;
-  --life-opp: #c2541f;
+  --life-opp: #b54e1d;
   --land-seen: #4f8a35;
   --shadow: 0 6px 18px rgb(15 23 42 / 8%);
   --row-alt-bg: rgb(15 23 42 / 4%);
@@ -85,6 +93,26 @@
   --nav-active-bg: color-mix(in srgb, var(--accent) 12%, #ffffff);
   --preview-shadow: 0 18px 44px rgb(15 23 42 / 22%);
   --pip-shadow: drop-shadow(0 1px 2px rgb(15 23 42 / 25%));
+}
+
+/* The colorblind palette (palette.ts, a per-browser choice in Settings →
+   Appearance): wins in blue, losses stay red. Only --success and
+   --success-rgb change; anything that means "win" must read them. */
+:root[data-palette='colorblind'] {
+  --success: #6db3ff;
+  --success-rgb: 109 179 255;
+}
+
+:root[data-theme="light"][data-palette='colorblind'] {
+  --success: #1259c3;
+  --success-rgb: 18 89 195;
+}
+
+/* The AI Coach's "unlucky" tone is the draw blue, which the colorblind win
+   blue would match: a neutral grey there (the tag still says the word). */
+:root[data-palette='colorblind'] .so-tone-unlucky,
+:root[data-palette='colorblind'] .so-tag-unlucky {
+  --so-tone: var(--muted);
 }
 
 * {
@@ -8687,6 +8715,33 @@ a.match-game-pill:hover {
   .collection-export-choices.overlay-panel-choices {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Settings → General → Appearance: the full width under Startup / Updates,
+   a Theme row and a Colors row of two choices each, at a readable width. */
+.settings-grid-2 > #settings-appearance {
+  grid-column: 1 / -1;
+}
+
+.settings-grid-2 .section-content > .feature-body.appearance-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 28px;
+  align-items: start;
+}
+
+.collection-export-choices.appearance-choices {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .settings-grid-2 .section-content > .feature-body.appearance-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-hint.appearance-hint {
+  margin: 8px 0 0;
 }
 
 /* Tracker info block on the Settings page. */

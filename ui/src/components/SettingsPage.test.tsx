@@ -251,6 +251,7 @@ describe('Settings page layout', () => {
       'Tracker',
       'Startup',
       'Updates',
+      'Appearance',
       'Saved game modes',
       'In-game overlay',
       'Buy on Paper',

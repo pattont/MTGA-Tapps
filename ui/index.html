@@ -22,6 +22,14 @@
         } catch (e) {
           document.documentElement.dataset.theme = 'dark';
         }
+        // The colorblind palette (src/palette.ts), also before first paint.
+        try {
+          if (localStorage.getItem('tapps.palette') === 'colorblind') {
+            document.documentElement.dataset.palette = 'colorblind';
+          }
+        } catch (e) {
+          // Storage refused: the standard palette.
+        }
       })();
     </script>
   </head>

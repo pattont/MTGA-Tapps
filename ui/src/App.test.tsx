@@ -1432,6 +1432,21 @@ describe('App', () => {
       '/api/settings/overlay',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ enabled: true }) }),
     );
+    // Appearance's Theme is the topbar toggle's state: either one moves both.
+    const appearance = screen.getByRole('heading', { name: 'Appearance' }).closest('section') as HTMLElement;
+    expect(within(appearance).getByRole('radio', { name: /^Dark/ })).toBeChecked();
+    await act(async () => {
+      fireEvent.click(within(appearance).getByRole('radio', { name: /^Light/ }));
+    });
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.setItem).toHaveBeenCalledWith('mtga-dashboard-theme', 'light');
+    expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+    });
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(within(appearance).getByRole('radio', { name: /^Dark/ })).toBeChecked();
+    expect(within(appearance).getByRole('radio', { name: /^Light/ })).not.toBeChecked();
   });
 
   it('routes to the deck detail page and back to the dashboard', async () => {

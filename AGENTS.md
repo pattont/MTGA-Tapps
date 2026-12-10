@@ -2062,7 +2062,7 @@ Primary code paths:
   the paths, with small Database health | Reset tracker data links on the Log DB row (`#/audit` and
   `#/reset`, two separate pages whose sidebar is only the way back; the links never reset
   anything themselves, and `ResetPage.tsx` lists what a reset deletes and keeps); there is no
-  Database Health section), then `SettingsGroup`s General (Startup beside Updates), Tracking (the full-width Saved game modes card,
+  Database Health section), then `SettingsGroup`s General (Startup beside Updates, then the full-width Appearance card, `components/settings/AppearanceSettings.tsx`: a Theme row, Dark | Light, the topbar toggle's own state passed down from App as `theme` / `onThemeChange` so either moves both, and a Colors row, Standard | Colorblind, side by side and stacked under a 1100 px window; both browser choices saved on click), Tracking (the full-width Saved game modes card,
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
   two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, creators),
   AI (`components/settings/AiSettings.tsx`, see `ai_settings.py` below),
@@ -3085,6 +3085,19 @@ Preserve these behaviors unless the user explicitly changes requirements:
   and displays local vector W/U/B/R/G mana symbols rather than upscaled raster icons. Browser
   tab titles use `Tapps Tracker – <page>`. App bundle names, commands, and data folders still
   say `MTGA Tracker` on purpose (renaming them moves users' data).
+- The dashboard's palette is a browser choice like the theme (`theme.ts`, localStorage
+  `mtga-dashboard-theme`): `ui/src/palette.ts` (`readPalette` / `applyPalette` /
+  `persistPalette`, localStorage `tapps.palette`, `standard` or `colorblind`, anything else
+  read as standard; never in `settings.json`, no API) sets `<html data-palette="colorblind">`
+  or removes it, and `index.html`'s pre-paint script sets it too. `styles.css` overrides only
+  `--success` and `--success-rgb` (its "r g b" triplet for tints with their own alpha) under
+  `:root[data-palette='colorblind']` and the light theme's `[data-palette]` rule: wins blue,
+  losses stay red, `--draw` unchanged (so the AI Coach's "unlucky" tone, which is the draw
+  blue, reads `--muted` under the palette). A green that means "win" must read those variables,
+  never a literal (a land chip, Deck Manager's Load Arena button and status pills keep their
+  own literals). The PDFs (`share/pdf`, `coach/pdf`, `gamesReport/pdf`), the replay canvas,
+  the deck picture (`deckShare/pictureComposer.ts`) and the Stream Kit keep their own
+  palettes and do not follow it yet. The overlay has its own Colorblind setting.
 - Scry stats persist for both seats (`scries`, `scry_cards`, `scry_top`, `scry_bottom`)
   and `game_library_events`; `affectedIds` contains card instance IDs, so resolve the
   scrying seat from the ability controller or observed card owners. Opponent card names

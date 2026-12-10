@@ -11,6 +11,15 @@
 - **High contrast in the in-game overlay.** The same Accessibility group has High
   contrast: brighter text and lines on a solid background, whatever the opacity sliders
   say. Both settings apply to the deck panel and the opponent panel.
+- **Colorblind colors in the dashboard.** Settings → General → Appearance has Colors:
+  Standard or Colorblind. Colorblind shows wins in blue instead of green everywhere in the
+  dashboard (badges, win rates, bars, the matchup grid); losses stay red. The same card
+  also holds Theme: Dark or Light, the same choice as the sun and moon button at the top.
+  Both are remembered by this browser.
+- **Easier to read in places.** A few text colors were a little too faint to read
+  comfortably: the dark theme's quietest grey, and in the light theme the gold, the replay
+  teal, the win green, the "on the play" teal and the opponent's life line. Each is now a
+  touch darker (or, for the grey, lighter) so it meets the usual contrast guideline.
 
 ### Brawl in Review and the AI Coach
 
