@@ -88,6 +88,18 @@ Repo layout:
   both). It reads the payload's `draw_quality`, the live row's `draw_quality` column the
   tracker already writes (the frozen game's between games; in the memo key), so it costs
   no extra tracker work, and shows only with a game's library on screen.
+  Accessibility (the ⚙ flyout's framed "Accessibility" group, after "Bottom of the panel"):
+  `palette` (`standard`/`colorblind`, default `standard`; Colors, Standard | Colorblind) and `highContrast`
+  (default off), both in `overlay.json` with serde defaults (no `SETTINGS_VERSION` bump).
+  `App.rootLook` puts `data-palette="colorblind"` / `data-contrast="high"` on both windows'
+  `.root` only when chosen; high contrast passes 1 for `--tint-alpha` / `--rail-alpha`,
+  never sets `no-bg`, and the flyout disables both opacity sliders with one line saying why.
+  Every colour that carries a meaning (wins/losses, card-type names, play/draw/FINAL, the
+  flood meter's `--zone-*`, the plan's chips, the rank chip) is a variable in the top block
+  of `styles.css`, tints through `-rgb` triplets; a new one goes there, with its colourblind
+  and high-contrast values in the `[data-palette]` / `[data-contrast]` blocks at the end
+  (keep 4.5:1 against `--panel`, dimmed rows included). The Stream Kit does not mirror these
+  yet.
   Between game 1 and 2, and 2 and 3, of an open Best-of-3 the payload's `sideboard_plan`
   (`live_api._overlay_sideboard_plan`: the saved sideboard plan for the deck being played
   against the opponent deck's group, else the last finished match's swaps with that deck

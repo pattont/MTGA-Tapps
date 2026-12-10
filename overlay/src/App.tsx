@@ -58,6 +58,26 @@ export function tintAlpha(slider: number): number {
   return Math.round(0.88 * Math.pow(v, 0.4) * 1000) / 1000;
 }
 
+/**
+ * What both windows' root takes from the look settings. `opacity` is the
+ * slider for what is on screen (panel or rail), which decides `has-bg`.
+ * High contrast keeps the ground solid whatever the sliders say; the
+ * accessibility attributes are left off when not chosen, so the standard
+ * look carries none.
+ */
+export function rootLook(settings: Settings, opacity: number) {
+  const high = settings.highContrast === true;
+  return {
+    background: high || opacity > 0 ? 'has-bg' : 'no-bg',
+    tintAlpha: high ? 1 : tintAlpha(settings.opacity),
+    railAlpha: high ? 1 : tintAlpha(settings.railOpacity),
+    attrs: {
+      'data-palette': settings.palette === 'colorblind' ? 'colorblind' : undefined,
+      'data-contrast': high ? 'high' : undefined,
+    },
+  };
+}
+
 /** Where the hover card goes: toward the board, i.e. away from the docked edge. */
 export function hoverSide(dock: Settings['dock']): 'left' | 'right' {
   return dock === 'left' ? 'right' : 'left';
@@ -349,12 +369,14 @@ export function App() {
   const dock = deckOff ? layout.dock : settings.dock;
   const dockClass = `dock-${dock}`;
   const side = hoverSide(dock);
+  const look = rootLook(settings, layout.layout === 'panel' ? settings.opacity : settings.railOpacity);
 
   return (
     <div
       ref={rootRef}
-      class={`root ${dockClass} ${layout.layout === 'panel' && !deckOff ? 'is-panel' : 'is-rail'}${deckOff ? ' deck-off' : ''} ${(layout.layout === 'panel' ? settings.opacity : settings.railOpacity) > 0 ? 'has-bg' : 'no-bg'} names-${settings.nameColor}`}
-      style={{ '--tint-alpha': tintAlpha(settings.opacity), '--rail-alpha': tintAlpha(settings.railOpacity), '--scale': (settings.scale / 100) * (layout.layout === 'rail' ? RAIL_BOOST : 1), '--rail-boost': RAIL_BOOST } as never}
+      class={`root ${dockClass} ${layout.layout === 'panel' && !deckOff ? 'is-panel' : 'is-rail'}${deckOff ? ' deck-off' : ''} ${look.background} names-${settings.nameColor}`}
+      {...look.attrs}
+      style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': (settings.scale / 100) * (layout.layout === 'rail' ? RAIL_BOOST : 1), '--rail-boost': RAIL_BOOST } as never}
     >
       {deckOff ? (
         flyout ? (

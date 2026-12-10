@@ -126,6 +126,8 @@ export function defaultSettings(): Settings {
     lands: 'grouped',
     density: 'comfortable',
     nameColor: 'type',
+    palette: 'standard',
+    highContrast: false,
     sessionRecord: 'scoreboard',
     floodMeter: 'above',
     deckPanel: true,

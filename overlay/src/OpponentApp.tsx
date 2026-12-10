@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { HOVER_CARD_WIDTH, RAIL_BOOST, cardImageUrl, tintAlpha } from './App';
+import { HOVER_CARD_WIDTH, RAIL_BOOST, cardImageUrl, rootLook } from './App';
 import { OpponentPanel } from './components/OpponentPanel';
 import { OpponentRail } from './components/OpponentRail';
 import { freshPlays, opponentOf } from './opponentModel';
@@ -180,13 +180,14 @@ export function OpponentApp() {
   // The gutter is on the board side, away from the docked edge.
   const side = dock === 'left' ? 'right' : 'left';
   const isPanel = layout.layout === 'panel';
-  const alpha = isPanel ? settings.opacity : settings.railOpacity;
+  const look = rootLook(settings, isPanel ? settings.opacity : settings.railOpacity);
 
   return (
     <div
       ref={rootRef}
-      class={`root opp-root dock-${dock} ${isPanel ? 'is-panel' : 'is-rail'} ${alpha > 0 ? 'has-bg' : 'no-bg'} names-${settings.nameColor}`}
-      style={{ '--tint-alpha': tintAlpha(settings.opacity), '--rail-alpha': tintAlpha(settings.railOpacity), '--scale': (settings.scale / 100) * (isPanel ? 1 : RAIL_BOOST), '--rail-boost': RAIL_BOOST } as never}
+      class={`root opp-root dock-${dock} ${isPanel ? 'is-panel' : 'is-rail'} ${look.background} names-${settings.nameColor}`}
+      {...look.attrs}
+      style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': (settings.scale / 100) * (isPanel ? 1 : RAIL_BOOST), '--rail-boost': RAIL_BOOST } as never}
     >
       {isPanel ? (
         <>

@@ -4,8 +4,8 @@ import { Panel, deckColors } from '../components/Panel';
 import { Rail, deckTone } from '../components/Rail';
 import { Flyout } from '../components/Flyout';
 import { rankText } from '../components/TodayRecord';
-import { App, hoverCardTop, hoverSide, measureContentHeight, tintAlpha } from '../App';
-import { defaultSettings } from '../tauri';
+import { App, hoverCardTop, hoverSide, measureContentHeight, rootLook, tintAlpha } from '../App';
+import { __setShell, defaultSettings } from '../tauri';
 import { brawlState, drawQuality, inGamePayload, idlePayload, offlinePayload, todayRecord } from './fixtures';
 
 afterEach(cleanup);
@@ -328,6 +328,48 @@ describe('App with the deck panel off (opponent only)', () => {
   });
 });
 
+describe('the accessibility looks on the root', () => {
+  it('leaves the standard look without attributes and the sliders in charge', () => {
+    const look = rootLook(defaultSettings(), 0.8);
+    expect(look.attrs).toEqual({ 'data-palette': undefined, 'data-contrast': undefined });
+    expect(look.background).toBe('has-bg');
+    expect(look.tintAlpha).toBe(tintAlpha(0.8));
+    expect(look.railAlpha).toBe(tintAlpha(0.9));
+    expect(rootLook({ ...defaultSettings(), opacity: 0 }, 0).background).toBe('no-bg');
+  });
+
+  it('keeps the ground solid under high contrast, whatever the sliders say', () => {
+    const look = rootLook({ ...defaultSettings(), highContrast: true, opacity: 0, railOpacity: 0 }, 0);
+    expect(look.attrs['data-contrast']).toBe('high');
+    expect(look.background).toBe('has-bg');
+    expect(look.tintAlpha).toBe(1);
+    expect(look.railAlpha).toBe(1);
+    expect(rootLook({ ...defaultSettings(), palette: 'colorblind' }, 0.8).attrs['data-palette']).toBe('colorblind');
+  });
+
+  it('puts the attributes on the deck window\'s root and takes them off again', async () => {
+    __setShell(null);
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    (window as { __TAPPS_SETTINGS__?: object }).__TAPPS_SETTINGS__ = { palette: 'colorblind', highContrast: true, opacity: 0, railOpacity: 0 };
+    const { container } = render(<App />);
+    await vi.waitFor(() => expect(container.querySelector('.rail')).toBeTruthy());
+    const root = container.querySelector('.root') as HTMLElement;
+    expect(root.getAttribute('data-palette')).toBe('colorblind');
+    expect(root.getAttribute('data-contrast')).toBe('high');
+    expect(root.classList.contains('has-bg')).toBe(true);
+    expect(root.style.getPropertyValue('--tint-alpha')).toBe('1');
+    expect(root.style.getPropertyValue('--rail-alpha')).toBe('1');
+    window.dispatchEvent(new CustomEvent('tapps:overlay-settings', { detail: { ...defaultSettings(), railOpacity: 0 } }));
+    await vi.waitFor(() => expect(root.hasAttribute('data-contrast')).toBe(false));
+    expect(root.hasAttribute('data-palette')).toBe(false);
+    expect(root.classList.contains('no-bg')).toBe(true);
+    expect(root.style.getPropertyValue('--tint-alpha')).toBe(String(tintAlpha(0.8)));
+    delete (window as { __TAPPS_SETTINGS__?: object }).__TAPPS_SETTINGS__;
+    __setShell(null);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('App helpers', () => {
   it('flies the hover card toward the board', () => {
     expect(hoverSide('right')).toBe('left');
@@ -389,7 +431,64 @@ describe('Flyout', () => {
     expect(onChange.mock.calls[0][0].floodMeter).toBe('below');
     fireEvent.click(within(flood).getByText('Off'));
     expect(onChange.mock.calls[1][0].floodMeter).toBe('off');
-    expect(container.querySelectorAll('.box')).toHaveLength(1);
+    expect(container.querySelectorAll('.box')).toHaveLength(2);
+  });
+
+  it('frames Colors and High contrast as Accessibility, after the bottom of the panel', () => {
+    render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
+    const box = screen.getByRole('group', { name: 'Accessibility' });
+    expect(box.querySelector('.box-h')?.textContent).toBe('Accessibility');
+    expect(box.previousElementSibling?.getAttribute('aria-label')).toBe('Bottom of the panel');
+    expect(Array.from(box.querySelectorAll('.r > span:first-child')).map((el) => el.textContent)).toEqual(['Colors', 'High contrast']);
+    const colours = within(box).getByRole('group', { name: 'Colors' });
+    expect(Array.from(colours.querySelectorAll('button')).map((el) => el.textContent)).toEqual(['Standard', 'Colorblind']);
+    expect(colours.querySelector('button.on')?.textContent).toBe('Standard');
+    expect((within(box).getByRole('checkbox', { name: 'High contrast' }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('switches the colours between standard and colourblind', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<Flyout settings={defaultSettings()} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Colors' })).getByText('Colorblind'));
+    expect(onChange.mock.calls[0][0].palette).toBe('colorblind');
+    expect(onChange.mock.calls[0][0].highContrast).toBe(false);
+    rerender(<Flyout settings={{ ...defaultSettings(), palette: 'colorblind' }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    const colours = screen.getByRole('group', { name: 'Colors' });
+    expect(colours.querySelector('button.on')?.textContent).toBe('Colorblind');
+    fireEvent.click(within(colours).getByText('Standard'));
+    expect(onChange.mock.calls[1][0].palette).toBe('standard');
+  });
+
+  it('turns high contrast on and off', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<Flyout settings={defaultSettings()} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'High contrast' }));
+    expect(onChange.mock.calls[0][0].highContrast).toBe(true);
+    expect(onChange.mock.calls[0][0].palette).toBe('standard');
+    rerender(<Flyout settings={{ ...defaultSettings(), highContrast: true }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'High contrast' }));
+    expect(onChange.mock.calls[1][0].highContrast).toBe(false);
+  });
+
+  it('disables both opacity sliders under high contrast, with one line saying why', () => {
+    const { rerender } = render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
+    const rail = () => screen.getByLabelText('Minimized rail background opacity') as HTMLInputElement;
+    const panel = () => screen.getByLabelText('Background opacity') as HTMLInputElement;
+    expect(rail().disabled).toBe(false);
+    expect(panel().disabled).toBe(false);
+    expect(screen.queryByText('High contrast keeps the background solid.')).toBeNull();
+    rerender(<Flyout settings={{ ...defaultSettings(), highContrast: true }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
+    expect(rail().disabled).toBe(true);
+    expect(panel().disabled).toBe(true);
+    const note = screen.getByText('High contrast keeps the background solid.');
+    // Right under the two sliders, and named as their description.
+    expect(note.previousElementSibling).toBe(panel().closest('.r'));
+    expect(panel().getAttribute('aria-describedby')).toBe(note.id);
+    expect(rail().getAttribute('aria-describedby')).toBe(note.id);
+    expect(document.querySelectorAll('.fly-note')).toHaveLength(1);
+    // The other sliders stay usable.
+    expect((screen.getByLabelText('Scale, percent') as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Max panel height, pixels') as HTMLInputElement).disabled).toBe(false);
   });
 
   it('restores every preference but keeps the window and the panel state', () => {

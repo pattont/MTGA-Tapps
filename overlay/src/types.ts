@@ -189,6 +189,9 @@ export interface Hotkeys {
   opponent: string;
 }
 
+/** The colours that carry a meaning: as usual, or the colourblind set. */
+export type Palette = 'standard' | 'colorblind';
+
 export interface Settings {
   /** Background slider, 0–1: only the charcoal ground (≈88 % at 1, gone at 0); text is always fully visible. */
   opacity: number;
@@ -208,6 +211,10 @@ export interface Settings {
   density: 'comfortable' | 'compact';
   /** Card names in their type colour, or plain white. */
   nameColor: 'type' | 'white';
+  /** Accessibility: the meaning colours as usual, or told apart without red and green (`data-palette` on the root). */
+  palette: Palette;
+  /** Accessibility: brighter text and lines on a solid background, whatever the sliders say (`data-contrast` on the root). */
+  highContrast: boolean;
   /** Today's record at the foot of the panel (named for the session record it replaced, as saved in overlay.json). */
   sessionRecord: SessionRecord;
   /** The flood meter (the Stream Kit Lands widget) at the foot of the panel. */

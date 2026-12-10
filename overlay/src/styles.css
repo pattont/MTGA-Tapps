@@ -21,6 +21,46 @@
   --tint-alpha: 0.72;
   --hairline: rgba(255, 255, 255, 0.09);
   color-scheme: dark;
+
+  /* Every colour that carries a meaning is a variable here, so the
+     accessibility looks at the end of this file ([data-palette],
+     [data-contrast] on .root) can swap it. A new one goes here too, with
+     its colourblind and high-contrast values below. The -rgb triplets
+     draw the tints: rgba(var(--success-rgb), 0.16). */
+  --accent-rgb: 215, 170, 73;
+  --accent-strong-rgb: 240, 198, 108;
+  --success-rgb: 123, 216, 143;
+  --danger-rgb: 242, 139, 130;
+  /* Card names by type (Card names: Colored by type). */
+  --nm-land: #7bd88f;
+  --nm-creature: #e8b86d;
+  --nm-instant: #8ab4f8;
+  --nm-sorcery: #b79df7;
+  --nm-ench: #d48fe8;
+  --nm-artifact: #b8c4d0;
+  --nm-walker: #f0a58f;
+  /* On the play, on the draw, the results screen (FINAL): always beside
+     their word, so no palette changes them. */
+  --play: #5fd4c4;
+  --play-rgb: 95, 212, 196;
+  --draw: #b79df7;
+  --draw-rgb: 183, 157, 247;
+  --final: #f26ad4;
+  --final-rgb: 242, 106, 212;
+  /* The flood meter's zones (not --fm-screw / --fm-flood: those are the
+     gauge's positions, set inline by FloodMeter.tsx). The normal tint is
+     its own, a shade off the colour. */
+  --zone-normal: #8fe3b5;
+  --zone-normal-rgb: 99, 210, 151;
+  --zone-flood: #7fb0e8;
+  --zone-flood-rgb: 127, 176, 232;
+  --zone-screw: #f0c66c;
+  --zone-screw-rgb: 240, 198, 108;
+  /* The rank chip in today's record. */
+  --rank: #f2cf7a;
+  --rank-rgb: 230, 184, 74;
+  /* A card boarded out in the sideboard plan. */
+  --plan-out: #c9d1d9;
 }
 
 * {
@@ -77,6 +117,9 @@ img {
   position: relative;
   display: flex;
   align-items: stretch;
+  /* The body's colour is worked out above .root; take it again here so
+     the high-contrast --text reaches every plain line. */
+  color: var(--text);
 }
 
 /* The panel window is panel + gutter; the gutter sits on the board side. */
@@ -444,7 +487,7 @@ img {
   gap: 5px;
   padding: 5px calc(8px + var(--edge-r)) 5px calc(8px + var(--edge-l));
   border-bottom: 1px solid var(--hairline);
-  background: linear-gradient(90deg, rgba(123, 216, 143, 0.07), transparent);
+  background: linear-gradient(90deg, rgba(var(--success-rgb), 0.07), transparent);
   flex: none;
 }
 
@@ -527,7 +570,7 @@ img {
 }
 
 .seg button.on {
-  background: rgba(215, 170, 73, 0.16);
+  background: rgba(var(--accent-rgb), 0.16);
   color: var(--accent-strong);
   font-weight: 700;
 }
@@ -552,23 +595,23 @@ img {
 }
 
 .tools .pd.play {
-  color: #5fd4c4;
-  border-color: rgba(95, 212, 196, 0.5);
-  background: rgba(95, 212, 196, 0.12);
+  color: var(--play);
+  border-color: rgba(var(--play-rgb), 0.5);
+  background: rgba(var(--play-rgb), 0.12);
 }
 
 /* FINAL: magenta, a colour nothing else in the overlay uses, so the
    results-screen state reads at a glance. */
 .tools .pd.over {
-  color: #f26ad4;
-  border-color: rgba(242, 106, 212, 0.55);
-  background: rgba(242, 106, 212, 0.14);
+  color: var(--final);
+  border-color: rgba(var(--final-rgb), 0.55);
+  background: rgba(var(--final-rgb), 0.14);
 }
 
 .tools .pd.draw {
-  color: #b79df7;
-  border-color: rgba(183, 157, 247, 0.5);
-  background: rgba(183, 157, 247, 0.12);
+  color: var(--draw);
+  border-color: rgba(var(--draw-rgb), 0.5);
+  background: rgba(var(--draw-rgb), 0.12);
 }
 
 .list {
@@ -630,7 +673,7 @@ img {
 }
 
 .row.hot {
-  background: rgba(215, 170, 73, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
 }
 
 .row.dim {
@@ -727,31 +770,31 @@ img {
 }
 
 .nm.land {
-  color: #7bd88f;
+  color: var(--nm-land);
 }
 
 .nm.creature {
-  color: #e8b86d;
+  color: var(--nm-creature);
 }
 
 .nm.instant {
-  color: #8ab4f8;
+  color: var(--nm-instant);
 }
 
 .nm.sorcery {
-  color: #b79df7;
+  color: var(--nm-sorcery);
 }
 
 .nm.ench {
-  color: #d48fe8;
+  color: var(--nm-ench);
 }
 
 .nm.artifact {
-  color: #b8c4d0;
+  color: var(--nm-artifact);
 }
 
 .nm.walker {
-  color: #f0a58f;
+  color: var(--nm-walker);
 }
 
 .nm.other {
@@ -883,11 +926,11 @@ img {
 }
 
 .ss-play {
-  color: #5fd4c4;
+  color: var(--play);
 }
 
 .ss-draw {
-  color: #b79df7;
+  color: var(--draw);
 }
 
 .ss-up {
@@ -970,8 +1013,8 @@ img {
 }
 
 .ss-chip-rank {
-  background: rgba(230, 184, 74, 0.2);
-  color: #f2cf7a;
+  background: rgba(var(--rank-rgb), 0.2);
+  color: var(--rank);
 }
 
 /* A grid row, so both columns share one height and their labels line up. */
@@ -1014,11 +1057,11 @@ img {
 }
 
 .ss-col-play :is(.ss-tag, .ss-col-big) {
-  color: #5fd4c4;
+  color: var(--play);
 }
 
 .ss-col-draw :is(.ss-tag, .ss-col-big) {
-  color: #b79df7;
+  color: var(--draw);
 }
 
 /* ---------------------------------------------------------- flood meter */
@@ -1027,8 +1070,8 @@ img {
    gold screw zone on the left, blue flood zone on the right, a tick at the
    expected count and a dot at the lands seen. Same ground as today's record. */
 .fm {
-  --fm-c: #8fe3b5;
-  --fm-bg: rgba(99, 210, 151, 0.16);
+  --fm-c: var(--zone-normal);
+  --fm-bg: rgba(var(--zone-normal-rgb), 0.16);
   flex: none;
   border-top: 1px solid var(--hairline);
   background: rgba(0, 0, 0, 0.16);
@@ -1040,13 +1083,13 @@ img {
 
 .fm-flood,
 .fm-streak {
-  --fm-c: #7fb0e8;
-  --fm-bg: rgba(127, 176, 232, 0.2);
+  --fm-c: var(--zone-flood);
+  --fm-bg: rgba(var(--zone-flood-rgb), 0.2);
 }
 
 .fm-screw {
-  --fm-c: #f0c66c;
-  --fm-bg: rgba(240, 198, 108, 0.18);
+  --fm-c: var(--zone-screw);
+  --fm-bg: rgba(var(--zone-screw-rgb), 0.18);
 }
 
 .fm-head {
@@ -1087,12 +1130,12 @@ img {
 }
 
 .fm-over {
-  color: #7fb0e8;
+  color: var(--zone-flood);
   font-weight: 700;
 }
 
 .fm-under {
-  color: #f0c66c;
+  color: var(--zone-screw);
   font-weight: 700;
 }
 
@@ -1118,13 +1161,13 @@ img {
 .fm-zone-screw {
   left: 0;
   width: var(--fm-screw);
-  background: linear-gradient(90deg, rgba(240, 198, 108, 0.65), rgba(240, 198, 108, 0.3));
+  background: linear-gradient(90deg, rgba(var(--zone-screw-rgb), 0.65), rgba(var(--zone-screw-rgb), 0.3));
 }
 
 .fm-zone-flood {
   right: 0;
   left: var(--fm-flood);
-  background: linear-gradient(90deg, rgba(127, 176, 232, 0.3), rgba(127, 176, 232, 0.7));
+  background: linear-gradient(90deg, rgba(var(--zone-flood-rgb), 0.3), rgba(var(--zone-flood-rgb), 0.7));
 }
 
 .fm-expected-mark {
@@ -1204,12 +1247,12 @@ img {
 }
 
 .plan-g.w {
-  background: rgba(123, 216, 143, 0.22);
+  background: rgba(var(--success-rgb), 0.22);
   color: var(--success);
 }
 
 .plan-g.l {
-  background: rgba(242, 139, 130, 0.22);
+  background: rgba(var(--danger-rgb), 0.22);
   color: var(--danger);
 }
 
@@ -1311,7 +1354,7 @@ img {
 }
 
 .plan-row.out .nm {
-  color: #c9d1d9;
+  color: var(--plan-out);
 }
 
 .plan-empty {
@@ -1330,7 +1373,7 @@ img {
   margin: 6px calc(9px + var(--edge-r)) 8px calc(9px + var(--edge-l));
   padding: 6px 8px;
   border-left: 2px solid var(--accent);
-  background: rgba(215, 170, 73, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
   color: var(--text);
   font-size: 11px;
   line-height: 1.35;
@@ -1366,7 +1409,7 @@ img {
   align-items: center;
   gap: 7px;
   padding: 4px 12px;
-  border: 1px solid rgba(215, 170, 73, 0.45);
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
   border-radius: 999px;
   background: var(--panel-strong);
   color: var(--accent-strong);
@@ -1376,7 +1419,7 @@ img {
 }
 
 .empty .pill.off {
-  border-color: rgba(242, 139, 130, 0.5);
+  border-color: rgba(var(--danger-rgb), 0.5);
   color: var(--danger);
 }
 
@@ -1827,12 +1870,12 @@ img {
   color: var(--danger);
   font-size: 10.5px;
   padding: 2px 7px;
-  border: 1px solid rgba(242, 139, 130, 0.4);
+  border: 1px solid rgba(var(--danger-rgb), 0.4);
   border-radius: 3px;
 }
 
 .fly .quit:hover {
-  background: rgba(242, 139, 130, 0.12);
+  background: rgba(var(--danger-rgb), 0.12);
 }
 
 /* -------------------------------------------------------- settings note */
@@ -1847,6 +1890,23 @@ img {
 }
 
 .fly .hot:disabled {
+  cursor: default;
+}
+
+/* Under the opacity sliders while High contrast holds the ground solid. */
+.fly .fly-note {
+  margin: 0;
+  padding: 0 0 4px;
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--subtle);
+}
+
+.fly .fly-note + .r {
+  border-top: 1px solid rgb(48 58 69 / 60%);
+}
+
+.fly input[type='range']:disabled {
   cursor: default;
 }
 
@@ -1929,7 +1989,7 @@ img {
 /* The panel is the deck panel's pieces; only the band's colour and a new
    play's flash are its own. The band is the land-drop band in gold. */
 .opp-band {
-  background: linear-gradient(90deg, rgba(215, 170, 73, 0.1), transparent);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.1), transparent);
 }
 
 .opp-band .t {
@@ -1974,9 +2034,80 @@ img {
 @keyframes opp-fresh {
   0%,
   30% {
-    background: rgba(240, 198, 108, 0.28);
+    background: rgba(var(--accent-strong-rgb), 0.28);
   }
   100% {
     background: transparent;
   }
+}
+
+/* -------------------------------------------------------- accessibility */
+
+/* The ⚙ flyout's Accessibility group sets these on both windows' .root
+   (App.tsx / OpponentApp.tsx, rootLook). Only the variables of the top
+   block change, plus a few rules that dim on purpose. The Stream Kit does
+   not mirror them yet. */
+
+/* Colourblind: wins and losses in blue and orange, card types from the
+   Okabe-Ito set, lightened for the dark panel (each at least 7:1 against
+   --panel). Play, draw and FINAL always carry a word, so they stay. */
+.root[data-palette='colorblind'] {
+  --success: #6db3ff;
+  --success-rgb: 109, 179, 255;
+  --danger: #f5a23c;
+  --danger-rgb: 245, 162, 60;
+  --nm-land: #2fc79a;
+  --nm-creature: #f0e442;
+  --nm-instant: #6cc4f2;
+  --nm-sorcery: #dd8ebd;
+  --nm-ench: #f7c1e0;
+  --nm-artifact: #b8c4d0;
+  --nm-walker: #ff8a4c;
+  /* Screw stays gold and flood blue; normal is a neutral, since the
+     zone's word already says which it is. */
+  --zone-normal: #cfd8e3;
+  --zone-normal-rgb: 207, 216, 227;
+}
+
+/* High contrast: brighter text, lines and meaning colours on a solid
+   ground (rootLook passes 1 for both alphas and never sets no-bg). */
+.root[data-contrast='high'] {
+  --text: #ffffff;
+  --muted: #d8e0e8;
+  --subtle: #bcc7d2;
+  --border: #7d8b99;
+  --hairline: rgba(255, 255, 255, 0.28);
+  --success: #8df0a2;
+  --success-rgb: 141, 240, 162;
+  --danger: #ffa69e;
+  --danger-rgb: 255, 166, 158;
+  --accent-strong: #ffd77a;
+  --accent-strong-rgb: 255, 215, 122;
+}
+
+/* Both: the colourblind hues, brightened the same way. */
+.root[data-palette='colorblind'][data-contrast='high'] {
+  --success: #9ccbff;
+  --success-rgb: 156, 203, 255;
+  --danger: #ffbd66;
+  --danger-rgb: 255, 189, 102;
+}
+
+/* What is dimmed on purpose still reads at 4.5:1 or more on the solid
+   panel: a row with no copies left, the rail's "%" after the land odds,
+   a Bo3 game not yet played, a flyout row with nothing to do. */
+.root[data-contrast='high'] .row.dim {
+  opacity: 0.8;
+}
+
+.root[data-contrast='high'] .rail .v.land .of {
+  opacity: 1;
+}
+
+.root[data-contrast='high'] .plan-g.later {
+  opacity: 0.7;
+}
+
+.root[data-contrast='high'] .fly .r.off {
+  opacity: 0.7;
 }

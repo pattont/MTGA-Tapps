@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Flyout, restoredDefaults } from '../components/Flyout';
 import { OpponentPanel, headLine } from '../components/OpponentPanel';
 import { OpponentRail, recordCell } from '../components/OpponentRail';
-import { opponentPanelHeight } from '../OpponentApp';
+import { OpponentApp, opponentPanelHeight } from '../OpponentApp';
 import { bandText, colorLetters, deckLine, freshPlays, groupSeen, landsText, nonlandSeen, opponentOf, railTitle } from '../opponentModel';
-import { defaultSettings } from '../tauri';
+import { __setShell, defaultSettings } from '../tauri';
 import { idlePayload, offlinePayload, opponentBlock, opponentPayload } from './fixtures';
 
 afterEach(cleanup);
@@ -238,5 +238,29 @@ describe('Flyout: opponent panel', () => {
     render(<OpponentPanel {...panelProps({ onOpenSettings })} />);
     fireEvent.click(screen.getByLabelText('Settings'));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('OpponentApp: accessibility looks', () => {
+  it('puts the attributes on the opponent window\'s root and follows the settings', async () => {
+    __setShell(null);
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    (window as { __TAPPS_SETTINGS__?: object }).__TAPPS_SETTINGS__ = { palette: 'colorblind', highContrast: true, railOpacity: 0 };
+    const { container } = render(<OpponentApp />);
+    await vi.waitFor(() => expect(container.querySelector('.opp-root')).toBeTruthy());
+    const root = container.querySelector('.opp-root') as HTMLElement;
+    expect(root.getAttribute('data-palette')).toBe('colorblind');
+    expect(root.getAttribute('data-contrast')).toBe('high');
+    expect(root.classList.contains('has-bg')).toBe(true);
+    expect(root.style.getPropertyValue('--rail-alpha')).toBe('1');
+    // The deck window sends every change over (overlay-settings).
+    window.dispatchEvent(new CustomEvent('tapps:overlay-settings', { detail: { ...defaultSettings(), palette: 'colorblind' } }));
+    await vi.waitFor(() => expect(root.hasAttribute('data-contrast')).toBe(false));
+    expect(root.getAttribute('data-palette')).toBe('colorblind');
+    window.dispatchEvent(new CustomEvent('tapps:overlay-settings', { detail: defaultSettings() }));
+    await vi.waitFor(() => expect(root.hasAttribute('data-palette')).toBe(false));
+    delete (window as { __TAPPS_SETTINGS__?: object }).__TAPPS_SETTINGS__;
+    __setShell(null);
+    vi.unstubAllGlobals();
   });
 });

@@ -74,6 +74,7 @@ export function chordFromEvent(event: KeyboardEvent): string | null {
 export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props) {
   const [pendingScale, setPendingScale] = useState<number | null>(null);
   const hotkeys = platform === 'macos' ? settings.hotkeysMacos : settings.hotkeysWindows;
+  const solid = settings.highContrast === true;
   const setHotkeys = (next: Settings['hotkeysMacos']) =>
     onChange(platform === 'macos' ? { ...settings, hotkeysMacos: next } : { ...settings, hotkeysWindows: next });
   const capture = (which: 'toggle' | 'visibility' | 'opponent') => (event: KeyboardEvent) => {
@@ -117,7 +118,9 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         />
         <span class="v">{pendingScale ?? settings.scale}%</span>
       </label>
-      <label class="r">
+      {/* High contrast keeps the ground solid, so the two opacity sliders
+          have nothing to do while it is on. */}
+      <label class={`r${solid ? ' off' : ''}`}>
         <span>Rail opacity</span>
         <input
           type="range"
@@ -125,12 +128,14 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           max="100"
           step="5"
           value={Math.round(settings.railOpacity * 100)}
+          disabled={solid}
           onInput={(event) => onChange({ ...settings, railOpacity: Number((event.currentTarget as HTMLInputElement).value) / 100 })}
           aria-label="Minimized rail background opacity"
+          aria-describedby={solid ? 'fly-solid-note' : undefined}
         />
         <span class="v">{Math.round(settings.railOpacity * 100)}%</span>
       </label>
-      <label class="r">
+      <label class={`r${solid ? ' off' : ''}`}>
         <span>Panel opacity</span>
         <input
           type="range"
@@ -138,11 +143,18 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           max="100"
           step="5"
           value={Math.round(settings.opacity * 100)}
+          disabled={solid}
           onInput={(event) => onChange({ ...settings, opacity: Number((event.currentTarget as HTMLInputElement).value) / 100 })}
           aria-label="Background opacity"
+          aria-describedby={solid ? 'fly-solid-note' : undefined}
         />
         <span class="v">{Math.round(settings.opacity * 100)}%</span>
       </label>
+      {solid ? (
+        <p class="fly-note" id="fly-solid-note">
+          High contrast keeps the background solid.
+        </p>
+      ) : null}
       <label class="r">
         <span>Max panel height</span>
         <input
@@ -246,6 +258,28 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
             ))}
           </span>
         </div>
+      </div>
+      {/* Colours told apart without red and green, and a brighter, solid look. */}
+      <div class="box" role="group" aria-label="Accessibility">
+        <span class="box-h">Accessibility</span>
+        <div class="r">
+          <span>Colors</span>
+          <span class="seg" role="group" aria-label="Colors">
+            {(['standard', 'colorblind'] as const).map((palette) => (
+              <button key={palette} type="button" class={(settings.palette ?? 'standard') === palette ? 'on' : ''} onClick={() => onChange({ ...settings, palette })}>
+                {palette === 'standard' ? 'Standard' : 'Colorblind'}
+              </button>
+            ))}
+          </span>
+        </div>
+        <label class="r">
+          <span>High contrast</span>
+          <input
+            type="checkbox"
+            checked={solid}
+            onChange={(event) => onChange({ ...settings, highContrast: (event.currentTarget as HTMLInputElement).checked })}
+          />
+        </label>
       </div>
       <label class="r">
         <span>Hide when Arena isn't in front</span>

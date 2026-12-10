@@ -96,8 +96,15 @@ while that panel is on). It has no poller: the deck
 page hands each new `/api/overlay` body to the shell (`share_payload`), which
 forwards it to the opponent page and shows that window only while the body
 carries an `opponent` block, that is, while a game is on screen. Scale,
-background, rows, card-name colour, the Lands setting, the return delay and
-click-through when pinned are shared with the deck panel. Its list mirrors the
+background, rows, card-name colour, the Accessibility settings, the Lands
+setting, the return delay and click-through when pinned are shared with the
+deck panel. The ⚙ flyout's Accessibility group has Colors (Standard or
+Colorblind: wins in blue and losses in orange, card types in colours told
+apart without red and green) and High contrast (brighter text and lines on a
+solid background; the opacity sliders wait while it is on). They are
+`palette` and `highContrast` in `overlay.json`, set as `data-palette` and
+`data-contrast` on each window's root; `src/styles.css` keeps every colour
+that carries a meaning as a variable in its top block. Its list mirrors the
 Stream Kit's opponent widget (`ui/src/stream/liveView.ts` `groupSeen`). Library odds use remaining card
 composition; they do not condition on known scry top/bottom order. The
 tracker publishes state even for game modes excluded from saved history.

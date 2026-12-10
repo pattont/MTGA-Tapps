@@ -30,6 +30,16 @@ pub enum NameColor {
     White,
 }
 
+/// The colours that carry a meaning (wins and losses, card types, the
+/// flood meter): the usual ones, or a set told apart without red and green.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Palette {
+    Standard,
+    /// Wins in blue, losses in orange, card types from the Okabe-Ito set.
+    Colorblind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
@@ -144,6 +154,11 @@ pub struct Settings {
     pub lands: Lands,
     pub density: Density,
     pub name_color: NameColor,
+    /// Accessibility: `data-palette` on both windows' root.
+    pub palette: Palette,
+    /// Accessibility: brighter text and lines on a solid background, whatever
+    /// the opacity sliders say (`data-contrast` on both windows' root).
+    pub high_contrast: bool,
     pub session_record: SessionRecord,
     pub flood_meter: FloodMeter,
     /// The deck panel (rail and panel) is drawn. Off, its window stays up
@@ -192,6 +207,8 @@ impl Default for Settings {
             lands: Lands::Grouped,
             density: Density::Comfortable,
             name_color: NameColor::Type,
+            palette: Palette::Standard,
+            high_contrast: false,
             session_record: SessionRecord::Scoreboard,
             flood_meter: FloodMeter::Above,
             deck_panel: true,
@@ -310,6 +327,37 @@ mod tests {
         assert_eq!(fixed.flood_meter, FloodMeter::Above);
         let below: Settings = serde_json::from_str(r#"{"floodMeter": "below"}"#).unwrap();
         assert_eq!(below.flood_meter, FloodMeter::Below);
+    }
+
+    #[test]
+    fn the_accessibility_settings_round_trip() {
+        let s = Settings { palette: Palette::Colorblind, high_contrast: true, ..Settings::default() };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""palette":"colorblind""#));
+        assert!(json.contains(r#""highContrast":true"#));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.palette, Palette::Colorblind);
+        assert!(back.high_contrast);
+        assert_eq!(back.clamped().migrated(), s);
+    }
+
+    #[test]
+    fn files_from_before_the_accessibility_settings_load_with_their_defaults() {
+        // A file written before these fields keeps everything it has, and the
+        // two new ones are off (a parse failure would reset the whole file).
+        let old: Settings = serde_json::from_str(
+            r#"{"settingsVersion": 1, "opacity": 0.4, "nameColor": "white", "floodMeter": "below"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.palette, Palette::Standard);
+        assert!(!old.high_contrast);
+        assert_eq!(old.opacity, 0.4);
+        assert_eq!(old.name_color, NameColor::White);
+        assert_eq!(old.flood_meter, FloodMeter::Below);
+        // No default changed, so nothing migrates.
+        assert_eq!(old.clone().migrated(), old);
+        let standard: Settings = serde_json::from_str(r#"{"palette": "standard", "highContrast": false}"#).unwrap();
+        assert_eq!(standard.palette, Settings::default().palette);
     }
 
     #[test]
