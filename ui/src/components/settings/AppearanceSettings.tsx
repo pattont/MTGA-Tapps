@@ -1,20 +1,21 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { persistPalette, readPalette, type PaletteName } from '../../palette';
 import type { ThemeName } from '../../theme';
 
-const THEME_CHOICES: Array<{ value: ThemeName; label: string; note: string }> = [
-  { value: 'dark', label: 'Dark', note: 'Light text on a dark page' },
-  { value: 'light', label: 'Light', note: 'Dark text on a light page' },
+const THEME_CHOICES: Array<{ value: ThemeName; label: string }> = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
 ];
 
-const PALETTE_CHOICES: Array<{ value: PaletteName; label: string; note: string }> = [
-  { value: 'standard', label: 'Standard', note: 'Wins in green' },
-  { value: 'colorblind', label: 'Colorblind', note: 'Wins in blue' },
+const PALETTE_CHOICES: Array<{ value: PaletteName; label: string }> = [
+  { value: 'standard', label: 'Standard' },
+  { value: 'colorblind', label: 'Colorblind' },
 ];
 
 /**
- * Settings → General → Appearance: the theme (the topbar's toggle, the same
- * state) and the palette. Both are this browser's choices, saved on click.
+ * Settings → General → Appearance, under Startup: the theme (the topbar's
+ * toggle, the same state) and the palette, each a row with a small two-way
+ * switch. Both are this browser's choices, saved on click.
  */
 export function AppearanceSettings({
   theme,
@@ -32,50 +33,77 @@ export function AppearanceSettings({
 
   return (
     <div className="feature-body appearance-body">
-      <ChoiceRow legend="Theme" name="appearance-theme" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
-      <ChoiceRow legend="Colors" name="appearance-palette" choices={PALETTE_CHOICES} value={palette} onChange={choosePalette}>
+      <ChoiceRow label="Theme" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
+      <ChoiceRow label="Colors" choices={PALETTE_CHOICES} value={palette} onChange={choosePalette}>
         <p className="settings-hint appearance-hint">Colorblind shows wins in blue instead of green. Losses stay red.</p>
       </ChoiceRow>
     </div>
   );
 }
 
+/**
+ * A label and a segmented switch (the Matchups view switch's look). It is a
+ * radio group: one stop in the tab order, arrow keys move the choice.
+ */
 function ChoiceRow<T extends string>({
-  legend,
-  name,
+  label,
   choices,
   value,
   onChange,
   children,
 }: {
-  legend: string;
-  name: string;
-  choices: Array<{ value: T; label: string; note: string }>;
+  label: string;
+  choices: Array<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
   children?: ReactNode;
 }) {
+  const labelId = useId();
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const current = choices.findIndex((choice) => choice.value === value);
+    const next = (current + step + choices.length) % choices.length;
+    onChange(choices[next].value);
+    buttons.current[next]?.focus();
+  }
+
   return (
-    <fieldset className="collection-export-formats">
-      <legend className="collection-export-legend">{legend}</legend>
-      <div className="collection-export-choices appearance-choices">
-        {choices.map((choice) => (
-          <label key={choice.value} className="collection-export-choice">
-            <input
-              type="radio"
-              name={name}
-              value={choice.value}
-              checked={value === choice.value}
-              onChange={() => onChange(choice.value)}
-            />
-            <span className="collection-export-choice-text">
-              <span className="collection-export-choice-label">{choice.label}</span>
-              <span className="collection-export-choice-note">{choice.note}</span>
-            </span>
-          </label>
-        ))}
+    <div className="appearance-row">
+      <div className="appearance-row-main">
+        <span className="appearance-row-label" id={labelId}>
+          {label}
+        </span>
+        <div
+          className="opponents-section-switch appearance-switch"
+          role="radiogroup"
+          aria-labelledby={labelId}
+          onKeyDown={onKeyDown}
+        >
+          {choices.map((choice, index) => {
+            const checked = choice.value === value;
+            return (
+              <button
+                key={choice.value}
+                ref={(node) => {
+                  buttons.current[index] = node;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={checked}
+                tabIndex={checked ? 0 : -1}
+                onClick={() => onChange(choice.value)}
+              >
+                {choice.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
       {children}
-    </fieldset>
+    </div>
   );
 }

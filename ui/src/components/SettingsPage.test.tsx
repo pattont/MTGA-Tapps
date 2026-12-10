@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeckAiProviderSettings } from '../api';
@@ -250,8 +250,8 @@ describe('Settings page layout', () => {
     expect(cards).toEqual([
       'Tracker',
       'Startup',
-      'Updates',
       'Appearance',
+      'Updates',
       'Saved game modes',
       'In-game overlay',
       'Buy on Paper',
@@ -271,6 +271,39 @@ describe('Settings page layout', () => {
     // The Stream Kit card only points to the Stream Kit page.
     expect(screen.getByRole('link', { name: 'Open Stream Kit' })).toHaveAttribute('href', '#/stream-kit');
     expect(screen.queryByRole('article', { name: 'Full overlay' })).not.toBeInTheDocument();
+  });
+
+  it('puts Appearance under Startup in General, its two switches following the theme it is given', async () => {
+    stubSettings();
+    const onThemeChange = vi.fn();
+    const { rerender } = render(<SettingsPage theme="dark" onThemeChange={onThemeChange} />);
+    await screen.findByText('Games captured');
+
+    const general = screen.getByRole('heading', { level: 2, name: 'General' }).parentElement as HTMLElement;
+    const startup = sectionOf(within(general).getByRole('heading', { name: 'Startup' }));
+    const appearance = sectionOf(within(general).getByRole('heading', { name: 'Appearance' }));
+    const updates = sectionOf(within(general).getByRole('heading', { name: 'Updates' }));
+    expect(appearance).toHaveAttribute('id', 'settings-appearance');
+    // One column on the left: Startup, then Appearance; Updates beside them.
+    expect(appearance.parentElement).toBe(startup.parentElement);
+    expect(startup.nextElementSibling).toBe(appearance);
+    expect(updates.parentElement).not.toBe(startup.parentElement);
+    expect(within(appearance).getByText('How the dashboard looks in this browser.')).toBeInTheDocument();
+
+    const theme = within(appearance).getByRole('radiogroup', { name: 'Theme' });
+    const colors = within(appearance).getByRole('radiogroup', { name: 'Colors' });
+    expect(within(theme).getByRole('radio', { name: 'Dark' })).toBeChecked();
+    fireEvent.click(within(theme).getByRole('radio', { name: 'Light' }));
+    expect(onThemeChange).toHaveBeenCalledWith('light');
+    rerender(<SettingsPage theme="light" onThemeChange={onThemeChange} />);
+    expect(within(theme).getByRole('radio', { name: 'Light' })).toBeChecked();
+    expect(within(theme).getByRole('radio', { name: 'Dark' })).not.toBeChecked();
+
+    fireEvent.click(within(colors).getByRole('radio', { name: 'Colorblind' }));
+    expect(within(colors).getByRole('radio', { name: 'Colorblind' })).toBeChecked();
+    expect(localStorage.getItem('tapps.palette')).toBe('colorblind');
+    localStorage.removeItem('tapps.palette');
+    document.documentElement.removeAttribute('data-palette');
   });
 
   it('shows games captured before the version, and keeps Database Health as a small link', async () => {

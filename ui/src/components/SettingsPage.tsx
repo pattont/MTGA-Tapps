@@ -665,16 +665,24 @@ export function SettingsPage({
       </Section>
 
       <SettingsGroup key={`general-${cardsKey}`} title="General" columns={2}>
-        <Section
-          id="settings-startup"
-          title="Startup"
-          badge={startupBadge(startup)}
-          description="When Tapps Tracker starts, and whether it opens the dashboard."
-        >
-          {settingsBody(startup, (loaded) => (
-            <StartupForm initial={loaded} platform={platform} onChange={setStartup} />
-          ))}
-        </Section>
+        {/* The left column: Startup at its own height, Appearance under it
+            taking the rest, so the column ends level with Updates. */}
+        <div className="settings-column">
+          <Section
+            id="settings-startup"
+            title="Startup"
+            badge={startupBadge(startup)}
+            description="When Tapps Tracker starts, and whether it opens the dashboard."
+          >
+            {settingsBody(startup, (loaded) => (
+              <StartupForm initial={loaded} platform={platform} onChange={setStartup} />
+            ))}
+          </Section>
+
+          <Section id="settings-appearance" title="Appearance" description="How the dashboard looks in this browser.">
+            <AppearanceSettings theme={theme} onThemeChange={changeTheme} />
+          </Section>
+        </div>
 
         <Section
           id="settings-updates"
@@ -693,14 +701,6 @@ export function SettingsPage({
           ) : (
             <UpdatesForm initial={updates} onChange={setUpdates} />
           )}
-        </Section>
-
-        <Section
-          id="settings-appearance"
-          title="Appearance"
-          description="How the dashboard looks in this browser. Saved as you choose."
-        >
-          <AppearanceSettings theme={theme} onThemeChange={changeTheme} />
         </Section>
       </SettingsGroup>
 
