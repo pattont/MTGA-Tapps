@@ -36,7 +36,7 @@ pub enum NameColor {
 #[serde(rename_all = "lowercase")]
 pub enum Palette {
     Standard,
-    /// Wins in blue, losses in orange, card types from the Okabe-Ito set.
+    /// Wins in blue, losses still red, card types from the Okabe-Ito set.
     Colorblind,
 }
 

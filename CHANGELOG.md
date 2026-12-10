@@ -5,9 +5,9 @@
 ### Accessibility
 
 - **Colorblind colors in the in-game overlay.** Open the overlay's ⚙ settings and pick
-  Colors: Colorblind. Wins and losses then show in blue and orange instead of green and
-  red, card names by type use colors told apart without red and green, and the flood
-  meter's normal zone turns a light grey.
+  Colors: Colorblind. Wins then show in blue instead of green (losses stay red), card
+  names by type use colors told apart without red and green, and the flood meter's
+  normal zone turns a light grey.
 - **High contrast in the in-game overlay.** The same Accessibility group has High
   contrast: brighter text and lines on a solid background, whatever the opacity sliders
   say. Both settings apply to the deck panel and the opponent panel.

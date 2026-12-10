@@ -2048,14 +2048,13 @@ img {
    block change, plus a few rules that dim on purpose. The Stream Kit does
    not mirror them yet. */
 
-/* Colourblind: wins and losses in blue and orange, card types from the
-   Okabe-Ito set, lightened for the dark panel (each at least 7:1 against
+/* Colourblind: wins in blue, losses still red (red and blue stay apart
+   with red-green colour blindness, and orange sat too close to the gold
+   accent), card types from the Okabe-Ito set, lightened for the dark panel (each at least 7:1 against
    --panel). Play, draw and FINAL always carry a word, so they stay. */
 .root[data-palette='colorblind'] {
   --success: #6db3ff;
   --success-rgb: 109, 179, 255;
-  --danger: #f5a23c;
-  --danger-rgb: 245, 162, 60;
   --nm-land: #2fc79a;
   --nm-creature: #f0e442;
   --nm-instant: #6cc4f2;
@@ -2085,12 +2084,10 @@ img {
   --accent-strong-rgb: 255, 215, 122;
 }
 
-/* Both: the colourblind hues, brightened the same way. */
+/* Both: the colourblind blue, brightened the same way. */
 .root[data-palette='colorblind'][data-contrast='high'] {
   --success: #9ccbff;
   --success-rgb: 156, 203, 255;
-  --danger: #ffbd66;
-  --danger-rgb: 255, 189, 102;
 }
 
 /* What is dimmed on purpose still reads at 4.5:1 or more on the solid

@@ -99,7 +99,7 @@ carries an `opponent` block, that is, while a game is on screen. Scale,
 background, rows, card-name colour, the Accessibility settings, the Lands
 setting, the return delay and click-through when pinned are shared with the
 deck panel. The ⚙ flyout's Accessibility group has Colors (Standard or
-Colorblind: wins in blue and losses in orange, card types in colours told
+Colorblind: wins in blue, losses still in red, card types in colours told
 apart without red and green) and High contrast (brighter text and lines on a
 solid background; the opacity sliders wait while it is on). They are
 `palette` and `highContrast` in `overlay.json`, set as `data-palette` and
