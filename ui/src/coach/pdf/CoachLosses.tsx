@@ -12,12 +12,7 @@ import { ColorPips } from '../../share/pdf/parts';
 import type { DrawStatus } from '../../drawStatus';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachChrome, FOOTER_SPACE, RUNNING_TOP } from './chrome';
-import type { CoachGameRow, CoachListItem, CoachMatchLine, CoachReportModel } from './model';
-
-/** Fixed column widths; the opponent deck takes what is left. */
-const COLS = { result: 22, date: 38, order: 32, mull: 26, turns: 28, ending: 96, life: 38, lands: 50, flags: 66 };
-/** A row's side padding. */
-const PAD_X = 5;
+import { GAME_COLS as COLS, ROW_PAD_X as PAD_X, type CoachGameRow, type CoachListItem, type CoachMatchLine, type CoachReportModel } from './model';
 /** The rule left of a match's games, and how far its games sit in from the table's other rows. */
 const RULE = 1;
 const NEST = 7;
@@ -93,6 +88,9 @@ function Row({
                 <Text style={{ fontSize: 6.5, fontWeight: 700, color: t.muted, marginRight: 4, flexShrink: 0 }}>{row.gameTag}</Text>
               ) : null}
               <Text style={{ ...cell, fontWeight: 600, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1, marginRight: 4 }}>{row.opponent}</Text>
+              {row.opponentDeck ? (
+                <Text style={{ ...cell, color: t.muted, maxLines: 1, textOverflow: 'ellipsis', flexShrink: 1, marginRight: 4 }}>{`· ${row.opponentDeck}`}</Text>
+              ) : null}
               <ColorPips colors={row.colors} size={7.5} gap={1} />
             </>
           )}

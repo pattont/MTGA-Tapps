@@ -5,6 +5,7 @@ import {
   cardTone,
   chartTop,
   chipEnding,
+  chipOpponent,
   firstLitPattern,
   landBar,
   letterOf,
@@ -176,5 +177,25 @@ describe('the losses review', () => {
     ]);
     // A tracker without groups: exact names.
     expect(lossOpponents(rows, undefined)).toEqual([{ kind: 'name', value: 'Jeskai Control', losses: 4 }]);
+  });
+});
+
+describe('chipOpponent', () => {
+  it('names the opponent commander in a Brawl game, the deck name kept aside', () => {
+    const brawl = game({ format_label: 'Brawl', opponent_deck: 'Abzan Counters', commanders: ['Light-Paws, Emperor\'s Voice'], opponent_commanders: ['Tymna the Weaver', 'Thrasios, Triton Hero'] });
+    expect(chipOpponent(brawl)).toEqual({ text: 'Tymna the Weaver / Thrasios, Triton Hero', commander: true, deck: 'Abzan Counters' });
+    // An unseen commander falls back to the deck name, as a game without commanders reads.
+    expect(chipOpponent(game({ opponent_deck: null, commanders: ['Light-Paws, Emperor\'s Voice'], opponent_commanders: [] }))).toEqual({ text: 'Not named', commander: false, deck: null });
+    expect(chipOpponent(game())).toEqual({ text: 'Selesnya Counters', commander: false, deck: null });
+    expect(chipOpponent(null)).toEqual({ text: 'Game not found', commander: false, deck: null });
+  });
+
+  it('keeps the strip of cards in the review\'s order with each row', () => {
+    const brawl = game({ game_id: 'b1', opponent_commanders: ['Atraxa, Praetors\' Voice'], commanders: [] });
+    const cards = lossCards({ game_ids: ['b1', 'g1'] }, { b1: brawl, g1: game() });
+    expect(cards.map((card) => [card.letter, chipOpponent(card.game).text])).toEqual([
+      ['A', 'Atraxa, Praetors\' Voice'],
+      ['B', 'Selesnya Counters'],
+    ]);
   });
 });

@@ -167,6 +167,7 @@ review fields:
 | `state` | as in `strip` |
 | `has_second_opinion` | bool: a saved game review exists, false while Settings → AI or Game review is off |
 | `replay` | `{state: recorded \| reconstructed \| unavailable, reason: str \| null}`, as All Games rows carry it (`dashboard._replay_availability`, one set-based read) |
+| `commanders`, `opponent_commanders` | [str], Brawl commander card names in stored order (either may be empty); both present only on a game where either seat has a commander, absent otherwise |
 
 `tracker_saw`: `after_two_losses`, `conceded_by_turn_6`, `mana_screw`,
 `flood`, `land_streak` are `Count`; `after_mulligan` is `Count` plus
@@ -174,7 +175,11 @@ review fields:
 `draw` are `{games, losses, loss_rate: float|null, before: {games, losses,
 loss_rate}|null}` over decided games; `lost_to_most` is null or `{opponent_deck,
 colors, count, before, by_week}` (its page: `#/matchup/<opponent_deck>` with
-the page's filters, `routes.matchupRouteHash`).
+the page's filters, `routes.matchupRouteHash`). A Brawl loss with the
+opponent's commander known counts under its commander(s), joined " / "; when
+that wins, `lost_to_most` adds `commander: true` (absent otherwise) and
+`opponent_deck` is the joined names (no matchup page). The wins' `beat_most`
+and `toughest_matchup` follow the same rule.
 
 No display name of either player is anywhere in the payload.
 

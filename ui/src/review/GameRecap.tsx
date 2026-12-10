@@ -6,6 +6,7 @@ import { LifeRace } from '../ai/LifeRace';
 import { readCoachStart, type CoachStart } from '../ai/coachStart';
 import { SecondOpinionSection, type CoachNote } from '../ai/SecondOpinionSection';
 import { CardPicture } from '../ai/ReviewParts';
+import { hasCommanders, opponentCommander, opponentName } from '../commanderNames';
 import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
 import { DeckModal } from '../components/DeckModal';
@@ -15,6 +16,7 @@ import { BookmarkList } from '../components/BookmarkList';
 import { useGameBookmarks } from '../useGameBookmarks';
 import { replayState } from '../replayAvailability';
 import { gameRouteHash, replayRouteHash } from '../routes';
+import { CommanderMatchup } from './CommanderMatchup';
 import type { GameLoads } from './gameLoads';
 import { arrowStepsRecap, gameRecap, type GameRecap as Recap } from './recapModel';
 import { LossFacts, SharePill, type LossCardActions, type LossCardLinks } from './LossCard';
@@ -305,6 +307,7 @@ export function GameRecap({
 
   const shownError = error?.gameId === gameId ? error.text : null;
   const shareError = links.shareError(gameId);
+  const commanderGame = hasCommanders(loss);
   const noun = wins ? 'win' : 'loss';
   const Noun = wins ? 'Win' : 'Loss';
   const position = /^\d+ of \d+$/u.test(step.position) ? `${Noun} ${step.position}` : step.position;
@@ -344,20 +347,26 @@ export function GameRecap({
       className="review-gd-modal"
       headerActions={stepper}
       returnFocus={returnFocus}
-      title={`${wins ? 'Win over' : 'Loss to'} ${loss.opponent_deck ?? 'a deck not named'}`}
+      title={`${wins ? 'Win over' : 'Loss to'} ${opponentName(loss) ?? 'a deck not named'}`}
       onClose={onClose}
     >
       <div ref={bodyRef} className="review-gd-body">
         {/* The game's line under the title, the full width of the dialog (the header holds the stepper). */}
         <div className="review-gd-head">
           <p className="review-gd-sub">
-            <ColorPips colors={loss.colors} size={15} />
+            {commanderGame ? null : <ColorPips colors={loss.colors} size={15} />}
             <span>
               {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
               {gameNumber} · <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
             </span>
           </p>
-          <LossFacts loss={loss} />
+          <CommanderMatchup
+            colors={loss.colors}
+            opponentDeck={opponentCommander(loss) ? loss.opponent_deck : null}
+            returnHash={returnHash}
+            row={loss}
+          />
+          <LossFacts loss={loss} wins={wins} />
         </div>
         {load.status === 'loading' ? (
           <p className="review-gd-state" role="status">

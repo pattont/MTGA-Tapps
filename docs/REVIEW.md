@@ -77,7 +77,9 @@ holds only **Back to dashboard**; the Review tile stays lit while you are on it.
     page), losses after two losses in a row in the same sitting, conceded by
     turn 6, after a mulligan, mana screw, flood and land streak, and your loss
     rate on the play and on the draw. A row at zero now and zero before is left
-    out. Pick a row to list those losses on All losses.
+    out. Pick a row to list those losses on All losses. A Brawl loss counts
+    under the opponent's commander (partners together) when the tracker saw
+    it, so the deck you lost to most can be a commander.
 - Under about 1080 px of page width What repeats moves above the list.
 
 ## Wins
@@ -92,7 +94,8 @@ never owed, so the wins side counts nothing as left to review.
   it has any, else on All wins. Worth a look is the wins you have not reviewed
   that the tracker flags, each flag a small pill on the card: **Won at N life**
   (5 or less), **After a mulligan**, and **Against your toughest matchup** (the
-  deck you lost to most in the period, once it has 3 losses or more). A win
+  deck you lost to most in the period, once it has 3 losses or more; in Brawl
+  the commander you lost to most). A win
   your opponent left by turn 1 is a quick win: folded into one row with **Mark
   as nothing to learn**, and never flagged. With nothing flagged the tab says
   "No wins flagged in the last 30 days. All wins has every one."

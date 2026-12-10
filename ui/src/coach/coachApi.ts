@@ -59,6 +59,13 @@ export interface CoachLoss {
   match_losses?: number;
   /** `match_results.match_outcome`: the stored result, else two game wins, else null (not finished). */
   match_result?: 'win' | 'loss' | 'draw' | null;
+  /**
+   * A Brawl game: your commander card names and the opponent's. Both present
+   * together, only on a game with a commander on either seat; either may be
+   * empty (not seen). Absent from an older tracker.
+   */
+  commanders?: string[];
+  opponent_commanders?: string[];
 }
 
 /** A listed game's newest saved game review (AI Coach), names already out. */

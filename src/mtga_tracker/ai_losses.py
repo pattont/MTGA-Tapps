@@ -14,6 +14,12 @@ and the flags, the note and tags), the cards both seats played
 The losses are lettered A, B, C... newest first; ``scope["game_ids"]`` keeps
 that order, so the page can put each letter back on its game.
 
+Brawl. A loss with commanders (the rows' ``commanders`` /
+``opponent_commanders``) is headed by the opponent's commander(s), "(commander)",
+then its deck name when it has one, and says the player's commander; when any
+loss sent has one the message carries ``BRAWL_NOTE`` once, under its head.
+Commanders are card names, never free text.
+
 Names. Nothing structured carries a name: actors are "You" and "Opponent",
 card names come from the card table and the log's brackets, figures from the
 games. The free text is the deck's name, the opponent deck's name asked for,
@@ -33,7 +39,15 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .ai_prompts import SYSTEM_LOSSES, Prompt, _check_names, _free_text, _real_names, tokens_for
+from .ai_prompts import (
+    BRAWL_NOTE,
+    SYSTEM_LOSSES,
+    Prompt,
+    _check_names,
+    _free_text,
+    _real_names,
+    tokens_for,
+)
 from .format_normalizer import deck_pool
 
 #: The losses a review may read (the page's choices) and the default.
@@ -378,9 +392,18 @@ def _loss_block(index: int, row: Dict[str, Any], free: Dict[str, Any], level: in
         fmt += f", game {row['game_number']} of the match"
     colors = str(row.get("colors") or "").strip()
     opp = free["opponent_deck"] or "an unnamed deck"
-    head = f"Game {letter(index)} ({date}, {fmt}) vs {opp}" + (f" [{colors}]" if colors else "")
-    lines = [
-        head,
+    theirs = [_plain(name) for name in row.get("opponent_commanders") or []]
+    mine = [_plain(name) for name in row.get("commanders") or []]
+    if theirs:
+        head = f"Game {letter(index)} ({date}, {fmt}) vs {' / '.join(theirs)} (commander)"
+        head += f" [{colors}]" if colors else ""
+        head += f"; deck {free['opponent_deck']}" if free["opponent_deck"] else ""
+    else:
+        head = f"Game {letter(index)} ({date}, {fmt}) vs {opp}" + (f" [{colors}]" if colors else "")
+    lines = [head]
+    if mine:
+        lines.append(f"Your commander: {' / '.join(mine)}.")
+    lines += [
         f"{_order_text(row.get('went_first'))}, mulligans {int(row.get('mulligans') or 0)}. "
         + _end_text(row, free["reason"]),
         _lands_text(row),
@@ -509,6 +532,8 @@ def losses_prompt_from_facts(
         f"The {sent} most recent loss{'es' if sent != 1 else ''} of {facts['losses_total']}, "
         "newest first. Opponent deck names come from the tracker and may be wrong."
     )
+    if any(row.get("commanders") or row.get("opponent_commanders") for row in facts["losses"]):
+        header.append(BRAWL_NOTE)
     game_ids = [row["game_id"] for row in facts["losses"]]
     best: Optional[Prompt] = None
     levels = range(0, MAX_CUT_LEVEL + 1) if level is None else [int(level)]

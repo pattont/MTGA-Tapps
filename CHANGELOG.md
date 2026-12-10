@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Brawl in Review and the AI Coach
+
+- **Review shows the commanders.** A Brawl game's card and its Game details show your
+  commander against your opponent's, each with its art and the card on hover. "Lost to
+  most" and "Beat most" count Brawl games by the opponent's commander, and a win against
+  the commander you lose to most is flagged as worth a look.
+- **The AI Coach knows it is Brawl.** A game review and a losses review now send both
+  commanders, their card text, and one line of Brawl's rules (singleton, the command
+  zone and its extra cost, the free first mulligan). The losses review's strip and the
+  Deck Report name the opponent's commander for a Brawl game.
+- **Fixed:** a Brawl game review told the AI your commander was "None".
+- **Fixed:** a win with no recorded ending read "Lost on turn N" on the Review page.
+- A 100-card list adds about 450 tokens to a game review. Card text is still sent only
+  for cards seen in the game. When a prompt has to be cut for a small local model, a
+  Brawl list's lands go as a count.
+
 ## 0.8.0
 
 **Your opponent's deck gets a real name, for free, and a Matchups section shows your record against each one, with each of your decks. An AI Coach can look at a game, read your last losses with a deck together or suggest a sideboard plan, with your own key or a model on your computer. A Review page sorts your losses and wins by what decided them, any game can be shared as a post, a video or a PDF, and games and decks can be deleted.**

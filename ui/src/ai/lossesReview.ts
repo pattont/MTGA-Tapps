@@ -12,6 +12,7 @@ import type {
   MatchupDeckInfo,
   MatchupRow,
 } from '../api';
+import { opponentCommander } from '../commanderNames';
 import { LOCAL_COST_TEXT, formatCost } from './aiCost';
 import { costMoney } from './secondOpinion';
 
@@ -76,6 +77,18 @@ export function endingWord(reason: string | null | undefined): string {
     .replace(/^reached 0 life$/u, 'died')
     .replace(/^lost to DrawFromEmptyLib$/u, 'drew from an empty library')
     .replace(/^got poisoned.*$/u, 'poisoned');
+}
+
+/**
+ * Who a loss card names: the opponent's Brawl commander when the game knows it
+ * (the deck's name, if any, then only in the card's tooltip), else the
+ * opponent deck, else "Not named"; "Game not found" without a row.
+ */
+export function chipOpponent(game: AiLossGame | null): { text: string; commander: boolean; deck: string | null } {
+  if (!game) return { text: 'Game not found', commander: false, deck: null };
+  const commander = opponentCommander(game);
+  if (commander) return { text: commander, commander: true, deck: game.opponent_deck ?? null };
+  return { text: game.opponent_deck ?? 'Not named', commander: false, deck: null };
 }
 
 /** "T18 · conceded · mull" under a loss card. */

@@ -503,3 +503,28 @@ describe('Game details: the AI Coach', () => {
     expect(within(second).queryByRole('heading', { name: 'AI Coach' })).toBeNull();
   });
 });
+
+describe('Game details on a Brawl game', () => {
+  it('titles the recap by the opponent commander and shows the commanders under the game’s line', async () => {
+    stub(
+      reviewData([
+        loss('a1', {
+          format_label: 'Brawl',
+          opponent_deck: 'Abzan Counters',
+          colors: 'WBG',
+          commanders: ['Light-Paws, Emperor\'s Voice'],
+          opponent_commanders: ['Tymna the Weaver', 'Thrasios, Triton Hero'],
+        }),
+      ]),
+    );
+    const user = userEvent.setup();
+    render(<ReviewPage route={ROUTE} />);
+    const article = await screen.findByRole('article', { name: 'Light-Paws, Emperor\'s Voice vs Tymna the Weaver / Thrasios, Triton Hero' });
+    await user.click(within(article).getByRole('button', { name: 'Game details' }));
+    const dialog = screen.getByRole('dialog', { name: 'Loss to Tymna the Weaver / Thrasios, Triton Hero' });
+    const strip = dialog.querySelector('.review-gd-head .review-cmdr') as HTMLElement;
+    expect(strip).not.toBeNull();
+    expect(within(strip).getByRole('link', { name: 'Thrasios, Triton Hero' })).toBeInTheDocument();
+    expect(within(strip).getByText("Opponent's deck: Abzan Counters")).toBeInTheDocument();
+  });
+});

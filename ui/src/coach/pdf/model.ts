@@ -5,16 +5,18 @@
  * has already taken the opponents' out of the notes and tags.
  */
 import { colorComboLabel, normalizeColors } from '../../colorCombos';
+import { opponentCommander } from '../../commanderNames';
 import { drawStatusOf, type DrawStatus } from '../../drawStatus';
 import { matchOutcome, matchScore, type MatchTally } from '../../matchResult';
 import { rollUpMatches, unionColors, type MatchRollupGame } from '../../matchRollup';
 import { endReason } from '../../share/endReason';
-import { num } from '../../share/pdf/layout';
+import { CONTENT_W, num } from '../../share/pdf/layout';
 import { assessmentOf, assessmentWord, paragraphsOf, reviewLabel, type GameReviewRow } from '../../share/pdf/review';
 import { printable, printableName } from '../../share/pdf/text';
 import type { ReportThemeName } from '../../share/pdf/theme';
 import type { CoachLoss, CoachLossesReview, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
 import { combatFitsUnder, combatModel, deckListModel, type CombatModel, type DeckListModel } from './deckPages';
+import { textWidth } from './textWidth';
 
 /** Which of the listed games: every one, only those with a note or tag, or none. */
 export type LossesChoice = 'all' | 'notes' | 'none';
@@ -70,7 +72,13 @@ export interface CoachGameRow {
   result: 'loss' | 'win';
   /** "23 Nov". */
   date: string;
+  /** The opponent deck's name, or in a Brawl game whose opponent commander is known, the commander (partners " / "). */
   opponent: string;
+  /**
+   * A Brawl game: the opponent deck's name, drawn muted after the commander,
+   * set only when both fit the opponent column on one line.
+   */
+  opponentDeck?: string;
   colors: string;
   order: 'Play' | 'Draw' | null;
   mulligans: string;
@@ -335,8 +343,42 @@ function drawTextOf(data: CoachReportData): string | null {
 }
 
 function opponentOf(loss: CoachLoss): string {
+  const commander = opponentCommander(loss);
+  const named = commander ? printableName(commander, '') : '';
+  if (named) return named;
+  return deckOpponentOf(loss);
+}
+
+function deckOpponentOf(loss: CoachLoss): string {
   const named = loss.opponent_deck ? printableName(loss.opponent_deck, '') : '';
   return named || colorComboLabel(loss.colors) || 'Unknown deck';
+}
+
+/** The game tables' fixed columns (`CoachLosses` draws them); the opponent column takes what is left. */
+export const GAME_COLS = { result: 22, date: 38, order: 32, mull: 26, turns: 28, ending: 96, life: 38, lands: 50, flags: 66 };
+/** A game row's side padding. */
+export const ROW_PAD_X = 5;
+/**
+ * The opponent column's room with every column drawn (W/L and Draws) inside
+ * page 1's frame, less its right padding: the narrowest it gets.
+ */
+export const OPPONENT_ROOM =
+  CONTENT_W - 1.5 - 2 * ROW_PAD_X - Object.values(GAME_COLS).reduce((sum, width) => sum + width, 0) - 6;
+/** The opponent's name and deck name are 8 pt; the name is semi-bold, a little wider than `textWidth`'s regular. */
+const ROW_TEXT = 8;
+const SEMIBOLD = 1.08;
+
+/**
+ * Does a commander, then its deck's name in the muted style, fit the
+ * opponent column on one line (with the colour pips and a Best-of-3 game's
+ * tag)? Otherwise the row names the commander alone.
+ */
+export function commanderAndDeckFit(commander: string, deck: string, colors: string, tagged: boolean): boolean {
+  const pips = normalizeColors(colors).length;
+  const pipsWidth = pips ? pips * 7.5 + (pips - 1) + 4 : 0;
+  const tagWidth = tagged ? textWidth('G3', 6.5) * SEMIBOLD + 4 : 0;
+  const width = textWidth(commander, ROW_TEXT) * SEMIBOLD + 4 + textWidth(`· ${deck}`, ROW_TEXT) + pipsWidth + tagWidth;
+  return width <= OPPONENT_ROOM;
 }
 
 function endingOf(loss: CoachLoss, result: 'loss' | 'win'): { short: string; long: string } {
@@ -448,11 +490,15 @@ function gameRow(loss: CoachLoss, result: 'loss' | 'win', marked: boolean): Coac
     is_screw: loss.flags.includes('screw'),
     is_land_streak: loss.flags.includes('land_streak'),
   });
+  const commanderDeck = opponentCommander(loss) && loss.opponent_deck ? printableName(loss.opponent_deck, '') : '';
+  const opponentDeck =
+    commanderDeck && commanderDeck !== opponent && commanderAndDeckFit(opponent, commanderDeck, loss.colors, Boolean(game)) ? commanderDeck : null;
   return {
     gameId: loss.game_id,
     result,
     date,
     opponent,
+    ...(opponentDeck ? { opponentDeck } : {}),
     colors: normalizeColors(loss.colors),
     order: loss.went_first === true ? 'Play' : loss.went_first === false ? 'Draw' : null,
     mulligans: String(loss.mulligans ?? 0),

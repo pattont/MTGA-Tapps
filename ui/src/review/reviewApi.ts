@@ -78,6 +78,13 @@ export interface ReviewLoss {
   worth_a_look?: WorthKey[];
   /** Its replay bookmarks (absent before the tracker has added the table). A bookmark reviews a game as a note does. */
   bookmarks?: number;
+  /**
+   * A Brawl game: your commander card names and the opponent's (partners as two
+   * names). Both present together, only on a game with a commander on either
+   * seat; either may be empty (not seen). Absent from an older tracker.
+   */
+  commanders?: string[];
+  opponent_commanders?: string[];
 }
 
 export interface SideRate {
@@ -100,7 +107,8 @@ export interface TrackerSawWins {
   won_at_low_life: ReviewCount;
   play: WinSideRate & { before: WinSideRate | null };
   draw: WinSideRate & { before: WinSideRate | null };
-  beat_most: (ReviewCount & { opponent_deck: string; colors: string }) | null;
+  /** With `commander: true`, `opponent_deck` is the opponent commander's card name (partners joined " / "). */
+  beat_most: (ReviewCount & { opponent_deck: string; colors: string; commander?: boolean }) | null;
 }
 
 export interface TrackerSaw {
@@ -112,7 +120,8 @@ export interface TrackerSaw {
   land_streak: ReviewCount;
   play: SideRate & { before: SideRate | null };
   draw: SideRate & { before: SideRate | null };
-  lost_to_most: (ReviewCount & { opponent_deck: string; colors: string }) | null;
+  /** With `commander: true`, `opponent_deck` is the opponent commander's card name (partners joined " / "). */
+  lost_to_most: (ReviewCount & { opponent_deck: string; colors: string; commander?: boolean }) | null;
 }
 
 export interface YouSaidRow extends ReviewCount {
@@ -166,7 +175,7 @@ export interface ReviewData {
   /** Wins only: the unreviewed wins the tracker flags. */
   worth_a_look_count?: number;
   /** Wins only: the deck lost to most in the period (3 losses or more), or null. */
-  toughest_matchup?: { opponent_deck: string; colors: string; losses: number } | null;
+  toughest_matchup?: { opponent_deck: string; colors: string; losses: number; commander?: boolean } | null;
 }
 
 /** What the page asks for: a deck, a format and a period. */

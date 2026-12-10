@@ -9,6 +9,8 @@ import {
   deltaOf,
   endingText,
   fold,
+  hasFact,
+  matchesFilter,
   landBar,
   landVerdict,
   lastReviewText,
@@ -82,6 +84,8 @@ describe('periods and words', () => {
     expect(endingText({ outcome_reason: 'You conceded', total_turns: 6 })).toBe('Conceded on turn 6');
     expect(endingText({ outcome_reason: 'You reached 0 life', total_turns: 14 })).toBe('Reached 0 life on turn 14');
     expect(endingText({ outcome_reason: 'You conceded', total_turns: 0 })).toBe('Conceded before turn 1');
+    expect(endingText({ outcome_reason: '', total_turns: 9 })).toBe('Lost on turn 9');
+    expect(endingText({ outcome_reason: '', total_turns: 9 }, true)).toBe('Won on turn 9');
     expect(endingText({ outcome_reason: '', total_turns: null })).toBe('Lost');
     expect(mulliganText(0)).toBeNull();
     expect(mulliganText(1)).toBe('Mulligan');
@@ -363,5 +367,31 @@ describe('the wins', () => {
     expect(withChanges(data, { w1: { reasons: ['Great win'] } }).worth_a_look_count).toBe(1);
     // The losses' payload never gains the field.
     expect('worth_a_look_count' in withChanges(reviewData([loss('a')]), { a: { reasons: ['Tilted'] } })).toBe(false);
+  });
+});
+
+describe('Brawl commanders', () => {
+  const brawl = (id: string, theirs: string[], extra = {}) =>
+    loss(id, { format_label: 'Brawl', opponent_deck: null, commanders: ['Light-Paws, Emperor\'s Voice'], opponent_commanders: theirs, ...extra });
+
+  it('counts Lost to most by commander when it says so, partners in either order', () => {
+    const partners = brawl('p', ['Tymna the Weaver', 'Thrasios, Triton Hero']);
+    expect(hasFact(partners, 'lost_to_most', 'Thrasios, Triton Hero / Tymna the Weaver', true)).toBe(true);
+    expect(hasFact(partners, 'lost_to_most', 'Tymna the Weaver', true)).toBe(false);
+    expect(matchesFilter(partners, { kind: 'fact', key: 'lost_to_most', label: 'Lost to Tymna', deck: 'Tymna the Weaver / Thrasios, Triton Hero', commander: true })).toBe(true);
+    // A commander's game never counts under a deck of the same name, and an unseen commander under none.
+    const named = brawl('n', ['Atraxa, Praetors\' Voice'], { opponent_deck: 'Abzan Counters' });
+    expect(hasFact(named, 'lost_to_most', 'Abzan Counters')).toBe(false);
+    expect(hasFact(brawl('u', []), 'lost_to_most', 'Atraxa, Praetors\' Voice', true)).toBe(false);
+    // A deck game is as it was.
+    expect(hasFact(loss('d'), 'lost_to_most', 'Azorius Lifegain')).toBe(true);
+    expect(hasFact(loss('d'), 'beat_most', 'Azorius Lifegain', true)).toBe(false);
+  });
+
+  it('words a win against the commander you lose to most', () => {
+    expect(worthTexts(brawl('w', ['Atraxa, Praetors\' Voice'], { worth_a_look: ['toughest_matchup'] }))).toEqual([
+      { key: 'toughest_matchup', text: 'Against the commander you lose to most' },
+    ]);
+    expect(worthTexts(brawl('w', [], { worth_a_look: ['toughest_matchup'] }))[0].text).toBe('Against your toughest matchup');
   });
 });

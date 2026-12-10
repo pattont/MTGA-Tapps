@@ -260,7 +260,11 @@ def _loss_rows(
     ``match_wins``, ``match_losses`` (every recorded game of the match, listed
     or not) and ``match_result`` (``match_results.match_outcome``: the stored
     result, else two game wins, else None). Without it, as the Review page
-    and the AI losses review read it, the rows are what they were."""
+    and the AI losses review read it, the rows are what they were.
+    A game where either seat has a Brawl commander also carries
+    ``commanders`` (the player's commander card names, in the order stored)
+    and ``opponent_commanders`` (the opponent's), either possibly empty; every
+    other row is what it was (``commanders_by_game``)."""
     has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
@@ -306,6 +310,7 @@ def _loss_rows(
     quality = dashboard._draw_quality_batch(conn, [(row[7], row[8]) for row in rows])
     picked = review_store.reasons_by_game(conn, (row[0] for row in rows)) if with_reasons else {}
     tallies = _match_tallies(conn, (row[-1] for row in rows)) if with_match else {}
+    commanders = commanders_by_game(conn, (row[0] for row in rows))
     out: List[Dict[str, Any]] = []
     for (
         game_id,
@@ -379,6 +384,10 @@ def _loss_rows(
                 )
             ],
         }
+        if str(game_id) in commanders:
+            mine, theirs = commanders[str(game_id)]
+            row["commanders"] = mine
+            row["opponent_commanders"] = theirs
         if with_match:
             games, wins, losses, stored = tallies.get(str(match_id), (0, 0, 0, None))
             row.update(
@@ -392,6 +401,37 @@ def _loss_rows(
             )
         out.append(row)
     return out
+
+
+def commanders_by_game(
+    conn: sqlite3.Connection, game_ids: Any
+) -> Dict[str, Tuple[List[str], List[str]]]:
+    """``{game_id: (player's commanders, opponent's commanders)}`` for the
+    games where either seat has a ``participant_commanders`` row (Brawl), card
+    names in the order stored; other games are left out. One statement per
+    slice of ids, starting from the commander rows (few in most histories);
+    nothing without the table."""
+    ids = sorted({str(game_id) for game_id in game_ids if game_id})
+    if not ids or not dashboard._table_exists(conn, "participant_commanders"):
+        return {}
+    found: Dict[str, Tuple[List[str], List[str]]] = {}
+    for marks, chunk in dashboard._in_chunks(ids):
+        for game_id, role, name in conn.execute(
+            f"""
+            SELECT p.game_id, p.role, pc.card_name
+            FROM participant_commanders pc
+            CROSS JOIN participants p ON p.id = pc.participant_id
+            WHERE p.game_id IN ({marks}) AND p.role IN ('player', 'opponent')
+            ORDER BY p.game_id, pc.id
+            """,
+            chunk,
+        ):
+            text = str(name or "").strip()
+            if not text:
+                continue
+            mine, theirs = found.setdefault(str(game_id), ([], []))
+            (mine if role == "player" else theirs).append(text)
+    return found
 
 
 def _match_tallies(

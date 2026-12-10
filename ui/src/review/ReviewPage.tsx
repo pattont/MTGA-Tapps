@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { colorComboLabel } from '../colorCombos';
+import { opponentName } from '../commanderNames';
 import { countColorOptions, hasColors } from '../colorOptions';
 import { ColorPips } from '../components/ColorPips';
 import { ColorSelect } from '../components/ColorSelect';
@@ -145,7 +146,7 @@ function YourLosses({ data }: { data: ReviewData }) {
                   <i
                     key={mark.game_id}
                     className={`review-mark review-mark-${mark.state}`}
-                    title={`${shortDate(mark.started_at)}: ${loss?.opponent_deck ?? 'deck not named'}, ${labels[mark.state].toLowerCase()}`}
+                    title={`${shortDate(mark.started_at)}: ${(loss ? opponentName(loss) : null) ?? 'deck not named'}, ${labels[mark.state].toLowerCase()}`}
                   />
                 );
               })}

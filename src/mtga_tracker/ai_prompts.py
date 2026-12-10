@@ -147,6 +147,12 @@ def tokens_for(chars: int, chars_per_token: float) -> int:
 # Card text
 
 
+#: The one line a Brawl game (or loss) adds, so the model reads its rules.
+BRAWL_NOTE = (
+    "Brawl: singleton decks in the commander's colours; the commander starts in the command "
+    "zone and can be cast from it again for {2} more each time; the first mulligan is free."
+)
+
 _CARD_DB: Any = None
 
 
@@ -376,21 +382,27 @@ def question_is_note(question: Optional[str], note: Any) -> bool:
 # The game prompt
 
 
-def _deck_rows(db_path: Path, participant_id: str) -> List[Tuple[str, str, int]]:
+def _deck_rows(db_path: Path, participant_id: str) -> Tuple[List[Tuple[str, str, int]], Set[str]]:
+    """The game's submitted list as ``(zone, name, copies)`` rows, and the
+    names stored with the type Land (one statement)."""
     uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
+    rows: List[Tuple[str, str, int]] = []
+    lands: Set[str] = set()
     try:
-        return [
-            (str(zone), str(name), int(quantity or 0))
-            for zone, name, quantity in conn.execute(
-                "SELECT deck_zone, display_name, SUM(quantity) FROM game_deck_cards "
-                "WHERE participant_id = ? GROUP BY deck_zone, display_name "
-                "ORDER BY deck_zone, display_name",
-                (participant_id,),
-            )
-        ]
+        for zone, name, quantity, land in conn.execute(
+            "SELECT deck_zone, display_name, SUM(quantity), MAX(type_category = 'Land') "
+            "FROM game_deck_cards "
+            "WHERE participant_id = ? GROUP BY deck_zone, display_name "
+            "ORDER BY deck_zone, display_name",
+            (participant_id,),
+        ):
+            rows.append((str(zone), str(name), int(quantity or 0)))
+            if land:
+                lands.add(str(name))
+        return rows, lands
     except sqlite3.Error:
-        return []
+        return [], set()
     finally:
         conn.close()
 
@@ -423,6 +435,32 @@ def _list_text(rows: Sequence[Tuple[str, str, int]], zone: str) -> Tuple[str, in
     return "; ".join(f"{quantity} {_plain(name)}" for name, quantity in picked), total
 
 
+def _list_text_lands_counted(
+    rows: Sequence[Tuple[str, str, int]], zone: str, is_land: Any
+) -> Tuple[str, int, int]:
+    """``_list_text`` with the lands left out and counted: (the nonland
+    cards, every card's copies, the lands' copies)."""
+    picked = [(name, quantity) for row_zone, name, quantity in rows if row_zone == zone]
+    total = sum(quantity for _name, quantity in picked)
+    lands = sum(quantity for name, quantity in picked if is_land(name))
+    text = "; ".join(f"{quantity} {_plain(name)}" for name, quantity in picked if not is_land(name))
+    return text, total, lands
+
+
+def _commander_names(side: Dict[str, Any]) -> List[str]:
+    """A seat's Brawl commanders (``game_detail``'s ``card_name``; an older
+    payload's ``display_name``), names only."""
+    out = []
+    for commander in side.get("commanders") or []:
+        if isinstance(commander, dict):
+            name = commander.get("card_name") or commander.get("display_name")
+        else:
+            name = commander
+        if name:
+            out.append(_plain(str(name)))
+    return out
+
+
 def _turns_text(turns: Sequence[Any]) -> str:
     return ",".join(f"T{int(turn)}" for turn in turns)
 
@@ -434,10 +472,7 @@ def _known_cards(detail: Dict[str, Any], deck_rows: Sequence[Tuple[str, str, int
     for hand in detail.get("mulligan_hands") or []:
         names.update(_plain(name) for name in _names(hand.get("cards") or []))
     for side in ("player", "opponent"):
-        for commander in (detail.get(side) or {}).get("commanders") or []:
-            name = commander.get("display_name") if isinstance(commander, dict) else commander
-            if name:
-                names.add(_plain(str(name)))
+        names.update(_commander_names(detail.get(side) or {}))
     return sorted(names)
 
 
@@ -458,14 +493,16 @@ def build_game_prompt(
     from .dashboard import game_detail
 
     detail = game_detail(Path(db_path), game_id)
+    deck_rows, lands = _deck_rows(Path(db_path), str((detail.get("player") or {}).get("id") or ""))
     return game_prompt_from_detail(
         detail,
-        _deck_rows(Path(db_path), str((detail.get("player") or {}).get("id") or "")),
+        deck_rows,
         question,
         budget_tokens=budget_tokens,
         chars_per_token=chars_per_token,
         max_tokens=max_tokens,
         level=level,
+        lands=lands,
     )
 
 
@@ -478,7 +515,11 @@ def game_prompt_from_detail(
     chars_per_token: float,
     max_tokens: int,
     level: Optional[int] = None,
+    lands: Optional[Set[str]] = None,
 ) -> Prompt:
+    """The game's prompt from ``game_detail``'s payload and the submitted
+    list. ``lands`` (names stored with the type Land) lets a Brawl game's
+    deep cuts write its lands as a count."""
     game = detail.get("game") or {}
     me = detail.get("player") or {}
     opp = detail.get("opponent") or {}
@@ -511,7 +552,6 @@ def game_prompt_from_detail(
     if question_is_note(question, annotation.get("note")):
         note = ""
 
-    sections_fixed = _fixed_sections(detail, deck_rows, own_deck, opp_deck)
     known = _known_cards(detail, deck_rows)
     seen_names = (
         _names(detail.get("opening_hand") or [])
@@ -524,7 +564,19 @@ def game_prompt_from_detail(
     ]
     log_cast = _log_cast_names(detail.get("timeline") or [])
     seen_names += sorted(log_cast)
-    texts = _card_texts(sorted({_plain(name) for name in seen_names + mulligan_names}))
+    # Brawl: both commanders' text goes at every cut level.
+    commanders = set(_commander_names(me)) | set(_commander_names(opp))
+    texts = _card_texts(sorted({_plain(name) for name in seen_names + mulligan_names} | commanders))
+    sections_fixed = _fixed_sections(detail, deck_rows, own_deck, opp_deck)
+    # A Brawl list is about 99 names: past level 3 its lands go as a count.
+    lands_cut: Optional[str] = None
+    if commanders:
+
+        def is_land(name: str) -> bool:
+            text = texts.get(_plain(name))
+            return name in (lands or ()) or bool(text is not None and text.land)
+
+        lands_cut = _list_with_lands_counted(sections_fixed["list"], deck_rows, is_land)
     cast_names = (
         {_plain(name) for name in _names(detail.get("cards_played") or [])}
         | {_plain(name) for name in _names(detail.get("opponent_cards") or [])}
@@ -544,13 +596,16 @@ def game_prompt_from_detail(
             text = texts[name]
             if text.name in _BASICS:
                 continue
-            if level >= 3 and (_mana_only_land(text) or name not in seen_plain):
-                continue
-            if level >= 5 and name not in cast_names:
-                continue
+            if name not in commanders:
+                if level >= 3 and (_mana_only_land(text) or name not in seen_plain):
+                    continue
+                if level >= 5 and name not in cast_names:
+                    continue
             glossary.append(_card_line(text))
+        lands_counted = level >= 3 and lands_cut is not None
+        sections = dict(sections_fixed, list=lands_cut) if lands_counted else sections_fixed
         user = _assemble(
-            sections_fixed,
+            sections,
             draws=None if level >= 6 else _draws_text(detail),
             log=log,
             glossary=glossary,
@@ -565,7 +620,7 @@ def game_prompt_from_detail(
             user=user,
             input_chars=input_chars,
             cut_level=level,
-            cut_text=_cut_text(level, folded),
+            cut_text=_cut_text(level, folded, lands_counted=lands_counted),
             fits=fits,
             max_tokens=max_tokens,
             scope={
@@ -581,7 +636,7 @@ def game_prompt_from_detail(
     return best
 
 
-def _cut_text(level: int, folded: Sequence[int]) -> Optional[str]:
+def _cut_text(level: int, folded: Sequence[int], *, lands_counted: bool = False) -> Optional[str]:
     if level <= 0:
         return None
     pieces = ["the log without resolved lines or repeated rules text"]
@@ -595,6 +650,8 @@ def _cut_text(level: int, folded: Sequence[int]) -> Optional[str]:
             if level >= 5
             else "less card text"
         )
+    if lands_counted:
+        pieces.append("your lands as a count")
     if level >= 6:
         pieces.append("no draws by turn")
     text = "; ".join(pieces)
@@ -634,22 +691,24 @@ def _fixed_sections(
         + ("; " if colors else "")
         + "a name from the tracker, not certain)."
     )
-    game_text = "\n".join(
-        [
-            "GAME",
-            f"Format: {game.get('format_label') or 'unknown'}. {when} {order}",
-            f"Result: {result} {life}",
-            f"Your deck: {own_deck or 'not named'} ({me.get('deck_size') or '?'} cards). {opp_line}",
-        ]
-    )
+    game_lines = [
+        "GAME",
+        f"Format: {game.get('format_label') or 'unknown'}. {when} {order}",
+        f"Result: {result} {life}",
+        f"Your deck: {own_deck or 'not named'} ({me.get('deck_size') or '?'} cards). {opp_line}",
+    ]
+    commanders = _commander_names(me)
+    their_commanders = _commander_names(opp)
+    if commanders or their_commanders:
+        game_lines.append(
+            f"Commanders: you {'; '.join(commanders) or 'not recorded'}, "
+            f"opponent {'; '.join(their_commanders) or 'not seen'}."
+        )
+        game_lines.append(BRAWL_NOTE)
+    game_text = "\n".join(game_lines)
     main, main_total = _list_text(deck_rows, "deck")
     side, side_total = _list_text(deck_rows, "sideboard")
     list_lines = ["YOUR LIST"]
-    commanders = [
-        _plain(str(c.get("display_name") if isinstance(c, dict) else c))
-        for c in me.get("commanders") or []
-        if c
-    ]
     if commanders:
         list_lines.append(f"Commander: {'; '.join(commanders)}")
     list_lines.append(f"Main ({main_total}): {main}" if main else "Main: not recorded")
@@ -713,6 +772,24 @@ def _fixed_sections(
         "mana": "\n".join(mana),
         "opponent": "\n".join(opponent_seen),
     }
+
+
+def _list_with_lands_counted(
+    list_text: str, deck_rows: Sequence[Tuple[str, str, int]], is_land: Any
+) -> Optional[str]:
+    """YOUR LIST with the main deck's lands written as a count ("...; and 38
+    lands"), or None when the main deck has no land to count or the count
+    would not make the list shorter (a single land name)."""
+    main, main_total, land_total = _list_text_lands_counted(deck_rows, "deck", is_land)
+    if not land_total:
+        return None
+    full, _total = _list_text(deck_rows, "deck")
+    old = f"Main ({main_total}): {full}"
+    new = f"Main ({main_total}): " + (f"{main}; and " if main else "") + f"{land_total} lands"
+    if len(new) >= len(old):
+        return None
+    lines = list_text.split("\n")
+    return "\n".join(new if line == old else line for line in lines)
 
 
 def _draws_text(detail: Dict[str, Any]) -> str:

@@ -146,6 +146,7 @@ interface Stub {
   status?: AiReviewStatus;
   reviews?: AiLossesReview[];
   lossCount?: number;
+  games?: Record<string, AiLossGame>;
 }
 
 function stub(options: Stub = {}) {
@@ -163,7 +164,7 @@ function stub(options: Stub = {}) {
           reviews: options.reviews ?? [],
           loss_count: options.lossCount ?? 12,
           record: { games: 20, wins: 8, losses: options.lossCount ?? 12 },
-          loss_games: GAMES,
+          loss_games: options.games ?? GAMES,
         });
       }
       if (path === '/api/ai-review/estimate') return json(estimate());
@@ -249,6 +250,19 @@ describe('AI Coach on your losses', () => {
     expect(chip('C')).toHaveClass('lr-chip-dim');
     // The saved review read 5: the select starts there.
     expect(screen.getByRole('combobox', { name: 'How many losses' })).toHaveValue('5');
+  });
+
+  it('names the opponent commander on a Brawl loss card, still a link to its game', async () => {
+    const brawl = { ...lossGame('g1', 'Abzan Counters'), format_label: 'Brawl', commanders: ['Teysa Karlov'], opponent_commanders: ['Tymna the Weaver', 'Thrasios, Triton Hero'] };
+    stub({ reviews: [saved()], games: { ...GAMES, g1: brawl } });
+    await renderSection();
+    await screen.findByText('Control decks outlast you.');
+    const chip = document.querySelector('.lr-chip[data-letter="A"]') as HTMLElement;
+    expect(chip).toHaveAttribute('href', '#/game/g1');
+    expect(chip.querySelector('.lr-chip-opp')).toHaveTextContent('Tymna the Weaver / Thrasios, Triton Hero');
+    expect(chip).toHaveAttribute('title', expect.stringContaining('(commander), deck Abzan Counters'));
+    // A card without commanders still names the deck.
+    expect(document.querySelector('.lr-chip[data-letter="B"] .lr-chip-opp')).toHaveTextContent('Boros Tokens');
   });
 
   it('the matchup variant sends its opponent deck', async () => {

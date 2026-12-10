@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { PAGE_CONTENT_H } from './deckPages';
-import { coachReportModel, LATEST_GAMES, matchResultText, newestCut, periodText, type CoachListItem, type CoachReportOptions } from './model';
+import {
+  coachReportModel,
+  commanderAndDeckFit,
+  LATEST_GAMES,
+  matchResultText,
+  newestCut,
+  OPPONENT_ROOM,
+  periodText,
+  type CoachListItem,
+  type CoachReportOptions,
+} from './model';
 import { brawlList, bo3Game, coachBo3Data, coachBothData, coachData, coachDeckData, coachLoss, deckList60, interactionProfile } from './testData';
 
 const options = (extra: Partial<CoachReportOptions> = {}): CoachReportOptions => ({
@@ -611,5 +621,39 @@ describe('deck report deck pages', () => {
     expect(every.pageNote).toBe('Page 2: Combat & Resources. Page 3: all 19 losses.');
     const listOnly = coachReportModel(coachDeckData(), withPages({ combat: false }));
     expect(listOnly.pageNote).toBe('Page 2: the deck list. Page 3: all 19 losses.');
+  });
+});
+
+describe('a listed Brawl game', () => {
+  const brawl = (index: number, extra: Parameters<typeof coachLoss>[1] = {}) =>
+    coachLoss(index, { format_label: 'Brawl', opponent_deck: null, colors: 'WG', commanders: ['Light-Paws, Emperor\'s Voice'], ...extra });
+
+  it('names the opponent commander in the opponent column, its deck after it when both fit one line', () => {
+    const data = coachData({
+      loss_games: [
+        brawl(0, { opponent_commanders: ['Teysa Karlov'], opponent_deck: 'Orzhov', colors: 'WB' }),
+        brawl(1, { opponent_commanders: ['Tymna the Weaver', 'Thrasios, Triton Hero'], opponent_deck: 'Four-Color Blink Value Pile', colors: 'WUBG' }),
+        brawl(2, { opponent_commanders: [], opponent_deck: 'Boros Equipment', colors: 'RW' }),
+        coachLoss(3),
+      ],
+    });
+    const rows = coachReportModel(data, options()).games;
+    expect(rows[0]).toMatchObject({ opponent: 'Teysa Karlov', opponentDeck: 'Orzhov' });
+    expect(rows[0].headline).toContain('vs Teysa Karlov');
+    // Too long for one line beside the partners: the commanders alone.
+    expect(rows[1].opponent).toBe('Tymna the Weaver / Thrasios, Triton Hero');
+    expect(rows[1]).not.toHaveProperty('opponentDeck');
+    // An unseen commander reads as the deck, as before.
+    expect(rows[2].opponent).toBe('Boros Equipment');
+    expect(rows[2]).not.toHaveProperty('opponentDeck');
+    // A game without commanders is unchanged.
+    expect(rows[3]).not.toHaveProperty('opponentDeck');
+  });
+
+  it('measures against the narrowest opponent column', () => {
+    expect(OPPONENT_ROOM).toBeGreaterThan(100);
+    expect(commanderAndDeckFit('Teysa Karlov', 'Orzhov', 'WB', false)).toBe(true);
+    expect(commanderAndDeckFit('Teysa Karlov', 'Orzhov', 'WUBRG', true)).toBe(false);
+    expect(commanderAndDeckFit('Sigarda, Host of Herons', 'Selesnya Auras', 'WG', false)).toBe(false);
   });
 });

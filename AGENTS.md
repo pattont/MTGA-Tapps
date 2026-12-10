@@ -423,7 +423,11 @@ Primary code paths:
   `_loss_rows`' `tags` are the game's tags, then its picked review reasons that no tag
   already says (`review_store.tags_with_reasons`, by `fold`), through the same name rule
   (`with_reasons=False` leaves them out; the Review page does); with no reasons the
-  payload is what it was.
+  payload is what it was. A row of a game where either seat has a `participant_commanders`
+  row (Brawl) also carries `commanders` and `opponent_commanders` (card names in stored
+  order, either may be `[]`; `commanders_by_game`, one statement per slice of ids through
+  `_in_chunks`); every other row is what it was. `/api/review`, `/api/coach-report` and
+  `ai_review_lists.losses_list` carry them through.
   `deck_list` (one deck with a registered list in view, else left out; `_deck_list`) is
   the deck page's Copy Arena Deck list (`dashboard._deck_export_snapshot` over the same
   `where`, so with `newest` the newest N's list), the Brawl commanders added back
@@ -460,7 +464,12 @@ Primary code paths:
   none on a quick win), `worth_a_look_count` (unreviewed flagged wins) and `tracker_saw`
   from `_tracker_saw_wins` (`beat_most`, `opponent_conceded_by_turn_6`, `after_mulligan`,
   `won_at_low_life`, play and draw `{games, wins, win_rate}`). Without the parameter the
-  payload is the losses', byte for byte as before (no `result` key). The period before is the same number of calendar days ending
+  payload is the losses', byte for byte as before (no `result` key). A Brawl loss or win
+  with the opponent's commander known counts in `lost_to_most`, `beat_most` and
+  `toughest_matchup` under its commander(s), joined " / " (`_matchup_key`: never the same
+  key as a deck of that name); such an answer carries `commander: true` (absent
+  otherwise), `opponent_deck` the joined names and `colors` the row's. Without Brawl the
+  payload is byte for byte what it was. The period before is the same number of calendar days ending
   the day before; by week = 7-day buckets counted back from the last day; "this week" =
   the last 7 calendar days. A sitting breaks at `SITTING_GAP_MINUTES` and runs over every
   decided or drawn game whatever the deck or format filter (one `LAG` statement). Reads
@@ -564,7 +573,23 @@ Primary code paths:
   draw loss rates; on the wins Beat most, its rows and the win rates, the change against
   before in a neutral colour; the empty state as three blocks (the message in its own box, then A
   note without a reason and Your older tags, grouped, each under its own heading and
-  rule), Manage reasons with a `FeatureSwitch` per own reason), `ReasonChips.tsx` (the chips and the
+  rule), Manage reasons with a `FeatureSwitch` per own reason; a Lost to most or Beat most
+  with `commander: true` reads "Lost to most (commander)", its name a `CardLink` per
+  partner and a Show these losses button in place of Open matchup, the filter matching by
+  `commanderNames.isOpponentCommander`), `CommanderMatchup.tsx` (a Brawl row, one carrying
+  `commanders` / `opponent_commanders`: the card, on a full-width row of its own under the
+  "Lost with" line and the date, and Game details under the game's line show your
+  commander against theirs, `.review-cmdr-*`, each a 56x40 art crop from
+  `useCommanderArt` over a plain tile, a small-caps You / Opponent (the opponent's colour
+  pips beside theirs) and the names as `CardLink`s, a two-faced commander by its front
+  face (`frontFace`), one line when it fits and a second for a long name, partners joined
+  " / ", an unseen one "Commander not seen"; the card's hidden heading is "<yours> vs
+  <theirs>" and the opponent deck's name sits under the strip as "Opponent's deck: <name>";
+  the recap is titled by the opponent commander; the ending chip of a win with no recorded
+  reason reads "Won on turn N" (`endingText(loss, wins)`);
+  pure words in `ui/src/commanderNames.ts`, which the losses strip and the deck report
+  share, and `worthTexts` says "Against the commander you lose to most"; a row without the
+  keys renders as before), `ReasonChips.tsx` (the chips and the
   "+ Your own reason" combobox, shared with Game Detail; from a win it adds the reason
   on the wins side) and `GameReasons.tsx` (Game Detail's Your take on a loss or a win
   with `reason_options`, that side's: the chips and Nothing to learn, saved per click (Nothing to learn is a chip in the
@@ -838,6 +863,12 @@ Primary code paths:
   lines and rules text out of the log, the opponent's draws out and repeats merged, less
   card text, the middle turns one line each (first 4, last 6 and any 5-life swing kept),
   card text only for cast cards, no draws by turn); over budget at 6, `fits` is False.
+  A game where either seat has a commander (`_commander_names`, `game_detail`'s
+  `card_name`) adds to GAME a "Commanders: you ..., opponent ... (or not seen)." line and
+  `BRAWL_NOTE`, keeps both commanders' card text at every level, and from level 3 writes
+  YOUR LIST's main deck lands as a count ("...; and 38 lands", lands by the stored type
+  Land or the card text's `land`, only when that is shorter; the cut text adds "your lands
+  as a count"). A game without commanders is byte for byte as before.
   `budget_for`: cloud game 12,000 / 1,500; local the context less 1,000 and 400, reply
   1,000. Names: actors are the tracker's "You"/"Opponent", card names come from the card
   table and lists; the free-text parts (note, tags, question, both deck names) lose links
@@ -887,7 +918,10 @@ Primary code paths:
   or draw, mulligans, the end and final life, lands seen against expected with the flags,
   life every few turns, the player's spells by the turn first cast (the log's `cast`
   rows; an older game without them lists its played cards without turns), the opponent's
-  nonland cards by plays ("Card #N" and lands left out), the note and tags. Free text (the
+  nonland cards by plays ("Card #N" and lands left out), the note and tags. A loss with
+  commanders is headed "vs <their commander(s)> (commander) [colours]; deck <name>" and
+  adds "Your commander: ...", and the message carries `BRAWL_NOTE` once under its head
+  when any loss sent has one; other losses read as before. Free text (the
   deck's name, the opponent deck asked for, each loss's opponent deck name and ending,
   notes, tags) goes through `_free_text` with every real display name of the losses sent,
   then `_check_names`. Cut levels to `MAX_CUT_LEVEL` 3 (`LIFE_POINTS`, `SPELLS`,
@@ -1090,7 +1124,9 @@ Primary code paths:
   the selects and Look again in the header, "The 10 newest of 19 losses, as short
   summaries. Point at a pattern to light up its games. Looking again: <cost>", the strip of
   loss cards lettered A on (`lossCards`: opponent deck, colours, play/draw, final life,
-  turn and ending, lands seen against expected; each a link to its game page), the short
+  turn and ending, lands seen against expected; each a link to its game page; a Brawl
+  loss whose row carries `opponent_commanders` names the commander there instead,
+  `chipOpponent`, its deck name only in the tooltip), the short
   version with the confidence, the pattern cards (kind tag, game letters, explanation,
   Try:) whose hover or focus lights their cards and dims the rest (`patternGames`,
   `cardTone`; the first pattern with games lit at first), the luck card with next steps
@@ -1812,6 +1848,10 @@ Primary code paths:
   / `drawWord`), coloured as the dashboard's Draw Status badges through the themes'
   `drawFlood` (`--draw`), `drawScrew` (`--accent-strong`) and `drawStreak` (the flood blue
   70/30 with `--muted`, normal weight); red and green stay a loss's and a win's.
+  A listed Brawl game with `opponent_commanders` names the commander in the opponent
+  column (and the headlines); its deck name follows in muted text (`CoachGameRow.opponentDeck`)
+  only when `commanderAndDeckFit` finds both fit the narrowest column (`OPPONENT_ROOM`,
+  from `GAME_COLS`, which `CoachLosses.tsx` draws), so a row stays one line.
   Between page 1 and the listed games (`include.deckList` / `include.combat`, false when
   left out), `CoachDeckPages.tsx` draws the deck pages that pure `deckPages.ts` worked out:
   the deck list (`deckListModel`: "60 cards · 23 lands · 15 in the sideboard", type tiles

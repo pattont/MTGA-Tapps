@@ -171,7 +171,10 @@ def _loss_facts(
     fixed number of statements: the turn, how it ended (``conceded``: the
     side that lost conceded), play or draw, mulligans, the player's final
     life, the opponent deck's shown name, the note and tags as stored, and
-    the pages' Draw Status."""
+    the pages' Draw Status. A game where the opponent's Brawl commander is
+    known counts under its commander(s) instead (names joined " / ",
+    ``commander`` true, ``colors`` the row's colours), so a Brawl history has
+    a matchup to lose to most."""
     has_columns, has_renames = deck_names_games.name_sql_flags(conn)
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
@@ -202,8 +205,16 @@ def _loss_facts(
         """,
         params,
     ).fetchall()
+    from .coach_report import commanders_by_game
+
     conceded = RESULTS[outcome]
     summaries, _computed = dashboard._draw_summary_batch(conn, [(row[5], row[6]) for row in rows])
+    commanders = {
+        game_id: theirs
+        for game_id, (_mine, theirs) in commanders_by_game(conn, (row[0] for row in rows)).items()
+        if theirs
+    }
+    letters = dashboard._opponent_letters(conn, commanders) if commanders else {}
     out = []
     for (
         game_id,
@@ -227,22 +238,33 @@ def _loss_facts(
             else "normal"
         )
         pool = deck_pool(raw_format) if raw_format else None
-        out.append(
-            {
-                "game_id": str(game_id),
-                "day": _day(started_at),
-                "total_turns": total_turns,
-                "conceded": dashboard._normalize_outcome_reason(reason).startswith(conceded),
-                "went_first": went_first,
-                "mulligans": int(mulligans or 0),
-                "life": life,
-                "opponent_deck": shown if pool is not None and pool != "brawl" else None,
-                "noted": bool(str(note or "").strip() or str(tags or "").strip()),
-                "note": str(note or "").strip(),
-                "status": status,
-            }
-        )
+        fact = {
+            "game_id": str(game_id),
+            "day": _day(started_at),
+            "total_turns": total_turns,
+            "conceded": dashboard._normalize_outcome_reason(reason).startswith(conceded),
+            "went_first": went_first,
+            "mulligans": int(mulligans or 0),
+            "life": life,
+            "opponent_deck": shown if pool is not None and pool != "brawl" else None,
+            "noted": bool(str(note or "").strip() or str(tags or "").strip()),
+            "note": str(note or "").strip(),
+            "status": status,
+        }
+        theirs = commanders.get(str(game_id))
+        if theirs:
+            revealed, commander = letters.get(str(game_id), ("", ""))
+            fact["opponent_deck"] = " / ".join(theirs)
+            fact["commander"] = True
+            fact["colors"] = dashboard._display_opponent_colors(raw_format, revealed, commander)
+        out.append(fact)
     return out
+
+
+def _matchup_key(fact: Dict[str, Any]) -> Tuple[Any, bool]:
+    """What a loss or win counts under: the opponent deck's name, or its
+    Brawl commander(s) (never the same key as a deck of that name)."""
+    return fact["opponent_deck"], bool(fact.get("commander"))
 
 
 def _after_two_losses(conn: sqlite3.Connection, from_day: Optional[str], db_path: Path) -> Set[str]:
@@ -390,26 +412,35 @@ def _lost_to_most(
     weeks: List[Dict[str, str]],
     loss_rows: Dict[str, Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    """The named constructed opponent deck with the most losses (a tie goes
-    to the one lost to most recently)."""
-    counts = Counter(loss["opponent_deck"] for loss in current if loss["opponent_deck"])
+    """The named constructed opponent deck, or Brawl commander(s), with the
+    most losses (a tie goes to the one lost to most recently). A commander's
+    answer carries ``commander: True``."""
+    counts = Counter(_matchup_key(loss) for loss in current if loss["opponent_deck"])
     if not counts:
         return None
     newest = {}
     for loss in current:  # newest first
-        newest.setdefault(loss["opponent_deck"], loss)
-    name = max(counts, key=lambda deck: (counts[deck], str(newest[deck]["day"] or ""), deck))
-    hits = [loss for loss in current if loss["opponent_deck"] == name]
-    row = loss_rows.get(newest[name]["game_id"]) or {}
-    return {
+        newest.setdefault(_matchup_key(loss), loss)
+    key = max(counts, key=lambda deck: (counts[deck], str(newest[deck]["day"] or ""), deck))
+    name, is_commander = key
+    hits = [loss for loss in current if _matchup_key(loss) == key]
+    row = loss_rows.get(newest[key]["game_id"]) or {}
+    if is_commander:
+        colors = row.get("colors") or newest[key].get("colors") or ""
+    else:
+        colors = colors_in_name(name) or row.get("colors") or ""
+    out = {
         "opponent_deck": name,
-        "colors": colors_in_name(name) or row.get("colors") or "",
+        "colors": colors,
         "count": len(hits),
         "before": (
-            None if before is None else sum(1 for loss in before if loss["opponent_deck"] == name)
+            None if before is None else sum(1 for loss in before if _matchup_key(loss) == key)
         ),
         "by_week": _by_week([loss["day"] for loss in hits], weeks),
     }
+    if is_commander:
+        out["commander"] = True
+    return out
 
 
 #: The tracker's own findings on wins, each a test on a win's facts.
@@ -462,7 +493,10 @@ def _toughest_matchup(losses: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     top = _lost_to_most(losses, None, [], {})
     if top is None or top["count"] < TOUGHEST_MIN_LOSSES:
         return None
-    return {"opponent_deck": top["opponent_deck"], "colors": top["colors"], "losses": top["count"]}
+    out = {"opponent_deck": top["opponent_deck"], "colors": top["colors"], "losses": top["count"]}
+    if top.get("commander"):
+        out["commander"] = True
+    return out
 
 
 def _worth_a_look(win: Dict[str, Any], toughest: Optional[Dict[str, Any]]) -> List[str]:
@@ -477,7 +511,11 @@ def _worth_a_look(win: Dict[str, Any], toughest: Optional[Dict[str, Any]]) -> Li
         out.append("low_life")
     if win["mulligans"] >= 1:
         out.append("mulligan")
-    if toughest and win["opponent_deck"] == toughest["opponent_deck"]:
+    if (
+        toughest
+        and win["opponent_deck"]
+        and _matchup_key(win) == (toughest["opponent_deck"], bool(toughest.get("commander")))
+    ):
         out.append("toughest_matchup")
     return out
 

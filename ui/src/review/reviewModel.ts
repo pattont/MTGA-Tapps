@@ -17,6 +17,7 @@ import type {
   WinSideRate,
   WorthKey,
 } from './reviewApi';
+import { isOpponentCommander, opponentCommander } from '../commanderNames';
 
 // --- losses or wins ---------------------------------------------------------
 
@@ -43,12 +44,15 @@ export function lossesSaw(data: Pick<ReviewData, 'result' | 'tracker_saw'>): Tra
 
 /**
  * A win's flags as its pills say them: "Won at 3 life", "After a mulligan"
- * ("After a mulligan to 5" for two or more), "Against your toughest matchup".
+ * ("After a mulligan to 5" for two or more), "Against your toughest matchup"
+ * ("Against the commander you lose to most" when the game's opponent
+ * commander is known: review.py then counts the matchup by commander).
  * The mulligan flag stands in for the card's Mulligan badge.
  */
 export function worthTexts(
-  loss: Pick<ReviewLoss, 'worth_a_look' | 'player_life'> & Partial<Pick<ReviewLoss, 'mulligans'>>,
+  loss: Pick<ReviewLoss, 'worth_a_look' | 'player_life'> & Partial<Pick<ReviewLoss, 'mulligans' | 'opponent_commanders'>>,
 ): { key: WorthKey; text: string }[] {
+  const toughest = opponentCommander(loss) ? 'Against the commander you lose to most' : 'Against your toughest matchup';
   const mulligans = loss.mulligans ?? 0;
   return (loss.worth_a_look ?? []).map((key) => ({
     key,
@@ -59,7 +63,7 @@ export function worthTexts(
           ? mulligans >= 2
             ? `After a mulligan to ${Math.max(0, 7 - mulligans)}`
             : 'After a mulligan'
-          : 'Against your toughest matchup',
+          : toughest,
   }));
 }
 
@@ -142,10 +146,11 @@ export function shortFormat(label: string): string {
   return label.replace(/Best-of-(\d)/gu, 'Bo$1');
 }
 
-/** How the loss ended, with its turn: "Conceded on turn 6", "Reached 0 life on turn 14". */
-export function endingText(loss: Pick<ReviewLoss, 'outcome_reason' | 'total_turns'>): string {
+/** How the game ended, with its turn: "Conceded on turn 6", "Reached 0 life on turn 14"; with no reason "Lost" (a win: "Won"). */
+export function endingText(loss: Pick<ReviewLoss, 'outcome_reason' | 'total_turns'>, wins = false): string {
   const reason = (loss.outcome_reason ?? '').trim();
-  const words = !reason || reason === 'unknown' ? 'Lost' : capitalize(reason.replace(/^You\s+/u, ''));
+  const plain = wins ? 'Won' : 'Lost';
+  const words = !reason || reason === 'unknown' ? plain : capitalize(reason.replace(/^You\s+/u, ''));
   const turns = loss.total_turns;
   if (turns === null || turns === undefined) return words;
   if (turns <= 0) return `${words} before turn 1`;
@@ -399,10 +404,22 @@ export const LOW_LIFE = 5;
 
 export type LossFilter =
   | { kind: 'reason'; label: string }
-  | { kind: 'fact'; key: FactKey; label: string; deck?: string };
+  /** `commander`: `deck` is an opponent commander's name (Lost to most, Beat most). */
+  | { kind: 'fact'; key: FactKey; label: string; deck?: string; commander?: boolean };
+
+/**
+ * Against this deck, or with `commander` this opponent commander? A game whose
+ * opponent commander is known counts under the commander only (review.py
+ * `_matchup_key`).
+ */
+function against(loss: ReviewLoss, deck: string | undefined, commander: boolean): boolean {
+  if (!deck) return false;
+  if (commander) return isOpponentCommander(loss, deck);
+  return !opponentCommander(loss) && loss.opponent_deck === deck;
+}
 
 /** Does this loss hold the tracker fact (the rule review.py counts it by)? */
-export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string): boolean {
+export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string, commander = false): boolean {
   switch (key) {
     case 'after_two_losses':
       return loss.after_two_losses;
@@ -413,7 +430,7 @@ export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string): boolean 
     case 'won_at_low_life':
       return loss.player_life !== null && loss.player_life <= LOW_LIFE;
     case 'beat_most':
-      return Boolean(deck) && loss.opponent_deck === deck;
+      return against(loss, deck, commander);
     case 'after_mulligan':
       return loss.mulligans >= 1;
     case 'mana_screw':
@@ -423,7 +440,7 @@ export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string): boolean 
     case 'land_streak':
       return landVerdict(loss.flags) === 'land_streak';
     case 'lost_to_most':
-      return Boolean(deck) && loss.opponent_deck === deck;
+      return against(loss, deck, commander);
     case 'unlucky_lands_normal':
       return loss.reasons.some((reason) => fold(reason) === fold('Unlucky')) && landVerdict(loss.flags) === null;
     default:
@@ -434,7 +451,7 @@ export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string): boolean 
 export function matchesFilter(loss: ReviewLoss, filter: LossFilter | null): boolean {
   if (!filter) return true;
   if (filter.kind === 'reason') return loss.reasons.some((reason) => fold(reason) === fold(filter.label));
-  return hasFact(loss, filter.key, filter.deck);
+  return hasFact(loss, filter.key, filter.deck, filter.commander === true);
 }
 
 /** The tab a filter shows its games on: a reason under Reviewed, a tracker fact under All losses (or All wins). */

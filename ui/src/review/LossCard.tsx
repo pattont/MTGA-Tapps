@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
 import { Bookmark, Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
 import { bookmarkCountText } from '../bookmarks';
+import { commanderMatchup } from '../commanderNames';
 import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
+import { CommanderMatchup } from './CommanderMatchup';
 import { OwnReasonPicker, ReasonChips } from './ReasonChips';
 import type { OlderTagGroup, ReasonOption, ReviewLoss } from './reviewApi';
 import {
@@ -83,6 +85,8 @@ export function LossCard({
   const titleId = `loss-${id}`;
   const questionId = `loss-q-${id}`;
   const gameNumber = loss.best_of === 3 && loss.game_number ? ` · Game ${loss.game_number}` : '';
+  // A Brawl game: the commanders take the opponent deck's place at the top.
+  const commanders = commanderMatchup(loss);
 
   function run(task: Promise<void>, what: string) {
     setError(null);
@@ -109,12 +113,18 @@ export function LossCard({
     <article aria-labelledby={titleId} className={classes.join(' ')}>
       <div className="review-card-head">
         <div className="review-card-title">
-          <h4>
-            <span className={loss.opponent_deck ? undefined : 'review-muted'} id={titleId}>
-              {loss.opponent_deck ?? 'Deck not named'}
-            </span>
-            <ColorPips colors={loss.colors} size={16} />
-          </h4>
+          {commanders ? (
+            <h4 className="visually-hidden">
+              <span id={titleId}>{commanders.title}</span>
+            </h4>
+          ) : (
+            <h4>
+              <span className={loss.opponent_deck ? undefined : 'review-muted'} id={titleId}>
+                {loss.opponent_deck ?? 'Deck not named'}
+              </span>
+              <ColorPips colors={loss.colors} size={16} />
+            </h4>
+          )}
           <p className="review-card-with">
             {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
             {gameNumber}
@@ -127,7 +137,11 @@ export function LossCard({
         </div>
       </div>
 
-      <LossFacts loss={loss} />
+      {commanders ? (
+        <CommanderMatchup colors={loss.colors} opponentDeck={loss.opponent_deck} returnHash={returnHash} row={loss} />
+      ) : null}
+
+      <LossFacts loss={loss} wins={wins} />
 
       <div className="review-card-review">
         {ready && loss.nothing_to_learn ? (
@@ -313,7 +327,7 @@ export function SharePill({
  * it ended, final life, lands seen against expected, and the Draw Status,
  * mulligan and two-losses-in-a-row marks. The card and the recap show the same.
  */
-export function LossFacts({ loss }: { loss: ReviewLoss }) {
+export function LossFacts({ loss, wins = false }: { loss: ReviewLoss; wins?: boolean }) {
   const lands = landBar(loss);
   const verdict = landVerdict(loss.flags);
   const flags = worthTexts(loss);
@@ -326,7 +340,7 @@ export function LossFacts({ loss }: { loss: ReviewLoss }) {
       ) : (
         <Badge tone="drawside">On the draw</Badge>
       )}
-      <span className="review-fact">{endingText(loss)}</span>
+      <span className="review-fact">{endingText(loss, wins)}</span>
       {loss.player_life !== null || loss.opponent_life !== null ? (
         <span className="review-fact" title="Your life / opponent's life when it ended">
           Final life{' '}

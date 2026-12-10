@@ -193,6 +193,10 @@ the exact text of both (`POST /api/ai-review/preview`).
   name from the tracker, not certain";
 - the submitted main deck and sideboard with counts (and the commander in Brawl), and in
   game 2 or 3 the swaps from the game before;
+- in a Brawl game (either seat has a commander), both commanders ("Commanders: you …,
+  opponent …", "not seen" when the opponent's never showed) and one line on Brawl's rules:
+  singleton decks in the commander's colours, the commander cast from the command zone for
+  {2} more each time, the first mulligan free;
 - mulligans, each hand sent back, the kept hand, cards put on the bottom, and the draws by
   turn;
 - draw quality from the decklist: lands seen against expected, the longest run of land
@@ -203,7 +207,7 @@ the exact text of both (`POST /api/ai-review/preview`).
 - the rules text, cost and power/toughness of the cards seen in the game (hands, draws,
   cards played, the opponent's cards, cards the log shows cast), from Arena's local card
   database, with Arena's `{oT}` / `{o2oW}` symbols written as `{T}` / `{2}{W}` (basic
-  lands left out);
+  lands left out), and both Brawl commanders' at every cut level;
 - your note and tags for the game, and your question (at most 600 characters; the game
   page sends the note's own words). When the question is the saved note (whitespace
   collapsed, case ignored), the PLAYER'S NOTE block leaves the note out and keeps the tags,
@@ -235,6 +239,8 @@ deck asked for, with your record against it), then "The N most recent losses of 
 loss is one short block, lettered A (newest), B, C…:
 
 - its date, format (and game number in a Best-of-3), the opponent deck's name and colours;
+  in Brawl the opponent's commander(s) first ("vs … (commander) [colours]; deck …") and a
+  line with your commander, and the header then carries the one line on Brawl's rules;
 - play or draw and mulligans; the turn it ended, how (the tracker's words) and the final
   life;
 - lands seen against expected, with the flags;
@@ -489,7 +495,9 @@ one level at a time until it fits:
 1. resolved stack lines dropped, and long rules text inside log lines shortened to
    "[Card] ability";
 2. the opponent's "drew a card" lines dropped, and repeated lines merged ("(x3)");
-3. less card text: mana-only lands and cards seen only in a mulligan left out;
+3. less card text: mana-only lands and cards seen only in a mulligan left out; in a Brawl
+   game your main deck's lands are written as a count ("…; and 38 lands") when that is
+   shorter, and the commanders' text stays at every level;
 4. the middle turns written as one line each (the cards played), keeping the first 4
    turns, the last 6 and any turn where a life total moved by 5 or more;
 5. card text only for the opponent's cards and the cards cast;

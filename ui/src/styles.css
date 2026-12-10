@@ -17326,6 +17326,138 @@ select:not([multiple]):not([size]) {
   padding: 4px 0 0;
 }
 
+/* A Brawl game's commanders at the top of a Review card (and in Game details):
+   yours against theirs, each a small art crop over a plain tile, a small-caps
+   "You" / "Opponent" and the name on one line. */
+.review-cmdr {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.review-cmdr-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.review-cmdr-side {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.review-cmdr-art {
+  flex: none;
+  width: 56px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--panel-strong);
+  background-position: center 30%;
+  background-size: cover;
+}
+
+.review-cmdr-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.review-cmdr-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--subtle);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+/* A commander card's head starts with its "Lost with" line (the title is the strip below). */
+.review-card-title > .visually-hidden + .review-card-with {
+  margin-top: 0;
+}
+
+/* One line when it fits; a long name takes a second line, never an ellipsis
+   while there is one to take. */
+.review-cmdr-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.review-cmdr-name .card-link {
+  color: var(--text);
+}
+
+.review-cmdr-vs {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.review-cmdr-deck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.review-cmdr-deck-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-gd-head .review-cmdr {
+  max-width: 640px;
+}
+
+/* What repeats: Lost to most / Beat most counted by an opponent commander. */
+.review-top-opp-cmdr {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 0.95rem;
+  font-weight: 750;
+}
+
+.review-top-opp-cmdr-names {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-top-opp-cmdr-names .card-link {
+  color: var(--text);
+}
+
+.review-top-opp-sub .review-top-opp-show {
+  display: block;
+  margin-top: 2px;
+  color: var(--accent-strong);
+  font-size: 0.76rem;
+}
+
 /* Edit mode on All Games and All Decks: the Edit button, the selection bar
    that takes the filter row's place, the checkbox column and the red Delete.
    No tint on the bar: the count and the red button say what it is. */

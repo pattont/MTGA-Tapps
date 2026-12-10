@@ -1,4 +1,6 @@
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
+import { COMMANDER_JOIN, commanderList, frontFace, opponentName } from '../commanderNames';
+import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
 import { FeatureSwitch } from '../components/FeatureSwitch';
 import { ReasonChips } from './ReasonChips';
@@ -198,7 +200,7 @@ function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsAc
                   {note.note}
                 </p>
                 <small>
-                  {shortDate(note.started_at)} · {note.deck} vs {note.opponent_deck ?? 'deck not named'}
+                  {shortDate(note.started_at)} · {note.deck} vs {(loss ? opponentName(loss) : null) ?? note.opponent_deck ?? 'deck not named'}
                 </small>
                 <ReasonChips
                   chips={chips}
@@ -300,7 +302,12 @@ function SideLine({ name, side, tone }: { name: string; side: SideRate | WinSide
   );
 }
 
-/** The tracker's own deck row: Lost to most, or on wins Beat most. */
+/**
+ * The tracker's own deck row: Lost to most, or on wins Beat most. When it
+ * counts a Brawl commander (`commander`), the name links to the card (partners
+ * one link each) and a button shows its games, since a commander has no
+ * matchup page.
+ */
 function TopDeck({
   top,
   wins,
@@ -309,20 +316,52 @@ function TopDeck({
   matchupHref,
   onToggle,
 }: {
-  top: ReviewCount & { opponent_deck: string; colors: string };
+  top: ReviewCount & { opponent_deck: string; colors: string; commander?: boolean };
   wins: boolean;
   before: string | null;
   pressed: boolean;
   matchupHref: (deck: string) => string;
   onToggle: () => void;
 }) {
+  const kicker = wins ? 'Beat most' : 'Lost to most';
+  const show = wins ? 'Show these wins' : 'Show these losses';
+  if (top.commander) {
+    const names = commanderList(top.opponent_deck.split(COMMANDER_JOIN));
+    return (
+      <div className="review-top-opp">
+        <span className="review-kicker">{kicker} (commander)</span>
+        <span className="review-top-opp-cmdr">
+          <span className="review-top-opp-cmdr-names">
+            {names.map((name, index) => (
+              <Fragment key={`${name}-${index}`}>
+                {index ? COMMANDER_JOIN : null}
+                <CardLink cardName={name}>{frontFace(name)}</CardLink>
+              </Fragment>
+            ))}
+          </span>
+          <ColorPips colors={top.colors} size={15} />
+        </span>
+        <span className="review-top-opp-sub">
+          {gamesWord(top.count, wins)}
+          {top.before !== null && before ? `, ${top.before} in ${before}` : ''}
+          <button aria-pressed={pressed} className="review-link-button review-top-opp-show" type="button" onClick={onToggle}>
+            {show}
+          </button>
+        </span>
+        <span className="review-top-opp-n">
+          <strong>{top.count}</strong>
+          <DeltaText before={top.before} count={top.count} wins={wins} />
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="review-top-opp">
-      <span className="review-kicker">{wins ? 'Beat most' : 'Lost to most'}</span>
+      <span className="review-kicker">{kicker}</span>
       <button
         aria-pressed={pressed}
         className="review-top-opp-name"
-        title={wins ? 'Show these wins' : 'Show these losses'}
+        title={show}
         type="button"
         onClick={onToggle}
       >
@@ -465,6 +504,7 @@ export function WhatRepeats({
                 key: topKey,
                 label: `${wins ? 'Beat' : 'Lost to'} ${top.opponent_deck}`,
                 deck: top.opponent_deck,
+                ...(top.commander ? { commander: true } : {}),
               })
             }
           />

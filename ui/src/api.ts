@@ -2567,6 +2567,9 @@ export interface AiLossGame {
   flags: string[];
   note: string;
   tags: string[];
+  /** A Brawl game: your commander card names and the opponent's (either may be empty); absent otherwise. */
+  commanders?: string[];
+  opponent_commanders?: string[];
 }
 
 /** GET /api/ai-review?kind=losses&deck=[&group= | &opponent_deck=]. */

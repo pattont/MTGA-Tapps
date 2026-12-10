@@ -15,6 +15,7 @@ import {
   cardTone,
   chartTop,
   chipEnding,
+  chipOpponent,
   firstLitPattern,
   landBar,
   lossCards,
@@ -43,8 +44,11 @@ function isLossCount(value: number): value is LossCount {
 function LossChip({ card, tone, returnHash }: { card: LossCard; tone: string; returnHash?: string }) {
   const game = card.game;
   const bar = landBar(game);
+  const opponent = chipOpponent(game);
   const title = game
-    ? `${card.letter}: ${game.started_at ? formatDate(game.started_at) : ''}${game.format_label ? ` · ${game.format_label}` : ''}`
+    ? `${card.letter}: ${game.started_at ? formatDate(game.started_at) : ''}${game.format_label ? ` · ${game.format_label}` : ''}${
+        opponent.commander ? ` · vs ${opponent.text} (commander)${opponent.deck ? `, deck ${opponent.deck}` : ''}` : ''
+      }`
     : `${card.letter}: no longer in this database`;
   return (
     <a
@@ -57,7 +61,7 @@ function LossChip({ card, tone, returnHash }: { card: LossCard; tone: string; re
         <span className="lr-letter">{card.letter}</span>
         {game ? <ColorPips colors={game.colors} size={12} /> : null}
       </span>
-      <span className="lr-chip-opp">{game ? (game.opponent_deck ?? 'Not named') : 'Game not found'}</span>
+      <span className="lr-chip-opp">{opponent.text}</span>
       {game ? (
         <>
           <span className="lr-chip-top">
