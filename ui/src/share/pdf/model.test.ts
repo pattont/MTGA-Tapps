@@ -6,7 +6,7 @@ import { shareGameFromDetail } from '../shareGame';
 import { shareableNote } from '../templates';
 import { cleanCardName, printable, printableName, queueText, reportFileName } from './text';
 import { containsName } from '../names';
-import { baseDetail, baseShare, longGame, row, savedReview } from './testGames';
+import { baseDetail, baseShare, izzetDeckCards, longGame, row, savedReview } from './testGames';
 import { biggestHit, buildTurns } from './turns';
 
 const light = { theme: 'light' as const, hideOpponentName: false };
@@ -508,5 +508,22 @@ describe('report model: the saved AI Coach answer', () => {
       expect(JSON.stringify(m.review)).not.toMatch(/marisol/i);
       expect(m.review!.takeaways[0]).toBe("Burn the mana creature early. My call.");
     }
+  });
+});
+
+describe('the deck curve line', () => {
+  it('describes the player’s deck when the game has its cards and costs', () => {
+    const detail = baseDetail();
+    detail.deck_cards = izzetDeckCards();
+    // 1: Opt, Spell Pierce, Probe, Elves (22); 2: Strike, Charm (8); 3: Finks; 5: Garruk. Lands 24 of 60, the sideboard out.
+    expect(buildReportModel(detail, baseShare(), light).myCurve).toBe('Curve: 1 ×22 · 2 ×8 · 3 ×3 · 5 ×3 · average 1.72 · 24 lands of 60');
+  });
+
+  it('is left out without the deck’s cards or their costs', () => {
+    expect(buildReportModel(baseDetail(), baseShare(), light).myCurve).toBeNull();
+    const detail = baseDetail();
+    detail.deck_cards = izzetDeckCards();
+    detail.card_mana = undefined;
+    expect(buildReportModel(detail, baseShare(), light).myCurve).toBeNull();
   });
 });

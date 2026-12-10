@@ -51,6 +51,8 @@ import { deckRouteHashWithFilters, gameRouteHash } from '../routes';
 import { ReplayLink } from './ReplayLink';
 import { fetchManaCosts, playedManaStats, seedManaCosts, type CardManaInfo } from '../manaCosts';
 import { ManaCost } from './ManaCost';
+import { ManaCurveSection } from './ManaCurveSection';
+import { cardManaCostOf, manaCurve } from '../manaCurve';
 import { Badge } from './Badge';
 import { DrawStatusBadge } from './DrawStatusBadge';
 import { drawStatusSortValue } from '../drawStatus';
@@ -120,6 +122,8 @@ function deckCardNames(detail: DeckDetail): string[] {
   detail.card_performance.forEach((row) => names.add(row.display_name));
   detail.deck_export.main_deck.forEach((card) => names.add(card.display_name));
   detail.deck_export.sideboard.forEach((card) => names.add(card.display_name));
+  // A Brawl commander is on the deck's mana curve.
+  (detail.commanders ?? []).forEach((commander) => names.add(commander.card_name));
   // Both seats' played cards feed the mana-value averages in Combat & Resources.
   [detail.played_mana?.player, detail.played_mana?.opponent].forEach((seat) => {
     seat?.cards.forEach((card) => names.add(card.display_name));
@@ -818,6 +822,24 @@ export function DeckDetailPage({
     ['Mana spent / turn', manaCell(playerManaStats.per_turn), manaCell(opponentManaStats.per_turn)],
   ];
 
+  // The Mana Curve: the newest registered list (commander in, sideboard out), with the
+  // page's costs (the payload's card_mana until the lookup that fills its gaps answers).
+  const payloadCost = cardManaCostOf(detail.card_mana);
+  const curve = deckCountsKnown
+    ? manaCurve(
+        mainDeckRows.map((row) => ({
+          display_name: row.display_name,
+          quantity: row.quantity ?? 0,
+          type_category: row.type_category,
+          deck_zone: 'deck',
+        })),
+        (name) => {
+          const info = manaCosts.get(name);
+          return info ? { mana_cost: info.mana_cost, mana_value: info.cmc } : payloadCost(name);
+        },
+      )
+    : null;
+
   // The Arena export already adds a Brawl commander back as its own section.
   const buySections = deckExport.available ? parseDeckFinderImport(deckExport.text)?.sections : undefined;
 
@@ -1313,6 +1335,8 @@ export function DeckDetailPage({
           <TrendChart rows={detail.trend} />
         </div>
       </Section>
+
+      <ManaCurveSection curve={curve} />
 
       <Section
         id="deck-cards"

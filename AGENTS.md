@@ -1995,6 +1995,14 @@ Primary code paths:
   own background slider); the saved `shared` choices from before are each widget's starting point.
   A `preview=1` page follows those choices live (`stream/previewSync.ts`: the
   `storage` event rebuilds its options and address); OBS sources never do.
+  `palette` (`standard` / `colorblind`) is read by every widget and set once, in the
+  "Colors for every widget" card at the top of the Stream Kit page; it is saved as `palette`
+  beside `shared` / `widgets`, and until picked there it follows the dashboard's
+  `readPalette()` (`previewSync.streamPalette`). `colorblind` puts `data-palette` on `.sk`:
+  wins blue, losses red, the overlay's Okabe-Ito type colors for the `.sko` names and the
+  `.sk-type-*` stripes, a neutral normal zone in the lands widget (stream.css, end of file;
+  change it with `overlay/src/styles.css`). A link without it is the standard look. No
+  high-contrast option here.
   `overlay` is the in-game panel plus its sideboard (right/left/below/off) with the
   overlay's background slider (`opacity`, not the shared `bg`); `stream/overlayView.ts`
   mirrors `overlay/src/model.ts` and its CSS mirrors `overlay/src/styles.css` in px under
@@ -2069,7 +2077,7 @@ Primary code paths:
   the paths, with small Database health | Reset tracker data links on the Log DB row (`#/audit` and
   `#/reset`, two separate pages whose sidebar is only the way back; the links never reset
   anything themselves, and `ResetPage.tsx` lists what a reset deletes and keeps); there is no
-  Database Health section), then `SettingsGroup`s General (Startup beside Updates, then the full-width Appearance card, `components/settings/AppearanceSettings.tsx`: a Theme row, Dark | Light, the topbar toggle's own state passed down from App as `theme` / `onThemeChange` so either moves both, and a Colors row, Standard | Colorblind, side by side and stacked under a 1100 px window; both browser choices saved on click), Tracking (the full-width Saved game modes card,
+  Database Health section), then `SettingsGroup`s General (Startup with Appearance under it in a left column, `.settings-column`, that ends level with Updates on the right; `components/settings/AppearanceSettings.tsx`: Theme, Dark | Light, the topbar toggle's own state passed down from App as `theme` / `onThemeChange` so either moves both, and Colors, Standard | Colorblind, each a label and a two-way radio switch in the Matchups switch's style; both browser choices saved on click), Tracking (the full-width Saved game modes card,
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
   two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, creators),
   AI (`components/settings/AiSettings.tsx`, see `ai_settings.py` below),
@@ -3087,6 +3095,18 @@ Preserve these behaviors unless the user explicitly changes requirements:
   sites): the console-label parser never sees a 0-power creature (Arena encodes a zero stat
   as `{}`; `_extract_stat_value`/`stat_value` read that as 0), so never rely on display
   names for stats, and replay rows for creatures carry `power`/`toughness`.
+- The mana curve has one rule, `ui/src/manaCurve.ts` (`manaCurve(cards, manaOf)`: nonland copies by
+  mana value 0 to 6 and 7+, split into creatures and other spells with their card lines, the
+  average, lands of all cards, copies with no known cost counted apart, and the colored symbols
+  the costs ask for with shares adding to 100; commander in, sideboard out, a two-faced card by
+  its front face). Its readers: the deck page's Mana Curve section (`components/ManaCurveSection.tsx`,
+  `deck-mana-curve`, before Deck List & Card Performance, its own nav entry, styles in
+  `manaCurve.css`; the newest registered list from `deck_export` with the commander added back
+  and the page's mana map; each column a button whose hover or focus lists its cards), the Deck
+  Report's deck list page (`deckPages.deckListModel`: the curve, "Average cost", "Colors your
+  spells ask for") and the game report's page-1 "Curve:" line under your deck's name
+  (`share/pdf/model.ts` `myCurve`, only with `deck_cards` and costs). The AI Coach's line is the
+  Python twin, `ai_prompts.mana_curve_line`: change the bucket rule in both.
 - The product's display name is **Tapps Tracker** (`ui/src/branding.ts`, `PRODUCT_NAME`);
   the sidebar brand uses the dashboard heading typography, links to the very top of Overview,
   and displays local vector W/U/B/R/G mana symbols rather than upscaled raster icons. Browser
@@ -3102,9 +3122,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   losses stay red, `--draw` unchanged (so the AI Coach's "unlucky" tone, which is the draw
   blue, reads `--muted` under the palette). A green that means "win" must read those variables,
   never a literal (a land chip, Deck Manager's Load Arena button and status pills keep their
-  own literals). The PDFs (`share/pdf`, `coach/pdf`, `gamesReport/pdf`), the replay canvas,
-  the deck picture (`deckShare/pictureComposer.ts`) and the Stream Kit keep their own
-  palettes and do not follow it yet. The overlay has its own Colorblind setting.
+  own literals). The PDFs (`share/pdf`, `coach/pdf`, `gamesReport/pdf`), the replay canvas and
+  the deck picture (`deckShare/pictureComposer.ts`) keep their own palettes and do not follow
+  it yet (the Stream Kit has its own `palette` link option, which starts from this choice). The overlay has its own Colorblind setting.
 - Scry stats persist for both seats (`scries`, `scry_cards`, `scry_top`, `scry_bottom`)
   and `game_library_events`; `affectedIds` contains card instance IDs, so resolve the
   scrying seat from the ability controller or observed card owners. Opponent card names

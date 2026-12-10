@@ -231,6 +231,23 @@ export function longGame(turns = 44): { detail: GameDetail; share: GameShare } {
   return { detail, share };
 }
 
+/** A 60-card list for baseDetail's game (`deck_cards`), costed by its `card_mana`; invented counts. */
+export function izzetDeckCards(): GameDetail['deck_cards'] {
+  return [
+    { display_name: 'Opt', quantity: 4, type_category: 'Instant', deck_zone: 'deck' },
+    { display_name: 'Spell Pierce', quantity: 4, type_category: 'Instant', deck_zone: 'deck' },
+    { display_name: 'Gitaxian Probe', quantity: 3, type_category: 'Sorcery', deck_zone: 'deck' },
+    { display_name: 'Lightning Strike', quantity: 4, type_category: 'Instant', deck_zone: 'deck' },
+    { display_name: 'Boros Charm', quantity: 4, type_category: 'Instant', deck_zone: 'deck' },
+    { display_name: 'Kitchen Finks', quantity: 3, type_category: 'Creature', deck_zone: 'deck' },
+    { display_name: 'Garruk, Primal Hunter', quantity: 3, type_category: 'Planeswalker', deck_zone: 'deck' },
+    { display_name: 'Llanowar Elves', quantity: 11, type_category: 'Creature', deck_zone: 'deck' },
+    { display_name: 'Island', quantity: 12, type_category: 'Land', deck_zone: 'deck' },
+    { display_name: 'Mountain', quantity: 12, type_category: 'Land', deck_zone: 'deck' },
+    { display_name: 'Negate', quantity: 3, type_category: 'Instant', deck_zone: 'sideboard' },
+  ];
+}
+
 /** A note long enough to run onto a second page. */
 export const LONG_NOTE = Array.from(
   { length: 14 },

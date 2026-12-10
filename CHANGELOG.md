@@ -16,10 +16,19 @@
   dashboard (badges, win rates, bars, the matchup grid); losses stay red. The same card
   also holds Theme: Dark or Light, the same choice as the sun and moon button at the top.
   Both are remembered by this browser.
+- **Colorblind colors in the Stream Kit.** The Stream Kit page has one Colors choice at the
+  top for every widget. Pick Colorblind, then copy each widget's link into OBS again.
 - **Easier to read in places.** A few text colors were a little too faint to read
   comfortably: the dark theme's quietest grey, and in the light theme the gold, the replay
   teal, the win green, the "on the play" teal and the opponent's life line. Each is now a
   touch darker (or, for the grey, lighter) so it meets the usual contrast guideline.
+
+### Deck page
+
+- **Mana Curve on the deck page.** A new section shows your spells by cost, creatures apart
+  from other spells, with each column's cards on hover, plus the average cost, your lands
+  and the colors your spells ask for. The Deck Report PDF shows the same figures, and the
+  game report PDF adds a one-line curve under your deck's name.
 
 ### AI Coach
 

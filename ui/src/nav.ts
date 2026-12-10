@@ -76,6 +76,7 @@ export const deckNavItems: AppNavItem[] = [
   { id: 'deck-formats', label: 'Formats' },
   { id: 'deck-opponents', label: 'Matchups' },
   { id: 'deck-trend', label: 'Win Rate Trend' },
+  { id: 'deck-mana-curve', label: 'Mana Curve' },
   { id: 'deck-cards', label: 'Deck List & Card Performance' },
   { id: 'deck-mulligans', label: 'Mulligans' },
   { id: 'deck-lands', label: 'Land Statistics' },

@@ -250,7 +250,7 @@ describe('deck report pages', () => {
     expect(pages).toHaveLength(4);
     expect(pages[0]).toContain('Pages 2–3: the deck list and Combat & Resources. Page 4: all 19 losses.');
     const deck = pages[1];
-    for (const text of ['Deck list', 'Gearwright Artifacts (X)', '60 cards · 23 lands · 15 in the sideboard', 'MANA CURVE', 'Average 3.16', '20Creatures', '23Lands']) {
+    for (const text of ['Deck list', 'Gearwright Artifacts (X)', '60 cards · 23 lands · 15 in the sideboard', 'MANA CURVE', 'Average cost 3.16', 'Colors your spells ask for', '74%', '26%', '20Creatures', '23Lands']) {
       expect(deck).toContain(text);
     }
     // Under their types, by mana value; the sideboard under its own heading.

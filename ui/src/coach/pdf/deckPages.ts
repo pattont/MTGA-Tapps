@@ -17,6 +17,7 @@ import { interactionText, oldDamageText, profileGroups, type InteractionGroup, t
 import { damageBasisOf } from '../../damageCount';
 import { TYPE_GROUPS } from '../../deckCardGroups';
 import { deckStacks, stackType } from '../../gameDeck';
+import { averageText, manaCurve, unknownText, type ManaColor } from '../../manaCurve';
 import { CONTENT_W } from '../../share/pdf/layout';
 import { printable, printableName } from '../../share/pdf/text';
 import type { CoachDeckCard } from '../coachApi';
@@ -103,10 +104,12 @@ export interface DeckListModel {
     /** 0 to 6, then 7+; nonland cards of the deck (commander in), copies counted. */
     bars: Array<{ label: string; count: number }>;
     max: number;
-    /** "Average 2.43"; null with no nonland card of known cost. */
+    /** "Average cost 2.43"; null with no nonland card of known cost. */
     average: string | null;
     /** "2 cards with no known cost are left out." */
     note: string | null;
+    /** The colored symbols the spells' costs ask for, most first: shares adding up to 100. */
+    colors: Array<{ color: ManaColor; share: number }>;
   };
   /** Two columns, or three for a long list (a 100-card Brawl deck). */
   columns: 2 | 3;
@@ -268,13 +271,9 @@ export function deckListModel(deck: string, cards: CoachDeckCard[]): DeckListMod
     count: copies(inDeck.filter((card) => stackType(card.type_category) === type)),
   })).filter((tile) => tile.count > 0);
 
-  const spells = inDeck.filter((card) => stackType(card.type_category) !== 'Land');
-  const known = spells.filter((card) => card.mana_value !== null && card.mana_value !== undefined);
-  const bars = Array.from({ length: 8 }, (_, value) => ({ label: value === 7 ? '7+' : String(value), count: 0 }));
-  for (const card of known) bars[Math.min(7, Math.max(0, Math.floor(Number(card.mana_value))))].count += card.quantity;
-  const knownCopies = copies(known);
-  const total = known.reduce((sum, card) => sum + Number(card.mana_value) * card.quantity, 0);
-  const unknown = copies(spells) - knownCopies;
+  // The curve is the deck page's own rule (`manaCurve.ts`), over each card's cost as the report carries it.
+  const costs = new Map(usable.map((card) => [card.display_name, { mana_cost: card.mana_cost, mana_value: card.mana_value }]));
+  const curve = manaCurve(inDeck, (name) => costs.get(name));
 
   const sections: Array<{ heading: string | null; groups: Group[] }> = [{ heading: null, groups: main }];
   if (side) sections.push({ heading: 'Sideboard', groups: [side] });
@@ -290,10 +289,11 @@ export function deckListModel(deck: string, cards: CoachDeckCard[]): DeckListMod
     countLine,
     tiles,
     curve: {
-      bars,
-      max: Math.max(0, ...bars.map((bar) => bar.count)),
-      average: knownCopies ? `Average ${(total / knownCopies).toFixed(2)}` : null,
-      note: unknown ? `${plural(unknown, 'card')} with no known cost ${unknown === 1 ? 'is' : 'are'} left out.` : null,
+      bars: curve.buckets.map((bucket) => ({ label: bucket.label, count: bucket.count })),
+      max: curve.max,
+      average: curve.average === null ? null : `Average cost ${averageText(curve)}`,
+      note: curve.unknown ? `${unknownText(curve)}.` : null,
+      colors: curve.colors.map((color) => ({ color: color.color, share: color.share })),
     },
     columns,
     pages: layoutDeckList(sections, columns),

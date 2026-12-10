@@ -498,8 +498,13 @@ describe('deck report deck pages', () => {
     expect(deck.curve.bars.map((bar) => bar.count)).toEqual([4, 11, 4, 4, 2, 2, 2, 8]);
     expect(deck.curve.bars[7].label).toBe('7+');
     expect(deck.curve.max).toBe(11);
-    expect(deck.curve.average).toBe('Average 3.16');
+    expect(deck.curve.average).toBe('Average cost 3.16');
     expect(deck.curve.note).toBeNull();
+    // The deck page's colors your spells ask for: blue 23 symbols, white 8 (Esper Sentinel, Eiganjo, the Emperor).
+    expect(deck.curve.colors).toEqual([
+      { color: 'U', share: 74 },
+      { color: 'W', share: 26 },
+    ]);
     expect(deck.columns).toBe(2);
   });
 

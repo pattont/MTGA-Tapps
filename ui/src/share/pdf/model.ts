@@ -7,6 +7,7 @@ import type { AiSavedReview, CardManaMap, GameDetail, GameShare as ApiGameShare 
 import { turnOwner } from '../../ai/secondOpinion';
 import { normalizeColors } from '../../colorCombos';
 import { formatTurnDuration } from '../../format';
+import { cardManaCostOf, curveLine, manaCurve } from '../../manaCurve';
 import { cleanDeckName } from '../deckName';
 import { scrubNames } from '../names';
 import { gameFileBase } from '../fileName';
@@ -56,6 +57,12 @@ export interface ReportModel {
   myDeck: string;
   myColors: string;
   myCommanders: string[];
+  /**
+   * The player's deck's curve on one line, as the deck page counts it:
+   * "Curve: 1 ×11 · 2 ×11 · 3 ×11 · 4 ×3 · average 2.17 · 24 lands of 60";
+   * null without the game's deck cards or their costs.
+   */
+  myCurve: string | null;
   opponentName: string;
   /** The opponent's deck name, else their colours' name; null when neither is known. */
   oppDeck: string | null;
@@ -211,6 +218,14 @@ function cardManaOf(map: CardManaMap | undefined): Record<string, string> {
   return out;
 }
 
+/** The game's own deck on one line (`manaCurve.curveLine`); null without its cards or costs. */
+function deckCurveLine(detail: GameDetail): string | null {
+  const cards = detail.deck_cards ?? [];
+  if (!cards.length || !detail.card_mana) return null;
+  const line = curveLine(manaCurve(cards, cardManaCostOf(detail.card_mana)));
+  return line ? printable(line) : null;
+}
+
 export function buildReportModel(detail: GameDetail, share: GameShare, options: ReportOptions): ReportModel {
   const { game, player, opponent } = detail;
   const opponentName = options.hideOpponentName ? 'Opponent' : printableName(opponent.display_name, 'Opponent');
@@ -282,6 +297,7 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
     myDeck,
     myColors: normalizeColors(share.player_deck_colors),
     myCommanders: (player.commanders ?? []).map((c) => printable(c.card_name)).filter(Boolean),
+    myCurve: deckCurveLine(detail),
     opponentName,
     oppDeck,
     oppColors: normalizeColors(opponent.colors),

@@ -233,3 +233,65 @@ describe('DeckDetailPage decklist changes', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('DeckDetailPage mana curve', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 404 })),
+    );
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.history.replaceState(null, '', '#');
+  });
+
+  it('sits before the deck list, from the newest list and the payload’s costs, the sideboard left out', async () => {
+    fetchDetail.mockResolvedValue({
+      ...DETAIL,
+      deck_export: {
+        available: true,
+        source_game_id: 'game-1',
+        main_deck: [
+          { display_name: 'Mouse Mentor', type_category: 'Creature', quantity: 4 },
+          { display_name: 'Quick Spark', type_category: 'Instant', quantity: 2 },
+          { display_name: 'Mountain', type_category: 'Land', quantity: 6 },
+        ],
+        sideboard: [{ display_name: 'Big Answer', type_category: 'Sorcery', quantity: 3 }],
+        text: 'Deck\n4 Mouse Mentor\n2 Quick Spark\n6 Mountain\n\nSideboard\n3 Big Answer',
+      },
+      card_mana: {
+        'Mouse Mentor': { mana_cost: '{1}{R}', mana_value: 2 },
+        'Quick Spark': { mana_cost: '{R}', mana_value: 1 },
+        'Big Answer': { mana_cost: '{4}{W}', mana_value: 5 },
+      },
+    } as unknown as DeckDetail);
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await screen.findByRole('heading', { name: 'Mana Curve' });
+    const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
+    expect(sections[sections.indexOf('deck-cards') - 1]).toBe('deck-mana-curve');
+    const ids = deckNavItems.map((item) => item.id);
+    expect(ids[ids.indexOf('deck-cards') - 1]).toBe('deck-mana-curve');
+    const items = within(screen.getByRole('list', { name: 'Mana curve' })).getAllByRole('listitem');
+    expect(items[1]).toHaveTextContent('1 mana: 2 cards (0 creatures, 2 other)');
+    expect(items[2]).toHaveTextContent('2 mana: 4 cards (4 creatures, 0 other)');
+    expect(items[5]).toHaveTextContent('5 mana: no cards');
+    expect(screen.getByText('Lands').parentElement).toHaveTextContent('6 of 12');
+  });
+
+  it('says so when the deck has no list', async () => {
+    fetchDetail.mockResolvedValue(DETAIL);
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await screen.findByRole('heading', { name: 'Mana Curve' });
+    expect(screen.getByText('No deck list recorded for this deck yet.')).toBeInTheDocument();
+  });
+});

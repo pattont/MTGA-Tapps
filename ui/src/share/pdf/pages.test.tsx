@@ -37,7 +37,7 @@ vi.mock('@react-pdf/renderer', () => {
 import { containsName } from '../names';
 import { buildReportModel, type ReportOptions } from './model';
 import { GameReport } from './Report';
-import { baseDetail, baseShare, row, savedReview } from './testGames';
+import { baseDetail, baseShare, izzetDeckCards, row, savedReview } from './testGames';
 
 function pagesOf(options: ReportOptions, detail = baseDetail()) {
   const model = buildReportModel(detail, baseShare(), options);
@@ -97,5 +97,15 @@ describe('game report pages: the AI Coach answer', () => {
     expect(containsName(pages[1], 'Quillfeather')).toBe(false);
     expect(containsName(pages[1], 'Marisol')).toBe(false);
     expect(pages[1]).toContain("My opponent's turn, then my.");
+  });
+});
+
+describe('game report pages: the deck curve line', () => {
+  it('sits on page 1 under the player’s deck', () => {
+    const detail = baseDetail();
+    detail.deck_cards = izzetDeckCards();
+    const pages = pagesOf({ theme: 'light', hideOpponentName: false }, detail);
+    expect(pages[0]).toContain('Izzet SpellsCurve: 1 ×22 · 2 ×8 · 3 ×3 · 5 ×3 · average 1.72 · 24 lands of 60VS');
+    expect(pagesOf({ theme: 'light', hideOpponentName: false })[0]).not.toContain('Curve:');
   });
 });

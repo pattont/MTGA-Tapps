@@ -76,6 +76,7 @@ function Title({ t, m }: { t: ReportTheme; m: ReportModel }) {
             Commander: <Text style={{ fontWeight: 600, color: t.text }}>{m.myCommanders.join(' & ')}</Text>
           </Text>
         ) : null}
+        {m.myCurve ? <Text style={{ fontSize: 8.5, color: t.muted, marginTop: 2 }}>{m.myCurve}</Text> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
           <Text style={{ fontSize: 9, fontWeight: 600, color: t.subtle, letterSpacing: 0.8, marginRight: 6 }}>VS</Text>
           <Text style={{ fontSize: 12, fontWeight: 600, color: t.text }}>{m.opponentName}</Text>

@@ -74,7 +74,26 @@ function DeckTitle({ t, m, deck, first }: { t: ReportTheme; m: CoachReportModel;
           <ColorPips colors={m.deckColors} size={8.5} gap={1.5} />
         </View>
       </View>
-      <Text style={{ fontSize: 9, fontWeight: 600, color: t.text, marginTop: 4 }}>{deck.countLine}</Text>
+      <View style={{ alignItems: 'flex-end', marginTop: 4 }}>
+        <Text style={{ fontSize: 9, fontWeight: 600, color: t.text }}>{deck.countLine}</Text>
+        <SpellColors t={t} deck={deck} />
+      </View>
+    </View>
+  );
+}
+
+/** "Colors your spells ask for" with each color's share, most first, under the count line (the deck page's figures). */
+function SpellColors({ t, deck }: { t: ReportTheme; deck: DeckListModel }) {
+  if (!deck.curve.colors.length) return null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
+      <Text style={{ fontSize: 7.5, color: t.muted, marginRight: 4 }}>Colors your spells ask for</Text>
+      {deck.curve.colors.map((entry) => (
+        <View key={entry.color} style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 5 }}>
+          <ColorPips colors={entry.color} size={7.5} />
+          <Text style={{ fontSize: 7.5, fontWeight: 700, color: t.text, marginLeft: 2 }}>{`${entry.share}%`}</Text>
+        </View>
+      ))}
     </View>
   );
 }
