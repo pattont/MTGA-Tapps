@@ -427,6 +427,13 @@ export interface RecentGameRow {
   opponent_commander?: string | null;
   player_commander_colors?: string | null;
   opponent_commander_colors?: string | null;
+  /**
+   * The player's and the opponent's commanders as stored (partners: two), on
+   * game list rows (All Games, Challenges) only for a game where either seat
+   * has one (either list may be empty); absent on every other row.
+   */
+  commanders?: string[];
+  opponent_commanders?: string[];
   /** Opponent's display name; absent on older servers. */
   opponent_name?: string | null;
   /** Replay availability (also inherited by AllGamesRow). */

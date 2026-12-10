@@ -33,7 +33,8 @@ import {
 import { makeRecentGameColumns } from './recentGameColumns';
 import { MatchRecordDetail } from './components/MatchRecordDetail';
 import { CardDetailPage } from './components/CardDetailPage';
-import { ColorPips } from './components/ColorPips';
+import { commandersFromJoined } from './commanderNames';
+import { CommanderLine } from './components/CommanderLine';
 import { ColorSelect } from './components/ColorSelect';
 import { countColorOptions, hasColors } from './colorOptions';
 import { makeCommanderColumns } from './commanderColumns';
@@ -1366,21 +1367,12 @@ function Dashboard({
               // that ended early says so beside its game score.
               <MatchRecordDetail row={row} />
             ) : !row.match_row && (row.player_commander || row.opponent_commander) ? (
-              <div className="commander-matchup">
-                <span className="color-combo">
-                  {row.player_commander_colors ? (
-                    <ColorPips colors={row.player_commander_colors} />
-                  ) : null}
-                  {row.player_commander ?? 'Unknown commander'}
-                </span>
-                <span className="commander-matchup-vs">vs</span>
-                <span className="color-combo">
-                  {row.opponent_commander_colors ? (
-                    <ColorPips colors={row.opponent_commander_colors} />
-                  ) : null}
-                  {row.opponent_commander ?? 'Unknown commander'}
-                </span>
-              </div>
+              <CommanderLine
+                opponent={commandersFromJoined(row.opponent_commander)}
+                opponentColors={row.opponent_commander_colors}
+                you={commandersFromJoined(row.player_commander)}
+                yourColors={row.player_commander_colors}
+              />
             ) : null
           }
           initialSort={{ key: 'started_at', direction: 'desc' }}

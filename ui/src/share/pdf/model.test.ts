@@ -312,6 +312,10 @@ describe('report model', () => {
     expect(m.formatText).toBe('Brawl');
     expect(m.turns).toHaveLength(30);
     expect(m.ending).toMatchObject({ result: 'loss', sentence: 'You conceded on turn 30.' });
+    // Their deck is their commander, with no "Named by" note; the file name too.
+    expect(m.oppDeck).toBe('Ezuri, Renegade Leader');
+    expect(m.oppDeckNote).toBeNull();
+    expect(m.fileName).toContain('-vs-ezuri-renegade-leader-');
   });
 
   it('keeps a limited event label and an opponent known only by colour', () => {

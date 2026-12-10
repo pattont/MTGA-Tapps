@@ -5,6 +5,7 @@
  * ending screen) for a moment.
  */
 import { colorComboLabel } from '../../colorCombos';
+import { commanderText } from '../../commanderNames';
 import { gameFileBase, safeFileBase, type FileNameFacts } from '../../share/fileName';
 import { holdMs } from '../player';
 import type { Pacing, PlaybackSpeed } from '../player';
@@ -82,7 +83,8 @@ export function streamFileFacts(stream: Pick<ReplayStream, 'seats' | 'player_sea
   const opponent = Object.entries(stream.seats).find(([seat]) => Number(seat) !== stream.player_seat)?.[1];
   return {
     yourDeck: player?.deck_name ?? null,
-    theirDeck: opponent?.deck_name ?? null,
+    // In Brawl their commander, as the Share dialog names it (share/shareGame.opponentDeckName).
+    theirDeck: commanderText(opponent?.commanders) ?? opponent?.deck_name ?? null,
     theirColors: colorComboLabel(opponent?.colors),
     opponentName: opponent?.name && opponent.name !== 'Opponent' ? opponent.name : null,
     startedAt: stream.game.started_at ?? '',

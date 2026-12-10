@@ -3,7 +3,7 @@ import type { GameDetail } from '../api';
 import { gameFileBase, shareFileBase } from './fileName';
 import { containsName } from './names';
 import { composePost, xLength } from './xPost';
-import { formatInfo, mentionsName, shareGameFromDetail, type ShareGame } from './shareGame';
+import { fileFactsOf, formatInfo, mentionsName, opponentDeckName, shareGameFromDetail, type ShareGame } from './shareGame';
 import {
   SUGGESTION_TAGS,
   YOUTUBE_TITLE_LIMIT,
@@ -268,11 +268,81 @@ describe('share game facts', () => {
     });
   });
 
+  it("names a Brawl opponent's deck by their commander: front faces, partners joined", () => {
+    const opponent = (commanders: string[] | undefined) =>
+      ({
+        opponent: {
+          role: 'opponent',
+          display_name: OPPONENT,
+          deck_label: 'Mono-Red Dragons',
+          deck_label_source: 'ai',
+          color_label: 'Mono-Red',
+          colors: 'R',
+          commanders: commanders?.map((card_name) => ({ card_name, colors: 'R' })),
+        },
+      }) as unknown as Pick<GameDetail, 'opponent'>;
+    expect(opponentDeckName(opponent(['Ezuri, Renegade Leader']))).toBe('Ezuri, Renegade Leader');
+    expect(opponentDeckName(opponent(['Tymna the Weaver', 'Thrasios, Triton Hero']))).toBe('Tymna the Weaver / Thrasios, Triton Hero');
+    expect(opponentDeckName(opponent(['Etali, Primal Conqueror // Etali, Primal Sickness']))).toBe('Etali, Primal Conqueror');
+    // No commander: the name the game page shows, as before.
+    expect(opponentDeckName(opponent([]))).toBe('Mono-Red Dragons');
+    expect(opponentDeckName(opponent(undefined))).toBe('Mono-Red Dragons');
+  });
+
+  it("saves a Brawl game's files under the commander, a partner pair's slash never a path", () => {
+    const detail = {
+      game: { started_at: '2026-12-01T20:00:00' },
+      player: { deck_name: 'Bella Tokens (X)' },
+      opponent: {
+        display_name: OPPONENT,
+        deck_label: 'Mono-Red Dragons',
+        color_label: 'Mono-Red',
+        colors: 'R',
+        commanders: [
+          { card_name: 'Tymna the Weaver', colors: 'WB' },
+          { card_name: 'Thrasios, Triton Hero', colors: 'GU' },
+        ],
+      },
+    } as unknown as GameDetail;
+    const base = gameFileBase(fileFactsOf(detail), true);
+    expect(base).toBe('bella-tokens-vs-tymna-the-weaver-thrasios-triton-hero-2026-12-01');
+    expect(base).not.toContain('/');
+  });
+
   it('reads formats', () => {
     expect(formatInfo('Standard Best-of-1 (Ranked)')).toMatchObject({ short: 'Standard BO1 · Ranked', phrase: 'Ranked Standard' });
     expect(formatInfo('Standard Best-of-1 (Unranked)')).toMatchObject({ short: 'Standard BO1 · Casual', phrase: 'Casual Standard' });
     expect(formatInfo('Premier Draft - MSH')).toMatchObject({ short: 'Premier Draft · MSH', limited: { kind: 'Premier Draft', set: 'MSH' } });
     expect(formatInfo('Qualifier Play In Bo1 Timeless')).toMatchObject({ short: 'Qualifier Play In Bo1 Timeless', limited: null });
+  });
+});
+
+describe('a Brawl partner pair in a post', () => {
+  const PAIR = 'Ishai, Ojutai Dragonspeaker / Reyhan, Last of the Abzan';
+  const LONG_DECK = 'Kenrith Toughness Matters Superfriends Midrange (X)';
+
+  it('cuts the pair at a word with "…" so every post fits 280 with both lines on', () => {
+    let cut = 0;
+    for (const [key, base] of Object.entries(GAMES)) {
+      for (const hide of [true, false]) {
+        const g = { ...base, yourDeck: LONG_DECK, theirDeck: PAIR, formatLabel: 'Brawl', matchGame: null };
+        for (const s of applicableSuggestions(g, hide)) {
+          const post = composePost(s.text, { link: '', brandLine: true, hashtag: true });
+          expect(xLength(post), `${key} ${s.tag}`).toBeLessThanOrEqual(280);
+          if (!s.text.includes(PAIR)) {
+            expect(s.text, `${key} ${s.tag}`).toMatch(/Ishai[^…]*…/);
+            cut += 1;
+          }
+        }
+        expect(Array.from(youtubeTitle(g, hide)).length).toBeLessThanOrEqual(YOUTUBE_TITLE_LIMIT);
+      }
+    }
+    // The longest templates needed the cut; the rest kept the whole pair.
+    expect(cut).toBeGreaterThan(0);
+  });
+
+  it('keeps the whole pair in a post that fits', () => {
+    expect(recap(game({ formatLabel: 'Brawl', yourDeck: 'Bella Tokens', theirDeck: PAIR }))).toContain(PAIR);
   });
 });
 

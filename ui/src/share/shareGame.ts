@@ -5,6 +5,7 @@
  */
 import type { GameDetail } from '../api';
 import { colorComboLabel } from '../colorCombos';
+import { commanderText } from '../commanderNames';
 import { ON_THE_DRAW, ON_THE_PLAY } from '../playDrawShare';
 import { replayState } from '../replayAvailability';
 import { cleanDeckName } from './deckName';
@@ -31,7 +32,7 @@ export interface ShareGame {
   mulligans: number | null;
   /** Your deck's name as recorded (tags included; the text drops them). */
   yourDeck: string | null;
-  /** The opponent's deck as the game page names it, else its colours' name. */
+  /** The opponent's deck as a shared game names it (`opponentDeckName`: in Brawl their commander), else its colours' name. */
   theirDeck: string | null;
   /** The opponent's colours' name ("Temur"), the fallback for a deck name hiding takes away. */
   theirColors: string | null;
@@ -63,12 +64,24 @@ function outcomeOf(value: string | null | undefined): ShareOutcome {
 }
 
 /**
- * The opponent's deck as the game page names it (the shown name, else Deck
- * AI's), else its colours' name; null when nothing is known. The report and
- * the posts both name it this way.
+ * The opponent's commander in a Brawl game, by its front face (partners
+ * joined " / "); null when the game recorded none.
+ */
+export function opponentCommanderName(detail: Pick<GameDetail, 'opponent'>): string | null {
+  return commanderText((detail.opponent.commanders ?? []).map((commander) => commander.card_name));
+}
+
+/**
+ * The opponent's deck as a shared game names it: in Brawl their commander
+ * (`opponentCommanderName`: the commander is the matchup), else the name the
+ * game page shows (the shown name, else Deck AI's), else its colours' name;
+ * null when nothing is known. The report, the posts and the file name all
+ * name it this way.
  */
 export function opponentDeckName(detail: Pick<GameDetail, 'opponent'>): string | null {
   const { opponent } = detail;
+  const commander = opponentCommanderName(detail);
+  if (commander) return commander;
   const shown = opponent.deck_label !== undefined ? text(opponent.deck_label) : text(opponent.deck_archetype);
   return shown ?? text(opponent.color_label) ?? colorComboLabel(opponent.colors);
 }

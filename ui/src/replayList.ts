@@ -1,5 +1,6 @@
 import type { AllGamesRow } from './api';
 import { normalizeColors } from './colorCombos';
+import { commanderList } from './commanderNames';
 import { countColorOptions, type ColorOption } from './colorOptions';
 import { quickFilterPredicate } from './quickFilters';
 
@@ -9,7 +10,7 @@ export type ResultFilter = 'all' | 'win' | 'loss';
 export interface ReplayListFilters {
   /** The format pill's id (`quickFilters`). */
   quick: string;
-  /** Typed text: part of your deck's name or the opponent's name. */
+  /** Typed text: part of your deck's name, the opponent's name or, in Brawl, their commander's. */
   query: string;
   result: ResultFilter;
   /** Your deck's colors as WUBRG letters, '' for any. */
@@ -41,7 +42,9 @@ export function filterReplayRows(rows: AllGamesRow[], filters: ReplayListFilters
     if (filters.theirs && colorsOf(row, 'theirs') !== filters.theirs) return false;
     if (!needle) return true;
     return (
-      row.deck_name.toLocaleLowerCase().includes(needle) || (row.opponent_name ?? '').toLocaleLowerCase().includes(needle)
+      row.deck_name.toLocaleLowerCase().includes(needle) ||
+      (row.opponent_name ?? '').toLocaleLowerCase().includes(needle) ||
+      commanderList(row.opponent_commanders).some((name) => name.toLocaleLowerCase().includes(needle))
     );
   });
 }

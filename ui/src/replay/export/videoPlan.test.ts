@@ -70,5 +70,10 @@ describe('video plan', () => {
     );
     const nameless = { ...stream, seats: seats({ deck_name: null, colors: null }), game: { ...stream.game, started_at: '' } };
     expect(exportFileName(nameless)).toBe('test-deck-vs-opponent.mp4');
+    // Brawl: their commander by its front face, partners joined, as the Share dialog names it.
+    const brawl = { ...stream, seats: seats({ deck_name: 'Mono-Red Dragons', commanders: ['Etali, Primal Conqueror // Etali, Primal Sickness'] }) };
+    expect(exportFileName(brawl)).toBe('test-deck-vs-etali-primal-conqueror-2026-10-06.mp4');
+    const pair = { ...stream, seats: seats({ commanders: ['Tymna the Weaver', 'Thrasios, Triton Hero'] }) };
+    expect(exportFileName(pair)).toBe('test-deck-vs-tymna-the-weaver-thrasios-triton-hero-2026-10-06.mp4');
   });
 });

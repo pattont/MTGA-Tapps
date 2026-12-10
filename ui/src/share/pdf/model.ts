@@ -10,7 +10,15 @@ import { formatTurnDuration } from '../../format';
 import { cleanDeckName } from '../deckName';
 import { scrubNames } from '../names';
 import { gameFileBase } from '../fileName';
-import { fileFactsOf, matchGameText, opponentColorsName, opponentDeckName, shownOpponentDeck, turnFacts } from '../shareGame';
+import {
+  fileFactsOf,
+  matchGameText,
+  opponentColorsName,
+  opponentCommanderName,
+  opponentDeckName,
+  shownOpponentDeck,
+  turnFacts,
+} from '../shareGame';
 import { describeEnding, type ReportEnding } from './ending';
 import { gameReviewRow, paragraphsOf, type GameReviewRow } from './review';
 import { printable, printableName, mulliganText, queueText } from './text';
@@ -229,7 +237,14 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
   // With the name hidden, their player name is out of their deck name too (the colours' name when nothing is left).
   const oppDeckShown = shownOpponentDeck(opponentDeckName(detail), opponentColorsName(detail), opponent.display_name, options.hideOpponentName);
   const oppDeck = oppDeckShown ? printableName(cleanDeckName(oppDeckShown), '') || null : null;
-  const source = opponent.deck_label ? opponent.deck_label_source : opponent.deck_archetype ? 'ai' : null;
+  // A Brawl game names their commander, which no one named: no note beside it.
+  const source = opponentCommanderName(detail)
+    ? null
+    : opponent.deck_label
+      ? opponent.deck_label_source
+      : opponent.deck_archetype
+        ? 'ai'
+        : null;
 
   const handCards = detail.opening_hand.map((card) => card.display_name).filter(Boolean);
   const mulligans = player.mulligans;

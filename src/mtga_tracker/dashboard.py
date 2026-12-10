@@ -7575,8 +7575,14 @@ def _finish_game_list_rows(conn: sqlite3.Connection, rows: List[Dict[str, Any]])
     """Complete rows of ``_GAME_LIST_COLUMNS`` in place, set-based over the
     whole list: opponent colours (``_opponent_letters``), draw status and
     cards / lands seen (``_draw_summary_batch``), deck colours, replay
-    availability and the format label."""
+    availability and the format label. A game where either seat has a
+    commander row (Brawl) also gets ``commanders`` (the player's) and
+    ``opponent_commanders``, the card names as stored, either may be empty
+    (``coach_report.commanders_by_game``); every other row is what it was."""
+    from .coach_report import commanders_by_game
+
     opp_letters = _opponent_letters(conn, (row.get("game_id") for row in rows))
+    commanders = commanders_by_game(conn, (row.get("game_id") for row in rows))
     for row in rows:
         revealed, commander = opp_letters.get(str(row.get("game_id")), ("", ""))
         row["opp_color_letters"] = revealed
@@ -7621,6 +7627,10 @@ def _finish_game_list_rows(conn: sqlite3.Connection, rows: List[Dict[str, Any]])
             row["opponent_commander_colors"] = normalize_colors(
                 str(row.get("opponent_commander_colors") or "")
             )
+        both = commanders.get(str(row.get("game_id")))
+        if both:
+            row["commanders"] = list(both[0])
+            row["opponent_commanders"] = list(both[1])
 
 
 def challenges(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:

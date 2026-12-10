@@ -79,7 +79,8 @@ const RESULT_CHOICES: { value: ResultFilter; label: string }[] = [
 /**
  * `#/replay`: pick a game to watch. Reuses the All Games endpoint (rows carry
  * `replay` availability) — newest first, 25 to a page. Filters (`replayList.ts`):
- * typed text over your deck and the opponent's name, All / Wins / Losses, your
+ * typed text over your deck, the opponent's name and a Brawl opponent's
+ * commander, All / Wins / Losses, your
  * deck's colors and the opponent's, and the format pills. The view (filters,
  * sort, page) is kept for the tab, so Back from a replay lands where you were.
  */

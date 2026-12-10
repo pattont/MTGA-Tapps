@@ -6,7 +6,15 @@ import sqlite3
 
 import pytest
 
-from mtga_tracker import ai_losses, ai_prompts, ai_review_lists, ai_reviews, coach_report, review
+from mtga_tracker import (
+    ai_losses,
+    ai_prompts,
+    ai_review_lists,
+    ai_reviews,
+    coach_report,
+    dashboard,
+    review,
+)
 from tests.ai_game_fixtures import fixture_cards, load_replay_fixture, use_card_db, write_card_db
 from tests.test_review import DECK, _db, _g, _pinned_clock  # noqa: F401 - the clock fixture
 
@@ -130,6 +138,46 @@ def test_the_payloads_carry_the_keys(tmp_path):
     assert status == 200
     assert body["loss_games"]["b1"]["opponent_commanders"] == [THEIR_COMMANDER]
     assert "commanders" not in body["loss_games"]["c1"]
+
+
+# --- the game lists (All Games, Challenges, the matchup page) ---------------------
+
+
+def test_game_list_rows_name_both_commanders_only_on_brawl_games(tmp_path):
+    db_path = _brawl_history(tmp_path)
+    _commanders(db_path, [("o-b2", PARTNER)])
+    rows = {row["game_id"]: row for row in dashboard.all_games(db_path)["games"]}
+    assert rows["b1"]["opponent_commanders"] == [THEIR_COMMANDER]
+    # Partners in the order stored.
+    assert rows["b2"]["opponent_commanders"] == [THEIR_COMMANDER, PARTNER]
+    assert rows["b1"]["commanders"] and rows["b2"]["commanders"]
+    # Only the player's commander known: both keys, the opponent's empty.
+    assert rows["w2"]["commanders"] and rows["w2"]["opponent_commanders"] == []
+    # Every constructed game: neither key.
+    for game_id in ("c1", "c2", "c3"):
+        assert "commanders" not in rows[game_id] and "opponent_commanders" not in rows[game_id]
+
+
+def test_game_list_rows_without_commanders_are_unchanged(tmp_path):
+    plain = _db(tmp_path, [_g("c1", "2026-12-02T10:00:00"), _g("c2", "2026-12-01T10:00:00")])
+    before = dashboard.all_games(plain)
+    with sqlite3.connect(plain) as conn:
+        conn.execute("DROP TABLE participant_commanders")
+    assert dashboard.all_games(plain) == before
+    assert all("opponent_commanders" not in row for row in before["games"])
+
+
+def test_game_list_commanders_are_read_a_slice_at_a_time(tmp_path, monkeypatch):
+    """A fixed number of statements, never one per game: with a slice of two
+    ids, five games take three statements."""
+    db_path = _brawl_history(tmp_path)
+    monkeypatch.setattr(dashboard, "_SQL_IN_CHUNK", 2)
+    seen = []
+    with sqlite3.connect(db_path) as conn:
+        conn.set_trace_callback(seen.append)
+        found = coach_report.commanders_by_game(conn, ["b1", "b2", "b3", "b4", "c1"])
+    assert sum("FROM participant_commanders pc" in sql for sql in seen) == 3
+    assert found["b4"] == ([MY_COMMANDER], [THEIR_COMMANDER]) and "c1" not in found
 
 
 # --- the Review page's counts ---------------------------------------------------

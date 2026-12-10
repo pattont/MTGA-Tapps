@@ -1488,8 +1488,9 @@ Primary code paths:
   progress shows the encoded size so far and its projection, and `sizeNote` explains a smaller file; in Firefox only, the dialog probes the codec
   (`encoderCodec`) and greys out Quality when it is VP9 (`qualityIgnored`)), and `components/` holding the `@react-three/fiber` scene (lazy-loaded
   route `#/replay/<id>`, list at `#/replay`: `components/ReplayListPage.tsx` over the All
-  Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck and the
-  opponent's name, All / Wins / Losses, your deck's colors and the opponent's as exact
+  Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck, the
+  opponent's name and a Brawl opponent's commander (`opponent_commanders`, any face; the
+  list shows no commander), All / Wins / Losses, your deck's colors and the opponent's as exact
   combinations offered from the games on record (`components/ColorSelect.tsx`, a button
   that opens a search box over a list of each choice's mana symbols, name and count, most
   used first, since a native select cannot draw the symbols; the search
@@ -1599,7 +1600,14 @@ Primary code paths:
     ending card, the tracker's older combined reasons as "conceded or disconnected" /
     "conceded or left the game" (the report says "Opponent …", a post "They …" / "I …");
     `matchGameText` ("Game 2 of 3"), `opponentDeckName`, `deckName.cleanDeckName`.
-    Change a rule there, never in one half.
+    Change a rule there, never in one half. In Brawl "their deck" is their commander:
+    `opponentDeckName` gives `opponentCommanderName` (`opponent.commanders` by front face,
+    partners joined " / ") before the shown name, and `videoPlan.streamFileFacts` the
+    stream seat's `commanders`, so posts, the YouTube title, the report and the file name
+    (`slugPart` turns the slash into a hyphen) name the commander; the report then has no
+    "Named by" note and no "Their commander" line beside it. A post over X's 280 with both
+    lines on cuts the opponent's deck at a word with "…" (`templates.fittedPost`, after
+    the note's own cut), and a post that still cannot fit is left out (the Recap stays).
   - One turn number per game (`shareGame.turnFacts`): `games.total_turns`, checked
     against the last turn of the printed event log. When they differ by more than one,
     no sentence in the dialog or the report says "on turn N" and nothing counts turns
@@ -2909,7 +2917,16 @@ Preserve these behaviors unless the user explicitly changes requirements:
   null without cards), `recent` (`_matchup_recent`: the newest `_MATCHUP_RECENT_GAMES`, 30,
   Recent Games' count, picked first in a `newest` CTE limited to the constructed format
   names, then read as All Games rows: `_GAME_LIST_COLUMNS` and `_finish_game_list_rows`,
-  shared with `all_games`, plus `opponent_deck`, the shown name), `names` (`[{name, games, colors,
+  shared with `all_games` (so with Challenges' list), plus `opponent_deck`, the shown name;
+  `_finish_game_list_rows` adds `commanders` (the player's) and `opponent_commanders`, the
+  card names as stored, only to a game where either seat has a `participant_commanders`
+  row (either list may be empty), through `coach_report.commanders_by_game` (one statement
+  a slice of ids), so a history without Brawl answers byte for byte as before; All Games
+  draws them in a Brawl row's flyout with `components/CommanderLine.tsx`, the line Recent
+  Games' flyout shows from the snapshot's own `player_commander` / `opponent_commander`
+  (partners joined " & ", `commanderNames.commandersFromJoined`): yours vs theirs, each a
+  `CardLink` with the hover preview; the opponent page's `games` have a builder of their
+  own and do not carry them), `names` (`[{name, games, colors,
   source, type}]`, most games first) and `decks` (`[{deck_name, games, wins, losses,
   win_rate}]`, your decks against it by `_matchup_rows`' own-deck name, most games first).
   The header card holds the name, then On the play / On the draw (`HeaderStat`, teal

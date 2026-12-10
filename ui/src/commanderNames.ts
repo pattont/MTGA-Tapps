@@ -104,3 +104,11 @@ export function isOpponentCommander(row: CommanderFields, name: string): boolean
   if (!text || !name.trim()) return false;
   return nameKeys(text) === nameKeys(name);
 }
+
+/** Recent Games' rows carry each side's commanders in one string, partners joined " & ". */
+export function commandersFromJoined(joined: string | null | undefined): string[] {
+  return (joined ?? '')
+    .split(' & ')
+    .map((name) => name.trim())
+    .filter(Boolean);
+}

@@ -11,6 +11,7 @@ import { countColorOptions, type ColorOption } from '../colorOptions';
 import { formatDateTime } from '../format';
 import { groupRecentGames } from '../matchRollup';
 import { makeRecentGameColumns, type RecentGameWithDrawQuality } from '../recentGameColumns';
+import { CommanderLine } from './CommanderLine';
 import { MatchRecordDetail } from './MatchRecordDetail';
 import { normalizeQuickFilterId, resolveQuickFilter } from '../quickFilters';
 import { FormatQuickFilters } from './FormatQuickFilters';
@@ -373,8 +374,13 @@ export function GamesPage({
           getRowKey={(row) => (row.match_row ? `match:${row.match_id}` : row.game_id)}
           getSubRows={(row) => row.sub_games}
           renderDetailRow={(row) =>
-            // As on Recent Games: the match's game score in its flyout, and a note when it ended early.
-            row.match_row && row.match_wins !== null && row.match_wins !== undefined ? <MatchRecordDetail row={row} /> : null
+            // As on Recent Games: the match's game score in its flyout, and a note when it ended early;
+            // a Brawl game's flyout names the two commanders.
+            row.match_row && row.match_wins !== null && row.match_wins !== undefined ? (
+              <MatchRecordDetail row={row} />
+            ) : !row.match_row && (row.commanders || row.opponent_commanders) ? (
+              <CommanderLine opponent={row.opponent_commanders ?? []} you={row.commanders ?? []} />
+            ) : null
           }
           initialSort={{ key: 'started_at', direction: 'desc' }}
           rows={tableRows}

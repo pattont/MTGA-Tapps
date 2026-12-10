@@ -12,6 +12,13 @@
   commanders, their card text, and one line of Brawl's rules (singleton, the command
   zone and its extra cost, the free first mulligan). The losses review's strip and the
   Deck Report name the opponent's commander for a Brawl game.
+- **Share names the commander.** For a Brawl game, the posts, the YouTube title, the
+  PDF report and the file names call your opponent's deck by their commander, and the
+  Replay list's search finds a game by it. A long pair of partners is shortened in a
+  post so it still fits on X.
+- **All Games names the commanders.** Opening a Brawl game's row shows your commander
+  against your opponent's, as Recent Games does, and both tables now show the card on
+  hover.
 - **Fixed:** a Brawl game review told the AI your commander was "None".
 - **Fixed:** a win with no recorded ending read "Lost on turn N" on the Review page.
 - A 100-card list adds about 450 tokens to a game review. Card text is still sent only

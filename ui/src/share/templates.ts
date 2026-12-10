@@ -258,10 +258,47 @@ const TEMPLATES: Template[] = [
   ],
 ];
 
+const postFits = (text: string) => xLength(composePost(text, { link: '', brandLine: true, hashtag: true })) <= X_POST_LIMIT;
+
+/** The facts with the opponent's deck named `oppDeck` (the name beside it kept). */
+function withOppDeck(f: Facts, oppDeck: string): Facts {
+  return { ...f, oppDeck, opp: f.name ? `${f.name} (${oppDeck})` : oppDeck };
+}
+
+/** A name cut a word at a time with "…", longest first ("Tymna the Weaver / Thrasios…"). */
+function shorterNames(name: string): string[] {
+  const words = name.split(/(\s+)/);
+  const out: string[] = [];
+  for (let keep = words.length - 1; keep > 0; keep -= 1) {
+    const cut = words.slice(0, keep).join('').replace(/[\s.,;:!?…\-/&]+$/u, '');
+    if (cut && !out.includes(`${cut}…`)) out.push(`${cut}…`);
+  }
+  return out;
+}
+
+/**
+ * A template's post as it fits X's 280 with the product line and the hashtag
+ * on: whole, else with the opponent's deck (a Brawl partner pair) cut at a
+ * word with "…"; null when even that is too long (the post is left out). The
+ * recap is always offered, so the dialog has a post.
+ */
+function fittedPost(f: Facts, tag: string, build: (f: Facts) => string): string | null {
+  const whole = caps(build(f));
+  if (postFits(whole)) return whole;
+  for (const cut of f.oppDeck ? shorterNames(f.oppDeck) : []) {
+    const text = caps(build(withOppDeck(f, cut)));
+    if (postFits(text)) return text;
+  }
+  return tag === 'Recap' ? whole : null;
+}
+
 /** Every suggestion that fits the game, in order (the note first). */
 export function applicableSuggestions(game: ShareGame, hideName: boolean): Suggestion[] {
   const f = facts(game, hideName);
-  return TEMPLATES.filter(([, applies]) => applies(f)).map(([tag, , build]) => ({ tag, text: caps(build(f)) }));
+  return TEMPLATES.filter(([, applies]) => applies(f)).flatMap(([tag, , build]) => {
+    const text = fittedPost(f, tag, build);
+    return text === null ? [] : [{ tag, text }];
+  });
 }
 
 /**

@@ -66,6 +66,18 @@ describe('filterReplayRows', () => {
     expect(hasReplayFilters({ ...NO_REPLAY_FILTERS, query: ' ' })).toBe(false);
     expect(hasReplayFilters({ ...NO_REPLAY_FILTERS, theirs: 'W' })).toBe(true);
   });
+
+  it("finds a Brawl game by the opponent's commander, either partner or either face", () => {
+    const rows = [
+      ...ROWS,
+      game('f', { format_label: 'Brawl', opponent_commanders: ['Tymna the Weaver', 'Thrasios, Triton Hero'] }),
+      game('g', { format_label: 'Brawl', opponent_commanders: ['Etali, Primal Conqueror // Etali, Primal Sickness'] }),
+    ];
+    expect(ids(filterReplayRows(rows, { ...NO_REPLAY_FILTERS, query: 'thrasios' }))).toEqual(['f']);
+    expect(ids(filterReplayRows(rows, { ...NO_REPLAY_FILTERS, query: 'tymna' }))).toEqual(['f']);
+    expect(ids(filterReplayRows(rows, { ...NO_REPLAY_FILTERS, query: 'primal sickness' }))).toEqual(['g']);
+    expect(ids(filterReplayRows(rows, { ...NO_REPLAY_FILTERS, query: 'etali' }))).toEqual(['g']);
+  });
 });
 
 describe('colorOptions', () => {
