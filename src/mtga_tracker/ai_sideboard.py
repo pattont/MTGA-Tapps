@@ -2,9 +2,9 @@
 
 ``build_sideboard_prompt`` reads the Sideboard guide's own evidence
 (``matchup_sideboard.matchup_sideboard``, over every game, no page filter):
-the deck's newest registered main deck and sideboard, its Best-of-3 record
-against the opponent deck before and after boarding, and the swaps of each
-finished match with their results. To that it adds the opponent's cards seen
+the deck's newest registered main deck (with its mana curve line) and
+sideboard, its Best-of-3 record against the opponent deck before and after
+boarding, and the swaps of each finished match with their results. To that it adds the opponent's cards seen
 across every constructed game against that deck (any of the player's decks:
 what they play does not depend on what the player brought), read from
 ``game_card_summary`` one statement per slice of names (``_in_chunks``), the
@@ -43,6 +43,7 @@ from .ai_prompts import (
     _free_text,
     _mana_only_land,
     _real_names,
+    mana_curve_line,
     tokens_for,
 )
 from .format_normalizer import deck_pool
@@ -299,6 +300,25 @@ def _swaps_lines(evidence: Dict[str, Any], limit: int) -> Tuple[List[str], int]:
     return lines, sent
 
 
+def _main_curve(main: Sequence[Dict[str, Any]], texts: Dict[str, Any]) -> Optional[str]:
+    """The newest list's mana curve line (``mana_curve_line``): each line's
+    cost as the evidence read it (``_card_mana_map``), a land stored with
+    the type Land or with the card text's ``land``."""
+
+    def is_land(line: Dict[str, Any]) -> bool:
+        text = texts.get(_plain(line["name"]))
+        return str(line.get("type")) == "Land" or bool(text is not None and text.land)
+
+    return mana_curve_line(
+        {
+            "quantity": line.get("quantity"),
+            "land": is_land(line),
+            "mana_value": line.get("mana_value"),
+        }
+        for line in main
+    )
+
+
 def _seen_cards(cards: Sequence[Dict[str, Any]], level: int) -> List[Dict[str, Any]]:
     """The opponent cards listed at a cut level, most games first."""
     kept = []
@@ -440,9 +460,17 @@ def sideboard_prompt_from_facts(
     ]
     main_total = sum(int(line["quantity"]) for line in decklist["main"])
     side_total = sum(int(line["quantity"]) for line in decklist["sideboard"])
+    main_names = [
+        _plain(line["name"]) for line in decklist["main"] if str(line.get("type")) != "Land"
+    ]
+    side_names = [_plain(line["name"]) for line in decklist["sideboard"]]
+    cards = side["cards"]
+    texts = _card_texts(sorted({*main_names, *side_names, *(card["name"] for card in cards)}))
+    curve = _main_curve(decklist["main"], texts)
     lists = (
         f"YOUR MAIN DECK ({main_total})\n{_count_text(decklist['main'])}\n"
-        f"YOUR SIDEBOARD ({side_total})\n{_count_text(decklist['sideboard'])}"
+        + (f"{curve}\n" if curve else "")
+        + f"YOUR SIDEBOARD ({side_total})\n{_count_text(decklist['sideboard'])}"
     )
     plan_block = None
     if plan:
@@ -454,12 +482,6 @@ def sideboard_prompt_from_facts(
         if note.strip():
             plan_lines.append(f"Note: {note.strip()}")
         plan_block = "\n".join(plan_lines)
-    main_names = [
-        _plain(line["name"]) for line in decklist["main"] if str(line.get("type")) != "Land"
-    ]
-    side_names = [_plain(line["name"]) for line in decklist["sideboard"]]
-    cards = side["cards"]
-    texts = _card_texts(sorted({*main_names, *side_names, *(card["name"] for card in cards)}))
 
     match_ids = [str(match["match_id"]) for match in evidence["matches"]]
     swap_matches = sum(

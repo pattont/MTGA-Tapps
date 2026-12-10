@@ -11,6 +11,10 @@ and the flags, the note and tags), the cards both seats played
 (``game_events``, visible rows only). Every id list goes through
 ``_in_chunks``; nothing calls ``game_detail`` in a loop.
 
+Under the head, once, the mana curve of the deck's newest registered list
+(``newest_list_curve``: the deck report's ``_deck_list``, a constant number of
+statements); nothing without a list or a known cost.
+
 The losses are lettered A, B, C... newest first; ``scope["game_ids"]`` keeps
 that order, so the page can put each letter back on its game.
 
@@ -43,9 +47,11 @@ from .ai_prompts import (
     BRAWL_NOTE,
     SYSTEM_LOSSES,
     Prompt,
+    _card_texts,
     _check_names,
     _free_text,
     _real_names,
+    mana_curve_line,
     tokens_for,
 )
 from .format_normalizer import deck_pool
@@ -273,6 +279,42 @@ def _first_casts(rows: Sequence[Dict[str, Any]]) -> List[Tuple[str, int]]:
     return sorted(first, key=lambda item: (item[1], item[0].casefold()))
 
 
+def newest_list_curve(conn: sqlite3.Connection, db_path: Path, deck: str) -> Optional[str]:
+    """The mana curve line of the deck's newest registered list (the deck
+    report's ``_deck_list``, which is Copy Arena Deck's list with the Brawl
+    commanders added back), labelled as that list; None without a list or a
+    known cost. A fixed number of statements, however many losses are read.
+    A land is stored with the type Land or has the card text's ``land``."""
+    from .coach_report import _deck_list
+    from .dashboard import _games_filter
+
+    where, params = _games_filter(deck, None, None, None, None, db_path=Path(db_path))
+    listed = _deck_list(conn, where, params, deck)
+    if not listed:
+        return None
+    main = [card for card in listed["cards"] if card.get("deck_zone") != "sideboard"]
+    texts = _card_texts(
+        sorted({_plain(card["display_name"]) for card in main if card["type_category"] != "Land"})
+    )
+
+    def is_land(card: Dict[str, Any]) -> bool:
+        text = texts.get(_plain(card["display_name"]))
+        return card.get("type_category") == "Land" or bool(text is not None and text.land)
+
+    return mana_curve_line(
+        (
+            {
+                "quantity": card.get("quantity"),
+                "land": is_land(card),
+                "mana_value": card.get("mana_value"),
+                "zone": card.get("deck_zone"),
+            }
+            for card in main
+        ),
+        label="Mana curve of your newest list",
+    )
+
+
 def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, Any]:
     """Everything the prompt is made of. Raises ``TooFewLosses`` under
     ``MIN_LOSSES`` losses in scope and LookupError for an opponent group
@@ -295,6 +337,7 @@ def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, A
         names: Dict[str, Tuple[List[str], List[str]]] = {}
         rows = loss_rows(conn, ids, names)
         cards, events = _cards_and_events(conn, [row["game_id"] for row in rows])
+        curve = newest_list_curve(conn, db_path, deck)
     finally:
         conn.close()
     opponents: Dict[str, None] = {}
@@ -345,6 +388,7 @@ def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, A
         "losses": losses,
         "opponent_names": list(opponents),
         "player_names": list(players),
+        "curve": curve,
     }
 
 
@@ -521,6 +565,8 @@ def losses_prompt_from_facts(
             else f"DECK: {own_deck or 'not named'}."
         ),
     ]
+    if facts.get("curve"):
+        header.append(facts["curve"])
     if facts["opponent"]:
         header.append(
             f"OPPONENT DECK: {asked_label} (a name from the tracker, not certain). Your record "
@@ -585,6 +631,7 @@ __all__ = [
     "loss_rows",
     "losses_facts",
     "losses_prompt_from_facts",
+    "newest_list_curve",
     "opponent_key",
     "scoped_games",
 ]

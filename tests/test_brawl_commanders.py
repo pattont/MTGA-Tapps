@@ -351,6 +351,24 @@ def test_lands_are_counted_only_when_that_is_shorter():
     assert ai_prompts._list_with_lands_counted(listed, rows, lambda name: False) is None
 
 
+def test_the_mana_curve_counts_the_commander_and_stays_when_lands_are_counted(brawl_game):
+    db_path, game_id = brawl_game
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO cards (name, first_seen_at, mana_cost, mana_value) "
+            "VALUES (?, '2026-01-01', '{3}{G}', 4)",
+            (MY_COMMANDER,),
+        )
+    curve = (
+        "Mana curve (nonland cards by mana value): 1: 9, 2: 15, 3: 7, 4: 1, 5: 2, 7+: 4. "
+        "Average 2.68. Lands: 23 of 61 cards."
+    )
+    for level in (0, 3, 6):
+        prompt = _prompt(db_path, game_id, level=level)
+        assert _section(prompt.user, "YOUR LIST").splitlines()[-1] == curve, level
+    assert "your lands as a count" in _prompt(db_path, game_id, level=3).cut_text
+
+
 def test_a_game_without_commanders_keeps_its_prompt(tmp_path, monkeypatch):
     write_card_db(tmp_path / "Raw", fixture_cards(RECORDED))
     use_card_db(monkeypatch, tmp_path / "Raw")

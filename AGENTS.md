@@ -881,6 +881,13 @@ Primary code paths:
   YOUR LIST's main deck lands as a count ("...; and 38 lands", lands by the stored type
   Land or the card text's `land`, only when that is shorter; the cut text adds "your lands
   as a count"). A game without commanders is byte for byte as before.
+  `mana_curve_line(cards, label=)` writes one line of a main deck's curve (nonland copies by
+  mana value, 7 and up as "7+", the average, lands of all cards, unknown costs counted at
+  the end; None without a known cost; costs from the card table only, never a lookup). YOUR
+  LIST ends with it at every cut level, the Brawl commander counted; the sideboard prompt's
+  YOUR MAIN DECK ends with it too, and the losses prompt carries the curve of the deck's
+  newest registered list under its DECK line (`ai_losses.newest_list_curve`, over
+  `coach_report._deck_list`, a fixed number of statements).
   `budget_for`: cloud game 12,000 / 1,500; local the context less 1,000 and 400, reply
   1,000. Names: actors are the tracker's "You"/"Opponent", card names come from the card
   table and lists; the free-text parts (note, tags, question, both deck names) lose links

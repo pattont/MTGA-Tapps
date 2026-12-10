@@ -193,6 +193,12 @@ the exact text of both (`POST /api/ai-review/preview`).
   name from the tracker, not certain";
 - the submitted main deck and sideboard with counts (and the commander in Brawl), and in
   game 2 or 3 the swaps from the game before;
+- one line with that main deck's mana curve, at every cut level: the nonland cards by mana
+  value (7 and up together as "7+", the commander counted), their average, and the lands
+  out of every card ("Mana curve (nonland cards by mana value): 1: 11, 2: 11, 3: 11, 4: 3.
+  Average 2.17. Lands: 24 of 60 cards."). Costs come from the card table only (Arena's
+  local card database, never online); cards with no known cost are left out and counted at
+  the end of the line, and with no nonland card of known cost the line is not sent;
 - in a Brawl game (either seat has a commander), both commanders ("Commanders: you …,
   opponent …", "not seen" when the opponent's never showed) and one line on Brawl's rules:
   singleton decks in the commander's colours, the commander cast from the command zone for
@@ -223,7 +229,8 @@ It reads all your games, not the page's filters:
 - your Best-of-3 record with this deck against it over finished matches (game 1, games 2
   and 3, matches, each on the play and on the draw), with "thin evidence" under 3
   matches;
-- your deck's newest registered main deck and sideboard with counts;
+- your deck's newest registered main deck and sideboard with counts, the main deck ending
+  with the same mana curve line as a game review's, at every cut level;
 - the opponent deck's cards seen across every constructed game against it, with any of
   your decks (Best-of-1 included): the games each was seen in and its plays;
 - the swaps you made before, newest first: each finished match's date and result, and
@@ -235,8 +242,11 @@ It reads all your games, not the page's filters:
 
 It reads all of the deck's games, not the page's filters; against one opponent deck only
 constructed games count. A header gives your deck's name and record (and the opponent
-deck asked for, with your record against it), then "The N most recent losses of M". Each
-loss is one short block, lettered A (newest), B, C…:
+deck asked for, with your record against it), then "The N most recent losses of M". Under
+the deck's name, once, the mana curve line of the deck's newest registered list (the list
+the deck report and Copy Arena Deck use, the commander counted in Brawl), headed "Mana
+curve of your newest list"; nothing when the deck has no list or no known cost. Each loss
+is one short block, lettered A (newest), B, C…:
 
 - its date, format (and game number in a Best-of-3), the opponent deck's name and colours;
   in Brawl the opponent's commander(s) first ("vs … (commander) [colours]; deck …") and a
@@ -512,6 +522,9 @@ for your main deck and at most 15.
 and the whole note; then 4 life points, 8 spells and 5 cards; then the final life only, 5
 spells, 4 cards and notes cut to 300 characters; then no spell lists, 3 cards and notes
 cut to 160.
+
+The mana curve line is never cut: it is one short line, and it stays in every level of
+all three requests (in a Brawl game also when the lands are written as a count).
 
 Sizes measured once while the features were built, on a copy of one real history of 1,362
 games: the sideboard plan's prompt for 304 own deck and group pairs had a median of about

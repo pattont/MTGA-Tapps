@@ -21,6 +21,11 @@
   teal, the win green, the "on the play" teal and the opponent's life line. Each is now a
   touch darker (or, for the grey, lighter) so it meets the usual contrast guideline.
 
+### AI Coach
+
+- **The AI Coach knows your mana curve.** Game reviews, sideboard plans and losses reviews
+  now tell the AI your deck's mana curve, average cost and land count.
+
 ### Brawl in Review and the AI Coach
 
 - **Review shows the commanders.** A Brawl game's card and its Game details show your

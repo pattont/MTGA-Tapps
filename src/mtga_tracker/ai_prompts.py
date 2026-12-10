@@ -1,7 +1,8 @@
 """What an AI Coach request sends: the system message and the game's record as text.
 
 ``build_game_prompt`` turns one finished game into the user message: the
-format and result, both decks' names, the submitted list and the swaps, the
+format and result, both decks' names, the submitted list with its mana
+curve (``mana_curve_line``, costs from the card table only) and the swaps, the
 hands and draws, draw quality, the opponent's cards, the printed log by turn
 with life totals, the rules text of the cards in the game (Arena's local card
 database), the player's note and tags, and the question.
@@ -191,6 +192,65 @@ def _card_line(text: Any) -> str:
         parts.append("(land)")
     body = " / ".join(" ".join(line.split()) for line in text.texts) or "no rules text"
     return f"{' '.join(parts)}: {body}"
+
+
+# --------------------------------------------------------------------------
+# The mana curve
+
+#: Mana values from this one up share a bucket, written "7+".
+CURVE_TOP = 7
+
+
+def mana_curve_line(cards: Iterable[Dict[str, Any]], *, label: str = "Mana curve") -> Optional[str]:
+    """One line for a main deck's mana curve, or None with no nonland card of
+    known cost (an empty or all-land list).
+
+    Each card is a dict: ``quantity``, ``land`` (True for a land), ``mana_value``
+    (None when not known: local card table only, never looked up online) and
+    ``zone`` ("deck" when left out; "commander" counts, "sideboard" is left
+    out). The buckets that hold cards in order, 7 and up as "7+", the average
+    over the nonland copies with a known cost, the lands against every card,
+    and how many nonland cards had no known cost:
+
+    ``Mana curve (nonland cards by mana value): 1: 11, 2: 11, 3: 11, 4: 3.
+    Average 2.17. Lands: 24 of 60 cards.``"""
+    buckets: Dict[int, int] = {}
+    total = lands = unknown = known = 0
+    value_sum = 0.0
+    for card in cards:
+        if str(card.get("zone") or "deck") == "sideboard":
+            continue
+        copies = int(card.get("quantity") or 0)
+        if copies <= 0:
+            continue
+        total += copies
+        if card.get("land"):
+            lands += copies
+            continue
+        try:
+            value = float(card["mana_value"]) if card.get("mana_value") is not None else None
+        except (TypeError, ValueError):
+            value = None
+        if value is None or value < 0:
+            unknown += copies
+            continue
+        bucket = min(int(value), CURVE_TOP)
+        buckets[bucket] = buckets.get(bucket, 0) + copies
+        known += copies
+        value_sum += value * copies
+    if not known:
+        return None
+    curve = ", ".join(
+        f"{bucket}{'+' if bucket == CURVE_TOP else ''}: {buckets[bucket]}"
+        for bucket in sorted(buckets)
+    )
+    line = (
+        f"{label} (nonland cards by mana value): {curve}. Average {value_sum / known:.2f}. "
+        f"Lands: {lands} of {total} cards."
+    )
+    if unknown:
+        line += f" {unknown} card{'s' if unknown != 1 else ''} with no known cost left out."
+    return line
 
 
 # --------------------------------------------------------------------------
@@ -567,7 +627,8 @@ def game_prompt_from_detail(
     # Brawl: both commanders' text goes at every cut level.
     commanders = set(_commander_names(me)) | set(_commander_names(opp))
     texts = _card_texts(sorted({_plain(name) for name in seen_names + mulligan_names} | commanders))
-    sections_fixed = _fixed_sections(detail, deck_rows, own_deck, opp_deck)
+    curve = _game_curve(detail, deck_rows, lands or set(), texts)
+    sections_fixed = _fixed_sections(detail, deck_rows, own_deck, opp_deck, curve=curve)
     # A Brawl list is about 99 names: past level 3 its lands go as a count.
     lands_cut: Optional[str] = None
     if commanders:
@@ -658,11 +719,53 @@ def _cut_text(level: int, folded: Sequence[int], *, lands_counted: bool = False)
     return text[0].upper() + text[1:]
 
 
+def _game_curve(
+    detail: Dict[str, Any],
+    deck_rows: Sequence[Tuple[str, str, int]],
+    lands: Set[str],
+    texts: Dict[str, Any],
+) -> Optional[str]:
+    """The mana curve line of the game's submitted main deck (its Brawl
+    commanders in), or None without a list or a known cost. Costs are the
+    game payload's ``card_mana`` (the card table, ``_card_mana_map``); a land
+    is stored with the type Land or has the card text's ``land``."""
+    main = [(name, quantity) for zone, name, quantity in deck_rows if zone == "deck"]
+    if not main:
+        return None
+    mana = detail.get("card_mana") or {}
+
+    def value(name: str) -> Any:
+        for key in (name, _plain(name)):
+            entry = mana.get(key)
+            if isinstance(entry, dict) and entry.get("mana_value") is not None:
+                return entry["mana_value"]
+        return None
+
+    unread = sorted({_plain(name) for name, _q in main if name not in lands} - set(texts))
+    more = _card_texts(unread) if unread else {}
+
+    def is_land(name: str) -> bool:
+        text = texts.get(_plain(name)) or more.get(_plain(name))
+        return name in lands or bool(text is not None and text.land)
+
+    cards = [
+        {"quantity": quantity, "land": is_land(name), "mana_value": value(name)}
+        for name, quantity in main
+    ]
+    cards += [
+        {"quantity": 1, "land": False, "mana_value": value(name), "zone": "commander"}
+        for name in _commander_names(detail.get("player") or {})
+    ]
+    return mana_curve_line(cards)
+
+
 def _fixed_sections(
     detail: Dict[str, Any],
     deck_rows: Sequence[Tuple[str, str, int]],
     own_deck: str,
     opp_deck: str,
+    *,
+    curve: Optional[str] = None,
 ) -> Dict[str, str]:
     game = detail.get("game") or {}
     me = detail.get("player") or {}
@@ -713,6 +816,8 @@ def _fixed_sections(
         list_lines.append(f"Commander: {'; '.join(commanders)}")
     list_lines.append(f"Main ({main_total}): {main}" if main else "Main: not recorded")
     list_lines.append(f"Sideboard ({side_total}): {side}" if side else "Sideboard: none")
+    if curve:
+        list_lines.append(curve)
     swaps = detail.get("sideboard_changes") or {}
     if number and int(number) > 1 and (swaps.get("added") or swaps.get("removed")):
         added = "; ".join(_plain(str(x)) for x in swaps.get("added") or []) or "nothing"
@@ -910,6 +1015,7 @@ __all__ = [
     "build_losses_prompt",
     "build_sideboard_prompt",
     "clean_question",
+    "mana_curve_line",
     "question_is_note",
     "preview_text",
     "tokens_for",

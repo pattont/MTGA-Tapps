@@ -27,6 +27,7 @@ Your deck: Test Deck Alpha (60 cards). Opponent's deck: not named (a name from t
 YOUR LIST
 Main (60): 3 Abandon Attachments; 4 Accumulate Wisdom; 4 Combustion Technique; 4 Firebending Lesson; 4 Gran-Gran; 4 Great Hall of the Biblioplex; 3 Hallowed Fountain; 2 Iroh's Demonstration; 3 Island; 2 It'll Quench Ya!; 4 Jeskai Revelation; 1 Mistrise Village; 3 Riverpyre Verge; 3 Spirebluff Canal; 4 Steam Vents; 3 Stock Up; 2 Sundown Pass; 4 Tablet of Discovery; 2 Thor, God of Thunder; 1 Three Steps Ahead
 Sideboard (15): 2 Avengers Disassembled; 1 Day of Judgment; 2 Emeritus of Ideation; 2 Flashfreeze; 1 Ghost Vacuum; 4 Price of Freedom; 1 Soul-Guide Lantern; 1 Spell Pierce; 1 Spell Snare
+Mana curve (nonland cards by mana value): 1: 9, 2: 15, 3: 7, 5: 2, 7+: 4. Average 2.65. Lands: 23 of 60 cards.
 
 OPENING
 Mulligans: 1.

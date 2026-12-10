@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from mtga_tracker import ai_prompts, name_scrub
+from mtga_tracker import ai_losses, ai_prompts, ai_sideboard, name_scrub
 from mtga_tracker.card_database import CardDatabase
 from tests.ai_game_fixtures import (
     OPPONENT_NAME,
@@ -794,6 +794,9 @@ def test_the_losses_prompt_reads_in_a_fixed_number_of_statements(tmp_path, monke
         return len(counted), len(data)
 
     monkeypatch.setattr(sqlite3, "connect", counting_connect)
+    # The first prompt also loads Arena's card database once (the mana
+    # curve's land check reads card text); it is kept for every prompt after.
+    _losses_prompt(db_path, n=5)
     # Before the background pass has stored the games' derived rows...
     assert reads(5) == reads(20)
     # ...and after it, as a history normally is.
@@ -803,3 +806,172 @@ def test_the_losses_prompt_reads_in_a_fixed_number_of_statements(tmp_path, monke
     five, twenty = reads(5), reads(20)
     assert five == twenty
     assert twenty[1] < 12, counted
+
+
+# --- the mana curve -------------------------------------------------------------
+
+
+def _card(quantity, mana_value, land=False, zone=None):
+    card = {"quantity": quantity, "mana_value": mana_value, "land": land}
+    if zone:
+        card["zone"] = zone
+    return card
+
+
+def test_the_mana_curve_line():
+    cards = [
+        _card(11, 1),
+        _card(8, 2),
+        _card(3, 2.0),
+        _card(11, 3),
+        _card(3, 4),
+        _card(24, None, land=True),
+    ]
+    assert ai_prompts.mana_curve_line(cards) == (
+        "Mana curve (nonland cards by mana value): 1: 11, 2: 11, 3: 11, 4: 3. "
+        "Average 2.17. Lands: 24 of 60 cards."
+    )
+
+
+def test_the_mana_curve_puts_seven_and_up_together_and_skips_empty_buckets():
+    line = ai_prompts.mana_curve_line(
+        [_card(3, 0), _card(4, 7), _card(1, 9), _card(1, 12), _card(20, 0, land=True)]
+    )
+    assert line == (
+        "Mana curve (nonland cards by mana value): 0: 3, 7+: 6. Average 5.44. "
+        "Lands: 20 of 29 cards."
+    )
+
+
+def test_the_mana_curve_leaves_out_cards_with_no_known_cost():
+    line = ai_prompts.mana_curve_line([_card(4, 2), _card(3, None), _card(17, None, land=True)])
+    assert line == (
+        "Mana curve (nonland cards by mana value): 2: 4. Average 2.00. "
+        "Lands: 17 of 24 cards. 3 cards with no known cost left out."
+    )
+    one = ai_prompts.mana_curve_line([_card(4, 2), _card(1, None)])
+    assert one.endswith(" 1 card with no known cost left out.")
+
+
+def test_the_mana_curve_counts_the_commander_and_not_the_sideboard():
+    main = [_card(60, 3), _card(39, None, land=True)]
+    with_commander = ai_prompts.mana_curve_line(main + [_card(1, 5, zone="commander")])
+    assert with_commander == (
+        "Mana curve (nonland cards by mana value): 3: 60, 5: 1. Average 3.03. "
+        "Lands: 39 of 100 cards."
+    )
+    sideboard = [_card(15, 1, zone="sideboard"), _card(2, None, land=True, zone="sideboard")]
+    assert ai_prompts.mana_curve_line(main + sideboard) == ai_prompts.mana_curve_line(main)
+
+
+def test_no_mana_curve_without_a_nonland_card_of_known_cost():
+    assert ai_prompts.mana_curve_line([]) is None
+    assert ai_prompts.mana_curve_line([_card(24, 0, land=True), _card(36, None)]) is None
+    assert ai_prompts.mana_curve_line([_card(4, 2, zone="sideboard")]) is None
+
+
+def test_the_mana_curve_takes_a_label():
+    line = ai_prompts.mana_curve_line([_card(1, 1)], label="Mana curve of your newest list")
+    assert line.startswith("Mana curve of your newest list (nonland cards by mana value): 1: 1.")
+
+
+GAME_CURVE = (
+    "Mana curve (nonland cards by mana value): 1: 9, 2: 15, 3: 7, 5: 2, 7+: 4. "
+    "Average 2.65. Lands: 23 of 60 cards."
+)
+
+
+def test_the_game_prompt_has_the_curve_in_your_list_at_every_level(game):
+    db_path, game_id = game
+    for level in range(ai_prompts.MAX_CUT_LEVEL + 1):
+        user = _build_prompt(db_path, game_id, level=level).user
+        your_list = next(block for block in user.split("\n\n") if block.startswith("YOUR LIST"))
+        lines = your_list.splitlines()
+        assert lines[-1] == GAME_CURVE, level
+        assert lines[-2].startswith("Sideboard ("), level
+        assert user.count("Mana curve") == 1
+
+
+def test_the_game_prompt_has_no_curve_without_costs_or_a_list(game):
+    db_path, game_id = game
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE cards SET mana_value = NULL")
+    assert "Mana curve" not in _build_prompt(db_path, game_id).user
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE cards SET mana_value = 1")
+        conn.execute("DELETE FROM game_deck_cards")
+    user = _build_prompt(db_path, game_id).user
+    assert "Main: not recorded" in user and "Mana curve" not in user
+
+
+def _costs(db_path, costs=None):
+    """Mana costs in the card table, as Arena's card DB backfill writes them."""
+    costs = costs or {"Llanowar Elves": ("{G}", 1), "Cut Down": ("{B}", 1)}
+    costs = {**costs, "Requiting Hex": costs.get("Requiting Hex", ("{1}{B}", 2))}
+    with sqlite3.connect(db_path) as conn:
+        for name, (cost, value) in costs.items():
+            conn.execute(
+                "INSERT OR IGNORE INTO cards (name, first_seen_at) VALUES (?, '2026-01-01')",
+                (name,),
+            )
+            conn.execute(
+                "UPDATE cards SET mana_cost = ?, mana_value = ? WHERE name = ?",
+                (cost, value, name),
+            )
+
+
+#: The sideboard and losses fixtures' main deck: 4 Elves (1), 2 Cut Down (1),
+#: 2 Requiting Hex (2) and 22 Forest.
+LIST_CURVE = "(nonland cards by mana value): 1: 6, 2: 2. Average 1.25. Lands: 22 of 30 cards."
+
+
+def test_the_sideboard_prompt_ends_the_main_deck_with_its_curve(tmp_path, monkeypatch):
+    db_path = _sideboard_db(tmp_path, monkeypatch)
+    _costs(db_path)
+    for level in range(ai_sideboard.MAX_CUT_LEVEL + 1):
+        user = _sideboard_prompt(db_path, level=level).user
+        assert (
+            "YOUR MAIN DECK (30)\n4 Llanowar Elves; 2 Cut Down; 2 Requiting Hex; 22 Forest\n"
+            f"Mana curve {LIST_CURVE}\nYOUR SIDEBOARD (5)\n"
+        ) in user, level
+    # A land stored without the type Land is told by its card text.
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE game_deck_cards SET type_category = 'Other' WHERE display_name = 'Forest'"
+        )
+    assert f"Mana curve {LIST_CURVE}" in _sideboard_prompt(db_path).user
+
+
+def test_the_sideboard_prompt_has_no_curve_without_costs(tmp_path, monkeypatch):
+    db_path = _sideboard_db(tmp_path, monkeypatch)
+    user = _sideboard_prompt(db_path).user
+    assert "Mana curve" not in user
+    assert "22 Forest\nYOUR SIDEBOARD (5)\n" in user
+
+
+def test_the_losses_prompt_gives_the_newest_lists_curve_once(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch)
+    _costs(db_path)
+    for level in range(ai_losses.MAX_CUT_LEVEL + 1):
+        user = _losses_prompt(db_path, level=level).user
+        assert user.startswith(
+            "DECK: Golgari Midrange. Your record with it: 4-12 in 16 games.\n"
+            f"Mana curve of your newest list {LIST_CURVE}\n"
+            "The 10 most recent losses of 12, newest first."
+        ), level
+        assert user.count("Mana curve") == 1
+    against = _losses_prompt(db_path, n=5, opponent=["Mono-Red Aggro"]).user
+    assert against.startswith(
+        f"DECK: Golgari Midrange.\nMana curve of your newest list {LIST_CURVE}\nOPPONENT DECK:"
+    )
+
+
+def test_the_losses_prompt_has_no_curve_without_a_list_or_costs(tmp_path, monkeypatch):
+    db_path = _losses_db(tmp_path, monkeypatch)
+    assert "Mana curve" not in _losses_prompt(db_path).user
+    _costs(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DELETE FROM game_deck_cards")
+    user = _losses_prompt(db_path).user
+    assert "Mana curve" not in user
+    assert "Your record with it: 4-12 in 16 games.\nThe 10 most recent losses" in user
