@@ -62,8 +62,10 @@ export function StreamApp({ options }: { options: StreamOptions }) {
     document.title = options.widget ? `${PRODUCT_NAME} – ${options.widget}` : `${PRODUCT_NAME} – Stream Kit`;
   }, [options.preview, options.widget]);
   const style = { '--sk-scale': options.scale / 100 } as CSSProperties;
+  // Colorblind swaps the meaning colors (stream.css, the end of the file); standard sets nothing.
+  const palette = options.palette === 'colorblind' ? 'colorblind' : undefined;
   return (
-    <div className={`sk sk-bg-${options.bg}`} style={style}>
+    <div className={`sk sk-bg-${options.bg}`} data-palette={palette} style={style}>
       <Widget options={options} />
     </div>
   );

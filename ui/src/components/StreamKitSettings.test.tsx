@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PALETTE_STORAGE_KEY } from '../palette';
+import { WIDGETS } from '../stream/options';
 import { StreamKitSettings } from './StreamKitSettings';
 
 const ORIGIN = 'http://127.0.0.1:8765';
@@ -154,6 +156,44 @@ describe('StreamKitSettings', () => {
       `${ORIGIN}/stream.html?widget=break&title=Back+soon%21&hide=rank`,
     );
     expect(within(intermission).getByText('560 × 308')).toBeInTheDocument();
+  });
+
+  it('sets the colors of every widget at once, and remembers them', () => {
+    const { unmount } = render(<StreamKitSettings origin={ORIGIN} />);
+    const colors = screen.getByLabelText('Colors');
+    expect(colors).toHaveValue('standard');
+    expect(screen.getByText(/Applies to every widget\. Copy the links again after changing it/)).toBeInTheDocument();
+    fireEvent.change(within(screen.getByRole('article', { name: 'Deck tracker' })).getByLabelText('Order'), {
+      target: { value: 'odds' },
+    });
+    fireEvent.change(colors, { target: { value: 'colorblind' } });
+    for (const widget of WIDGETS) {
+      expect(link(widget.title).value).toContain('palette=colorblind');
+    }
+    expect(link('Deck tracker').value).toBe(`${ORIGIN}/stream.html?widget=deck&palette=colorblind&sort=odds`);
+    const deck = screen.getByRole('article', { name: 'Deck tracker' });
+    expect(within(deck).getByRole('link', { name: /Preview/ })).toHaveAttribute(
+      'href',
+      `${ORIGIN}/stream.html?widget=deck&palette=colorblind&sort=odds&demo=1&preview=1`,
+    );
+    // Saved with the page's other choices, so a preview tab follows it.
+    expect(JSON.parse(localStorage.getItem('mtga-stream-kit') ?? '{}')).toMatchObject({ palette: 'colorblind' });
+
+    unmount();
+    render(<StreamKitSettings origin={ORIGIN} />);
+    expect(screen.getByLabelText('Colors')).toHaveValue('colorblind');
+    expect(link('Record').value).toBe(`${ORIGIN}/stream.html?widget=record&palette=colorblind`);
+  });
+
+  it('starts from the dashboard’s palette until colors are picked here', () => {
+    localStorage.setItem(PALETTE_STORAGE_KEY, 'colorblind');
+    render(<StreamKitSettings origin={ORIGIN} />);
+    expect(screen.getByLabelText('Colors')).toHaveValue('colorblind');
+    expect(link('Matchup').value).toBe(`${ORIGIN}/stream.html?widget=matchup&palette=colorblind`);
+    // Nothing is stored for the page until a choice is made on it.
+    expect(JSON.parse(localStorage.getItem('mtga-stream-kit') ?? '{}').palette).toBeUndefined();
+    fireEvent.change(screen.getByLabelText('Colors'), { target: { value: 'standard' } });
+    expect(link('Matchup').value).toBe(`${ORIGIN}/stream.html?widget=matchup`);
   });
 
   it('copies a link', async () => {

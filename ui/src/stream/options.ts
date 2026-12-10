@@ -20,6 +20,8 @@ export type Background = 'solid' | 'glass' | 'none';
 export type DeckSort = 'mana' | 'odds' | 'name';
 export type SpotlightWho = 'both' | 'opponent' | 'you';
 export type SideboardPlace = 'right' | 'left' | 'below' | 'off';
+/** Colors for every widget: `colorblind` shows wins in blue (losses stay red) and swaps the type colors. */
+export type StreamPalette = 'standard' | 'colorblind';
 
 /**
  * Each widget's optional parts, in display order, with their Settings label.
@@ -130,6 +132,8 @@ export interface StreamOptions {
   hide: string[];
   /** Intermission card: its heading. */
   title: string;
+  /** Every widget's colors; set once for the whole Stream Kit page. */
+  palette: StreamPalette;
 }
 
 export interface WidgetInfo {
@@ -302,14 +306,23 @@ export const DEFAULT_OPTIONS: StreamOptions = {
   count: 10,
   hide: [],
   title: 'Be right back',
+  palette: 'standard',
 };
 
-/** Options every widget reads. */
+/** Look options a widget reads unless it lists its own `shared`. */
 const COMMON: Array<keyof StreamOptions> = ['scale', 'bg', 'brand'];
+
+/** Options every widget reads, whatever its `shared` says. */
+const EVERY_WIDGET: Array<keyof StreamOptions> = ['palette'];
+
+/** The options a widget's link may carry, in link order. */
+function linkOptions(widget: WidgetInfo): Array<keyof StreamOptions> {
+  return [...(widget.shared ?? COMMON), ...EVERY_WIDGET, ...widget.options];
+}
 
 /** Whether a widget's link carries an option (its own, or one of the shared look options it reads). */
 export function readsOption(widget: WidgetInfo, key: keyof StreamOptions): boolean {
-  return [...(widget.shared ?? COMMON), ...widget.options].includes(key);
+  return linkOptions(widget).includes(key);
 }
 
 const SCALE_RANGE: [number, number] = [50, 300];
@@ -383,6 +396,7 @@ export function parseStreamOptions(search: string): StreamOptions {
     count: bounded(params.get('count'), COUNT_RANGE, d.count),
     hide: hiddenParts(params, known),
     title: text(params.get('title'), d.title),
+    palette: pick(params.get('palette'), ['standard', 'colorblind'] as const, d.palette),
   };
 }
 
@@ -405,7 +419,7 @@ export function streamUrl(
   const params = new URLSearchParams({ widget });
   const merged = { ...DEFAULT_OPTIONS, ...options };
   const info = widgetInfo(widget);
-  for (const key of [...(info.shared ?? COMMON), ...info.options]) {
+  for (const key of linkOptions(info)) {
     if (encode(merged[key]) !== encode(DEFAULT_OPTIONS[key])) {
       params.set(key, encode(merged[key]));
     }

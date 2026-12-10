@@ -39,6 +39,12 @@ describe('StreamApp', () => {
     const root = container.querySelector('.sk') as HTMLElement;
     expect(root).toHaveClass('sk-bg-glass');
     expect(root.style.getPropertyValue('--sk-scale')).toBe('1.5');
+    expect(root).not.toHaveAttribute('data-palette');
+  });
+
+  it('marks the root for the colorblind palette', () => {
+    const { container } = renderWidget('?widget=record&demo=1&palette=colorblind');
+    expect(container.querySelector('.sk')).toHaveAttribute('data-palette', 'colorblind');
   });
 });
 

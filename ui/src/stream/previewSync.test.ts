@@ -1,10 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PALETTE_STORAGE_KEY } from '../palette';
 import { STREAM_KIT_STORAGE_KEY, savedOptionsFor, usePreviewOptions } from './previewSync';
 
 function saveFromAnotherTab(value: unknown) {
   window.dispatchEvent(new StorageEvent('storage', { key: STREAM_KIT_STORAGE_KEY, newValue: JSON.stringify(value) }));
 }
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 afterEach(() => {
   window.history.replaceState(null, '', '/');
@@ -25,6 +30,23 @@ describe('preview sync', () => {
     act(() => saveFromAnotherTab({ shared: { scale: 125 }, widgets: { record: { period: 'today', hide: ['rank', 'deck'] } } }));
     expect(result.current).toMatchObject({ hide: ['rank', 'deck'], scale: 125, demo: true, preview: true });
     expect(window.location.search).toBe('?widget=record&scale=125&hide=rank%2Cdeck&demo=1&preview=1');
+  });
+
+  it('takes the page’s palette, else the dashboard’s', () => {
+    expect(savedOptionsFor(JSON.stringify({ shared: {}, widgets: {}, palette: 'colorblind' }), 'deck')?.palette).toBe('colorblind');
+    expect(savedOptionsFor(JSON.stringify({ shared: {}, widgets: {} }), 'deck')?.palette).toBe('standard');
+    localStorage.setItem(PALETTE_STORAGE_KEY, 'colorblind');
+    expect(savedOptionsFor(JSON.stringify({ shared: {}, widgets: {} }), 'deck')?.palette).toBe('colorblind');
+    // A choice made on the Stream Kit page wins over the dashboard's.
+    expect(savedOptionsFor(JSON.stringify({ shared: {}, widgets: {}, palette: 'standard' }), 'deck')?.palette).toBe('standard');
+  });
+
+  it('follows the Colors choice while it is a preview', () => {
+    const { result } = renderHook(() => usePreviewOptions('?widget=lands&demo=1&preview=1'));
+    expect(result.current.palette).toBe('standard');
+    act(() => saveFromAnotherTab({ shared: {}, widgets: {}, palette: 'colorblind' }));
+    expect(result.current.palette).toBe('colorblind');
+    expect(window.location.search).toBe('?widget=lands&palette=colorblind&demo=1&preview=1');
   });
 
   it('never changes a real (OBS) source', () => {

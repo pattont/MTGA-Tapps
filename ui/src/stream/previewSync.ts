@@ -6,16 +6,36 @@
  */
 
 import { useEffect, useState } from 'react';
-import { DEFAULT_OPTIONS, parseStreamOptions, streamUrl, type StreamOptions, type WidgetId } from './options';
+import { readPalette } from '../palette';
+import {
+  DEFAULT_OPTIONS,
+  parseStreamOptions,
+  streamUrl,
+  type StreamOptions,
+  type StreamPalette,
+  type WidgetId,
+} from './options';
 
 export const STREAM_KIT_STORAGE_KEY = 'mtga-stream-kit';
+
+/**
+ * The page's Colors choice: the saved one, else the dashboard's palette
+ * (the same browser's localStorage), so a page nobody has set follows it.
+ */
+export function streamPalette(saved: unknown): StreamPalette {
+  return saved === 'standard' || saved === 'colorblind' ? saved : readPalette();
+}
 
 /** One widget's options from the saved Settings choices, or null when there are none. */
 export function savedOptionsFor(raw: string | null, widget: WidgetId): StreamOptions | null {
   try {
-    const saved = JSON.parse(raw ?? 'null') as { shared?: Partial<StreamOptions>; widgets?: Record<string, Partial<StreamOptions>> } | null;
+    const saved = JSON.parse(raw ?? 'null') as {
+      shared?: Partial<StreamOptions>;
+      widgets?: Record<string, Partial<StreamOptions>>;
+      palette?: unknown;
+    } | null;
     if (!saved || typeof saved !== 'object') return null;
-    return { ...DEFAULT_OPTIONS, ...saved.shared, ...saved.widgets?.[widget] };
+    return { ...DEFAULT_OPTIONS, ...saved.shared, ...saved.widgets?.[widget], palette: streamPalette(saved.palette) };
   } catch {
     return null;
   }

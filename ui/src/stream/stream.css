@@ -34,10 +34,22 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
 .sk {
   --sk-text: #f4f2ec;
   --sk-muted: rgba(244, 242, 236, 0.66);
+  /* Every colour that carries a meaning is a variable, so the colorblind
+     palette at the end of this file can swap it. The -rgb triplets draw
+     the tints. */
   --sk-win: #63d297;
+  --sk-win-rgb: 99, 210, 151;
   --sk-loss: #f07373;
   --sk-play: #2bb3a3;
   --sk-draw: #a184e8;
+  /* The deck tracker's and the opponent's cards' type stripes (.sk-type-*). */
+  --sk-stripe-creature: #6fbf73;
+  --sk-stripe-walker: #e6b84a;
+  --sk-stripe-instant: #5aa9e6;
+  --sk-stripe-sorcery: #e2685b;
+  --sk-stripe-ench: #b98be0;
+  --sk-stripe-artifact: #a8b0ba;
+  --sk-stripe-land: #b59a6d;
   box-sizing: border-box;
   padding: 0.4em;
   color: var(--sk-text);
@@ -306,13 +318,13 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   height: 0.45em;
 }
 
-.sk-type-creature { --sk-type: #6fbf73; }
-.sk-type-walker { --sk-type: #e6b84a; }
-.sk-type-instant { --sk-type: #5aa9e6; }
-.sk-type-sorcery { --sk-type: #e2685b; }
-.sk-type-ench { --sk-type: #b98be0; }
-.sk-type-artifact { --sk-type: #a8b0ba; }
-.sk-type-land { --sk-type: #b59a6d; }
+.sk-type-creature { --sk-type: var(--sk-stripe-creature); }
+.sk-type-walker { --sk-type: var(--sk-stripe-walker); }
+.sk-type-instant { --sk-type: var(--sk-stripe-instant); }
+.sk-type-sorcery { --sk-type: var(--sk-stripe-sorcery); }
+.sk-type-ench { --sk-type: var(--sk-stripe-ench); }
+.sk-type-artifact { --sk-type: var(--sk-stripe-artifact); }
+.sk-type-land { --sk-type: var(--sk-stripe-land); }
 
 .sk-foot {
   display: flex;
@@ -497,7 +509,7 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
 }
 
 .sk-result-win {
-  background: rgba(99, 210, 151, 0.2);
+  background: rgba(var(--sk-win-rgb), 0.2);
   color: var(--sk-win);
 }
 
@@ -656,6 +668,16 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   --success: #7bd88f;
   --danger: #f28b82;
   --hairline: rgba(255, 255, 255, 0.09);
+  /* As overlay/src/styles.css's top block names them; the colorblind
+     palette at the end of this file swaps them as the overlay does. */
+  --success-rgb: 123, 216, 143;
+  --nm-land: #7bd88f;
+  --nm-creature: #e8b86d;
+  --nm-instant: #8ab4f8;
+  --nm-sorcery: #b79df7;
+  --nm-ench: #d48fe8;
+  --nm-artifact: #b8c4d0;
+  --nm-walker: #f0a58f;
   --band: 58px;
   /* The source's height in the panel's own (zoomed) pixels, less the page's padding. */
   --sko-fit: calc(100vh / var(--sk-scale, 1) - 12px);
@@ -769,7 +791,7 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
 }
 
 .sko .plan-g.w {
-  background: rgba(123, 216, 143, 0.22);
+  background: rgba(var(--success-rgb), 0.22);
   color: var(--success);
 }
 
@@ -926,7 +948,7 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   gap: 5px;
   padding: 5px 8px;
   border-bottom: 1px solid var(--hairline);
-  background: linear-gradient(90deg, rgba(123, 216, 143, 0.07), transparent);
+  background: linear-gradient(90deg, rgba(var(--success-rgb), 0.07), transparent);
 }
 
 .sko .lands .t {
@@ -1151,13 +1173,13 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   color: var(--subtle);
 }
 
-.sko .nm.land { color: #7bd88f; }
-.sko .nm.creature { color: #e8b86d; }
-.sko .nm.instant { color: #8ab4f8; }
-.sko .nm.sorcery { color: #b79df7; }
-.sko .nm.ench { color: #d48fe8; }
-.sko .nm.artifact { color: #b8c4d0; }
-.sko .nm.walker { color: #f0a58f; }
+.sko .nm.land { color: var(--nm-land); }
+.sko .nm.creature { color: var(--nm-creature); }
+.sko .nm.instant { color: var(--nm-instant); }
+.sko .nm.sorcery { color: var(--nm-sorcery); }
+.sko .nm.ench { color: var(--nm-ench); }
+.sko .nm.artifact { color: var(--nm-artifact); }
+.sko .nm.walker { color: var(--nm-walker); }
 .sko .nm.other { color: var(--muted); }
 
 .sko.names-white .row:not(.fold-row) .nm,
@@ -1355,6 +1377,9 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   --sk-gold: #f0c66c;
   --sk-gold-soft: #f7dfa6;
   --sk-flood: #7fb0e8;
+  /* The land meter's normal zone (overlay/src/styles.css --zone-normal). */
+  --sk-zone-normal: #8fe3b5;
+  --sk-zone-normal-rgb: 99, 210, 151;
   --sk-hair: rgba(255, 255, 255, 0.08);
   --sk-tile: rgba(255, 255, 255, 0.05);
 }
@@ -1951,8 +1976,8 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
 /* Land meter */
 
 .lm {
-  --lm-c: #8fe3b5;
-  --lm-bg: rgba(99, 210, 151, 0.16);
+  --lm-c: var(--sk-zone-normal);
+  --lm-bg: rgba(var(--sk-zone-normal-rgb), 0.16);
   width: 100%;
   max-width: 26em;
 }
@@ -2450,4 +2475,40 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------
+ * Colorblind palette (the `palette=colorblind` link option, set once on the
+ * Stream Kit page for every widget; StreamApp puts data-palette on .sk).
+ * The in-game overlay's values (overlay/src/styles.css, .root[data-palette]):
+ * wins in blue, losses still red, card types from the Okabe-Ito set, the
+ * land meter's normal zone a light neutral (its word says which zone it
+ * is). Play and draw always carry a word, so they stay.
+ * ---------------------------------------------------------------------- */
+
+.sk[data-palette='colorblind'] {
+  --sk-win: #6db3ff;
+  --sk-win-rgb: 109, 179, 255;
+  --sk-stripe-land: #2fc79a;
+  --sk-stripe-creature: #f0e442;
+  --sk-stripe-instant: #6cc4f2;
+  --sk-stripe-sorcery: #dd8ebd;
+  --sk-stripe-ench: #f7c1e0;
+  --sk-stripe-artifact: #b8c4d0;
+  --sk-stripe-walker: #ff8a4c;
+  --sk-zone-normal: #cfd8e3;
+  --sk-zone-normal-rgb: 207, 216, 227;
+}
+
+/* The full overlay sets its own variables on .sko, so they are swapped there. */
+.sk[data-palette='colorblind'] .sko {
+  --success: #6db3ff;
+  --success-rgb: 109, 179, 255;
+  --nm-land: #2fc79a;
+  --nm-creature: #f0e442;
+  --nm-instant: #6cc4f2;
+  --nm-sorcery: #dd8ebd;
+  --nm-ench: #f7c1e0;
+  --nm-artifact: #b8c4d0;
+  --nm-walker: #ff8a4c;
 }

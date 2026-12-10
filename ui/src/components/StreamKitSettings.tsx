@@ -11,10 +11,11 @@ import {
   streamUrl,
   widgetSize,
   type StreamOptions,
+  type StreamPalette,
   type WidgetId,
   type WidgetInfo,
 } from '../stream/options';
-import { STREAM_KIT_STORAGE_KEY } from '../stream/previewSync';
+import { STREAM_KIT_STORAGE_KEY, streamPalette } from '../stream/previewSync';
 import { Section } from './Section';
 
 /**
@@ -38,6 +39,11 @@ interface Saved {
    */
   shared: Shared;
   widgets: PerWidget;
+  /**
+   * Colors for every widget at once. Left out until picked here: the page
+   * then follows the dashboard's palette (streamPalette).
+   */
+  palette?: StreamPalette;
 }
 
 function loadSaved(): Saved {
@@ -45,7 +51,8 @@ function loadSaved(): Saved {
   try {
     const parsed = JSON.parse(localStorage.getItem(STREAM_KIT_STORAGE_KEY) ?? 'null') as Partial<Saved> | null;
     if (!parsed || typeof parsed !== 'object') return fallback;
-    return { shared: { ...fallback.shared, ...parsed.shared }, widgets: { ...parsed.widgets } };
+    const palette = parsed.palette === 'standard' || parsed.palette === 'colorblind' ? parsed.palette : undefined;
+    return { shared: { ...fallback.shared, ...parsed.shared }, widgets: { ...parsed.widgets }, ...(palette ? { palette } : {}) };
   } catch {
     return fallback;
   }
@@ -472,11 +479,32 @@ export function StreamKitSettings({ origin = window.location.origin }: { origin?
     }
   }, [saved]);
 
+  const palette = streamPalette(saved.palette);
+
   const setWidget = (id: WidgetId, patch: Partial<StreamOptions>) =>
     setSaved((current) => ({ ...current, widgets: { ...current.widgets, [id]: { ...current.widgets[id], ...patch } } }));
 
   return (
     <>
+      <Section
+        id="stream-kit-colors"
+        title="Colors for every widget"
+        description="Applies to every widget. Copy the links again after changing it: a source in OBS keeps the link it was given."
+      >
+        <div className="stream-kit-start">
+          <div className="stream-kit-options stream-kit-palette">
+            <Select
+              label="Colors"
+              value={palette}
+              choices={[
+                ['standard', 'Standard'],
+                ['colorblind', 'Colorblind'],
+              ]}
+              onChange={(next) => setSaved((current) => ({ ...current, palette: next }))}
+            />
+          </div>
+        </div>
+      </Section>
       <Section
         id="stream-kit-start"
         title="Getting started"
@@ -542,7 +570,7 @@ export function StreamKitSettings({ origin = window.location.origin }: { origin?
                   key={id}
                   widget={widget}
                   origin={origin}
-                  options={{ ...DEFAULT_OPTIONS, ...saved.shared, ...saved.widgets[id] }}
+                  options={{ ...DEFAULT_OPTIONS, ...saved.shared, ...saved.widgets[id], palette }}
                   onChange={(patch) => setWidget(id, patch)}
                 />
               );

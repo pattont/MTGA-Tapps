@@ -36,7 +36,15 @@ describe('parseStreamOptions', () => {
       count: 10,
       hide: [],
       title: 'Be right back',
+      palette: 'standard',
     });
+  });
+
+  it('reads the palette, and anything else as standard', () => {
+    expect(parseStreamOptions('?widget=record&palette=colorblind').palette).toBe('colorblind');
+    expect(parseStreamOptions('?widget=record&palette=standard').palette).toBe('standard');
+    expect(parseStreamOptions('?widget=record&palette=purple').palette).toBe('standard');
+    expect(parseStreamOptions('?widget=record').palette).toBe('standard');
   });
 
   it('reads hidden parts and text options', () => {
@@ -125,6 +133,25 @@ describe('streamUrl', () => {
   it('adds demo and preview for the Settings preview link', () => {
     expect(streamUrl('http://x', 'spotlight', { seconds: 5 }, { demo: true, preview: true })).toBe(
       'http://x/stream.html?widget=spotlight&seconds=5&demo=1&preview=1',
+    );
+  });
+});
+
+describe('palette in links', () => {
+  it('leaves the standard palette out of every widget’s link, so old links are unchanged', () => {
+    for (const widget of WIDGETS) {
+      expect(streamUrl('http://x', widget.id, { palette: 'standard' })).toBe(`http://x/stream.html?widget=${widget.id}`);
+    }
+  });
+
+  it('writes colorblind into every widget’s link and reads it back', () => {
+    for (const widget of WIDGETS) {
+      const url = streamUrl('http://x', widget.id, { palette: 'colorblind' });
+      expect(url).toBe(`http://x/stream.html?widget=${widget.id}&palette=colorblind`);
+      expect(parseStreamOptions(new URL(url).search)).toEqual({ ...DEFAULT_OPTIONS, widget: widget.id, palette: 'colorblind' });
+    }
+    expect(streamUrl('http://x', 'deck', { scale: 150, palette: 'colorblind', sort: 'odds' })).toBe(
+      'http://x/stream.html?widget=deck&scale=150&palette=colorblind&sort=odds',
     );
   });
 });
