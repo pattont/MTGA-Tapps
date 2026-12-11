@@ -21,7 +21,8 @@
   every widget, under Getting started. Pick Colorblind, then copy each widget's link into OBS again.
 - **Colorblind colors in the PDFs.** Every report dialog (the game report and whole match,
   the Deck Report and the Games Report) has Colors: Standard or Colorblind, beside Light and
-  Dark. It starts on the dashboard's own choice each time and you can pick either. With
+  Dark, with a small bubble under it showing the colors before and after. It starts on the
+  dashboard's own choice each time and you can pick either. With
   Colorblind, wins are blue instead of green, losses stay red, and the game report's life
   chart draws your line in blue.
 - **Easier to read in places.** A few text colors were a little too faint to read

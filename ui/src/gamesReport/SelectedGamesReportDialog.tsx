@@ -31,6 +31,7 @@ import {
   selectedScope,
   type SelectedGamesReportOptions,
 } from './selectedGames';
+import { ReportPaletteBubble } from '../share/ReportPaletteBubble';
 import '../coach/coach.css';
 import './gamesReport.css';
 
@@ -148,7 +149,7 @@ export function SelectedGamesReportDialog({
             <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
             <span>
               Summary
-              <small>Record, play and draw, your decks, formats, opponent colors and draw quality on one page</small>
+              <small>Record, play and draw, your decks, formats, opponent colors and draw quality</small>
             </span>
           </label>
           <label className="coach-check">
@@ -227,6 +228,7 @@ export function SelectedGamesReportDialog({
               ))}
             </div>
           </div>
+          <ReportPaletteBubble look={theme} />
         </div>
       </div>
 

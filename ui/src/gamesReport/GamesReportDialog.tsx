@@ -21,6 +21,7 @@ import { readPalette } from '../palette';
 import type { ReportPalette } from '../share/pdf/theme';
 import { gamesReportFileBase, holdsMatches, listPageCount, scopeLine, selectGames, type GamesReportScope, type GamesResult } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
+import { ReportPaletteBubble } from '../share/ReportPaletteBubble';
 import '../coach/coach.css';
 import './gamesReport.css';
 
@@ -202,19 +203,34 @@ export function GamesReportDialog({
           {line}
         </p>
 
-        <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-which`}>
-            Which games
-          </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-which`}>
-            {MODES.map((item) => (
-              <button key={item.value} type="button" aria-pressed={mode === item.value} disabled={busy} onClick={() => setMode(item.value)}>
-                {item.label}
-              </button>
-            ))}
+        {/* Which games and Result share a line; the chosen way's choices sit under both. */}
+        <div className="games-report-which">
+          <div className="coach-field">
+            <span className="coach-field-label" id={`${ids}-which`}>
+              Which games
+            </span>
+            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-which`}>
+              {MODES.map((item) => (
+                <button key={item.value} type="button" aria-pressed={mode === item.value} disabled={busy} onClick={() => setMode(item.value)}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="coach-field">
+            <span className="coach-field-label" id={`${ids}-result`}>
+              Result
+            </span>
+            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-result`}>
+              {RESULTS.map((item) => (
+                <button key={item.value} type="button" aria-pressed={result === item.value} disabled={busy} onClick={() => setResult(item.value)}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
           {mode === 'period' ? (
-            <div className="coach-nested">
+            <div className="coach-nested games-report-which-choices">
               <div className="opponents-section-switch coach-segments" role="group" aria-label="Period">
                 {PERIODS.map((item) => (
                   <button key={String(item.value)} type="button" aria-pressed={period === item.value} disabled={busy} onClick={() => setPeriod(item.value)}>
@@ -236,7 +252,7 @@ export function GamesReportDialog({
               ) : null}
             </div>
           ) : (
-            <div className="coach-nested">
+            <div className="coach-nested games-report-which-choices">
               <div className="opponents-section-switch coach-segments" role="group" aria-label="How many">
                 {NEWEST.map((value) => (
                   <button key={value} type="button" aria-pressed={newest === value} disabled={busy} onClick={() => setNewest(value)}>
@@ -249,19 +265,6 @@ export function GamesReportDialog({
           )}
         </div>
 
-        <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-result`}>
-            Result
-          </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-result`}>
-            {RESULTS.map((item) => (
-              <button key={item.value} type="button" aria-pressed={result === item.value} disabled={busy} onClick={() => setResult(item.value)}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <fieldset className="coach-field coach-checks" disabled={busy || !ready || empty}>
           <legend className="coach-field-label">Include</legend>
           <label className="coach-check">
@@ -270,8 +273,8 @@ export function GamesReportDialog({
               Summary
               <small>
                 {result === 'both'
-                  ? 'Record, play and draw, your decks, formats, opponent colors and draw quality on one page'
-                  : 'Play and draw, mulligans, your decks, formats, opponent colors and draw quality on one page'}
+                  ? 'Record, play and draw, your decks, formats, opponent colors and draw quality'
+                  : 'Play and draw, mulligans, your decks, formats, opponent colors and draw quality'}
               </small>
             </span>
           </label>
@@ -324,6 +327,7 @@ export function GamesReportDialog({
               ))}
             </div>
           </div>
+          <ReportPaletteBubble look={theme} />
         </div>
       </div>
 

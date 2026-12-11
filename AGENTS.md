@@ -1928,7 +1928,9 @@ Primary code paths:
   browser from All Games rows. `GamesReportDialog.tsx` (`{rows: AllGamesRow[], scope:
   {deck?, formatLabel?, days?, since?, until?, opponentColors?}, loadRows(period, signal),
   onClose, returnFocus}`; a `DeckModal` on the coach dialog's classes, `coach.css` plus
-  `gamesReport.css`). Which games is one filter, two ways, never both: a By period |
+  `gamesReport.css`). Which games and Result share one line (`.games-report-which`, the
+  chosen way's choices under both), which is what keeps every state of the dialog from
+  scrolling at 1366x768. Which games is one filter, two ways, never both: a By period |
   Newest games switch with only the chosen one's choices under it (`.coach-nested`). By
   period: 7 / 30 / 90 days / All / From–To (the Deck Report's control; it starts there, on
   the page's period when it is one of those or a From/To range, else on 30 days), every
@@ -2024,8 +2026,8 @@ Primary code paths:
   lives in the URL (`stream/options.ts`: `streamUrl` writes only the widget's own
   non-default options), so the tracker stores nothing; the Stream Kit page
   (`#/stream-kit`, a topbar icon between the theme toggle and Settings;
-  `StreamKitSettings.tsx`, widgets grouped by `options.WIDGET_GROUPS`, whose ids are
-  `nav.streamKitNavItems`' anchors) builds the links and keeps its choices in localStorage.
+  `StreamKitSettings.tsx`, widgets grouped by `options.WIDGET_GROUPS`, headings on the
+  page; its sidebar is only the way back) builds the links and keeps its choices in localStorage.
   Size, background and credit are set per widget (`readsOption`; the full overlay has its
   own background slider); the saved `shared` choices from before are each widget's starting point.
   A `preview=1` page follows those choices live (`stream/previewSync.ts`: the
@@ -2091,7 +2093,7 @@ Primary code paths:
   itself (All Decks, All Games, Challenges, Opponents, Matchup, Settings): AppShell keeps
   it lit (`aria-current="page"`), a click goes to the page's top, and the scroll-spy leaves
   it out. The pages a sidebar tile opens (Live Scoreboard, Review, Replay's list, Deck
-  Finder, Deck Manager) list only "← Back to dashboard": their tile is lit while they are
+  Finder, Deck Manager), and the Stream Kit page, list only "← Back to dashboard": their tile is lit while they are
   open, so they get no entry of their own. A section entry scrolls to its
   section; only on the Overview does the click also write `#<section>` into the address
   (on a `#/...` page that would replace the page's own address).
@@ -3164,7 +3166,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   colorblind swaps `success` / `successBg` / `successBorder` to the theme's win blue, turns the
   AI "unlucky" tag grey and draws the life chart's You line in the `you` blue; every report
   dialog has Colors, Standard | Colorblind, beside Light | Dark, read from `readPalette()` each
-  time it opens, never remembered and never written back; each options type takes `palette`,
+  time it opens, never remembered and never written back, and under it
+  `share/ReportPaletteBubble.tsx`, the "What Colorblind changes" bubble in the PDF's own
+  colors for the look chosen (in the game report's PDF tab it shares Download's line); each options type takes `palette`,
   left out = standard, and each document draws with `reportTheme(model.theme, model.palette)`).
   The replay canvas and the deck picture (`deckShare/pictureComposer.ts`) keep their own palettes
   and do not follow it yet (the Stream Kit has its own `palette` link option, which starts from this choice). The overlay has its own Colorblind setting.

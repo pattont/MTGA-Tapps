@@ -41,6 +41,7 @@ import { videoLengths } from './videoLengths';
 import { useCopied } from './useCopied';
 import { CopyButton, Counter, FieldWarning, XGlyph, XPostField } from './XPostField';
 import { YOUTUBE_UPLOAD_URL, composePost, postCore, validLink, type PostOptions } from './xPost';
+import { ReportPaletteBubble } from './ReportPaletteBubble';
 import './share.css';
 
 type Tab = 'x' | 'youtube' | 'pdf';
@@ -648,6 +649,7 @@ export default function ShareDialog({
                 </button>
               ))}
             </div>
+            <ReportPaletteBubble look={pdfTheme} />
             <button type="button" className="deck-export-button share-pdf-download" disabled={pdfBusy} aria-busy={pdfBusy} onClick={downloadPdf}>
               {pdfBusy ? <span className="share-spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
               {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 /** A square of one color. Give `color`, or a class that sets the background from the theme. */
 export const Swatch = ({ color, className }: { color?: string; className?: string }) => (
@@ -25,11 +25,26 @@ export const PaletteChange = ({ children }: { children: ReactNode }) => (
  * The "What Colorblind changes" bubble beside a Colors choice (Settings →
  * Appearance, the Stream Kit page). `spoken` is the sentence a screen reader
  * gets after the heading; the swatches are decoration. `dark` keeps the
- * widgets' dark in both themes, for colors made for a dark background.
+ * widgets' dark in both themes, for colors made for a dark background; a
+ * report dialog passes its own class and colors (share/ReportPaletteBubble).
  */
-export function PaletteBubble({ spoken, dark = false, children }: { spoken: string; dark?: boolean; children: ReactNode }) {
+export function PaletteBubble({
+  spoken,
+  dark = false,
+  className,
+  style,
+  children,
+}: {
+  spoken: string;
+  dark?: boolean;
+  /** An extra class (a report dialog's look). */
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const classes = ['palette-changes', dark ? 'palette-changes-dark' : '', className ?? ''].filter(Boolean).join(' ');
   return (
-    <div className={dark ? 'palette-changes palette-changes-dark' : 'palette-changes'}>
+    <div className={classes} style={style}>
       <strong>What Colorblind changes</strong>
       <span className="visually-hidden">: {spoken}</span>
       {children}

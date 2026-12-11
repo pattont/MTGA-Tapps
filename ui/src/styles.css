@@ -8857,6 +8857,29 @@ a.match-game-pill:hover {
   color: #7f8c9a;
 }
 
+/* A report dialog's bubble (share/ReportPaletteBubble.tsx): the PDF's own page
+   color and inks for the look chosen, set inline as --palette-* variables. In a
+   wrapping row it takes a line of its own, under the Colors choice. */
+.palette-changes-report {
+  flex: 1 1 100%;
+  border-color: var(--palette-border);
+  background: var(--palette-bg);
+  color: var(--palette-muted);
+}
+
+.palette-changes-report strong {
+  color: var(--palette-text);
+}
+
+.palette-changes-report .palette-change b {
+  color: var(--palette-subtle);
+}
+
+/* The game report's PDF tab: the bubble shares the Download button's line. */
+.share-pdf-row .palette-changes-report {
+  flex: 1 1 320px;
+}
+
 /* Tracker info block on the Settings page. */
 .settings-info {
   display: grid;

@@ -18,7 +18,7 @@
 
 /* A little tighter between fields, so the dialog does not scroll in a 1366x768 window. */
 .games-report-modal .coach-form {
-  gap: 17px;
+  gap: 12px;
 }
 
 /* The foot's note in the 560 px dialogs: the file's name on a line of its own,
@@ -35,4 +35,19 @@
   color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Which games and Result on one line, the chosen way's choices under both, so
+   the dialog does not scroll in a 1366x768 window. */
+.games-report-which {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 28px;
+  align-items: start;
+  min-width: 0;
+}
+
+.games-report-which > .games-report-which-choices {
+  grid-column: 1 / -1;
+  margin-top: 0;
 }

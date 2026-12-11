@@ -23,6 +23,7 @@ import type { ReportPalette } from '../share/pdf/theme';
 import { fetchCoachReport, type CoachReportData } from './coachApi';
 import { downloadCoachReport } from './coachPdfLoader';
 import { newestCut, periodText, type CoachResults, type LossesChoice } from './pdf/model';
+import { ReportPaletteBubble } from '../share/ReportPaletteBubble';
 import './coach.css';
 
 export type CoachPeriod = 7 | 30 | 90 | 'all' | 'range';
@@ -465,6 +466,7 @@ export function CoachReportForm({
               ))}
             </div>
           </div>
+          <ReportPaletteBubble look={theme} />
         </div>
       </div>
 
