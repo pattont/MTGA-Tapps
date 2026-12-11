@@ -186,7 +186,7 @@ Primary code paths:
 - `src/mtga_tracker/tracker_runtime.py`: startup banner, live polling loop, stop/cleanup.
 - `src/mtga_tracker/tracker_lifecycle.py`: game start/end, match lifecycle, winner/outcome handling.
 - `src/mtga_tracker/tracker_events.py`: core GRE event orchestration and annotation dispatch.
-- `src/mtga_tracker/tracker_event_*.py`: focused event helpers for abilities, client actions, life, reveals, targets, and turns.
+- `src/mtga_tracker/tracker_event_*.py`: focused event helpers for abilities, client actions, hidden (summarized) activations, life, reveals, targets, and turns.
 - `src/mtga_tracker/tracker_zone_transfers.py`: zone-transfer handling for draw/discard/mill/exile/destroy/return/play/cast.
 - `src/mtga_tracker/tracker_zone_transfer_extras.py`: the rarer categories (surveil, warp, manifest, copy, library to graveyard).
 - `src/mtga_tracker/tracker_stack.py`: stack lifecycle tracking and resolution/fizzle/counter display.
@@ -3425,6 +3425,15 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   a library over 50 cards. A search of a smaller library is logged in full: every card
   comes to its owner as a `Visibility_Private` object in the library zone, in a diff with
   no `zones` (the tracker keeps the zone's ids from the last listing to recognize it).
+  Cracking your own fetch land is such a search: its whole activation (ability, tap,
+  life paid, sacrifice) is summarized; an opponent's logs in full. The client's own
+  `PerformActionResp` (`ActionType_Activate`: card and ability) is logged before it, so
+  `tracker_event_hidden_activations.py` keeps it, and the next game-state messages (up to
+  `HIDDEN_ACTIVATION_MESSAGES`, before their life totals) confirm it by the card gone
+  from the battlefield listing or the ability's id (deleted naming the card, resolving
+  with its grpid, or the one affector no message introduced). It then prints the
+  activation, the cost's "Pay N life" and a sacrifice of the card itself, and maps the
+  ability id to the card so the fetched land's `by` names it. Unconfirmed, nothing.
 - An activated ability whose cost is chosen after activation (Station's creature to
   tap, a sacrifice choice) arrives as `AbilityInstanceCreated` in a
   `QueuedGameStateMessage` with no `UserActionTaken`; that annotation comes one

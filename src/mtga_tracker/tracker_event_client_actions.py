@@ -216,6 +216,10 @@ class TrackerClientActionsMixin:
             self._handle_casting_time_options_response(payload)
             return
 
+        if payload_type == "ClientMessageType_PerformActionResp":
+            self._note_client_activation(payload)
+            return
+
         if payload_type == "ClientMessageType_MulliganResp":
             decision = str(
                 normalized.get("decision")

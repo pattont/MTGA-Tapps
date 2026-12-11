@@ -224,6 +224,11 @@ class GameState:
         self.logged_reveal_ids: Set[int] = set()
         self.logged_unhandled_annotations: Set[tuple] = set()
         self.pending_modal_requests: Dict[tuple, Dict[str, Any]] = {}
+        #: The player's last Activate request, until Arena's reply is read;
+        #: moved to ``hidden_activation`` when that reply was only summarized
+        #: (tracker_event_hidden_activations.py).
+        self.client_activation: Optional[Dict[str, Any]] = None
+        self.hidden_activation: Optional[Dict[str, Any]] = None
         self.logged_modal_choices: Set[tuple] = set()
 
         self.attackers: List[int] = []

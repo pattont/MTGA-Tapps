@@ -420,6 +420,7 @@ class TrackerLifecycleMixin:
                 self._detailed_logs_last_state = True
             if "Message summarized because" in line:
                 self._note_summarized_message()
+                self._note_summarized_reply()
             self._process_rank_progress(line)
             self._process_inventory(line)
             # Always try to pick up match metadata (format, player name) from any line
@@ -1211,6 +1212,9 @@ class TrackerLifecycleMixin:
 
         self._replay_begin()
         try:
+            # An activation whose reply Arena only summarized, shown by this
+            # message: before its life totals, so the cost prints on its own.
+            self._reveal_hidden_activation(event_data)
             # Process turn and print header FIRST so "Turn 1 - YOUR TURN" appears before
             # card plays and life changes from this message.
             self._update_game_state(event_data)

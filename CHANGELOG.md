@@ -171,6 +171,7 @@ Two PDFs made on your computer, with no AI. Both hide opponents' names unless yo
 - **A deck renamed in Arena stays one deck:** its earlier games take the newest name. To rename a deck, rename it in Arena and play a game.
 - **Sideboarding no longer changes your deck.** The cards you swap in for games 2 and 3 no longer make a new deck version or show as cut cards.
 - **A card your opponent steals stays yours** in their colors, their deck name and the Deck AI guess.
+- **Your own fetch lands show in the timeline and the replay.** Cracking Flooded Strand, Prismatic Vista or Evolving Wilds now shows the activation and the sacrifice, the land goes to the graveyard in the replay, and the 1 life it costs is its own line instead of merging into the next life change. Arena logs that moment only as a summary when your library has more than about 50 cards; games recorded before this update keep the old replay. (#69)
 - **Your opening hand shows in the replay after a mulligan.** It was face down and one card short.
 - **Gemini's thinking models** no longer answer with nothing while still billing for it, and the key now travels in a request header. Deck AI asks once more when a provider answers that it is overloaded. (#65)
 - **A page left open across an update** picks up the new version by itself, where it used to fail with "Could not load the PDF maker".

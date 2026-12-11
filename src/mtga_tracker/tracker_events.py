@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Set
 from .annotations import AnnotationDetails
 from .tracker_event_abilities import TrackerAbilitiesMixin
 from .tracker_event_client_actions import TrackerClientActionsMixin
+from .tracker_event_hidden_activations import TrackerHiddenActivationsMixin
 from .tracker_event_life import TrackerLifeMixin
 from .tracker_event_reveals import TrackerRevealsMixin
 from .tracker_event_targets import TrackerTargetsMixin
@@ -15,6 +16,7 @@ from .tracker_event_turns import TrackerTurnStateMixin
 
 class TrackerEventsMixin(
     TrackerClientActionsMixin,
+    TrackerHiddenActivationsMixin,
     TrackerTurnStateMixin,
     TrackerLifeMixin,
     TrackerTargetsMixin,
