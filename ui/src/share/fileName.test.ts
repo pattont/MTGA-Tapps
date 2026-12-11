@@ -78,6 +78,13 @@ describe('games report file names', () => {
     expect(gamesFileBase({ deck: 'Café Combo', newest: 10, newestGame: '2026-11-23' })).toBe('games-cafe-combo-newest-10-2026-11-23');
   });
 
+  it('names games picked by hand by how many, the deck only when every one used it, and the newest game\'s day', () => {
+    expect(gamesFileBase({ picked: 4, newestGame: '2026-12-01T21:40:00' })).toBe('games-selected-4-2026-12-01');
+    expect(gamesFileBase({ picked: 1, deck: 'Boros Mice', newestGame: '2026-12-01' })).toBe('games-boros-mice-selected-1-2026-12-01');
+    // Picked games have no period, newest-N or result of their own.
+    expect(gamesFileBase({ picked: 31, days: 30, newest: 25, result: 'loss', newestGame: '2026-12-01' })).toBe('games-selected-31-2026-12-01');
+  });
+
   it('writes a From–To range as its dates and leaves the newest game out after it', () => {
     expect(gamesFileBase({ since: '2026-03-01', until: '2026-04-02', newestGame: '2026-04-01' })).toBe('games-2026-03-01-to-2026-04-02');
     expect(gamesFileBase({ since: '2026-03-01', newestGame: '2026-04-01' })).toBe('games-from-2026-03-01');

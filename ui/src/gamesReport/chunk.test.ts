@@ -67,6 +67,9 @@ describe('the games report PDF chunk', () => {
   it('never comes in with the dialog: it does not reach @react-pdf', () => {
     const packages = packagesReached('./GamesReportDialog.tsx');
     expect([...packages].filter((name) => name.startsWith('@react-pdf'))).toEqual([]);
+    // The selected games' dialog neither, though its report draws each game's own pages.
+    expect([...packagesReached('./SelectedGamesReportDialog.tsx')].filter((name) => name.startsWith('@react-pdf'))).toEqual([]);
+    expect(packagesReached('./SelectedGamesReportDialog.tsx').has('react')).toBe(true);
     // The walk finds what it should: the report maker itself does reach @react-pdf.
     expect(packagesReached('./pdf/index.ts').has('@react-pdf/renderer')).toBe(true);
     expect(packagesReached('./GamesReportDialog.tsx').has('react')).toBe(true);

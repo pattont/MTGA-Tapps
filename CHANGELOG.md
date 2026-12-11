@@ -19,10 +19,27 @@
   Both are remembered by this browser.
 - **Colorblind colors in the Stream Kit.** The Stream Kit page has one Colors choice for
   every widget, under Getting started. Pick Colorblind, then copy each widget's link into OBS again.
+- **Colorblind colors in the PDFs.** Every report dialog (the game report and whole match,
+  the Deck Report and the Games Report) has Colors: Standard or Colorblind, beside Light and
+  Dark. It starts on the dashboard's own choice each time and you can pick either. With
+  Colorblind, wins are blue instead of green, losses stay red, and the game report's life
+  chart draws your line in blue.
 - **Easier to read in places.** A few text colors were a little too faint to read
   comfortably: the dark theme's quietest grey, and in the light theme the gold, the replay
   teal, the win green, the "on the play" teal and the opponent's life line. Each is now a
   touch darker (or, for the grey, lighter) so it meets the usual contrast guideline.
+
+### Reports of the games you pick
+
+- **Pick games on the Review page.** Every loss and win card has a checkbox. Tick a few,
+  from losses and wins alike, and "3 selected · Clear all · Games Report" appears at the
+  top right, staying in reach as you scroll.
+- **Pick games on All Games.** In Edit mode, a Games Report button sits beside Delete and
+  reports the games you ticked.
+- **The report.** A summary and the list of those games, then, for up to 25 games, each
+  game's own pages: result, opening hand, life chart, your notes, the turn-by-turn table and
+  any saved AI Coach answer. Opponents' names are hidden unless you turn that off. Handy for
+  sending a few games to a coach.
 
 ### Deck page
 

@@ -556,3 +556,11 @@ describe('games report model', () => {
     });
   });
 });
+
+describe('games report colors', () => {
+  it('carries the palette: standard when left out, colorblind when asked', () => {
+    const rows = gameRows(4);
+    expect(gamesReportModel(rows, {}, options()).palette).toBe('standard');
+    expect(gamesReportModel(rows, {}, options({ palette: 'colorblind' })).palette).toBe('colorblind');
+  });
+});

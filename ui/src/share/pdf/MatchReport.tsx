@@ -13,7 +13,7 @@ import type { MatchReportModel, MatchSummaryGame } from './matchModel';
 import { PageOne } from './PageOne';
 import { ColorPips, Footer, Header, SectionHead } from './parts';
 import { ReviewPages } from './ReviewPages';
-import { THEMES, type ReportTheme } from './theme';
+import { reportTheme, type ReportTheme } from './theme';
 import { TurnPages } from './TurnPages';
 
 const LABEL = 'MATCH REPORT';
@@ -181,7 +181,7 @@ function SummaryPage({ t, m }: { t: ReportTheme; m: MatchReportModel }) {
 }
 
 export function MatchReport({ model, images }: { model: MatchReportModel; images: ReportImages }) {
-  const t = THEMES[model.theme];
+  const t = reportTheme(model.theme, model.palette);
   // Pages, not fragments: the Document lays out its direct children.
   const pages: ReactElement[] = [<SummaryPage key="summary" t={t} m={model} />];
   for (const { number, report } of model.games) {

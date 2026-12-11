@@ -10,7 +10,7 @@ import { matchFileBase, matchGameLine, matchGameWord, matchResultText, type Matc
 import { fileFactsOf, turnFacts } from '../shareGame';
 import { buildReportModel, type GameShare, type ReportModel } from './model';
 import { printable, queueText } from './text';
-import type { ReportThemeName } from './theme';
+import type { ReportPalette, ReportThemeName } from './theme';
 
 /** One game of the match as read for the report: its row from `match_games`, and its payloads when they could be read. */
 export interface MatchGameInput {
@@ -23,6 +23,8 @@ export interface MatchGameInput {
 
 export interface MatchReportOptions {
   theme: ReportThemeName;
+  /** Wins in blue with `colorblind`; left out, standard. */
+  palette?: ReportPalette;
   hideOpponentName: boolean;
 }
 
@@ -52,6 +54,7 @@ export interface MatchReportGame {
 
 export interface MatchReportModel {
   theme: ReportThemeName;
+  palette: ReportPalette;
   title: string;
   fileName: string;
   /** The first game's date, for the summary page's header. */
@@ -113,7 +116,7 @@ export function buildMatchReportModel(inputs: MatchGameInput[], currentId: strin
     const number = input.row.game_number ?? index + 1;
     const read = input.detail && input.share ? input : null;
     const report = read
-      ? buildReportModel(read.detail!, read.share!, { theme: options.theme, hideOpponentName: options.hideOpponentName, review: input.review ?? null })
+      ? buildReportModel(read.detail!, read.share!, { theme: options.theme, palette: options.palette, hideOpponentName: options.hideOpponentName, review: input.review ?? null })
       : null;
     if (report) {
       games.push({ number, report });
@@ -154,6 +157,7 @@ export function buildMatchReportModel(inputs: MatchGameInput[], currentId: strin
   if (total) length.push(total);
   return {
     theme: options.theme,
+    palette: options.palette ?? 'standard',
     title: `Match report – ${main.myDeck} vs ${main.opponentName}`,
     fileName: `${matchFileBase(gameFileBase(fileFactsOf(current.detail), options.hideOpponentName))}.pdf`,
     dateText: (first ?? main).dateText,

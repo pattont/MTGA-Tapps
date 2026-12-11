@@ -45,7 +45,7 @@ async function readTurnTables(rows: CoachGameRow[], options: CoachReportOptions)
             fetchGameDetail(row.gameId),
             fetchGameShare<GameShare['facts'][string]>(row.gameId),
           ]);
-          const report = buildReportModel(detail, share, { theme: options.theme, hideOpponentName: options.hideNames });
+          const report = buildReportModel(detail, share, { theme: options.theme, palette: options.palette, hideOpponentName: options.hideNames });
           out[start + offset] = { heading: row.title, report };
         } catch {
           // One unreadable game costs its table, never the report.

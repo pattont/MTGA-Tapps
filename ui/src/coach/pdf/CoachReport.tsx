@@ -5,7 +5,7 @@
  */
 import { Document } from '@react-pdf/renderer';
 import type { ReportModel } from '../../share/pdf/model';
-import { THEMES } from '../../share/pdf/theme';
+import { reportTheme } from '../../share/pdf/theme';
 import { TurnPages } from '../../share/pdf/TurnPages';
 import { CoachChrome, RUNNING_TOP } from './chrome';
 import { CoachDeckPages } from './CoachDeckPages';
@@ -21,7 +21,7 @@ export interface CoachTurnTable {
 }
 
 export function CoachReport({ model, turnTables = [] }: { model: CoachReportModel; turnTables?: CoachTurnTable[] }) {
-  const t = THEMES[model.theme];
+  const t = reportTheme(model.theme, model.palette);
   return (
     <Document title={model.title} author="Tapps Tracker" creator="Tapps Tracker" producer="Tapps Tracker" language="en">
       <CoachPageOne t={t} m={model} />

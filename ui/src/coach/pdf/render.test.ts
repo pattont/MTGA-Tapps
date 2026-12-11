@@ -141,4 +141,17 @@ describe('deck report PDF', () => {
     const every = await render({ include: withDeck }, [], coachDeckData(deckList60(), { deck: null }));
     expect(every.pages).toBe(3);
   }, 60_000);
+
+  it('draws the colorblind palette, light and dark, wins and losses with a turn table', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const report = buildReportModel(baseDetail(), baseShare(), { theme, palette: 'colorblind', hideOpponentName: true });
+      const include = { summary: true, losses: 'all', turnTables: true, results: 'both' } as const;
+      const tables = [{ heading: '22 Nov · vs Rakdos Aggro', report }];
+      const standard = await render({ theme, include }, tables, coachBothData());
+      const out = await render({ theme, palette: 'colorblind', include }, tables, coachBothData());
+      expect(new TextDecoder().decode(out.bytes.slice(0, 5))).toBe('%PDF-');
+      expect(out.model.palette).toBe('colorblind');
+      expect(out.pages).toBe(standard.pages);
+    }
+  }, 60_000);
 });

@@ -4,10 +4,13 @@
  * time Download PDF is clicked: never with the dialog or the game page.
  */
 import type { AiSavedReview } from '../api';
+import type { ReportPalette } from './pdf/theme';
 import { PDF_MAKER_NOT_LOADED, pdfMakerError } from '../staleBuild';
 
 export interface GameReportOptions {
   theme: 'light' | 'dark';
+  /** Wins in blue with `colorblind` (the dialog's Colors); left out, standard. */
+  palette?: ReportPalette;
   hideOpponentName: boolean;
   /** The game's newest saved AI Coach answer, printed on its own pages; left out, the report has none. */
   review?: AiSavedReview | null;

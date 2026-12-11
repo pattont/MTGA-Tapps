@@ -11,11 +11,13 @@ import { fetchGameReviews } from '../ai/aiApi';
 import { DeckModal } from '../components/DeckModal';
 import { FeatureSwitch } from '../components/FeatureSwitch';
 import { outcomeTone } from '../format';
+import { readPalette } from '../palette';
 import { replayState } from '../replayAvailability';
 import { replayRouteHash } from '../routes';
 import { loadPrefs } from '../replay/prefs';
 import { gameFileBase } from './fileName';
 import { matchChoiceOf, matchFileBase, matchResultText } from './matchReport';
+import type { ReportPalette } from './pdf/theme';
 import { downloadGameReport, type GameReportOptions } from './pdfLoader';
 import {
   SharePdfPreview,
@@ -182,6 +184,8 @@ export default function ShareDialog({
 
   // PDF
   const [pdfTheme, setPdfTheme] = useState<'light' | 'dark'>('dark');
+  // Colors start from the dashboard's palette each time the dialog opens; never remembered.
+  const [pdfColors, setPdfColors] = useState<ReportPalette>(() => readPalette());
   // The saved AI Coach answer, read as the dialog opens; its switch is on every time the dialog opens.
   const [review, setReview] = useState<{ done: boolean; review: AiSavedReview | null }>({ done: false, review: null });
   const reviewRead = useRef<Promise<AiSavedReview | null>>(Promise.resolve(null));
@@ -360,7 +364,7 @@ export default function ShareDialog({
   function downloadPdf() {
     setPdfBusy(true);
     setPdfError(null);
-    const base = { theme: pdfTheme, hideOpponentName: hideName };
+    const base = { theme: pdfTheme, palette: pdfColors, hideOpponentName: hideName };
     const withIt = withReview;
     // Unticked, or with no saved review, the report is made exactly as it was before the AI Coach.
     const make = (found: AiSavedReview | null) => downloadGameReport(game.gameId, found && withIt ? { ...base, review: found } : base);
@@ -637,6 +641,13 @@ export default function ShareDialog({
                 </button>
               ))}
             </div>
+            <div className="opponents-section-switch share-pdf-theme" role="group" aria-label="PDF colors">
+              {(['standard', 'colorblind'] as const).map((colors) => (
+                <button key={colors} type="button" aria-pressed={pdfColors === colors} disabled={pdfBusy} onClick={() => setPdfColors(colors)}>
+                  {colors === 'standard' ? 'Standard' : 'Colorblind'}
+                </button>
+              ))}
+            </div>
             <button type="button" className="deck-export-button share-pdf-download" disabled={pdfBusy} aria-busy={pdfBusy} onClick={downloadPdf}>
               {pdfBusy ? <span className="share-spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
               {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}
@@ -661,6 +672,7 @@ export default function ShareDialog({
           <div className="share-grow share-pdf-preview">
             <SharePdfPreview
               theme={pdfTheme}
+              colors={pdfColors}
               game={game}
               facts={extras.pdf}
               hideName={hideName}

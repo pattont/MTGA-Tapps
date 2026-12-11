@@ -25,9 +25,12 @@ import { loadReportImages } from './images';
 import { buildMatchReportModel, type MatchGameInput } from './matchModel';
 import { buildReportModel, type GameShare } from './model';
 import { renderMatchBlob, renderReportBlob } from './render';
+import type { ReportPalette } from './theme';
 
 export interface GameReportOptions {
   theme: 'light' | 'dark';
+  /** Wins in blue with `colorblind`; left out, standard. */
+  palette?: ReportPalette;
   hideOpponentName: boolean;
   /** The game's newest saved AI Coach answer, for its own pages; left out, the report has none. */
   review?: AiSavedReview | null;
@@ -108,7 +111,7 @@ async function downloadMatchReport(read: GameRead, options: GameReportOptions): 
     const other = byId.get(row.game_id) ?? null;
     return { row, detail: other?.detail ?? null, share: other?.share ?? null, review: options.otherReviews?.[row.game_id] ?? null };
   });
-  const model = buildMatchReportModel(inputs, read.detail.game.game_id, { theme: options.theme, hideOpponentName: options.hideOpponentName });
+  const model = buildMatchReportModel(inputs, read.detail.game.game_id, { theme: options.theme, palette: options.palette, hideOpponentName: options.hideOpponentName });
   const shares = inputs.map((input) => input.share).filter((share): share is GameShare => share !== null);
   const images = await loadReportImages(
     { cards: model.images.cards, art: options.theme === 'dark' ? model.images.art : [] },

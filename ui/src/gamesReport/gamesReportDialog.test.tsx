@@ -69,7 +69,8 @@ describe('GamesReportDialog', () => {
     expect(screen.getByRole('checkbox', { name: /Hide opponents' names/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^Summary/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^Every game/ })).toBeChecked();
-    expect(screen.getByText('Saved as games-last-30-days-2026-04-01.pdf · made on this computer')).toBeInTheDocument();
+    expect(screen.getByText('Saved as games-last-30-days-2026-04-01.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Made on this computer')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(loadRows).not.toHaveBeenCalled();
     expect(within(group('Which games')).getByRole('button', { name: 'By period' })).toHaveAttribute('aria-pressed', 'true');
@@ -189,7 +190,8 @@ describe('GamesReportDialog', () => {
     await pick('Result', 'Wins');
     expect(loadRows).not.toHaveBeenCalled();
     expect(screen.getByText('2 games: All decks · Last 30 days · wins only · Standard · 3 Mar – 20 Mar 2026')).toBeInTheDocument();
-    expect(screen.getByText('Saved as games-last-30-days-wins-2026-03-20.pdf · made on this computer')).toBeInTheDocument();
+    expect(screen.getByText('Saved as games-last-30-days-wins-2026-03-20.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Made on this computer')).toBeInTheDocument();
     expect(screen.getByText(/^Play and draw, mulligans/)).toBeInTheDocument();
     await pick('Result', 'Both');
     expect(screen.getByText(/^3 games in view: /)).toBeInTheDocument();
@@ -255,7 +257,7 @@ describe('GamesReportDialog', () => {
     const [rows, scope, options] = vi.mocked(downloadGamesReport).mock.calls[0];
     expect(rows).toBe(ROWS);
     expect(scope).toEqual({ deck: 'Boros Mice', days: 7 });
-    expect(options).toEqual({ theme: 'dark', hideNames: true, include: { summary: true, games: true }, fileBase: 'games-boros-mice-last-7-days-2026-04-01' });
+    expect(options).toEqual({ theme: 'dark', palette: 'standard', hideNames: true, include: { summary: true, games: true }, fileBase: 'games-boros-mice-last-7-days-2026-04-01' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Hide opponents' names/ }));
@@ -265,6 +267,7 @@ describe('GamesReportDialog', () => {
     });
     expect(vi.mocked(downloadGamesReport).mock.calls[1][2]).toEqual({
       theme: 'light',
+      palette: 'standard',
       hideNames: false,
       include: { summary: false, games: true },
       fileBase: 'games-boros-mice-last-7-days-2026-04-01',
@@ -311,5 +314,29 @@ describe('GamesReportDialog', () => {
     const solo = matchHistory(130).filter((row) => row.best_of === 1);
     await open(solo, { days: 30 });
     expect(screen.getByText(`One row a game, newest first: ${listPageCount(solo, false)} page${listPageCount(solo, false) === 1 ? '' : 's'}`)).toBeInTheDocument();
+  });
+
+  it("starts Colors on the dashboard's palette, passes the choice and never writes the palette", async () => {
+    localStorage.setItem('tapps.palette', 'colorblind');
+    try {
+      const first = await open(ROWS, { deck: 'Boros Mice', days: 7 });
+      expect(within(group('Colors')).getByRole('button', { name: 'Colorblind' })).toHaveAttribute('aria-pressed', 'true');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadGamesReport).mock.calls[0][2]).toMatchObject({ theme: 'dark', palette: 'colorblind' });
+      await pick('Colors', 'Standard');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadGamesReport).mock.calls[1][2]).toMatchObject({ palette: 'standard' });
+      expect(localStorage.getItem('tapps.palette')).toBe('colorblind');
+      first.unmount();
+      localStorage.removeItem('tapps.palette');
+      await open();
+      expect(within(group('Colors')).getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      localStorage.removeItem('tapps.palette');
+    }
   });
 });

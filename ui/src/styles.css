@@ -15034,6 +15034,10 @@ select:not([multiple]):not([size]) {
 .review-page {
   container-name: review;
   container-type: inline-size;
+  /* The page keeps the cards still itself when the stuck filter row changes
+     height (ReviewPage's useStickyFilters); the browser's own scroll
+     anchoring would correct a second time. */
+  overflow-anchor: none;
 }
 
 .review-intro {
@@ -15048,26 +15052,187 @@ select:not([multiple]):not([size]) {
   font-size: 0.8rem;
 }
 
-/* Losses | Wins, then the Deck and Format filters, on one row that wraps. */
+/* Losses | Wins, then the Deck and Format filters, on one row that wraps.
+   The padding is there in every state (the negative margins keep the row
+   where it was), so ticking the first game for a report moves nothing. */
 .review-filters-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 20px;
-  margin-bottom: 12px;
+  gap: 10px 14px;
+  margin: -6px -8px 6px;
+  padding: 6px 8px;
 }
 
 .review-filters-row .filter-bar {
+  column-gap: 12px;
   margin-bottom: 0;
 }
 
-/* Deck, opponent colors, format and Clear stay on the switch's line at a normal window. */
+/* Deck, opponent colors, format and Clear stay on the switch's line at a normal
+   window, and leave the line's right end for the selection bar at 1366 px. */
 .review-filters-row .filter-bar select {
-  max-width: 200px;
+  max-width: 165px;
 }
 
 .review-filters-row .color-select .deck-select-trigger {
   width: 150px;
+}
+
+/* While games are ticked for a report the filter row stays at the top of the
+   window; stuck, it is opaque with a hairline under it so the cards do not
+   show through. */
+.review-filters-sentinel {
+  height: 0;
+}
+
+.review-filters-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+}
+
+.review-filters-stuck {
+  box-shadow: 0 1px 0 var(--border), 0 8px 16px -10px rgb(0 0 0 / 45%);
+}
+
+:root[data-theme='light'] .review-filters-stuck {
+  box-shadow: 0 1px 0 var(--border), 0 8px 16px -10px rgb(0 0 0 / 18%);
+}
+
+/* The selection bar: pushed to the row's right end, one unit that wraps to a
+   line of its own (still on the right) rather than breaking apart. */
+.review-select-bar {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 14px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.review-select-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.review-select-count {
+  margin-right: 2px;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-select-note {
+  margin: 0 4px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.review-select-clear {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.review-select-clear:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.review-select-clear:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.review-select-clear:disabled {
+  color: var(--subtle);
+  cursor: default;
+}
+
+.review-select-report {
+  margin-left: 4px;
+}
+
+/* Busy reading the games: the button keeps its orange, with a spinner in it. */
+.deck-export-button.deck-report-button.review-select-report[aria-busy='true']:disabled {
+  border-color: color-mix(in srgb, var(--deck-manager-accent) 75%, var(--border));
+  background: color-mix(in srgb, var(--deck-manager-accent) 10%, var(--panel-strong));
+  color: var(--deck-manager-accent);
+  cursor: progress;
+}
+
+.review-select-report .game-share-spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-color: color-mix(in srgb, var(--deck-manager-accent) 30%, transparent);
+  border-top-color: var(--deck-manager-accent);
+}
+
+.review-select-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Each card's checkbox: a 24px box in a 44px target before the title, the
+   target reaching into the card's padding (never to its edge). Hover tints
+   the target; a click draws no ring, Tab rings the box. */
+.review-card-select {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px -10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.review-card-select:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.review-card-check {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.review-card-check:focus {
+  outline: none;
+}
+
+.review-card-check:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* A ticked card: a gold edge, no fill. */
+.review-card.review-card-selected,
+:root[data-theme='light'] .review-card.review-card-selected {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
 }
 
 .review-result-switch button {

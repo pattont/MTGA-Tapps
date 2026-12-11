@@ -8,9 +8,22 @@ import { deleteGames, previewGameDelete } from '../deleteApi';
 
 vi.mock('../api', () => ({ fetchAllGames: vi.fn() }));
 vi.mock('../deleteApi', () => ({ previewGameDelete: vi.fn(), deleteGames: vi.fn() }));
+// The real dialog, wrapped to see the rows the page hands it.
+const selectedReportRows = vi.hoisted(() => [] as string[][]);
+vi.mock('../gamesReport/SelectedGamesReportDialog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../gamesReport/SelectedGamesReportDialog')>();
+  return {
+    ...actual,
+    SelectedGamesReportDialog: (props: Parameters<typeof actual.SelectedGamesReportDialog>[0]) => {
+      selectedReportRows.push(props.rows.map((row) => row.game_id));
+      return <actual.SelectedGamesReportDialog {...props} />;
+    },
+  };
+});
 
 beforeEach(() => {
   sessionStorage.clear();
+  selectedReportRows.length = 0;
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
     close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
@@ -114,7 +127,7 @@ it('ticks a Best-of-3 whole from its match row in edit mode and deletes after th
   render(<GamesPage filters={{}} onFiltersChange={() => {}} />);
   await user.click(await screen.findByRole('button', { name: 'Edit' }));
   const toolbar = screen.getByRole('toolbar', { name: 'Selected games' });
-  expect(within(toolbar).getByText(/Tick the games to delete/)).toBeInTheDocument();
+  expect(within(toolbar).getByText(/Tick the games to report or delete/)).toBeInTheDocument();
   // No filter row while editing.
   expect(screen.queryByRole('group', { name: 'Dashboard filters' })).not.toBeInTheDocument();
 
@@ -279,4 +292,44 @@ it('filters by your deck\'s colors and the opponent\'s from the filter row, both
   expect(within(filters).getByRole('button', { name: 'Their colors: Izzet' })).toBeInTheDocument();
   // The old "Showing games vs" line is gone: the picker shows it.
   expect(screen.queryByText('Showing games vs')).toBeNull();
+});
+
+it('makes a Games Report of the ticked games from the selection bar, a ticked match with every loaded game of it', async () => {
+  const user = userEvent.setup();
+  const games = [
+    game('g2', { match_id: 'm1', best_of: 3, game_number: 2, format_label: 'Standard Best-of-3', started_at: '2026-11-01T18:20:00', opp_colors: 'R' }),
+    game('g1', { match_id: 'm1', best_of: 3, game_number: 1, format_label: 'Standard Best-of-3', started_at: '2026-11-01T18:00:00', opp_colors: 'UR' }),
+    game('solo', { match_id: 'm2', deck_name: 'Boros Mice', started_at: '2026-11-02T18:00:00', opp_colors: 'UR' }),
+    game('other', { match_id: 'm3', started_at: '2026-11-03T18:00:00', opp_colors: 'UR' }),
+  ];
+  vi.mocked(fetchAllGames).mockResolvedValue({ games, total: games.length });
+  // The opponent-color filter hides g2; it still goes with its match.
+  render(<GamesPage filters={{ colors: 'UR' }} onFiltersChange={() => {}} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const toolbar = screen.getByRole('toolbar', { name: 'Selected games' });
+  // Nothing ticked: no report button in the bar.
+  expect(within(toolbar).queryByRole('button', { name: 'Games Report' })).toBeNull();
+
+  await user.click(screen.getByRole('checkbox', { name: /Best-of-3 match of/ }));
+  await user.click(screen.getByRole('checkbox', { name: /Select the Boros Mice game of/ }));
+  expect(within(toolbar).getByText('3 games selected')).toBeInTheDocument();
+  // Right before the red Delete.
+  const actions = within(toolbar).getAllByRole('button').map((button) => button.textContent);
+  expect(actions.slice(-3)).toEqual(['Games Report', 'Delete 3 games', 'Done']);
+  const report = within(toolbar).getByRole('button', { name: 'Games Report' });
+  expect(report).toHaveClass('deck-export-button', 'deck-report-button');
+
+  await user.click(report);
+  const dialog = await screen.findByRole('dialog', { name: 'Games Report' });
+  expect(dialog.tagName).toBe('DIALOG');
+  expect([...selectedReportRows.at(-1)!].sort()).toEqual(['g1', 'g2', 'solo']);
+
+  // Esc belongs to the open dialog, not edit mode.
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('toolbar', { name: 'Selected games' })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+  expect(screen.queryByRole('dialog', { name: 'Games Report' })).toBeNull();
+  // Focus back on the button, the selection kept.
+  expect(within(toolbar).getByRole('button', { name: 'Games Report' })).toHaveFocus();
+  expect(within(toolbar).getByText('3 games selected')).toBeInTheDocument();
 });

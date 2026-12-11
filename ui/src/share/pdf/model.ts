@@ -24,13 +24,15 @@ import { describeEnding, type ReportEnding } from './ending';
 import { gameReviewRow, paragraphsOf, type GameReviewRow } from './review';
 import { printable, printableName, mulliganText, queueText } from './text';
 import { biggestHit, buildTurns, lifeSeries, type EventFact, type TurnRow } from './turns';
-import type { ReportThemeName } from './theme';
+import type { ReportPalette, ReportThemeName } from './theme';
 
 /** `GET /api/game/share` with the report's replay facts. */
 export type GameShare = ApiGameShare<EventFact>;
 
 export interface ReportOptions {
   theme: ReportThemeName;
+  /** Wins in blue with `colorblind`; left out, standard. */
+  palette?: ReportPalette;
   hideOpponentName: boolean;
   /**
    * The game's newest saved AI Coach answer (`GET /api/ai-review?kind=game`),
@@ -48,6 +50,7 @@ export interface ReportTile {
 
 export interface ReportModel {
   theme: ReportThemeName;
+  palette: ReportPalette;
   /** The document's title metadata. */
   title: string;
   fileName: string;
@@ -290,6 +293,7 @@ export function buildReportModel(detail: GameDetail, share: GameShare, options: 
   };
   return {
     theme: options.theme,
+    palette: options.palette ?? 'standard',
     title: `Game report – ${myDeck} vs ${opponentName}`,
     fileName: `${gameFileBase(fileFactsOf(detail), options.hideOpponentName)}.pdf`,
     dateText: dateText(game.started_at),

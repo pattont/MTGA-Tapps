@@ -527,3 +527,10 @@ describe('the deck curve line', () => {
     expect(buildReportModel(detail, baseShare(), light).myCurve).toBeNull();
   });
 });
+
+describe('report colors', () => {
+  it('carries the palette: standard when left out, colorblind when asked', () => {
+    expect(buildReportModel(baseDetail(), baseShare(), light).palette).toBe('standard');
+    expect(buildReportModel(baseDetail(), baseShare(), { ...light, palette: 'colorblind' }).palette).toBe('colorblind');
+  });
+});

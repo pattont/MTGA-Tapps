@@ -107,6 +107,8 @@ export interface GamesFileFacts {
   result?: 'win' | 'loss' | null;
   /** The newest game's start in the report. */
   newestGame?: string | null;
+  /** Games picked by hand: how many (`selected-4`), in place of the range; nothing otherwise. */
+  picked?: number | null;
 }
 
 function isoDay(value: string | null | undefined): string | undefined {
@@ -119,7 +121,9 @@ function isoDay(value: string | null | undefined): string | undefined {
  * is filtered to one; the range `last-30-days`, `all-time`, `newest-25`, or a
  * From–To range's dates (`2026-03-01-to-2026-04-02`, `from-…`, `to-…`); the
  * result only for wins or losses alone; and the newest game's day, left out
- * after a From–To range, which already names its dates. Made safe as the
+ * after a From–To range, which already names its dates. Games picked by hand
+ * read `games-<deck>-selected-4-<yyyy-mm-dd>` (the deck only when every picked
+ * game used it). Made safe as the
  * other names are; never a player's name.
  */
 export function gamesFileBase(facts: GamesFileFacts): string {
@@ -128,13 +132,14 @@ export function gamesFileBase(facts: GamesFileFacts): string {
   const until = isoDay(facts.until);
   let range: string;
   let dated = true;
-  if (facts.newest && facts.newest > 0) range = `newest-${Math.floor(facts.newest)}`;
+  if (facts.picked && facts.picked > 0) range = `selected-${Math.floor(facts.picked)}`;
+  else if (facts.newest && facts.newest > 0) range = `newest-${Math.floor(facts.newest)}`;
   else if (since || until) {
     range = since && until ? `${since}-to-${until}` : since ? `from-${since}` : `to-${until}`;
     dated = false;
   } else if (facts.days && facts.days > 0) range = facts.days === 1 ? 'today' : `last-${Math.floor(facts.days)}-days`;
   else range = 'all-time';
-  const result = facts.result === 'win' ? 'wins' : facts.result === 'loss' ? 'losses' : null;
+  const result = facts.picked ? null : facts.result === 'win' ? 'wins' : facts.result === 'loss' ? 'losses' : null;
   const date = dated ? isoDay(facts.newestGame) : undefined;
   return safeFileBase(['games', deck, range, result, date].filter(Boolean).join('-')) ?? 'games';
 }

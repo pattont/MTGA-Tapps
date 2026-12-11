@@ -13,7 +13,7 @@ import { rollUpMatches, unionColors, type MatchRollupRow } from '../matchRollup'
 import { matchOutcome, matchScore } from '../matchResult';
 import { gamesFileBase } from '../share/fileName';
 import { printable, printableName, queueText } from '../share/pdf/text';
-import type { ReportThemeName } from '../share/pdf/theme';
+import type { ReportPalette, ReportThemeName } from '../share/pdf/theme';
 
 /** Which results a report holds: every game, or wins or losses alone. */
 export type GamesResult = 'both' | 'win' | 'loss';
@@ -37,10 +37,18 @@ export interface GamesReportScope {
   result?: 'win' | 'loss';
   /** "Newest N" when it leaves games out: the newest `newest` of the `of` games of all time that match. */
   cut?: { newest: number; of: number };
+  /**
+   * Games picked by hand (the Review page's or All Games' selection): how
+   * many. The report then says "4 selected games" where it names a period;
+   * absent, nothing changes.
+   */
+  picked?: number;
 }
 
 export interface GamesReportOptions {
   theme: ReportThemeName;
+  /** Wins in blue with `colorblind`; left out, standard. */
+  palette?: ReportPalette;
   /** No opponent's name anywhere in the report. */
   hideNames: boolean;
   include: {
@@ -177,6 +185,7 @@ export interface MatchRecord {
 
 export interface GamesReportModel {
   theme: ReportThemeName;
+  palette: ReportPalette;
   /** The document's title metadata. */
   title: string;
   fileName: string;
@@ -352,6 +361,7 @@ function deckTitleOf(scope: GamesReportScope): string {
 /** The PDF's heading: the deck in view, else the games it holds ("Your losses"), never "All decks" as a title. */
 function headingOf(scope: GamesReportScope): string {
   if (scope.deck) return printableName(scope.deck, 'Unknown deck');
+  if (scope.picked) return 'Selected games';
   return `Your ${nounOf(scope.result).many}`;
 }
 
@@ -362,8 +372,10 @@ function headingOf(scope: GamesReportScope): string {
  */
 function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
   const parts: string[] = [];
-  const ranged = !scope.cut && Boolean(scope.since || scope.until);
-  if (scope.cut) {
+  const ranged = !scope.picked && !scope.cut && Boolean(scope.since || scope.until);
+  if (scope.picked) {
+    parts.push(plural(scope.picked, 'selected game'));
+  } else if (scope.cut) {
     parts.push(`Newest ${count(scope.cut.newest)} ${nounOf(scope.result).many}`);
   } else if (ranged) {
     if (scope.since && scope.until) parts.push(periodText(scope.since, scope.until));
@@ -374,7 +386,7 @@ function scopeParts(rows: AllGamesRow[], scope: GamesReportScope): string[] {
   } else {
     parts.push('All time');
   }
-  if (!scope.cut && scope.result) parts.push(`${nounOf(scope.result).many} only`);
+  if (!scope.picked && !scope.cut && scope.result) parts.push(`${nounOf(scope.result).many} only`);
   if (scope.formatLabel) {
     const format = printable(scope.formatLabel);
     if (format) parts.push(format);
@@ -436,6 +448,15 @@ export function selectGames(rows: AllGamesRow[], result: GamesResult, newest: nu
  */
 function listBlocks(rows: AllGamesRow[]): MatchRollupRow<AllGamesRow>[] {
   return rollUpMatches(newestFirst(rows), (games) => ({ opp_colors: unionColors(games.map((game) => game.opp_colors)) }));
+}
+
+/**
+ * The rows' game ids in the list's order: newest first, a Best-of-3 match's
+ * games together where its newest game is, in game order. Each game's own
+ * pages follow in this order, so they read in the order the list does.
+ */
+export function listGameOrder(rows: AllGamesRow[]): string[] {
+  return listBlocks(rows).flatMap((block) => (block.sub_games ? block.sub_games.map((game) => game.game_id) : [block.game_id]));
 }
 
 /** A block's lines: a game is one, a match its line and a line a game. */
@@ -851,11 +872,16 @@ export function gamesReportModel(rows: AllGamesRow[], scope: GamesReportScope, o
   const cut = scope.cut;
   return {
     theme: options.theme,
+    palette: options.palette ?? 'standard',
     title: `Games Report – ${heading}`,
     fileName: `${options.fileBase}.pdf`,
     heading,
     headingColors: deckColors,
-    subLine: [...(scope.deck ? [] : ['All decks']), ...scopeParts(rows, scope), counted(rows.length, side)].join(' · '),
+    // Picked games say how many in their own words ("4 selected games"): no "All decks", no count again.
+    subLine: (scope.picked
+      ? scopeParts(rows, scope)
+      : [...(scope.deck ? [] : ['All decks']), ...scopeParts(rows, scope), counted(rows.length, side)]
+    ).join(' · '),
     cutNote: cut
       ? `Every figure on this page is over your newest ${count(cut.newest)} ${noun.many}, not all ${count(cut.of)}.`
       : null,
@@ -885,6 +911,7 @@ export function gamesReportFileBase(rows: AllGamesRow[], scope: GamesReportScope
     until: scope.cut ? null : scope.until,
     newest: scope.cut?.newest ?? null,
     result: scope.result ?? null,
+    picked: scope.picked ?? null,
     newestGame: newestStart(rows),
   });
 }

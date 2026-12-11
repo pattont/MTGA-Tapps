@@ -142,7 +142,7 @@ it('ticks a whole match from its row in edit mode, never one game of it, and ask
   expect(bodyRows(table)).toHaveLength(5);
   expect(within(table).getAllByRole('checkbox')).toHaveLength(2);
   const toolbar = screen.getByRole('toolbar', { name: 'Selected games' });
-  expect(within(toolbar).getByText(/A Best-of-3 match is one row and is deleted whole, never one game of it/)).toBeInTheDocument();
+  expect(within(toolbar).getByText(/A Best-of-3 match is one row and is taken whole, never one game of it/)).toBeInTheDocument();
 
   await user.click(within(table).getByRole('checkbox', { name: /Best-of-3 match of .*every game of it/ }));
   expect(within(toolbar).getByText('2 games selected')).toBeInTheDocument();
@@ -158,7 +158,7 @@ it('ticks a whole match from its row in edit mode, never one game of it, and ask
   // Unticking the match unticks every game of it.
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(within(table).getByRole('checkbox', { name: /Best-of-3 match of/ }));
-  expect(within(toolbar).getByText(/Tick the games to delete/)).toBeInTheDocument();
+  expect(within(toolbar).getByText(/Tick the games to report or delete/)).toBeInTheDocument();
 });
 
 it('counts a match game the filters hide, which goes with its match', async () => {

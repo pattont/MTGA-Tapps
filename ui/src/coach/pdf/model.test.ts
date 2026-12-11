@@ -662,3 +662,10 @@ describe('a listed Brawl game', () => {
     expect(commanderAndDeckFit('Sigarda, Host of Herons', 'Selesnya Auras', 'WG', false)).toBe(false);
   });
 });
+
+describe('deck report colors', () => {
+  it('carries the palette: standard when left out, colorblind when asked', () => {
+    expect(coachReportModel(coachData(), options()).palette).toBe('standard');
+    expect(coachReportModel(coachData(), options({ palette: 'colorblind' })).palette).toBe('colorblind');
+  });
+});

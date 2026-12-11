@@ -4,11 +4,11 @@ import type { ReportImages } from './images';
 import type { ReportModel } from './model';
 import { PageOne } from './PageOne';
 import { ReviewPages } from './ReviewPages';
-import { THEMES } from './theme';
+import { reportTheme } from './theme';
 import { TurnPages } from './TurnPages';
 
 export function GameReport({ model, images }: { model: ReportModel; images: ReportImages }) {
-  const t = THEMES[model.theme];
+  const t = reportTheme(model.theme, model.palette);
   const hasTurns = model.turns.length > 0;
   return (
     <Document title={model.title} author="Tapps Tracker" creator="Tapps Tracker" producer="Tapps Tracker" language="en">

@@ -115,4 +115,12 @@ describe('games report PDF', () => {
     expect(out.pages).toBe(1 + listPageCount(out.rows, false));
     expect(seconds).toBeLessThan(30);
   }, 120_000);
+
+  it('draws the colorblind palette, light and dark', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const out = await render(60, { theme, palette: 'colorblind' });
+      expect(new TextDecoder().decode(out.bytes.slice(0, 5))).toBe('%PDF-');
+      expect(out.pages).toBe(1 + listPageCount(out.rows, false));
+    }
+  }, 60_000);
 });

@@ -12,7 +12,7 @@ import { cleanDeckName } from './deckName';
 import { endReason } from './endReason';
 import { matchGameWord, type MatchResultText } from './matchReport';
 import { num } from './pdf/layout';
-import { MANA_BG, THEMES } from './pdf/theme';
+import { MANA_BG, reportTheme, type ReportPalette } from './pdf/theme';
 import { formatInfo, shownOpponentDeck, sideText, type HandCardKind, type ShareGame } from './shareGame';
 
 export interface PdfPreviewLife {
@@ -66,8 +66,8 @@ export interface PdfPreviewMatch {
 }
 
 /** The report's palette as CSS variables, so the drawing can never drift from it. */
-function palette(theme: 'light' | 'dark'): CSSProperties {
-  const t = THEMES[theme];
+function palette(theme: 'light' | 'dark', colors: ReportPalette): CSSProperties {
+  const t = reportTheme(theme, colors);
   const vars: Record<string, string> = {
     '--pg-bg': t.bg,
     '--pg-panel': t.panel,
@@ -368,6 +368,7 @@ function GameStack({ theme, game, entry, names, page }: { theme: 'light' | 'dark
 
 export function SharePdfPreview({
   theme,
+  colors = 'standard',
   game,
   facts,
   hideName,
@@ -375,6 +376,8 @@ export function SharePdfPreview({
   match = null,
 }: {
   theme: 'light' | 'dark';
+  /** The PDF's Colors choice: wins in blue with `colorblind`. */
+  colors?: ReportPalette;
   game: ShareGame;
   facts: PdfPreviewFacts;
   hideName: boolean;
@@ -408,7 +411,7 @@ export function SharePdfPreview({
     return (
       <div
         className={`share-pdf-pages share-pdf-${theme} share-pdf-match share-pdf-cols-${match.games.length + 1}`}
-        style={palette(theme)}
+        style={palette(theme, colors)}
         aria-label={`Preview of the ${theme} match report`}
         role="img"
       >
@@ -444,7 +447,7 @@ export function SharePdfPreview({
   return (
     <div
       className={`share-pdf-pages share-pdf-${theme}${pages === 1 ? ' share-pdf-one' : pages === 3 ? ' share-pdf-three' : ''}`}
-      style={palette(theme)}
+      style={palette(theme, colors)}
       aria-label={`Preview of the ${theme} report`}
       role="img"
     >

@@ -20,3 +20,19 @@
 .games-report-modal .coach-form {
   gap: 17px;
 }
+
+/* The foot's note in the 560 px dialogs: the file's name on a line of its own,
+   then where the report is made. */
+.games-report-file,
+.games-report-made {
+  display: block;
+}
+
+/* One line whatever the deck's name: a long one ends in an ellipsis (its
+   title has the whole name). */
+.games-report-file {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

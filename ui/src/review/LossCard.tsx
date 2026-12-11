@@ -8,6 +8,7 @@ import { ReplayLink } from '../components/ReplayLink';
 import { CommanderMatchup } from './CommanderMatchup';
 import { OwnReasonPicker, ReasonChips } from './ReasonChips';
 import type { OlderTagGroup, ReasonOption, ReviewLoss } from './reviewApi';
+import { useReviewSelection } from './reviewSelection';
 import {
   endingText,
   landBar,
@@ -87,6 +88,8 @@ export function LossCard({
   const gameNumber = loss.best_of === 3 && loss.game_number ? ` · Game ${loss.game_number}` : '';
   // A Brawl game: the commanders take the opponent deck's place at the top.
   const commanders = commanderMatchup(loss);
+  const selection = useReviewSelection();
+  const selected = selection.has(loss.game_id);
 
   function run(task: Promise<void>, what: string) {
     setError(null);
@@ -108,10 +111,20 @@ export function LossCard({
 
   const classes = ['review-card'];
   if (loss.reviewed) classes.push('review-card-reviewed');
+  if (selected) classes.push('review-card-selected');
 
   return (
     <article aria-labelledby={titleId} className={classes.join(' ')}>
       <div className="review-card-head">
+        <label className="review-card-select" title="Select this game for a report">
+          <input
+            aria-label={`Select this game for a report: ${commanders ? commanders.title : (loss.opponent_deck ?? 'Deck not named')}, ${whenText(loss.started_at)}`}
+            checked={selected}
+            className="review-card-check"
+            type="checkbox"
+            onChange={(event) => selection.toggle(loss.game_id, event.currentTarget.checked)}
+          />
+        </label>
         <div className="review-card-title">
           {commanders ? (
             <h4 className="visually-hidden">

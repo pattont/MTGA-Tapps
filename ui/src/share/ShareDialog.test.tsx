@@ -298,7 +298,7 @@ describe('ShareDialog', () => {
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
     });
-    expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'light', hideOpponentName: true });
+    expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'light', palette: 'standard', hideOpponentName: true });
     expect(screen.getByRole('button', { name: /Preparing PDF/ })).toBeDisabled();
     // Nothing that changes the report can change while it is made.
     expect(screen.getByRole('switch', { name: /^Hide opponent's name/ })).toBeDisabled();
@@ -313,10 +313,50 @@ describe('ShareDialog', () => {
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
     });
-    expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'light', hideOpponentName: false });
+    expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'light', palette: 'standard', hideOpponentName: false });
     await act(async () => finish(new Error('Could not make the PDF. Please try again.')));
     expect(screen.getByRole('alert')).toHaveTextContent('Could not make the PDF. Please try again.');
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+  });
+
+  it("starts the PDF's Colors on the dashboard's palette, draws and downloads the choice, and remembers nothing", async () => {
+    let finish: () => void = () => {};
+    vi.mocked(downloadGameReport).mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+    localStorage.setItem('tapps.palette', 'colorblind');
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+    const colors = screen.getByRole('group', { name: 'PDF colors' });
+    expect(within(colors).getByRole('button', { name: 'Colorblind' })).toHaveAttribute('aria-pressed', 'true');
+    // The drawing takes the report's colorblind win blue.
+    const preview = () => screen.getByRole('img', { name: /Preview of the dark report/ });
+    expect(preview().style.getPropertyValue('--pg-win')).toBe('#6db3ff');
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    });
+    expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'colorblind', hideOpponentName: true });
+    // Held while the PDF is made, as Light | Dark are.
+    expect(within(colors).getByRole('button', { name: 'Standard' })).toBeDisabled();
+    await act(async () => finish());
+    fireEvent.click(within(colors).getByRole('button', { name: 'Standard' }));
+    expect(preview().style.getPropertyValue('--pg-win')).toBe('#7bd88f');
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    });
+    expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true });
+    await act(async () => finish());
+    // The dashboard's own setting is untouched, and the next open starts from it again.
+    expect(localStorage.getItem('tapps.palette')).toBe('colorblind');
+    cleanup();
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+    expect(within(screen.getByRole('group', { name: 'PDF colors' })).getByRole('button', { name: 'Colorblind' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it("starts the PDF's Colors on Standard with the dashboard's standard palette", async () => {
+    await open();
+    fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+    expect(within(screen.getByRole('group', { name: 'PDF colors' })).getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
+    expect(localStorage.getItem('tapps.palette')).toBeNull();
   });
 
   it('draws only the pages and sections the report will have', async () => {
@@ -402,7 +442,7 @@ describe('ShareDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
       // The newest one.
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, review });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true, review });
       // One local read of the saved answers; nothing is asked of an AI provider.
       const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => !url.startsWith('/api/replay'));
       expect(reads).toEqual(['/api/ai-review?kind=game&game_id=game-7']);
@@ -421,7 +461,7 @@ describe('ShareDialog', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true });
     });
 
     it('is ticked again every time the dialog opens', async () => {
@@ -458,7 +498,7 @@ describe('ShareDialog', () => {
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true });
     });
 
     it('opens at once while the read is slow, and a Download clicked meanwhile waits for it', async () => {
@@ -476,7 +516,7 @@ describe('ShareDialog', () => {
       expect(downloadGameReport).not.toHaveBeenCalled();
       const review = savedReview({ status: 'plain', reply: null, text: 'Plain words.' });
       await act(async () => answer(Response.json({ ready: true, reviews: [review] })));
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, review });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true, review });
       expect(reviewSwitch()).toHaveAttribute('aria-checked', 'true');
     });
   });
@@ -525,7 +565,7 @@ describe('ShareDialog', () => {
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true });
     });
 
     it('moves with the arrow keys, names the -match file, draws every game and downloads the whole match', async () => {
@@ -558,7 +598,7 @@ describe('ShareDialog', () => {
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, wholeMatch: true });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true, wholeMatch: true });
       // Nothing that changes the report can change while it is made.
       expect(screen.getByRole('radio', { name: /^This game/ })).toBeDisabled();
       expect(whole).toBeDisabled();
@@ -594,6 +634,7 @@ describe('ShareDialog', () => {
       });
       expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', {
         theme: 'dark',
+        palette: 'standard',
         hideOpponentName: true,
         wholeMatch: true,
         review: mine,
@@ -604,7 +645,7 @@ describe('ShareDialog', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
-      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', hideOpponentName: true, wholeMatch: true });
+      expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true, wholeMatch: true });
     });
 
     it('waits for the other games’ saved answers when Download is clicked before they arrive', async () => {
@@ -629,6 +670,7 @@ describe('ShareDialog', () => {
       await act(async () => answer(Response.json({ ready: true, reviews: [other] })));
       expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', {
         theme: 'dark',
+        palette: 'standard',
         hideOpponentName: true,
         wholeMatch: true,
         otherReviews: { 'game-6': other },

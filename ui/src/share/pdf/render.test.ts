@@ -164,4 +164,22 @@ describe('game report PDF', () => {
     expect((text.match(/\/Type \/Page\b(?!s)/g) ?? []).length).toBe(5);
     expect(titleOf(text)).toBe('Match report – Izzet Spells vs Quillfeather');
   }, 60_000);
+
+  it('draws the colorblind palette, light and dark, one game with its AI Coach answer and a whole match', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const standard = await render(baseDetail(), baseShare(), { theme, hideOpponentName: true, review: savedReview() });
+      const colorblind = await render(baseDetail(), baseShare(), { theme, palette: 'colorblind', hideOpponentName: true, review: savedReview() });
+      expect(new TextDecoder().decode(colorblind.bytes.slice(0, 5))).toBe('%PDF-');
+      expect(colorblind.pages).toBe(standard.pages);
+      const match = bo3Match(['win', 'loss', 'win']);
+      const model = buildMatchReportModel(
+        match.games.map((game, index) => ({ row: match.rows[index], ...game })),
+        'game-2',
+        { theme, palette: 'colorblind', hideOpponentName: true },
+      );
+      const blob = await pdf(matchDocumentOf(model, { cards: {}, art: {} })).toBlob();
+      const text = new TextDecoder('latin1').decode(new Uint8Array(await blob.arrayBuffer()));
+      expect((text.match(/\/Type \/Page\b(?!s)/g) ?? []).length).toBe(7);
+    }
+  }, 60_000);
 });

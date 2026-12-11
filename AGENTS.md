@@ -608,7 +608,20 @@ Primary code paths:
   loss red, `.review-chip-nothing`: red text before the click, filled with a check once
   marked, on the game page, the Review cards and Game details; "+ Your own reason" is a
   dashed chip, `.review-chip-add`);
-  none on a draw). Styles: the `.review-*` block at the end of `styles.css`, a container
+  none on a draw). Picking games for a report: every card has a checkbox, top left
+  (`.review-card-check` in a 44 px `.review-card-select` target; a ticked card gets the gold
+  `review-card-selected` edge), kept by `reviewSelection.ts` (pure rules and
+  `useReviewSelection`: ordered game ids in sessionStorage `tapps.review.selection`, at most
+  `MAX_SELECTED` 100, so it survives the Losses | Wins switch, filters and periods and a
+  report can hold both). With a game ticked `ReviewSelectionBar.tsx` shows "3 selected ·
+  Clear all · Games Report" at the right end of `.review-filters-row` (nothing with none
+  ticked; it must fit that line at a 1366 px window, which is why the row's gaps and the
+  Format select are tight) and the row sticks to the top of the window
+  (`review-filters-sticky`, `review-filters-stuck` once stuck; `useStickyFilters` keeps the
+  cards still when the row's height changes, with `overflow-anchor: none` on the page).
+  Games Report reads `/api/games` for every game, keeps the ticked rows (ids no longer in
+  the history leave the selection) and opens the lazy `SelectedGamesReportDialog`; the
+  selection stays afterwards. Styles: the `.review-*` block at the end of `styles.css`, a container
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
   by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). `.review-gd-body`
@@ -696,7 +709,10 @@ Primary code paths:
   matches among them and any game of them the filters hide (`selectionTally`,
   `gameSelectionText`: "2 games selected · Includes 1 Best-of-3 match"); Edit reads in
   the loss red, `.edit-mode-button`, because it leads to deleting), and
-  `components/DeleteDialogs.tsx` confirms from the preview. Both pages are laid out
+  `components/DeleteDialogs.tsx` confirms from the preview. On All Games the bar also has a
+  Games Report button left of Delete (`SelectionBar`'s `actions` slot, shown with a game
+  ticked): it opens `SelectedGamesReportDialog` over every loaded row the selection holds,
+  the set Delete would send, and the ticks stay when it closes. Both pages are laid out
   alike: the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
   `wideDeck`, then the page's own filters through `extra` (All Games: `ColorSelect`s for
   your deck's colors and the opponent's; All Decks: one for deck colors and the sort
@@ -1981,6 +1997,25 @@ Primary code paths:
   `gamesReportPdfLoader.ts`'s dynamic `import()` (`gamesReport/chunk.test.ts`). 1,400
   games take about 4 to 5 seconds to draw (measured in `pdf/render.test.ts`), during which
   the page waits.
+  Games picked by hand get the same report through `SelectedGamesReportDialog.tsx`
+  (`{rows, onClose, returnFocus}`, the picked games as All Games rows; opened by the Review
+  page's selection bar and by All Games' Edit bar): no Which games or Result, a line saying
+  what is in it ("4 selected games: 3 losses, 1 win · 12 Oct – 1 Dec 2026"), Include (Summary,
+  Every game, and for up to `SELECTED_DETAIL_MAX` 25 games "Each game's own pages" with Turn
+  by turn and, when a picked game has one, Saved AI Coach answers, read in the background
+  through `savedReviews.ts`, four at a time, any failure none), Hide opponents' names, Look
+  and Colors; nothing remembered. Pure rules in `selectedGames.ts` (words, `selectedScope`:
+  `GamesReportScope.picked`, the file base `games-[<deck>-]selected-N-<newest day>`,
+  `gamePagesOrder`). The PDF (`pdf/selected.ts` `downloadSelectedGamesReport`, through the
+  same loader; `pdf/selectedModel.ts`, `pdf/SelectedGamesReport.tsx`) is the summary and list
+  over exactly those rows, then each game's own pages in the list's order
+  (`gamesReportModel.listGameOrder`), composed as the whole-match report composes a game:
+  the game report's `PageOne`, `ReviewPages`, `TurnPages` from `share/pdf` over
+  `buildReportModel`, unchanged, headed "GAMES REPORT · GAME 2 OF 4", page numbers through
+  the file. Each game's `/api/game` and `/api/game/share` are read four at a time; a game
+  that cannot be read loses its own pages only. One image lookup for the file. In both 560 px
+  dialogs the foot's file name is one line with an ellipsis (`.games-report-file`), over
+  "Made on this computer".
 - `ui/stream.html` + `ui/src/stream/`: the Stream Kit, OBS/Streamlabs browser-source
   widgets (`overlay`, `deck`, `scorebug`, `record`, `games`, `deckstats`, `matchup`,
   `opponent`, `lands`, `result`, `spotlight`, `break`) built as a second Vite entry and
@@ -3124,9 +3159,15 @@ Preserve these behaviors unless the user explicitly changes requirements:
   losses stay red (the two win colors are each theme's `--win-standard` / `--win-colorblind`, which `--success` points at and Settings → Appearance's "What Colorblind changes" bubble, `components/PaletteBubble.tsx`, shows as swatches; the Stream Kit page's bubble is the same component, `dark`), `--draw` unchanged (so the AI Coach's "unlucky" tone, which is the draw
   blue, reads `--muted` under the palette). A green that means "win" must read those variables,
   never a literal (a land chip, Deck Manager's Load Arena button and status pills keep their
-  own literals). The PDFs (`share/pdf`, `coach/pdf`, `gamesReport/pdf`), the replay canvas and
-  the deck picture (`deckShare/pictureComposer.ts`) keep their own palettes and do not follow
-  it yet (the Stream Kit has its own `palette` link option, which starts from this choice). The overlay has its own Colorblind setting.
+  own literals). The PDFs have a Colors choice of their own that starts from it
+  (`share/pdf/theme.ts` `reportTheme(name, palette)`: standard is `THEMES[name]` itself,
+  colorblind swaps `success` / `successBg` / `successBorder` to the theme's win blue, turns the
+  AI "unlucky" tag grey and draws the life chart's You line in the `you` blue; every report
+  dialog has Colors, Standard | Colorblind, beside Light | Dark, read from `readPalette()` each
+  time it opens, never remembered and never written back; each options type takes `palette`,
+  left out = standard, and each document draws with `reportTheme(model.theme, model.palette)`).
+  The replay canvas and the deck picture (`deckShare/pictureComposer.ts`) keep their own palettes
+  and do not follow it yet (the Stream Kit has its own `palette` link option, which starts from this choice). The overlay has its own Colorblind setting.
 - Scry stats persist for both seats (`scries`, `scry_cards`, `scry_top`, `scry_bottom`)
   and `game_library_events`; `affectedIds` contains card instance IDs, so resolve the
   scrying seat from the ability controller or observed card owners. Opponent card names

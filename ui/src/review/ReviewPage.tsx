@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { colorComboLabel } from '../colorCombos';
 import { opponentName } from '../commanderNames';
@@ -12,6 +12,8 @@ import { Section } from '../components/Section';
 import { matchupRouteHash, reviewRouteHash, type ReviewRoute } from '../routes';
 import { createGameLoads } from './gameLoads';
 import { recapStep } from './recapModel';
+import { ReviewSelectionBar } from './ReviewSelectionBar';
+import { useReviewSelection } from './reviewSelection';
 import { GameRecap } from './GameRecap';
 import { LossCard, type LossCardActions, type LossCardLinks } from './LossCard';
 import {
@@ -65,6 +67,50 @@ interface Before {
 
 function go(hash: string) {
   window.location.hash = hash;
+}
+
+/**
+ * The filter row stays at the top of the window while games are ticked, so
+ * the Games Report is in reach from the cards far below. `sentinel` marks
+ * where the row starts in the page: once it is above the window the row is
+ * stuck (`stuck`: it draws its bottom edge). When the row changes height while
+ * the page is scrolled past it (the bar appears and needs a line of its own,
+ * or goes), the page scrolls by the same amount, so the cards under the
+ * pointer do not move. The page turns the browser's own scroll anchoring off
+ * (`overflow-anchor`), so this is the only correction.
+ */
+function useStickyFilters(on: boolean) {
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  const row = useRef<HTMLDivElement | null>(null);
+  const height = useRef<number | null>(null);
+  const [stuck, setStuck] = useState(false);
+
+  useEffect(() => {
+    const mark = sentinel.current;
+    if (!on || !mark || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      setStuck(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+    });
+    observer.observe(mark);
+    return () => observer.disconnect();
+  }, [on]);
+
+  // Every render: cheap, and the bar's size follows the selection, its note and its error line.
+  useLayoutEffect(() => {
+    const box = row.current;
+    const mark = sentinel.current;
+    if (!box || !mark) {
+      height.current = null;
+      return;
+    }
+    const now = box.offsetHeight;
+    const before = height.current;
+    height.current = now;
+    if (before === null || before === now) return;
+    if (mark.getBoundingClientRect().top < 0) window.scrollBy(0, now - before);
+  });
+
+  return { sentinel, row, stuck: on && stuck };
 }
 
 /** Losses | Wins at the top of the page: the side the page reviews (`result=wins`). */
@@ -314,6 +360,11 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
   const [kept, setKept] = useState<Map<string, Before>>(() => new Map());
   const [bulk, setBulk] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const queueRef = useRef<HTMLDivElement | null>(null);
+  const selection = useReviewSelection();
+  // The row is on the page once the review is read: the observer starts then.
+  const { sentinel: filtersSentinel, row: filtersRow, stuck: filtersStuck } = useStickyFilters(
+    selection.count > 0 && state.status === 'loaded',
+  );
   const returnHash = reviewRouteHash(route);
   // Game details and Share read each game once for the page's life.
   const [loads] = useState(createGameLoads);
@@ -463,7 +514,17 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
           ? 'Your wins: the ones worth a second look first, and what keeps coming back.'
           : 'Your losses, one at a time, and what keeps coming back.'}
       </p>
-      <div className="review-filters-row">
+      <div ref={filtersSentinel} aria-hidden="true" className="review-filters-sentinel" />
+      <div
+        ref={filtersRow}
+        className={[
+          'review-filters-row',
+          selection.count ? 'review-filters-sticky' : '',
+          filtersStuck ? 'review-filters-stuck' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
         <ResultSwitch route={route} />
         <FilterBar
           filters={{ deck: route.deck, format: route.format, colors: route.opp }}
@@ -490,6 +551,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
             </div>
           }
         />
+        <ReviewSelectionBar />
       </div>
       <Section headingAction={<PeriodSwitch route={route} />} id="review-losses" title={wins ? 'Your wins' : 'Your losses'}>
         <YourLosses data={review} />

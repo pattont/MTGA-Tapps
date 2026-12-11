@@ -13,7 +13,7 @@ import { endReason } from '../../share/endReason';
 import { CONTENT_W, num } from '../../share/pdf/layout';
 import { assessmentOf, assessmentWord, paragraphsOf, reviewLabel, type GameReviewRow } from '../../share/pdf/review';
 import { printable, printableName } from '../../share/pdf/text';
-import type { ReportThemeName } from '../../share/pdf/theme';
+import type { ReportPalette, ReportThemeName } from '../../share/pdf/theme';
 import type { CoachLoss, CoachLossesReview, CoachRecord, CoachReportData, CoachReview } from '../coachApi';
 import { combatFitsUnder, combatModel, deckListModel, type CombatModel, type DeckListModel } from './deckPages';
 import { textWidth } from './textWidth';
@@ -25,6 +25,8 @@ export type CoachResults = 'losses' | 'wins' | 'both';
 
 export interface CoachReportOptions {
   theme: ReportThemeName;
+  /** Wins in blue with `colorblind`; left out, standard. */
+  palette?: ReportPalette;
   /** Whether the data was asked for with `hide_names=1` (the footer says so). */
   hideNames: boolean;
   include: {
@@ -154,6 +156,7 @@ export interface CoachLossesReviewRow {
 
 export interface CoachReportModel {
   theme: ReportThemeName;
+  palette: ReportPalette;
   /** The document's title metadata. */
   title: string;
   fileName: string;
@@ -691,6 +694,7 @@ export function coachReportModel(data: CoachReportData, options: CoachReportOpti
   const names = options.hideNames ? "Opponents' names hidden" : "Opponents' names shown";
   return {
     theme: options.theme,
+    palette: options.palette ?? 'standard',
     title: `Deck Report – ${deckTitle}`,
     fileName: `${options.fileBase}.pdf`,
     deckTitle,

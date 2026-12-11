@@ -167,6 +167,48 @@ export const THEMES: Record<ReportThemeName, ReportTheme> = {
   },
 };
 
+/**
+ * The report's colours, chosen in each PDF dialog (Colors, Standard |
+ * Colorblind), starting from the dashboard's own palette (palette.ts) and
+ * never remembered. Colorblind shows wins in blue, as the dashboard does.
+ */
+export type ReportPalette = 'standard' | 'colorblind';
+
+/**
+ * What Colorblind changes, per theme: every colour that means a win
+ * (`success` and its tint and edge) takes the dashboard's `--win-colorblind`
+ * blue, the tint and edge mixed as the green ones are (light: 7% and 50% of
+ * the colour over white; dark: 17% and 55% of the colour over black). The AI
+ * Coach's "unlucky" tone is the draw blue, which the win blue would match, so
+ * it turns a neutral grey (styles.css does the same; the tag says the word).
+ * Losses, play and draw, the AI colour and the Draw Status words are unchanged.
+ */
+const COLORBLIND: Record<ReportThemeName, Partial<ReportTheme>> = {
+  light: {
+    success: '#1259c3',
+    successBg: '#eef3fb',
+    successBorder: '#88ace1',
+    unlucky: '#45536a',
+    unluckyBg: '#f6f8fb',
+    // The life chart's You line: the theme's `you` blue, so it is not a green line against a red one.
+    chartYou: '#2f6fb0',
+  },
+  dark: {
+    success: '#6db3ff',
+    successBg: '#121e2b',
+    successBorder: '#3c628c',
+    unlucky: '#9aa7b5',
+    unluckyBg: '#1f2730',
+    chartYou: '#8ab8ea',
+  },
+};
+
+/** The theme a report draws with: standard is `THEMES[name]` itself; colorblind a copy with wins in blue. */
+export function reportTheme(name: ReportThemeName, palette: ReportPalette = 'standard'): ReportTheme {
+  if (palette !== 'colorblind') return THEMES[name];
+  return { ...THEMES[name], ...COLORBLIND[name] };
+}
+
 /** mana-font's `.ms-cost` backgrounds, per symbol colour. */
 export const MANA_BG: Record<string, string> = {
   w: '#f0f2c0',

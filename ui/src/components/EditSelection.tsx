@@ -13,7 +13,8 @@ export function EditButton({ onClick, disabled }: { onClick: () => void; disable
 
 /**
  * Edit mode's bar, in place of the filter row: Select none, the count, Select
- * all on this page, the red Delete and Done. Esc leaves edit mode too, unless
+ * all on this page, the page's own `actions` for the ticked rows (All Games'
+ * Games Report), the red Delete and Done. Esc leaves edit mode too, unless
  * a dialog is open (it closes the dialog instead).
  */
 export function SelectionBar({
@@ -24,6 +25,7 @@ export function SelectionBar({
   emptyText,
   canSelectPage,
   deleteText,
+  actions,
   busy = false,
   onSelectNone,
   onSelectPage,
@@ -40,6 +42,8 @@ export function SelectionBar({
   emptyText: string;
   canSelectPage: boolean;
   deleteText: string;
+  /** More buttons for the ticked rows, shown before Delete while any is ticked. */
+  actions?: ReactNode;
   busy?: boolean;
   onSelectNone: () => void;
   onSelectPage: () => void;
@@ -84,6 +88,7 @@ export function SelectionBar({
         </button>
       ) : null}
       <div className="edit-bar-actions">
+        {count ? actions : null}
         {count ? (
           <button
             type="button"

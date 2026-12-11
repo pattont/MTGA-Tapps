@@ -8,7 +8,8 @@
  * look, then Download PDF.
  *
  * Hide opponents' names is on every time the dialog opens and is never
- * remembered; nothing else is remembered either. The data is read from
+ * remembered; Colors starts on the dashboard's palette; nothing else is
+ * remembered either. The data is read from
  * `/api/coach-report` as the choices change (names hidden by the server, so
  * they are never in the page), and the PDF is made in the browser.
  */
@@ -16,7 +17,9 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { DeckModal } from '../components/DeckModal';
 import { DeckSelect } from '../components/DeckSelect';
+import { readPalette } from '../palette';
 import { coachFileBase } from '../share/fileName';
+import type { ReportPalette } from '../share/pdf/theme';
 import { fetchCoachReport, type CoachReportData } from './coachApi';
 import { downloadCoachReport } from './coachPdfLoader';
 import { newestCut, periodText, type CoachResults, type LossesChoice } from './pdf/model';
@@ -134,6 +137,8 @@ export function CoachReportForm({
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  // Starts from the dashboard's palette each time the dialog opens; never remembered.
+  const [colors, setColors] = useState<ReportPalette>(() => readPalette());
   const [answer, setAnswer] = useState<Answer | null>(null);
   // A page with no period starts the report on the last 30 days. A deck not played
   // in them would open on an empty report, so the first answer with no games moves
@@ -259,6 +264,7 @@ export function CoachReportForm({
     try {
       await downloadCoachReport(data, {
         theme,
+        palette: colors,
         hideNames,
         include: {
           summary,
@@ -434,16 +440,30 @@ export function CoachReportForm({
           </label>
         </fieldset>
 
-        <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-look`}>
-            Look
-          </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-look`}>
-            {(['light', 'dark'] as const).map((value) => (
-              <button key={value} type="button" aria-pressed={theme === value} disabled={busy} onClick={() => setTheme(value)}>
-                {value === 'light' ? 'Light' : 'Dark'}
-              </button>
-            ))}
+        <div className="coach-look-row">
+          <div className="coach-field">
+            <span className="coach-field-label" id={`${ids}-look`}>
+              Look
+            </span>
+            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-look`}>
+              {(['light', 'dark'] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={theme === value} disabled={busy} onClick={() => setTheme(value)}>
+                  {value === 'light' ? 'Light' : 'Dark'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="coach-field">
+            <span className="coach-field-label" id={`${ids}-colors`}>
+              Colors
+            </span>
+            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-colors`}>
+              {(['standard', 'colorblind'] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={colors === value} disabled={busy} onClick={() => setColors(value)}>
+                  {value === 'standard' ? 'Standard' : 'Colorblind'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

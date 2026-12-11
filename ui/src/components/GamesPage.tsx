@@ -22,6 +22,7 @@ import { Section } from './Section';
 import { SortableTable } from './SortableTable';
 import { CoachReportDialog } from '../coach/CoachReportDialog';
 import { GamesReportDialog, type GamesReportPeriod } from '../gamesReport/GamesReportDialog';
+import { SelectedGamesReportDialog } from '../gamesReport/SelectedGamesReportDialog';
 import { rowsInView } from '../gamesReport/viewRows';
 import { DeleteGamesDialog } from './DeleteDialogs';
 import { EditButton, SelectionBar } from './EditSelection';
@@ -75,6 +76,8 @@ export function GamesPage({
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [pageRows, setPageRows] = useState<RecentGameWithDrawQuality[]>([]);
   const [deleteOpener, setDeleteOpener] = useState<HTMLElement | null>(null);
+  // The Games Report of the ticked games (Edit mode), opened from the selection bar.
+  const [selectedReportOpener, setSelectedReportOpener] = useState<HTMLElement | null>(null);
   const [result, setResult] = useState('');
 
   // Bookmarkable quick filter: the chip is read from the URL on mount and
@@ -197,6 +200,8 @@ export function GamesPage({
     const listed = new Set(rows.map((row) => row.game_id));
     return new Set([...expandPicked(shownPicked, groups)].filter((id) => listed.has(id)));
   }, [groups, shownPicked, rows]);
+  // The ticked games' rows, every loaded game of a ticked match included: the games Delete would send.
+  const selectedRows = useMemo(() => rows.filter((row) => selected.has(row.game_id)), [rows, selected]);
   const leaveEditing = useCallback(() => {
     setEditing(false);
     setPicked(new Set());
@@ -311,9 +316,21 @@ export function GamesPage({
             count={selected.size}
             countText={selectionText.count}
             note={selectionText.added}
-            emptyText="Tick the games to delete. A Best-of-3 match is one row and is deleted whole, never one game of it."
+            emptyText="Tick the games to report or delete. A Best-of-3 match is one row and is taken whole, never one game of it."
             canSelectPage={pageIds.some((id) => !selected.has(id))}
             deleteText={`Delete ${selected.size === 1 ? '1 game' : `${selected.size.toLocaleString()} games`}`}
+            actions={
+              <button
+                className="deck-export-button deck-report-button"
+                type="button"
+                disabled={Boolean(deleteOpener)}
+                title="A PDF of the games ticked here: a summary page, then every game"
+                onClick={(event) => setSelectedReportOpener(event.currentTarget)}
+              >
+                <FileText aria-hidden="true" />
+                Games Report
+              </button>
+            }
             onSelectNone={() => setPicked(new Set())}
             onSelectPage={() => setPicked(pickAll(shownPicked, pageIds))}
             onDelete={setDeleteOpener}
@@ -343,6 +360,13 @@ export function GamesPage({
             loadRows={loadReportRows}
             onClose={() => setGamesReportOpener(null)}
             returnFocus={gamesReportOpener}
+          />
+        ) : null}
+        {selectedReportOpener ? (
+          <SelectedGamesReportDialog
+            rows={selectedRows}
+            onClose={() => setSelectedReportOpener(null)}
+            returnFocus={selectedReportOpener}
           />
         ) : null}
         {result ? (

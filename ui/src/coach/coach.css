@@ -118,6 +118,15 @@
   justify-self: start;
 }
 
+/* Look and Colors side by side: one row, so the PDF's colour choice adds no height. */
+.coach-look-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 16px 28px;
+  min-width: 0;
+}
+
 .coach-segments button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--accent) 18%, var(--panel-strong));
   color: var(--text);

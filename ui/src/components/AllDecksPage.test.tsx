@@ -177,6 +177,9 @@ it('deletes the ticked decks after the confirmation says what goes and what stay
   const toolbar = screen.getByRole('toolbar', { name: 'Selected decks' });
   expect(within(toolbar).getByText('1 deck selected')).toBeInTheDocument();
   expect(within(toolbar).getByText('4 games')).toBeInTheDocument();
+  // The Games Report of a selection is All Games' alone.
+  expect(within(toolbar).queryByRole('button', { name: 'Games Report' })).toBeNull();
+  expect(within(toolbar).getAllByRole('button').map((button) => button.textContent)).toEqual(['', 'Select all on this page', 'Delete 1 deck', 'Done']);
   await user.click(within(toolbar).getByRole('button', { name: 'Delete 1 deck' }));
   const dialog = await screen.findByRole('dialog', { name: 'Delete 1 deck?' });
   expect(previewDeckDelete).toHaveBeenCalledWith(['Izzet Prowess'], expect.anything());

@@ -10,12 +10,15 @@
  * `loadRows`, and only the answer to the choices on screen counts. The
  * result filter comes before the newest-N cut, so Newest 25 with Losses is
  * the last 25 losses. Hide opponents' names is on every time the dialog
- * opens and the look starts on Dark; nothing in it is remembered.
+ * opens, the look starts on Dark and Colors on the dashboard's palette;
+ * nothing in it is remembered.
  */
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { AllGamesRow } from '../api';
 import { DeckModal } from '../components/DeckModal';
+import { readPalette } from '../palette';
+import type { ReportPalette } from '../share/pdf/theme';
 import { gamesReportFileBase, holdsMatches, listPageCount, scopeLine, selectGames, type GamesReportScope, type GamesResult } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
 import '../coach/coach.css';
@@ -103,6 +106,8 @@ export function GamesReportDialog({
   // On every time the dialog opens: never read from or written to storage.
   const [hideNames, setHideNames] = useState(true);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  // Starts from the dashboard's palette each time the dialog opens; never remembered.
+  const [colors, setColors] = useState<ReportPalette>(() => readPalette());
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,7 +179,7 @@ export function GamesReportDialog({
     setBusy(true);
     setError(null);
     try {
-      await downloadGamesReport(heldRows, reportScope, { theme, hideNames, include: { summary, games }, fileBase });
+      await downloadGamesReport(heldRows, reportScope, { theme, palette: colors, hideNames, include: { summary, games }, fileBase });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not make the PDF. Please try again.');
     } finally {
@@ -182,12 +187,13 @@ export function GamesReportDialog({
     }
   }
 
-  let footNote: string;
+  // Null: the file's name, drawn as two lines below (the name, then where it is made).
+  let footNote: string | null;
   if (failure) footNote = 'These games could not be read.';
   else if (!ready) footNote = 'Reading your games…';
   else if (empty) footNote = 'No games to put in a report.';
   else if (nothingIncluded) footNote = 'Choose something to include.';
-  else footNote = `Saved as ${fileBase}.pdf · made on this computer`;
+  else footNote = null;
 
   return (
     <DeckModal title="Games Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal games-report-modal">
@@ -293,16 +299,30 @@ export function GamesReportDialog({
           </label>
         </fieldset>
 
-        <div className="coach-field">
-          <span className="coach-field-label" id={`${ids}-look`}>
-            Look
-          </span>
-          <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-look`}>
-            {(['light', 'dark'] as const).map((value) => (
-              <button key={value} type="button" aria-pressed={theme === value} disabled={busy} onClick={() => setTheme(value)}>
-                {value === 'light' ? 'Light' : 'Dark'}
-              </button>
-            ))}
+        <div className="coach-look-row">
+          <div className="coach-field">
+            <span className="coach-field-label" id={`${ids}-look`}>
+              Look
+            </span>
+            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-look`}>
+              {(['light', 'dark'] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={theme === value} disabled={busy} onClick={() => setTheme(value)}>
+                  {value === 'light' ? 'Light' : 'Dark'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="coach-field">
+            <span className="coach-field-label" id={`${ids}-colors`}>
+              Colors
+            </span>
+            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-colors`}>
+              {(['standard', 'colorblind'] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={colors === value} disabled={busy} onClick={() => setColors(value)}>
+                  {value === 'standard' ? 'Standard' : 'Colorblind'}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -318,7 +338,16 @@ export function GamesReportDialog({
           {busy ? <span className="coach-spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
           {busy ? 'Preparing PDF…' : 'Download PDF'}
         </button>
-        <span className="coach-fine">{footNote}</span>
+        <span className="coach-fine">
+          {footNote ?? (
+            <>
+              <span className="games-report-file" title={`${fileBase}.pdf`}>
+                Saved as {fileBase}.pdf
+              </span>
+              <span className="games-report-made">Made on this computer</span>
+            </>
+          )}
+        </span>
         {error ? (
           <p className="coach-warn" role="alert">
             {error}

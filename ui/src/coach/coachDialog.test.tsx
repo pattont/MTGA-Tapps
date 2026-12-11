@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoachReportData } from './coachApi';
 import { coachBothData, coachData, coachDeckData } from './pdf/testData';
@@ -493,5 +493,30 @@ describe('CoachReportDialog', () => {
       expect(screen.queryByRole('checkbox', { name: /Deck list/ })).toBeNull();
       expect(screen.queryByRole('checkbox', { name: /Combat & Resources/ })).toBeNull();
     });
+  });
+
+  it("starts Colors on the dashboard's palette, passes the choice and never writes the palette", async () => {
+    localStorage.setItem('tapps.palette', 'colorblind');
+    try {
+      const first = await open();
+      const colors = screen.getByRole('group', { name: 'Colors' });
+      expect(within(colors).getByRole('button', { name: 'Colorblind' })).toHaveAttribute('aria-pressed', 'true');
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadCoachReport).mock.calls[0][1]).toMatchObject({ theme: 'dark', palette: 'colorblind' });
+      fireEvent.click(within(colors).getByRole('button', { name: 'Standard' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
+      });
+      expect(vi.mocked(downloadCoachReport).mock.calls[1][1]).toMatchObject({ palette: 'standard' });
+      expect(localStorage.getItem('tapps.palette')).toBe('colorblind');
+      first.unmount();
+      localStorage.removeItem('tapps.palette');
+      await open();
+      expect(within(screen.getByRole('group', { name: 'Colors' })).getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      localStorage.removeItem('tapps.palette');
+    }
   });
 });

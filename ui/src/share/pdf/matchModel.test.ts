@@ -96,3 +96,12 @@ describe('the whole-match report model', () => {
     expect(() => buildMatchReportModel(inputs(bo3Match(), { unreadable: 'game-2' }), 'game-2', hidden)).toThrow();
   });
 });
+
+describe('whole-match report colors', () => {
+  it('carries the palette to the match and every game’s own report', () => {
+    expect(buildMatchReportModel(inputs(), 'game-2', hidden).palette).toBe('standard');
+    const m = buildMatchReportModel(inputs(), 'game-2', { ...hidden, palette: 'colorblind' });
+    expect(m.palette).toBe('colorblind');
+    expect(m.games.map((game) => game.report.palette)).toEqual(['colorblind', 'colorblind', 'colorblind']);
+  });
+});
