@@ -12646,15 +12646,20 @@ a.sidebar-deck-finder {
   text-transform: uppercase;
 }
 
-/* The page's one choice for every widget: one line under Getting started's
-   tips, its label, a select of ordinary width, then the note. */
+/* The page's one choice for every widget, under Getting started's tips: its
+   label and select with what the choice changes beside them, then the note. */
 .stream-kit-palette {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.stream-kit-palette-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  gap: 8px 14px;
 }
 
 .stream-kit-palette .settings-field {
@@ -12673,11 +12678,62 @@ a.sidebar-deck-finder {
 }
 
 .stream-kit-palette-note {
-  flex: 1 1 320px;
-  min-width: 0;
+  margin: 0;
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+/* "What Colorblind changes": the widgets' own colors on the widgets' dark, in
+   both themes, since that is where a viewer sees them. */
+.stream-kit-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid #2c3742;
+  border-radius: 18px;
+  background: #141a21;
+  color: #aab6c3;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.stream-kit-changes strong {
+  color: #eef2f6;
+  font-weight: 600;
+}
+
+.stream-kit-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.stream-kit-change b {
+  color: #7f8c9a;
+  font-weight: 400;
+}
+
+.stream-kit-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.stream-kit-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.stream-kit-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 
 .stream-kit-wide {

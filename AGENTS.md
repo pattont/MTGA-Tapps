@@ -1996,7 +1996,9 @@ Primary code paths:
   A `preview=1` page follows those choices live (`stream/previewSync.ts`: the
   `storage` event rebuilds its options and address); OBS sources never do.
   `palette` (`standard` / `colorblind`) is read by every widget and set once, by the
-  "Colors for every widget" select on one line under Getting started's tips; it is saved as `palette`
+  "Colors for every widget" select under Getting started's tips (beside it the "What
+  Colorblind changes" bubble, whose swatches are `stream/paletteSwatches.ts`, held to
+  stream.css by a test; the copy-the-links note under it); it is saved as `palette`
   beside `shared` / `widgets`, and until picked there it follows the dashboard's
   `readPalette()` (`previewSync.streamPalette`). `colorblind` puts `data-palette` on `.sk`:
   wins blue, losses red, the overlay's Okabe-Ito type colors for the `.sko` names and the

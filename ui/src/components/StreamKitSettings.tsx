@@ -15,6 +15,7 @@ import {
   type WidgetId,
   type WidgetInfo,
 } from '../stream/options';
+import { PALETTE_SWATCHES } from '../stream/paletteSwatches';
 import { STREAM_KIT_STORAGE_KEY, streamPalette } from '../stream/previewSync';
 import { Section } from './Section';
 
@@ -56,6 +57,36 @@ function loadSaved(): Saved {
   } catch {
     return fallback;
   }
+}
+
+const Swatch = ({ color }: { color: string }) => <i className="stream-kit-swatch" style={{ background: color }} />;
+
+const Dots = ({ colors }: { colors: string[] }) => (
+  <span className="stream-kit-dots">
+    {colors.map((color, index) => (
+      <i key={index} style={{ background: color }} />
+    ))}
+  </span>
+);
+
+/** What Colorblind changes in the widgets, as their own colors: on the widgets' dark, in both themes. */
+function PaletteChanges() {
+  const { standard, colorblind } = PALETTE_SWATCHES;
+  return (
+    <div className="stream-kit-changes">
+      <strong>What Colorblind changes</strong>
+      <span className="visually-hidden">: wins turn from green to blue, card types take other colors, losses stay red.</span>
+      <span className="stream-kit-change" aria-hidden="true">
+        Wins <Swatch color={standard.win} /> <b>→</b> <Swatch color={colorblind.win} />
+      </span>
+      <span className="stream-kit-change" aria-hidden="true">
+        Card types <Dots colors={standard.types} /> <b>→</b> <Dots colors={colorblind.types} />
+      </span>
+      <span className="stream-kit-change" aria-hidden="true">
+        Losses stay red <Swatch color={standard.loss} />
+      </span>
+    </div>
+  );
 }
 
 function Select<T extends string | number>({
@@ -538,20 +569,23 @@ export function StreamKitSettings({ origin = window.location.origin }: { origin?
               </span>
             </li>
           </ul>
-          {/* The page's one choice for every widget, on one line under the tips. */}
+          {/* The page's one choice for every widget: the select and what it changes, then the note. */}
           <div className="stream-kit-palette">
-            <Select
-              label="Colors for every widget"
-              value={palette}
-              choices={[
-                ['standard', 'Standard'],
-                ['colorblind', 'Colorblind'],
-              ]}
-              onChange={(next) => setSaved((current) => ({ ...current, palette: next }))}
-            />
-            <span className="stream-kit-palette-note">
+            <div className="stream-kit-palette-row">
+              <Select
+                label="Colors for every widget"
+                value={palette}
+                choices={[
+                  ['standard', 'Standard'],
+                  ['colorblind', 'Colorblind'],
+                ]}
+                onChange={(next) => setSaved((current) => ({ ...current, palette: next }))}
+              />
+              <PaletteChanges />
+            </div>
+            <p className="stream-kit-palette-note">
               Copy the links again after changing it: a source in OBS keeps the link it was given.
-            </span>
+            </p>
           </div>
         </div>
       </Section>

@@ -166,6 +166,10 @@ describe('StreamKitSettings', () => {
     expect(colors).toHaveValue('standard');
     expect(within(start).getByText(/Copy the links again after changing it/)).toBeInTheDocument();
     expect(document.getElementById('stream-kit-colors')).toBeNull();
+    // What the choice changes, beside the select; the swatches are decoration.
+    expect(within(start).getByText('What Colorblind changes').parentElement).toHaveTextContent(
+      'What Colorblind changes: wins turn from green to blue, card types take other colors, losses stay red.',
+    );
     fireEvent.change(within(screen.getByRole('article', { name: 'Deck tracker' })).getByLabelText('Order'), {
       target: { value: 'odds' },
     });
