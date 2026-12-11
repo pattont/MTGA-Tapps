@@ -157,10 +157,9 @@ describe('palette in links', () => {
 });
 
 describe('Stream Kit page groups', () => {
-  it('lists every widget once, and the sidebar names every group', () => {
+  it('lists every widget once, and the sidebar holds only the way back', () => {
     const grouped = WIDGET_GROUPS.flatMap((group) => group.widgets);
     expect([...grouped].sort()).toEqual(WIDGETS.map((widget) => widget.id).sort());
-    const anchors = streamKitNavItems.filter((item) => !item.route).map((item) => item.id);
-    expect(anchors).toEqual(['stream-kit-start', ...WIDGET_GROUPS.map((group) => group.id)]);
+    expect(streamKitNavItems.map((item) => item.id)).toEqual(['back-to-dashboard']);
   });
 });

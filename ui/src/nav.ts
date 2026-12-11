@@ -143,14 +143,10 @@ export const settingsNavItems: AppNavItem[] = [
   { id: 'settings-tracker', label: 'Settings', page: true },
 ];
 
-// The Stream Kit page (#/stream-kit): one entry per group of widgets.
+// The Stream Kit page (#/stream-kit): only the way back. Its groups of widgets
+// are headings on the page, not sidebar entries.
 export const streamKitNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '\u2190 Back to dashboard', route: '#overview' },
-  { id: 'stream-kit-start', label: 'Getting started' },
-  { id: 'stream-kit-deck', label: 'Your deck' },
-  { id: 'stream-kit-game', label: 'The game' },
-  { id: 'stream-kit-record', label: 'Your record' },
-  { id: 'stream-kit-breaks', label: 'Breaks' },
 ];
 
 // The Replay list page (#/replay). The player page (#/replay/<id>) brings
