@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { persistPalette, readPalette, type PaletteName } from '../../palette';
 import type { ThemeName } from '../../theme';
+import { PaletteBubble, PaletteChange, Swatch } from '../PaletteBubble';
 
 const THEME_CHOICES: Array<{ value: ThemeName; label: string }> = [
   { value: 'dark', label: 'Dark' },
@@ -35,7 +36,15 @@ export function AppearanceSettings({
     <div className="feature-body appearance-body">
       <ChoiceRow label="Theme" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
       <ChoiceRow label="Colors" choices={PALETTE_CHOICES} value={palette} onChange={choosePalette}>
-        <p className="settings-hint appearance-hint">Colorblind shows wins in blue instead of green. Losses stay red.</p>
+        {/* The swatches are this theme's own colors (styles.css, --win-standard / --win-colorblind). */}
+        <PaletteBubble spoken="wins turn from green to blue, losses stay red.">
+          <PaletteChange>
+            Wins <Swatch className="palette-swatch-win-standard" /> <b>→</b> <Swatch className="palette-swatch-win-colorblind" />
+          </PaletteChange>
+          <PaletteChange>
+            Losses stay red <Swatch className="palette-swatch-loss" />
+          </PaletteChange>
+        </PaletteBubble>
       </ChoiceRow>
     </div>
   );

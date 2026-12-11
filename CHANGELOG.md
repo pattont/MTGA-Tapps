@@ -13,7 +13,8 @@
   say. Both settings apply to the deck panel and the opponent panel.
 - **Colorblind colors in the dashboard.** Settings → General → Appearance has Colors:
   Standard or Colorblind. Colorblind shows wins in blue instead of green everywhere in the
-  dashboard (badges, win rates, bars, the matchup grid); losses stay red. The same card
+  dashboard (badges, win rates, bars, the matchup grid); losses stay red, and a small
+  bubble under the switch shows the colors before and after. The same card
   also holds Theme: Dark or Light, the same choice as the sun and moon button at the top.
   Both are remembered by this browser.
 - **Colorblind colors in the Stream Kit.** The Stream Kit page has one Colors choice for

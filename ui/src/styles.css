@@ -15,7 +15,9 @@
   --accent: #d7aa49;
   --accent-strong: #f0c66c;
   --danger: #f28b82;
-  --success: #7bd88f;
+  --win-standard: #7bd88f;
+  --win-colorblind: #6db3ff;
+  --success: var(--win-standard);
   /* --success as an "r g b" triplet, for tints that set their own alpha:
      rgb(var(--success-rgb) / 12%). */
   --success-rgb: 123 216 143;
@@ -67,7 +69,9 @@
   --accent: #9f5f00;
   --accent-strong: #8f5400;
   --danger: #d3222a;
-  --success: #0d7e3f;
+  --win-standard: #0d7e3f;
+  --win-colorblind: #1259c3;
+  --success: var(--win-standard);
   --success-rgb: 13 126 63;
   --draw: #155fd0;
   --replay: #0d7b70;
@@ -99,12 +103,12 @@
    Appearance): wins in blue, losses stay red. Only --success and
    --success-rgb change; anything that means "win" must read them. */
 :root[data-palette='colorblind'] {
-  --success: #6db3ff;
+  --success: var(--win-colorblind);
   --success-rgb: 109 179 255;
 }
 
 :root[data-theme="light"][data-palette='colorblind'] {
-  --success: #1259c3;
+  --success: var(--win-colorblind);
   --success-rgb: 18 89 195;
 }
 
@@ -8766,8 +8770,91 @@ a.match-game-pill:hover {
   font-weight: 700;
 }
 
-.settings-hint.appearance-hint {
-  margin: 8px 0 0;
+/* What Colorblind changes, under the Colors row. */
+.appearance-row .palette-changes {
+  margin-top: 10px;
+}
+
+/* The "What Colorblind changes" bubble (components/PaletteBubble.tsx): beside a
+   Colors choice, the colors before and after. In the page's theme by default. */
+.palette-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.palette-changes strong {
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.palette-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.palette-change b {
+  color: var(--subtle);
+  font-weight: 400;
+}
+
+.palette-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+/* The dashboard's own colors, whichever palette is on. */
+.palette-swatch-win-standard {
+  background: var(--win-standard);
+}
+
+.palette-swatch-win-colorblind {
+  background: var(--win-colorblind);
+}
+
+.palette-swatch-loss {
+  background: var(--danger);
+}
+
+.palette-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.palette-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+/* The Stream Kit's bubble: the widgets' own colors on the widgets' dark, in
+   both themes, since that is where a viewer sees them. */
+.palette-changes-dark {
+  border-color: #2c3742;
+  background: #141a21;
+  color: #aab6c3;
+}
+
+.palette-changes-dark strong {
+  color: #eef2f6;
+}
+
+.palette-changes-dark .palette-change b {
+  color: #7f8c9a;
 }
 
 /* Tracker info block on the Settings page. */
@@ -12682,58 +12769,6 @@ a.sidebar-deck-finder {
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.4;
-}
-
-/* "What Colorblind changes": the widgets' own colors on the widgets' dark, in
-   both themes, since that is where a viewer sees them. */
-.stream-kit-changes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  min-height: 36px;
-  padding: 6px 14px;
-  border: 1px solid #2c3742;
-  border-radius: 18px;
-  background: #141a21;
-  color: #aab6c3;
-  font-size: 0.8rem;
-  line-height: 1.3;
-}
-
-.stream-kit-changes strong {
-  color: #eef2f6;
-  font-weight: 600;
-}
-
-.stream-kit-change {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.stream-kit-change b {
-  color: #7f8c9a;
-  font-weight: 400;
-}
-
-.stream-kit-swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-}
-
-.stream-kit-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.stream-kit-dots i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
 }
 
 .stream-kit-wide {

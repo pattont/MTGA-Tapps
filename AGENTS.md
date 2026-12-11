@@ -1997,7 +1997,7 @@ Primary code paths:
   `storage` event rebuilds its options and address); OBS sources never do.
   `palette` (`standard` / `colorblind`) is read by every widget and set once, by the
   "Colors for every widget" select under Getting started's tips (beside it the "What
-  Colorblind changes" bubble, whose swatches are `stream/paletteSwatches.ts`, held to
+  Colorblind changes" bubble, `PaletteBubble` with `dark`, whose swatches are `stream/paletteSwatches.ts`, held to
   stream.css by a test; the copy-the-links note under it); it is saved as `palette`
   beside `shared` / `widgets`, and until picked there it follows the dashboard's
   `readPalette()` (`previewSync.streamPalette`). `colorblind` puts `data-palette` on `.sk`:
@@ -3121,7 +3121,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   or removes it, and `index.html`'s pre-paint script sets it too. `styles.css` overrides only
   `--success` and `--success-rgb` (its "r g b" triplet for tints with their own alpha) under
   `:root[data-palette='colorblind']` and the light theme's `[data-palette]` rule: wins blue,
-  losses stay red, `--draw` unchanged (so the AI Coach's "unlucky" tone, which is the draw
+  losses stay red (the two win colors are each theme's `--win-standard` / `--win-colorblind`, which `--success` points at and Settings → Appearance's "What Colorblind changes" bubble, `components/PaletteBubble.tsx`, shows as swatches; the Stream Kit page's bubble is the same component, `dark`), `--draw` unchanged (so the AI Coach's "unlucky" tone, which is the draw
   blue, reads `--muted` under the palette). A green that means "win" must read those variables,
   never a literal (a land chip, Deck Manager's Load Arena button and status pills keep their
   own literals). The PDFs (`share/pdf`, `coach/pdf`, `gamesReport/pdf`), the replay canvas and

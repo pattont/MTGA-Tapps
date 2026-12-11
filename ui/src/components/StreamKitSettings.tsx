@@ -17,6 +17,7 @@ import {
 } from '../stream/options';
 import { PALETTE_SWATCHES } from '../stream/paletteSwatches';
 import { STREAM_KIT_STORAGE_KEY, streamPalette } from '../stream/previewSync';
+import { Dots, PaletteBubble, PaletteChange, Swatch } from './PaletteBubble';
 import { Section } from './Section';
 
 /**
@@ -59,33 +60,21 @@ function loadSaved(): Saved {
   }
 }
 
-const Swatch = ({ color }: { color: string }) => <i className="stream-kit-swatch" style={{ background: color }} />;
-
-const Dots = ({ colors }: { colors: string[] }) => (
-  <span className="stream-kit-dots">
-    {colors.map((color, index) => (
-      <i key={index} style={{ background: color }} />
-    ))}
-  </span>
-);
-
 /** What Colorblind changes in the widgets, as their own colors: on the widgets' dark, in both themes. */
 function PaletteChanges() {
   const { standard, colorblind } = PALETTE_SWATCHES;
   return (
-    <div className="stream-kit-changes">
-      <strong>What Colorblind changes</strong>
-      <span className="visually-hidden">: wins turn from green to blue, card types take other colors, losses stay red.</span>
-      <span className="stream-kit-change" aria-hidden="true">
+    <PaletteBubble dark spoken="wins turn from green to blue, card types take other colors, losses stay red.">
+      <PaletteChange>
         Wins <Swatch color={standard.win} /> <b>→</b> <Swatch color={colorblind.win} />
-      </span>
-      <span className="stream-kit-change" aria-hidden="true">
+      </PaletteChange>
+      <PaletteChange>
         Card types <Dots colors={standard.types} /> <b>→</b> <Dots colors={colorblind.types} />
-      </span>
-      <span className="stream-kit-change" aria-hidden="true">
+      </PaletteChange>
+      <PaletteChange>
         Losses stay red <Swatch color={standard.loss} />
-      </span>
-    </div>
+      </PaletteChange>
+    </PaletteBubble>
   );
 }
 
