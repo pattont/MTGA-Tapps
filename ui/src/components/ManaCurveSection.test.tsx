@@ -86,6 +86,12 @@ describe('ManaCurveSection', () => {
     expect(tip).toHaveTextContent('Creatures (4)');
     expect(within(tip).getByText('Moss Sprite')).toBeInTheDocument();
     expect(within(tip).getByText('Quick Hex')).toBeInTheDocument();
+    // Each card's cost sits on its row.
+    const rows = within(tip).getAllByRole('listitem');
+    expect(rows.map((row) => row.querySelector('.mana-cost')?.getAttribute('aria-label'))).toEqual([
+      'Mana cost {G}',
+      'Mana cost {B}',
+    ]);
   });
 
   it('says so when the deck has no list', () => {

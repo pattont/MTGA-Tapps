@@ -50,6 +50,8 @@ export interface CurveCardLine {
   face: string;
   quantity: number;
   creature: boolean;
+  /** Its front face's printed cost, "{1}{G}"; "" when the card table has a value but no cost. */
+  cost: string;
   /** "4 Llanowar Elves". */
   text: string;
 }
@@ -171,7 +173,7 @@ export function manaCurve(cards: CurveCard[], costOf: CurveCostOf): ManaCurve {
     bucket.count += quantity;
     if (creature) bucket.creatures += quantity;
     else bucket.other += quantity;
-    bucket.cards.push({ name: card.display_name, face, quantity, creature, text: `${quantity} ${face}` });
+    bucket.cards.push({ name: card.display_name, face, quantity, creature, cost: frontCost(cost?.mana_cost), text: `${quantity} ${face}` });
     valueSum += Number(value) * quantity;
     const symbols = colorSymbols(cost?.mana_cost);
     for (const color of MANA_COLORS) colorCounts[color] += symbols[color] * quantity;

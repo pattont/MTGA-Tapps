@@ -3102,7 +3102,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   its front face). Its readers: the deck page's Mana Curve section (`components/ManaCurveSection.tsx`,
   `deck-mana-curve`, before Deck List & Card Performance, its own nav entry, styles in
   `manaCurve.css`; the newest registered list from `deck_export` with the commander added back
-  and the page's mana map; each column a button whose hover or focus lists its cards, its count on top of its bar, over a count axis with grid lines from `curveAxis(max)`: whole-number ticks, at most five steps), the Deck
+  and the page's mana map; each column a button whose hover or focus lists its cards, each with its printed cost (`CurveCardLine.cost`, the front face's), its count on top of its bar, over a count axis with grid lines from `curveAxis(max)`: whole-number ticks, at most five steps), the Deck
   Report's deck list page (`deckPages.deckListModel`: the curve, "Average cost", "Colors your
   spells ask for") and the game report's page-1 "Curve:" line under your deck's name
   (`share/pdf/model.ts` `myCurve`, only with `deck_cards` and costs). The AI Coach's line is the

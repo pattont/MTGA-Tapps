@@ -26,8 +26,8 @@
 ### Deck page
 
 - **Mana Curve on the deck page.** A new section shows your spells by cost, creatures apart
-  from other spells, on a chart with a count axis and grid lines, with each column's cards on
-  hover, plus the average cost, your lands and the colors your spells ask for. The Deck Report PDF shows the same figures, and the
+  from other spells, on a chart with a count axis and grid lines, with each column's cards and
+  their costs on hover, plus the average cost, your lands and the colors your spells ask for. The Deck Report PDF shows the same figures, and the
   game report PDF adds a one-line curve under your deck's name.
 
 ### AI Coach

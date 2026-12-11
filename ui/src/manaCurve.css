@@ -315,8 +315,8 @@
   display: grid;
   gap: 8px;
   width: max-content;
-  min-width: 180px;
-  max-width: 300px;
+  min-width: 200px;
+  max-width: 340px;
   max-height: min(420px, 70vh);
   overflow-y: auto;
   padding: 10px 12px;
@@ -352,9 +352,22 @@
 
 .mana-curve-pop li {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
   gap: 6px;
   color: var(--text);
+}
+
+/* The card's cost, at the row's right edge; the name gives way first. */
+.mana-curve-pop-cost {
+  display: inline-flex;
+  justify-self: end;
+  padding-left: 10px;
+  white-space: nowrap;
+}
+
+.mana-curve-pop-cost .mana-cost {
+  font-size: 0.74rem;
 }
 
 .mana-curve-pop-qty {

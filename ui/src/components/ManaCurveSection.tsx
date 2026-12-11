@@ -32,6 +32,7 @@ import {
   type ManaCurve,
 } from '../manaCurve';
 import { CardLink } from './CardLink';
+import { ManaCost } from './ManaCost';
 import { MetricCard } from './MetricCard';
 import { Section } from './Section';
 import '../manaCurve.css';
@@ -52,6 +53,12 @@ function CardLines({ title, cards }: { title: string; cards: CurveCardLine[] }) 
             <CardLink cardName={card.name} previewOnly>
               {card.face}
             </CardLink>
+            {/* A card with a mana value but no printed cost shows none. */}
+            {card.cost ? (
+              <span className="mana-curve-pop-cost">
+                <ManaCost info={{ mana_cost: card.cost, cmc: 0 }} />
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>

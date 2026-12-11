@@ -65,7 +65,7 @@ describe('manaCurve', () => {
       costOf,
     );
     expect(curve.buckets[3].cards).toEqual([
-      { name: 'Twinbloom Seer // Twinbloom Rite', face: 'Twinbloom Seer', quantity: 1, creature: true, text: '1 Twinbloom Seer' },
+      { name: 'Twinbloom Seer // Twinbloom Rite', face: 'Twinbloom Seer', quantity: 1, creature: true, cost: '{2}{G}', text: '1 Twinbloom Seer' },
     ]);
     expect(curve.total).toBe(3);
     // Only the front face's {G} counts: no blue.
