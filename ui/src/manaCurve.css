@@ -109,21 +109,44 @@
   gap: 8px;
   padding: 4px 2px 6px;
   border: 1px solid transparent;
-  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: default;
 }
 
-.mana-curve-col-button:hover,
-.mana-curve-col-button[data-open] {
-  background: var(--hover-tint);
+/* The column pointed at keeps its bar and lights its mana value; the other
+   bars step back. No box around the column. */
+.mana-curve-stack,
+.mana-curve-count,
+.mana-curve-chip {
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease,
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.mana-curve-chart:has(.mana-curve-col-button:is(:hover, :focus-visible, [data-open]))
+  .mana-curve-col-button:not(:hover, :focus-visible, [data-open])
+  :is(.mana-curve-stack, .mana-curve-count) {
+  opacity: 0.4;
+}
+
+.mana-curve-col-button:is(:hover, [data-open]) .mana-curve-chip {
+  background: color-mix(in srgb, var(--text) 16%, var(--panel-strong));
+  color: var(--text);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 38%, transparent);
 }
 
 .mana-curve-col-button:focus-visible {
+  outline: none;
+}
+
+.mana-curve-col-button:focus-visible .mana-curve-chip {
+  color: var(--text);
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 /* The bars' area. A bar's count sits on the bar; a full-height bar's count
