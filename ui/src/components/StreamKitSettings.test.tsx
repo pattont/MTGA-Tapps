@@ -160,9 +160,12 @@ describe('StreamKitSettings', () => {
 
   it('sets the colors of every widget at once, and remembers them', () => {
     const { unmount } = render(<StreamKitSettings origin={ORIGIN} />);
-    const colors = screen.getByLabelText('Colors');
+    // In Getting started, under the tips.
+    const start = document.getElementById('stream-kit-start')!;
+    const colors = within(start).getByLabelText('Colors for every widget');
     expect(colors).toHaveValue('standard');
-    expect(screen.getByText(/Applies to every widget\. Copy the links again after changing it/)).toBeInTheDocument();
+    expect(within(start).getByText(/Copy the links again after changing it/)).toBeInTheDocument();
+    expect(document.getElementById('stream-kit-colors')).toBeNull();
     fireEvent.change(within(screen.getByRole('article', { name: 'Deck tracker' })).getByLabelText('Order'), {
       target: { value: 'odds' },
     });
@@ -181,18 +184,18 @@ describe('StreamKitSettings', () => {
 
     unmount();
     render(<StreamKitSettings origin={ORIGIN} />);
-    expect(screen.getByLabelText('Colors')).toHaveValue('colorblind');
+    expect(screen.getByLabelText('Colors for every widget')).toHaveValue('colorblind');
     expect(link('Record').value).toBe(`${ORIGIN}/stream.html?widget=record&palette=colorblind`);
   });
 
   it('starts from the dashboard’s palette until colors are picked here', () => {
     localStorage.setItem(PALETTE_STORAGE_KEY, 'colorblind');
     render(<StreamKitSettings origin={ORIGIN} />);
-    expect(screen.getByLabelText('Colors')).toHaveValue('colorblind');
+    expect(screen.getByLabelText('Colors for every widget')).toHaveValue('colorblind');
     expect(link('Matchup').value).toBe(`${ORIGIN}/stream.html?widget=matchup&palette=colorblind`);
     // Nothing is stored for the page until a choice is made on it.
     expect(JSON.parse(localStorage.getItem('mtga-stream-kit') ?? '{}').palette).toBeUndefined();
-    fireEvent.change(screen.getByLabelText('Colors'), { target: { value: 'standard' } });
+    fireEvent.change(screen.getByLabelText('Colors for every widget'), { target: { value: 'standard' } });
     expect(link('Matchup').value).toBe(`${ORIGIN}/stream.html?widget=matchup`);
   });
 

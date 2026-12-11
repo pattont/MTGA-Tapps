@@ -487,25 +487,6 @@ export function StreamKitSettings({ origin = window.location.origin }: { origin?
   return (
     <>
       <Section
-        id="stream-kit-colors"
-        title="Colors for every widget"
-        description="Applies to every widget. Copy the links again after changing it: a source in OBS keeps the link it was given."
-      >
-        <div className="stream-kit-start">
-          <div className="stream-kit-options stream-kit-palette">
-            <Select
-              label="Colors"
-              value={palette}
-              choices={[
-                ['standard', 'Standard'],
-                ['colorblind', 'Colorblind'],
-              ]}
-              onChange={(next) => setSaved((current) => ({ ...current, palette: next }))}
-            />
-          </div>
-        </div>
-      </Section>
-      <Section
         id="stream-kit-start"
         title="Getting started"
         description="Widgets for OBS and Streamlabs that show viewers your game. Each one is a link you add as a source."
@@ -557,6 +538,21 @@ export function StreamKitSettings({ origin = window.location.origin }: { origin?
               </span>
             </li>
           </ul>
+          {/* The page's one choice for every widget, on one line under the tips. */}
+          <div className="stream-kit-palette">
+            <Select
+              label="Colors for every widget"
+              value={palette}
+              choices={[
+                ['standard', 'Standard'],
+                ['colorblind', 'Colorblind'],
+              ]}
+              onChange={(next) => setSaved((current) => ({ ...current, palette: next }))}
+            />
+            <span className="stream-kit-palette-note">
+              Copy the links again after changing it: a source in OBS keeps the link it was given.
+            </span>
+          </div>
         </div>
       </Section>
       {WIDGET_GROUPS.map((group) => (

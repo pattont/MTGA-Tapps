@@ -12646,10 +12646,38 @@ a.sidebar-deck-finder {
   text-transform: uppercase;
 }
 
-/* The page's one choice for every widget: a select of ordinary width. */
-.stream-kit-options.stream-kit-palette {
-  display: block;
-  max-width: 260px;
+/* The page's one choice for every widget: one line under Getting started's
+   tips, its label, a select of ordinary width, then the note. */
+.stream-kit-palette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.stream-kit-palette .settings-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.stream-kit-palette .settings-field > span {
+  white-space: nowrap;
+}
+
+.stream-kit-palette .settings-field select {
+  width: 150px;
+}
+
+.stream-kit-palette-note {
+  flex: 1 1 320px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
 }
 
 .stream-kit-wide {
