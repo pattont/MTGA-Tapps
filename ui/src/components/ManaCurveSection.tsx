@@ -25,6 +25,7 @@ import {
   bucketSummary,
   bucketWords,
   colorText,
+  curveAxis,
   unknownText,
   type CurveBucket,
   type CurveCardLine,
@@ -58,8 +59,8 @@ function CardLines({ title, cards }: { title: string; cards: CurveCardLine[] }) 
   );
 }
 
-/** One column: its count, the stacked bar, the mana-value chip; its cards on hover and focus. */
-function CurveColumn({ bucket, max }: { bucket: CurveBucket; max: number }) {
+/** One column: the stacked bar with its count on top, the mana-value chip; its cards on hover and focus. */
+function CurveColumn({ bucket, top }: { bucket: CurveBucket; top: number }) {
   const [open, setOpen] = useState(false);
   const {
     context,
@@ -77,7 +78,7 @@ function CurveColumn({ bucket, max }: { bucket: CurveBucket; max: number }) {
   const dismiss = useDismiss(context);
   const role = useRole(context, { role: 'tooltip' });
   const { getReferenceProps, getFloatingProps } = useInteractions([hover, focus, dismiss, role]);
-  const height = max ? (100 * bucket.count) / max : 0;
+  const height = top ? (100 * bucket.count) / top : 0;
   const creatures = bucket.cards.filter((card) => card.creature);
   const others = bucket.cards.filter((card) => !card.creature);
   return (
@@ -90,13 +91,15 @@ function CurveColumn({ bucket, max }: { bucket: CurveBucket; max: number }) {
         data-open={open || undefined}
         {...getReferenceProps()}
       >
-        <span className="mana-curve-count">{bucket.count || ''}</span>
         <span className="mana-curve-track">
           {bucket.count ? (
-            <span className="mana-curve-stack" style={{ height: `${height}%` }}>
-              {bucket.other ? <span className="mana-curve-other" style={{ flexGrow: bucket.other }} /> : null}
-              {bucket.creatures ? <span className="mana-curve-creatures" style={{ flexGrow: bucket.creatures }} /> : null}
-            </span>
+            <>
+              <span className="mana-curve-count">{bucket.count}</span>
+              <span className="mana-curve-stack" style={{ height: `${height}%` }}>
+                {bucket.other ? <span className="mana-curve-other" style={{ flexGrow: bucket.other }} /> : null}
+                {bucket.creatures ? <span className="mana-curve-creatures" style={{ flexGrow: bucket.creatures }} /> : null}
+              </span>
+            </>
           ) : null}
         </span>
         <span className="mana-curve-chip">{bucket.label}</span>
@@ -125,6 +128,7 @@ function CurveColumn({ bucket, max }: { bucket: CurveBucket; max: number }) {
 function CurveBody({ curve }: { curve: ManaCurve }) {
   const unknown = unknownText(curve);
   const average = averageText(curve);
+  const axis = curveAxis(curve.max);
   return (
     <div className="mana-curve-body">
       <div className="mana-curve-main">
@@ -133,11 +137,25 @@ function CurveBody({ curve }: { curve: ManaCurve }) {
             <li key={bucket.label}>{bucketSummary(bucket)}</li>
           ))}
         </ul>
-        <ol className="mana-curve-chart" aria-label="Mana curve chart: point at or focus a column for its cards">
-          {curve.buckets.map((bucket) => (
-            <CurveColumn key={bucket.label} bucket={bucket} max={curve.max} />
-          ))}
-        </ol>
+        <div className="mana-curve-plot">
+          {/* The count axis: a line and its number per tick, behind the columns. */}
+          <div className="mana-curve-axis" aria-hidden="true">
+            {axis.ticks.map((tick) => (
+              <span
+                key={tick}
+                className={tick ? 'mana-curve-tick' : 'mana-curve-tick mana-curve-tick-base'}
+                style={{ bottom: `${(100 * tick) / axis.top}%` }}
+              >
+                <span className="mana-curve-tick-label">{tick}</span>
+              </span>
+            ))}
+          </div>
+          <ol className="mana-curve-chart" aria-label="Mana curve chart: point at or focus a column for its cards">
+            {curve.buckets.map((bucket) => (
+              <CurveColumn key={bucket.label} bucket={bucket} top={axis.top} />
+            ))}
+          </ol>
+        </div>
         <p className="mana-curve-legend">
           <span>
             <i className="mana-curve-swatch mana-curve-creatures" aria-hidden="true" />

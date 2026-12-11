@@ -43,6 +43,10 @@ describe('ManaCurveSection', () => {
     expect(columns[1]).toHaveTextContent('71');
     expect(columns[0]).toHaveTextContent(/^0$/);
     expect(columns[7]).toHaveTextContent('17+');
+    // The count axis: the tallest column holds 7 cards, so ticks 0 to 8 by twos.
+    const axis = chart.parentElement!.querySelector('.mana-curve-axis')!;
+    expect(axis).toHaveAttribute('aria-hidden', 'true');
+    expect([...axis.querySelectorAll('.mana-curve-tick-label')].map((label) => label.textContent)).toEqual(['0', '2', '4', '6', '8']);
     expect(screen.getByText('Creatures (9)')).toBeInTheDocument();
     expect(screen.getByText('Other spells (5)')).toBeInTheDocument();
     expect(screen.getByText("Your deck's newest list · 16 nonland cards, lands left out.")).toBeInTheDocument();

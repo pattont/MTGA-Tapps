@@ -3,6 +3,7 @@ import {
   bucketSummary,
   cardManaCostOf,
   colorSymbols,
+  curveAxis,
   curveLine,
   manaCurve,
   unknownText,
@@ -134,5 +135,30 @@ describe('manaCurve', () => {
     expect(lookup('Twinbloom Seer')).toEqual({ mana_cost: '{2}{G}', mana_value: 3 });
     expect(lookup('Nothing Here')).toBeNull();
     expect(cardManaCostOf(undefined)('Moss Sprite')).toBeNull();
+  });
+});
+
+describe('curveAxis', () => {
+  it('gives whole-number ticks from 0 to the first tick at or above the tallest bucket', () => {
+    expect(curveAxis(11)).toEqual({ top: 12, ticks: [0, 4, 8, 12] });
+    expect(curveAxis(3)).toEqual({ top: 3, ticks: [0, 1, 2, 3] });
+    expect(curveAxis(5)).toEqual({ top: 5, ticks: [0, 1, 2, 3, 4, 5] });
+    expect(curveAxis(7)).toEqual({ top: 8, ticks: [0, 2, 4, 6, 8] });
+    expect(curveAxis(22)).toEqual({ top: 25, ticks: [0, 5, 10, 15, 20, 25] });
+    expect(curveAxis(38)).toEqual({ top: 40, ticks: [0, 10, 20, 30, 40] });
+  });
+
+  it('never needs more than five steps, and the tallest bucket always fits', () => {
+    for (let max = 0; max <= 400; max += 1) {
+      const axis = curveAxis(max);
+      expect(axis.ticks.length).toBeLessThanOrEqual(6);
+      expect(axis.top).toBeGreaterThanOrEqual(max);
+      expect(axis.ticks[0]).toBe(0);
+      expect(axis.ticks[axis.ticks.length - 1]).toBe(axis.top);
+    }
+  });
+
+  it('keeps a frame for an empty curve', () => {
+    expect(curveAxis(0)).toEqual({ top: 1, ticks: [0, 1] });
   });
 });

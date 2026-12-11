@@ -13,6 +13,13 @@
   --mana-curve-g: #93b483;
   --mana-curve-creature: var(--accent);
   --mana-curve-spell: var(--draw);
+  /* The chart: the bars' area, the room above it for the tallest bar's count,
+     the axis numbers' column, and the axis and grid lines. */
+  --mana-curve-plot-height: 160px;
+  --mana-curve-count-room: 22px;
+  --mana-curve-axis-width: 30px;
+  --mana-curve-axis-line: color-mix(in srgb, var(--text) 34%, transparent);
+  --mana-curve-grid-line: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .mana-curve-empty {
@@ -35,13 +42,58 @@
   min-width: 0;
 }
 
-/* The chart: eight columns, each a count, a bar and its mana value. */
+/* The chart: a count axis on the left, then eight columns, each a bar with its
+   count on top and its mana value under the baseline. */
+.mana-curve-plot {
+  /* Where the bars' area starts inside the plot: the column button's border and
+     top padding, then the room kept for a full-height bar's count. */
+  --mana-curve-plot-top: calc(1px + 4px + var(--mana-curve-count-room));
+  position: relative;
+  padding: 0 4px 0 var(--mana-curve-axis-width);
+}
+
+.mana-curve-axis {
+  position: absolute;
+  top: var(--mana-curve-plot-top);
+  right: 4px;
+  left: var(--mana-curve-axis-width);
+  height: var(--mana-curve-plot-height);
+  border-left: 1px solid var(--mana-curve-axis-line);
+  pointer-events: none;
+}
+
+.mana-curve-tick {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: 1px solid var(--mana-curve-grid-line);
+}
+
+.mana-curve-tick-base {
+  border-top-color: var(--mana-curve-axis-line);
+}
+
+.mana-curve-tick-label {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  padding-right: 8px;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
 .mana-curve-chart {
+  /* Above the axis layer, which is positioned. */
+  position: relative;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
-  padding: 4px 4px 0;
+  padding: 0 8px;
   list-style: none;
 }
 
@@ -54,7 +106,7 @@
   width: 100%;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 4px 2px 6px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -74,27 +126,34 @@
   outline-offset: 1px;
 }
 
+/* The bars' area. A bar's count sits on the bar; a full-height bar's count
+   goes into the room kept above the area. */
+.mana-curve-track {
+  display: flex;
+  width: 100%;
+  max-width: 64px;
+  height: var(--mana-curve-plot-height);
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  margin-top: var(--mana-curve-count-room);
+}
+
 .mana-curve-count {
+  flex: none;
   height: 18px;
+  margin-bottom: 3px;
   color: var(--text);
   font-size: 0.86rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 18px;
-}
-
-.mana-curve-track {
-  display: flex;
-  width: 100%;
-  max-width: 52px;
-  height: 160px;
-  flex-direction: column;
-  justify-content: flex-end;
-  border-bottom: 1px solid var(--border);
+  text-align: center;
 }
 
 .mana-curve-stack {
   display: flex;
+  flex: none;
   min-height: 3px;
   flex-direction: column;
   overflow: hidden;
@@ -132,7 +191,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  margin: 12px 4px 0;
+  margin: 12px 4px 0 var(--mana-curve-axis-width);
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -155,7 +214,7 @@
 }
 
 .mana-curve-note {
-  margin: 8px 4px 0;
+  margin: 8px 4px 0 var(--mana-curve-axis-width);
   color: var(--subtle);
   font-size: 0.8rem;
 }
@@ -325,8 +384,8 @@
     gap: 4px;
   }
 
-  .mana-curve-track {
-    height: 120px;
+  .mana-curve {
+    --mana-curve-plot-height: 120px;
   }
 
   .mana-curve-hint {

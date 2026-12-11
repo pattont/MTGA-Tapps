@@ -198,6 +198,28 @@ export function manaCurve(cards: CurveCard[], costOf: CurveCostOf): ManaCurve {
   };
 }
 
+/** Step sizes the chart's count axis may use, smallest first. */
+const AXIS_STEPS = [1, 2, 4, 5, 10, 20, 25, 50, 100];
+
+export interface CurveAxis {
+  /** The value at the top of the chart: the first tick at or above the tallest bucket. */
+  top: number;
+  /** Tick values from 0 up to `top`. */
+  ticks: number[];
+}
+
+/**
+ * The chart's count axis for a tallest bucket of `max` cards: whole-number
+ * ticks from 0, at most five steps, the smallest step that fits (11 → 0, 4,
+ * 8, 12). An empty curve still gets 0 and 1, so the chart keeps its frame.
+ */
+export function curveAxis(max: number): CurveAxis {
+  const tallest = Math.max(1, Math.ceil(max));
+  const step = AXIS_STEPS.find((size) => Math.ceil(tallest / size) <= 5) ?? Math.ceil(tallest / 5);
+  const steps = Math.ceil(tallest / step);
+  return { top: steps * step, ticks: Array.from({ length: steps + 1 }, (_, index) => index * step) };
+}
+
 /** "2.17"; null with nothing on the curve. */
 export function averageText(curve: ManaCurve): string | null {
   return curve.average === null ? null : curve.average.toFixed(2);
