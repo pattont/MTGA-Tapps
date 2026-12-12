@@ -562,7 +562,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
           <Section
             description={
               wins
-                ? 'Newest first. The tracker picks out wins worth a second look; All wins has every one.'
+                ? 'Newest first. Worth a look holds the close ones: a win at 5 life or less, after a mulligan, or against the deck you lose to most. All wins has every win.'
                 : 'Newest first. One click on a reason files the loss; it then counts under What repeats.'
             }
             id="review-queue"

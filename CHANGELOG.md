@@ -42,6 +42,12 @@
   any saved AI Coach answer. Opponents' names are hidden unless you turn that off. Handy for
   sending a few games to a coach.
 
+### Review
+
+- The Wins list says what "Worth a look" holds: a win at 5 life or less, after a mulligan,
+  or against the deck you lose to most.
+- The note box and the "Your own reason" box show one gold edge while you type, not two.
+
 ### Deck page
 
 - **Mana Curve on the deck page.** A new section shows your spells by cost, creatures apart

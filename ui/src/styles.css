@@ -15885,11 +15885,16 @@ select:not([multiple]):not([size]) {
 .review-link:focus-visible,
 .review-link-button:focus-visible,
 .review-top-opp-name:focus-visible,
-.review-filter-pill button:focus-visible,
+.review-filter-pill button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* A text field already has a gold edge: focus thickens that one edge, never a second ring around it. */
 .review-own-input:focus-visible,
 .review-note textarea:focus-visible {
   outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
+  outline-offset: -1px;
 }
 
 .review-link {
