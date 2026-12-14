@@ -25,6 +25,8 @@
   Restore defaults puts the minimized style back to Rail.
 - Fixed: dragging a rail or panel and then changing an overlay setting could put it back
   where it was.
+- Fixed: changing the overlay's panels or minimized style in Settings in the first second
+  or two after the overlay started could make the overlay quit.
 
 ### Accessibility
 

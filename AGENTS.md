@@ -114,6 +114,11 @@ Repo layout:
   microsecond, and count; nothing during a game). Plan deck and opponent names are
   stored and matched exactly as given (no trimming: games keep `deck_name` as Arena
   sends it).
+  A request from the tracker (a second launch with flags) can arrive before `setup` has
+  built `AppState`: the single-instance plugin hands it over as soon as it is registered.
+  `startup.rs` `StartupGate` (`lib.rs` `STARTUP`) keeps such a request and `setup` applies
+  it at its end; calling `handle_request` before that panics, and release builds abort on
+  a panic, so the overlay quit (a style picked in Settings seconds after launch did this).
   The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
   The minimized style belongs to the tracker like the panels: Settings → In-game
