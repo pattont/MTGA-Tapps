@@ -123,8 +123,8 @@ Optional, with your own key (OpenAI, Anthropic, Google or xAI) or a model on you
 
 ### Review your losses and wins
 
-- **A Review page**, from a tile in the sidebar: each loss on a card with what the tracker knows, and one click files a reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words). The tracker suggests a reason from the land count but never picks one.
-- **Game details** opens a recap over the page (the kept hand, life by turn, the timeline and the AI Coach's answer) and steps to the next loss. **Share** and **Watch replay** are on every card.
+- **A Review page**, from a tile in the sidebar: each loss on a card with what the tracker knows, and one click files a reason (Misplay, Play sequencing, Attacks and blocks, Use of removal, Misclick, Bad keep, Mana screw, Rushing, Tilted and the rest, or your own words). The tracker suggests a reason from the land count but never picks one.
+- **Game details** opens a recap over the page (the kept hand, every card your opponent cast or revealed as pictures in the order they came, life by turn, the timeline and the AI Coach's answer) and steps to the next loss. **Share** and **Watch replay** are on every card.
 - **What repeats** puts what you said beside what the tracker saw (losses after two in a row, early concessions, mulligans, mana screw and flood, the deck you lost to most), against the period before.
 - **Wins too.** A **Losses | Wins** switch turns the page to your wins: never a backlog, it opens on the wins worth a look, with reasons of their own. An **Opp** color picker narrows either side.
 - **Replay bookmarks.** Press **B** in a replay to mark a moment with a note. Bookmarks are gold pins on the bar and are listed on the game page and the Review page; a game with one counts as reviewed.

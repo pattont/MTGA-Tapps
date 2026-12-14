@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrowStepsRecap, gameRecap, keptLabel, recapStep, THEIR_CARDS_SHOWN, timelineWithoutNames } from './recapModel';
+import { arrowStepsRecap, gameRecap, keptLabel, recapStep, theirCardsOf, timelineWithoutNames } from './recapModel';
 import { OPPONENT_NAME, PLAYER_NAME, recapDetail } from './reviewFixture';
 
 const SHARE = {
@@ -25,11 +25,15 @@ describe('gameRecap', () => {
     ]);
     // The game page's own rows, every one of them.
     expect(recap.timeline.map((row) => row.id)).toEqual(recapDetail().timeline.map((row) => row.id));
-    // Nonland, most played first; a land and an unknown card are left out.
-    expect(recap.theirCards).toEqual([
-      { name: 'Lightning Strike', plays: 2 },
-      { name: 'Monastery Swiftspear', plays: 1 },
-    ]);
+    // Cast cards (nonland, an unknown card left out), lands apart, nothing revealed.
+    expect(recap.theirCards).toEqual({
+      played: [
+        { name: 'Lightning Strike', turn: null, caption: 'Cast ×2' },
+        { name: 'Monastery Swiftspear', turn: null, caption: 'Cast' },
+      ],
+      lands: [{ name: 'Mountain', count: 3 }],
+      revealed: [],
+    });
     expect(recap.note).toBe('Should have held the removal.');
   });
 
@@ -57,17 +61,43 @@ describe('gameRecap', () => {
     expect(row.text).toBe(`[${OPPONENT_NAME}'s Banner] for Opponent`);
   });
 
-  it('lists at most ten of their cards', () => {
-    const many = Array.from({ length: 14 }, (_, index) => ({
-      display_name: `Spell ${String(index).padStart(2, '0')}`,
+  it('lists every card they cast by its first turn, and what was revealed without being cast', () => {
+    const card = (display_name: string, extra: Record<string, unknown>) => ({
+      display_name,
       type_category: 'Instant',
-      played_count: 1,
+      played_count: 0,
       drawn_count: 0,
       discarded_count: 0,
       milled_count: 0,
       exiled_count: 0,
-    }));
-    expect(gameRecap({ ...recapDetail(), opponent_cards: many }, null).theirCards).toHaveLength(THEIR_CARDS_SHOWN);
+      ...extra,
+    });
+    const many = Array.from({ length: 14 }, (_, index) => card(`Spell ${String(index).padStart(2, '0')}`, { played_count: 1, turns_played: [14 - index] }));
+    const theirs = theirCardsOf([
+      ...many,
+      card('Shock', { played_count: 2, turns_played: [5, 3], discarded_count: 1, first_seen_turn: 3 }),
+      card('Plains', { type_category: 'Land', played_count: 2, turns_played: [2, 4] }),
+      card('Sacred Foundry', { type_category: 'Land', played_count: 1, turns_played: [1] }),
+      card('Opt', { milled_count: 1, first_seen_turn: 6 }),
+      card('Duress', { milled_count: 2, first_seen_turn: 6 }),
+      card('Card #91234', { milled_count: 1, first_seen_turn: 6 }),
+    ]);
+    expect(theirs.played).toHaveLength(15);
+    expect(theirs.played.slice(0, 3)).toEqual([
+      { name: 'Spell 13', turn: 1, caption: 'Turn 1' },
+      { name: 'Spell 12', turn: 2, caption: 'Turn 2' },
+      { name: 'Shock', turn: 3, caption: 'Turn 3 · ×2' },
+    ]);
+    expect(theirs.lands).toEqual([
+      { name: 'Sacred Foundry', count: 1 },
+      { name: 'Plains', count: 2 },
+    ]);
+    // Cast and later discarded: in both lists. The reveal turn is named only when it is certain.
+    expect(theirs.revealed).toEqual([
+      { name: 'Shock', turn: 3, caption: 'Discarded' },
+      { name: 'Duress', turn: 6, caption: 'Milled ×2' },
+      { name: 'Opt', turn: 6, caption: 'Milled on turn 6' },
+    ]);
   });
 });
 

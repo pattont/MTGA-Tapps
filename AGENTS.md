@@ -486,10 +486,16 @@ Primary code paths:
   the last 7 calendar days. A sitting breaks at `SITTING_GAP_MINUTES` and runs over every
   decided or drawn game whatever the deck or format filter (one `LAG` statement). Reads
   go through `_in_chunks`; the clock through `dashboard.datetime` (the dump pins it).
-  `review_store`: `STARTER_REASONS` (the losses': Misplay, Missed lethal, Bad keep, Mana
-  screw, Flood, Bad matchup, Unlucky, Tilted, Sideboarding) and `WIN_STARTER_REASONS`
-  (Played well, Great win, Good matchup, Got lucky, Opponent misplayed, Opponent mana
-  trouble, Sideboarding), Sideboarding Bo3 only on both; own reasons (1 to 30 printable
+  `review_store`: `STARTER_REASONS` (the losses': Attacks and blocks, Bad keep, Bad
+  matchup, Card and life management, Flood, Mana management, Mana screw, Misclick, Misplay,
+  Missed lethal, Play sequencing, Reading the opponent, Rushing, Sideboarding, Tilted,
+  Unlucky, Use of removal; an own reason a starter names is no longer offered beside it,
+  `own_reasons`) and `WIN_STARTER_REASONS` (Attacks and blocks, Card and life management, Good
+  matchup, Got lucky, Great win, Mana management, Opponent mana trouble, Opponent
+  misplayed, Play sequencing, Played well, Reading the opponent, Sideboarding, Use of
+  removal: the six that name a part of the game are on both sides, and a side's picks
+  count only on that side), each alphabetical
+  (`_alphabetical`) with the own reasons after them, alphabetical too, Sideboarding Bo3 only on both; own reasons (1 to 30 printable
   characters, at most 50, hideable per reason) with a side (`review_reasons.side`,
   migration 47: `loss`, `win` or `both`; `has_sides`; without the column every own reason
   is a loss reason, a win offers its starters alone and adding an own reason from a win
@@ -555,7 +561,7 @@ Primary code paths:
   (Game details: a `DeckModal` over the page, read through `gameLoads.ts`; in the header,
   beside the title, the stepper between the games of the list on screen ("Loss 2 of 63" /
   "Win 2 of 8", Previous loss / Next loss or Previous win / Next win, arrows alone with
-  those names under 900 px; the arrow keys step too); the dialog is 1060 px wide; the body:
+  those names under 900 px; the arrow keys step too); the dialog is 1240 px wide; the body:
   the game's line, the card's `LossFacts`, then the game page's AI Coach
   (`ai/SecondOpinionSection` in `.review-gd-coach`, above the game's own record: the saved
   answer, or the Ask row when a provider is set up; left out while Game review is off and
@@ -566,17 +572,24 @@ Primary code paths:
   timeline" scrolls the Timeline below, and a saved answer reads the page again for the
   card's badge. The card's **AI Coach** badge is a plain label, not a link), the
   kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
-  local urls, else the page's batched `ai/cardImages` lookup) in a grid of seven columns
+  local urls, else the page's batched `ai/cardImages` lookup) in a grid of nine columns
   (never a fixed card size: the body's scrollbar wrapped the seventh; four columns under
-  640 px), each inside a `CardLink previewOnly` for the site's hover preview, `ai/LifeRace` without pins, the
+  640 px), each inside a `CardLink previewOnly` for the site's hover preview, then Their
+  cards (`TheirCardsSection`, `.review-gd-theirs`, the same nine columns and card size:
+  Cast, every nonland card they cast as a picture by its first turn with "Turn 3 · ×2"
+  under it; their lands on one line of `CardLink`s; Revealed, not cast, the game page's
+  Opponent Revealed Cards (discarded, milled, exiled, seen drawn) with how under each),
+  `ai/LifeRace` without pins, the
   game page's own Timeline (`TimelineList` over `timeline` with `cardPreviewOnly` and
   `replayInNewTab`, so card names are hover previews and its replay links open a new tab;
-  its filter bar in the Live Scoreboard's compact sticky form, `.review-gd-timeline`), their
-  cards with `CardLink previewOnly`, the note; a foot with `ReasonChips` through the page's
+  its filter bar in the Live Scoreboard's compact sticky form, `.review-gd-timeline`), the
+  note; a foot with `ReasonChips` through the page's
   own writes and Open game page / Share / Replay in a new tab; focus back to the pill, or to
   the card of the game it ended on; no display name anywhere), `recapModel.ts` (pure,
   tested: `gameRecap` (hand, life from `ai/secondOpinion.lifeSeries`, the timeline, their
-  cards), `timelineWithoutNames` (both players' display names out of every line under
+  cards through `theirCardsOf`: played / lands / revealed, "Card #N" left out, a card cast
+  and later discarded in both, a reveal's turn named only for a card never cast and shown
+  one way once), `timelineWithoutNames` (both players' display names out of every line under
   `share/names.ts`' rule, the opponent's as "Opponent", the player's as "You"; card names
   in brackets untouched), `recapStep`, `arrowStepsRecap`; its name differs from
   `GameRecap.tsx` in more than case; `share/chunk.test.ts` holds the Review page off
