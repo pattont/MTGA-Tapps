@@ -2696,8 +2696,8 @@ export interface PlatformSettings {
 /** Which panels the in-game overlay draws: both, your deck alone, or the opponent alone. */
 export type OverlayPanels = 'both' | 'deck' | 'opponent';
 
-/** How the in-game overlay looks minimized: a rail on each screen edge, or one small bar. */
-export type OverlayMinimized = 'rail' | 'bar';
+/** How the in-game overlay looks minimized: a rail on each screen edge, one small bar, or that bar in black and white. */
+export type OverlayMinimized = 'rail' | 'bar' | 'minimal';
 
 export interface OverlaySettings {
   /** Saved preference: start the overlay with the tracker. */

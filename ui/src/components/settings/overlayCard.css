@@ -8,16 +8,20 @@
   grid-column: 1 / -1;
 }
 
-/* The overlay card at full width: status and Panels on the left, the When
-   minimized pictures on the right, the hotkeys closing the card across both.
-   The three Panels choices are rows that share the pictures' height, so the
-   two halves end level at every width. The pictures' half stops growing at
-   720px. Below the width where the group itself goes to one column
-   (styles.css, 940px) the card is one column again, Panels three across. */
-@container (min-width: 941px) {
+/* The overlay card at full width has two layouts, by the group's width.
+   Up to 1239px (a 1366 or 1440px window): the status line, Panels three
+   across, then the three When minimized pictures across the whole card, the
+   hotkeys closing it. Three pictures beside Panels there would be under 230px
+   each and unreadable. From 1240px (a 1730px window and wider): status and
+   Panels on the left, the pictures on the right at up to 355px each, the
+   hotkeys across both. There the three Panels choices are rows that share the
+   pictures' height, so the two halves end level at every width. Below the
+   width where the group itself goes to one column (styles.css, 940px) the
+   card is the first layout in one column. */
+@container (min-width: 1240px) {
   .settings-grid-2 .section-content > .feature-body.overlay-body-split {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) min(50% - 14px, 720px);
+    grid-template-columns: minmax(0, 1fr) min(64%, 1085px);
     grid-template-rows: auto 1fr auto;
     gap: 10px 28px;
   }
@@ -56,4 +60,10 @@
   .overlay-body-split .overlay-panel-choices .collection-export-choice input {
     margin-top: 0;
   }
+}
+
+/* Panels' notes break into even lines: three across at a 1366px window the
+   longest one otherwise ends on a word alone. */
+.overlay-body-split .overlay-panel-choices .collection-export-choice-note {
+  text-wrap: balance;
 }

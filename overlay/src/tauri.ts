@@ -58,7 +58,7 @@ function browserShell(): Shell {
   let settings: Settings | null = null;
   // `window.__TAPPS_BAR__` starts the bar from another state (screenshots:
   // Customize's row above the bar, a panel open).
-  let bar: BarInfo = { visible: true, trayAbove: false, deckOpen: false, opponentOpen: false, ...((window as { __TAPPS_BAR__?: Partial<BarInfo> }).__TAPPS_BAR__ ?? {}) };
+  let bar: BarInfo = { visible: true, trayAbove: false, attached: { top: false, bottom: false, left: false, right: false }, deckOpen: false, opponentOpen: false, ...((window as { __TAPPS_BAR__?: Partial<BarInfo> }).__TAPPS_BAR__ ?? {}) };
   const send = (event: string, detail: unknown) => window.dispatchEvent(new CustomEvent(`tapps:${event}`, { detail }));
   return {
     async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {

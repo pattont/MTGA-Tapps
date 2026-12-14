@@ -12,7 +12,8 @@ import { drawQuality, idlePayload, inGamePayload, offlinePayload, opponentBlock,
 afterEach(cleanup);
 
 const noop = () => undefined;
-const closed: BarInfo = { visible: true, trayAbove: false, deckOpen: false, opponentOpen: false };
+const free = { top: false, bottom: false, left: false, right: false };
+const closed: BarInfo = { visible: true, trayAbove: false, attached: free, deckOpen: false, opponentOpen: false };
 const game = () => ({ ...opponentPayload(), today: todayRecord(), draw_quality: drawQuality() });
 
 function barProps(overrides: Partial<Parameters<typeof Bar>[0]> = {}) {
@@ -261,6 +262,123 @@ describe('Bar: Customize', () => {
   });
 });
 
+describe('the bar\'s styles', () => {
+  it('never style a bare `.bar`: the rail\'s deck meter has that class too', async () => {
+    // Read from disk: vitest hands tests an empty string for a stylesheet import.
+    // @ts-expect-error -- the page's tsconfig has no Node types; vitest runs in Node.
+    const fs = (await import('node:fs')) as { readFileSync: (path: string, encoding: string) => string };
+    // From the package folder, where vitest runs (jsdom gives this module an http address).
+    const styles = fs.readFileSync('src/styles.css', 'utf8');
+    // The sheet itself, not a test stand-in for it.
+    expect(styles).toContain('.rail .bar {');
+    expect(styles).toContain('.bar-shell .bar {');
+    // Every selector that ends in `.bar` must come under the rail or the bar's own shell.
+    const loose = styles
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .map((rule: string) => (rule.includes('{') ? rule.slice(0, rule.indexOf('{')) : ''))
+      .flatMap((selectors: string) => selectors.split(','))
+      .map((selector: string) => selector.trim())
+      .filter((selector: string) => /(^|\s)\.bar$/.test(selector) && !/\.rail |\.bar-shell/.test(selector));
+    expect(loose).toEqual([]);
+  });
+});
+
+describe('the bar on a screen edge', () => {
+  it('squares the corners on the edges it is attached to, and floats with none', () => {
+    const floating = render(<Bar {...barProps()} />);
+    expect(floating.container.querySelector('.bar-shell')?.className).toBe('bar-shell');
+    cleanup();
+    const corner = render(<Bar {...barProps({ info: { ...closed, attached: { ...free, bottom: true, left: true } } })} />);
+    const shell = corner.container.querySelector('.bar-shell') as HTMLElement;
+    expect(shell.classList.contains('at-bottom')).toBe(true);
+    expect(shell.classList.contains('at-left')).toBe(true);
+    expect(shell.classList.contains('at-top')).toBe(false);
+    expect(shell.classList.contains('at-right')).toBe(false);
+  });
+
+  it('keeps the edge while customizing, with the Hidden row on the inner side', () => {
+    const { container } = render(<Bar {...barProps({ customizing: true, info: { ...closed, trayAbove: true, attached: { ...free, bottom: true, right: true } } })} />);
+    const shell = container.querySelector('.bar-shell') as HTMLElement;
+    expect(shell.classList.contains('customizing')).toBe(true);
+    expect(shell.classList.contains('tray-above')).toBe(true);
+    expect(shell.classList.contains('at-bottom')).toBe(true);
+    expect(shell.classList.contains('at-right')).toBe(true);
+  });
+});
+
+describe('the minimal bar', () => {
+  const minimal = (overrides: Partial<Settings> = {}) => ({ ...defaultSettings(), minimized: 'minimal' as const, ...overrides });
+
+  it('is the same bar as one plain line: a word and a figure for each pill', () => {
+    const { container } = render(<Bar {...barProps({ settings: minimal() })} />);
+    expect(container.querySelector('.bar-shell')?.classList.contains('minimal')).toBe(true);
+    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
+    expect(container.querySelector('[data-item="land"]')?.textContent).toBe('Land27%');
+    expect(container.querySelector('[data-item="library"]')?.textContent).toBe('Lib41/60');
+    expect(container.querySelector('[data-item="today"]')?.textContent).toBe('Today6–2');
+    // The ordinary bar keeps its own labels.
+    cleanup();
+    const bar = render(<Bar {...barProps()} />);
+    expect(bar.container.querySelector('.bar-shell')?.classList.contains('minimal')).toBe(false);
+    expect(bar.container.querySelector('[data-item="library"] .k')?.textContent).toBe('Library');
+  });
+
+  it('words every other pill tersely too, and leaves a figure that explains itself bare', () => {
+    const settings = minimal({ barOrder: ['deck', 'opponent', 'turn', 'flood', 'versus', 'seen', 'rank'] });
+    const { container } = render(<Bar {...barProps({ settings })} />);
+    expect(container.querySelector('[data-item="turn"]')?.textContent).toBe('Turn5');
+    expect(container.querySelector('[data-item="flood"]')?.textContent).toBe('DrawsFlooding');
+    expect(container.querySelector('[data-item="versus"]')?.textContent).toBe('Vs3–1');
+    expect(container.querySelector('[data-item="seen"]')?.textContent).toBe('Seen4');
+    expect(container.querySelector('[data-item="rank"] .k')).toBeNull();
+    expect(container.querySelector('[data-item="rank"]')?.textContent).toBe('Diamond 23/6');
+  });
+
+  it('writes the opponent\'s colours as letters: no coloured pips', () => {
+    const { container } = render(<Bar {...barProps({ settings: minimal(), pulse: true })} />);
+    const button = container.querySelector('[data-item="opponent"]') as HTMLButtonElement;
+    expect(button.querySelector('.bar-pips')).toBeNull();
+    expect(button.querySelector('img')).toBeNull();
+    expect(button.querySelector('.bar-letters')?.textContent).toBe('BR');
+    expect(button.querySelector('.bar-name')?.textContent).toBe('Rakdos Midrange');
+    expect(button.classList.contains('pulse')).toBe(true);
+  });
+
+  it('keeps the buttons, the gear and Customize', () => {
+    const onToggle = vi.fn();
+    const onCustomize = vi.fn();
+    const { container } = render(<Bar {...barProps({ settings: minimal(), onToggle, onCustomize, info: { ...closed, deckOpen: true } })} />);
+    const deck = screen.getByRole('button', { name: 'Hide the deck panel' });
+    expect(deck.classList.contains('on')).toBe(true);
+    fireEvent.click(deck);
+    fireEvent.click(screen.getByRole('button', { name: 'Customize the bar' }));
+    expect(onToggle).toHaveBeenCalledWith('deck');
+    expect(onCustomize).toHaveBeenCalled();
+    cleanup();
+    const editing = render(<Bar {...barProps({ settings: minimal(), customizing: true })} />);
+    expect(editing.container.querySelector('.bar-shell.minimal.customizing')).toBeTruthy();
+    expect(itemsOf(editing.container, '.bar-tray')).toEqual(['turn', 'flood', 'versus', 'seen', 'rank']);
+    expect(container).toBeTruthy();
+  });
+
+  it('draws its logo in white as a line drawing, still the handle it is dragged by', () => {
+    const onDragStart = vi.fn();
+    const { container } = render(<Bar {...barProps({ settings: minimal(), onDragStart })} />);
+    // No image anywhere: the card mark and the mana pips are the coloured ones.
+    expect(container.querySelector('.bar img')).toBeNull();
+    const logo = container.querySelector('.bar svg.logo') as SVGElement;
+    expect(logo.getAttribute('aria-label')).toBe('Tapps Tracker');
+    fireEvent.mouseDown(logo);
+    expect(onDragStart).toHaveBeenCalled();
+  });
+
+  it('says offline with a plain mark beside the logo', () => {
+    const { container } = render(<Bar {...barProps({ settings: minimal(), offline: true, payload: null })} />);
+    expect(container.querySelector('.logo-wrap.offline .warn-badge')?.textContent?.trim()).toBe('!');
+  });
+});
+
 /** A shell that records what the page asks of it and lets a test send it events. */
 function fakeShell(settings: Settings, bar: BarInfo = closed) {
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
@@ -357,12 +475,12 @@ describe('BarApp', () => {
     sized(shell, 663, 80);
     sized(row, 463, 38);
     // A pixel wider than measured: the shell rounds the scaled size down.
-    expect(measureBar(shell)).toEqual({ width: 664, height: 80, rowHeight: 38 });
+    expect(measureBar(shell)).toEqual({ width: 664, height: 80, rowWidth: 464, rowHeight: 38 });
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
     const fake = fakeShell({ ...defaultSettings(), minimized: 'bar' });
     render(<BarApp />);
     // jsdom lays nothing out, so the numbers are zeros; the report is what matters.
-    await vi.waitFor(() => expect(fake.named('set_bar_size')).toEqual([{ width: 1, height: 0, rowHeight: 0 }]));
+    await vi.waitFor(() => expect(fake.named('set_bar_size')).toEqual([{ width: 1, height: 0, rowWidth: 1, rowHeight: 0 }]));
   });
 
   it('takes the look settings: scale, the rail opacity and the accessibility looks', async () => {
@@ -425,6 +543,42 @@ describe('bar style in the other windows', () => {
     expect(container.querySelector('.opp-rail')).toBeNull();
     window.dispatchEvent(new CustomEvent('tapps:overlay-settings', { detail: defaultSettings() }));
     await vi.waitFor(() => expect(container.querySelector('.opp-rail')).toBeTruthy());
+  });
+
+  it('treats the minimal bar as bar style in every window', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(opponentPayload()), { status: 200, headers: { ETag: '"1"' } })));
+    (window as { __TAPPS_SETTINGS__?: object }).__TAPPS_SETTINGS__ = { minimized: 'minimal' };
+    const deck = render(<App />);
+    await vi.waitFor(() => expect(deck.container.querySelector('.root.bar-style')).toBeTruthy());
+    expect(deck.container.querySelector('.rail')).toBeNull();
+    cleanup();
+    const opponent = render(<OpponentApp />);
+    await vi.waitFor(() => expect(opponent.container.querySelector('.opp-root.bar-style')).toBeTruthy());
+    expect(opponent.container.querySelector('.opp-rail')).toBeNull();
+    cleanup();
+    __setShell(null);
+    // And the deck page shares bodies with it, opponent panel or not.
+    const shell = fakeShell({ ...defaultSettings(), minimized: 'minimal', opponentPanel: false });
+    render(<App />);
+    type Shared = { payload: object | null };
+    await vi.waitFor(() => expect((shell.named('share_payload') as Shared[]).some((call) => call.payload !== null)).toBe(true));
+  });
+
+  it('gives the bar window the minimal look and the edges the shell reports', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    const shell = fakeShell({ ...defaultSettings(), minimized: 'minimal' }, { ...closed, attached: { ...free, top: true, right: true } });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(container.querySelector('.bar-shell.minimal')).toBeTruthy());
+    const root = container.querySelector('.bar-root') as HTMLElement;
+    expect(root.classList.contains('at-top')).toBe(true);
+    expect(root.classList.contains('at-right')).toBe(true);
+    // Dropped away from the edges: the shell says so and the classes go.
+    shell.send('overlay-bar', closed);
+    await vi.waitFor(() => expect(root.classList.contains('at-right')).toBe(false));
+    // The tracker switches to the ordinary bar: same window, the other look.
+    shell.send('overlay-settings', { ...defaultSettings(), minimized: 'bar' });
+    await vi.waitFor(() => expect(container.querySelector('.bar-shell.minimal')).toBeNull());
+    expect(container.querySelector('.bar-shell')).toBeTruthy();
   });
 
   it('keeps the minimized style through Restore defaults: it is the tracker\'s choice', () => {

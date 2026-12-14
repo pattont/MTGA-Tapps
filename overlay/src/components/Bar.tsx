@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import cardMark from '../icons/card-mark.svg';
 import {
   BAR_LABELS,
+  MINIMAL_LABELS,
   applyDrop,
   dropTarget,
+  edgeClasses,
   hiddenItems,
   isHideable,
   normalizeBarOrder,
@@ -17,7 +19,7 @@ import {
 } from '../barModel';
 import { colorLetters, opponentOf, railTitle } from '../opponentModel';
 import type { BarInfo, OverlayOpponent, OverlayPayload, Settings } from '../types';
-import { Eye, Gear, Grip } from './Icons';
+import { CardMarkMono, Eye, Gear, Grip } from './Icons';
 import W from '../icons/W.svg';
 import U from '../icons/U.svg';
 import B from '../icons/B.svg';
@@ -123,11 +125,13 @@ function pillSaid(value: PillValue): string {
   }
 }
 
-/** A pill: its small label over its value, like a rail cell. */
-function Pill({ id, value }: { id: BarPillId; value: PillValue | null }) {
+/** A pill: its small label over its value, like a rail cell; on the minimal
+    bar a terse word before the figure, on one line. */
+function Pill({ id, value, minimal }: { id: BarPillId; value: PillValue | null; minimal: boolean }) {
+  const label = minimal ? MINIMAL_LABELS[id] : BAR_LABELS[id].label;
   return (
     <span class="bar-pill">
-      <span class="k">{BAR_LABELS[id].label}</span>
+      {label ? <span class="k">{label}</span> : null}
       <PillValueText value={value} />
     </span>
   );
@@ -138,10 +142,15 @@ function Pill({ id, value }: { id: BarPillId; value: PillValue | null }) {
  * The logo drags it, the Deck and Opponent buttons show and fold the two
  * panels, the pills are the player's pick of glance figures, and the gear
  * opens Customize, where the items are dragged into a new order or onto the
- * Hidden row.
+ * Hidden row. With `minimized: 'minimal'` it is the same bar drawn as one
+ * plain black-and-white line (the `.minimal` rules in styles.css): a word
+ * and a figure for each pill, the opponent's colours as letters.
  */
 export function Bar({ payload, offline, settings, info, landsInPlay, pulse, customizing, onToggle, onCustomize, onDone, onOpenSettings, onOrder, onDragStart }: Props) {
   const saved = normalizeBarOrder(settings.barOrder);
+  const minimal = settings.minimized === 'minimal';
+  /** The look and the screen edges it sits on, for the shell's classes. */
+  const shellLook = `${minimal ? ' minimal' : ''}${edgeClasses(info.attached)}`;
   /** The order while an item is being dragged; nothing is saved until the drop. */
   const [draft, setDraft] = useState<BarItemId[] | null>(null);
   const [dragging, setDragging] = useState<BarItemId | null>(null);
@@ -258,7 +267,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
 
   const logo = (
     <span class={`logo-wrap${offline ? ' offline' : ''}`} title={offline ? 'Not connected to Tapps Tracker. Start the tracker; the overlay reconnects on its own.' : 'Drag to move the bar'}>
-      <img class="logo" src={cardMark} width={17} height={24} alt="Tapps Tracker" onMouseDown={onDragStart} draggable={false} />
+      {minimal ? <CardMarkMono onMouseDown={onDragStart} /> : <img class="logo" src={cardMark} width={17} height={24} alt="Tapps Tracker" onMouseDown={onDragStart} draggable={false} />}
       {offline ? (
         <i class="warn-badge" aria-label="Tracker not running">
           !
@@ -282,7 +291,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
       >
         <Grip />
         {hideable ? (
-          <Pill id={id as BarPillId} value={valueOf(id as BarPillId)} />
+          <Pill id={id as BarPillId} value={valueOf(id as BarPillId)} minimal={minimal} />
         ) : (
           <span class="bar-edit-name">
             <Eye off={false} />
@@ -298,7 +307,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
     return (
       <div
         ref={shellRef}
-        class={`bar-shell customizing${info.trayAbove ? ' tray-above' : ''}`}
+        class={`bar-shell customizing${info.trayAbove ? ' tray-above' : ''}${shellLook}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -328,7 +337,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
   const name = opponentName(opponent);
   const colors = colorLetters(opponent?.colors);
   return (
-    <div ref={shellRef} class="bar-shell">
+    <div ref={shellRef} class={`bar-shell${shellLook}`}>
       <div class="bar" role="toolbar" aria-label="Tapps Tracker">
         {logo}
         {order.filter(offered).map((id) => {
@@ -356,13 +365,15 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
                 onClick={() => onToggle('opponent')}
               >
                 <Eye off={!info.opponentOpen} />
-                {colors.length > 0 ? (
+                {colors.length === 0 ? null : minimal ? (
+                  <span class="bar-letters">{colors.join('')}</span>
+                ) : (
                   <span class="bar-pips">
                     {colors.map((c) => (
                       <img key={c} src={PIP_ICONS[c]} alt={c} draggable={false} />
                     ))}
                   </span>
-                ) : null}
+                )}
                 <span class="bar-name">{name ?? 'Opponent'}</span>
               </button>
             );
@@ -371,7 +382,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
           if (!value) return null;
           return (
             <span key={id} class="bar-cell" data-item={id} role="group" aria-label={`${BAR_LABELS[id].name}: ${pillSaid(value)}`} title={BAR_LABELS[id].name}>
-              <Pill id={id} value={value} />
+              <Pill id={id} value={value} minimal={minimal} />
             </span>
           );
         })}

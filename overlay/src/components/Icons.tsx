@@ -48,6 +48,17 @@ export function Eye({ off }: { off: boolean }) {
   );
 }
 
+/** The card mark as a white line drawing, for the minimal bar (the image is gold and red). */
+export function CardMarkMono({ onMouseDown }: { onMouseDown?: (event: MouseEvent) => void }) {
+  return (
+    <svg class="logo mono" viewBox="0 0 180 252" width="11" height="16" role="img" aria-label="Tapps Tracker" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" onMouseDown={onMouseDown}>
+      <rect x="11" y="11" width="158" height="230" rx="20" stroke-width="20" />
+      <path d="M58 188 L92 158 L124 126" stroke-width="20" />
+      <circle cx="126" cy="122" r="20" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /** Six dots: something that can be dragged. */
 export function Grip() {
   return (

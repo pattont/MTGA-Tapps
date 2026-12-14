@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { shortFormat, typeClass } from '../model';
+import { isBarStyle } from '../barModel';
 import { bandText, colorLetters, deckLine, groupSeen, nonlandSeen, opponentRecord } from '../opponentModel';
 import type { OpponentCard, OverlayOpponent, OverlayPayload, Settings } from '../types';
 import { Chevron, Gear, Pin } from './Icons';
@@ -72,7 +73,7 @@ export function OpponentPanel(props: Props) {
   const { payload, opponent, pinned, dock, fresh, onCollapse, onTogglePin, onOpenSettings, onDragStart, onHover, cursor, settings } = props;
   const state = payload?.state ?? null;
   // The bar has no rail to fold into.
-  const barStyle = settings.minimized === 'bar';
+  const barStyle = isBarStyle(settings.minimized);
   const cards = opponent?.seen ?? [];
   const { groups, lands } = useMemo(() => groupSeen(cards), [cards]);
   const pips = colorLetters(opponent?.colors);

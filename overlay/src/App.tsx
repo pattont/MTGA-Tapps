@@ -3,6 +3,7 @@ import { Flyout } from './components/Flyout';
 import { Panel } from './components/Panel';
 import { Rail } from './components/Rail';
 import { formatPct, typeClass, type Row } from './model';
+import { isBarStyle } from './barModel';
 import { ManaCost } from './components/ManaCost';
 import { OverlayPoller } from './poll';
 import { showsPlan } from './sideboardPlan';
@@ -122,7 +123,7 @@ export function App() {
   /** The opponent window and the bar have no poller of their own: this page
       hands them each body through the shell (only while one of them exists). */
   const shareRef = useRef<{ on: boolean; last: OverlayPayload | null; link: Link }>({ on: false, last: null, link: 'connecting' });
-  shareRef.current.on = Boolean(settings?.opponentPanel) || settings?.minimized === 'bar';
+  shareRef.current.on = Boolean(settings?.opponentPanel) || isBarStyle(settings?.minimized);
   const share = useCallback(() => {
     const { on, last, link: current } = shareRef.current;
     if (!on) return;
@@ -208,7 +209,7 @@ export function App() {
 
   // The opponent panel or the bar just turned on: its new window needs the game so far.
   useEffect(() => {
-    if (settings?.opponentPanel || settings?.minimized === 'bar') share();
+    if (settings?.opponentPanel || isBarStyle(settings?.minimized)) share();
   }, [settings?.opponentPanel, settings?.minimized, share]);
 
   // --- layout commands -------------------------------------------------------
@@ -368,7 +369,7 @@ export function App() {
   const deckOff = !settings.deckPanel;
   // The bar: there are no rails. Folded, this window is as empty as it is
   // with the deck panel off, and like then it only ever shows the settings.
-  const barStyle = settings.minimized === 'bar';
+  const barStyle = isBarStyle(settings.minimized);
   const empty = deckOff || (barStyle && layout.layout === 'rail');
   const dock = deckOff ? layout.dock : settings.dock;
   const dockClass = `dock-${dock}`;

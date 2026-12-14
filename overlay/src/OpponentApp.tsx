@@ -3,6 +3,7 @@ import { HOVER_CARD_WIDTH, RAIL_BOOST, cardImageUrl, rootLook } from './App';
 import { OpponentPanel } from './components/OpponentPanel';
 import { OpponentRail } from './components/OpponentRail';
 import { opponentOf } from './opponentModel';
+import { isBarStyle } from './barModel';
 import { OverlayPoller } from './poll';
 import { isTauri, log, tauri } from './tauri';
 import type { LayoutInfo, OpponentCard, OverlayPayload, Settings } from './types';
@@ -163,7 +164,7 @@ export function OpponentApp() {
   const isPanel = layout.layout === 'panel';
   // The bar: there are no rails, so a folded opponent window draws nothing
   // (the bar's Opponent button opens it).
-  const barStyle = settings.minimized === 'bar';
+  const barStyle = isBarStyle(settings.minimized);
   const look = rootLook(settings, isPanel ? settings.opacity : settings.railOpacity);
 
   return (

@@ -1,20 +1,21 @@
-/* Settings → In-game overlay → When minimized: two picture cards, one radio
+/* Settings → In-game overlay → When minimized: three picture cards, one radio
    group. Its own file: the chooser is the only thing that uses these rules.
-   The fieldset and legend take the card's shared `collection-export-*` look. */
+   The fieldset and legend take the card's shared `collection-export-*` look.
+   How wide the chooser is belongs to the card (overlayCard.css): a picture is
+   never drawn under about 230px wide at a supported window. */
 .overlay-min {
   container-type: inline-size;
-  /* The pictures stop growing: two cards of 355px at most. */
-  max-width: 720px;
 }
 
 .overlay-min-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-/* A card too narrow for two pictures side by side stacks them. */
-@container (max-width: 360px) {
+/* A chooser too narrow for three readable pictures side by side stacks them
+   (narrower than any supported window gives it). */
+@container (max-width: 560px) {
   .overlay-min-cards {
     grid-template-columns: minmax(0, 1fr);
   }

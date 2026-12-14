@@ -162,8 +162,9 @@ def save_overlay_panels(panels: str, path: Optional[Path] = None) -> None:
 
 
 #: How the overlay looks minimized (Settings → In-game overlay → When
-#: minimized): a rail on each screen edge, one per panel, or one small bar.
-OVERLAY_MINIMIZED = ("rail", "bar")
+#: minimized): a rail on each screen edge, one per panel, one small bar, or
+#: that bar in plain black and white.
+OVERLAY_MINIMIZED = ("rail", "bar", "minimal")
 OVERLAY_MINIMIZED_DEFAULT = "rail"
 
 
@@ -349,7 +350,7 @@ class OverlayManager:
 
     @property
     def minimized(self) -> str:
-        """How the overlay looks minimized: "rail" or "bar"."""
+        """How the overlay looks minimized: "rail", "bar" or "minimal"."""
         path = self._settings_path or _settings_path()
         try:
             stat = path.stat()

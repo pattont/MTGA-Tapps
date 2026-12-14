@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { isBarStyle } from '../barModel';
 import { defaultSettings } from '../tauri';
 import type { Settings } from '../types';
 import { Close } from './Icons';
@@ -77,7 +78,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
   const hotkeys = platform === 'macos' ? settings.hotkeysMacos : settings.hotkeysWindows;
   const solid = settings.highContrast === true;
   // The tracker's Settings chose the bar: the rail's rows are the bar's then.
-  const barStyle = settings.minimized === 'bar';
+  const barStyle = isBarStyle(settings.minimized);
   const tracker = settings.panelStyle === 'tracker';
   const setHotkeys = (next: Settings['hotkeysMacos']) =>
     onChange(platform === 'macos' ? { ...settings, hotkeysMacos: next } : { ...settings, hotkeysWindows: next });

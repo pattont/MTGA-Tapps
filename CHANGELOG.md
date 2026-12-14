@@ -5,10 +5,15 @@
 ### In-game overlay
 
 - **A bar in place of the rails.** Settings → In-game overlay has a new **When minimized**
-  choice, with a picture of each: **Rail** (the slim strip on each screen edge, as before)
-  or **Bar**. The bar is one small strip you can drag anywhere on the screen. Its Deck and
-  Opponent buttons show and hide the two panels, and the Opponent button carries their
-  colors and deck name during a game.
+  choice, with a picture of each: **Rail** (the slim strip on the left or right edge of the
+  screen, as before), **Bar** or **Minimal**. The bar is one small strip in place of both
+  rails. Its Deck and Opponent buttons show and hide the two panels, and the Opponent
+  button carries their colors and deck name during a game.
+- **The bar attaches to the edges of the screen.** It starts in the bottom-left corner.
+  Drop it near the top, bottom, left or right and it snaps flush to that edge, the way
+  the rail sits in its edge; anywhere else it floats.
+- **A minimal bar.** Minimal is the same bar as one plain black-and-white line of text,
+  24 pixels tall, with the same buttons and the same Customize.
 - **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
   order, or onto Hidden to take them off. You can show land odds, library, today's
   record, the turn, flood or screw, your record against their deck, cards seen and your

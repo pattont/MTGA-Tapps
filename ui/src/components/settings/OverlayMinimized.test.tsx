@@ -46,10 +46,49 @@ describe('OverlayMinimizedChooser', () => {
     expect(screen.getByRole('group', { name: 'When minimized' })).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it('offers three styles in order, each with its picture and what it is', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<OverlayMinimizedChooser value="minimal" disabled={false} onChange={onChange} />);
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['rail', 'bar', 'minimal']);
+    const minimal = screen.getByRole('radio', { name: /^Minimal/ });
+    expect(minimal).toBeChecked();
+    expect(minimal.closest('label')).toHaveClass('overlay-min-card-chosen');
+    expect(Array.from(document.querySelectorAll('img')).map((image) => image.getAttribute('src'))).toEqual([
+      '/overlay/minimized-rail.png',
+      '/overlay/minimized-bar.png',
+      '/overlay/minimized-minimal.png',
+    ]);
+    // Where each one sits, and that the black-and-white bar is the same bar.
+    expect(screen.getByText('A slim strip attached to the left or right edge of the screen, one per panel.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'One small bar along the bottom or top of the screen, or anywhere you drag it. Its gear opens Customize to pick and reorder what it shows.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The same bar in plain black and white: small text, no colors. Customize works the same way.'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: /^Bar/ }));
+    expect(onChange).toHaveBeenLastCalledWith('bar');
+  });
+
+  it('reports a click on the black-and-white bar', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<OverlayMinimizedChooser value="rail" disabled={false} onChange={onChange} />);
+    await user.click(screen.getByRole('radio', { name: /^Minimal/ }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('minimal');
+  });
+
   it('gives each picture its size so the card does not jump while it loads', () => {
     render(<OverlayMinimizedChooser value="rail" disabled={false} onChange={() => {}} />);
     const images = Array.from(document.querySelectorAll('img'));
-    expect(images).toHaveLength(2);
+    expect(images).toHaveLength(3);
     for (const image of images) {
       expect(image).toHaveAttribute('width', '480');
       expect(image).toHaveAttribute('height', '270');

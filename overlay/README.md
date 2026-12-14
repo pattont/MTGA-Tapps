@@ -6,8 +6,8 @@ the next draw, the library count, and — in its panel — the full decklist
 with per-card draw odds. An optional second window, the opponent panel,
 docks on the other edge during games with the opponent's played cards and
 likely deck. Minimized it is a rail on each screen edge, or (the tracker's
-Settings → In-game overlay → When minimized) one small floating bar in
-place of both rails. It reads the tracker's local `GET /api/overlay`
+Settings → In-game overlay → When minimized) one small bar in place of both
+rails, as pills or as one plain black-and-white line. It reads the tracker's local `GET /api/overlay`
 and, when you hover a card, that card's image from Scryfall — nothing
 else. The tracker enables it by default when its binary is available;
 Settings and the tracker menu control its lifecycle.
@@ -40,7 +40,7 @@ npm ci
 npm test               # vitest: model, poller, hotkeys, components
 npm run build          # type-check + bundle into dist/
 node scripts/screenshots.mjs   # render fixture states with Playwright -> shots/
-node scripts/chooser-pictures.mjs  # the dashboard's rail and bar pictures -> ui/public/overlay/
+node scripts/chooser-pictures.mjs  # the dashboard's rail, bar and minimal pictures -> ui/public/overlay/
 cargo test --manifest-path src-tauri/Cargo.toml
 npm run tauri dev      # the real window, against a tracker on 127.0.0.1:8765
 ```
@@ -82,16 +82,29 @@ exclusive fullscreen can cover the overlay.
 
 ### The bar
 
-With the tracker's "When minimized" choice on Bar (it arrives as
-`--minimized bar`, like `--panels`), a third window, `bar`, is built and
+With the tracker's "When minimized" choice on Bar or Minimal (it arrives as
+`--minimized bar` or `--minimized minimal`, like `--panels`; both are "bar
+style", `Minimized::is_bar` and `barModel.isBarStyle`), a third window,
+`bar`, is built and
 neither other window ever draws a rail: folded, the deck and opponent
 windows stay up, transparent, and let every click through
 (`dock::draws_nothing`), exactly as the deck window does with its panel
 off. The bar is its content and nothing more: the page measures itself and
 the shell sizes the window to it (`set_bar_size`), it always takes the
-mouse, floats where it was dropped (`positions.barX` / `barY`, the
-bottom-left corner until then; dragged by its logo) and gets each
-`/api/overlay` body from the deck page like the opponent window does.
+mouse, stays where it was dropped (`positions.barX` / `barY`; dragged by
+its logo) and gets each `/api/overlay` body from the deck page like the
+opponent window does.
+
+Within `dock::BAR_SNAP` (16 px) of a screen edge the bar attaches to it,
+flush, the way a rail lives in its edge: top or bottom, left or right, or
+two of them in a corner. It starts attached in the bottom-left corner.
+`dock::bar_frame` decides this wherever the bar is placed (a drop, a saved
+spot, the default) and the page squares the corners on the attached sides
+(`BarInfo.attached`, the `.at-*` classes). The right and bottom edges are
+remembered as such (`positions.barRight` / `barBottom`), because the saved
+corner alone would let go of them when the bar changes size (a deck name,
+the minimal look, Scale); attached to the right, the bar's right end is
+what stays put.
 
 Left to right: the logo, the items of `barOrder` (`deck` and `opponent`
 are the panel buttons, which open and fold the two panels where they dock
@@ -104,6 +117,15 @@ keyboard). The buttons can be moved, never hidden. The Hidden row opens
 below the bar when there is room and above it otherwise
 (`dock::bar_frame`), so the bar's own row does not move. Its "Overlay
 settings" opens the ⚙ flyout in the deck window.
+
+`minimal` is the same bar (same window, items, `barOrder`, Customize,
+buttons, edges) drawn as one plain line: 24 px tall, black and white only.
+Each pill is a terse word and its figure (`barModel.MINIMAL_LABELS`: "Land
+27%", "Lib 41/60", "Today 6–2"; a rank has no word), the opponent's colours
+are letters ("BR"), the logo is a white line drawing, an open panel is its
+button's word underlined, and a new opponent card flashes the button white.
+The `.bar-shell.minimal` rules in `styles.css` do it; nothing in them may
+carry a colour. The panels it opens are the ordinary ones.
 
 ### The Deck tracker list
 

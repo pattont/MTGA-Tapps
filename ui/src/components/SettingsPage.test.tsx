@@ -380,12 +380,9 @@ describe('Settings page layout', () => {
     // A tracker from before the choice reports none: the rail.
     expect(rail).toBeChecked();
     expect(bar).not.toBeChecked();
-    expect(within(chooser).getByText('A slim strip on each screen edge, one per panel.')).toBeInTheDocument();
-    expect(
-      within(chooser).getByText('One small bar you can drag anywhere. Open Customize from its gear to pick and reorder what it shows.'),
-    ).toBeInTheDocument();
+    expect(within(chooser).getByText('A slim strip attached to the left or right edge of the screen, one per panel.')).toBeInTheDocument();
     const pictures = Array.from(chooser.querySelectorAll('img')).map((image) => image.getAttribute('src'));
-    expect(pictures).toEqual(['/overlay/minimized-rail.png', '/overlay/minimized-bar.png']);
+    expect(pictures).toEqual(['/overlay/minimized-rail.png', '/overlay/minimized-bar.png', '/overlay/minimized-minimal.png']);
     // It comes after Panels in the card.
     const panels = within(card).getByRole('group', { name: 'Panels' });
     expect(panels.compareDocumentPosition(chooser) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -403,6 +400,11 @@ describe('Settings page layout', () => {
     await user.keyboard('{ArrowLeft}');
     await waitFor(() => expect(api.state.overlay.minimized).toBe('rail'));
     expect(within(chooser).getByRole('radio', { name: /^Rail/ })).toBeChecked();
+
+    // The third style, the black-and-white bar, saves as "minimal".
+    await user.click(within(chooser).getByRole('radio', { name: /^Minimal/ }));
+    await waitFor(() => expect(api.state.overlay.minimized).toBe('minimal'));
+    expect(within(chooser).getByRole('radio', { name: /^Minimal/ })).toBeChecked();
   });
 
   it('shows the saved minimized style, and no chooser in a build without the overlay', async () => {

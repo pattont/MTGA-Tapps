@@ -203,12 +203,14 @@ pub fn docked_position(
 // ------------------------------------------------------------------ bar
 
 /// The bar (the minimized style chosen in the tracker's Settings) is a third
-/// window: exactly its content, floating, always taking the mouse. It starts
-/// this far from the bottom-left corner of the screen.
-pub const BAR_MARGIN: i32 = 12;
-/// Before the page has measured anything.
+/// window: exactly its content, always taking the mouse. It floats where it
+/// was dropped, and within this distance of a screen edge it attaches to
+/// that edge, flush, the way a rail lives in its edge.
+pub const BAR_SNAP: i32 = 16;
+/// Before the page has measured anything. Kept under the shortest bar (the
+/// minimal style at Scale 50), so the window is never taller than its content.
 pub const BAR_MIN_WIDTH: i32 = 60;
-pub const BAR_MIN_HEIGHT: i32 = 24;
+pub const BAR_MIN_HEIGHT: i32 = 10;
 
 /// The bar window's size: the page's measurement of its content (base
 /// pixels) at the Scale setting, never larger than the screen.
@@ -220,40 +222,94 @@ pub fn bar_size(content_width: i32, content_height: i32, scale_pct: u32, work_ar
     }
 }
 
-/// Where the bar window goes, and on which side of the bar Customize's
-/// second row opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BarFrame {
-    pub x: i32,
-    pub y: i32,
-    /// Customize's row is above the bar's own row (no room below it).
-    pub tray_above: bool,
+/// The screen edges the bar's own row is attached to (flush against).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BarEdges {
+    pub top: bool,
+    pub bottom: bool,
+    pub left: bool,
+    pub right: bool,
 }
 
-/// Place the bar. `saved` is the top-left corner of the bar's own row as it
-/// was last dropped (None: the bottom-left corner of the screen); `row` is
-/// that row's size and `window` the whole window's, which is taller while
-/// Customize shows its second row. The row is kept on the screen, and the
-/// second row opens below it when it fits and above it otherwise, so the
-/// bar's own row never moves when Customize opens.
-pub fn bar_frame(saved: Option<(i32, i32)>, row: Size, window: Size, work_area: &Rect) -> BarFrame {
-    let (ax, ay) = saved.unwrap_or((work_area.x + BAR_MARGIN, work_area.y + work_area.height - row.height - BAR_MARGIN));
-    let hi_x = (work_area.x + work_area.width - window.width).max(work_area.x);
-    let hi_y = (work_area.y + work_area.height - row.height).max(work_area.y);
-    let x = ax.clamp(work_area.x, hi_x);
-    let y = ay.clamp(work_area.y, hi_y);
-    let extra = window.height - row.height;
-    if extra <= 0 || y + window.height <= work_area.y + work_area.height {
-        return BarFrame { x, y, tray_above: false };
+/// Where the bar was last dropped: the top-left corner of its own row, and
+/// whether it was attached to the right or the bottom edge. Those two are
+/// remembered as such, because the corner alone would let go of the edge
+/// when the bar changes size (a deck name, the minimal style, Scale); the
+/// left and top edges are found again from the corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarAnchor {
+    pub x: i32,
+    pub y: i32,
+    pub right: bool,
+    pub bottom: bool,
+}
+
+/// Where the bar window goes, where its own row is in it, which edges the
+/// row is attached to, and on which side of it Customize's second row opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarFrame {
+    /// The window's top-left corner.
+    pub x: i32,
+    pub y: i32,
+    /// The bar's own row's top-left corner (what is remembered on a drop).
+    pub row_x: i32,
+    pub row_y: i32,
+    /// Customize's row is above the bar's own row (no room below it).
+    pub tray_above: bool,
+    pub edges: BarEdges,
+}
+
+/// Place the bar. `saved` is where its own row was last dropped (None: the
+/// bottom-left corner of the screen, attached); `row` is that row's size
+/// and `window` the whole window's, which is taller and may be wider while
+/// Customize shows its second row. The row is kept on the screen and
+/// attaches to any edge it is within `BAR_SNAP` of. The second row opens
+/// below it when it fits and above it otherwise, so the bar's own row never
+/// moves when Customize opens; a row attached to the right keeps its right
+/// end on the edge and the window grows to the left (the page puts the row
+/// at the window's right end then).
+pub fn bar_frame(saved: Option<BarAnchor>, row: Size, window: Size, work_area: &Rect) -> BarFrame {
+    let (left, top) = (work_area.x, work_area.y);
+    let (right, bottom) = (work_area.x + work_area.width, work_area.y + work_area.height);
+    let anchor = saved.unwrap_or(BarAnchor { x: left, y: top, right: false, bottom: true });
+    let mut edges = BarEdges::default();
+
+    let hi_x = (right - row.width).max(left);
+    let mut row_x = anchor.x.clamp(left, hi_x);
+    if anchor.right || (hi_x - row_x <= BAR_SNAP && row_x - left > BAR_SNAP) {
+        row_x = hi_x;
+        edges.right = true;
+    } else if row_x - left <= BAR_SNAP {
+        row_x = left;
+        edges.left = true;
     }
-    BarFrame { x, y: (y - extra).max(work_area.y), tray_above: true }
+
+    let hi_y = (bottom - row.height).max(top);
+    let mut row_y = anchor.y.clamp(top, hi_y);
+    if anchor.bottom || (hi_y - row_y <= BAR_SNAP && row_y - top > BAR_SNAP) {
+        row_y = hi_y;
+        edges.bottom = true;
+    } else if row_y - top <= BAR_SNAP {
+        row_y = top;
+        edges.top = true;
+    }
+
+    let window_hi_x = (right - window.width).max(left);
+    let x = if edges.right { window_hi_x } else { row_x.min(window_hi_x) };
+    let extra = window.height - row.height;
+    if extra <= 0 || row_y + window.height <= bottom {
+        return BarFrame { x, y: row_y, row_x, row_y, tray_above: false, edges };
+    }
+    BarFrame { x, y: (row_y - extra).max(top), row_x, row_y, tray_above: true, edges }
 }
 
 /// The bar's own row for a window dropped at `dropped`: the window's
-/// corner, or below Customize's row when that is open above the bar.
-pub fn bar_anchor_from_drop(dropped: (i32, i32), tray_above: bool, row: Size, window: Size) -> (i32, i32) {
+/// corner, below Customize's row when that is open above the bar, and at
+/// the window's right end when the row was attached to the right edge.
+pub fn bar_anchor_from_drop(dropped: (i32, i32), tray_above: bool, row_at_right: bool, row: Size, window: Size) -> (i32, i32) {
     let extra = (window.height - row.height).max(0);
-    (dropped.0, dropped.1 + if tray_above { extra } else { 0 })
+    let wider = (window.width - row.width).max(0);
+    (dropped.0 + if row_at_right { wider } else { 0 }, dropped.1 + if tray_above { extra } else { 0 })
 }
 
 /// Pick the monitor to dock on: the one containing the point (cursor at
@@ -410,48 +466,123 @@ mod tests {
         assert_eq!(bar_size(0, 0, 100, &WORK), Size { width: BAR_MIN_WIDTH, height: BAR_MIN_HEIGHT });
         // Never wider or taller than the screen.
         assert_eq!(bar_size(5000, 5000, 100, &WORK), Size { width: 1920, height: 1055 });
+        // The minimal style at Scale 50 is shorter than a bar: the window is still its content.
+        assert_eq!(bar_size(400, 24, 50, &WORK).height, 12);
+    }
+
+    const ROW: Size = Size { width: 420, height: 38 };
+    const FREE: BarEdges = BarEdges { top: false, bottom: false, left: false, right: false };
+
+    fn at(x: i32, y: i32) -> Option<BarAnchor> {
+        Some(BarAnchor { x, y, right: false, bottom: false })
     }
 
     #[test]
-    fn the_bar_starts_at_the_bottom_left_and_stays_where_it_was_dropped() {
-        let row = Size { width: 420, height: 38 };
-        let fresh = bar_frame(None, row, row, &WORK);
-        assert_eq!((fresh.x, fresh.y, fresh.tray_above), (BAR_MARGIN, 25 + 1055 - 38 - BAR_MARGIN, false));
-        let dropped = bar_frame(Some((700, 300)), row, row, &WORK);
-        assert_eq!((dropped.x, dropped.y), (700, 300));
-        // A spot off the screen (another monitor, a wider bar) is brought back on.
-        let off = bar_frame(Some((1800, 5000)), row, row, &WORK);
+    fn the_bar_starts_attached_in_the_bottom_left_corner() {
+        let fresh = bar_frame(None, ROW, ROW, &WORK);
+        assert_eq!((fresh.x, fresh.y, fresh.tray_above), (0, 25 + 1055 - 38, false));
+        assert_eq!(fresh.edges, BarEdges { bottom: true, left: true, ..FREE });
+    }
+
+    #[test]
+    fn away_from_the_edges_the_bar_floats_where_it_was_dropped() {
+        let dropped = bar_frame(at(700, 300), ROW, ROW, &WORK);
+        assert_eq!((dropped.x, dropped.y, dropped.row_x, dropped.row_y), (700, 300, 700, 300));
+        assert_eq!(dropped.edges, FREE);
+        // Just outside the snap distance on every side: still floating.
+        let near = bar_frame(at(BAR_SNAP + 1, 25 + BAR_SNAP + 1), ROW, ROW, &WORK);
+        assert_eq!((near.x, near.y), (BAR_SNAP + 1, 25 + BAR_SNAP + 1));
+        assert_eq!(near.edges, FREE);
+        let far = bar_frame(at(1920 - 420 - BAR_SNAP - 1, 25 + 1055 - 38 - BAR_SNAP - 1), ROW, ROW, &WORK);
+        assert_eq!(far.edges, FREE);
+    }
+
+    #[test]
+    fn near_the_top_or_bottom_edge_the_bar_snaps_flush_to_it() {
+        let top = bar_frame(at(700, 25 + BAR_SNAP), ROW, ROW, &WORK);
+        assert_eq!((top.x, top.y), (700, 25));
+        assert_eq!(top.edges, BarEdges { top: true, ..FREE });
+        let bottom = bar_frame(at(700, 25 + 1055 - 38 - BAR_SNAP), ROW, ROW, &WORK);
+        assert_eq!((bottom.x, bottom.y), (700, 25 + 1055 - 38));
+        assert_eq!(bottom.edges, BarEdges { bottom: true, ..FREE });
+    }
+
+    #[test]
+    fn near_the_left_or_right_edge_the_bar_snaps_flush_to_it() {
+        let left = bar_frame(at(BAR_SNAP, 300), ROW, ROW, &WORK);
+        assert_eq!((left.x, left.y), (0, 300));
+        assert_eq!(left.edges, BarEdges { left: true, ..FREE });
+        let right = bar_frame(at(1920 - 420 - BAR_SNAP, 300), ROW, ROW, &WORK);
+        assert_eq!((right.x, right.y), (1920 - 420, 300));
+        assert_eq!(right.edges, BarEdges { right: true, ..FREE });
+    }
+
+    #[test]
+    fn the_bar_can_sit_in_a_corner() {
+        let corner = bar_frame(at(1920 - 420 - 5, 25 + 4), ROW, ROW, &WORK);
+        assert_eq!((corner.x, corner.y), (1920 - 420, 25));
+        assert_eq!(corner.edges, BarEdges { top: true, right: true, ..FREE });
+        // A spot off the screen (another monitor) is brought back on, attached.
+        let off = bar_frame(at(1800, 5000), ROW, ROW, &WORK);
         assert_eq!((off.x, off.y), (1920 - 420, 25 + 1055 - 38));
-        let before = bar_frame(Some((-40, -40)), row, row, &WORK);
+        assert_eq!(off.edges, BarEdges { bottom: true, right: true, ..FREE });
+        let before = bar_frame(at(-40, -40), ROW, ROW, &WORK);
         assert_eq!((before.x, before.y), (0, 25));
+        assert_eq!(before.edges, BarEdges { top: true, left: true, ..FREE });
+    }
+
+    #[test]
+    fn a_bar_attached_to_the_bottom_or_right_stays_there_when_its_size_changes() {
+        // Dropped at the bottom right as a 420x38 bar...
+        let anchor = Some(BarAnchor { x: 1500, y: 25 + 1055 - 38, right: true, bottom: true });
+        // ...then it gets narrower between games and shorter in the minimal style.
+        let small = Size { width: 200, height: 24 };
+        let placed = bar_frame(anchor, small, small, &WORK);
+        assert_eq!((placed.x, placed.y), (1920 - 200, 25 + 1055 - 24));
+        assert_eq!(placed.edges, BarEdges { bottom: true, right: true, ..FREE });
+        // And taller and wider at Scale 150.
+        let big = Size { width: 630, height: 57 };
+        let grown = bar_frame(anchor, big, big, &WORK);
+        assert_eq!((grown.x, grown.y), (1920 - 630, 25 + 1055 - 57));
     }
 
     #[test]
     fn customize_opens_below_the_bar_when_there_is_room_and_above_when_not() {
-        let row = Size { width: 420, height: 38 };
         let open = Size { width: 600, height: 84 };
         // Room below: the window grows down and the bar's own row does not move.
-        let below = bar_frame(Some((700, 300)), row, open, &WORK);
+        let below = bar_frame(at(700, 300), ROW, open, &WORK);
         assert_eq!((below.x, below.y, below.tray_above), (700, 300, false));
-        // At the bottom of the screen (where it starts): the row goes above,
-        // and the window's top moves up by exactly what was added.
-        let start = bar_frame(None, row, row, &WORK);
-        let above = bar_frame(None, row, open, &WORK);
+        // Attached to the top: the row opens below, the bar stays on the edge.
+        let top = bar_frame(at(700, 25), ROW, open, &WORK);
+        assert_eq!((top.y, top.row_y, top.tray_above), (25, 25, false));
+        assert!(top.edges.top);
+        // Attached to the bottom (where it starts): the row goes above, and
+        // the window's top moves up by exactly what was added.
+        let start = bar_frame(None, ROW, ROW, &WORK);
+        let above = bar_frame(None, ROW, open, &WORK);
         assert!(above.tray_above);
-        assert_eq!(above.y + open.height, start.y + row.height);
-        assert_eq!(above.x, start.x);
+        assert_eq!(above.y + open.height, start.y + ROW.height);
+        assert_eq!((above.x, above.row_y), (start.x, start.row_y));
+        assert_eq!(above.edges, start.edges);
         // Near the right edge the wider window is kept on the screen.
-        let right = bar_frame(Some((1500, 300)), row, open, &WORK);
+        let right = bar_frame(at(1400, 300), ROW, open, &WORK);
         assert_eq!(right.x, 1920 - 600);
+        assert_eq!(right.edges, FREE);
+        // Attached to the right, the window grows to the left of the edge
+        // and the page keeps the bar's own row at its right end.
+        let attached = bar_frame(at(1500, 300), ROW, open, &WORK);
+        assert_eq!((attached.x, attached.row_x), (1920 - 600, 1920 - 420));
+        assert!(attached.edges.right);
     }
 
     #[test]
     fn a_drop_while_customizing_remembers_where_the_bars_own_row_is() {
-        let row = Size { width: 420, height: 38 };
         let open = Size { width: 600, height: 84 };
-        assert_eq!(bar_anchor_from_drop((700, 300), false, row, open), (700, 300));
+        assert_eq!(bar_anchor_from_drop((700, 300), false, false, ROW, open), (700, 300));
         // With the row above, the bar's own row is at the window's bottom.
-        assert_eq!(bar_anchor_from_drop((700, 300), true, row, open), (700, 300 + 84 - 38));
+        assert_eq!(bar_anchor_from_drop((700, 300), true, false, ROW, open), (700, 300 + 84 - 38));
+        // Attached to the right, it is at the window's right end.
+        assert_eq!(bar_anchor_from_drop((700, 300), false, true, ROW, open), (700 + 600 - 420, 300));
     }
 
     #[test]

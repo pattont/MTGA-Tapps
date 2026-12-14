@@ -5,7 +5,8 @@
 //! commands: the deck window (`main`, always there), the opponent window
 //! (`opponent`, only while Settings → Opponent panel is on, docked on the
 //! other edge) and the bar (`bar`, only while the tracker's "When minimized"
-//! choice is the bar: one small floating window in place of both rails).
+//! choice is the bar or its minimal look: one small window in place of both
+//! rails, floating or attached to a screen edge).
 //! The page (Preact) owns everything that is drawn; this side owns the
 //! windows, the global hotkeys, the Arena poll, and the settings file.
 
@@ -99,14 +100,17 @@ struct Runtime {
     bar_content: BarContent,
     /// Customize's second row is above the bar's own row (`dock::bar_frame`).
     bar_tray_above: bool,
+    /// The screen edges the bar's own row is attached to.
+    bar_edges: dock::BarEdges,
 }
 
-/// What the bar page measured: the whole content, and the height of the
-/// bar's own row (the two differ only while Customize shows its second row).
+/// What the bar page measured: the whole content, and the bar's own row
+/// (the two differ only while Customize shows its second row).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct BarContent {
     width: i32,
     height: i32,
+    row_width: i32,
     row_height: i32,
 }
 
@@ -136,7 +140,7 @@ impl Runtime {
             Pane::Opponent => settings.opponent_panel && self.opponent_live && !self.hidden_by_user && !self.hidden_for_arena,
             // The bar follows Arena like a rail; the tracker's menu forces
             // only the deck window (the settings) up.
-            Pane::Bar => settings.minimized == Minimized::Bar && !self.hidden_by_user && !self.hidden_for_arena,
+            Pane::Bar => settings.minimized.is_bar() && !self.hidden_by_user && !self.hidden_for_arena,
         }
     }
 }
@@ -211,6 +215,7 @@ impl Default for Runtime {
             bar: PaneRuntime::default(),
             bar_content: BarContent::default(),
             bar_tray_above: false,
+            bar_edges: dock::BarEdges::default(),
         }
     }
 }
@@ -303,19 +308,38 @@ fn pane_size(settings: &Settings, runtime: &Runtime, pane: Pane, area: &Rect) ->
 fn bar_sizes(settings: &Settings, runtime: &Runtime, area: &Rect) -> (dock::Size, dock::Size) {
     let content = runtime.bar_content;
     let window = dock::bar_size(content.width, content.height, settings.scale, area);
-    let row = dock::bar_size(content.width, content.row_height.min(content.height), settings.scale, area);
+    // A page from before the row's width was measured reports none: the row is the content's width then.
+    let row_width = if content.row_width > 0 { content.row_width.min(content.width) } else { content.width };
+    let row = dock::bar_size(row_width, content.row_height.min(content.height), settings.scale, area);
     (row, window)
 }
 
 /// What the bar page is told: whether it shows, where Customize's second row
-/// goes, and which panels are open (its two buttons show that).
+/// goes, which screen edges it is attached to (it squares those corners),
+/// and which panels are open (its two buttons show that).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BarInfo {
     visible: bool,
     tray_above: bool,
+    attached: BarAttached,
     deck_open: bool,
     opponent_open: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BarAttached {
+    top: bool,
+    bottom: bool,
+    left: bool,
+    right: bool,
+}
+
+impl From<dock::BarEdges> for BarAttached {
+    fn from(edges: dock::BarEdges) -> Self {
+        BarAttached { top: edges.top, bottom: edges.bottom, left: edges.left, right: edges.right }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -500,13 +524,10 @@ fn apply_bar_geometry(app: &AppHandle) {
         let mut runtime = state.runtime.lock().unwrap();
         runtime.area = Some(area);
         let (row, size) = bar_sizes(&settings, &runtime, &area);
-        let saved = match (settings.positions.bar_x, settings.positions.bar_y) {
-            (Some(x), Some(y)) => Some((x, y)),
-            _ => None,
-        };
-        let frame = dock::bar_frame(saved, row, size, &area);
-        let tray_moved = runtime.bar_tray_above != frame.tray_above;
+        let frame = dock::bar_frame(saved_bar_anchor(&settings), row, size, &area);
+        let tray_moved = runtime.bar_tray_above != frame.tray_above || runtime.bar_edges != frame.edges;
         runtime.bar_tray_above = frame.tray_above;
+        runtime.bar_edges = frame.edges;
         runtime.bar.placed_at = Some((frame.x, frame.y));
         runtime.bar.placed_when = Some(std::time::Instant::now());
         (size, frame, tray_moved)
@@ -514,11 +535,21 @@ fn apply_bar_geometry(app: &AppHandle) {
     let sized = window.set_size(LogicalSize::new(size.width, size.height));
     let placed = window.set_position(LogicalPosition::new(frame.x, frame.y));
     diag::log(format!(
-        "geometry: window=bar monitor={:?} size={}x{} at ({}, {}) tray_above={} set_size={:?} set_position={:?}",
-        area, size.width, size.height, frame.x, frame.y, frame.tray_above, sized.err(), placed.err()
+        "geometry: window=bar monitor={:?} size={}x{} at ({}, {}) tray_above={} edges={:?} set_size={:?} set_position={:?}",
+        area, size.width, size.height, frame.x, frame.y, frame.tray_above, frame.edges, sized.err(), placed.err()
     ));
     if tray_moved {
         emit_bar(app);
+    }
+}
+
+/// Where the bar was last dropped, as `dock::bar_frame` reads it; None
+/// until it has been dragged.
+fn saved_bar_anchor(settings: &Settings) -> Option<dock::BarAnchor> {
+    let positions = &settings.positions;
+    match (positions.bar_x, positions.bar_y) {
+        (Some(x), Some(y)) => Some(dock::BarAnchor { x, y, right: positions.bar_right, bottom: positions.bar_bottom }),
+        _ => None,
     }
 }
 
@@ -529,13 +560,15 @@ fn bar_info(app: &AppHandle) -> BarInfo {
     BarInfo {
         visible: runtime.visible(Pane::Bar, &settings),
         tray_above: runtime.bar_tray_above,
+        attached: runtime.bar_edges.into(),
         deck_open: runtime.deck.layout == Layout::Panel,
         opponent_open: runtime.opponent.layout == Layout::Panel,
     }
 }
 
 /// Tell the bar's page what changed around it (a panel opened or folded,
-/// the overlay was hidden, Customize's row changed sides).
+/// the overlay was hidden, Customize's row changed sides, the bar met or
+/// left a screen edge).
 fn emit_bar(app: &AppHandle) {
     if app.get_webview_window(BAR_WINDOW).is_none() {
         return;
@@ -748,7 +781,7 @@ fn apply_click_through(app: &AppHandle, pane: Pane) {
         (
             pane_prefs(&settings, pane).pinned && settings.click_through_when_pinned,
             pane == Pane::Deck && !settings.deck_panel,
-            settings.minimized == Minimized::Bar,
+            settings.minimized.is_bar(),
         )
     };
     let through = {
@@ -970,11 +1003,11 @@ fn payload_has_opponent(payload: &serde_json::Value) -> bool {
 // The bar window
 // ---------------------------------------------------------------------------
 
-/// Build the bar window while the minimized style is the bar, destroy it
-/// when it is the rails. Like the opponent window it is never built inside a
+/// Build the bar window while the minimized style is the bar (either
+/// look), destroy it when it is the rails. Like the opponent window it is never built inside a
 /// synchronous command on the main thread (see sync_opponent_window).
 fn sync_bar_window(app: &AppHandle) {
-    let enabled = app.state::<AppState>().settings.lock().unwrap().minimized == Minimized::Bar;
+    let enabled = app.state::<AppState>().settings.lock().unwrap().minimized.is_bar();
     let existing = app.get_webview_window(BAR_WINDOW);
     match (enabled, existing) {
         (true, None) => {
@@ -1017,12 +1050,13 @@ fn sync_bar_window(app: &AppHandle) {
             runtime.bar = PaneRuntime::default();
             runtime.bar_content = BarContent::default();
             runtime.bar_tray_above = false;
+            runtime.bar_edges = dock::BarEdges::default();
         }
         _ => {}
     }
 }
 
-/// `--minimized rail|bar` on the command line: the tracker's Settings →
+/// `--minimized rail|bar|minimal` on the command line: the tracker's Settings →
 /// In-game overlay → When minimized choice, sent at every launch and on a change.
 fn minimized_from_args(args: impl Iterator<Item = String>) -> Option<Minimized> {
     let mut args = args;
@@ -1037,9 +1071,11 @@ fn minimized_from_args(args: impl Iterator<Item = String>) -> Option<Minimized> 
     None
 }
 
-/// Switch between the rails and the bar while running. The bar window is
-/// built or destroyed on a thread of its own; the deck and opponent windows
-/// stay, and only what a folded one draws changes (a rail, or nothing).
+/// Switch between the rails, the bar and the minimal bar while running.
+/// The bar window is built or destroyed on a thread of its own (between its
+/// two looks it stays, and its page draws and measures itself again); the
+/// deck and opponent windows stay, and only what a folded one draws changes
+/// (a rail, or nothing).
 fn set_minimized(app: &AppHandle, minimized: Minimized) {
     let next = {
         let state = app.state::<AppState>();
@@ -1404,13 +1440,14 @@ fn get_bar(app: AppHandle) -> BarInfo {
 }
 
 /// The bar page measured its content (base pixels): the window follows.
-/// `row_height` is the bar's own row, which Customize's second row adds to.
+/// `row_width` and `row_height` are the bar's own row, which Customize's
+/// second row adds to (and may be wider than).
 #[tauri::command]
-fn set_bar_size(app: AppHandle, width: i32, height: i32, row_height: i32) -> BarInfo {
+fn set_bar_size(app: AppHandle, width: i32, height: i32, row_width: Option<i32>, row_height: i32) -> BarInfo {
     let changed = {
         let state = app.state::<AppState>();
         let mut runtime = state.runtime.lock().unwrap();
-        let next = BarContent { width: width.max(0), height: height.max(0), row_height: row_height.max(0) };
+        let next = BarContent { width: width.max(0), height: height.max(0), row_width: row_width.unwrap_or(0).max(0), row_height: row_height.max(0) };
         let changed = runtime.bar_content != next;
         runtime.bar_content = next;
         changed
@@ -1563,7 +1600,7 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
             prefs.pinned,
             // A deck panel that is off has no rail to hover, and in bar
             // style there are no rails at all.
-            prefs.open && (pane != Pane::Deck || settings.deck_panel) && settings.minimized != Minimized::Bar,
+            prefs.open && (pane != Pane::Deck || settings.deck_panel) && !settings.minimized.is_bar(),
             runtime.visible(pane, &settings),
             own.flyout_open,
             own.sideboard_open,
@@ -1850,9 +1887,10 @@ fn finish_drag(app: &AppHandle, pane: Pane) {
     save_settings(app);
 }
 
-/// The bar was dropped: remember where its own row is (kept on the screen),
-/// then size and place the window from that spot, which puts it back if the
-/// drop left it partly off the screen or on the wrong side of Customize's row.
+/// The bar was dropped: remember where its own row is (kept on the screen,
+/// attached to an edge it was dropped against), then size and place the
+/// window from that spot, which puts it back if the drop left it partly off
+/// the screen, near an edge, or on the wrong side of Customize's row.
 fn finish_bar_drag(app: &AppHandle, window: &WebviewWindow, dropped: (i32, i32)) {
     let state = app.state::<AppState>();
     let area = target_monitor(window, &MonitorHint::take(&state));
@@ -1860,12 +1898,15 @@ fn finish_bar_drag(app: &AppHandle, window: &WebviewWindow, dropped: (i32, i32))
         let mut settings = state.settings.lock().unwrap();
         let runtime = state.runtime.lock().unwrap();
         let (row, size) = bar_sizes(&settings, &runtime, &area);
-        let anchor = dock::bar_anchor_from_drop(dropped, runtime.bar_tray_above, row, size);
-        // The row alone, kept on the screen: that is the spot to remember.
-        let kept = dock::bar_frame(Some(anchor), row, dock::Size { width: size.width, height: row.height }, &area);
-        settings.positions.bar_x = Some(kept.x);
-        settings.positions.bar_y = Some(kept.y);
-        diag::log(format!("drag bar: dropped at {dropped:?}, its row kept at ({}, {})", kept.x, kept.y));
+        let (x, y) = dock::bar_anchor_from_drop(dropped, runtime.bar_tray_above, runtime.bar_edges.right, row, size);
+        // The row alone, kept on the screen and snapped to an edge it is
+        // near: that is the spot, and the edges, to remember.
+        let kept = dock::bar_frame(Some(dock::BarAnchor { x, y, right: false, bottom: false }), row, row, &area);
+        settings.positions.bar_x = Some(kept.row_x);
+        settings.positions.bar_y = Some(kept.row_y);
+        settings.positions.bar_right = kept.edges.right;
+        settings.positions.bar_bottom = kept.edges.bottom;
+        diag::log(format!("drag bar: dropped at {dropped:?}, its row kept at ({}, {}) edges={:?}", kept.row_x, kept.row_y, kept.edges));
     }
     apply_bar_geometry(app);
     save_settings(app);
@@ -1883,6 +1924,7 @@ mod tests {
     fn the_tracker_hands_over_the_minimized_style_as_a_flag() {
         assert_eq!(minimized_from_args(args(&["--panels", "both", "--minimized", "bar"])), Some(settings::Minimized::Bar));
         assert_eq!(minimized_from_args(args(&["--minimized=rail"])), Some(settings::Minimized::Rail));
+        assert_eq!(minimized_from_args(args(&["--minimized", "minimal", "--panels", "both"])), Some(settings::Minimized::Minimal));
         assert_eq!(minimized_from_args(args(&["--minimized", "sideways"])), None);
         assert_eq!(minimized_from_args(args(&["--minimized"])), None);
         assert_eq!(minimized_from_args(args(&["--show"])), None);
