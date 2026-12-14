@@ -116,6 +116,47 @@ Repo layout:
   sends it).
   The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
+  The minimized style belongs to the tracker like the panels: Settings → In-game
+  overlay → When minimized (`settings.json` `overlay.minimized`: `rail`, the default,
+  which a missing or unknown value reads as, or `bar`; `overlay_launcher.OVERLAY_MINIMIZED`,
+  `OverlayManager.minimized` / `set_minimized`, `POST /api/settings/overlay {minimized}`,
+  400 for an unknown value; Restore defaults puts it back to `rail`). The tracker passes
+  `--minimized` beside `--panels` on every launch and handoff and sends it through a
+  second launch on a change; `lib.rs` `set_minimized` applies it and `overlay.json`'s
+  `minimized` only mirrors it (`Settings::merged_from_page` keeps it, with the panels,
+  each panel's open/pin, the positions and the monitor, so a flyout save cannot change
+  them). With `bar` a third window, `bar` (`Pane::Bar`, `sync_bar_window`, built on a
+  thread like the opponent's), replaces both rails: neither other window ever draws
+  one, and a folded deck or opponent window stays up, transparent, letting every
+  click through (`dock::draws_nothing`, the opponent-only path), the settings still
+  opening in the deck window. Hovering does not unfold a panel in bar style. The bar
+  window is exactly its content (the page measures `.bar-shell` and calls
+  `set_bar_size`; nothing in its CSS may depend on the window's width), always takes
+  the mouse, follows Scale, the rail opacity and the accessibility looks, floats where
+  it was dropped (`positions.barX` / `barY`, the monitor's bottom-left corner until
+  then; never write the clamped spot back) and gets each body through `share_payload`
+  (the deck page shares while the opponent panel or the bar exists). Its page is
+  `BarApp.tsx` / `components/Bar.tsx`, its rules `barModel.ts`: the logo (drag handle,
+  offline badge), then `barOrder` (`deck` and `opponent` are the panel buttons,
+  `toggle_pane`, absent for a panel that is off, the opponent's disabled outside a
+  game; pills `land`, `library`, `today`, `turn`, `flood`, `versus`, `seen`, `rank`),
+  then a gear. A pill with nothing to show is not drawn; one not in `barOrder` is
+  hidden, so a pill added later starts hidden (add it at the end of `BAR_PILLS`). The
+  gear opens Customize: pointer-event drags (never HTML5 drag and drop, which Tauri
+  intercepts on Windows) along the bar or onto the Hidden row, a click or Enter/Space
+  to show or hide, arrows to move, Esc to close; the two buttons move but never hide.
+  `set_bar_order` saves and emits `overlay-settings` to every window. The Hidden row
+  opens below the bar when it fits and above otherwise (`dock::bar_frame`,
+  `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
+  match-score pill: the payload has none. The rail style is not configurable.
+  ⚙ → Deck list (`panelStyle`: `full` / `tracker`, serde default) draws the deck
+  panel as the Stream Kit `deck` widget (`model.ts` `trackerSections` mirrors
+  `stream/deckRows.ts` `deckSections`, the `.dt-*` CSS the widget's `.sk-*`, the
+  `--stripe-*` variables its stripes: change both): no sort row, sideboard, flood
+  meter or today's record; the unseen note, hover card and between-games plan stay.
+  `scripts/chooser-pictures.mjs` remakes the dashboard chooser's two pictures
+  (`ui/public/overlay/minimized-*.png`, close-ups, 960x540); `scripts/fixtures.mjs`
+  holds the fixtures it shares with `screenshots.mjs`.
 - `tests/`: pytest suite, including `tests/deck_downloader/`. `tests/deprecated/` holds
   non-test debug scripts and is not part of the suite.
 - `packaging/` + `scripts/`: PyInstaller specs, entry points, and OS build scripts.
@@ -2141,7 +2182,18 @@ Primary code paths:
   from", one row a priced store from `PAPER_VENDORS`; Deck Finder Creators' "What to enter",
   `CREATOR_HELP`) are sized so neither card of a row is left with a blank foot at a
   1420 to 1730 px window; the creators' YouTube box takes what height is left. After
-  changing a Features card's words, measure both cards of its row again. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
+  changing a Features card's words, measure both cards of its row again. In Features the
+  In-game overlay card and Buy on Paper each take a full row
+  (`components/settings/overlayCard.css`); Deck Finder Creators and Deck naming share the
+  next. The overlay card is two halves above a 940 px group: its status line and Panels
+  (three stacked rows) on the left, When minimized on the right
+  (`components/settings/OverlayMinimized.tsx`, `overlayMinimized.css`: a radio group of two
+  picture cards, Rail and Bar, at most 355 px wide each), the hotkeys across the foot. The
+  Panels rows stretch to the pictures' height, so both halves end level: after changing the
+  card's words or pictures, measure `.overlay-panels` and `.overlay-min` bottoms at 1366,
+  1440, 1730 and 1920 px in Chrome and Firefox. While a save runs the chooser is
+  `aria-disabled` and ignores changes; it never takes the `disabled` attribute, which
+  would drop the keyboard's focus. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
   {enabled}`) switches only the daily download and shows the file's date and sources;
   under it the player's rename rules ("Renamed decks", each with its games and Remove).
   The Deck AI switch saves only on/off with the last saved provider, keys and models

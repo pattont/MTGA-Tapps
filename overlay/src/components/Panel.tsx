@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { buildSections, formatPct, formatWhole, libraryNotice, oddsTone, shortFormat, showsLibrary, typeClass, unseenCount, type Row } from '../model';
+import { buildSections, formatPct, formatWhole, libraryNotice, oddsTone, shortFormat, showsLibrary, trackerSections, typeClass, unseenCount, type Row } from '../model';
 import type { Link, OverlayPayload, Settings, SortKey } from '../types';
 import { Chevron, Gear, Pin } from './Icons';
 import { ManaCost } from './ManaCost';
@@ -79,11 +79,36 @@ function CardRow({ row, exhausted, hot, sub, ceiling }: { row: Row; exhausted: b
   );
 }
 
+/** A row of the Deck tracker list: copies left, name, cost and next-draw odds, with the card's type as a stripe. */
+function TrackerRow({ row, hot, ceiling }: { row: Row; hot: boolean; ceiling: boolean }) {
+  const out = row.left === 0;
+  return (
+    <div class={`dt-row dt-${typeClass(row.type_category)}${out ? ' dt-out' : ''}${hot ? ' hot' : ''}`} data-key={row.key}>
+      <span class="dt-count" title={ceiling && !out ? `At most ${row.left} left` : undefined}>
+        {ceiling && !out ? '≤' : ''}
+        {row.left}
+      </span>
+      <span class="dt-name" title={row.name}>
+        {row.name}
+      </span>
+      <span class="dt-cost">
+        <ManaCost cost={row.mana_cost} />
+      </span>
+      <span class="dt-odds">{out ? '—' : formatPct(row.odds['1'])}</span>
+    </div>
+  );
+}
+
 export function Panel(props: Props) {
   const { payload, link, settings, pinned, sort, onSort, onCollapse, onTogglePin, onOpenSettings, onDragStart, onHover, cursor, sideboardOpen, onToggleSideboard } = props;
   const state = payload?.state ?? null;
   const offline = link !== 'online' || payload?.tracker.state === 'offline';
   const sections = useMemo(() => (state ? buildSections(state, sort, settings.lands) : null), [state, sort, settings.lands]);
+  // Settings → Deck list: the Stream Kit deck tracker's plain rows in place of the full list.
+  const tracker = settings.panelStyle === 'tracker';
+  const trackerRows = useMemo(() => (tracker && state ? trackerSections(state, settings.lands) : null), [tracker, state, settings.lands]);
+  // The bar has no rail to fold into.
+  const barStyle = settings.minimized === 'bar';
   // Cards left the library unseen: counts are ceilings, and a line says so.
   const ceiling = state ? unseenCount(state) > 0 : false;
   const notice = state ? libraryNotice(state) : null;
@@ -95,7 +120,10 @@ export function Panel(props: Props) {
   const [hotKey, setHotKey] = useState<string | null>(null);
   useEffect(() => {
     const rowsByKey = new Map<string, Row>();
-    if (sections) {
+    if (trackerRows) {
+      // The one Lands row is highlighted like any other, without a card preview.
+      for (const list of [trackerRows.spells, trackerRows.lands]) for (const row of list) if (!row.group) rowsByKey.set(row.key, row);
+    } else if (sections) {
       for (const list of [sections.spells, sections.lands, sections.drawn]) for (const row of list) rowsByKey.set(row.key, row);
     }
     const hit = cursor && typeof document !== 'undefined' ? document.elementFromPoint(cursor.x, cursor.y) : null;
@@ -109,7 +137,7 @@ export function Panel(props: Props) {
     } else {
       onHover(null, null);
     }
-  }, [cursor, sections, onHover]);
+  }, [cursor, sections, trackerRows, onHover]);
   const [showDrawn, setShowDrawn] = useState(false);
   // Lands fold into one row (total + next-draw %) until opened.
   const [landsOpen, setLandsOpen] = useState(false);
@@ -126,14 +154,16 @@ export function Panel(props: Props) {
   const floodPlace = settings.floodMeter ?? 'above';
   const quality = active && !plan ? payload?.draw_quality ?? null : null;
   const floodMeter = floodPlace !== 'off' && quality ? <FloodMeter quality={quality} /> : null;
+  // The Deck tracker list is the game's library; the plan and the waiting states are the full panel's.
+  const trackerList = tracker && !plan && active && state && trackerRows ? trackerRows : null;
 
   return (
-    <div class={`panel density-${settings.density}`} role="group" aria-label="Deck panel">
-      <div class="head" onMouseDown={onDragStart}>
+    <div class={`panel${tracker ? ' dt' : ''} density-${settings.density}`} role="group" aria-label="Deck panel">
+      <div class={`head${trackerList ? ' dt-head' : ''}`} onMouseDown={onDragStart}>
         <div class="deck">
           <b>
             {plan?.deck || (active && state?.deck_name) || 'Tapps Tracker'}
-            {pips.length > 0 ? (
+            {pips.length > 0 && !trackerList ? (
               <span class="pips">
                 {pips.map((c) => (
                   <img key={c} src={PIP_ICONS[c]} alt={c} />
@@ -146,7 +176,7 @@ export function Panel(props: Props) {
               <span class="vs">vs {plan.opponent}</span>
               <PlanGames plan={plan} />
             </span>
-          ) : active && state ? (
+          ) : trackerList ? null : active && state ? (
             <span>
               {state.game_over ? 'Game over · ' : ''}
               {shortFormat(state.format_label)}
@@ -157,22 +187,42 @@ export function Panel(props: Props) {
             <span>Joined mid-game — library unknown</span>
           ) : null}
         </div>
-        {active && state && !plan ? (
+        {active && state && !plan && !trackerList ? (
           <div class="turn">
             TURN<b>{state.turn_number ?? '—'}</b>
           </div>
         ) : null}
         <div class="ctl" onMouseDown={(event) => event.stopPropagation()}>
-          <button type="button" onClick={onCollapse} title="Collapse to rail" aria-label="Collapse to rail">
+          <button type="button" onClick={onCollapse} title={barStyle ? 'Hide the deck panel' : 'Collapse to rail'} aria-label={barStyle ? 'Hide the deck panel' : 'Collapse to rail'}>
             <Chevron dir={settings.dock === 'left' ? 'left' : 'right'} />
           </button>
-          <button type="button" class={pinned ? 'on' : ''} onClick={onTogglePin} title={pinned ? 'Pinned — stays open' : 'Unpinned — returns to the rail when idle'} aria-label="Pin">
+          <button
+            type="button"
+            class={pinned ? 'on' : ''}
+            onClick={onTogglePin}
+            title={pinned ? 'Pinned — stays open' : barStyle ? 'Unpinned — folds away when idle' : 'Unpinned — returns to the rail when idle'}
+            aria-label="Pin"
+          >
             <Pin filled={pinned} />
           </button>
           <button type="button" onClick={onOpenSettings} title="Settings" aria-label="Settings">
             <Gear />
           </button>
         </div>
+        {/* The Deck tracker's second header line, under the name and the controls so it has the panel's width. */}
+        {trackerList && state ? (
+          <div class="dt-sub">
+            <span>
+              Library <strong>{state.library_size}</strong>
+            </span>
+            {state.lands_total > 0 ? (
+              <span>
+                Land next draw <strong>{formatWhole(state.land_odds['1'])}</strong>
+              </span>
+            ) : null}
+            {state.game_over ? <span class="dt-tag">Final</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {plan ? (
@@ -182,6 +232,26 @@ export function Panel(props: Props) {
             <PlanView plan={plan} />
           </div>
         </div>
+      ) : trackerList && state ? (
+        <>
+          <div class="list">
+            <div class={`list-body dt-body${ceiling ? ' dt-ceiling' : ''}`}>
+              {notice ? (
+                <div class="note warn" role="status">
+                  {notice}
+                </div>
+              ) : null}
+              {trackerList.spells.map((row) => (
+                <TrackerRow key={row.key} row={row} hot={hotKey === row.key} ceiling={ceiling} />
+              ))}
+              {trackerList.lands.length > 0 && trackerList.spells.length > 0 ? <div class="dt-gap" aria-hidden="true" /> : null}
+              {trackerList.lands.map((row) => (
+                <TrackerRow key={row.key} row={row} hot={hotKey === row.key} ceiling={ceiling} />
+              ))}
+            </div>
+          </div>
+          <div class="dt-foot">Copies left · next-draw odds</div>
+        </>
       ) : active && state ? (
         <>
           <div class="lands">
@@ -330,9 +400,10 @@ export function Panel(props: Props) {
           )}
         </div>
       )}
-      {floodPlace === 'above' ? floodMeter : null}
-      {recordStyle !== 'off' && showsTodayRecord(recordStyle, today) ? <TodayRecord today={today} style={recordStyle} /> : null}
-      {floodPlace === 'below' ? floodMeter : null}
+      {/* The Deck tracker list has no foot of the panel: it ends with its own one line. */}
+      {!tracker && floodPlace === 'above' ? floodMeter : null}
+      {!tracker && recordStyle !== 'off' && showsTodayRecord(recordStyle, today) ? <TodayRecord today={today} style={recordStyle} /> : null}
+      {!tracker && floodPlace === 'below' ? floodMeter : null}
     </div>
   );
 }

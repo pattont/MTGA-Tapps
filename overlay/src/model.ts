@@ -11,8 +11,8 @@ export interface Row {
   total: number;
   left: number;
   odds: Record<'1' | '2' | '3', number>;
-  /** An aggregate row (Basic lands / Nonbasic lands). */
-  group?: 'basic' | 'nonbasic';
+  /** An aggregate row (Basic lands / Nonbasic lands, or every land in the Deck tracker list). */
+  group?: 'basic' | 'nonbasic' | 'lands';
 }
 
 export const TYPE_ORDER = ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Enchantment', 'Artifact', 'Battle', 'Land', 'Other'];
@@ -153,6 +153,24 @@ export function buildSections(state: OverlayState, sort: SortKey, lands: 'groupe
   return { spells: sortRows(spells, sort), lands: landRows, drawn: sortRows(drawn, 'name') };
 }
 
+/**
+ * The Deck tracker list's rows (Settings → Deck list): the Stream Kit deck
+ * widget's (`ui/src/stream/deckRows.ts` `deckSections`, at its default sort),
+ * so both read a game alike. Spells by mana value then name, then the lands:
+ * one row from the tracker's own land totals and odds, or every land by
+ * name. A 60-card deck keeps a card with no copies left (the list dims it);
+ * a singleton deck drops it, so the list shrinks as the game goes.
+ */
+export function trackerSections(state: OverlayState, lands: 'grouped' | 'all'): { spells: Row[]; lands: Row[] } {
+  const full = buildSections(state, 'mana', 'all');
+  if (lands === 'grouped') {
+    const row: Row = { key: 'group:lands', name: 'Lands', type_category: 'Land', mana_cost: null, mana_value: 0, total: state.lands_total, left: state.lands_left, odds: state.land_odds, group: 'lands' };
+    return { spells: full.spells, lands: state.lands_total > 0 ? [row] : [] };
+  }
+  const singleton = isSingleton(state);
+  return { spells: full.spells, lands: sortRows(full.lands.filter((row) => !(singleton && row.left === 0)), 'name') };
+}
+
 export function isSingleton(state: OverlayState): boolean {
   if (state.player_commanders.length > 0) return true;
   if (state.deck_size >= 99) {
@@ -196,6 +214,13 @@ export function oddsTone(value: number): 'hot' | 'warm' | 'cold' {
 /** Land number goes to the danger tone: under 25% with fewer than four lands in play. */
 export function landDanger(state: OverlayState, landsInPlay: number | null): boolean {
   return state.land_odds['1'] < 25 && (landsInPlay ?? 0) < 4 && state.library_size > 0;
+}
+
+/** Deck bar tone by what is left: green, yellow once half the deck is gone, red under 15 cards. */
+export function deckTone(librarySize: number, deckSize: number): 'ok' | 'warn' | 'low' {
+  if (librarySize < 15) return 'low';
+  if (deckSize > 0 && librarySize * 2 <= deckSize) return 'warn';
+  return 'ok';
 }
 
 /** Odds are shown as whole percentages everywhere: "27%", never "26.8%". */

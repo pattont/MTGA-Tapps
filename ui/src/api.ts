@@ -2696,11 +2696,16 @@ export interface PlatformSettings {
 /** Which panels the in-game overlay draws: both, your deck alone, or the opponent alone. */
 export type OverlayPanels = 'both' | 'deck' | 'opponent';
 
+/** How the in-game overlay looks minimized: a rail on each screen edge, or one small bar. */
+export type OverlayMinimized = 'rail' | 'bar';
+
 export interface OverlaySettings {
   /** Saved preference: start the overlay with the tracker. */
   enabled: boolean;
   /** Saved preference: the panels it draws. Absent from a tracker older than the choice (both). */
   panels?: OverlayPanels;
+  /** Saved preference: how it looks minimized. Absent from a tracker older than the choice (rail). */
+  minimized?: OverlayMinimized;
   /** The overlay executable shipped with this build. */
   available: boolean;
   /** The overlay process is up right now. */
@@ -3033,6 +3038,16 @@ export async function setOverlayPanels(panels: OverlayPanels): Promise<OverlaySe
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ panels }),
+  });
+  const body = await deckFinderJson<{ overlay: OverlaySettings }>(response);
+  return body.overlay;
+}
+
+export async function setOverlayMinimized(minimized: OverlayMinimized): Promise<OverlaySettings> {
+  const response = await fetch('/api/settings/overlay', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ minimized }),
   });
   const body = await deckFinderJson<{ overlay: OverlaySettings }>(response);
   return body.overlay;

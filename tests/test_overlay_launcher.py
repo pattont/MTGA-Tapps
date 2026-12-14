@@ -126,6 +126,8 @@ def test_manager_starts_with_api_url_and_stops(tmp_path):
         str(tmp_path / "data" / "overlay.log"),
         "--parent-pid",
         str(os.getpid()),
+        "--minimized",
+        "rail",
         "--panels",
         "both",
         "--api",
@@ -372,6 +374,90 @@ def test_panels_choice_is_saved_sent_to_a_running_overlay_and_passed_at_launch(t
     assert code == 400
 
 
+def test_minimized_style_is_saved_sent_to_a_running_overlay_and_passed_at_launch(tmp_path, monkeypatch):
+    """Settings → In-game overlay → When minimized: the rails or the bar.
+    settings.json owns it; the overlay is told with a second launch, and
+    every start carries it beside the Panels choice."""
+    binary = _fake_binary(tmp_path)
+    launched = []
+
+    def popen(args, **kwargs):
+        process = FakeProcess(args, **kwargs)
+        launched.append(process)
+        return process
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"overlay": {"enabled": False, "panels": "deck"}, "startup": {"x": 1}}))
+    manager = OverlayManager(
+        binary=binary,
+        settings_path=settings,
+        popen=popen,
+        log_dir=tmp_path,
+        process_finder=lambda _binary: [],
+    )
+    assert manager.minimized == "rail" and overlay_launcher.load_overlay_minimized(settings) == "rail"
+    assert overlay_launcher.OVERLAY_MINIMIZED == ("rail", "bar")
+    assert overlay_launcher.OVERLAY_MINIMIZED_DEFAULT == "rail"
+
+    # Not running: saved, nothing launched, other settings untouched.
+    status = manager.set_minimized("bar")
+    assert status["minimized"] == "bar" and launched == []
+    saved = json.loads(settings.read_text())
+    assert saved == {
+        "overlay": {"enabled": False, "panels": "deck", "minimized": "bar"},
+        "startup": {"x": 1},
+    }
+
+    # The next start carries it, with the Panels choice.
+    manager.set_enabled(True)
+    assert launched[0].args[-4:] == ["--minimized", "bar", "--panels", "deck"]
+
+    # Running: the overlay is told at once.
+    status = manager.set_minimized("rail")
+    assert status["minimized"] == "rail"
+    assert launched[-1].args == [str(binary), "--minimized", "rail"]
+    assert manager.running is True
+
+    with pytest.raises(ValueError):
+        manager.set_minimized("dock")
+    with pytest.raises(ValueError):
+        overlay_launcher.save_overlay_minimized("dock", settings)
+    assert manager.minimized == "rail"
+    # A hand-edited unknown value reads as the default.
+    settings.write_text(json.dumps({"overlay": {"minimized": "ribbon"}}))
+    assert manager.minimized == "rail"
+
+    monkeypatch.setattr(overlay_launcher, "_manager", manager)
+    code, body = settings_api.handle_post("/api/settings/overlay", {"minimized": "bar"})
+    assert code == 200 and body["overlay"]["minimized"] == "bar"
+    assert body["overlay"]["panels"] == "both"
+    code, body = settings_api.handle_post("/api/settings/overlay", {"minimized": "none"})
+    assert code == 400
+
+
+def test_a_handoff_to_a_running_overlay_carries_the_minimized_style(tmp_path):
+    binary = _fake_binary(tmp_path)
+    launched = []
+
+    def popen(args, **kwargs):
+        process = FakeProcess(args, **kwargs)
+        launched.append(process)
+        return process
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"overlay": {"minimized": "bar"}}))
+    manager = OverlayManager(
+        binary=binary,
+        settings_path=settings,
+        popen=popen,
+        log_dir=tmp_path,
+        process_finder=lambda _binary: [4321],
+    )
+
+    assert manager.start() is True
+    assert launched[0].args[-4:] == ["--minimized", "bar", "--panels", "both"]
+
+
 def test_settings_api_exposes_and_toggles_the_overlay(tmp_path, monkeypatch):
     binary = _fake_binary(tmp_path)
     manager = OverlayManager(binary=binary, settings_path=tmp_path / "settings.json", popen=FakeProcess, log_dir=tmp_path)
@@ -404,6 +490,7 @@ def test_overlay_status_in_settings_get(tmp_path, monkeypatch):
     assert body["overlay"] == {
         "enabled": True,  # on by default until turned off
         "panels": "both",
+        "minimized": "rail",
         "available": True,
         "running": False,
         "binary": str(manager.binary),

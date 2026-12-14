@@ -14,9 +14,11 @@ import {
   saveStartupSettings,
   startCollectionExport,
   setOverlayEnabled,
+  setOverlayMinimized,
   setOverlayPanels,
   type CollectionExportFormat,
   type CollectionExportJob,
+  type OverlayMinimized,
   type OverlayPanels,
   type OverlaySettings,
   type AiSettings,
@@ -35,6 +37,8 @@ import { FeatureSwitch } from './FeatureSwitch';
 import { RestoreDefaults } from './RestoreDefaults';
 import { AiSettingsGroup } from './settings/AiSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
+import { OverlayMinimizedChooser } from './settings/OverlayMinimized';
+import './settings/overlayCard.css';
 import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settings/settingsShared';
 import { StatusBadge } from './settings/StatusBadge';
 import { SavedGameModes } from './SavedGameModes';
@@ -555,6 +559,18 @@ export function SettingsPage({
     }
   }
 
+  async function changeOverlayMinimized(minimized: OverlayMinimized) {
+    setOverlayBusy(true);
+    setOverlayError(null);
+    try {
+      setOverlay(await setOverlayMinimized(minimized));
+    } catch (exc: unknown) {
+      setOverlayError(exc instanceof Error ? exc.message : 'The overlay could not be changed');
+    } finally {
+      setOverlayBusy(false);
+    }
+  }
+
   async function changeOverlay(enabled: boolean) {
     setOverlayBusy(true);
     setOverlayError(null);
@@ -738,6 +754,7 @@ export function SettingsPage({
               platform={platform}
               onStart={() => void changeOverlay(true)}
               onPanels={(panels) => void changeOverlayPanels(panels)}
+              onMinimized={(minimized) => void changeOverlayMinimized(minimized)}
             />
           ))}
         </Section>
@@ -1210,6 +1227,7 @@ function OverlayDetails({
   error,
   onStart,
   onPanels,
+  onMinimized,
 }: {
   overlay: OverlaySettings;
   platform: PlatformSettings | null;
@@ -1217,6 +1235,7 @@ function OverlayDetails({
   error: string | null;
   onStart: () => void;
   onPanels: (panels: OverlayPanels) => void;
+  onMinimized: (minimized: OverlayMinimized) => void;
 }) {
   const macos = platform?.system === 'macos';
   const panels = overlay.panels ?? 'both';
@@ -1231,7 +1250,7 @@ function OverlayDetails({
         : { tone: 'off', text: 'Nothing runs. Turn it on to launch it now and with the tracker from then on.' };
 
   return (
-    <div className="feature-body">
+    <div className={overlay.available ? 'feature-body overlay-body-split' : 'feature-body'}>
       <p className={`feature-status feature-status-${state.tone}`} role="status">
         <span aria-hidden="true" className="feature-dot" />
         {state.text}
@@ -1257,6 +1276,7 @@ function OverlayDetails({
           </div>
         </fieldset>
       ) : null}
+      {overlay.available ? <OverlayMinimizedChooser value={overlay.minimized ?? 'rail'} disabled={busy} onChange={onMinimized} /> : null}
       {overlay.available ? (
         <div className="feature-keys">
           {panels !== 'opponent' ? (

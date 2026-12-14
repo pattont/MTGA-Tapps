@@ -15,8 +15,9 @@ Endpoints (all under /api/settings):
 - POST /api/settings/deck-finder -> save the creator lists
 - POST /api/settings/overlay   -> {enabled} start/stop the in-game overlay,
                                   {panels: "both"|"deck"|"opponent"} which panels
-                                  it draws, or {request: "open-settings"} to open
-                                  its ⚙ flyout
+                                  it draws, {minimized: "rail"|"bar"} how it
+                                  looks minimized, or {request: "open-settings"}
+                                  to open its ⚙ flyout
 - POST /api/settings/buy-on-paper -> {enabled} show Buy on Paper; off stops store
                                   price downloads and deletes the saved lists
 - POST /api/settings/deck-names -> {enabled} the daily deck-names download;
@@ -486,6 +487,9 @@ def _set_overlay_enabled(payload: Dict[str, Any]) -> Dict[str, Any]:
     if "panels" in payload:
         # {"panels": "both" | "deck" | "opponent"}: which panels it draws.
         return manager.set_panels(str(payload["panels"]))
+    if "minimized" in payload:
+        # {"minimized": "rail" | "bar"}: how it looks minimized.
+        return manager.set_minimized(str(payload["minimized"]))
     if "enabled" not in payload:
         raise ValueError("'enabled' is required")
     enabled = bool(payload.get("enabled"))
@@ -512,7 +516,12 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
     if payload.get("confirm") is not True:
         raise ValueError('Restoring defaults needs {"confirm": true}')
     from . import ai_settings, dashboard, deck_llm, deck_names_file, paper_prices
-    from .overlay_launcher import OVERLAY_ENABLED_DEFAULT, OVERLAY_PANELS_DEFAULT, get_manager
+    from .overlay_launcher import (
+        OVERLAY_ENABLED_DEFAULT,
+        OVERLAY_MINIMIZED_DEFAULT,
+        OVERLAY_PANELS_DEFAULT,
+        get_manager,
+    )
     from .settings import (
         DEFAULT_OPEN_DASHBOARD_ON_LAUNCH,
         DEFAULT_START_AT_LOGIN,
@@ -551,6 +560,8 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
         manager = get_manager()
         if manager.panels != OVERLAY_PANELS_DEFAULT:
             manager.set_panels(OVERLAY_PANELS_DEFAULT)
+        if manager.minimized != OVERLAY_MINIMIZED_DEFAULT:
+            manager.set_minimized(OVERLAY_MINIMIZED_DEFAULT)
         if manager.available and manager.enabled != OVERLAY_ENABLED_DEFAULT:
             _set_overlay_enabled({"enabled": OVERLAY_ENABLED_DEFAULT})
 

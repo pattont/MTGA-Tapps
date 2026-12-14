@@ -49,7 +49,7 @@ def test_restore_defaults_turns_deck_naming_updates_back_on(monkeypatch):
     monkeypatch.setattr(
         overlay_launcher,
         "get_manager",
-        lambda: SimpleNamespace(available=False, enabled=False, panels="both"),
+        lambda: SimpleNamespace(available=False, enabled=False, panels="both", minimized="rail"),
     )
 
     status, body = settings_api.handle_post("/api/settings/restore-defaults", {"confirm": True})
@@ -70,7 +70,7 @@ def test_a_failing_deck_naming_step_is_reported_and_the_rest_still_run(monkeypat
     monkeypatch.setattr(
         overlay_launcher,
         "get_manager",
-        lambda: SimpleNamespace(available=False, enabled=False, panels="both"),
+        lambda: SimpleNamespace(available=False, enabled=False, panels="both", minimized="rail"),
     )
     monkeypatch.setattr(deck_names_file, "load_enabled", lambda path=None: False)
 

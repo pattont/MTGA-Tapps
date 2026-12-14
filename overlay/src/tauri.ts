@@ -4,7 +4,8 @@
  * no-op shell so the UI can be developed and tested without the binary.
  */
 
-import type { LayoutInfo, Settings } from './types';
+import { DEFAULT_BAR_ORDER } from './barModel';
+import type { BarInfo, LayoutInfo, Settings } from './types';
 
 type Unlisten = () => void;
 
@@ -18,14 +19,14 @@ export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-/** Which window this page is: the shell marks the opponent window before
-    the page loads; in a browser, `?view=opponent` does the same. */
-export function pageView(): 'deck' | 'opponent' {
+/** Which window this page is: the shell marks the opponent window and the
+    bar before the page loads; in a browser, `?view=opponent` or `?view=bar`
+    does the same. */
+export function pageView(): 'deck' | 'opponent' | 'bar' {
   if (typeof window === 'undefined') return 'deck';
   const marked = (window as unknown as { __TAPPS_VIEW__?: string }).__TAPPS_VIEW__;
-  if (marked === 'opponent') return 'opponent';
-  if (!isTauri() && new URLSearchParams(window.location.search).get('view') === 'opponent') return 'opponent';
-  return 'deck';
+  const view = marked ?? (isTauri() ? null : new URLSearchParams(window.location.search).get('view'));
+  return view === 'opponent' || view === 'bar' ? view : 'deck';
 }
 
 let shell: Shell | null = null;
@@ -55,6 +56,10 @@ async function loadShell(): Promise<Shell> {
 function browserShell(): Shell {
   let layout: LayoutInfo = { layout: 'rail', pinned: false, panelOpen: false, visible: true, dock: 'right' };
   let settings: Settings | null = null;
+  // `window.__TAPPS_BAR__` starts the bar from another state (screenshots:
+  // Customize's row above the bar, a panel open).
+  let bar: BarInfo = { visible: true, trayAbove: false, deckOpen: false, opponentOpen: false, ...((window as { __TAPPS_BAR__?: Partial<BarInfo> }).__TAPPS_BAR__ ?? {}) };
+  const send = (event: string, detail: unknown) => window.dispatchEvent(new CustomEvent(`tapps:${event}`, { detail }));
   return {
     async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
       switch (command) {
@@ -76,6 +81,17 @@ function browserShell(): Shell {
           return layout as T;
         case 'get_layout':
           return layout as T;
+        case 'get_bar':
+        case 'set_bar_size':
+          return bar as T;
+        case 'toggle_pane':
+          bar = args.pane === 'deck' ? { ...bar, deckOpen: !bar.deckOpen } : { ...bar, opponentOpen: !bar.opponentOpen };
+          send('overlay-bar', bar);
+          return undefined as T;
+        case 'set_bar_order':
+          settings = { ...(settings ?? defaultSettings()), barOrder: args.order as string[] };
+          send('overlay-settings', settings);
+          return settings as T;
         case 'platform':
           return (navigator.platform.toLowerCase().includes('mac') ? 'macos' : 'windows') as T;
         case 'arena_status':
@@ -134,6 +150,9 @@ export function defaultSettings(): Settings {
     opponentPanel: true,
     opponentOpen: false,
     opponentPinned: true,
+    minimized: 'rail',
+    barOrder: [...DEFAULT_BAR_ORDER],
+    panelStyle: 'full',
     followArena: true,
     hideWhenArenaNotInFront: true,
     apiUrl: 'http://127.0.0.1:8765',

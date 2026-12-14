@@ -161,6 +161,31 @@ def save_overlay_panels(panels: str, path: Optional[Path] = None) -> None:
     _save_overlay_setting("panels", panels, path)
 
 
+#: How the overlay looks minimized (Settings → In-game overlay → When
+#: minimized): a rail on each screen edge, one per panel, or one small bar.
+OVERLAY_MINIMIZED = ("rail", "bar")
+OVERLAY_MINIMIZED_DEFAULT = "rail"
+
+
+def load_overlay_minimized(path: Optional[Path] = None) -> str:
+    """The saved "overlay.minimized" choice; the default for a missing,
+    unreadable or unknown value."""
+    settings_path = path or _settings_path()
+    try:
+        document = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return OVERLAY_MINIMIZED_DEFAULT
+    section = document.get(SETTINGS_SECTION) if isinstance(document, dict) else None
+    value = section.get("minimized") if isinstance(section, dict) else None
+    return value if value in OVERLAY_MINIMIZED else OVERLAY_MINIMIZED_DEFAULT
+
+
+def save_overlay_minimized(minimized: str, path: Optional[Path] = None) -> None:
+    if minimized not in OVERLAY_MINIMIZED:
+        raise ValueError(f"Unknown overlay minimized style: {minimized!r}")
+    _save_overlay_setting("minimized", minimized, path)
+
+
 def save_overlay_enabled(enabled: bool, path: Optional[Path] = None) -> None:
     """Merge the flag into settings.json without touching other sections."""
     _save_overlay_setting("enabled", bool(enabled), path)
@@ -269,6 +294,8 @@ class OverlayManager:
         self._enabled_cache: Optional[Tuple[Tuple[int, int], bool]] = None
         # The same for the panels choice.
         self._panels_cache: Optional[Tuple[Tuple[int, int], str]] = None
+        # And for the minimized style.
+        self._minimized_cache: Optional[Tuple[Tuple[int, int], str]] = None
 
     #: How long a process-table scan is trusted by `running`/`status()`. The
     #: tray asks every 3 s; each scan spawns pgrep+ps (tasklist on Windows),
@@ -321,6 +348,22 @@ class OverlayManager:
         return value
 
     @property
+    def minimized(self) -> str:
+        """How the overlay looks minimized: "rail" or "bar"."""
+        path = self._settings_path or _settings_path()
+        try:
+            stat = path.stat()
+            stamp: Optional[Tuple[int, int]] = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            stamp = None
+        cached = self._minimized_cache
+        if stamp is not None and cached is not None and cached[0] == stamp:
+            return cached[1]
+        value = load_overlay_minimized(path)
+        self._minimized_cache = (stamp, value) if stamp is not None else None
+        return value
+
+    @property
     def running(self) -> bool:
         with self._lock:
             self._reap()
@@ -360,6 +403,7 @@ class OverlayManager:
         return {
             "enabled": self.enabled,
             "panels": self.panels,
+            "minimized": self.minimized,
             "available": binary is not None,
             "running": self.running,
             "binary": str(binary) if binary else None,
@@ -426,6 +470,30 @@ class OverlayManager:
         self._notify()
         return self.status()
 
+    def set_minimized(self, minimized: str) -> Dict[str, Any]:
+        """Save how the overlay looks minimized and tell a running overlay
+        (a second launch with `--minimized`, as `set_panels` does). An overlay
+        that is not running reads the choice from its launch arguments."""
+        if minimized not in OVERLAY_MINIMIZED:
+            raise ValueError(f"Unknown overlay minimized style: {minimized!r}")
+        with self._lock:
+            save_overlay_minimized(minimized, self._settings_path)
+            binary = self.binary
+            if binary is not None and self.running:
+                try:
+                    self._popen(
+                        [str(binary), "--minimized", minimized],
+                        cwd=str(binary.parent),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        **_detached_kwargs(),
+                    )
+                except OSError as exc:
+                    self._last_error = f"Could not reach the overlay: {exc}"
+        self._notify()
+        return self.status()
+
     def start_if_enabled(self) -> None:
         if self.enabled:
             self.start()
@@ -478,8 +546,10 @@ class OverlayManager:
         # --parent-pid: the overlay quits on its own once this process is
         # gone (crash, Task Manager, uninstall), so it never outlives us.
         args = [str(binary), "--log", str(self.log_path), "--parent-pid", str(os.getpid())]
-        # Every launch and handoff carries the Panels choice: settings.json
-        # owns it and the overlay's own file only mirrors it.
+        # Every launch and handoff carries the minimized style and the Panels
+        # choice: settings.json owns them and the overlay's own file only
+        # mirrors them.
+        args += ["--minimized", self.minimized]
         args += ["--panels", self.panels]
         if self._api_url:
             args += ["--api", self._api_url]

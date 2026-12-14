@@ -15,13 +15,14 @@ interface Props {
  * Every preference back to its default. What is not a preference stays:
  * the window's remembered positions and monitor, whether the panel is
  * on and pinned (those belong to the arrow, chevron and pin), and which
- * panels are on (the tracker's Settings → Panels).
+ * panels are on and the minimized style (the tracker's Settings).
  */
 export function restoredDefaults(current: Settings): Settings {
   return {
     ...defaultSettings(),
     deckPanel: current.deckPanel,
     opponentPanel: current.opponentPanel,
+    minimized: current.minimized,
     panelOpen: current.panelOpen,
     panelPinned: current.panelPinned,
     opponentOpen: current.opponentOpen,
@@ -75,6 +76,9 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
   const [pendingScale, setPendingScale] = useState<number | null>(null);
   const hotkeys = platform === 'macos' ? settings.hotkeysMacos : settings.hotkeysWindows;
   const solid = settings.highContrast === true;
+  // The tracker's Settings chose the bar: the rail's rows are the bar's then.
+  const barStyle = settings.minimized === 'bar';
+  const tracker = settings.panelStyle === 'tracker';
   const setHotkeys = (next: Settings['hotkeysMacos']) =>
     onChange(platform === 'macos' ? { ...settings, hotkeysMacos: next } : { ...settings, hotkeysWindows: next });
   const capture = (which: 'toggle' | 'visibility' | 'opponent') => (event: KeyboardEvent) => {
@@ -121,7 +125,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
       {/* High contrast keeps the ground solid, so the two opacity sliders
           have nothing to do while it is on. */}
       <label class={`r${solid ? ' off' : ''}`}>
-        <span>Rail opacity</span>
+        <span>{barStyle ? 'Bar opacity' : 'Rail opacity'}</span>
         <input
           type="range"
           min="0"
@@ -130,7 +134,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           value={Math.round(settings.railOpacity * 100)}
           disabled={solid}
           onInput={(event) => onChange({ ...settings, railOpacity: Number((event.currentTarget as HTMLInputElement).value) / 100 })}
-          aria-label="Minimized rail background opacity"
+          aria-label={barStyle ? 'Minimized bar background opacity' : 'Minimized rail background opacity'}
           aria-describedby={solid ? 'fly-solid-note' : undefined}
         />
         <span class="v">{Math.round(settings.railOpacity * 100)}%</span>
@@ -179,7 +183,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         </span>
       </div>
       <label class="r">
-        <span>Unpinned: return to rail after</span>
+        <span>{barStyle ? 'Unpinned: fold away after' : 'Unpinned: return to rail after'}</span>
         <span class="v">
           <input
             type="number"
@@ -189,7 +193,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
             onChange={(event) =>
               onChange({ ...settings, returnAfterSeconds: Math.max(1, Math.min(60, Number((event.currentTarget as HTMLInputElement).value) || 4)) })
             }
-            aria-label="Return to rail after seconds"
+            aria-label={barStyle ? 'Fold away after seconds' : 'Return to rail after seconds'}
           />{' '}
           s
         </span>
@@ -202,6 +206,18 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           onChange={(event) => onChange({ ...settings, clickThroughWhenPinned: (event.currentTarget as HTMLInputElement).checked })}
         />
       </label>
+      {/* The full list, or the Stream Kit deck tracker's plain rows. */}
+      <div class="r">
+        <span>Deck list</span>
+        <span class="seg" role="group" aria-label="Deck list">
+          <button type="button" class={!tracker ? 'on' : ''} onClick={() => onChange({ ...settings, panelStyle: 'full' })}>
+            Full
+          </button>
+          <button type="button" class={tracker ? 'on' : ''} onClick={() => onChange({ ...settings, panelStyle: 'tracker' })} title="Copies left, name, cost and next-draw odds, like the Stream Kit deck tracker">
+            Deck tracker
+          </button>
+        </span>
+      </div>
       <div class="r">
         <span>Lands</span>
         <span class="seg" role="group" aria-label="Lands">
@@ -236,7 +252,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         </span>
       </div>
       {/* What the panel shows below the card list. */}
-      <div class="box" role="group" aria-label="Bottom of the panel">
+      <div class={`box${tracker ? ' off' : ''}`} role="group" aria-label="Bottom of the panel" title={tracker ? 'Not shown in the Deck tracker list' : undefined}>
         <span class="box-h">Bottom of the panel</span>
         <div class="r">
           <span>Flood meter</span>
@@ -292,7 +308,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
       {/* Which panels are on is chosen in the tracker's Settings (Panels);
           a panel that is off has no hotkey. */}
       <div class={`r${settings.deckPanel ? '' : ' off'}`}>
-        <span>Toggle rail / panel</span>
+        <span>{barStyle ? 'Toggle deck panel' : 'Toggle rail / panel'}</span>
         <button type="button" class="hot" onKeyDown={capture('toggle')} title="Click, then press the new chord" disabled={!settings.deckPanel}>
           {hotkeyLabel(hotkeys.toggle, platform)}
         </button>

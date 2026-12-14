@@ -189,6 +189,12 @@ export interface Hotkeys {
   opponent: string;
 }
 
+/** What the overlay looks like minimized: a rail on each screen edge, or one small floating bar. */
+export type Minimized = 'rail' | 'bar';
+
+/** The deck panel's list: the full one, or the Stream Kit deck tracker's plain rows. */
+export type PanelStyle = 'full' | 'tracker';
+
 /** The colours that carry a meaning: as usual, or the colourblind set. */
 export type Palette = 'standard' | 'colorblind';
 
@@ -228,6 +234,11 @@ export interface Settings {
   /** Owned by the shell (the opponent panel's arrow, chevron, pin, hotkey). */
   opponentOpen: boolean;
   opponentPinned: boolean;
+  /** Rails or the bar. Chosen in the tracker's Settings → In-game overlay → When minimized, never here. */
+  minimized: Minimized;
+  /** The bar's shown items, left to right (`barModel.ts`); a pill not listed is hidden. Written by the bar's Customize. */
+  barOrder: string[];
+  panelStyle: PanelStyle;
   followArena: boolean;
   hideWhenArenaNotInFront: boolean;
   apiUrl: string;
@@ -240,6 +251,9 @@ export interface Settings {
     floatY: number | null;
     opponentLeftY?: number | null;
     opponentRightY?: number | null;
+    /** Where the bar was dropped; null until it has been dragged. */
+    barX?: number | null;
+    barY?: number | null;
   };
   monitor: string | null;
 }
@@ -252,6 +266,15 @@ export interface LayoutInfo {
   panelOpen: boolean;
   visible: boolean;
   dock: Dock;
+}
+
+/** What the shell tells the bar's page (lib.rs `BarInfo`). */
+export interface BarInfo {
+  visible: boolean;
+  /** Customize's second row goes above the bar's own row (no room below it on the screen). */
+  trayAbove: boolean;
+  deckOpen: boolean;
+  opponentOpen: boolean;
 }
 
 export type SortKey = 'odds' | 'mana' | 'name';

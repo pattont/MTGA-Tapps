@@ -7,8 +7,8 @@ const RESTORED = [
   'Startup: no start at sign-in, open the dashboard on launch',
   'Updates: check and download automatically, install when you choose',
   'Saved game modes: Direct Challenge on, the rest off',
-  'In-game overlay and Buy on Paper on',
-  'Deck naming updates on',
+  'In-game overlay on: both panels, the Rail style',
+  'Buy on Paper and Deck naming updates on',
   'Deck AI off',
   'AI: Game review, Sideboard plan and Losses review back on, local model context and wait back to 4,096 tokens and 10 minutes; the AI switch and your key are not changed',
 ];

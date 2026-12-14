@@ -61,6 +61,15 @@
   --rank-rgb: 230, 184, 74;
   /* A card boarded out in the sideboard plan. */
   --plan-out: #c9d1d9;
+  /* The Deck tracker list's type stripes (.dt-row): the Stream Kit deck
+     widget's (ui/src/stream/stream.css --sk-stripe-*). */
+  --stripe-creature: #6fbf73;
+  --stripe-walker: #e6b84a;
+  --stripe-instant: #5aa9e6;
+  --stripe-sorcery: #e2685b;
+  --stripe-ench: #b98be0;
+  --stripe-artifact: #a8b0ba;
+  --stripe-land: #b59a6d;
 }
 
 * {
@@ -2041,6 +2050,601 @@ img {
   }
 }
 
+/* ------------------------------------------------ the Deck tracker list */
+
+/* Settings → Deck list → Deck tracker: the Stream Kit deck widget
+   (ui/src/stream/widgets/DeckWidget.tsx, the .sk-deck rules of stream.css)
+   at the panel's width. Change both. A two-line header, then one plain row
+   a card (copies left, name, cost, next-draw odds, its type as a stripe),
+   the lands after a gap, and one line saying what the two numbers are. */
+.head.dt-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-bottom: 0;
+  background: none;
+}
+
+.dt-head .deck b {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.dt-sub {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dt-sub strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-tag {
+  border-radius: 999px;
+  padding: 0 7px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* No darker band behind the numbers: the rows are their own columns. */
+.list-body.dt-body {
+  padding: 0 calc(9px + var(--edge-r)) 0 calc(9px + var(--edge-l));
+}
+
+.list-body.dt-body::before {
+  display: none;
+}
+
+/* Counts that are ceilings carry a "≤": the column makes room for "≤11". */
+.dt-body.dt-ceiling {
+  --dt-count: 31px;
+}
+
+.dt-body .note.warn {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.dt-row {
+  display: grid;
+  grid-template-columns: var(--dt-count, 21px) minmax(0, 1fr) auto 36px;
+  align-items: center;
+  gap: 6px;
+  border-left: 3px solid var(--dt-type, #8b929c);
+  padding: 2px 2px 2px 5px;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+
+.dt-row + .dt-row {
+  margin-top: 2px;
+}
+
+/* The row under the cursor (the shell's, never :hover; see .row.hot). */
+.dt-row.hot {
+  background: rgba(var(--accent-rgb), 0.14);
+}
+
+/* No copies left: kept in place, dimmed. */
+.dt-out {
+  opacity: 0.35;
+}
+
+.dt-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+.dt-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-cost {
+  display: flex;
+}
+
+.dt-odds {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dt-gap {
+  height: 6px;
+}
+
+.dt-foot {
+  flex: none;
+  padding: 7px calc(9px + var(--edge-r)) 8px calc(9px + var(--edge-l));
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--muted);
+}
+
+.dt-creature { --dt-type: var(--stripe-creature); }
+.dt-walker { --dt-type: var(--stripe-walker); }
+.dt-instant { --dt-type: var(--stripe-instant); }
+.dt-sorcery { --dt-type: var(--stripe-sorcery); }
+.dt-ench { --dt-type: var(--stripe-ench); }
+.dt-artifact { --dt-type: var(--stripe-artifact); }
+.dt-land { --dt-type: var(--stripe-land); }
+
+.density-compact .dt-row {
+  padding-top: 1px;
+  padding-bottom: 1px;
+  font-size: 12.5px;
+}
+
+.density-compact .dt-row + .dt-row {
+  margin-top: 1px;
+}
+
+.no-bg .dt-tag {
+  background: rgba(16, 20, 24, 0.7);
+}
+
+.no-bg .dt-row.hot {
+  background: rgba(16, 20, 24, 0.75);
+}
+
+/* A flyout group whose settings have nothing to do right now (the foot of
+   the panel, while the Deck tracker list is on). */
+.fly .box.off .r {
+  opacity: 0.45;
+}
+
+/* ------------------------------------------------------------------ bar */
+
+/* The bar (BarApp): the overlay minimized as one small floating strip in
+   place of both rails. Its window is exactly this content (the page
+   measures .bar-shell and the shell sizes the window to it), so nothing
+   here may depend on the window's width. 38 px tall at Scale 100. */
+.bar-root {
+  align-items: flex-start;
+}
+
+/* The bar's own row, and under it (or over it, at the bottom of the screen)
+   Customize's second row. */
+.bar-shell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex: none;
+}
+
+.bar-shell.tray-above {
+  flex-direction: column-reverse;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 7px 0 9px;
+  border-radius: 6px;
+  background: rgba(24, 28, 34, var(--rail-alpha, var(--tint-alpha)));
+  white-space: nowrap;
+  flex: none;
+}
+
+/* The card mark, as on the rail: the handle the bar is dragged by. */
+.bar .logo-wrap {
+  position: relative;
+  display: block;
+  width: 17px;
+  height: 24px;
+  margin-right: 2px;
+  flex: none;
+}
+
+.bar .logo {
+  display: block;
+  width: 17px;
+  height: 24px;
+  cursor: grab;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%));
+}
+
+.bar .logo:active {
+  cursor: grabbing;
+}
+
+.bar .logo-wrap.offline .logo {
+  filter: grayscale(1) brightness(0.7);
+}
+
+.bar .warn-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  color: #1a1408;
+  font-style: normal;
+  font-weight: 900;
+  font-size: 9.5px;
+  line-height: 12px;
+  text-align: center;
+  box-shadow: 0 0 0 2px rgba(24, 28, 34, 0.9);
+}
+
+/* Deck and Opponent: the rail's open-panel button with a word in it. The
+   eye is struck through while the panel is folded. */
+.bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  flex: none;
+}
+
+.bar-btn svg {
+  flex: none;
+  color: var(--subtle);
+}
+
+.bar-btn.on {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.bar-btn.on svg {
+  color: var(--accent-strong);
+}
+
+.bar-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* Outside a game there is no opponent to show. */
+.bar-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bar-pips {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+}
+
+.bar-pips img {
+  width: 12px;
+  height: 12px;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 55%));
+}
+
+/* The opponent's deck name: one line, cut with an ellipsis. */
+.bar-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Room for descenders inside the clipped box. */
+  line-height: 1.25;
+}
+
+/* A card new this game: the button's edge pulses, as the opponent rail's
+   Seen cell does. */
+.bar-btn.pulse {
+  animation: bar-pulse 1s ease-in-out 4;
+}
+
+@keyframes bar-pulse {
+  50% {
+    border-color: var(--accent-strong);
+    box-shadow: 0 0 0 2px rgba(var(--accent-strong-rgb), 0.4);
+  }
+}
+
+/* A pill: a rail cell (small label over the value), with a hairline
+   between neighbours. */
+.bar-cell {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex: none;
+}
+
+.bar-cell + .bar-cell {
+  padding-left: 7px;
+  background: linear-gradient(var(--hairline), var(--hairline)) left center / 1px 22px no-repeat;
+}
+
+.bar-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 26px;
+  padding: 0 2px;
+}
+
+.bar-pill .k {
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: var(--subtle);
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.bar-pill .v {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.bar-pill .v .of {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 9.5px;
+  margin-left: 1px;
+}
+
+.bar-pill .v.land {
+  color: var(--accent-strong);
+}
+
+.bar-pill .v.land .of {
+  color: var(--accent-strong);
+  opacity: 0.75;
+}
+
+.bar-pill .v.land.danger,
+.bar-pill .v.land.danger .of {
+  color: var(--danger);
+}
+
+/* The library by what is left: plain, gold once half the deck is gone,
+   red under 15 cards (the rail's bar, as the number's colour). */
+.bar-pill .v.lib b {
+  font-weight: 800;
+}
+
+.bar-pill .v.lib.warn b {
+  color: var(--accent-strong);
+}
+
+.bar-pill .v.lib.low b {
+  color: var(--danger);
+}
+
+.bar-pill .v.rec .w {
+  color: var(--success);
+}
+
+.bar-pill .v.rec .l {
+  color: var(--danger);
+}
+
+/* The dash of a record sits on the digits' middle, not their baseline. */
+.bar-pill .v.rec .of {
+  margin: 0 1px;
+  font-size: 12px;
+  position: relative;
+  top: -1px;
+}
+
+/* A value in words (the flood meter's status, the rank): smaller, in the
+   same 14 px line so every pill's label sits at one height. */
+.bar-pill .v.word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.bar-pill .v.word .of {
+  margin-left: 0;
+}
+
+.bar-pill .v.zone-normal {
+  color: var(--zone-normal);
+}
+
+.bar-pill .v.zone-flood,
+.bar-pill .v.zone-streak {
+  color: var(--zone-flood);
+}
+
+.bar-pill .v.zone-screw {
+  color: var(--zone-screw);
+}
+
+.bar-pill .v.rank {
+  color: var(--rank);
+}
+
+.bar-gear {
+  color: var(--subtle);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  flex: none;
+}
+
+.bar-gear svg {
+  width: 13px;
+  height: 13px;
+}
+
+.bar-gear:hover {
+  color: var(--text);
+}
+
+/* Customize: every item is a chip with a grip, dragged along the bar or
+   onto the Hidden row. */
+.bar-items {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bar-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border-radius: 4px;
+  border: 1px dashed var(--border);
+  background: var(--panel-strong);
+  color: var(--text);
+  cursor: grab;
+  touch-action: none;
+  flex: none;
+}
+
+.bar-edit:active {
+  cursor: grabbing;
+}
+
+.bar-edit .grip {
+  color: var(--subtle);
+  flex: none;
+}
+
+.bar-edit.dragging {
+  border-style: solid;
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.22);
+}
+
+.bar-edit.dragging .grip {
+  color: var(--accent-strong);
+}
+
+/* The chip is what is pressed, never what is inside it. */
+.bar-edit > * {
+  pointer-events: none;
+}
+
+.bar-edit-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.bar-edit-name svg {
+  color: var(--subtle);
+}
+
+/* The second row is a settings surface: always solid, whatever the opacity
+   slider says, and as wide as the bar or wider. */
+.bar-tray {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  height: 38px;
+  padding: 0 7px 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #1a2027;
+  white-space: nowrap;
+  text-shadow: none;
+  flex: none;
+}
+
+.bar-tray-k {
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: var(--subtle);
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.bar-tray-none {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bar-tray-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 10px;
+}
+
+.bar-tray-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.bar-tray-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.bar-tray-btn.done {
+  color: #1a1408;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  font-weight: 700;
+}
+
+/* Background off: the bar's text carries a shadow instead of a ground, as
+   the rail's does; the buttons keep their own. */
+.no-bg .bar {
+  background: transparent;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 85%), 0 0 6px rgb(0 0 0 / 60%);
+}
+
+.no-bg .bar-cell + .bar-cell {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.24));
+}
+
+.no-bg .bar-btn,
+.no-bg .bar-edit {
+  text-shadow: none;
+}
+
 /* -------------------------------------------------------- accessibility */
 
 /* The ⚙ flyout's Accessibility group sets these on both windows' .root
@@ -2066,6 +2670,15 @@ img {
      zone's word already says which it is. */
   --zone-normal: #cfd8e3;
   --zone-normal-rgb: 207, 216, 227;
+  /* The Deck tracker list's stripes take the same set as the names (as
+     the Stream Kit's do under its colorblind palette). */
+  --stripe-land: #2fc79a;
+  --stripe-creature: #f0e442;
+  --stripe-instant: #6cc4f2;
+  --stripe-sorcery: #dd8ebd;
+  --stripe-ench: #f7c1e0;
+  --stripe-artifact: #b8c4d0;
+  --stripe-walker: #ff8a4c;
 }
 
 /* High contrast: brighter text, lines and meaning colours on a solid
@@ -2107,4 +2720,20 @@ img {
 
 .root[data-contrast='high'] .fly .r.off {
   opacity: 0.7;
+}
+
+.root[data-contrast='high'] .dt-out {
+  opacity: 0.8;
+}
+
+.root[data-contrast='high'] .fly .box.off .r {
+  opacity: 0.7;
+}
+
+.root[data-contrast='high'] .bar-btn:disabled {
+  opacity: 0.75;
+}
+
+.root[data-contrast='high'] .bar-pill .v.land .of {
+  opacity: 1;
 }

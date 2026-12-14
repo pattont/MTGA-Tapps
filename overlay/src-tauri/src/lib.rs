@@ -2,11 +2,12 @@
 //!
 //! Always-on-top, frameless, transparent windows that switch between the rail
 //! and the panel layout, dock flush to a screen edge, and answer the page's
-//! commands: the deck window (`main`, always there) and the opponent window
+//! commands: the deck window (`main`, always there), the opponent window
 //! (`opponent`, only while Settings → Opponent panel is on, docked on the
-//! other edge). The page (Preact) owns everything that is drawn; this side
-//! owns the windows, the global hotkeys, the Arena poll, and the settings
-//! file.
+//! other edge) and the bar (`bar`, only while the tracker's "When minimized"
+//! choice is the bar: one small floating window in place of both rails).
+//! The page (Preact) owns everything that is drawn; this side owns the
+//! windows, the global hotkeys, the Arena poll, and the settings file.
 
 mod arena;
 mod diag;
@@ -23,10 +24,11 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use arena::ArenaStatus;
 use dock::{Layout, Rect};
-use settings::{Dock, Settings};
+use settings::{Dock, Minimized, Settings};
 
 const MAIN_WINDOW: &str = "main";
 const OPPONENT_WINDOW: &str = "opponent";
+const BAR_WINDOW: &str = "bar";
 const SETTINGS_FILE: &str = "overlay.json";
 const ARENA_POLL: Duration = Duration::from_secs(1);
 /// With Arena closed there is nothing to dock to or hide from: look half as often.
@@ -39,29 +41,33 @@ const ARENA_POLL_IDLE: Duration = Duration::from_secs(2);
 const CURSOR_POLL: Duration = Duration::from_millis(100);
 const RAIL_HOVER_OPEN: Duration = Duration::from_millis(250);
 
-/// The overlay's two windows. The deck window always exists; the opponent
-/// window exists only while its setting is on.
+/// The overlay's windows. The deck window always exists; the opponent
+/// window exists only while its setting is on, and the bar only while the
+/// minimized style is the bar. The bar is never a rail or a panel: it has
+/// its own geometry (`apply_bar_geometry`) and always takes the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
     Deck,
     Opponent,
+    Bar,
 }
 
 impl Pane {
-    const ALL: [Pane; 2] = [Pane::Deck, Pane::Opponent];
+    const ALL: [Pane; 3] = [Pane::Deck, Pane::Opponent, Pane::Bar];
 
     fn label(self) -> &'static str {
         match self {
             Pane::Deck => MAIN_WINDOW,
             Pane::Opponent => OPPONENT_WINDOW,
+            Pane::Bar => BAR_WINDOW,
         }
     }
 
     fn of(window: &WebviewWindow) -> Pane {
-        if window.label() == OPPONENT_WINDOW {
-            Pane::Opponent
-        } else {
-            Pane::Deck
+        match window.label() {
+            OPPONENT_WINDOW => Pane::Opponent,
+            BAR_WINDOW => Pane::Bar,
+            _ => Pane::Deck,
         }
     }
 }
@@ -87,6 +93,21 @@ struct Runtime {
     opponent_live: bool,
     deck: PaneRuntime,
     opponent: PaneRuntime,
+    /// The bar window's own state (its layout is never read).
+    bar: PaneRuntime,
+    /// The bar page's measurement of its content, base pixels.
+    bar_content: BarContent,
+    /// Customize's second row is above the bar's own row (`dock::bar_frame`).
+    bar_tray_above: bool,
+}
+
+/// What the bar page measured: the whole content, and the height of the
+/// bar's own row (the two differ only while Customize shows its second row).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct BarContent {
+    width: i32,
+    height: i32,
+    row_height: i32,
 }
 
 impl Runtime {
@@ -94,6 +115,7 @@ impl Runtime {
         match pane {
             Pane::Deck => &self.deck,
             Pane::Opponent => &self.opponent,
+            Pane::Bar => &self.bar,
         }
     }
 
@@ -101,6 +123,7 @@ impl Runtime {
         match pane {
             Pane::Deck => &mut self.deck,
             Pane::Opponent => &mut self.opponent,
+            Pane::Bar => &mut self.bar,
         }
     }
 
@@ -111,6 +134,9 @@ impl Runtime {
         match pane {
             Pane::Deck => !self.hidden_by_user && (self.force_show || !self.hidden_for_arena),
             Pane::Opponent => settings.opponent_panel && self.opponent_live && !self.hidden_by_user && !self.hidden_for_arena,
+            // The bar follows Arena like a rail; the tracker's menu forces
+            // only the deck window (the settings) up.
+            Pane::Bar => settings.minimized == Minimized::Bar && !self.hidden_by_user && !self.hidden_for_arena,
         }
     }
 }
@@ -182,6 +208,9 @@ impl Default for Runtime {
             opponent_live: false,
             deck: PaneRuntime::default(),
             opponent: PaneRuntime::default(),
+            bar: PaneRuntime::default(),
+            bar_content: BarContent::default(),
+            bar_tray_above: false,
         }
     }
 }
@@ -237,6 +266,9 @@ fn pane_prefs(settings: &Settings, pane: Pane) -> PanePrefs {
                 float_at: None,
             }
         }
+        // The bar has no panel of its own and no edge: it floats where it
+        // was dropped (`positions.bar_x` / `bar_y`, read by apply_bar_geometry).
+        Pane::Bar => PanePrefs { open: false, pinned: true, dock: Dock::Float, y: None, float_at: None },
     }
 }
 
@@ -244,6 +276,7 @@ fn set_pane_open(settings: &mut Settings, pane: Pane, open: bool) {
     match pane {
         Pane::Deck => settings.panel_open = open,
         Pane::Opponent => settings.opponent_open = open,
+        Pane::Bar => {}
     }
 }
 
@@ -251,6 +284,7 @@ fn set_pane_pinned(settings: &mut Settings, pane: Pane, pinned: bool) {
     match pane {
         Pane::Deck => settings.panel_pinned = pinned,
         Pane::Opponent => settings.opponent_pinned = pinned,
+        Pane::Bar => {}
     }
 }
 
@@ -261,7 +295,27 @@ fn pane_size(settings: &Settings, runtime: &Runtime, pane: Pane, area: &Rect) ->
     match pane {
         Pane::Deck => dock::size_for(own.layout, own.content_height, area, settings.panel_max_height, settings.scale, own.flyout_open),
         Pane::Opponent => dock::opponent_size_for(own.layout, own.content_height, area, settings.panel_max_height, settings.scale),
+        Pane::Bar => bar_sizes(settings, runtime, area).1,
     }
+}
+
+/// The bar's own row and its whole window, at the Scale setting.
+fn bar_sizes(settings: &Settings, runtime: &Runtime, area: &Rect) -> (dock::Size, dock::Size) {
+    let content = runtime.bar_content;
+    let window = dock::bar_size(content.width, content.height, settings.scale, area);
+    let row = dock::bar_size(content.width, content.row_height.min(content.height), settings.scale, area);
+    (row, window)
+}
+
+/// What the bar page is told: whether it shows, where Customize's second row
+/// goes, and which panels are open (its two buttons show that).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BarInfo {
+    visible: bool,
+    tray_above: bool,
+    deck_open: bool,
+    opponent_open: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -401,6 +455,10 @@ fn apply_geometry(app: &AppHandle) {
 /// the same locks — holding them across the call deadlocks the main thread
 /// ("Not Responding" on the first click of the arrow).
 fn apply_pane_geometry(app: &AppHandle, pane: Pane) {
+    if pane == Pane::Bar {
+        apply_bar_geometry(app);
+        return;
+    }
     let Some(window) = app.get_webview_window(pane.label()) else { return };
     let state = app.state::<AppState>();
     // Monitor and cursor queries first, with nothing locked.
@@ -423,6 +481,67 @@ fn apply_pane_geometry(app: &AppHandle, pane: Pane) {
         "geometry: window={} layout={:?} dock={:?} monitor={:?} size={}x{} at ({}, {}) set_size={:?} set_position={:?}",
         pane.label(), layout, dock, area, size.width, size.height, x, y, sized.err(), placed.err()
     ));
+}
+
+/// Size and place the bar: its content at the Scale setting, where it was
+/// dropped (the bottom-left corner until then), kept on the screen. Locks
+/// and window calls as in apply_pane_geometry.
+fn apply_bar_geometry(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(BAR_WINDOW) else { return };
+    let state = app.state::<AppState>();
+    // Mid-drag the window is the player's: a new size (the opponent's deck
+    // got a name) must not pull it back. finish_bar_drag places it after.
+    if state.runtime.lock().unwrap().bar.drag.is_some() {
+        return;
+    }
+    let area = target_monitor(&window, &MonitorHint::take(&state));
+    let (size, frame, tray_moved) = {
+        let settings = state.settings.lock().unwrap().clone();
+        let mut runtime = state.runtime.lock().unwrap();
+        runtime.area = Some(area);
+        let (row, size) = bar_sizes(&settings, &runtime, &area);
+        let saved = match (settings.positions.bar_x, settings.positions.bar_y) {
+            (Some(x), Some(y)) => Some((x, y)),
+            _ => None,
+        };
+        let frame = dock::bar_frame(saved, row, size, &area);
+        let tray_moved = runtime.bar_tray_above != frame.tray_above;
+        runtime.bar_tray_above = frame.tray_above;
+        runtime.bar.placed_at = Some((frame.x, frame.y));
+        runtime.bar.placed_when = Some(std::time::Instant::now());
+        (size, frame, tray_moved)
+    };
+    let sized = window.set_size(LogicalSize::new(size.width, size.height));
+    let placed = window.set_position(LogicalPosition::new(frame.x, frame.y));
+    diag::log(format!(
+        "geometry: window=bar monitor={:?} size={}x{} at ({}, {}) tray_above={} set_size={:?} set_position={:?}",
+        area, size.width, size.height, frame.x, frame.y, frame.tray_above, sized.err(), placed.err()
+    ));
+    if tray_moved {
+        emit_bar(app);
+    }
+}
+
+fn bar_info(app: &AppHandle) -> BarInfo {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().unwrap();
+    let runtime = state.runtime.lock().unwrap();
+    BarInfo {
+        visible: runtime.visible(Pane::Bar, &settings),
+        tray_above: runtime.bar_tray_above,
+        deck_open: runtime.deck.layout == Layout::Panel,
+        opponent_open: runtime.opponent.layout == Layout::Panel,
+    }
+}
+
+/// Tell the bar's page what changed around it (a panel opened or folded,
+/// the overlay was hidden, Customize's row changed sides).
+fn emit_bar(app: &AppHandle) {
+    if app.get_webview_window(BAR_WINDOW).is_none() {
+        return;
+    }
+    let info = bar_info(app);
+    let _ = app.emit_to(EventTarget::webview_window(BAR_WINDOW), "overlay-bar", info);
 }
 
 /// Over a fullscreen Arena (its own Space) a floating NSWindow is not
@@ -530,15 +649,23 @@ fn refresh_pane_visibility(app: &AppHandle, pane: Pane) {
     }
 }
 
-/// Tell each window's page its own layout.
+/// Tell each window's page its own layout, and the bar which panels are open.
 fn emit_layout(app: &AppHandle) {
     for pane in Pane::ALL {
-        emit_pane_layout(app, pane);
+        send_pane_layout(app, pane);
     }
+    emit_bar(app);
 }
 
+/// One window's layout changed: its page hears it, and so does the bar,
+/// whose buttons show which panels are open.
 fn emit_pane_layout(app: &AppHandle, pane: Pane) {
-    if app.get_webview_window(pane.label()).is_none() {
+    send_pane_layout(app, pane);
+    emit_bar(app);
+}
+
+fn send_pane_layout(app: &AppHandle, pane: Pane) {
+    if pane == Pane::Bar || app.get_webview_window(pane.label()).is_none() {
         return;
     }
     let info = current_layout(app, pane);
@@ -576,6 +703,9 @@ enum Why {
 /// alone, so a panel that folded away between games is still "on" and
 /// comes back.
 fn set_layout_inner(app: &AppHandle, pane: Pane, layout: Layout, why: Why) {
+    if pane == Pane::Bar {
+        return;
+    }
     let save = {
         let state = app.state::<AppState>();
         // Settings before runtime, like every other place holding both.
@@ -613,18 +743,23 @@ fn apply_click_through(app: &AppHandle, pane: Pane) {
     let Some(window) = app.get_webview_window(pane.label()) else { return };
     let state = app.state::<AppState>();
     // One lock at a time, and none across the window call (see apply_pane_geometry).
-    let (always, deck_off) = {
+    let (always, deck_off, bar_style) = {
         let settings = state.settings.lock().unwrap();
         (
             pane_prefs(&settings, pane).pinned && settings.click_through_when_pinned,
             pane == Pane::Deck && !settings.deck_panel,
+            settings.minimized == Minimized::Bar,
         )
     };
     let through = {
         let mut runtime = state.runtime.lock().unwrap();
         let own = runtime.pane_mut(pane);
-        let through = if deck_off {
-            // Nothing is drawn in it: only the settings take the mouse.
+        let through = if pane == Pane::Bar {
+            // The bar is exactly its content and always takes the mouse.
+            false
+        } else if dock::draws_nothing(deck_off, bar_style, own.layout) {
+            // Nothing is drawn in it (the deck panel is off, or the window
+            // is folded in bar style): only the settings take the mouse.
             dock::hidden_click_through(own.flyout_open)
         } else {
             dock::click_through(
@@ -651,6 +786,9 @@ fn apply_click_through_all(app: &AppHandle) {
 }
 
 fn toggle_layout(app: &AppHandle, pane: Pane) {
+    if pane == Pane::Bar {
+        return;
+    }
     let next = {
         let state = app.state::<AppState>();
         let runtime = state.runtime.lock().unwrap();
@@ -829,6 +967,102 @@ fn payload_has_opponent(payload: &serde_json::Value) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// The bar window
+// ---------------------------------------------------------------------------
+
+/// Build the bar window while the minimized style is the bar, destroy it
+/// when it is the rails. Like the opponent window it is never built inside a
+/// synchronous command on the main thread (see sync_opponent_window).
+fn sync_bar_window(app: &AppHandle) {
+    let enabled = app.state::<AppState>().settings.lock().unwrap().minimized == Minimized::Bar;
+    let existing = app.get_webview_window(BAR_WINDOW);
+    match (enabled, existing) {
+        (true, None) => {
+            let built = tauri::WebviewWindowBuilder::new(app, BAR_WINDOW, tauri::WebviewUrl::App("index.html".into()))
+                .title("Tapps Tracker — Bar")
+                // The page picks its view from this, before its first render.
+                .initialization_script("window.__TAPPS_VIEW__ = 'bar';")
+                .inner_size(dock::BAR_MIN_WIDTH as f64, dock::BAR_MIN_HEIGHT as f64)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .maximizable(false)
+                .minimizable(false)
+                .closable(false)
+                .focused(false)
+                .visible(false)
+                .accept_first_mouse(true)
+                .visible_on_all_workspaces(true)
+                .build();
+            match built {
+                Ok(window) => {
+                    diag::log("bar window built");
+                    configure_window(app, &window, Pane::Bar);
+                    apply_bar_geometry(app);
+                    apply_click_through(app, Pane::Bar);
+                    refresh_pane_visibility(app, Pane::Bar);
+                }
+                Err(err) => diag::log(format!("bar window failed to build: {err}")),
+            }
+        }
+        (false, Some(window)) => {
+            let destroyed = window.destroy();
+            diag::log(format!("bar window closed: {:?}", destroyed.err()));
+            // A fresh window starts with nothing measured.
+            let state = app.state::<AppState>();
+            let mut runtime = state.runtime.lock().unwrap();
+            runtime.bar = PaneRuntime::default();
+            runtime.bar_content = BarContent::default();
+            runtime.bar_tray_above = false;
+        }
+        _ => {}
+    }
+}
+
+/// `--minimized rail|bar` on the command line: the tracker's Settings →
+/// In-game overlay → When minimized choice, sent at every launch and on a change.
+fn minimized_from_args(args: impl Iterator<Item = String>) -> Option<Minimized> {
+    let mut args = args;
+    while let Some(arg) = args.next() {
+        if arg == "--minimized" {
+            return args.next().and_then(|value| settings::minimized_from_arg(&value));
+        }
+        if let Some(rest) = arg.strip_prefix("--minimized=") {
+            return settings::minimized_from_arg(rest);
+        }
+    }
+    None
+}
+
+/// Switch between the rails and the bar while running. The bar window is
+/// built or destroyed on a thread of its own; the deck and opponent windows
+/// stay, and only what a folded one draws changes (a rail, or nothing).
+fn set_minimized(app: &AppHandle, minimized: Minimized) {
+    let next = {
+        let state = app.state::<AppState>();
+        let mut settings = state.settings.lock().unwrap();
+        if settings.minimized == minimized {
+            return;
+        }
+        settings.minimized = minimized;
+        settings.clone()
+    };
+    diag::log(format!("minimized: {minimized:?}"));
+    save_settings(app);
+    let handle = app.clone();
+    std::thread::spawn(move || sync_bar_window(&handle));
+    for pane in Pane::ALL {
+        let _ = app.emit_to(EventTarget::webview_window(pane.label()), "overlay-settings", next.clone());
+    }
+    apply_geometry(app);
+    apply_click_through_all(app);
+    emit_layout(app);
+}
+
+// ---------------------------------------------------------------------------
 // Requests from the tracker (a second launch with flags; see run())
 // ---------------------------------------------------------------------------
 
@@ -889,6 +1123,9 @@ fn handle_request(app: &AppHandle, args: &[String]) {
     }
     if let Some((deck, opponent)) = panels_from_args(args.iter().cloned()) {
         set_panels(app, deck, opponent);
+    }
+    if let Some(minimized) = minimized_from_args(args.iter().cloned()) {
+        set_minimized(app, minimized);
     }
     for arg in args {
         match arg.as_str() {
@@ -996,21 +1233,9 @@ fn get_settings(state: tauri::State<AppState>) -> Settings {
 fn update_settings(app: AppHandle, state: tauri::State<AppState>, settings: Settings) -> Settings {
     let (hotkeys_changed, next) = {
         let mut current = state.settings.lock().unwrap();
-        let mut next = settings.clamped();
-        // Which panels are on is the tracker's setting (`set_panels`); the
-        // flyout has no control for it and its copy can be stale.
-        next.deck_panel = current.deck_panel;
-        next.opponent_panel = current.opponent_panel;
-        // The page edits preferences; each panel's on/off and pin state are
-        // owned here (arrow, chevron, pin button, hotkey) and the page's
-        // copy can be stale — never let a slider save overwrite them.
-        next.panel_open = current.panel_open;
-        next.panel_pinned = current.panel_pinned;
-        next.opponent_open = current.opponent_open;
-        next.opponent_pinned = current.opponent_pinned;
-        // The page's Restore defaults builds its own object without the
-        // version; what is saved from here is always current.
-        next.settings_version = settings::SETTINGS_VERSION;
+        // The page edits preferences; what the tracker and the shell own
+        // stays as it is (`Settings::merged_from_page`).
+        let next = current.merged_from_page(settings);
         let hotkeys_changed = current.hotkeys() != next.hotkeys();
         *current = next.clone();
         (hotkeys_changed, next)
@@ -1019,8 +1244,9 @@ fn update_settings(app: AppHandle, state: tauri::State<AppState>, settings: Sett
     if hotkeys_changed {
         register_hotkeys(&app);
     }
-    // The opponent page draws with the same scale, background and rows.
+    // The opponent page and the bar draw with the same scale, background and rows.
     let _ = app.emit_to(EventTarget::webview_window(OPPONENT_WINDOW), "overlay-settings", next.clone());
+    let _ = app.emit_to(EventTarget::webview_window(BAR_WINDOW), "overlay-settings", next.clone());
     apply_geometry(&app);
     apply_click_through_all(&app);
     emit_layout(&app);
@@ -1155,6 +1381,10 @@ fn share_payload(app: AppHandle, payload: serde_json::Value) {
         runtime.opponent_live = live;
         (changed, settings.opponent_open && settings.opponent_pinned)
     };
+    // The bar shows the same body, whether or not the opponent panel is on.
+    if app.get_webview_window(BAR_WINDOW).is_some() {
+        let _ = app.emit_to(EventTarget::webview_window(BAR_WINDOW), "overlay-payload", payload.clone());
+    }
     if app.get_webview_window(OPPONENT_WINDOW).is_none() {
         return;
     }
@@ -1167,8 +1397,65 @@ fn share_payload(app: AppHandle, payload: serde_json::Value) {
     let _ = app.emit_to(EventTarget::webview_window(OPPONENT_WINDOW), "overlay-payload", payload);
 }
 
-/// The opponent panel's ⚙, shown while the deck panel is off: the settings
-/// open in the deck window, which is otherwise empty then.
+/// The bar's page: what it shows around its own content.
+#[tauri::command]
+fn get_bar(app: AppHandle) -> BarInfo {
+    bar_info(&app)
+}
+
+/// The bar page measured its content (base pixels): the window follows.
+/// `row_height` is the bar's own row, which Customize's second row adds to.
+#[tauri::command]
+fn set_bar_size(app: AppHandle, width: i32, height: i32, row_height: i32) -> BarInfo {
+    let changed = {
+        let state = app.state::<AppState>();
+        let mut runtime = state.runtime.lock().unwrap();
+        let next = BarContent { width: width.max(0), height: height.max(0), row_height: row_height.max(0) };
+        let changed = runtime.bar_content != next;
+        runtime.bar_content = next;
+        changed
+    };
+    if changed {
+        apply_bar_geometry(&app);
+    }
+    bar_info(&app)
+}
+
+/// The bar's Customize: which items it shows, left to right. Every window
+/// hears the new settings, so none keeps a copy a later save would write back.
+#[tauri::command]
+fn set_bar_order(app: AppHandle, order: Vec<String>) -> Settings {
+    let next = {
+        let state = app.state::<AppState>();
+        let mut settings = state.settings.lock().unwrap();
+        settings.bar_order = settings::clean_bar_order(order);
+        settings.clone()
+    };
+    save_settings(&app);
+    for pane in Pane::ALL {
+        let _ = app.emit_to(EventTarget::webview_window(pane.label()), "overlay-settings", next.clone());
+    }
+    next
+}
+
+/// The bar's Deck and Opponent buttons: open or fold that panel, as its
+/// hotkey does. The opponent's has nothing to show outside a game.
+#[tauri::command]
+fn toggle_pane(app: AppHandle, pane: String) {
+    let target = match pane.as_str() {
+        "deck" => Pane::Deck,
+        "opponent" => Pane::Opponent,
+        _ => return,
+    };
+    if target == Pane::Opponent && !app.state::<AppState>().runtime.lock().unwrap().opponent_live {
+        return;
+    }
+    toggle_layout(&app, target);
+}
+
+/// The opponent panel's ⚙ (shown while the deck panel is off) and the bar's
+/// "Overlay settings": the settings open in the deck window, which is
+/// otherwise empty then.
 #[tauri::command]
 fn open_settings(app: AppHandle) {
     let _ = app.emit_to(EventTarget::webview_window(MAIN_WINDOW), "overlay-open-settings", ());
@@ -1241,12 +1528,16 @@ fn start_cursor_watch(app: AppHandle) {
     std::thread::Builder::new()
         .name("cursor-watch".into())
         .spawn(move || {
-            let mut tracks = [HoverTrack::default(), HoverTrack::default()];
+            let mut tracks = [HoverTrack::default(), HoverTrack::default(), HoverTrack::default()];
             loop {
                 std::thread::sleep(CURSOR_POLL);
                 for (pane, track) in Pane::ALL.into_iter().zip(tracks.iter_mut()) {
                     finish_drag(&app, pane);
-                    watch_pane(&app, pane, track);
+                    // The bar has nothing to hover open and no gutter to
+                    // hand to Arena; its page hears the mouse itself.
+                    if pane != Pane::Bar {
+                        watch_pane(&app, pane, track);
+                    }
                 }
             }
         })
@@ -1270,8 +1561,9 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
         (
             own.layout,
             prefs.pinned,
-            // A deck panel that is off has no rail to hover.
-            prefs.open && (pane != Pane::Deck || settings.deck_panel),
+            // A deck panel that is off has no rail to hover, and in bar
+            // style there are no rails at all.
+            prefs.open && (pane != Pane::Deck || settings.deck_panel) && settings.minimized != Minimized::Bar,
             runtime.visible(pane, &settings),
             own.flyout_open,
             own.sideboard_open,
@@ -1344,10 +1636,10 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
 /// The page's console for things worth keeping (errors, link changes).
 #[tauri::command]
 fn page_log(window: WebviewWindow, message: String) {
-    if Pane::of(&window) == Pane::Opponent {
-        diag::log(format!("page (opponent): {message}"));
-    } else {
-        diag::log(format!("page: {message}"));
+    match Pane::of(&window) {
+        Pane::Opponent => diag::log(format!("page (opponent): {message}")),
+        Pane::Bar => diag::log(format!("page (bar): {message}")),
+        Pane::Deck => diag::log(format!("page: {message}")),
     }
 }
 
@@ -1396,6 +1688,10 @@ pub fn run() {
             share_payload,
             latest_payload,
             open_settings,
+            get_bar,
+            set_bar_size,
+            set_bar_order,
+            toggle_pane,
             page_log,
         ])
         .setup(|app| {
@@ -1421,9 +1717,12 @@ pub fn run() {
                 settings.deck_panel = deck;
                 settings.opponent_panel = opponent;
             }
+            if let Some(minimized) = minimized_from_args(std::env::args().skip(1)) {
+                settings.minimized = minimized;
+            }
             diag::log(format!(
-                "settings: dock={:?} api={} hide_when_arena_not_in_front={} deck_panel={} opponent_panel={}",
-                settings.dock, settings.api_url, settings.hide_when_arena_not_in_front, settings.deck_panel, settings.opponent_panel
+                "settings: dock={:?} api={} hide_when_arena_not_in_front={} deck_panel={} opponent_panel={} minimized={:?}",
+                settings.dock, settings.api_url, settings.hide_when_arena_not_in_front, settings.deck_panel, settings.opponent_panel, settings.minimized
             ));
             let runtime = Runtime {
                 monitor: settings.monitor.clone(),
@@ -1446,6 +1745,7 @@ pub fn run() {
                 diag::log("no main window — the window failed to build");
             }
             sync_opponent_window(&handle);
+            sync_bar_window(&handle);
             apply_geometry(&handle);
             register_hotkeys(&handle);
             refresh_visibility(&handle);
@@ -1512,6 +1812,10 @@ fn finish_drag(app: &AppHandle, pane: Pane) {
         }
     };
     let Some((dx, dy)) = dropped else { return };
+    if pane == Pane::Bar {
+        finish_bar_drag(app, &window, (dx, dy));
+        return;
+    }
     let area = target_monitor(&window, &MonitorHint::take(&state));
     let (dock, size) = {
         let settings = state.settings.lock().unwrap();
@@ -1530,6 +1834,8 @@ fn finish_drag(app: &AppHandle, pane: Pane) {
             }
             (Pane::Opponent, Dock::Left) => settings.positions.opponent_left_y = Some(y),
             (Pane::Opponent, _) => settings.positions.opponent_right_y = Some(y),
+            // The bar's drags end in finish_bar_drag.
+            (Pane::Bar, _) => {}
         }
         let mut runtime = state.runtime.lock().unwrap();
         let own = runtime.pane_mut(pane);
@@ -1542,4 +1848,45 @@ fn finish_drag(app: &AppHandle, pane: Pane) {
         let _ = window.set_position(LogicalPosition::new(x, y));
     }
     save_settings(app);
+}
+
+/// The bar was dropped: remember where its own row is (kept on the screen),
+/// then size and place the window from that spot, which puts it back if the
+/// drop left it partly off the screen or on the wrong side of Customize's row.
+fn finish_bar_drag(app: &AppHandle, window: &WebviewWindow, dropped: (i32, i32)) {
+    let state = app.state::<AppState>();
+    let area = target_monitor(window, &MonitorHint::take(&state));
+    {
+        let mut settings = state.settings.lock().unwrap();
+        let runtime = state.runtime.lock().unwrap();
+        let (row, size) = bar_sizes(&settings, &runtime, &area);
+        let anchor = dock::bar_anchor_from_drop(dropped, runtime.bar_tray_above, row, size);
+        // The row alone, kept on the screen: that is the spot to remember.
+        let kept = dock::bar_frame(Some(anchor), row, dock::Size { width: size.width, height: row.height }, &area);
+        settings.positions.bar_x = Some(kept.x);
+        settings.positions.bar_y = Some(kept.y);
+        diag::log(format!("drag bar: dropped at {dropped:?}, its row kept at ({}, {})", kept.x, kept.y));
+    }
+    apply_bar_geometry(app);
+    save_settings(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> impl Iterator<Item = String> {
+        list.iter().map(|a| a.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn the_tracker_hands_over_the_minimized_style_as_a_flag() {
+        assert_eq!(minimized_from_args(args(&["--panels", "both", "--minimized", "bar"])), Some(settings::Minimized::Bar));
+        assert_eq!(minimized_from_args(args(&["--minimized=rail"])), Some(settings::Minimized::Rail));
+        assert_eq!(minimized_from_args(args(&["--minimized", "sideways"])), None);
+        assert_eq!(minimized_from_args(args(&["--minimized"])), None);
+        assert_eq!(minimized_from_args(args(&["--show"])), None);
+        // The panels flag still reads beside it.
+        assert_eq!(panels_from_args(args(&["--minimized", "bar", "--panels", "deck"])), Some((true, false)));
+    }
 }

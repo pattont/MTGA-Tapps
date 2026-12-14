@@ -1,5 +1,6 @@
 import { render } from 'preact';
 import { App } from './App';
+import { BarApp } from './BarApp';
 import { OpponentApp } from './OpponentApp';
 import { log, pageView } from './tauri';
 import './styles.css';
@@ -14,4 +15,5 @@ document.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && ['+', '-', '=', '0'].includes(event.key)) event.preventDefault();
 });
 
-render(pageView() === 'opponent' ? <OpponentApp /> : <App />, document.getElementById('root')!);
+const view = pageView();
+render(view === 'opponent' ? <OpponentApp /> : view === 'bar' ? <BarApp /> : <App />, document.getElementById('root')!);

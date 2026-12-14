@@ -215,6 +215,18 @@ The arrow opens the panel; the ⚙ opens the settings beside the rail.
 </tr>
 </table>
 
+### The bar
+
+<img src="docs/images/overlay-bar.png" alt="The overlay's bar: Deck and Opponent buttons, land odds, library and today's record" width="480">
+
+**Settings → In-game overlay → When minimized** swaps the rails for one small bar
+you can drag anywhere on the screen. Its **Deck** and **Opponent** buttons show
+and hide the two panels, and the Opponent button carries their colours and deck
+name during a game. The gear opens **Customize**: drag the pills into the order
+you want, or onto **Hidden** to take them off. Besides land odds, library and
+today's record you can show the turn, flood or screw, your record against their
+deck, cards seen and your rank.
+
 ### The panel
 
 <img src="docs/images/overlay-panel.png" alt="The overlay's panel with a hovered card" width="560">
@@ -238,6 +250,10 @@ wins–losses, win rate, and your win rate on the play and on the draw. It stays
 up between games. Pick **One line** (the default), **Full** (the Stream Kit
 Record widget: your rank in ranked games, your record with this deck today, and
 Play and Draw columns) or **Off** under **Today's record** in the ⚙ menu.
+
+For a plainer list, pick **Deck list → Deck tracker** in the ⚙ menu: copies left,
+name, cost and next-draw odds for each card, as the Stream Kit's deck tracker
+shows them, without the sideboard, flood meter or today's record.
 
 ### The opponent panel
 

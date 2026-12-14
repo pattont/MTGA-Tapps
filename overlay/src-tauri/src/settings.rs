@@ -69,6 +69,54 @@ pub enum FloodMeter {
     Below,
 }
 
+/// What the overlay looks like minimized: the rails on the screen edges
+/// (one per panel), or one small bar that floats and toggles both panels.
+/// Chosen in the tracker's Settings like the panels, never in the flyout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Minimized {
+    Rail,
+    Bar,
+}
+
+/// The deck panel's list: the full one (land strip, sort, grouped lands,
+/// sideboard, the foot of the panel), or the Stream Kit deck tracker's plain
+/// rows of copies, name, cost and next-draw odds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelStyle {
+    Full,
+    Tracker,
+}
+
+/// The bar's items as a new file gets them: both panel buttons, then the
+/// land odds, the library and today's record. Every other pill starts hidden.
+pub fn default_bar_order() -> Vec<String> {
+    ["deck", "opponent", "land", "library", "today"].iter().map(|id| id.to_string()).collect()
+}
+
+/// More entries than the bar will ever have pills; a file holding more is cut.
+pub const BAR_ORDER_MAX: usize = 32;
+const BAR_ID_MAX: usize = 24;
+
+/// A stored bar order without blanks, overlong ids or repeats. Which ids
+/// exist is the page's to know (`barModel.ts`): an id this build has no pill
+/// for is kept here and simply not drawn.
+pub fn clean_bar_order(order: Vec<String>) -> Vec<String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for id in order {
+        let id = id.trim().to_string();
+        if id.is_empty() || id.len() > BAR_ID_MAX || cleaned.contains(&id) {
+            continue;
+        }
+        cleaned.push(id);
+        if cleaned.len() == BAR_ORDER_MAX {
+            break;
+        }
+    }
+    cleaned
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Hotkeys {
@@ -107,6 +155,10 @@ pub struct Positions {
     /// on the side opposite the deck panel; see `dock::opponent_dock`).
     pub opponent_left_y: Option<i32>,
     pub opponent_right_y: Option<i32>,
+    /// Where the bar was dropped (its top-left corner); None until it has
+    /// been dragged, which leaves it at the bottom left (`dock::bar_frame`).
+    pub bar_x: Option<i32>,
+    pub bar_y: Option<i32>,
 }
 
 /// Revision of the defaults a settings file was written under. Bump it when a
@@ -176,6 +228,14 @@ pub struct Settings {
     pub opponent_open: bool,
     /// Like `panel_pinned`, for the opponent panel.
     pub opponent_pinned: bool,
+    /// Rails on the screen edges, or the bar. The tracker's Settings choose
+    /// it and hand it over as `--minimized`; the flyout never changes it.
+    pub minimized: Minimized,
+    /// The bar's shown items, left to right (`deck` and `opponent` are the
+    /// panel buttons). A pill not listed is hidden. Written by the bar's
+    /// Customize (`set_bar_order`).
+    pub bar_order: Vec<String>,
+    pub panel_style: PanelStyle,
     pub follow_arena: bool,
     pub hide_when_arena_not_in_front: bool,
     pub api_url: String,
@@ -215,6 +275,9 @@ impl Default for Settings {
             opponent_panel: true,
             opponent_open: false,
             opponent_pinned: true,
+            minimized: Minimized::Rail,
+            bar_order: default_bar_order(),
+            panel_style: PanelStyle::Full,
             follow_arena: true,
             hide_when_arena_not_in_front: true,
             api_url: "http://127.0.0.1:8765".into(),
@@ -238,7 +301,39 @@ pub fn panels_from_arg(value: &str) -> Option<(bool, bool)> {
     }
 }
 
+/// The tracker's "When minimized" choice as it arrives on the command line
+/// (`--minimized rail|bar`).
+pub fn minimized_from_arg(value: &str) -> Option<Minimized> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "rail" => Some(Minimized::Rail),
+        "bar" => Some(Minimized::Bar),
+        _ => None,
+    }
+}
+
 impl Settings {
+    /// What a save from the page (the ⚙ flyout) becomes. The page edits
+    /// preferences, and its copy of everything else can be stale: which
+    /// panels are on and the minimized style are the tracker's, each panel's
+    /// on/off and pin belong to its arrow, chevron, pin and hotkey, and the
+    /// remembered positions and monitor to the drags. Those stay as they are.
+    pub fn merged_from_page(&self, from_page: Settings) -> Settings {
+        let mut next = from_page.clamped();
+        next.deck_panel = self.deck_panel;
+        next.opponent_panel = self.opponent_panel;
+        next.minimized = self.minimized;
+        next.panel_open = self.panel_open;
+        next.panel_pinned = self.panel_pinned;
+        next.opponent_open = self.opponent_open;
+        next.opponent_pinned = self.opponent_pinned;
+        next.positions = self.positions;
+        next.monitor = self.monitor.clone();
+        // The page's Restore defaults builds its own object without the
+        // version; what is saved from here is always current.
+        next.settings_version = SETTINGS_VERSION;
+        next
+    }
+
     /// The hotkeys for the platform this binary runs on.
     pub fn hotkeys(&self) -> &Hotkeys {
         if cfg!(target_os = "macos") {
@@ -278,6 +373,7 @@ impl Settings {
         if self.api_url.trim().is_empty() {
             self.api_url = Settings::default().api_url;
         }
+        self.bar_order = clean_bar_order(std::mem::take(&mut self.bar_order));
         self
     }
 
@@ -304,6 +400,79 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_from_before_the_bar_load_as_the_rail_with_the_default_bar() {
+        let old: Settings = serde_json::from_str(r#"{"dock": "right", "positions": {"leftY": 40}}"#).unwrap();
+        assert_eq!(old.minimized, Minimized::Rail);
+        assert_eq!(old.panel_style, PanelStyle::Full);
+        assert_eq!(old.bar_order, vec!["deck", "opponent", "land", "library", "today"]);
+        assert_eq!(old.positions.bar_x, None);
+        assert_eq!(old.positions.left_y, Some(40));
+    }
+
+    #[test]
+    fn the_bar_settings_round_trip() {
+        let s = Settings {
+            minimized: Minimized::Bar,
+            panel_style: PanelStyle::Tracker,
+            bar_order: vec!["land".into(), "deck".into(), "opponent".into()],
+            positions: Positions { bar_x: Some(16), bar_y: Some(900), ..Positions::default() },
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""minimized":"bar""#));
+        assert!(json.contains(r#""panelStyle":"tracker""#));
+        assert!(json.contains(r#""barOrder":["land","deck","opponent"]"#));
+        assert!(json.contains(r#""barX":16"#));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.clamped().migrated(), s);
+    }
+
+    #[test]
+    fn the_minimized_style_arrives_on_the_command_line() {
+        assert_eq!(minimized_from_arg("bar"), Some(Minimized::Bar));
+        assert_eq!(minimized_from_arg(" Rail "), Some(Minimized::Rail));
+        assert_eq!(minimized_from_arg("strip"), None);
+    }
+
+    #[test]
+    fn a_bar_order_is_kept_short_and_without_repeats() {
+        let cleaned = clean_bar_order(vec!["land".into(), " ".into(), "land".into(), "deck".into(), "x".repeat(40)]);
+        assert_eq!(cleaned, vec!["land", "deck"]);
+        let many: Vec<String> = (0..80).map(|i| format!("pill{i}")).collect();
+        assert_eq!(clean_bar_order(many).len(), BAR_ORDER_MAX);
+        let s = Settings { bar_order: vec!["deck".into(), "deck".into()], ..Settings::default() };
+        assert_eq!(s.clamped().bar_order, vec!["deck"]);
+    }
+
+    #[test]
+    fn a_save_from_the_page_never_changes_what_the_shell_and_the_tracker_own() {
+        let current = Settings {
+            minimized: Minimized::Bar,
+            deck_panel: false,
+            opponent_panel: true,
+            panel_open: true,
+            panel_pinned: false,
+            opponent_open: true,
+            opponent_pinned: false,
+            positions: Positions { left_y: Some(120), bar_x: Some(30), bar_y: Some(700), ..Positions::default() },
+            monitor: Some("Studio Display".into()),
+            ..Settings::default()
+        };
+        // The page's copy: stale positions, the panels and style it started with, new preferences.
+        let from_page = Settings { scale: 150, panel_style: PanelStyle::Tracker, bar_order: vec!["deck".into(), "opponent".into(), "turn".into()], settings_version: 0, ..Settings::default() };
+        let merged = current.merged_from_page(from_page);
+        assert_eq!(merged.scale, 150);
+        assert_eq!(merged.panel_style, PanelStyle::Tracker);
+        assert_eq!(merged.bar_order, vec!["deck", "opponent", "turn"]);
+        assert_eq!(merged.minimized, Minimized::Bar);
+        assert!(!merged.deck_panel);
+        assert!(merged.panel_open && !merged.panel_pinned && merged.opponent_open && !merged.opponent_pinned);
+        assert_eq!(merged.positions, current.positions);
+        assert_eq!(merged.monitor, current.monitor);
+        assert_eq!(merged.settings_version, SETTINGS_VERSION);
+    }
 
     #[test]
     fn defaults_round_trip_and_clamp() {
