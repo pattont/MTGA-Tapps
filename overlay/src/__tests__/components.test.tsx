@@ -470,6 +470,25 @@ describe('Flyout', () => {
     expect(onChange.mock.calls[1][0].highContrast).toBe(false);
   });
 
+  it('disables the bar opacity slider for the minimal bar, which has no background', () => {
+    const { rerender } = render(<Flyout settings={{ ...defaultSettings(), minimized: 'bar' }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
+    const bar = () => screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement;
+    const panel = () => screen.getByLabelText('Background opacity') as HTMLInputElement;
+    expect(bar().disabled).toBe(false);
+    expect(screen.queryByText('The minimal bar has no background.')).toBeNull();
+    rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'minimal' }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
+    expect(bar().disabled).toBe(true);
+    // The panels keep their own background and its slider.
+    expect(panel().disabled).toBe(false);
+    const note = screen.getByText('The minimal bar has no background.');
+    expect(note.previousElementSibling).toBe(bar().closest('.r'));
+    expect(bar().getAttribute('aria-describedby')).toBe(note.id);
+    // Under high contrast the one line is high contrast's.
+    rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'minimal', highContrast: true }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
+    expect(screen.queryByText('The minimal bar has no background.')).toBeNull();
+    expect(screen.getByText('High contrast keeps the background solid.')).toBeTruthy();
+  });
+
   it('disables both opacity sliders under high contrast, with one line saying why', () => {
     const { rerender } = render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
     const rail = () => screen.getByLabelText('Minimized rail background opacity') as HTMLInputElement;

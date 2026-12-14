@@ -12,8 +12,8 @@
 - **The bar attaches to the edges of the screen.** It starts in the bottom-left corner.
   Drop it near the top, bottom, left or right and it snaps flush to that edge, the way
   the rail sits in its edge; anywhere else it floats.
-- **A minimal bar.** Minimal is the same bar as one plain black-and-white line of text,
-  24 pixels tall, with the same buttons and the same Customize.
+- **A minimal bar.** Minimal is the same bar as one plain line of white text with no
+  background, 24 pixels tall, with the same buttons and the same Customize.
 - **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
   order, or onto Hidden to take them off. You can show land odds, library, today's
   record, the turn, flood or screw, your record against their deck, cards seen and your
@@ -25,6 +25,8 @@
   Restore defaults puts the minimized style back to Rail.
 - Fixed: dragging a rail or panel and then changing an overlay setting could put it back
   where it was.
+- Fixed: changing the overlay's panels or minimized style in Settings in the first second
+  or two after the overlay started could make the overlay quit.
 
 ### Accessibility
 

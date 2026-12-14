@@ -15,6 +15,7 @@ mod diag;
 mod dock;
 mod parent;
 mod settings;
+mod startup;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -26,6 +27,9 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use arena::ArenaStatus;
 use dock::{Layout, Rect};
 use settings::{Dock, Minimized, Settings};
+
+/// Second-launch requests wait here until setup has built the app's state.
+static STARTUP: Mutex<startup::StartupGate> = Mutex::new(startup::StartupGate::new());
 
 const MAIN_WINDOW: &str = "main";
 const OPPONENT_WINDOW: &str = "opponent";
@@ -1704,7 +1708,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             diag::log(format!("request from a second launch: {args:?}"));
-            handle_request(app, &args);
+            // Before setup has finished there is no state to act on: the
+            // request waits and setup applies it (see startup.rs).
+            let ready = STARTUP.lock().unwrap().offer(args);
+            match ready {
+                Some(args) => handle_request(app, &args),
+                None => diag::log("still starting: the request waits for setup"),
+            }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_page_load(|webview, payload| {
@@ -1793,6 +1803,12 @@ pub fn run() {
                 parent::watch(pid);
             }
             parent::start(handle.clone());
+            // Requests from second launches that came in while this ran.
+            let waiting = STARTUP.lock().unwrap().open();
+            for request in waiting {
+                diag::log(format!("applying a request that waited for setup: {request:?}"));
+                handle_request(&handle, &request);
+            }
             diag::log("setup complete");
             Ok(())
         })

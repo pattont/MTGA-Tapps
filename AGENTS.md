@@ -114,6 +114,11 @@ Repo layout:
   microsecond, and count; nothing during a game). Plan deck and opponent names are
   stored and matched exactly as given (no trimming: games keep `deck_name` as Arena
   sends it).
+  A request from the tracker (a second launch with flags) can arrive before `setup` has
+  built `AppState`: the single-instance plugin hands it over as soon as it is registered.
+  `startup.rs` `StartupGate` (`lib.rs` `STARTUP`) keeps such a request and `setup` applies
+  it at its end; calling `handle_request` before that panics, and release builds abort on
+  a panic, so the overlay quit (a style picked in Settings seconds after launch did this).
   The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
   The minimized style belongs to the tracker like the panels: Settings → In-game
@@ -151,7 +156,10 @@ Repo layout:
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
   match-score pill: the payload has none. The rail style is not configurable.
   `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
-  as one plain black-and-white line, 24 px tall. "Bar style" is `bar` or `minimal`
+  as one plain line of white text, 24 px tall, with no background: `BarApp` always gives
+  it `no-bg`, whatever the Bar opacity slider says (the flyout disables that slider with
+  "The minimal bar has no background."), and only High contrast draws its black strip.
+  "Bar style" is `bar` or `minimal`
   everywhere (`Minimized::is_bar` in settings.rs, `barModel.isBarStyle` on the page:
   never compare with `bar` alone). The page draws it from `settings.minimized`
   (`.bar-shell.minimal` in styles.css: a terse word and the figure for each pill,

@@ -61,7 +61,7 @@ describe('OverlayMinimizedChooser', () => {
       '/overlay/minimized-bar.png',
       '/overlay/minimized-minimal.png',
     ]);
-    // Where each one sits, and that the black-and-white bar is the same bar.
+    // Where each one sits, and that the plain-text bar is the same bar.
     expect(screen.getByText('A slim strip attached to the left or right edge of the screen, one per panel.')).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -69,14 +69,14 @@ describe('OverlayMinimizedChooser', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('The same bar in plain black and white: small text, no colors. Customize works the same way.'),
+      screen.getByText('The same bar as plain white text: no background, no colors. Customize works the same way.'),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: /^Bar/ }));
     expect(onChange).toHaveBeenLastCalledWith('bar');
   });
 
-  it('reports a click on the black-and-white bar', async () => {
+  it('reports a click on the plain-text bar', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
     render(<OverlayMinimizedChooser value="rail" disabled={false} onChange={onChange} />);

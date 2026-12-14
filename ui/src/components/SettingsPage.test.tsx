@@ -406,7 +406,7 @@ describe('Settings page layout', () => {
     await waitFor(() => expect(api.state.overlay.minimized).toBe('rail'));
     expect(within(chooser).getByRole('radio', { name: /^Rail/ })).toBeChecked();
 
-    // The third style, the black-and-white bar, saves as "minimal".
+    // The third style, the plain-text bar, saves as "minimal".
     await user.click(within(chooser).getByRole('radio', { name: /^Minimal/ }));
     await waitFor(() => expect(api.state.overlay.minimized).toBe('minimal'));
     expect(within(chooser).getByRole('radio', { name: /^Minimal/ })).toBeChecked();
