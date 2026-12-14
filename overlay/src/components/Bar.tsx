@@ -143,7 +143,7 @@ function Pill({ id, value, minimal }: { id: BarPillId; value: PillValue | null; 
  * panels, the pills are the player's pick of glance figures, and the gear
  * opens Customize, where the items are dragged into a new order or onto the
  * Hidden row. With `minimized: 'minimal'` it is the same bar drawn as one
- * plain black-and-white line (the `.minimal` rules in styles.css): a word
+ * plain line of white text with no background (the `.minimal` rules in styles.css): a word
  * and a figure for each pill, the opponent's colours as letters.
  */
 export function Bar({ payload, offline, settings, info, landsInPlay, pulse, customizing, onToggle, onCustomize, onDone, onOpenSettings, onOrder, onDragStart }: Props) {

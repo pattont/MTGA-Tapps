@@ -2656,8 +2656,9 @@ img {
 /* ------------------------------------------------- bar: the minimal look */
 
 /* The tracker's third "When minimized" choice: the same bar (same items,
-   buttons, Customize) as one plain line. 24 px tall at Scale 100, black and
-   white only: no tone, no record colours, no mana pips (the opponent's
+   buttons, Customize) as one plain line of white text with no background
+   (BarApp always gives it `no-bg`; only high contrast draws the black strip
+   below). 24 px tall at Scale 100, black and white only: no tone, no record colours, no mana pips (the opponent's
    colours are letters), nothing boxed. The !important rules are what "no
    colour anywhere" means: they beat every toned figure above, whatever is
    added to the bar later. */

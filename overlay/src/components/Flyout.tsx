@@ -79,6 +79,8 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
   const solid = settings.highContrast === true;
   // The tracker's Settings chose the bar: the rail's rows are the bar's then.
   const barStyle = isBarStyle(settings.minimized);
+  // The minimal bar is bare text: its opacity slider has nothing to do.
+  const bare = settings.minimized === 'minimal' && !solid;
   const tracker = settings.panelStyle === 'tracker';
   const setHotkeys = (next: Settings['hotkeysMacos']) =>
     onChange(platform === 'macos' ? { ...settings, hotkeysMacos: next } : { ...settings, hotkeysWindows: next });
@@ -125,7 +127,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
       </label>
       {/* High contrast keeps the ground solid, so the two opacity sliders
           have nothing to do while it is on. */}
-      <label class={`r${solid ? ' off' : ''}`}>
+      <label class={`r${solid || bare ? ' off' : ''}`}>
         <span>{barStyle ? 'Bar opacity' : 'Rail opacity'}</span>
         <input
           type="range"
@@ -133,13 +135,18 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           max="100"
           step="5"
           value={Math.round(settings.railOpacity * 100)}
-          disabled={solid}
+          disabled={solid || bare}
           onInput={(event) => onChange({ ...settings, railOpacity: Number((event.currentTarget as HTMLInputElement).value) / 100 })}
           aria-label={barStyle ? 'Minimized bar background opacity' : 'Minimized rail background opacity'}
-          aria-describedby={solid ? 'fly-solid-note' : undefined}
+          aria-describedby={solid ? 'fly-solid-note' : bare ? 'fly-bare-note' : undefined}
         />
         <span class="v">{Math.round(settings.railOpacity * 100)}%</span>
       </label>
+      {bare ? (
+        <p class="fly-note" id="fly-bare-note">
+          The minimal bar has no background.
+        </p>
+      ) : null}
       <label class={`r${solid ? ' off' : ''}`}>
         <span>Panel opacity</span>
         <input

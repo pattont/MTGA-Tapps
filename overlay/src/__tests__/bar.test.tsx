@@ -493,6 +493,32 @@ describe('BarApp', () => {
     expect(root.classList.contains('no-bg')).toBe(true);
     expect(root.getAttribute('data-palette')).toBe('colorblind');
   });
+
+  it('draws the minimal bar with no background, whatever the opacity slider says', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    fakeShell({ ...defaultSettings(), minimized: 'minimal', railOpacity: 0.8 });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(container.querySelector('.bar-root')).toBeTruthy());
+    const root = container.querySelector('.bar-root') as HTMLElement;
+    expect(root.classList.contains('no-bg')).toBe(true);
+    expect(root.classList.contains('has-bg')).toBe(false);
+  });
+
+  it('keeps the bar its background at the same opacity', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    fakeShell({ ...defaultSettings(), minimized: 'bar', railOpacity: 0.8 });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(container.querySelector('.bar-root')).toBeTruthy());
+    expect((container.querySelector('.bar-root') as HTMLElement).classList.contains('has-bg')).toBe(true);
+  });
+
+  it('gives the minimal bar a solid ground under high contrast', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    fakeShell({ ...defaultSettings(), minimized: 'minimal', highContrast: true });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(container.querySelector('.bar-root')).toBeTruthy());
+    expect((container.querySelector('.bar-root') as HTMLElement).classList.contains('has-bg')).toBe(true);
+  });
 });
 
 describe('bar style in the other windows', () => {

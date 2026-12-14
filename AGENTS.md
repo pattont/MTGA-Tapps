@@ -151,7 +151,10 @@ Repo layout:
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
   match-score pill: the payload has none. The rail style is not configurable.
   `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
-  as one plain black-and-white line, 24 px tall. "Bar style" is `bar` or `minimal`
+  as one plain line of white text, 24 px tall, with no background: `BarApp` always gives
+  it `no-bg`, whatever the Bar opacity slider says (the flyout disables that slider with
+  "The minimal bar has no background."), and only High contrast draws its black strip.
+  "Bar style" is `bar` or `minimal`
   everywhere (`Minimized::is_bar` in settings.rs, `barModel.isBarStyle` on the page:
   never compare with `bar` alone). The page draws it from `settings.minimized`
   (`.bar-shell.minimal` in styles.css: a terse word and the figure for each pill,

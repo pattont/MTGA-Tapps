@@ -228,8 +228,8 @@ you want, or onto **Hidden** to take them off. Besides land odds, library and
 today's record you can show the turn, flood or screw, your record against their
 deck, cards seen and your rank.
 
-The third choice, **Minimal**, is the same bar as one plain black-and-white line
-of text, 24 pixels tall, with the same buttons and the same Customize.
+The third choice, **Minimal**, is the same bar as one plain line of white text
+with no background, 24 pixels tall, with the same buttons and the same Customize.
 
 ### The panel
 

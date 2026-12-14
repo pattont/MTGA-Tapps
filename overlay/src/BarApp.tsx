@@ -127,7 +127,9 @@ export function BarApp() {
 
   if (!settings) return <div ref={rootRef} class="root" />;
 
-  const look = rootLook(settings, settings.railOpacity);
+  // The minimal bar is bare text over the game: no background at any opacity
+  // (high contrast still gives it a solid one, as it does everything).
+  const look = rootLook(settings, settings.minimized === 'minimal' ? 0 : settings.railOpacity);
   return (
     <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
       <Bar
