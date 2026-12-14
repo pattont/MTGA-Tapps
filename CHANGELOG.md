@@ -12,8 +12,8 @@
 - **The bar attaches to the edges of the screen.** It starts in the bottom-left corner.
   Drop it near the top, bottom, left or right and it snaps flush to that edge, the way
   the rail sits in its edge; anywhere else it floats.
-- **A minimal bar.** Minimal is the same bar as one plain line of white text with no
-  background, 24 pixels tall, with the same buttons and the same Customize.
+- **A minimal bar.** Minimal is the same bar as one plain line of white text on a
+  half-dark strip (its own Bar opacity, 50% to start), with the same buttons and the same Customize.
 - **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
   order, or onto Hidden to take them off. You can show land odds, library, today's
   record, the turn, flood or screw, your record against their deck, cards seen and your

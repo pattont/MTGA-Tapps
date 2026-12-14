@@ -470,23 +470,19 @@ describe('Flyout', () => {
     expect(onChange.mock.calls[1][0].highContrast).toBe(false);
   });
 
-  it('disables the bar opacity slider for the minimal bar, which has no background', () => {
-    const { rerender } = render(<Flyout settings={{ ...defaultSettings(), minimized: 'bar' }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
-    const bar = () => screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement;
-    const panel = () => screen.getByLabelText('Background opacity') as HTMLInputElement;
-    expect(bar().disabled).toBe(false);
-    expect(screen.queryByText('The minimal bar has no background.')).toBeNull();
-    rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'minimal' }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
-    expect(bar().disabled).toBe(true);
-    // The panels keep their own background and its slider.
-    expect(panel().disabled).toBe(false);
-    const note = screen.getByText('The minimal bar has no background.');
-    expect(note.previousElementSibling).toBe(bar().closest('.r'));
-    expect(bar().getAttribute('aria-describedby')).toBe(note.id);
-    // Under high contrast the one line is high contrast's.
-    rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'minimal', highContrast: true }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
-    expect(screen.queryByText('The minimal bar has no background.')).toBeNull();
-    expect(screen.getByText('High contrast keeps the background solid.')).toBeTruthy();
+  it('gives the minimal bar a slider of its own, at 50% by default', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<Flyout settings={{ ...defaultSettings(), minimized: 'minimal' }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    const slider = screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement;
+    expect(slider.disabled).toBe(false);
+    expect(slider.value).toBe('50');
+    fireEvent.input(slider, { target: { value: '70' } });
+    expect(onChange.mock.calls[0][0].minimalOpacity).toBe(0.7);
+    // The rail and the bar's own slider is left as it was.
+    expect(onChange.mock.calls[0][0].railOpacity).toBe(0.9);
+    // On the bar the same row is the rail opacity again.
+    rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'bar' }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    expect((screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement).value).toBe('90');
   });
 
   it('disables both opacity sliders under high contrast, with one line saying why', () => {
@@ -531,6 +527,7 @@ describe('Flyout', () => {
     const next = onChange.mock.calls[0][0];
     expect(next.opacity).toBe(0.8);
     expect(next.railOpacity).toBe(0.9);
+    expect(next.minimalOpacity).toBe(0.5);
     expect(next.scale).toBe(100);
     expect(next.panelMaxHeight).toBe(850);
     expect(next.dock).toBe('left');

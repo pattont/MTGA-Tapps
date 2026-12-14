@@ -7,7 +7,7 @@ with per-card draw odds. An optional second window, the opponent panel,
 docks on the other edge during games with the opponent's played cards and
 likely deck. Minimized it is a rail on each screen edge, or (the tracker's
 Settings → In-game overlay → When minimized) one small bar in place of both
-rails, as pills or as one plain line of white text with no background. It reads the tracker's local `GET /api/overlay`
+rails, as pills or as one plain line of white text. It reads the tracker's local `GET /api/overlay`
 and, when you hover a card, that card's image from Scryfall — nothing
 else. The tracker enables it by default when its binary is available;
 Settings and the tracker menu control its lifecycle.
@@ -119,7 +119,7 @@ below the bar when there is room and above it otherwise
 settings" opens the ⚙ flyout in the deck window.
 
 `minimal` is the same bar (same window, items, `barOrder`, Customize,
-buttons, edges) drawn as one plain line of white text: 24 px tall, no background (a black strip only under High contrast), no colour. Its Bar opacity slider is disabled.
+buttons, edges) drawn as one plain line of white text, 26 px tall, the text as tall as the logo, no colour, on a black strip with its own opacity (`minimalOpacity`, 50% by default; the Bar opacity slider edits it while Minimal is chosen).
 Each pill is a terse word and its figure (`barModel.MINIMAL_LABELS`: "Land
 27%", "Lib 41/60", "Today 6–2"; a rank has no word), the opponent's colours
 are letters ("BR"), the logo is a white line drawing, an open panel is its

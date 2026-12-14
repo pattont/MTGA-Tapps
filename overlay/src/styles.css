@@ -2656,9 +2656,10 @@ img {
 /* ------------------------------------------------- bar: the minimal look */
 
 /* The tracker's third "When minimized" choice: the same bar (same items,
-   buttons, Customize) as one plain line of white text with no background
-   (BarApp always gives it `no-bg`; only high contrast draws the black strip
-   below). 24 px tall at Scale 100, black and white only: no tone, no record colours, no mana pips (the opponent's
+   buttons, Customize) as one plain line of white text on a black strip with
+   its own opacity slider (`minimalOpacity`, half by default; at 0 the strip
+   is gone). 26 px tall at Scale 100, the text as tall as the card mark beside
+   it, black and white only: no tone, no record colours, no mana pips (the opponent's
    colours are letters), nothing boxed. The !important rules are what "no
    colour anywhere" means: they beat every toned figure above, whatever is
    added to the bar later. */
@@ -2675,11 +2676,11 @@ img {
 
 .bar-shell.minimal .bar {
   gap: 0;
-  height: 24px;
-  padding: 0 2px 0 7px;
+  height: 26px;
+  padding: 0 3px 0 8px;
   background: rgba(0, 0, 0, var(--rail-alpha, var(--tint-alpha)));
   color: var(--mono);
-  font-size: 12px;
+  font-size: 15px;
 }
 
 .bar-shell.minimal button:focus-visible {
@@ -2717,7 +2718,7 @@ img {
   background: none;
   box-shadow: none;
   color: var(--mono);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 800;
   line-height: 1;
 }
@@ -2725,12 +2726,12 @@ img {
 /* Every item is a word or a figure with a hairline before it. */
 .bar-shell.minimal .bar > [data-item] {
   align-self: stretch;
-  padding: 0 7px;
+  padding: 0 8px;
   background: none;
 }
 
 .bar-shell.minimal .bar > [data-item] + [data-item] {
-  background: linear-gradient(var(--mono-line), var(--mono-line)) left center / 1px 12px no-repeat;
+  background: linear-gradient(var(--mono-line), var(--mono-line)) left center / 1px 15px no-repeat;
 }
 
 /* Deck and Opponent: plain words with a small eye. An open panel is the
@@ -2741,13 +2742,13 @@ img {
   border: 0;
   border-radius: 0;
   color: var(--mono-dim);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 500;
 }
 
 .bar-shell.minimal .bar-btn svg {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   color: currentColor;
 }
 
@@ -2773,8 +2774,8 @@ img {
 
 /* Tall enough that the clipped box keeps the open panel's underline. */
 .bar-shell.minimal .bar-name {
-  max-width: 130px;
-  line-height: 20px;
+  max-width: 160px;
+  line-height: 22px;
 }
 
 /* A card new this game: the button flashes white. */
@@ -2797,13 +2798,13 @@ img {
 .bar-shell.minimal .bar-pill {
   flex-direction: row;
   align-items: baseline;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   padding: 0;
 }
 
 .bar-shell.minimal .bar-pill .k {
-  font-size: 11px;
+  font-size: 14px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--mono-dim);
@@ -2818,7 +2819,7 @@ img {
 .bar-shell.minimal .bar-pill .v {
   display: inline;
   height: auto;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -2829,7 +2830,7 @@ img {
 
 .bar-shell.minimal .bar-pill .v .of {
   color: var(--mono-dim) !important;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   margin-left: 0;
   position: static;
@@ -2844,14 +2845,14 @@ img {
 }
 
 .bar-shell.minimal .bar-gear {
-  width: 20px;
-  height: 24px;
+  width: 24px;
+  height: 26px;
   color: var(--mono-dim);
 }
 
 .bar-shell.minimal .bar-gear svg {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
 }
 
 .bar-shell.minimal .bar-gear:hover {
@@ -2859,7 +2860,7 @@ img {
 }
 
 /* Customize, in the same black and white. The bar's own row keeps its
-   24 px, so it does not move when the second row opens. */
+   26 px, so it does not move when the second row opens. */
 .bar-shell.minimal .bar-items {
   gap: 4px;
 }
@@ -2874,8 +2875,8 @@ img {
 
 .bar-shell.minimal .bar-edit {
   gap: 5px;
-  height: 20px;
-  padding: 0 6px 0 4px;
+  height: 22px;
+  padding: 0 7px 0 5px;
   border: 1px dashed #7a7a7a;
   border-radius: 3px;
   background: #000000;
@@ -2899,21 +2900,21 @@ img {
 }
 
 .bar-shell.minimal .bar-edit-name {
-  gap: 4px;
-  font-size: 12px;
+  gap: 5px;
+  font-size: 15px;
   font-weight: 500;
 }
 
 .bar-shell.minimal .bar-edit-name svg {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   color: var(--mono-dim);
 }
 
 .bar-shell.minimal .bar-tray {
   gap: 7px;
-  height: 28px;
-  padding: 0 4px 0 7px;
+  height: 30px;
+  padding: 0 4px 0 8px;
   border: 1px solid #5c5c5c;
   border-radius: 3px;
   background: #000000;
@@ -2921,7 +2922,7 @@ img {
 }
 
 .bar-shell.minimal .bar-tray-k {
-  font-size: 11px;
+  font-size: 14px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--mono-dim);
@@ -2932,8 +2933,9 @@ img {
 }
 
 .bar-shell.minimal .bar-tray-btn {
-  height: 20px;
-  padding: 0 8px;
+  height: 22px;
+  padding: 0 9px;
+  font-size: 14px;
   border: 1px solid #7a7a7a;
   border-radius: 3px;
   background: #000000;

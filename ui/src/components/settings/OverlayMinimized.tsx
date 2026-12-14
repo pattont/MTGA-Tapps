@@ -23,7 +23,7 @@ const CHOICES: Array<{ value: OverlayMinimized; label: string; note: string; pic
   {
     value: 'minimal',
     label: 'Minimal',
-    note: 'The same bar as plain white text: no background, no colors. Customize works the same way.',
+    note: 'The same bar as one line of plain white text on a light strip, no colors. Customize works the same way.',
     picture: 'minimized-minimal.png',
   },
 ];

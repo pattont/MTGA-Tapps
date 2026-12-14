@@ -66,12 +66,12 @@ export function tintAlpha(slider: number): number {
  * accessibility attributes are left off when not chosen, so the standard
  * look carries none.
  */
-export function rootLook(settings: Settings, opacity: number) {
+export function rootLook(settings: Settings, opacity: number, minimizedOpacity = settings.railOpacity) {
   const high = settings.highContrast === true;
   return {
     background: high || opacity > 0 ? 'has-bg' : 'no-bg',
     tintAlpha: high ? 1 : tintAlpha(settings.opacity),
-    railAlpha: high ? 1 : tintAlpha(settings.railOpacity),
+    railAlpha: high ? 1 : tintAlpha(minimizedOpacity),
     attrs: {
       'data-palette': settings.palette === 'colorblind' ? 'colorblind' : undefined,
       'data-contrast': high ? 'high' : undefined,

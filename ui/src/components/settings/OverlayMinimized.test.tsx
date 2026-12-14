@@ -69,7 +69,7 @@ describe('OverlayMinimizedChooser', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('The same bar as plain white text: no background, no colors. Customize works the same way.'),
+      screen.getByText('The same bar as one line of plain white text on a light strip, no colors. Customize works the same way.'),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: /^Bar/ }));

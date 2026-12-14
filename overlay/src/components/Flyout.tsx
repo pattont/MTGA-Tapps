@@ -79,8 +79,9 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
   const solid = settings.highContrast === true;
   // The tracker's Settings chose the bar: the rail's rows are the bar's then.
   const barStyle = isBarStyle(settings.minimized);
-  // The minimal bar is bare text: its opacity slider has nothing to do.
-  const bare = settings.minimized === 'minimal' && !solid;
+  // The minimal bar has its own background slider (half by default).
+  const minimal = settings.minimized === 'minimal';
+  const minimizedOpacity = minimal ? (settings.minimalOpacity ?? 0.5) : settings.railOpacity;
   const tracker = settings.panelStyle === 'tracker';
   const setHotkeys = (next: Settings['hotkeysMacos']) =>
     onChange(platform === 'macos' ? { ...settings, hotkeysMacos: next } : { ...settings, hotkeysWindows: next });
@@ -127,26 +128,24 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
       </label>
       {/* High contrast keeps the ground solid, so the two opacity sliders
           have nothing to do while it is on. */}
-      <label class={`r${solid || bare ? ' off' : ''}`}>
+      <label class={`r${solid ? ' off' : ''}`}>
         <span>{barStyle ? 'Bar opacity' : 'Rail opacity'}</span>
         <input
           type="range"
           min="0"
           max="100"
           step="5"
-          value={Math.round(settings.railOpacity * 100)}
-          disabled={solid || bare}
-          onInput={(event) => onChange({ ...settings, railOpacity: Number((event.currentTarget as HTMLInputElement).value) / 100 })}
+          value={Math.round(minimizedOpacity * 100)}
+          disabled={solid}
+          onInput={(event) => {
+            const value = Number((event.currentTarget as HTMLInputElement).value) / 100;
+            onChange(minimal ? { ...settings, minimalOpacity: value } : { ...settings, railOpacity: value });
+          }}
           aria-label={barStyle ? 'Minimized bar background opacity' : 'Minimized rail background opacity'}
-          aria-describedby={solid ? 'fly-solid-note' : bare ? 'fly-bare-note' : undefined}
+          aria-describedby={solid ? 'fly-solid-note' : undefined}
         />
-        <span class="v">{Math.round(settings.railOpacity * 100)}%</span>
+        <span class="v">{Math.round(minimizedOpacity * 100)}%</span>
       </label>
-      {bare ? (
-        <p class="fly-note" id="fly-bare-note">
-          The minimal bar has no background.
-        </p>
-      ) : null}
       <label class={`r${solid ? ' off' : ''}`}>
         <span>Panel opacity</span>
         <input

@@ -156,9 +156,10 @@ Repo layout:
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
   match-score pill: the payload has none. The rail style is not configurable.
   `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
-  as one plain line of white text, 24 px tall, with no background: `BarApp` always gives
-  it `no-bg`, whatever the Bar opacity slider says (the flyout disables that slider with
-  "The minimal bar has no background."), and only High contrast draws its black strip.
+  as one plain line of white text, 26 px tall, the text about as tall as the logo, on a
+  black strip with a slider of its own (`minimalOpacity`, serde default 0.5, no
+  `SETTINGS_VERSION` bump: the flyout's Bar opacity edits it while Minimal is chosen and
+  `railOpacity` otherwise; `BarApp` passes it to `rootLook` as the minimized opacity).
   "Bar style" is `bar` or `minimal`
   everywhere (`Minimized::is_bar` in settings.rs, `barModel.isBarStyle` on the page:
   never compare with `bar` alone). The page draws it from `settings.minimized`
