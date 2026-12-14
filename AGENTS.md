@@ -118,14 +118,15 @@ Repo layout:
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
   The minimized style belongs to the tracker like the panels: Settings → In-game
   overlay → When minimized (`settings.json` `overlay.minimized`: `rail`, the default,
-  which a missing or unknown value reads as, or `bar`; `overlay_launcher.OVERLAY_MINIMIZED`,
+  which a missing or unknown value reads as, `bar`, or `minimal`, the bar in black and
+  white; `overlay_launcher.OVERLAY_MINIMIZED`,
   `OverlayManager.minimized` / `set_minimized`, `POST /api/settings/overlay {minimized}`,
   400 for an unknown value; Restore defaults puts it back to `rail`). The tracker passes
   `--minimized` beside `--panels` on every launch and handoff and sends it through a
   second launch on a change; `lib.rs` `set_minimized` applies it and `overlay.json`'s
   `minimized` only mirrors it (`Settings::merged_from_page` keeps it, with the panels,
   each panel's open/pin, the positions and the monitor, so a flyout save cannot change
-  them). With `bar` a third window, `bar` (`Pane::Bar`, `sync_bar_window`, built on a
+  them). With `bar` or `minimal` a third window, `bar` (`Pane::Bar`, `sync_bar_window`, built on a
   thread like the opponent's), replaces both rails: neither other window ever draws
   one, and a folded deck or opponent window stays up, transparent, letting every
   click through (`dock::draws_nothing`, the opponent-only path), the settings still
@@ -133,8 +134,8 @@ Repo layout:
   window is exactly its content (the page measures `.bar-shell` and calls
   `set_bar_size`; nothing in its CSS may depend on the window's width), always takes
   the mouse, follows Scale, the rail opacity and the accessibility looks, floats where
-  it was dropped (`positions.barX` / `barY`, the monitor's bottom-left corner until
-  then; never write the clamped spot back) and gets each body through `share_payload`
+  it was dropped (`positions.barX` / `barY`; until then it sits attached in the
+  monitor's bottom-left corner; never write the clamped spot back) and gets each body through `share_payload`
   (the deck page shares while the opponent panel or the bar exists). Its page is
   `BarApp.tsx` / `components/Bar.tsx`, its rules `barModel.ts`: the logo (drag handle,
   offline badge), then `barOrder` (`deck` and `opponent` are the panel buttons,
@@ -149,13 +150,33 @@ Repo layout:
   opens below the bar when it fits and above otherwise (`dock::bar_frame`,
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
   match-score pill: the payload has none. The rail style is not configurable.
+  `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
+  as one plain black-and-white line, 24 px tall. "Bar style" is `bar` or `minimal`
+  everywhere (`Minimized::is_bar` in settings.rs, `barModel.isBarStyle` on the page:
+  never compare with `bar` alone). The page draws it from `settings.minimized`
+  (`.bar-shell.minimal` in styles.css: a terse word and the figure for each pill,
+  `barModel.MINIMAL_LABELS`; the opponent's colours as letters; `Icons.CardMarkMono`
+  for the logo; an open panel underlined; nothing in those rules may carry a colour,
+  and the `!important` ones are what keep toned figures white). Switching between
+  `bar` and `minimal` keeps the window; the page measures itself again.
+  The bar attaches to screen edges: within `dock::BAR_SNAP` (16 px) of the top,
+  bottom, left or right of the work area its own row snaps flush (`dock::bar_frame`,
+  at every placement: a drop, a saved spot, the default), and the page squares the
+  corners on those sides (`BarInfo.attached`, `.at-top` / `.at-bottom` / `.at-left` /
+  `.at-right`). The right and bottom edges are saved as such (`positions.barRight` /
+  `barBottom`, `dock::BarAnchor`), since the saved corner would let go of them when
+  the bar changes size; attached to the right, the bar's right end stays put
+  (`.bar-root.at-right`, and Customize's wider window grows to the left). The page
+  reports its own row's width and height (`set_bar_size` `rowWidth` / `rowHeight`).
+  Every bar rule in styles.css sits under `.bar-shell`: the rail's deck meter is a
+  `.bar` too (a test reads the sheet for a bare `.bar` selector).
   ⚙ → Deck list (`panelStyle`: `full` / `tracker`, serde default) draws the deck
   panel as the Stream Kit `deck` widget (`model.ts` `trackerSections` mirrors
   `stream/deckRows.ts` `deckSections`, the `.dt-*` CSS the widget's `.sk-*`, the
   `--stripe-*` variables its stripes: change both): no sort row, sideboard, flood
   meter or today's record; the unseen note, hover card and between-games plan stay.
-  `scripts/chooser-pictures.mjs` remakes the dashboard chooser's two pictures
-  (`ui/public/overlay/minimized-*.png`, close-ups, 960x540); `scripts/fixtures.mjs`
+  `scripts/chooser-pictures.mjs` remakes the dashboard chooser's three pictures
+  (`ui/public/overlay/minimized-rail.png` / `-bar.png` / `-minimal.png`, close-ups, 960x540); `scripts/fixtures.mjs`
   holds the fixtures it shares with `screenshots.mjs`.
 - `tests/`: pytest suite, including `tests/deck_downloader/`. `tests/deprecated/` holds
   non-test debug scripts and is not part of the suite.
@@ -2266,13 +2287,17 @@ Primary code paths:
   changing a Features card's words, measure both cards of its row again. In Features the
   In-game overlay card and Buy on Paper each take a full row
   (`components/settings/overlayCard.css`); Deck Finder Creators and Deck naming share the
-  next. The overlay card is two halves above a 940 px group: its status line and Panels
-  (three stacked rows) on the left, When minimized on the right
-  (`components/settings/OverlayMinimized.tsx`, `overlayMinimized.css`: a radio group of two
-  picture cards, Rail and Bar, at most 355 px wide each), the hotkeys across the foot. The
-  Panels rows stretch to the pictures' height, so both halves end level: after changing the
-  card's words or pictures, measure `.overlay-panels` and `.overlay-min` bottoms at 1366,
-  1440, 1730 and 1920 px in Chrome and Firefox. While a save runs the chooser is
+  next. The overlay card holds its status line, Panels and When minimized
+  (`components/settings/OverlayMinimized.tsx`, `overlayMinimized.css`: a radio group of
+  three picture cards, Rail, Bar and Minimal), then the hotkeys. It has two layouts by the
+  group's width. Under 1240 px (a 1366 or 1440 px window) Panels is three across and the
+  three pictures take the card's full width under it; three pictures beside Panels there
+  would be under 230 px each. From 1240 px (1730 px and wider) Panels is three stacked rows
+  on the left and the pictures sit on the right (64% of the card, at most 355 px each); the
+  rows stretch to the pictures' height so both halves end level. After changing the card's
+  words or pictures, measure at 1366, 1440, 1730 and 1920 px in Chrome and Firefox: no
+  picture under 230 px wide, no note ending on one word, and `.overlay-panels` and
+  `.overlay-min` bottoms equal in the split layout. While a save runs the chooser is
   `aria-disabled` and ignores changes; it never takes the `disabled` attribute, which
   would drop the keyboard's focus. Deck naming (`GET /api/settings` `deck_names`, `POST /api/settings/deck-names
   {enabled}`) switches only the daily download and shows the file's date and sources;

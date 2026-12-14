@@ -11,21 +11,27 @@ const CHOICES: Array<{ value: OverlayMinimized; label: string; note: string; pic
   {
     value: 'rail',
     label: 'Rail',
-    note: 'A slim strip on each screen edge, one per panel.',
+    note: 'A slim strip attached to the left or right edge of the screen, one per panel.',
     picture: 'minimized-rail.png',
   },
   {
     value: 'bar',
     label: 'Bar',
-    note: 'One small bar you can drag anywhere. Open Customize from its gear to pick and reorder what it shows.',
+    note: 'One small bar along the bottom or top of the screen, or anywhere you drag it. Its gear opens Customize to pick and reorder what it shows.',
     picture: 'minimized-bar.png',
+  },
+  {
+    value: 'minimal',
+    label: 'Minimal',
+    note: 'The same bar in plain black and white: small text, no colors. Customize works the same way.',
+    picture: 'minimized-minimal.png',
   },
 ];
 
 const PICTURE_BASE = `${import.meta.env.BASE_URL}overlay/`;
 
 /**
- * Two picture cards in one radio group; the tracker saves the click (`POST
+ * Three picture cards in one radio group; the tracker saves the click (`POST
  * /api/settings/overlay {minimized}`). `disabled` is a save in flight: a
  * change is ignored, but the radios never take the `disabled` attribute,
  * because a browser drops the focus of a disabled radio and the next arrow

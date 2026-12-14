@@ -5,6 +5,7 @@ import {
   applyDrop,
   dropTarget,
   hiddenItems,
+  isBarStyle,
   isHideable,
   normalizeBarOrder,
   nudge,
@@ -13,6 +14,15 @@ import {
   type DropGeometry,
 } from '../barModel';
 import { drawQuality, idlePayload, offlinePayload, opponentBlock, opponentPayload, planPayload, todayRecord } from './fixtures';
+
+describe('bar style', () => {
+  it('is the bar and its minimal look, never the rails', () => {
+    expect(isBarStyle('rail')).toBe(false);
+    expect(isBarStyle('bar')).toBe(true);
+    expect(isBarStyle('minimal')).toBe(true);
+    expect(isBarStyle(undefined)).toBe(false);
+  });
+});
 
 describe('bar order', () => {
   it('starts with both buttons, the land odds, the library and today', () => {

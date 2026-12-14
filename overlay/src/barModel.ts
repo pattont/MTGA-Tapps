@@ -8,7 +8,25 @@ import { DRAW_STATUS_LABEL, floodGauge, type DrawStatus } from './floodMeter';
 import { deckTone, landDanger, showsLibrary } from './model';
 import { nonlandSeen, opponentOf, opponentRecord } from './opponentModel';
 import { showsPlan } from './sideboardPlan';
-import type { OverlayPayload } from './types';
+import type { BarEdges, Minimized, OverlayPayload } from './types';
+
+/** There are no rails and the bar window is up: the bar, or the same bar in
+    its minimal black-and-white look (settings.rs `Minimized::is_bar`). */
+export function isBarStyle(minimized: Minimized | null | undefined): boolean {
+  return minimized === 'bar' || minimized === 'minimal';
+}
+
+/** A bar floating clear of every screen edge. */
+export const NO_EDGES: BarEdges = { top: false, bottom: false, left: false, right: false };
+
+/** The classes that square a bar's corners on the edges it is attached to. */
+export function edgeClasses(edges: BarEdges | null | undefined): string {
+  const at = edges ?? NO_EDGES;
+  return (['top', 'bottom', 'left', 'right'] as const)
+    .filter((side) => at[side])
+    .map((side) => ` at-${side}`)
+    .join('');
+}
 
 /** The two panel buttons: they can be moved, never hidden. */
 export const BAR_BUTTONS = ['deck', 'opponent'] as const;
@@ -37,6 +55,19 @@ export const BAR_LABELS: Record<BarItemId, { label: string; name: string }> = {
   versus: { label: 'Vs deck', name: 'Your record against their deck' },
   seen: { label: 'Seen', name: "Opponent's cards seen" },
   rank: { label: 'Rank', name: 'Your rank' },
+};
+
+/** The word before a pill's figure on the minimal bar's one line; none
+    where the figure says what it is (a rank). */
+export const MINIMAL_LABELS: Record<BarPillId, string | null> = {
+  land: 'Land',
+  library: 'Lib',
+  today: 'Today',
+  turn: 'Turn',
+  flood: 'Draws',
+  versus: 'Vs',
+  seen: 'Seen',
+  rank: null,
 };
 
 export function isHideable(id: BarItemId): boolean {

@@ -189,8 +189,8 @@ export interface Hotkeys {
   opponent: string;
 }
 
-/** What the overlay looks like minimized: a rail on each screen edge, or one small floating bar. */
-export type Minimized = 'rail' | 'bar';
+/** What the overlay looks like minimized: a rail on each screen edge, one small bar, or that bar as a plain black-and-white line. */
+export type Minimized = 'rail' | 'bar' | 'minimal';
 
 /** The deck panel's list: the full one, or the Stream Kit deck tracker's plain rows. */
 export type PanelStyle = 'full' | 'tracker';
@@ -254,6 +254,9 @@ export interface Settings {
     /** Where the bar was dropped; null until it has been dragged. */
     barX?: number | null;
     barY?: number | null;
+    /** Dropped against the right / the bottom edge: it stays on it whatever its size becomes. */
+    barRight?: boolean;
+    barBottom?: boolean;
   };
   monitor: string | null;
 }
@@ -268,11 +271,20 @@ export interface LayoutInfo {
   dock: Dock;
 }
 
+export interface BarEdges {
+  top: boolean;
+  bottom: boolean;
+  left: boolean;
+  right: boolean;
+}
+
 /** What the shell tells the bar's page (lib.rs `BarInfo`). */
 export interface BarInfo {
   visible: boolean;
   /** Customize's second row goes above the bar's own row (no room below it on the screen). */
   trayAbove: boolean;
+  /** The screen edges the bar is attached to (flush against): it squares those corners. */
+  attached: BarEdges;
   deckOpen: boolean;
   opponentOpen: boolean;
 }

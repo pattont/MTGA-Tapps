@@ -15,7 +15,7 @@ Endpoints (all under /api/settings):
 - POST /api/settings/deck-finder -> save the creator lists
 - POST /api/settings/overlay   -> {enabled} start/stop the in-game overlay,
                                   {panels: "both"|"deck"|"opponent"} which panels
-                                  it draws, {minimized: "rail"|"bar"} how it
+                                  it draws, {minimized: "rail"|"bar"|"minimal"} how it
                                   looks minimized, or {request: "open-settings"}
                                   to open its ⚙ flyout
 - POST /api/settings/buy-on-paper -> {enabled} show Buy on Paper; off stops store
@@ -488,7 +488,7 @@ def _set_overlay_enabled(payload: Dict[str, Any]) -> Dict[str, Any]:
         # {"panels": "both" | "deck" | "opponent"}: which panels it draws.
         return manager.set_panels(str(payload["panels"]))
     if "minimized" in payload:
-        # {"minimized": "rail" | "bar"}: how it looks minimized.
+        # {"minimized": "rail" | "bar" | "minimal"}: how it looks minimized.
         return manager.set_minimized(str(payload["minimized"]))
     if "enabled" not in payload:
         raise ValueError("'enabled' is required")

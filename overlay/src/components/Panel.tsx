@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { buildSections, formatPct, formatWhole, libraryNotice, oddsTone, shortFormat, showsLibrary, trackerSections, typeClass, unseenCount, type Row } from '../model';
+import { isBarStyle } from '../barModel';
 import type { Link, OverlayPayload, Settings, SortKey } from '../types';
 import { Chevron, Gear, Pin } from './Icons';
 import { ManaCost } from './ManaCost';
@@ -108,7 +109,7 @@ export function Panel(props: Props) {
   const tracker = settings.panelStyle === 'tracker';
   const trackerRows = useMemo(() => (tracker && state ? trackerSections(state, settings.lands) : null), [tracker, state, settings.lands]);
   // The bar has no rail to fold into.
-  const barStyle = settings.minimized === 'bar';
+  const barStyle = isBarStyle(settings.minimized);
   // Cards left the library unseen: counts are ceilings, and a line says so.
   const ceiling = state ? unseenCount(state) > 0 : false;
   const notice = state ? libraryNotice(state) : null;

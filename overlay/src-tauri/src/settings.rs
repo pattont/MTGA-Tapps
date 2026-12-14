@@ -70,13 +70,23 @@ pub enum FloodMeter {
 }
 
 /// What the overlay looks like minimized: the rails on the screen edges
-/// (one per panel), or one small bar that floats and toggles both panels.
-/// Chosen in the tracker's Settings like the panels, never in the flyout.
+/// (one per panel), one small bar that toggles both panels, or that same
+/// bar drawn as a plain black-and-white line of text. Chosen in the
+/// tracker's Settings like the panels, never in the flyout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Minimized {
     Rail,
     Bar,
+    Minimal,
+}
+
+impl Minimized {
+    /// The bar window is up and there are no rails: the bar and its
+    /// minimal look are one style to the shell, drawn differently by the page.
+    pub fn is_bar(self) -> bool {
+        matches!(self, Minimized::Bar | Minimized::Minimal)
+    }
 }
 
 /// The deck panel's list: the full one (land strip, sort, grouped lands,
@@ -155,10 +165,17 @@ pub struct Positions {
     /// on the side opposite the deck panel; see `dock::opponent_dock`).
     pub opponent_left_y: Option<i32>,
     pub opponent_right_y: Option<i32>,
-    /// Where the bar was dropped (its top-left corner); None until it has
-    /// been dragged, which leaves it at the bottom left (`dock::bar_frame`).
+    /// Where the bar was dropped (its own row's top-left corner); None
+    /// until it has been dragged, which leaves it attached in the bottom-left
+    /// corner (`dock::bar_frame`).
     pub bar_x: Option<i32>,
     pub bar_y: Option<i32>,
+    /// It was dropped against the right / the bottom edge and stays on it
+    /// whatever its size becomes (`dock::BarAnchor`).
+    #[serde(default)]
+    pub bar_right: bool,
+    #[serde(default)]
+    pub bar_bottom: bool,
 }
 
 /// Revision of the defaults a settings file was written under. Bump it when a
@@ -302,11 +319,12 @@ pub fn panels_from_arg(value: &str) -> Option<(bool, bool)> {
 }
 
 /// The tracker's "When minimized" choice as it arrives on the command line
-/// (`--minimized rail|bar`).
+/// (`--minimized rail|bar|minimal`).
 pub fn minimized_from_arg(value: &str) -> Option<Minimized> {
     match value.trim().to_ascii_lowercase().as_str() {
         "rail" => Some(Minimized::Rail),
         "bar" => Some(Minimized::Bar),
+        "minimal" => Some(Minimized::Minimal),
         _ => None,
     }
 }
@@ -433,7 +451,33 @@ mod tests {
     fn the_minimized_style_arrives_on_the_command_line() {
         assert_eq!(minimized_from_arg("bar"), Some(Minimized::Bar));
         assert_eq!(minimized_from_arg(" Rail "), Some(Minimized::Rail));
+        assert_eq!(minimized_from_arg("minimal"), Some(Minimized::Minimal));
         assert_eq!(minimized_from_arg("strip"), None);
+    }
+
+    #[test]
+    fn the_minimal_style_is_a_bar_too() {
+        assert!(!Minimized::Rail.is_bar());
+        assert!(Minimized::Bar.is_bar());
+        assert!(Minimized::Minimal.is_bar());
+        let s = Settings { minimized: Minimized::Minimal, ..Settings::default() };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""minimized":"minimal""#));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.minimized, Minimized::Minimal);
+    }
+
+    #[test]
+    fn the_edge_the_bar_is_attached_to_is_remembered() {
+        // A file from before the bar attached to edges: a corner only.
+        let old: Settings = serde_json::from_str(r#"{"positions": {"barX": 16, "barY": 900}}"#).unwrap();
+        assert_eq!((old.positions.bar_right, old.positions.bar_bottom), (false, false));
+        let s = Settings { positions: Positions { bar_x: Some(1500), bar_y: Some(1042), bar_right: true, bar_bottom: true, ..Positions::default() }, ..Settings::default() };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""barRight":true"#));
+        assert!(json.contains(r#""barBottom":true"#));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.positions, s.positions);
     }
 
     #[test]

@@ -396,7 +396,7 @@ def test_minimized_style_is_saved_sent_to_a_running_overlay_and_passed_at_launch
         process_finder=lambda _binary: [],
     )
     assert manager.minimized == "rail" and overlay_launcher.load_overlay_minimized(settings) == "rail"
-    assert overlay_launcher.OVERLAY_MINIMIZED == ("rail", "bar")
+    assert overlay_launcher.OVERLAY_MINIMIZED == ("rail", "bar", "minimal")
     assert overlay_launcher.OVERLAY_MINIMIZED_DEFAULT == "rail"
 
     # Not running: saved, nothing launched, other settings untouched.
@@ -432,6 +432,47 @@ def test_minimized_style_is_saved_sent_to_a_running_overlay_and_passed_at_launch
     assert code == 200 and body["overlay"]["minimized"] == "bar"
     assert body["overlay"]["panels"] == "both"
     code, body = settings_api.handle_post("/api/settings/overlay", {"minimized": "none"})
+    assert code == 400
+
+
+def test_the_minimal_bar_is_a_third_minimized_style(tmp_path, monkeypatch):
+    """The black-and-white bar: saved, sent and launched as `minimal`."""
+    binary = _fake_binary(tmp_path)
+    launched = []
+
+    def popen(args, **kwargs):
+        process = FakeProcess(args, **kwargs)
+        launched.append(process)
+        return process
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"overlay": {"enabled": False, "minimized": "minimal"}}))
+    manager = OverlayManager(
+        binary=binary,
+        settings_path=settings,
+        popen=popen,
+        log_dir=tmp_path,
+        process_finder=lambda _binary: [],
+    )
+    # A saved "minimal" is read as it is, not as the default.
+    assert overlay_launcher.load_overlay_minimized(settings) == "minimal"
+    assert manager.minimized == "minimal" and manager.status()["minimized"] == "minimal"
+
+    manager.set_enabled(True)
+    assert launched[0].args[-4:] == ["--minimized", "minimal", "--panels", "both"]
+
+    # Running: a change away and back is sent each time.
+    assert manager.set_minimized("bar")["minimized"] == "bar"
+    assert manager.set_minimized("minimal")["minimized"] == "minimal"
+    assert launched[-1].args == [str(binary), "--minimized", "minimal"]
+    assert json.loads(settings.read_text())["overlay"]["minimized"] == "minimal"
+
+    monkeypatch.setattr(overlay_launcher, "_manager", manager)
+    code, body = settings_api.handle_post("/api/settings/overlay", {"minimized": "rail"})
+    assert code == 200 and body["overlay"]["minimized"] == "rail"
+    code, body = settings_api.handle_post("/api/settings/overlay", {"minimized": "minimal"})
+    assert code == 200 and body["overlay"]["minimized"] == "minimal"
+    code, body = settings_api.handle_post("/api/settings/overlay", {"minimized": "tiny"})
     assert code == 400
 
 

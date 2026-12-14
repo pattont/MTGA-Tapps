@@ -121,6 +121,40 @@ await shot('bar-customize-nobg', 'game', { width: 700, height: 92 }, async (page
 await shot('bar-customize-drag', 'game', { width: 700, height: 92 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 10, { steps: 4 }); }, BAR, barOn());
 // Bar style in the deck window: folded it draws nothing, and the settings open in it.
 await shot('bar-deck-window-settings', 'game', { width: 396, height: 800 }, async (page) => { await board(page); await page.evaluate(() => window.dispatchEvent(new CustomEvent('tapps:overlay-open-settings'))); }, '/', barOn());
+// The minimal bar (the third "When minimized" choice): the same bar as one black-and-white line, 24 px tall.
+const minimalOn = (extra = {}) => ({ minimized: 'minimal', ...extra });
+await shot('minimal-game', 'game', { width: 500, height: 32 }, null, BAR, minimalOn());
+await shot('minimal-game-board', 'game', { width: 500, height: 32 }, board, BAR, minimalOn());
+await shot('minimal-open', 'game', { width: 500, height: 32 }, board, BAR, minimalOn(), { deckOpen: true, opponentOpen: true });
+await shot('minimal-idle', 'idle', { width: 500, height: 32 }, board, BAR, minimalOn());
+await shot('minimal-bare', 'barBare', { width: 500, height: 32 }, board, BAR, minimalOn());
+await shot('minimal-offline', 'offline', { width: 500, height: 32 }, board, BAR, minimalOn());
+await shot('minimal-all-pills', 'game', { width: 880, height: 32 }, board, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-long-name', 'barLong', { width: 990, height: 32 }, board, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-opponent-off', 'game', { width: 500, height: 32 }, board, BAR, minimalOn({ opponentPanel: false }));
+await shot('minimal-nobg', 'game', { width: 500, height: 32 }, board, BAR, minimalOn({ railOpacity: 0 }));
+await shot('minimal-nobg-all', 'barLong', { width: 990, height: 32 }, board, BAR, minimalOn({ railOpacity: 0, barOrder: everyPill }));
+await shot('minimal-colorblind-contrast', 'game', { width: 880, height: 32 }, board, BAR, minimalOn({ palette: 'colorblind', highContrast: true, railOpacity: 30, barOrder: everyPill }));
+await shot('minimal-scale150', 'game', { width: 740, height: 44 }, board, BAR, minimalOn({ scale: 150 }));
+await shot('minimal-customize', 'game', { width: 700, height: 64 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn());
+await shot('minimal-customize-above', 'game', { width: 700, height: 64 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn(), { trayAbove: true });
+await shot('minimal-customize-all', 'game', { width: 900, height: 64 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-customize-nobg', 'game', { width: 700, height: 64 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ railOpacity: 0 }));
+await shot('minimal-customize-drag', 'game', { width: 700, height: 64 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 6, { steps: 4 }); }, BAR, minimalOn());
+// Either bar attached to a screen edge (dock::bar_frame; the shell says which edges in BarInfo.attached).
+// The viewport stands for a piece of the screen here: the page is pinned to the edges named, as the window would be.
+const attached = (sides) => ({ attached: { top: false, bottom: false, left: false, right: false, ...sides } });
+const pinned = (css, more) => async (page) => { await board(page); await page.addStyleTag({ content: `#root{position:fixed;height:auto;${css}}` }); if (more) await more(page); };
+for (const [style, on] of [['bar', barOn], ['minimal', minimalOn]]) {
+  await shot(`${style}-at-bottom`, 'game', { width: 640, height: 110 }, pinned('left:90px;right:0;bottom:0'), BAR, on(), attached({ bottom: true }));
+  await shot(`${style}-at-top`, 'game', { width: 640, height: 110 }, pinned('left:90px;right:0;top:0'), BAR, on(), attached({ top: true }));
+  await shot(`${style}-at-corner`, 'game', { width: 640, height: 110 }, pinned('left:0;right:0;bottom:0'), BAR, on(), attached({ bottom: true, left: true }));
+  await shot(`${style}-at-corner-right`, 'game', { width: 640, height: 110 }, pinned('left:0;right:0;top:0'), BAR, on(), attached({ top: true, right: true }));
+  await shot(`${style}-at-left`, 'game', { width: 640, height: 110 }, pinned('left:0;right:0;top:36px'), BAR, on(), attached({ left: true }));
+  // Customize on an edge: the second row on the inner side, the bar's own row still on the edge.
+  await shot(`${style}-at-bottom-customize`, 'game', { width: 760, height: 130 }, pinned('left:0;right:0;bottom:0', customize), BAR, on(), { ...attached({ bottom: true, left: true }), trayAbove: true });
+  await shot(`${style}-at-top-right-customize`, 'game', { width: 760, height: 130 }, pinned('left:0;right:0;top:0', customize), BAR, on(), attached({ top: true, right: true }));
+}
 // The Deck tracker list (⚙ → Deck list → Deck tracker): the Stream Kit deck widget at the panel's width.
 const trackerOn = (extra = {}) => ({ panelStyle: 'tracker', ...extra });
 await shot('tracker-game', 'game', { width: 583, height: 420 }, openPanel, '/', trackerOn());

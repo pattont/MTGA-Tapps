@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { rootLook } from './App';
-import type { BarItemId } from './barModel';
+import { NO_EDGES, edgeClasses, type BarItemId } from './barModel';
 import { Bar } from './components/Bar';
 import { opponentOf } from './opponentModel';
 import { OverlayPoller } from './poll';
@@ -9,10 +9,15 @@ import type { BarInfo, OverlayPayload, Settings } from './types';
 import { useFreshPlays } from './useFreshPlays';
 
 /** What the bar measures of itself for the shell: its whole content and its own row (base px). */
-export function measureBar(shell: HTMLElement): { width: number; height: number; rowHeight: number } {
+export function measureBar(shell: HTMLElement): { width: number; height: number; rowWidth: number; rowHeight: number } {
   const row = shell.querySelector<HTMLElement>('.bar');
   // A pixel to spare: the shell cuts the scaled size down to whole pixels.
-  return { width: shell.offsetWidth + 1, height: shell.offsetHeight, rowHeight: row ? row.offsetHeight : shell.offsetHeight };
+  return {
+    width: shell.offsetWidth + 1,
+    height: shell.offsetHeight,
+    rowWidth: (row ? row.offsetWidth : shell.offsetWidth) + 1,
+    rowHeight: row ? row.offsetHeight : shell.offsetHeight,
+  };
 }
 
 /**
@@ -26,7 +31,7 @@ export function measureBar(shell: HTMLElement): { width: number; height: number;
  */
 export function BarApp() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [info, setInfo] = useState<BarInfo>({ visible: true, trayAbove: false, deckOpen: false, opponentOpen: false });
+  const [info, setInfo] = useState<BarInfo>({ visible: true, trayAbove: false, attached: NO_EDGES, deckOpen: false, opponentOpen: false });
   /** The body on screen; null while the tracker is not answering (the deck page shares null then). */
   const [payload, setPayload] = useState<OverlayPayload | null>(null);
   const [customizing, setCustomizing] = useState(false);
@@ -84,7 +89,7 @@ export function BarApp() {
     if (!shell || typeof ResizeObserver === 'undefined') return;
     const report = () => {
       const size = measureBar(shell);
-      const key = `${size.width}x${size.height}/${size.rowHeight}`;
+      const key = `${size.width}x${size.height}/${size.rowWidth}x${size.rowHeight}`;
       if (key === lastSize.current) return;
       lastSize.current = key;
       void tauri.invoke<BarInfo | undefined>('set_bar_size', size).then((next) => {
@@ -95,7 +100,7 @@ export function BarApp() {
     observer.observe(shell);
     report();
     return () => observer.disconnect();
-  }, [settings, payload, info.trayAbove, info.deckOpen, info.opponentOpen, customizing]);
+  }, [settings, payload, info.trayAbove, info.attached, info.deckOpen, info.opponentOpen, customizing]);
 
   const dragStart = useCallback((event: MouseEvent) => {
     if (event.button !== 0) return;
@@ -124,7 +129,7 @@ export function BarApp() {
 
   const look = rootLook(settings, settings.railOpacity);
   return (
-    <div ref={rootRef} class={`root bar-root ${look.background}`} {...look.attrs} style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
+    <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
       <Bar
         payload={payload}
         offline={offline}

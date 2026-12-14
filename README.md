@@ -219,13 +219,17 @@ The arrow opens the panel; the ⚙ opens the settings beside the rail.
 
 <img src="docs/images/overlay-bar.png" alt="The overlay's bar: Deck and Opponent buttons, land odds, library and today's record" width="480">
 
-**Settings → In-game overlay → When minimized** swaps the rails for one small bar
-you can drag anywhere on the screen. Its **Deck** and **Opponent** buttons show
+**Settings → In-game overlay → When minimized** swaps the rails for one small bar.
+It starts in the bottom-left corner and snaps flush to the top, bottom, left or
+right edge of the screen when you drop it near one; anywhere else it floats. Its **Deck** and **Opponent** buttons show
 and hide the two panels, and the Opponent button carries their colours and deck
 name during a game. The gear opens **Customize**: drag the pills into the order
 you want, or onto **Hidden** to take them off. Besides land odds, library and
 today's record you can show the turn, flood or screw, your record against their
 deck, cards seen and your rank.
+
+The third choice, **Minimal**, is the same bar as one plain black-and-white line
+of text, 24 pixels tall, with the same buttons and the same Customize.
 
 ### The panel
 

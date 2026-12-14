@@ -2212,7 +2212,8 @@ img {
 /* The bar (BarApp): the overlay minimized as one small floating strip in
    place of both rails. Its window is exactly this content (the page
    measures .bar-shell and the shell sizes the window to it), so nothing
-   here may depend on the window's width. 38 px tall at Scale 100. */
+   here may depend on the window's width. 38 px tall at Scale 100 (24 px
+   in the minimal look, further down). */
 .bar-root {
   align-items: flex-start;
 }
@@ -2225,19 +2226,26 @@ img {
   align-items: flex-start;
   gap: 4px;
   flex: none;
+  /* The bar's four corners; an edge it is attached to squares its two
+     (the at-* rules at the end of this section). */
+  --bar-tl: 6px;
+  --bar-tr: 6px;
+  --bar-br: 6px;
+  --bar-bl: 6px;
 }
 
 .bar-shell.tray-above {
   flex-direction: column-reverse;
 }
 
-.bar {
+/* Always under its shell: the rail's deck meter is a `.bar` too. */
+.bar-shell .bar {
   display: flex;
   align-items: center;
   gap: 7px;
   height: 38px;
   padding: 0 7px 0 9px;
-  border-radius: 6px;
+  border-radius: var(--bar-tl) var(--bar-tr) var(--bar-br) var(--bar-bl);
   background: rgba(24, 28, 34, var(--rail-alpha, var(--tint-alpha)));
   white-space: nowrap;
   flex: none;
@@ -2631,7 +2639,7 @@ img {
 
 /* Background off: the bar's text carries a shadow instead of a ground, as
    the rail's does; the buttons keep their own. */
-.no-bg .bar {
+.no-bg .bar-shell .bar {
   background: transparent;
   text-shadow: 0 1px 2px rgb(0 0 0 / 85%), 0 0 6px rgb(0 0 0 / 60%);
 }
@@ -2643,6 +2651,374 @@ img {
 .no-bg .bar-btn,
 .no-bg .bar-edit {
   text-shadow: none;
+}
+
+/* ------------------------------------------------- bar: the minimal look */
+
+/* The tracker's third "When minimized" choice: the same bar (same items,
+   buttons, Customize) as one plain line. 24 px tall at Scale 100, black and
+   white only: no tone, no record colours, no mana pips (the opponent's
+   colours are letters), nothing boxed. The !important rules are what "no
+   colour anywhere" means: they beat every toned figure above, whatever is
+   added to the bar later. */
+.bar-shell.minimal {
+  gap: 3px;
+  --bar-tl: 3px;
+  --bar-tr: 3px;
+  --bar-br: 3px;
+  --bar-bl: 3px;
+  --mono: #ffffff;
+  --mono-dim: #a9a9a9;
+  --mono-line: rgba(255, 255, 255, 0.3);
+}
+
+.bar-shell.minimal .bar {
+  gap: 0;
+  height: 24px;
+  padding: 0 2px 0 7px;
+  background: rgba(0, 0, 0, var(--rail-alpha, var(--tint-alpha)));
+  color: var(--mono);
+  font-size: 12px;
+}
+
+.bar-shell.minimal button:focus-visible {
+  outline-color: var(--mono);
+}
+
+/* The card mark in white, small. */
+.bar-shell.minimal .bar .logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: auto;
+  height: 16px;
+  margin-right: 1px;
+}
+
+.bar-shell.minimal .bar .logo {
+  width: 11px;
+  height: 16px;
+  color: var(--mono);
+  filter: none;
+}
+
+.bar-shell.minimal .bar .logo-wrap.offline .logo {
+  filter: none;
+  opacity: 0.45;
+}
+
+/* Offline: a plain mark beside the logo. */
+.bar-shell.minimal .bar .warn-badge {
+  position: static;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--mono);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Every item is a word or a figure with a hairline before it. */
+.bar-shell.minimal .bar > [data-item] {
+  align-self: stretch;
+  padding: 0 7px;
+  background: none;
+}
+
+.bar-shell.minimal .bar > [data-item] + [data-item] {
+  background: linear-gradient(var(--mono-line), var(--mono-line)) left center / 1px 12px no-repeat;
+}
+
+/* Deck and Opponent: plain words with a small eye. An open panel is the
+   word in white, underlined; a folded one is grey. */
+.bar-shell.minimal .bar-btn {
+  height: auto;
+  gap: 4px;
+  border: 0;
+  border-radius: 0;
+  color: var(--mono-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bar-shell.minimal .bar-btn svg {
+  width: 11px;
+  height: 11px;
+  color: currentColor;
+}
+
+.bar-shell.minimal .bar-btn.on,
+.bar-shell.minimal .bar-btn:hover:not(:disabled) {
+  color: var(--mono);
+}
+
+.bar-shell.minimal .bar-btn.on svg {
+  color: currentColor;
+}
+
+.bar-shell.minimal .bar-btn.on > span:last-of-type {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.bar-letters {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* Tall enough that the clipped box keeps the open panel's underline. */
+.bar-shell.minimal .bar-name {
+  max-width: 130px;
+  line-height: 20px;
+}
+
+/* A card new this game: the button flashes white. */
+.bar-shell.minimal .bar-btn.pulse {
+  animation: bar-flash 1s ease-in-out 4;
+}
+
+@keyframes bar-flash {
+  50% {
+    background-color: #ffffff;
+    color: #000000;
+  }
+}
+
+/* A pill: a terse word, then the figure, on the bar's one line. */
+.bar-shell.minimal .bar-cell {
+  align-items: center;
+}
+
+.bar-shell.minimal .bar-pill {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+}
+
+.bar-shell.minimal .bar-pill .k {
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--mono-dim);
+}
+
+.bar-shell.minimal .bar-pill .v,
+.bar-shell.minimal .bar-pill .v * {
+  color: var(--mono) !important;
+  opacity: 1;
+}
+
+.bar-shell.minimal .bar-pill .v {
+  display: inline;
+  height: auto;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.bar-shell.minimal .bar-pill .v b {
+  font-weight: 600;
+}
+
+.bar-shell.minimal .bar-pill .v .of {
+  color: var(--mono-dim) !important;
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 0;
+  position: static;
+}
+
+.bar-shell.minimal .bar-pill .v.rec .of {
+  margin: 0 1px;
+}
+
+.bar-shell.minimal .bar-pill .v.rank .of {
+  margin-left: 4px;
+}
+
+.bar-shell.minimal .bar-gear {
+  width: 20px;
+  height: 24px;
+  color: var(--mono-dim);
+}
+
+.bar-shell.minimal .bar-gear svg {
+  width: 11px;
+  height: 11px;
+}
+
+.bar-shell.minimal .bar-gear:hover {
+  color: var(--mono);
+}
+
+/* Customize, in the same black and white. The bar's own row keeps its
+   24 px, so it does not move when the second row opens. */
+.bar-shell.minimal .bar-items {
+  gap: 4px;
+}
+
+.bar-shell.minimal.customizing .bar {
+  padding-right: 4px;
+}
+
+.bar-shell.minimal.customizing .bar .logo-wrap {
+  margin-right: 6px;
+}
+
+.bar-shell.minimal .bar-edit {
+  gap: 5px;
+  height: 20px;
+  padding: 0 6px 0 4px;
+  border: 1px dashed #7a7a7a;
+  border-radius: 3px;
+  background: #000000;
+  color: var(--mono);
+}
+
+.bar-shell.minimal .bar-edit .grip {
+  width: 6px;
+  height: 10px;
+  color: var(--mono-dim);
+}
+
+.bar-shell.minimal .bar-edit.dragging {
+  border-style: solid;
+  border-color: var(--mono);
+  background: #333333;
+}
+
+.bar-shell.minimal .bar-edit.dragging .grip {
+  color: var(--mono);
+}
+
+.bar-shell.minimal .bar-edit-name {
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bar-shell.minimal .bar-edit-name svg {
+  width: 11px;
+  height: 11px;
+  color: var(--mono-dim);
+}
+
+.bar-shell.minimal .bar-tray {
+  gap: 7px;
+  height: 28px;
+  padding: 0 4px 0 7px;
+  border: 1px solid #5c5c5c;
+  border-radius: 3px;
+  background: #000000;
+  color: var(--mono);
+}
+
+.bar-shell.minimal .bar-tray-k {
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--mono-dim);
+}
+
+.bar-shell.minimal .bar-tray-none {
+  color: var(--mono-dim);
+}
+
+.bar-shell.minimal .bar-tray-btn {
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid #7a7a7a;
+  border-radius: 3px;
+  background: #000000;
+  color: var(--mono);
+  font-weight: 500;
+}
+
+.bar-shell.minimal .bar-tray-btn:hover {
+  border-color: var(--mono);
+}
+
+.bar-shell.minimal .bar-tray-btn.done {
+  color: #000000;
+  background: var(--mono);
+  border-color: var(--mono);
+  font-weight: 700;
+}
+
+/* Background off: white text with the overlay's shadow, the icons too. */
+.no-bg .bar-shell.minimal .bar {
+  background: transparent;
+}
+
+.no-bg .bar-shell.minimal .bar-btn {
+  text-shadow: inherit;
+}
+
+.no-bg .bar-shell.minimal .bar .logo,
+.no-bg .bar-shell.minimal .bar-btn svg,
+.no-bg .bar-shell.minimal .bar-gear svg {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}
+
+.no-bg .bar-shell.minimal .bar-edit,
+.no-bg .bar-shell.minimal .bar-btn.pulse {
+  text-shadow: none;
+}
+
+/* ------------------------------------------------ bar: on a screen edge */
+
+/* Within a few pixels of a screen edge the shell attaches the bar to it,
+   flush (dock::bar_frame, BarInfo.attached), and the corners on that side
+   are square, as a docked rail's are. These rules come last so they win
+   over each look's own corners. */
+.bar-shell.at-top {
+  --bar-tl: 0px;
+  --bar-tr: 0px;
+}
+
+.bar-shell.at-bottom {
+  --bar-bl: 0px;
+  --bar-br: 0px;
+}
+
+.bar-shell.at-left {
+  --bar-tl: 0px;
+  --bar-bl: 0px;
+}
+
+.bar-shell.at-right {
+  --bar-tr: 0px;
+  --bar-br: 0px;
+}
+
+/* On the right edge the bar's right end is what stays put: the window is
+   a spare pixel wider than its content (BarApp.measureBar), and wider
+   still while Customize shows its second row. */
+.bar-root.at-right {
+  justify-content: flex-end;
+}
+
+.bar-shell.at-right {
+  align-items: flex-end;
+}
+
+/* Customize's second row runs to the same screen edge. */
+.bar-shell.at-left .bar-tray {
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.bar-shell.at-right .bar-tray {
+  border-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 /* -------------------------------------------------------- accessibility */
