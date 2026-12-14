@@ -202,6 +202,9 @@ pub struct Settings {
     /// The same slider for the minimized rail alone; it is small enough that
     /// people want it darker (or lighter) than the panel.
     pub rail_opacity: f64,
+    /// The minimal bar's own slider: it is plain text over the game, so it
+    /// wants a lighter ground than the rail and the bar (half by default).
+    pub minimal_opacity: f64,
     /// Size of everything, percent (50–200). The page lays out at its base
     /// size and is scaled; the window grows to match.
     pub scale: u32,
@@ -269,6 +272,7 @@ impl Default for Settings {
             settings_version: SETTINGS_VERSION,
             opacity: 0.8,
             rail_opacity: 0.9,
+            minimal_opacity: 0.5,
             scale: 100,
             panel_max_height: 850,
             dock: Dock::Left,
@@ -375,6 +379,9 @@ impl Settings {
         let defaults = Settings::default();
         if !(0.0..=1.0).contains(&self.opacity) || self.opacity.is_nan() {
             self.opacity = defaults.opacity;
+        }
+        if !(0.0..=1.0).contains(&self.minimal_opacity) || self.minimal_opacity.is_nan() {
+            self.minimal_opacity = defaults.minimal_opacity;
         }
         if !(0.0..=1.0).contains(&self.rail_opacity) || self.rail_opacity.is_nan() {
             self.rail_opacity = defaults.rail_opacity;
@@ -528,6 +535,10 @@ mod tests {
         let fixed = weird.clamped();
         assert_eq!(fixed.opacity, 0.8);
         assert_eq!(fixed.rail_opacity, 0.9);
+        // The minimal bar's own slider, half by default.
+        assert_eq!(fixed.minimal_opacity, 0.5);
+        let bad: Settings = serde_json::from_str(r#"{"minimalOpacity": -2}"#).unwrap();
+        assert_eq!(bad.clamped().minimal_opacity, 0.5);
         assert_eq!(fixed.panel_max_height, 850);
         assert_eq!(fixed.return_after_seconds, 1);
         assert_eq!(fixed.api_url, "http://127.0.0.1:8765");

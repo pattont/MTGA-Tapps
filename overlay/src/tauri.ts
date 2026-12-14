@@ -132,6 +132,7 @@ export function defaultSettings(): Settings {
   return {
     opacity: 0.8,
     railOpacity: 0.9,
+    minimalOpacity: 0.5,
     scale: 100,
     panelMaxHeight: 850,
     dock: 'left',

@@ -229,7 +229,7 @@ today's record you can show the turn, flood or screw, your record against their
 deck, cards seen and your rank.
 
 The third choice, **Minimal**, is the same bar as one plain line of white text
-with no background, 24 pixels tall, with the same buttons and the same Customize.
+on a half-dark strip, with the same buttons and the same Customize.
 
 ### The panel
 

@@ -203,6 +203,8 @@ export interface Settings {
   opacity: number;
   /** The same, for the minimized rail on its own (it is small enough to want its own setting). */
   railOpacity: number;
+  /** The minimal bar's own background slider, 0–1 (0.5 by default). */
+  minimalOpacity: number;
   /** Size of everything, percent (50–200). */
   scale: number;
   /** The panel's height cap in logical pixels (before Scale); the screen caps it too. */

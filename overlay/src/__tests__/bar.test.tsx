@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../App';
+import { App, tintAlpha } from '../App';
 import { BarApp, measureBar } from '../BarApp';
 import { OpponentApp } from '../OpponentApp';
 import { Bar } from '../components/Bar';
@@ -494,14 +494,22 @@ describe('BarApp', () => {
     expect(root.getAttribute('data-palette')).toBe('colorblind');
   });
 
-  it('draws the minimal bar with no background, whatever the opacity slider says', async () => {
+  it('draws the minimal bar on its own background, half opaque by default', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
-    fakeShell({ ...defaultSettings(), minimized: 'minimal', railOpacity: 0.8 });
+    fakeShell({ ...defaultSettings(), minimized: 'minimal' });
     const { container } = render(<BarApp />);
     await vi.waitFor(() => expect(container.querySelector('.bar-root')).toBeTruthy());
     const root = container.querySelector('.bar-root') as HTMLElement;
-    expect(root.classList.contains('no-bg')).toBe(true);
-    expect(root.classList.contains('has-bg')).toBe(false);
+    expect(root.classList.contains('has-bg')).toBe(true);
+    expect(root.style.getPropertyValue('--rail-alpha')).toBe(String(tintAlpha(0.5)));
+  });
+
+  it('takes the minimal bar off its background at 0, whatever the rail opacity', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    fakeShell({ ...defaultSettings(), minimized: 'minimal', minimalOpacity: 0, railOpacity: 0.9 });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(container.querySelector('.bar-root')).toBeTruthy());
+    expect((container.querySelector('.bar-root') as HTMLElement).classList.contains('no-bg')).toBe(true);
   });
 
   it('keeps the bar its background at the same opacity', async () => {
