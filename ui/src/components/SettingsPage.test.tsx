@@ -369,6 +369,61 @@ describe('Settings page layout', () => {
     expect(api.state.overlay.enabled).toBe(false);
   });
 
+  it('chooses how the overlay looks minimized: the rail or the bar, each with its picture', async () => {
+    const api = stubSettings();
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
+    const chooser = within(card).getByRole('group', { name: 'When minimized' });
+    const rail = within(chooser).getByRole('radio', { name: /^Rail/ });
+    const bar = within(chooser).getByRole('radio', { name: /^Bar/ });
+    // A tracker from before the choice reports none: the rail.
+    expect(rail).toBeChecked();
+    expect(bar).not.toBeChecked();
+    expect(within(chooser).getByText('A slim strip on each screen edge, one per panel.')).toBeInTheDocument();
+    expect(
+      within(chooser).getByText('One small bar you can drag anywhere. Open Customize from its gear to pick and reorder what it shows.'),
+    ).toBeInTheDocument();
+    const pictures = Array.from(chooser.querySelectorAll('img')).map((image) => image.getAttribute('src'));
+    expect(pictures).toEqual(['/overlay/minimized-rail.png', '/overlay/minimized-bar.png']);
+    // It comes after Panels in the card.
+    const panels = within(card).getByRole('group', { name: 'Panels' });
+    expect(panels.compareDocumentPosition(chooser) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(bar);
+
+    await waitFor(() => expect(api.state.overlay.minimized).toBe('bar'));
+    expect(within(chooser).getByRole('radio', { name: /^Bar/ })).toBeChecked();
+    expect(within(chooser).getByRole('radio', { name: /^Rail/ })).not.toBeChecked();
+    // Neither the panels nor the on/off switch moved.
+    expect(api.state.overlay.panels).toBeUndefined();
+    expect(api.state.overlay.enabled).toBe(false);
+
+    // The arrow keys move between the two, as in any radio group.
+    await user.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(api.state.overlay.minimized).toBe('rail'));
+    expect(within(chooser).getByRole('radio', { name: /^Rail/ })).toBeChecked();
+  });
+
+  it('shows the saved minimized style, and no chooser in a build without the overlay', async () => {
+    const api = stubSettings();
+    api.state.overlay.minimized = 'bar';
+    const first = render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
+    const chooser = within(card).getByRole('group', { name: 'When minimized' });
+    expect(within(chooser).getByRole('radio', { name: /^Bar/ })).toBeChecked();
+    // With choices to show, the card is two halves: Panels and the hotkeys, then the pictures.
+    expect(card.querySelector('.feature-body')).toHaveClass('overlay-body-split');
+    first.unmount();
+
+    api.state.overlay.available = false;
+    render(<SettingsPage />);
+    const bare = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
+    await within(bare).findByText(/Release builds ship the overlay/);
+    expect(within(bare).queryByRole('group', { name: 'When minimized' })).toBeNull();
+    expect(bare.querySelector('.feature-body')).not.toHaveClass('overlay-body-split');
+  });
+
   it('turns a feature off from the switch beside its title', async () => {
     const api = stubSettings();
     const user = userEvent.setup();
@@ -641,6 +696,9 @@ describe('Settings page layout', () => {
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/Deck naming updates/)).toBeInTheDocument();
+    // The overlay's own choices go back too, and the list says so.
+    expect(within(dialog).getByText('In-game overlay on: both panels, the Rail style')).toBeInTheDocument();
+    expect(within(dialog).getByText('Buy on Paper and Deck naming updates on')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(state.restores).toEqual([]);

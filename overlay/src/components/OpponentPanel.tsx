@@ -71,6 +71,8 @@ export function headLine(gameOver: boolean, format: string | null, name: string 
 export function OpponentPanel(props: Props) {
   const { payload, opponent, pinned, dock, fresh, onCollapse, onTogglePin, onOpenSettings, onDragStart, onHover, cursor, settings } = props;
   const state = payload?.state ?? null;
+  // The bar has no rail to fold into.
+  const barStyle = settings.minimized === 'bar';
   const cards = opponent?.seen ?? [];
   const { groups, lands } = useMemo(() => groupSeen(cards), [cards]);
   const pips = colorLetters(opponent?.colors);
@@ -117,10 +119,10 @@ export function OpponentPanel(props: Props) {
           <span>{headLine(state?.game_over ?? false, state?.format_label ?? null, state?.opponent_name ?? null, h2h)}</span>
         </div>
         <div class="ctl" onMouseDown={(event) => event.stopPropagation()}>
-          <button type="button" onClick={onCollapse} title="Collapse to rail" aria-label="Collapse to rail">
+          <button type="button" onClick={onCollapse} title={barStyle ? 'Hide the opponent panel' : 'Collapse to rail'} aria-label={barStyle ? 'Hide the opponent panel' : 'Collapse to rail'}>
             <Chevron dir={dock === 'left' ? 'left' : 'right'} />
           </button>
-          <button type="button" class={pinned ? 'on' : ''} onClick={onTogglePin} title={pinned ? 'Pinned — stays open' : 'Unpinned — returns to the rail when idle'} aria-label="Pin">
+          <button type="button" class={pinned ? 'on' : ''} onClick={onTogglePin} title={pinned ? 'Pinned — stays open' : barStyle ? 'Unpinned — folds away when idle' : 'Unpinned — returns to the rail when idle'} aria-label="Pin">
             <Pin filled={pinned} />
           </button>
           {onOpenSettings ? (

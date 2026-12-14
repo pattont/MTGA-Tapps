@@ -1,5 +1,5 @@
 import cardMark from '../icons/card-mark.svg';
-import { landDanger, showsLibrary } from '../model';
+import { deckTone, landDanger, showsLibrary } from '../model';
 import type { Link, OverlayPayload } from '../types';
 import { Chevron, Gear } from './Icons';
 
@@ -13,12 +13,7 @@ interface Props {
   onDragStart: (event: MouseEvent) => void;
 }
 
-/** Deck bar tone by what is left: green, yellow once half the deck is gone, red under 15 cards. */
-export function deckTone(librarySize: number, deckSize: number): 'ok' | 'warn' | 'low' {
-  if (librarySize < 15) return 'low';
-  if (deckSize > 0 && librarySize * 2 <= deckSize) return 'warn';
-  return 'ok';
-}
+export { deckTone };
 
 /** The 44px rail: icon (drag handle), then Turn / Land / Deck as label-over-value
  *  cells at one size, the open-panel arrow, and the gear. */

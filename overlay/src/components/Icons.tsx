@@ -36,3 +36,28 @@ export function Close() {
     </svg>
   );
 }
+
+/** The bar's panel buttons: an eye while the panel shows, struck through while it is folded. */
+export function Eye({ off }: { off: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" {...stroke}>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {off ? <path d="M4 4l16 16" /> : null}
+    </svg>
+  );
+}
+
+/** Six dots: something that can be dragged. */
+export function Grip() {
+  return (
+    <svg class="grip" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true" fill="currentColor">
+      {[2, 7, 12].map((y) => (
+        <>
+          <circle cx="2" cy={y} r="1.1" />
+          <circle cx="6" cy={y} r="1.1" />
+        </>
+      ))}
+    </svg>
+  );
+}

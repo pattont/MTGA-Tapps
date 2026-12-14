@@ -138,6 +138,13 @@ pub fn hidden_click_through(flown_out: bool) -> bool {
     !flown_out
 }
 
+/// Whether a window draws nothing at all: a deck panel that is off, or, in
+/// bar style (no rails anywhere), any folded window. Such a window stays up,
+/// transparent, and lets every click through (`hidden_click_through`).
+pub fn draws_nothing(pane_off: bool, bar_style: bool, layout: Layout) -> bool {
+    pane_off || (bar_style && layout == Layout::Rail)
+}
+
 /// The panel's height: its content, between the minimum and the smaller of
 /// the work area and `max_height` pixels — a long list scrolls inside
 /// rather than running the length of the monitor.
@@ -191,6 +198,62 @@ pub fn docked_position(
             (fx.clamp(lo_x, hi_x), clamp_y(fy))
         }
     }
+}
+
+// ------------------------------------------------------------------ bar
+
+/// The bar (the minimized style chosen in the tracker's Settings) is a third
+/// window: exactly its content, floating, always taking the mouse. It starts
+/// this far from the bottom-left corner of the screen.
+pub const BAR_MARGIN: i32 = 12;
+/// Before the page has measured anything.
+pub const BAR_MIN_WIDTH: i32 = 60;
+pub const BAR_MIN_HEIGHT: i32 = 24;
+
+/// The bar window's size: the page's measurement of its content (base
+/// pixels) at the Scale setting, never larger than the screen.
+pub fn bar_size(content_width: i32, content_height: i32, scale_pct: u32, work_area: &Rect) -> Size {
+    let scaled = |v: i32| (v as i64 * scale_pct.clamp(50, 200) as i64 / 100) as i32;
+    Size {
+        width: scaled(content_width).max(BAR_MIN_WIDTH).min(work_area.width.max(BAR_MIN_WIDTH)),
+        height: scaled(content_height).max(BAR_MIN_HEIGHT).min(work_area.height.max(BAR_MIN_HEIGHT)),
+    }
+}
+
+/// Where the bar window goes, and on which side of the bar Customize's
+/// second row opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarFrame {
+    pub x: i32,
+    pub y: i32,
+    /// Customize's row is above the bar's own row (no room below it).
+    pub tray_above: bool,
+}
+
+/// Place the bar. `saved` is the top-left corner of the bar's own row as it
+/// was last dropped (None: the bottom-left corner of the screen); `row` is
+/// that row's size and `window` the whole window's, which is taller while
+/// Customize shows its second row. The row is kept on the screen, and the
+/// second row opens below it when it fits and above it otherwise, so the
+/// bar's own row never moves when Customize opens.
+pub fn bar_frame(saved: Option<(i32, i32)>, row: Size, window: Size, work_area: &Rect) -> BarFrame {
+    let (ax, ay) = saved.unwrap_or((work_area.x + BAR_MARGIN, work_area.y + work_area.height - row.height - BAR_MARGIN));
+    let hi_x = (work_area.x + work_area.width - window.width).max(work_area.x);
+    let hi_y = (work_area.y + work_area.height - row.height).max(work_area.y);
+    let x = ax.clamp(work_area.x, hi_x);
+    let y = ay.clamp(work_area.y, hi_y);
+    let extra = window.height - row.height;
+    if extra <= 0 || y + window.height <= work_area.y + work_area.height {
+        return BarFrame { x, y, tray_above: false };
+    }
+    BarFrame { x, y: (y - extra).max(work_area.y), tray_above: true }
+}
+
+/// The bar's own row for a window dropped at `dropped`: the window's
+/// corner, or below Customize's row when that is open above the bar.
+pub fn bar_anchor_from_drop(dropped: (i32, i32), tray_above: bool, row: Size, window: Size) -> (i32, i32) {
+    let extra = (window.height - row.height).max(0);
+    (dropped.0, dropped.1 + if tray_above { extra } else { 0 })
 }
 
 /// Pick the monitor to dock on: the one containing the point (cursor at
@@ -318,6 +381,17 @@ mod tests {
     }
 
     #[test]
+    fn in_bar_style_a_folded_window_draws_nothing() {
+        // Rails: only a deck panel that is off (opponent only) is empty.
+        assert!(!draws_nothing(false, false, Layout::Rail));
+        assert!(draws_nothing(true, false, Layout::Rail));
+        // The bar: there are no rails, so a folded window is empty; an open panel is not.
+        assert!(draws_nothing(false, true, Layout::Rail));
+        assert!(!draws_nothing(false, true, Layout::Panel));
+        assert!(draws_nothing(true, true, Layout::Panel));
+    }
+
+    #[test]
     fn the_opponent_panel_takes_the_other_edge() {
         assert_eq!(opponent_dock(Dock::Left), Dock::Right);
         assert_eq!(opponent_dock(Dock::Right), Dock::Left);
@@ -326,6 +400,58 @@ mod tests {
         assert_eq!(opponent_size_for(Layout::Rail, 9999, &WORK, 4000, 100), Size { width: RAIL_WIDTH, height: OPPONENT_RAIL_HEIGHT });
         assert_eq!(opponent_size_for(Layout::Rail, 9999, &WORK, 4000, 150).height, OPPONENT_RAIL_HEIGHT * 3 / 2);
         assert_eq!(opponent_size_for(Layout::Panel, 500, &WORK, 800, 100), size_for(Layout::Panel, 500, &WORK, 800, 100, false));
+    }
+
+    #[test]
+    fn the_bar_window_is_its_content_at_the_scale_setting() {
+        assert_eq!(bar_size(420, 38, 100, &WORK), Size { width: 420, height: 38 });
+        assert_eq!(bar_size(420, 38, 150, &WORK), Size { width: 630, height: 57 });
+        // Nothing measured yet: a small window, never an empty one.
+        assert_eq!(bar_size(0, 0, 100, &WORK), Size { width: BAR_MIN_WIDTH, height: BAR_MIN_HEIGHT });
+        // Never wider or taller than the screen.
+        assert_eq!(bar_size(5000, 5000, 100, &WORK), Size { width: 1920, height: 1055 });
+    }
+
+    #[test]
+    fn the_bar_starts_at_the_bottom_left_and_stays_where_it_was_dropped() {
+        let row = Size { width: 420, height: 38 };
+        let fresh = bar_frame(None, row, row, &WORK);
+        assert_eq!((fresh.x, fresh.y, fresh.tray_above), (BAR_MARGIN, 25 + 1055 - 38 - BAR_MARGIN, false));
+        let dropped = bar_frame(Some((700, 300)), row, row, &WORK);
+        assert_eq!((dropped.x, dropped.y), (700, 300));
+        // A spot off the screen (another monitor, a wider bar) is brought back on.
+        let off = bar_frame(Some((1800, 5000)), row, row, &WORK);
+        assert_eq!((off.x, off.y), (1920 - 420, 25 + 1055 - 38));
+        let before = bar_frame(Some((-40, -40)), row, row, &WORK);
+        assert_eq!((before.x, before.y), (0, 25));
+    }
+
+    #[test]
+    fn customize_opens_below_the_bar_when_there_is_room_and_above_when_not() {
+        let row = Size { width: 420, height: 38 };
+        let open = Size { width: 600, height: 84 };
+        // Room below: the window grows down and the bar's own row does not move.
+        let below = bar_frame(Some((700, 300)), row, open, &WORK);
+        assert_eq!((below.x, below.y, below.tray_above), (700, 300, false));
+        // At the bottom of the screen (where it starts): the row goes above,
+        // and the window's top moves up by exactly what was added.
+        let start = bar_frame(None, row, row, &WORK);
+        let above = bar_frame(None, row, open, &WORK);
+        assert!(above.tray_above);
+        assert_eq!(above.y + open.height, start.y + row.height);
+        assert_eq!(above.x, start.x);
+        // Near the right edge the wider window is kept on the screen.
+        let right = bar_frame(Some((1500, 300)), row, open, &WORK);
+        assert_eq!(right.x, 1920 - 600);
+    }
+
+    #[test]
+    fn a_drop_while_customizing_remembers_where_the_bars_own_row_is() {
+        let row = Size { width: 420, height: 38 };
+        let open = Size { width: 600, height: 84 };
+        assert_eq!(bar_anchor_from_drop((700, 300), false, row, open), (700, 300));
+        // With the row above, the bar's own row is at the window's bottom.
+        assert_eq!(bar_anchor_from_drop((700, 300), true, row, open), (700, 300 + 84 - 38));
     }
 
     #[test]

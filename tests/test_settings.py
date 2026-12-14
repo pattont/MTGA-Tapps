@@ -370,6 +370,7 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
     )
     paper = {"enabled": False}
     panels_set = []
+    minimized_set = []
     monkeypatch.setattr(paper_prices, "status", lambda path=None: dict(paper))
     monkeypatch.setattr(
         paper_prices, "set_enabled", lambda enabled, path=None: paper.update(enabled=enabled)
@@ -378,7 +379,12 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
         overlay_launcher,
         "get_manager",
         lambda: SimpleNamespace(
-            available=True, enabled=False, panels="opponent", set_panels=panels_set.append
+            available=True,
+            enabled=False,
+            panels="opponent",
+            set_panels=panels_set.append,
+            minimized="bar",
+            set_minimized=minimized_set.append,
         ),
     )
 
@@ -399,6 +405,8 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
     assert paper == {"enabled": True}
     # Opponent only goes back to both panels, even when the overlay cannot start.
     assert panels_set == ["both"]
+    # The bar goes back to the rails the same way.
+    assert minimized_set == ["rail"]
     document = json.loads(path.read_text(encoding="utf-8"))
     assert document["startup"] == {"start_at_login": False, "open_dashboard_on_launch": True}
     assert document["updates"]["check"] is True

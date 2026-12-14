@@ -1,0 +1,134 @@
+/* Settings → In-game overlay → When minimized: two picture cards, one radio
+   group. Its own file: the chooser is the only thing that uses these rules.
+   The fieldset and legend take the card's shared `collection-export-*` look. */
+.overlay-min {
+  container-type: inline-size;
+  /* The pictures stop growing: two cards of 355px at most. */
+  max-width: 720px;
+}
+
+.overlay-min-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* A card too narrow for two pictures side by side stacks them. */
+@container (max-width: 360px) {
+  .overlay-min-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.overlay-min-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  cursor: pointer;
+}
+
+.overlay-min-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+/* The chosen card: the accent edge, twice as heavy, and a tinted foot. */
+.overlay-min-card-chosen,
+.overlay-min-card-chosen:hover {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-strong));
+}
+
+.overlay-min-card:has(.overlay-min-input:focus-visible) {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* A save in flight (a moment): clicks wait, and nothing dims, so two
+   pictures do not flicker on every choice. */
+.overlay-min-busy .overlay-min-card {
+  cursor: progress;
+}
+
+/* The radio itself is not drawn (the mark beside the label stands for it),
+   but stays in the page for the keyboard and for screen readers. */
+.overlay-min-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.overlay-min-picture {
+  display: block;
+  aspect-ratio: 16 / 9;
+  /* Shown until the picture loads, and behind one that fails to. */
+  background: #1b2530;
+  border-bottom: 1px solid var(--border);
+}
+
+.overlay-min-card-chosen .overlay-min-picture {
+  /* Clear of the card's inner edge. */
+  margin: 1px 1px 0;
+  border-radius: 6px 6px 0 0;
+  overflow: hidden;
+  border-bottom-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.overlay-min-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.overlay-min-text {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.overlay-min-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.overlay-min-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--subtle);
+  border-radius: 50%;
+  color: transparent;
+}
+
+.overlay-min-card-chosen .overlay-min-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--panel);
+}
+
+.overlay-min-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  /* Even lines, so a note never ends on a word alone (Firefox has no
+     `pretty`). */
+  text-wrap: balance;
+}

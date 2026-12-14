@@ -5,7 +5,9 @@ page) that sits beside MTG Arena and shows the turn, the chance of a land on
 the next draw, the library count, and — in its panel — the full decklist
 with per-card draw odds. An optional second window, the opponent panel,
 docks on the other edge during games with the opponent's played cards and
-likely deck. It reads the tracker's local `GET /api/overlay`
+likely deck. Minimized it is a rail on each screen edge, or (the tracker's
+Settings → In-game overlay → When minimized) one small floating bar in
+place of both rails. It reads the tracker's local `GET /api/overlay`
 and, when you hover a card, that card's image from Scryfall — nothing
 else. The tracker enables it by default when its binary is available;
 Settings and the tracker menu control its lifecycle.
@@ -17,8 +19,10 @@ Settings and the tracker menu control its lifecycle.
   odds); `poll.ts` the ETag/backoff poller; `tauri.ts` the door to the Rust
   side (with a browser stand-in for tests and `vite dev`). `OpponentApp.tsx`
   is the opponent window's page (`OpponentRail`, `OpponentPanel`,
-  `opponentModel.ts`); `main.tsx` picks it when the shell marks the window
-  (`window.__TAPPS_VIEW__`), or for `?view=opponent` in a browser.
+  `opponentModel.ts`) and `BarApp.tsx` the bar window's (`components/Bar.tsx`,
+  the pure rules in `barModel.ts`: its items, their order, what a drag does,
+  what each pill reads); `main.tsx` picks one when the shell marks the window
+  (`window.__TAPPS_VIEW__`), or for `?view=opponent` / `?view=bar` in a browser.
 - `src-tauri/` — the shell. `lib.rs` owns the windows (rail ↔ panel sizing,
   docking, hotkeys, click-through; no tray of its own — the tracker's menu bar
   drives it by launching a second instance with `--open-settings`, `--show`
@@ -36,6 +40,7 @@ npm ci
 npm test               # vitest: model, poller, hotkeys, components
 npm run build          # type-check + bundle into dist/
 node scripts/screenshots.mjs   # render fixture states with Playwright -> shots/
+node scripts/chooser-pictures.mjs  # the dashboard's rail and bar pictures -> ui/public/overlay/
 cargo test --manifest-path src-tauri/Cargo.toml
 npm run tauri dev      # the real window, against a tracker on 127.0.0.1:8765
 ```
@@ -74,6 +79,42 @@ unpinned open panel folds to the rail after its return delay. Final library
 state remains marked FINAL through Arena's results screen. The shell follows
 Arena's display and focus; macOS supports its fullscreen Space, while Windows
 exclusive fullscreen can cover the overlay.
+
+### The bar
+
+With the tracker's "When minimized" choice on Bar (it arrives as
+`--minimized bar`, like `--panels`), a third window, `bar`, is built and
+neither other window ever draws a rail: folded, the deck and opponent
+windows stay up, transparent, and let every click through
+(`dock::draws_nothing`), exactly as the deck window does with its panel
+off. The bar is its content and nothing more: the page measures itself and
+the shell sizes the window to it (`set_bar_size`), it always takes the
+mouse, floats where it was dropped (`positions.barX` / `barY`, the
+bottom-left corner until then; dragged by its logo) and gets each
+`/api/overlay` body from the deck page like the opponent window does.
+
+Left to right: the logo, the items of `barOrder` (`deck` and `opponent`
+are the panel buttons, which open and fold the two panels where they dock
+today; the rest are pills: `land`, `library`, `today`, `turn`, `flood`,
+`versus`, `seen`, `rank`), and a gear. A pill with nothing to show is not
+drawn, and a pill not in `barOrder` is hidden, so one added later starts
+hidden. The gear opens Customize: drag an item along the bar, or onto the
+Hidden row (a click does the same; arrows, Enter and Esc from the
+keyboard). The buttons can be moved, never hidden. The Hidden row opens
+below the bar when there is room and above it otherwise
+(`dock::bar_frame`), so the bar's own row does not move. Its "Overlay
+settings" opens the ⚙ flyout in the deck window.
+
+### The Deck tracker list
+
+⚙ → Deck list → Deck tracker (`panelStyle: "tracker"`) draws the deck panel
+as the Stream Kit `deck` widget: a two-line header, one plain row a card
+(copies left, name, cost, next-draw odds, the type as a stripe), the lands
+after a gap and one footer line. `model.ts` `trackerSections` mirrors
+`ui/src/stream/deckRows.ts`, and the `.dt-*` rules the widget's `.sk-*`:
+change both. It has no sort row, sideboard, flood meter or today's record;
+the unseen-cards note, the hover card and the between-games sideboard plan
+are the full list's.
 
 The page polls `/api/overlay` every 300 ms in game, 2 s between games, and
 10 s while offline, with ETag/304 handling.

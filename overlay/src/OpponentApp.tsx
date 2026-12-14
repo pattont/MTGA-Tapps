@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { HOVER_CARD_WIDTH, RAIL_BOOST, cardImageUrl, rootLook } from './App';
 import { OpponentPanel } from './components/OpponentPanel';
 import { OpponentRail } from './components/OpponentRail';
-import { freshPlays, opponentOf } from './opponentModel';
+import { opponentOf } from './opponentModel';
 import { OverlayPoller } from './poll';
 import { isTauri, log, tauri } from './tauri';
 import type { LayoutInfo, OpponentCard, OverlayPayload, Settings } from './types';
+import { FRESH_MS, useFreshPlays } from './useFreshPlays';
 
-/** How long a new play stays highlighted (and the folded rail pulses). */
-export const FRESH_MS = 4000;
+export { FRESH_MS };
 
 /** Height of the opponent hover card: the card image plus its two lines. */
 const HOVER_CARD_HEIGHT = Math.round((HOVER_CARD_WIDTH * 680) / 488) + 58;
@@ -54,8 +54,6 @@ export function OpponentApp() {
   const [payload, setPayload] = useState<OverlayPayload | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [hover, setHover] = useState<HoverCard | null>(null);
-  const [fresh, setFresh] = useState<Set<string>>(new Set());
-  const [pulse, setPulse] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const lastHeight = useRef<number | null>(null);
 
@@ -100,25 +98,8 @@ export function OpponentApp() {
 
   const opponent = opponentOf(payload);
 
-  // --- new plays: a moment's highlight, and a pulse on the folded rail ------
-  // Between games the block is gone, so a new game starts from nothing.
-  const lastSeen = useRef<OpponentCard[] | null>(null);
-  useEffect(() => {
-    const cards = opponent?.seen ?? [];
-    const before = lastSeen.current;
-    lastSeen.current = opponent ? cards : null;
-    // The first look at a game is the game so far, not news.
-    const changed = freshPlays(before, cards);
-    if (changed.length === 0) return undefined;
-    const known = new Set(before?.map((card) => card.name));
-    setFresh(new Set(changed));
-    setPulse(changed.some((name) => !known.has(name)));
-    const timer = setTimeout(() => {
-      setFresh(new Set());
-      setPulse(false);
-    }, FRESH_MS);
-    return () => clearTimeout(timer);
-  }, [opponent?.seen]);
+  // New plays: a moment's highlight, and a pulse on the folded rail.
+  const { fresh, pulse } = useFreshPlays(opponent);
 
   // --- layout commands -------------------------------------------------------
   const openPanel = useCallback(async () => {
@@ -180,12 +161,15 @@ export function OpponentApp() {
   // The gutter is on the board side, away from the docked edge.
   const side = dock === 'left' ? 'right' : 'left';
   const isPanel = layout.layout === 'panel';
+  // The bar: there are no rails, so a folded opponent window draws nothing
+  // (the bar's Opponent button opens it).
+  const barStyle = settings.minimized === 'bar';
   const look = rootLook(settings, isPanel ? settings.opacity : settings.railOpacity);
 
   return (
     <div
       ref={rootRef}
-      class={`root opp-root dock-${dock} ${isPanel ? 'is-panel' : 'is-rail'} ${look.background} names-${settings.nameColor}`}
+      class={`root opp-root dock-${dock} ${isPanel ? 'is-panel' : 'is-rail'}${barStyle ? ' bar-style' : ''} ${look.background} names-${settings.nameColor}`}
       {...look.attrs}
       style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': (settings.scale / 100) * (isPanel ? 1 : RAIL_BOOST), '--rail-boost': RAIL_BOOST } as never}
     >
@@ -218,7 +202,7 @@ export function OpponentApp() {
             ) : null}
           </div>
         </>
-      ) : (
+      ) : barStyle ? null : (
         <div class="rail-host">
           <OpponentRail opponent={opponent} dock={dock} pulse={pulse} onOpenPanel={() => void openPanel()} onDragStart={dragStart} />
         </div>

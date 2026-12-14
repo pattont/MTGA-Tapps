@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Exactly what the overlay pages call (the deck window and the opponent window): their own commands, window drag, events, and the global hotkeys.",
-  "windows": ["main", "opponent"],
+  "description": "Exactly what the overlay pages call (the deck window, the opponent window and the bar): their own commands, window drag, events, and the global hotkeys.",
+  "windows": ["main", "opponent", "bar"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

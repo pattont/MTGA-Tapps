@@ -1,0 +1,59 @@
+/* Settings → Features: the In-game overlay card with its picture chooser is
+   too tall to share a row, so it takes one of its own, and so does Buy on
+   Paper, the short card that sat beside it (left in the row it would face a
+   card twice its height and end in a blank foot). Deck Finder Creators and
+   Deck naming keep their row. */
+.settings-grid-2 > #settings-overlay,
+.settings-grid-2 > #settings-buy-on-paper {
+  grid-column: 1 / -1;
+}
+
+/* The overlay card at full width: status and Panels on the left, the When
+   minimized pictures on the right, the hotkeys closing the card across both.
+   The three Panels choices are rows that share the pictures' height, so the
+   two halves end level at every width. The pictures' half stops growing at
+   720px. Below the width where the group itself goes to one column
+   (styles.css, 940px) the card is one column again, Panels three across. */
+@container (min-width: 941px) {
+  .settings-grid-2 .section-content > .feature-body.overlay-body-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(50% - 14px, 720px);
+    grid-template-rows: auto 1fr auto;
+    gap: 10px 28px;
+  }
+
+  .overlay-body-split > :is(.feature-status, .overlay-panels) {
+    grid-column: 1;
+  }
+
+  .overlay-body-split > :is(.feature-keys, .collection-export-status) {
+    grid-column: 1 / -1;
+  }
+
+  .overlay-body-split > .overlay-min {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: start;
+    margin-top: 0;
+  }
+
+  .overlay-body-split > .overlay-panels {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0;
+  }
+
+  .overlay-body-split .collection-export-choices.overlay-panel-choices {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 1fr;
+  }
+
+  .overlay-body-split .overlay-panel-choices .collection-export-choice {
+    align-items: center;
+  }
+
+  .overlay-body-split .overlay-panel-choices .collection-export-choice input {
+    margin-top: 0;
+  }
+}

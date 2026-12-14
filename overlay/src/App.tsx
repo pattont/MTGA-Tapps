@@ -119,10 +119,10 @@ export function App() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const pollerRef = useRef<OverlayPoller | null>(null);
-  /** The opponent window has no poller of its own: this page hands it each
-      body through the shell (only while the opponent panel is on). */
+  /** The opponent window and the bar have no poller of their own: this page
+      hands them each body through the shell (only while one of them exists). */
   const shareRef = useRef<{ on: boolean; last: OverlayPayload | null; link: Link }>({ on: false, last: null, link: 'connecting' });
-  shareRef.current.on = Boolean(settings?.opponentPanel);
+  shareRef.current.on = Boolean(settings?.opponentPanel) || settings?.minimized === 'bar';
   const share = useCallback(() => {
     const { on, last, link: current } = shareRef.current;
     if (!on) return;
@@ -206,10 +206,10 @@ export function App() {
 
   useEffect(() => () => pollerRef.current?.stop(), []);
 
-  // The opponent panel just turned on: its new window needs the game so far.
+  // The opponent panel or the bar just turned on: its new window needs the game so far.
   useEffect(() => {
-    if (settings?.opponentPanel) share();
-  }, [settings?.opponentPanel, share]);
+    if (settings?.opponentPanel || settings?.minimized === 'bar') share();
+  }, [settings?.opponentPanel, settings?.minimized, share]);
 
   // --- layout commands -------------------------------------------------------
   const contentHeight = useCallback(() => {
@@ -366,6 +366,10 @@ export function App() {
   // there for the settings, on the edge the shell gave it (across from the
   // opponent panel), so the page follows the shell's dock, not the setting.
   const deckOff = !settings.deckPanel;
+  // The bar: there are no rails. Folded, this window is as empty as it is
+  // with the deck panel off, and like then it only ever shows the settings.
+  const barStyle = settings.minimized === 'bar';
+  const empty = deckOff || (barStyle && layout.layout === 'rail');
   const dock = deckOff ? layout.dock : settings.dock;
   const dockClass = `dock-${dock}`;
   const side = hoverSide(dock);
@@ -374,11 +378,11 @@ export function App() {
   return (
     <div
       ref={rootRef}
-      class={`root ${dockClass} ${layout.layout === 'panel' && !deckOff ? 'is-panel' : 'is-rail'}${deckOff ? ' deck-off' : ''} ${look.background} names-${settings.nameColor}`}
+      class={`root ${dockClass} ${layout.layout === 'panel' && !deckOff ? 'is-panel' : 'is-rail'}${deckOff ? ' deck-off' : ''}${barStyle ? ' bar-style' : ''} ${look.background} names-${settings.nameColor}`}
       {...look.attrs}
       style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': (settings.scale / 100) * (layout.layout === 'rail' ? RAIL_BOOST : 1), '--rail-boost': RAIL_BOOST } as never}
     >
-      {deckOff ? (
+      {empty ? (
         flyout ? (
           <div class={`gutter side-${side}`}>
             <Flyout settings={settings} platform={platform} onChange={updateSettings} onClose={() => setFlyout(false)} onQuit={quit} />

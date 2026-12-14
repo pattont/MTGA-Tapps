@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### In-game overlay
+
+- **A bar in place of the rails.** Settings → In-game overlay has a new **When minimized**
+  choice, with a picture of each: **Rail** (the slim strip on each screen edge, as before)
+  or **Bar**. The bar is one small strip you can drag anywhere on the screen. Its Deck and
+  Opponent buttons show and hide the two panels, and the Opponent button carries their
+  colors and deck name during a game.
+- **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
+  order, or onto Hidden to take them off. You can show land odds, library, today's
+  record, the turn, flood or screw, your record against their deck, cards seen and your
+  rank. The rail stays as it was.
+- **A simpler deck list.** The overlay's ⚙ settings have Deck list: Full or Deck tracker.
+  Deck tracker shows the deck panel the way the Stream Kit's deck tracker does: copies
+  left, name, cost and next-draw odds, and nothing else.
+- In Settings the In-game overlay and Buy on Paper cards now each take a full row.
+  Restore defaults puts the minimized style back to Rail.
+- Fixed: dragging a rail or panel and then changing an overlay setting could put it back
+  where it was.
+
 ### Accessibility
 
 - **Colorblind colors in the in-game overlay.** Open the overlay's ⚙ settings and pick
