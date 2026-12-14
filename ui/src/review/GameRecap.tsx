@@ -18,7 +18,7 @@ import { replayState } from '../replayAvailability';
 import { gameRouteHash, replayRouteHash } from '../routes';
 import { CommanderMatchup } from './CommanderMatchup';
 import type { GameLoads } from './gameLoads';
-import { arrowStepsRecap, gameRecap, type GameRecap as Recap } from './recapModel';
+import { arrowStepsRecap, gameRecap, type GameRecap as Recap, type TheirCard, type TheirCards } from './recapModel';
 import { LossFacts, SharePill, type LossCardActions, type LossCardLinks } from './LossCard';
 import { ReasonChips } from './ReasonChips';
 import type { ReasonOption, ReviewLoss } from './reviewApi';
@@ -65,6 +65,70 @@ function useRecap(gameId: string, loads: GameLoads) {
   }, [gameId]);
   // A step to another game shows loading at once, not the last game's recap.
   return { load: load.gameId === gameId ? load : ({ status: 'loading', gameId } as RecapLoad), retry };
+}
+
+/** Their cards as pictures, each a hover preview, with its line under it. */
+function TheirCardGrid({ cards, images, label }: { cards: TheirCard[]; images: Record<string, string>; label: string }) {
+  return (
+    <ul aria-label={label} className="review-gd-theirs">
+      {cards.map((card) => (
+        <li key={card.name}>
+          <CardLink cardName={card.name} className="review-gd-hand-card" previewOnly>
+            <CardPicture
+              className="so-hand-card review-gd-card"
+              image={images[card.name] ? { image_url: images[card.name], art_url: null } : undefined}
+              name={card.name}
+            />
+          </CardLink>
+          <span className="review-gd-caption">{card.caption}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * What the opponent showed, near the top so a reason can be read off it: the
+ * cards they cast in the order they came, their lands on one line, and the
+ * cards revealed without being cast (discarded, milled, exiled, seen drawn).
+ */
+function TheirCardsSection({ cards, images }: { cards: TheirCards; images: Record<string, string> }) {
+  const { played, lands, revealed } = cards;
+  const none = !played.length && !lands.length && !revealed.length;
+  return (
+    <section className="review-gd-section" aria-labelledby="review-gd-theirs">
+      <h4 id="review-gd-theirs">Their cards</h4>
+      {none ? <p className="review-gd-plain">The tracker saw none of their cards in this game.</p> : null}
+      {played.length ? (
+        <div className="review-gd-theirs-part">
+          <h5>
+            Cast <span>{played.length}, in the order they came</span>
+          </h5>
+          <TheirCardGrid cards={played} images={images} label="Cards they cast" />
+        </div>
+      ) : null}
+      {lands.length ? (
+        <p className="review-gd-lands">
+          <span className="review-gd-lands-label">Lands</span>
+          {lands.map((land, index) => (
+            <span key={land.name}>
+              <CardLink cardName={land.name} previewOnly />
+              {land.count > 1 ? <small> ×{land.count}</small> : null}
+              {index < lands.length - 1 ? ', ' : null}
+            </span>
+          ))}
+        </p>
+      ) : null}
+      {revealed.length ? (
+        <div className="review-gd-theirs-part">
+          <h5>
+            Revealed, not cast <span>{revealed.length}</span>
+          </h5>
+          <TheirCardGrid cards={revealed} images={images} label="Their cards revealed without being cast" />
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function RecapBody({
@@ -162,6 +226,8 @@ function RecapBody({
         )}
       </section>
 
+      <TheirCardsSection cards={recap.theirCards} images={recap.images} />
+
       {recap.life.length > 1 ? (
         <section className="review-gd-section" aria-labelledby="review-gd-life">
           <h4 id="review-gd-life">Life by turn</h4>
@@ -203,20 +269,6 @@ function RecapBody({
           <p className="review-gd-plain">The tracker kept no log for this game.</p>
         )}
       </section>
-
-      {recap.theirCards.length ? (
-        <section className="review-gd-section" aria-labelledby="review-gd-theirs">
-          <h4 id="review-gd-theirs">Their cards you saw</h4>
-          <ul className="review-gd-theirs">
-            {recap.theirCards.map((card) => (
-              <li key={card.name}>
-                <CardLink cardName={card.name} previewOnly />
-                {card.plays > 1 ? <small>×{card.plays}</small> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       {note ? (
         <section className="review-gd-section" aria-labelledby="review-gd-note">

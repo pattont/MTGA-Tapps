@@ -16865,7 +16865,7 @@ select:not([multiple]):not([size]) {
 .deck-manager-modal.review-gd-modal[open] {
   display: flex;
   flex-direction: column;
-  width: min(1060px, calc(100% - 40px));
+  width: min(1240px, calc(100% - 40px));
   max-height: calc(100dvh - 40px);
   padding: 22px 0 0;
   overflow: hidden;
@@ -16958,11 +16958,13 @@ select:not([multiple]):not([size]) {
   color: var(--text);
 }
 
-/* Seven columns whatever the dialog's width, so a seven-card hand is always one
-   row (a fixed card size wrapped the seventh once the body had a scrollbar). */
+/* Nine columns whatever the dialog's width, as their cards below: a hand is
+   always one row (a fixed card size wrapped the seventh once the body had a
+   scrollbar), at the same card size, and the hand leaves room above the fold
+   for what the opponent showed. */
 .review-gd-hand {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -17058,27 +17060,92 @@ select:not([multiple]):not([size]) {
   padding: 4px 12px 12px;
 }
 
-.review-gd-theirs {
-  display: flex;
-  flex-wrap: wrap;
+/* Their cards: nine columns whatever the dialog's width (a grid, never a fixed
+   card size: a scrollbar must not wrap the last of a row), each picture with
+   its line under it. */
+.review-gd-theirs-part {
+  display: grid;
   gap: 8px;
+  min-width: 0;
+}
+
+.review-gd-theirs-part h5 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.review-gd-theirs-part h5 span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.review-gd-theirs {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 12px 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .review-gd-theirs li {
-  display: inline-flex;
-  align-items: baseline;
+  display: grid;
   gap: 5px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.82rem;
+  min-width: 0;
 }
 
-.review-gd-theirs small {
-  color: var(--subtle);
+.review-gd-theirs .review-gd-hand-card {
+  display: block;
+  min-width: 0;
+  cursor: zoom-in;
+}
+
+.review-gd-theirs .review-gd-card,
+.review-gd-theirs .review-gd-card img,
+.review-gd-theirs .review-gd-card .so-card-name {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  aspect-ratio: 488 / 680;
+}
+
+.review-gd-theirs .review-gd-card img,
+.review-gd-theirs .review-gd-card .so-card-name {
+  border-radius: 6px;
+}
+
+.review-gd-theirs .review-gd-card .so-card-name {
+  font-size: 0.7rem;
+}
+
+.review-gd-caption {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-gd-lands {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+.review-gd-lands-label {
+  margin-right: 8px;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.review-gd-lands small {
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -17181,6 +17248,11 @@ select:not([multiple]):not([size]) {
   .review-gd-hand {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
+  }
+
+  .review-gd-theirs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px 6px;
   }
 
   .review-gd-modal .deck-manager-modal-heading {

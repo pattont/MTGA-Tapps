@@ -40,13 +40,15 @@ holds only **Back to dashboard**; the Review tile stays lit while you are on it.
     game's saved answer as the game page shows it, with Show the full answer,
     Add to my note and Ask again; or, with no answer yet and a provider set up,
     **Ask the AI Coach** with its cost first, which reads the card's note; see
-    [AI Coach](AI_COACH.md)), the kept hand as cards, seven to a row (mulligans
-    in words), life by
+    [AI Coach](AI_COACH.md)), the kept hand as cards (mulligans in words),
+    **Their cards** (every card they cast, as pictures in the order they came
+    with the turn under each and how often they cast it; their lands on one
+    line; and **Revealed, not cast**: cards they discarded or milled, exiled
+    from their hand or library, or were seen drawing, each saying how), life by
     turn, the **Timeline** (the game page's own: one block a turn under its
     header, each line with its time; its search and filters sit in one compact
     row; point at a card name to see the card; a line's time opens the replay
-    there in a new tab), their cards you saw (not lands, most played first, up
-    to 10) and your note. A game with no log keeps the rest and says so. At the
+    there in a new tab) and your note. A game with no log keeps the rest and says so. At the
     foot: the same reason chips and Nothing to learn (a pick shows on the card
     behind it at once), **Open game page**, **Share** and **Watch replay**. It
     reads the game page's own data when it opens, and shows no player's name,
@@ -154,11 +156,18 @@ at the start of that turn.
 
 ## The reasons
 
-On a loss: Misplay, Missed lethal, Bad keep, Mana screw, Flood, Bad matchup,
-Unlucky, Tilted, and Sideboarding (best-of-three games only). On a win: Played
-well, Great win, Good matchup, Got lucky, Opponent misplayed, Opponent mana
-trouble, and Sideboarding (best-of-three only). The tracker suggests nothing on
-a win: it cannot see your opponent's draws.
+On a loss: Attacks and blocks, Bad keep, Bad matchup, Card and life management,
+Flood, Mana management, Mana screw, Misclick, Misplay, Missed lethal, Play
+sequencing, Reading the opponent, Rushing, Sideboarding (best-of-three games
+only), Tilted, Unlucky, and Use of removal. On a win: Attacks and blocks, Card and
+life management, Good matchup, Got lucky, Great win, Mana management, Opponent
+mana trouble, Opponent misplayed, Play sequencing, Played well, Reading the
+opponent, Sideboarding (best-of-three only), and Use of removal. The six that
+name a part of the game rather than a mistake are on both lists; what you pick
+on a win counts with your wins only. Each list is alphabetical, with your own
+reasons after it, alphabetical too. A reason of your own that one of these now
+names is offered once, as the built-in one; the games you gave it keep it. The tracker suggests nothing on a win: it cannot see your opponent's
+draws.
 
 **Your own reason** adds one in your words (1 to 30 characters, at most 50 of
 them): as you type, the page offers a reason you already have, or one of your

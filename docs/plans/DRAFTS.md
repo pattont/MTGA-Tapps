@@ -44,6 +44,7 @@ pool) to the last game.
 | --- | --- | --- |
 | Pack shown, player draft (Premier, Traditional) | `[UnityCrossThreadLogger]Draft.Notify {...}` | `draftId`, `SelfPack`, `SelfPick` (from 1), `PackCards` (comma-joined Arena ids) |
 | Pick, player draft | `==> EventPlayerDraftMakePick {"id", "request": "<JSON text>"}` | `DraftId`, `GrpIds` (a list; two in Pick-Two), `Pack`, `Pick` |
+| Pack and pick together, player draft | a `LogBusinessEvents` line whose JSON has `PickGrpId` | `DraftId`, `EventId`, `PackNumber`, `PickNumber`, `CardsInPack`, `PickGrpId`, `AutoPick`, `TimeRemainingOnPick` |
 | First pack and state, bot draft (Quick) | `BotDraftDraftStatus` | `EventName`, `DraftStatus`, `PackNumber`, `PickNumber` (from 0), `DraftPack`, `PickedCards` |
 | Pick and next pack, bot draft | `BotDraftDraftPick` request and answer | `PickInfo.CardIds` (or `CardId`), `PackNumber`, `PickNumber`; the answer carries the next `DraftPack` |
 | Draft finished | `DraftCompleteDraft`, or a course with `CurrentModule` `DeckSelect`, or `DraftStatus` `Completed` | the course, with `CardPool` |
@@ -51,6 +52,13 @@ pool) to the last game.
 | Run state | `EventGetCoursesV2` answer | `Courses[]`: `CourseId`, `InternalEventName`, `CurrentModule`, `CurrentWins`, `CurrentLosses`, `CardPool`, `CourseDeck`, `CourseDeckSummary` |
 | Deck submitted | `==> EventSetDeckV3` (already read by `deck_capture`) | `EventName`, `Summary.DeckId`, `Deck` piles |
 | Run over | `EventClaimPrize` | the event name |
+
+A second reference, read 2026-12-10: 17Lands' open-source uploader
+(`github.com/rconroy293/mtga-log-client`, GPL v3) is kept working against live Arena logs
+and reads these same lines, under the keys `Event_Join`, `BotDraft_DraftPick`,
+`Event_SetDeck`, `Event_GetCourses` and `Event_ClaimPrize`; a bot-draft pack is any JSON
+with `DraftStatus` `PickNext`. It is where the `LogBusinessEvents` row above comes from.
+Read it beside the real logs in Stage 0. It is still a report, not our own evidence.
 
 Open questions for Stage 0, each answered from a real log before Stage 1 is finished:
 whether pack 1 pick 1 of a player draft arrives as `Draft.Notify` or inside another
@@ -101,7 +109,8 @@ deck's id ever changes inside one run.
 10. **No setting.** Drafts are saved like games. No network request is added: card names
    and types come from Arena's local card database, pictures from the existing image
    path.
-11. **Out of this plan** (each a later plan of its own): card ratings from public data, a
+11. **Out of this plan** (each a later plan of its own): card ratings from public data
+    and sending games to 17Lands (planned in [Draft data in and out](DRAFT_DATA.md)), a
     pick helper in the in-game overlay during a draft, an AI Coach draft review, a
     shareable draft image, and the Stream Kit's event-run widget (`STREAMING.md` already
     lists it; it should read these tables when built).

@@ -2,7 +2,7 @@
   <a href="https://tappstracker.com">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
-      <img src="docs/images/hero-light.svg" alt="Tapps Tracker — track every MTG Arena game, entirely on your machine" width="760">
+      <img src="docs/images/hero-light.svg" alt="Tapps Tracker: Free MTGA Tracker. Track every game, entirely on your machine" width="760">
     </picture>
   </a>
 </p>

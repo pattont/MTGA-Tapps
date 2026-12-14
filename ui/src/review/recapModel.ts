@@ -5,12 +5,28 @@
  * what this returns. The timeline is the game page's own (`TimelineList`
  * over `timeline`), with both players' names taken out first.
  */
-import type { GameDetail, GameShare, GameTimelineRow } from '../api';
+import type { GameDetail, GameShare, GameTimelineRow, OpponentVisibleCardRow } from '../api';
 import { lifeSeries } from '../ai/secondOpinion';
 import { replaceOpponentName } from '../share/names';
 
-/** The most of their cards the recap lists. */
-export const THEIR_CARDS_SHOWN = 10;
+/** One of the opponent's cards as the recap draws it: a picture with a line under it. */
+export interface TheirCard {
+  name: string;
+  /** The turn it was first seen (cast, played or revealed), when the tracker knows. */
+  turn: number | null;
+  /** The words under the picture: "Turn 3 · ×2", "Milled on turn 4", "Discarded ×2". */
+  caption: string;
+}
+
+/** What the opponent showed in the game, in the order it came. */
+export interface TheirCards {
+  /** Nonland cards they cast. */
+  played: TheirCard[];
+  /** Lands they played, by name, with how many. */
+  lands: { name: string; count: number }[];
+  /** Cards shown without being cast: discarded, milled, exiled, a revealed draw. */
+  revealed: TheirCard[];
+}
 
 export interface RecapHand {
   /** The kept hand, in hand order. */
@@ -31,7 +47,7 @@ export interface GameRecap {
   life: RecapLifePoint[];
   /** The game page's timeline rows with no player's name left in them. */
   timeline: GameTimelineRow[];
-  theirCards: { name: string; plays: number }[];
+  theirCards: TheirCards;
   /** Picture urls by card name, from `/api/game/share` (empty when it did not answer). */
   images: Record<string, string>;
   note: string;
@@ -87,11 +103,7 @@ export function gameRecap(detail: GameDetail, share: GameShare | null): GameReca
     .filter(Boolean);
   const hand = keptCards.length ? { kept: keptCards, label: keptLabel(keptCards.length, player.mulligans) } : null;
 
-  const theirCards = (detail.opponent_cards ?? [])
-    .filter((card) => card.played_count > 0 && !isLand(card) && !/^Card #\d+$/u.test(card.display_name))
-    .sort((a, b) => b.played_count - a.played_count || a.display_name.localeCompare(b.display_name))
-    .slice(0, THEIR_CARDS_SHOWN)
-    .map((card) => ({ name: card.display_name, plays: card.played_count }));
+  const theirCards = theirCardsOf(detail.opponent_cards ?? []);
 
   const images: Record<string, string> = {};
   for (const [name, card] of Object.entries(share?.cards ?? {})) {
@@ -106,6 +118,66 @@ export function gameRecap(detail: GameDetail, share: GameShare | null): GameReca
     images,
     note: (detail.annotation?.note ?? '').trim(),
   };
+}
+
+const times = (count: number) => (count > 1 ? ` ×${count}` : '');
+
+/** The first turn a card was cast or played, else first seen; null when neither is known. */
+function firstTurn(card: OpponentVisibleCardRow): number | null {
+  const played = (card.turns_played ?? []).filter((turn) => Number.isFinite(turn));
+  if (played.length) return Math.min(...played);
+  return typeof card.first_seen_turn === 'number' ? card.first_seen_turn : null;
+}
+
+function byTurn(a: TheirCard, b: TheirCard): number {
+  return (a.turn ?? Number.POSITIVE_INFINITY) - (b.turn ?? Number.POSITIVE_INFINITY) || a.name.localeCompare(b.name);
+}
+
+/** The ways a card was shown without being cast, in words ("Milled ×2 · Discarded"). */
+function revealedWords(card: OpponentVisibleCardRow): string {
+  return [
+    card.discarded_count ? `Discarded${times(card.discarded_count)}` : null,
+    card.milled_count ? `Milled${times(card.milled_count)}` : null,
+    card.exiled_count ? `Exiled${times(card.exiled_count)}` : null,
+    card.drawn_count ? `Seen drawn${times(card.drawn_count)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * The opponent's cards the tracker saw, as the game page's Opponent Deck
+ * splits them: what they cast (every nonland card, by the turn it first came),
+ * their lands as one line, and what was revealed without being cast. A card
+ * cast and later discarded is in both. "Card #N" (a card the tracker could not
+ * name) is left out.
+ */
+export function theirCardsOf(rows: readonly OpponentVisibleCardRow[]): TheirCards {
+  const named = rows.filter((card) => card.display_name && !/^Card #\d+$/u.test(card.display_name));
+  const played = named
+    .filter((card) => card.played_count > 0 && !isLand(card))
+    .map((card) => {
+      const turn = firstTurn(card);
+      const plays = card.played_count > 1 ? `×${card.played_count}` : '';
+      return { name: card.display_name, turn, caption: turn !== null ? [`Turn ${turn}`, plays].filter(Boolean).join(' · ') : `Cast${times(card.played_count)}` };
+    })
+    .sort(byTurn);
+  const lands = named
+    .filter((card) => card.played_count > 0 && isLand(card))
+    .map((card) => ({ card, turn: firstTurn(card) }))
+    .sort((a, b) => (a.turn ?? Number.POSITIVE_INFINITY) - (b.turn ?? Number.POSITIVE_INFINITY) || a.card.display_name.localeCompare(b.card.display_name))
+    .map(({ card }) => ({ name: card.display_name, count: card.played_count }));
+  const revealed = named
+    .map((card) => ({ card, words: revealedWords(card) }))
+    .filter(({ words }) => words)
+    .map(({ card, words }) => {
+      const turn = typeof card.first_seen_turn === 'number' ? card.first_seen_turn : null;
+      // The first sighting is the reveal only for a card never cast and shown one way, once.
+      const single = card.played_count === 0 && turn !== null && !/×| · /u.test(words);
+      return { name: card.display_name, turn, caption: single ? `${words} on turn ${turn}` : words };
+    })
+    .sort(byTurn);
+  return { played, lands, revealed };
 }
 
 /**

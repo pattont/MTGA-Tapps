@@ -271,7 +271,15 @@ describe('Game details', () => {
       expect(link.getAttribute('href')).toMatch(/^#\/replay\/a1\?row=/u);
       expect(link).toHaveAttribute('target', '_blank');
     }
-    expect(within(dialog).getByRole('heading', { name: 'Their cards you saw' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Their cards' })).toBeInTheDocument();
+    // What they cast, as pictures in the order they came, and their lands on one line.
+    const cast = within(dialog).getByRole('list', { name: 'Cards they cast' });
+    expect(within(cast).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Lightning StrikeCast ×2',
+      'Monastery SwiftspearCast',
+    ]);
+    expect(within(dialog).getByText('Lands')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('list', { name: /revealed without being cast/u })).toBeNull();
     expect(within(dialog).getByText('Should have held the removal.')).toBeInTheDocument();
     expect(dialog.textContent).not.toContain(PLAYER_NAME);
     expect(dialog.textContent).not.toContain(OPPONENT_NAME);
