@@ -17521,8 +17521,8 @@ select:not([multiple]):not([size]) {
   margin-top: 0;
 }
 
-/* Your take: the reasons, the note at full width, then Tags, the save status
-   and Bookmarks on one wrapping row; the open list takes a row of its own. */
+/* Your take: the reasons, the note at full width, then Bookmarks and the
+   save status on one wrapping row; the open list takes a row of its own. */
 .coach-take .game-reasons {
   padding: 0;
 }
@@ -17547,22 +17547,9 @@ select:not([multiple]):not([size]) {
   gap: 8px 14px;
 }
 
-.coach-tags-label {
-  display: flex;
-  flex: 1 1 300px;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.coach-tags-label input {
-  flex: 1 1 auto;
-  min-width: 0;
-  font: inherit;
-  font-size: 0.86rem;
+/* Edit reasons: at the end of the chips' own row, out of the way. */
+.game-reasons-edit {
+  margin-left: auto;
 }
 
 /* Empty, the save status stays in the page (so Saved is announced) but takes no room. */
@@ -18305,4 +18292,578 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   .brawl-summary[data-cards] {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* --- Settings → Review reasons: every reason of a side as a row, with its
+   games, a Shown switch, Rename and Delete. Gold is what the player made. --- */
+
+.reasons-settings {
+  display: grid;
+  gap: 14px;
+  margin: 12px 16px 16px;
+  container-type: inline-size;
+}
+
+.reasons-settings > .settings-hint,
+.reasons-settings > p {
+  margin: 0;
+}
+
+.reasons-settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.reasons-settings-note {
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-strong) 40%, var(--border));
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.86rem;
+}
+
+.reasons-group {
+  display: grid;
+  gap: 8px;
+}
+
+.reasons-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.reasons-group-head h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.reasons-group-head h4 b {
+  margin-left: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* Two lists side by side, each read downwards. */
+.reasons-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px 12px;
+}
+
+.reasons-grid ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container (max-width: 900px) {
+  .reasons-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.reason-row {
+  display: grid;
+  gap: 10px;
+  padding: 9px 10px 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-strong);
+}
+
+.reason-row-open {
+  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--border));
+}
+
+.reason-row-deleting {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+
+.reason-row-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 66px auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+
+/* The name, then what it is on the same line; a long name sends the tag under it. */
+.reason-row-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+  min-width: 0;
+}
+
+/* A long name takes a second line: never cut short. */
+.reason-name {
+  min-width: 0;
+  color: var(--text);
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.reason-row-off .reason-name {
+  color: var(--muted);
+}
+
+.reason-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.reason-tag {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.reason-tag-own {
+  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--border));
+  color: var(--accent-strong);
+}
+
+/* The games that have it: the number, its word, and a bar against the side's most used. */
+.reason-row-games {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 3px 5px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.reason-row-games b {
+  color: var(--text);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reason-bar {
+  display: block;
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.reason-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-strong);
+}
+
+.reason-row .settings-switch {
+  flex: none;
+  justify-self: end;
+  min-width: 84px;
+}
+
+.reason-row-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.reason-icon-button {
+  display: inline-grid;
+  width: 30px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.reason-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.reason-icon-button:hover:not(:disabled),
+.reason-icon-button[aria-expanded='true'] {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.reason-icon-delete:hover:not(:disabled),
+.reason-icon-delete[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+  color: var(--danger);
+}
+
+.reason-icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.reason-icon-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* One gold edge on a focused box, in place of its border: never two. */
+.reason-input:focus-visible,
+.reason-select:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -1px;
+}
+
+/* What a row has open under it: the rename box, or a question with its two buttons. */
+.reason-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 4px 3px 0;
+  border-top: 1px solid var(--border);
+}
+
+.reason-panel p {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.reason-panel .reason-panel-wait {
+  color: var(--muted);
+}
+
+.reason-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.reason-delete-button {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+  color: var(--danger);
+}
+
+.reason-delete-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.reasons-deleted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.reasons-deleted-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.reasons-add {
+  display: grid;
+  gap: 6px;
+}
+
+.reasons-add label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.reasons-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.reasons-add-row .reason-input {
+  flex: 0 1 320px;
+}
+
+.reasons-add-row .review-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.reasons-add-count {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.reasons-said {
+  position: sticky;
+  bottom: 14px;
+  z-index: 2;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.reasons-said:not(:has(.reasons-undo, .reasons-status-done, .reasons-error)) {
+  display: none;
+}
+
+.reasons-status:empty {
+  display: none;
+}
+
+.reasons-undo,
+.reasons-status-done,
+.reasons-settings .reasons-error {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+  color: var(--text);
+  font-size: 0.88rem;
+  pointer-events: auto;
+}
+
+.reasons-undo {
+  padding-right: 8px;
+}
+
+.reasons-status-done {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  color: var(--success);
+  font-weight: 650;
+}
+
+.reasons-settings .reasons-error {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  color: var(--danger);
+  font-weight: 650;
+}
+
+/* The Review page, once after the update: your tags are now reasons. */
+.review-tags-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-strong) 40%, var(--border));
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.review-tags-note p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.review-tags-note b {
+  color: var(--text);
+}
+
+.review-tags-note-link {
+  color: var(--accent-strong);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.review-tags-note-close {
+  display: inline-grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.review-tags-note-close:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.review-tags-note-close:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.review-tags-note-close svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The (?) beside a card's collapse button, and the Review reasons help it opens. */
+.section-help-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.deck-manager-modal.reasons-help-modal {
+  width: min(920px, calc(100% - 40px));
+}
+
+.reasons-help-modal .deck-manager-modal-heading {
+  margin-bottom: 12px;
+}
+
+.reasons-help {
+  display: grid;
+  gap: 10px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.reasons-help p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.reasons-help b {
+  color: var(--text);
+}
+
+.reasons-help h4 {
+  margin: 6px 0 0;
+  color: var(--accent-strong);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.reasons-help-rows {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.reasons-help-rows > div {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 14px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.reasons-help-rows > div:first-child {
+  border-top: 0;
+}
+
+.reasons-help-rows dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  align-self: start;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.reasons-help-rows dt svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.reasons-help-rows dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.reasons-help-steps {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--muted);
+}
+
+.reasons-help-steps li::marker {
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.reasons-help-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* A reason of yours that looks like another: said on a line under its row, with the merge beside it. */
+.reason-alike {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.reason-alike b {
+  color: var(--text);
+}
+
+.reason-alike .review-link-button {
+  color: var(--accent-strong);
+}
+
+.reason-panel-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.reason-select {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 0.88rem;
 }

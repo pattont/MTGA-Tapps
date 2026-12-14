@@ -164,13 +164,13 @@ describe('Game Detail: Bookmarks', () => {
   it('shows nothing with no replay and no bookmarks, or on a database without the table', async () => {
     stub([], { replay: 'unavailable' });
     const { unmount } = render(<GameDetailPage gameId="g1" />);
-    await screen.findByRole('heading', { name: 'Notes & Tags' });
+    await screen.findByRole('heading', { name: 'Notes & Reasons' });
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/replay-bookmarks?game_id=g1', expect.anything()));
     expect(screen.queryByText(/Bookmark moments/)).toBeNull();
     unmount();
     stub(MARKS, { ready: false });
     render(<GameDetailPage gameId="g1" />);
-    await screen.findByRole('heading', { name: 'Notes & Tags' });
+    await screen.findByRole('heading', { name: 'Notes & Reasons' });
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/replay-bookmarks?game_id=g1', expect.anything()));
     expect(screen.queryByText(/Bookmark/)).toBeNull();
   });

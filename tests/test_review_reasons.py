@@ -352,7 +352,7 @@ def test_settings_restore_defaults_has_a_review_reasons_step(tmp_path, monkeypat
     monkeypatch.setattr(
         overlay_launcher,
         "get_manager",
-        lambda: SimpleNamespace(available=False, enabled=False, panels="both"),
+        lambda: SimpleNamespace(available=False, enabled=False, panels="both", minimized="rail"),
     )
     status, body = settings_api.handle_post(
         "/api/settings/restore-defaults", {"confirm": True}, db_path

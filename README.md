@@ -873,7 +873,9 @@ next to what the tracker saw on its own, against the period before. A
 opens on the wins the tracker picks out as worth a look, with reasons of their
 own. An **Opp** color picker narrows either side to games against one color
 combination. Game Detail's **Your take** has the same reasons, and both list
-the moments you bookmarked in the game's replay. The [Review guide](docs/REVIEW.md) covers what counts as
+the moments you bookmarked in the game's replay. Every reason can be renamed,
+hidden, deleted or added in **Settings → Review reasons**, for losses and for
+wins. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
 
 ![Review, losses: one mark per loss, a card per loss with reasons to click, and What repeats beside them](docs/images/review.png)
@@ -909,7 +911,7 @@ sends, and to which provider and model; **What is sent** shows the exact text.
 A model on your computer is free. Prices come from public price lists the app
 looks up itself, and **Settings → AI** shows this month's total and every
 request. The players are written as "You" and "Opponent": your name and your
-opponent's are taken out of your notes, tags and deck names, and if one is
+opponent's are taken out of your notes, reasons and deck names, and if one is
 still there nothing is sent.
 
 It is optional. **Settings → AI** has one switch that turns every AI feature
@@ -937,7 +939,7 @@ newest 10, 25, 50 or 100. Page 1 has your record, what stands out, your
 matchups and draw quality; for one deck, its deck list (type counts, a mana
 curve and every card by type) follows, then Combat & Resources (the deck page's
 per-game averages for you and your opponent); then every win and loss (or only
-the wins, or only the losses) with your notes and tags, a Best-of-3 match's
+the wins, or only the losses) with your notes and reasons, a Best-of-3 match's
 games together, and a turn-by-turn table for each game when ticked. It can
 include your saved AI Coach answers.
 

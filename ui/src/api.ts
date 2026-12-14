@@ -1768,13 +1768,13 @@ export async function fetchAllGames(
 export async function saveGameAnnotation(
   gameId: string,
   note: string,
-  tags: string[],
   signal?: AbortSignal,
 ): Promise<GameAnnotation> {
+  // The note alone: the Tags line is gone (tags became review reasons).
   const response = await fetch('/api/game/annotation', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ game_id: gameId, note, tags }),
+    body: JSON.stringify({ game_id: gameId, note }),
     signal,
   });
   if (!response.ok) {
@@ -1792,15 +1792,15 @@ export async function saveGameAnnotation(
 }
 
 /**
- * The note and tags sent as the page is left: a keepalive request the browser
+ * The note sent as the page is left: a keepalive request the browser
  * finishes after the page has gone. Best effort, nothing is read back.
  */
-export function saveGameAnnotationOnLeave(gameId: string, note: string, tags: string[]): void {
+export function saveGameAnnotationOnLeave(gameId: string, note: string): void {
   try {
     void fetch('/api/game/annotation', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ game_id: gameId, note, tags }),
+      body: JSON.stringify({ game_id: gameId, note }),
       keepalive: true,
     }).catch(() => undefined);
   } catch {

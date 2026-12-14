@@ -144,7 +144,7 @@ it('ticks a Best-of-3 whole from its match row in edit mode and deletes after th
   // Every game of the ticked match goes to the tracker (which would add any it lacks).
   expect([...vi.mocked(previewGameDelete).mock.calls[0][0]].sort()).toEqual(['g1', 'g2']);
   expect(within(dialog).getByText(/A Best-of-3 match is deleted whole, so 1 more game of that match is included/)).toBeInTheDocument();
-  expect(within(dialog).getByText(/Also deleted: your notes and tags on 1 game\./)).toBeInTheDocument();
+  expect(within(dialog).getByText(/Also deleted: your notes on 1 game\./)).toBeInTheDocument();
   expect(within(dialog).getByText(/A backup of the tracker/)).toBeInTheDocument();
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
   expect(deleteGames).not.toHaveBeenCalled();

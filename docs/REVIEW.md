@@ -17,7 +17,7 @@ holds only **Back to dashboard**; the Review tile stays lit while you are on it.
   address (`#/review?result=wins&deck=...&format=...&days=7|90|all`; `result`
   is left out for the losses), so a link opens the same view.
 - **Your losses.** How many losses of the period are reviewed, one mark per
-  loss from the oldest to the newest (gold: a reason, note, tags or bookmark; grey:
+  loss from the oldest to the newest (gold: a reason, note or bookmark; grey:
   Nothing to learn; outlined: to review; dashed: a quick concession), **Left to
   review** with the date of the oldest, and **Reviewed this week** (the last 7
   calendar days, whatever the period) with the date of your last review.
@@ -71,10 +71,9 @@ holds only **Back to dashboard**; the Review tile stays lit while you are on it.
   - **You said**: each reason's losses in the period, the change against the
     same number of days before it, and a bar per week (the newest 12 weeks).
     Pick a row to list those losses on the Reviewed tab. **Manage reasons**
-    hides or shows your own reasons. Before you pick any reason, this half
-    shows three separate blocks: a short message, **A note without a reason**
-    (your notes that have no reason yet, with the chips) and **Your older tags,
-    grouped**, each with **Add as a reason**.
+    opens Settings → Review reasons (below). Before you pick any reason, this
+    half shows a short message and **A note without a reason** (your notes
+    that have no reason yet, with the chips).
   - **The tracker saw**: the deck you lost to most (with a link to its matchup
     page), losses after two losses in a row in the same sitting, conceded by
     turn 6, after a mulligan, mana screw, flood and land streak, and your loss
@@ -114,9 +113,9 @@ never owed, so the wins side counts nothing as left to review.
 ## What counts as reviewed
 
 A loss (or a win) is reviewed when it has a reason, is marked **Nothing to
-learn**, has a note or tags (from the game page or this page), or has a
+learn**, has a note (from the game page or this page), or has a
 bookmark in its replay (below). A bookmark marks it as a note does: the
-strip's gold mark, "Reason, note, tags or bookmark".
+strip's gold mark, "Reason, note or bookmark".
  Picking a
 reason takes Nothing to learn off; marking Nothing to learn leaves the reasons
 alone. A draw takes no reason.
@@ -136,7 +135,7 @@ changes the note and the cross removes it. Removing asks nothing and offers
 **Undo** for a few seconds. A game holds at most 50. The exported video never
 shows the pins or the button.
 
-The game page's **AI Coach & Notes** (or **Notes & Tags** with the AI Coach
+The game page's **AI Coach & Notes** (or **Notes & Reasons** with the AI Coach
 off) folds a game's bookmarks into one **Bookmarks (N)** line in Your take; it
 opens their list with their turn, time and note, each with **Open in replay**
 (it comes back to the section, with the list open) and **Remove**; a game with
@@ -170,25 +169,79 @@ names is offered once, as the built-in one; the games you gave it keep it. The t
 draws.
 
 **Your own reason** adds one in your words (1 to 30 characters, at most 50 of
-them): as you type, the page offers a reason you already have, or one of your
-older tags, before a new one. Two spellings that differ only in case, spaces or
-punctuation are the same reason ("Mana-Screw" is Mana screw). A reason added on
-a loss is offered on losses, one added on a win on wins; adding a loss reason
-from a win (or the other way round) offers it on both. A hidden own reason
-stays on its games and is still counted; adding it again shows it again.
-Hiding a reason hides it on both sides.
+them): as you type, the page offers a reason you already have before a new
+one. Two spellings that differ only in case, spaces or punctuation are the same
+reason ("Mana-Screw" is Mana screw). A reason added on a loss is shown on
+losses, one added on a win on wins; adding a loss reason from a win (or the
+other way round) shows it on both.
 
-Older free-text tags are never changed: **Add as a reason** gives the reason to
-every loss holding one of the group's tags.
+### Editing the reasons
+
+**Settings → Review reasons** (after the AI cards) is where every reason is
+edited, the built-in ones and your own. **Manage reasons** on this page and
+**Edit reasons** on the game page open it, and the **(?)** at the card's top
+right explains each control and how to tidy the reasons made from your tags. A **Losses | Wins** switch picks the side, and each reason
+of that side is a row with the games that have it:
+
+- **Shown** switches the reason on or off for that side only. A hidden reason
+  stays on the games that have it and is still counted here; it is just no
+  longer offered. Your own reasons are listed for losses and for wins, off on a
+  side you never added them to. A built-in reason is listed on its own sides
+  (Flood is never a win reason).
+- **Rename** changes its name everywhere: the list, every game that has it and
+  What repeats. A name another reason already has asks first ("Flood already
+  exists. Move SUPERFLOOD's 1 loss to Flood?") and then merges the two.
+- **Merge** moves a reason's games onto another reason you pick from a list
+  and takes the first one off the list: the quick way to fold a reason used on
+  one game into one you already have. A reason of yours whose name looks like
+  another's says so under its row ("Similar to Flood") with **Merge into
+  Flood** beside it, and the **Look alike** filter lists those rows. Nothing is
+  merged until you confirm.
+- **Delete** takes the reason off the list and off every game that has it. The
+  confirmation says how many games, and how many of them go back to To review.
+  **Undo** is offered for ten seconds. Deleting Flood or Mana screw also stops
+  the tracker suggesting it. A deleted built-in reason is listed under the rows
+  with **Add back**; it returns without the games it was removed from.
+- **Add a reason** at the foot adds one for the side shown.
+
+A renamed built-in reason is still the same reason to the tracker: a renamed
+Flood is still suggested on a flood game. Settings → **Restore defaults** gives
+the built-in reasons their names back, shows them again and returns the deleted
+ones; the reasons you added are not touched.
+
+### Tags became reasons
+
+Until this version the game page had a **Tags** line beside the reasons. Tags
+were never counted, and the reasons do what they were for, so the line is gone
+and the update turned every tag you wrote into a reason, once:
+
+- A tag that matched a reason of that game's side (ignoring case, spaces and
+  punctuation: "MANASCREW" is Mana screw) gave the game that reason.
+- Every other tag became a reason of your own, marked **From your tags** in
+  Settings. On each side it is shown when three or more games of that side had
+  the tag, and hidden under that, so one-off tags do not fill the chips. A
+  hidden one is still on its games and still counted.
+- A tag that could not be a reason went into the game's note as a last line,
+  "Tags: ...": a tag on a draw or an unfinished game, one over 30 characters,
+  one naming the other side's built-in reason, and any past the limit of 50
+  reasons of your own.
+
+The Review page says once how many there are, with a link to Settings, where
+the **From your tags** filter lists them to rename, merge, show or delete,
+and **Look alike** picks out the ones that resemble another reason. The
+text of your old tags is still in the database, untouched.
 
 ## Where it is stored
 
 In the tracker's own database, on this computer: `game_reasons` (the reasons
 picked on each game), `game_review_state` (Nothing to learn) and
-`review_reasons` (your own reasons, each with the side it is offered on,
-added by the database update in migration 47; until the tracker has opened the
-database once, the wins offer their starter reasons only). A note saved here is the game's note, the
-same one Game Detail shows; your tags stay as they were. The tables come with
+`review_reasons` (your own reasons, each with a Shown switch per side),
+`review_builtin_reasons` (the built-in reasons you changed) and
+`review_reason_renames` (every rename and delete, so a backup from before it
+does not bring an old name or a deleted reason back). The last two and the
+switches come with the database update in migration 51: until the tracker has
+opened the database once, the reasons can be picked but not edited. A note saved here is the game's note, the
+same one Game Detail shows. The tables come with
 the tracker's database update (migration 46): on a database the tracker has
 not opened since, the page still shows your losses and the tracker's half, and
 says to restart the tracker before reasons can be picked.
@@ -198,11 +251,13 @@ the moment, its turn and time, the note and when it was made. Without the table
 (a database the tracker has not opened since) the replay shows no Bookmark
 button and the pages list none.
 
-Backups carry all four (a merge adds what you do not have; your own list and
-its hidden marks win, and a reason that is a loss reason here and a win reason
-in the backup is offered on both; a backup's bookmarks are added to the same
+Backups carry all of it (a merge adds what you do not have; a reason of yours
+is shown on a side when either database shows it there, a reason you renamed
+or deleted here stays that way, and an older backup's tags become reasons as
+yours did; a backup's bookmarks are added to the same
 games, each found again among this database's event rows, and one already here
 is not added twice). **Reset tracker data** deletes the reasons, the Nothing to
-learn marks and the bookmarks with the games, and keeps your own reasons. Picked
-reasons also appear beside a game's tags in the deck report and in what the
+learn marks and the bookmarks with the games, and keeps your list of reasons
+(the ones you added and your changes to the built-in ones). Picked reasons
+also appear with a game's note in the deck report, the game's PDF and what the
 AI Coach reads. Nothing on this page is sent anywhere.

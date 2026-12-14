@@ -11,7 +11,7 @@ in [the plans index](plans/INDEX.md).
 - **Game review.** An AI opinion on one finished game, a win or a loss. It lives in Game
   Detail's **AI Coach & Notes** section (the sidebar's **Coaching**), just above the
   Timeline: one column at one width, the **AI Coach** part first, then a rule and **Your
-  take** (what decided it, your note, tags, and the game's bookmarks folded into one
+  take** (what decided it, your note, and the game's bookmarks folded into one
   **Bookmarks (N)** line that opens their list). There is one text box, your note
   ("What do you think happened? The AI Coach reads this when you ask."): **✦ Ask the AI
   Coach** saves the note if it changed, then sends its words as the question when they
@@ -24,10 +24,10 @@ in [the plans index](plans/INDEX.md).
   the rest, remembered in the browser (`tapps.aiCoach.fullAnswer`): Key moments (the life
   race and one card per moment, each with **Show in timeline** and **Replay turn N**) or
   Written, what it could not see, and earlier answers. **Ask again** with its cost line
-  stays outside the fold. The note and tags save on their own (when a field loses focus
+  stays outside the fold. The note saves on its own (when the box loses focus
   with a change, before asking, when a takeaway is added, and as the page is left), with a
-  quiet "Saved" beside them; there is no Save button. With AI or Game review off the
-  section is **Notes & Tags** with Your take alone.
+  quiet "Saved" under it; there is no Save button. With AI or Game review off the
+  section is **Notes & Reasons** with Your take alone.
 - **AI sideboard plan.** On an opponent deck's page, **Sideboard guide** tab: **✦ Suggest a
   plan** (no plan yet) or **✦ Suggest changes** (a plan exists) asks for cards in and out
   for one of your decks against that opponent deck. Nothing becomes your plan until you
@@ -214,9 +214,9 @@ the exact text of both (`POST /api/ai-review/preview`).
   cards played, the opponent's cards, cards the log shows cast), from Arena's local card
   database, with Arena's `{oT}` / `{o2oW}` symbols written as `{T}` / `{2}{W}` (basic
   lands left out), and both Brawl commanders' at every cut level;
-- your note and tags for the game, and your question (at most 600 characters; the game
+- your note and the reasons you picked for the game, and your question (at most 600 characters; the game
   page sends the note's own words). When the question is the saved note (whitespace
-  collapsed, case ignored), the PLAYER'S NOTE block leaves the note out and keeps the tags,
+  collapsed, case ignored), the PLAYER'S NOTE block leaves the note out and keeps the reasons,
   so the same words are not sent twice (`ai_prompts.question_is_note`); the names check
   still reads both.
 
@@ -258,7 +258,7 @@ is one short block, lettered A (newest), B, C…:
 - your spells by the turn each was first cast (from the printed log; an older game without
   those rows lists the cards played, without turns);
 - the opponent's key cards (nonland, by plays);
-- your note and tags.
+- your note and the reasons you picked.
 
 ### Never sent
 
@@ -315,7 +315,7 @@ refused.
 - The printed log and the ending of a game review are the tracker's own text and are not
   scrubbed. They name the players only as "You" and "Opponent".
 
-The deck report uses the same rule for notes, tags and saved answers when it hides names.
+The deck report uses the same rule for notes, reasons and saved answers when it hides names.
 The game report uses the share dialog's rule (`ui/src/share/names.ts`) for its saved
 AI Coach answer, as it does for the note.
 
@@ -642,7 +642,7 @@ report reads saved answers); estimates, previews and jobs leave every cached pag
 
 `GET /api/coach-report?deck=&format=&days=&since=&until=&hide_names=1|0&reviews=1|0&results=losses|wins|both&newest=10|25|50|100` gives
 the report's data; nothing in it is written by an AI. With `hide_names` (the default) each
-loss's note, tags and opponent deck name have that game's names taken out; your own name
+loss's note, reasons and opponent deck name have that game's names taken out; your own name
 is always taken out.
 
 `results` says which games the report lists: the losses (the server's default when the

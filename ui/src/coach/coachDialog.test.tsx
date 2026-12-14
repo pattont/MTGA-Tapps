@@ -289,7 +289,7 @@ describe('CoachReportDialog', () => {
       const group = screen.getByRole('group', { name: 'Which games to list' });
       expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Both', 'Wins', 'Losses']);
       expect(screen.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('checkbox', { name: /Losses and wins, with your notes and tags/ })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /Losses and wins, with your notes and reasons/ })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'All games' })).toBeChecked();
     });
 
@@ -299,7 +299,7 @@ describe('CoachReportDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Losses' }));
       await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 19 losses');
       expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1');
-      expect(screen.getByRole('checkbox', { name: /Losses, with your notes and tags/ })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /Losses, with your notes and reasons/ })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'All losses' })).toBeChecked();
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Download PDF/ }));
@@ -313,7 +313,7 @@ describe('CoachReportDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Wins' }));
       await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 27 wins');
       expect(asked.at(-1)).toBe('/api/coach-report?deck=Gearwright+Artifacts+%28X%29&days=30&hide_names=1&reviews=1&results=wins');
-      expect(screen.getByRole('checkbox', { name: /Wins, with your notes and tags/ })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /Wins, with your notes and reasons/ })).toBeChecked();
       expect(screen.getByText('All 6, or only the 1 with notes')).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'All wins' })).toBeChecked();
       expect(screen.getByRole('checkbox', { name: /turn-by-turn table/ })).toBeChecked();
@@ -335,7 +335,7 @@ describe('CoachReportDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Both' }));
       await screen.findByText('Every game with this deck: 26 Oct – 23 Nov 2026 · 46 games, 27 wins, 19 losses');
       expect(asked.at(-1)).toContain('&results=both');
-      expect(screen.getByRole('checkbox', { name: /Losses and wins, with your notes and tags/ })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /Losses and wins, with your notes and reasons/ })).toBeChecked();
       expect(screen.getByText('All 25, or only the 3 with notes')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('radio', { name: 'Only those with notes' }));
       expect(screen.getByRole('radiogroup', { name: 'Which games' })).toBeInTheDocument();

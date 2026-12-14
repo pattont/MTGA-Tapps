@@ -66,7 +66,7 @@ describe('edit mode selection', () => {
   it('names what goes with the games, or nothing', () => {
     expect(attachedText({ notes: 0, bookmarks: 0, ai_answers: 0 })).toBeNull();
     expect(attachedText({ notes: 2, bookmarks: 1, ai_answers: 1, reasons: 0 })).toBe(
-      'your notes and tags on 2 games, 1 replay bookmark and 1 saved AI Coach answer',
+      'your notes on 2 games, 1 replay bookmark and 1 saved AI Coach answer',
     );
     expect(attachedText({ notes: 0, bookmarks: 0, ai_answers: 0, sideboard_plans: 1 })).toBe('1 sideboard plan');
   });

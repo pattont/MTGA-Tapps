@@ -21,26 +21,13 @@ export function questionFromNote(note: string): string {
   return text.length > 0 && text.length <= QUESTION_MAX ? text : '';
 }
 
-/** The Tags box as the tracker stores it: comma-separated, each trimmed, empties dropped. */
-export function parseTags(text: string): string[] {
-  return text
-    .split(',')
-    .map((tag) => tag.trim())
-    .filter(Boolean);
+/** The note as a save would store it, to tell whether anything changed. */
+export function storedNote(note: string): string {
+  return note.trim();
 }
 
-/** The note and tags as a save would store them, to tell whether anything changed. */
-export function storedForm(note: string, tags: string): { note: string; tags: string } {
-  return { note: note.trim(), tags: parseTags(tags).join(', ') };
-}
-
-export function annotationChanged(
-  draft: { note: string; tags: string },
-  saved: { note: string; tags: string },
-): boolean {
-  const now = storedForm(draft.note, draft.tags);
-  const before = storedForm(saved.note, saved.tags);
-  return now.note !== before.note || now.tags !== before.tags;
+export function noteChanged(draft: string, saved: string): boolean {
+  return storedNote(draft) !== storedNote(saved);
 }
 
 /** Whether the note already holds this exact text. */

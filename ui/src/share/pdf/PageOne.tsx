@@ -323,7 +323,8 @@ function Notes({ t, m }: { t: ReportTheme; m: ReportModel }) {
   const { paragraphs, tags } = m.note;
   return (
     <View>
-      <SectionHead t={t} title="Notes" right={tags.length ? tags.join(' · ') : null} />
+      {/* Beside the note, what decided it: the reasons picked on the game. Alone, they are the block. */}
+      <SectionHead t={t} title={paragraphs.length ? 'Notes' : 'What decided it'} right={tags.length ? tags.join(' · ') : null} />
       {paragraphs.length ? (
         <View
           style={{

@@ -165,6 +165,10 @@ function stubSettings({
       state.overlay = { ...state.overlay, ...JSON.parse(String(init.body)) };
       return json({ overlay: state.overlay });
     }
+    if (path === '/api/review/reasons') {
+      // Settings → Review reasons: its own tests are in settings/ReviewReasons.test.tsx.
+      return json({ ready: true, editable: true, reasons: [], own: 0, max_own: 50, max_label: 30 });
+    }
     if (path === '/api/settings') {
       return json({
         tracker: {
@@ -239,13 +243,13 @@ function sectionOf(heading: HTMLElement): HTMLElement {
 }
 
 describe('Settings page layout', () => {
-  it('groups the cards under General, Tracking, Features, Streaming, Your data and Defaults after the Tracker card', async () => {
+  it('groups the cards under General, Tracking, Features, AI, Review, Streaming, Your data and Defaults after the Tracker card', async () => {
     stubSettings();
     render(<SettingsPage />);
     await screen.findByText('Games captured');
 
     const groups = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent);
-    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Streaming', 'Your data', 'Defaults']);
+    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Review', 'Streaming', 'Your data', 'Defaults']);
     const cards = screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent);
     expect(cards).toEqual([
       'Tracker',
@@ -263,6 +267,7 @@ describe('Settings page layout', () => {
       'Game review',
       'Sideboard plan',
       'Losses review',
+      'Review reasons',
       'Stream Kit',
       'Backup & restore',
       'Export MTGA Collection',

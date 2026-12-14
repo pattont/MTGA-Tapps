@@ -72,9 +72,11 @@ bookmarks: the Bookmarks tile, the Bookmarks section and its nav entry.
 - `review_reasons (id INTEGER PRIMARY KEY, label TEXT COLLATE NOCASE UNIQUE,
   hidden INTEGER, created_at TEXT)`: the player's own. `RESET_KEPT_TABLES`.
 - Times are local, `YYYY-MM-DDTHH:MM:SS`, like `games.started_at`.
-- All three are in `backup.MERGE_SKIP_TABLES`; `review_store.merge_review`
-  adds a backup's own reasons by label (the local one and its hidden state
-  win), then its picked reasons and flags of games this database holds.
+- Migration 51 adds `review_reasons.hidden_loss` / `hidden_win` / `origin`,
+  `review_builtin_reasons` and `review_reason_renames` (both kept by a reset).
+- All five are in `backup.MERGE_SKIP_TABLES`; `review_edits.merge_review`
+  merges the lists, then adds the backup's picked reasons (read through this
+  database's rename rules) and flags of games this database holds.
 - Rows of a deleted game stay behind and are never counted: readers join
   through `games`.
 - The dashboard never migrates. Without the tables `/api/review` answers
@@ -97,16 +99,19 @@ refusal. Each clears the response cache.
 | `POST /api/game/reasons` `{game_id, reason, on: false}` | same | 400 bad body; 404 unknown game |
 | `POST /api/game/reasons` `{game_id, nothing_to_learn: bool}` | same | 400 not a bool, `true` on a game that is neither a loss nor a win; 404 |
 | `POST /api/game/reasons` `{game_ids: [str], nothing_to_learn: true}` (1 to 500) | `{updated: int, game_ids: [str]}` | 400 empty, over 500, `false`, any game neither a loss nor a win; 404 any unknown id (nothing written) |
-| `POST /api/review/reasons` `{label, side?}` | `{reason: Option, created: bool, reasons: [Option]}` (the lists of `side`) | 400 bad label, a `side` other than `loss` / `win`, the other side's starter, or 50 own reasons already; 409 `side: "win"` new to a database without the side column |
-| `POST /api/review/reasons` `{label, hidden: bool, side?}` | same, `created: false` | 400 a starter; 404 not an own reason on that side |
-| `POST /api/review/reasons/from-tags` `{label, tags: [str]}` (1 to 50 tags of 1 to 40 characters) | `{reason: Option, created: bool, games: int, added: int, reasons: [Option]}` | 400 bad label or tags |
+| `POST /api/review/reasons` `{label, side?}` | `{reason: Option, created: bool, reasons: [Option]}` (the lists of `side`) | 400 bad label, a `side` other than `loss` / `win`, the other side's built-in reason, or 50 own reasons already; 409 when the list would change before migration 51 |
+| `POST /api/review/reasons` `{label, hidden: bool, side?}` | same, `created: false`: that side's Shown switch, for any reason | 404 not a reason on that side; 409 before migration 51 |
+| `POST /api/review/reasons` `{label, rename_to, merge?, side?}` | `{renamed: str, merged: bool, reasons}` | 400 bad name, games on a side the other reason is not listed on, a deleted built-in reason's name; 404; 409 `{error_code: "exists", target, losses, wins}` when another reason has the name and `merge` is not true |
+| `POST /api/review/reasons` `{label, delete: true, side?}` | `{removed: {label, games, undo: token}, reasons}` | 404; 409 before migration 51 |
+| `POST /api/review/reasons` `{undo: token}` | `{restored: {label, games}, reasons}` | 404 an unknown or expired token (60 s); 409 when a reason has the name again |
+| `GET /api/review/reasons[?label=&side=]` | `{ready, editable, reasons: [Entry], own, max_own, max_label}`, with `label` also `detail: {label, losses, wins, back_to_review, suggested} \| null` | 404 no database |
 
-`from-tags`: the label is the starter or own reason it names, else a new own
-reason (a hidden one is shown again). The server finds every recorded loss
-holding a tag equal (by `fold`) to one sent, gives it the reason and clears
-its flag; a game list in the body is ignored. Send every spelling of the group
-(`older_tags[].tags[].tag`). `games` = losses holding the tags, `added` = rows
-new.
+Any of the `POST /api/review/reasons` forms with `list: true` also answers
+`list`, the `GET`'s body. `Entry` = `{label, builtin: str|null, own, sides:
+["loss"|"win"], hidden_loss, hidden_win, deleted, origin: "tags"|null,
+bo3_only, suggested, losses, wins}`. Reference: `docs/REVIEW.md` (Editing the
+reasons), `review_edits.py`. `POST /api/review/reasons/from-tags` is gone:
+every older tag became a reason at the update (`review_tags.py`).
 
 `GET /api/game?id=` gains, only when the tables exist (an older database's
 payload is byte-identical): `reasons: [str]`, `reason_options: [Option &
@@ -115,7 +120,9 @@ side's on any other game), `nothing_to_learn: bool`.
 
 ## Payload contract (`GET /api/review`)
 
-`Option` = `{label: str, own: bool, hidden: bool, bo3_only: bool}`.
+`Option` = `{label: str, own: bool, hidden: bool, bo3_only: bool}`, plus
+`builtin: str` on a built-in reason the player renamed (its built-in name).
+`hidden` is the Shown switch of the payload's side.
 `Count` = `{count: int, before: int | null, by_week: [int]}` (`before` null
 for all time; `by_week` aligned with `weeks`).
 
@@ -133,10 +140,11 @@ for all time; `by_week` aligned with `weeks`).
 | `oldest_unreviewed` | `{game_id, started_at}` \| null | |
 | `strip` | `[{game_id, started_at, state}]` | Every loss, oldest first. `state`: `reason`, `nothing`, `note` (reviewed by a note or tag only), `quick`, `to_review`, in that order of precedence. |
 | `loss_games` | `[LossRow]` | Every loss, newest first. |
-| `reasons` | `[Option]` | Starters, then own (hidden ones included, marked). |
+| `reasons` | `[Option]` | The built-in reasons of the side as the player left them, then every own reason (hidden ones included, marked). |
 | `you_said` | `[{label, own, hidden} & Count]` | Each reason given on a loss of the period or the period before; most losses first. A label no longer on the list shows as own and hidden. |
 | `tracker_saw` | object | Keys below. |
-| `older_tags` | `[{label, reason: str\|null, tags: [{tag, games}], games, to_add}]` | Most games first. |
+| `older_tags` | `[]` | Always empty since tags became reasons; kept for a page left open across the update. |
+| `tags_converted` | `{shown: int, hidden: int}` | The own reasons made from tags and not renamed since; left out at zero. |
 | `notes_without_reason` | `[{game_id, started_at, note, deck, opponent_deck}]` | Losses in view with a note and no reason, newest first, at most 3. |
 
 `LossRow` is the deck report's loss row (`coach_report._loss_rows`) plus the

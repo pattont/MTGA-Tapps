@@ -3,11 +3,11 @@ import {
   FULL_ANSWER_STORAGE_KEY,
   NOTE_MAX,
   QUESTION_MAX,
-  annotationChanged,
   appendToNote,
   noteHolds,
-  parseTags,
+  noteChanged,
   questionFromNote,
+  storedNote,
   readFullAnswer,
   writeFullAnswer,
 } from './coachNote';
@@ -25,16 +25,11 @@ describe('questionFromNote', () => {
   });
 });
 
-describe('the note and tags as saved', () => {
-  it('parses tags as the tracker stores them', () => {
-    expect(parseTags(' misplay, , flood ,great game')).toEqual(['misplay', 'flood', 'great game']);
-  });
-
-  it('tells a change from the same text with other spacing', () => {
-    const saved = { note: 'Kept a two-lander.', tags: 'keep, mull' };
-    expect(annotationChanged({ note: 'Kept a two-lander.  ', tags: 'keep,mull' }, saved)).toBe(false);
-    expect(annotationChanged({ note: 'Kept a two-lander!', tags: 'keep, mull' }, saved)).toBe(true);
-    expect(annotationChanged({ note: 'Kept a two-lander.', tags: 'keep' }, saved)).toBe(true);
+describe('the note as saved', () => {
+  it('tells a change from the same text with other spacing around it', () => {
+    expect(storedNote('  Kept a two-lander. \n')).toBe('Kept a two-lander.');
+    expect(noteChanged('Kept a two-lander.  ', 'Kept a two-lander.')).toBe(false);
+    expect(noteChanged('Kept a two-lander!', 'Kept a two-lander.')).toBe(true);
   });
 });
 

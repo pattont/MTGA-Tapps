@@ -1,13 +1,13 @@
 /**
- * Game Detail's note and tags, saved on their own: when a field loses focus
- * with a change, before the AI Coach is asked, when a takeaway is added, and
- * (best effort) when the page is left with unsaved text. Never on every
- * keystroke. Saves go one at a time; a save asked for while one is on its way
- * waits for it and then sends only what is still unsaved.
+ * Game Detail's note, saved on its own: when the box loses focus with a
+ * change, before the AI Coach is asked, when a takeaway is added, and (best
+ * effort) when the page is left with unsaved text. Never on every keystroke.
+ * Saves go one at a time; a save asked for while one is on its way waits for
+ * it and then sends only what is still unsaved.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { saveGameAnnotation, saveGameAnnotationOnLeave } from './api';
-import { annotationChanged, appendToNote, parseTags, storedForm } from './ai/coachNote';
+import { appendToNote, noteChanged, storedNote } from './ai/coachNote';
 
 export type NoteSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -16,9 +16,7 @@ export type NoteAppendOutcome = 'added' | 'already' | 'too-long' | 'error';
 
 export interface GameNote {
   note: string;
-  tags: string;
   setNote: (value: string) => void;
-  setTags: (value: string) => void;
   /** Saving, saved here, or the last save failed; "saved" only while nothing has changed since. */
   status: NoteSaveStatus;
   error: string | null;
@@ -26,8 +24,8 @@ export interface GameNote {
   savedNote: string | null;
   /** Bumped by every save, so what depends on the stored note (the AI Coach's estimate) reads again. */
   version: number;
-  /** The game's stored note and tags, once, as the page first loads the game. */
-  load: (note: string, tags: string[]) => void;
+  /** The game's stored note, once, as the page first loads the game. */
+  load: (note: string) => void;
   /** Saves when anything changed; true when nothing is left unsaved. */
   save: () => Promise<boolean>;
   /** Adds a line to the note and saves at once. */
@@ -36,54 +34,46 @@ export interface GameNote {
 
 export function useGameNote(gameId: string): GameNote {
   const [note, setNoteState] = useState('');
-  const [tags, setTagsState] = useState('');
-  const [stored, setStored] = useState<{ note: string; tags: string } | null>(null);
+  const [stored, setStored] = useState<string | null>(null);
   const [status, setStatus] = useState<NoteSaveStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   // The latest values for the save, the page-leave send and the cleanup.
-  const draft = useRef({ note: '', tags: '' });
-  const storedRef = useRef<{ note: string; tags: string } | null>(null);
+  const draft = useRef('');
+  const storedRef = useRef<string | null>(null);
   const inflight = useRef<Promise<boolean> | null>(null);
 
   const setNote = useCallback((value: string) => {
-    draft.current = { ...draft.current, note: value };
+    draft.current = value;
     setNoteState(value);
   }, []);
-  const setTags = useCallback((value: string) => {
-    draft.current = { ...draft.current, tags: value };
-    setTagsState(value);
-  }, []);
 
-  const load = useCallback((loadedNote: string, loadedTags: string[]) => {
-    if (storedRef.current) return;
-    const tagText = loadedTags.join(', ');
-    storedRef.current = storedForm(loadedNote, tagText);
+  const load = useCallback((loadedNote: string) => {
+    if (storedRef.current !== null) return;
+    storedRef.current = storedNote(loadedNote);
     setStored(storedRef.current);
-    draft.current = { note: loadedNote, tags: tagText };
+    draft.current = loadedNote;
     setNoteState(loadedNote);
-    setTagsState(tagText);
   }, []);
 
-  const dirty = () => storedRef.current !== null && annotationChanged(draft.current, storedRef.current);
+  const dirty = () => storedRef.current !== null && noteChanged(draft.current, storedRef.current);
 
   const save = useCallback(async (): Promise<boolean> => {
     while (inflight.current) await inflight.current;
-    if (!storedRef.current) return true;
+    if (storedRef.current === null) return true;
     if (!dirty()) return true;
-    const sending = { ...draft.current };
+    const sending = draft.current;
     const run = (async () => {
       setStatus('saving');
       try {
-        const answer = await saveGameAnnotation(gameId, sending.note.trim(), parseTags(sending.tags));
-        storedRef.current = storedForm(answer.note, answer.tags.join(', '));
+        const answer = await saveGameAnnotation(gameId, sending.trim());
+        storedRef.current = storedNote(answer.note);
         setStored(storedRef.current);
         setSavedNote(answer.note);
         setVersion((value) => value + 1);
-        // The fields take the stored form unless the player typed on meanwhile.
-        if (draft.current.note === sending.note) setNote(answer.note);
-        if (draft.current.tags === sending.tags) setTags(answer.tags.join(', '));
+        // The box takes the stored form unless the player typed on meanwhile.
+        if (draft.current === sending) setNote(answer.note);
         setStatus('saved');
         setError(null);
         return true;
@@ -99,11 +89,11 @@ export function useGameNote(gameId: string): GameNote {
     } finally {
       inflight.current = null;
     }
-  }, [gameId, setNote, setTags]);
+  }, [gameId, setNote]);
 
   const append = useCallback(
     async (text: string): Promise<NoteAppendOutcome> => {
-      const result = appendToNote(draft.current.note, text);
+      const result = appendToNote(draft.current, text);
       if (result.kind === 'already' || result.kind === 'empty') return 'already';
       if (result.kind === 'too-long') return 'too-long';
       setNote(result.note);
@@ -115,9 +105,9 @@ export function useGameNote(gameId: string): GameNote {
   // Leaving with unsaved text: the tab closing or reloading, or another page of the dashboard.
   useEffect(() => {
     const sendOnLeave = () => {
-      if (!storedRef.current || !annotationChanged(draft.current, storedRef.current)) return;
-      const sending = storedForm(draft.current.note, draft.current.tags);
-      saveGameAnnotationOnLeave(gameId, sending.note, parseTags(sending.tags));
+      if (storedRef.current === null || !noteChanged(draft.current, storedRef.current)) return;
+      const sending = storedNote(draft.current);
+      saveGameAnnotationOnLeave(gameId, sending);
       storedRef.current = sending;
     };
     window.addEventListener('pagehide', sendOnLeave);
@@ -127,11 +117,11 @@ export function useGameNote(gameId: string): GameNote {
     };
   }, [gameId]);
 
-  const changed = stored !== null && annotationChanged({ note, tags }, stored);
+  const changed = stored !== null && noteChanged(note, stored);
   const shownStatus: NoteSaveStatus = status === 'saved' && changed ? 'idle' : status;
 
   return useMemo(
-    () => ({ note, tags, setNote, setTags, status: shownStatus, error, savedNote, version, load, save, append }),
-    [note, tags, setNote, setTags, shownStatus, error, savedNote, version, load, save, append],
+    () => ({ note, setNote, status: shownStatus, error, savedNote, version, load, save, append }),
+    [note, setNote, shownStatus, error, savedNote, version, load, save, append],
   );
 }

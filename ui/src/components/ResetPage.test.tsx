@@ -42,7 +42,7 @@ describe('ResetPage', () => {
     expect(within(kept).getByText(/AI usage log/)).toBeInTheDocument();
     // The Review page: picks belong to the games, your own reasons are your words.
     expect(within(deleted).getByText(/The reasons you picked on your losses and the Nothing to learn marks/)).toBeInTheDocument();
-    expect(within(kept).getByText(/Your own reasons on the Review page's list/)).toBeInTheDocument();
+    expect(within(kept).getByText(/Your review reasons list \(Settings → Review reasons\)/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Settings → Backup & restore' })).toHaveAttribute(
       'href',
       '#/settings',

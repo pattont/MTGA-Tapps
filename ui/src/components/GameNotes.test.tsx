@@ -140,7 +140,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('Game Detail: the note and tags save on their own', () => {
+describe('Game Detail: the note saves on its own', () => {
   it('has no Save button, sends nothing while typing, and saves when the note loses focus', async () => {
     const sent = stub();
     const user = userEvent.setup();
@@ -149,25 +149,22 @@ describe('Game Detail: the note and tags save on their own', () => {
     expect(screen.queryByRole('button', { name: /Save/u })).toBeNull();
     await user.type(note, ' Should have mulled.');
     expect(saves(sent)).toHaveLength(0);
-    await user.click(screen.getByRole('textbox', { name: 'Tags' }));
+    await user.tab();
     await waitFor(() => expect(saves(sent)).toHaveLength(1));
-    expect(saves(sent)[0].body).toEqual({ game_id: 'g1', note: 'Kept a two-lander. Should have mulled.', tags: ['keep'] });
+    expect(saves(sent)[0].body).toEqual({ game_id: 'g1', note: 'Kept a two-lander. Should have mulled.' });
     expect(await screen.findByText('Saved')).toHaveAttribute('role', 'status');
     // A blur with nothing changed sends nothing more.
     await user.click(note);
-    await user.click(screen.getByRole('textbox', { name: 'Tags' }));
+    await user.tab();
     expect(saves(sent)).toHaveLength(1);
   });
 
-  it('saves the tags when they lose focus, keeping the note', async () => {
-    const sent = stub();
-    const user = userEvent.setup();
+  it('has no Tags box: the reasons took its place, edited in Settings', async () => {
+    stub();
     render(<GameDetailPage gameId="g1" />);
-    const tags = await screen.findByRole('textbox', { name: 'Tags' });
-    await user.type(tags, ', mull');
-    await user.click(screen.getByRole('textbox', { name: 'Note' }));
-    await waitFor(() => expect(saves(sent)).toHaveLength(1));
-    expect(saves(sent)[0].body).toEqual({ game_id: 'g1', note: 'Kept a two-lander.', tags: ['keep', 'mull'] });
+    await screen.findByRole('textbox', { name: 'Note' });
+    expect(screen.queryByRole('textbox', { name: 'Tags' })).toBeNull();
+    expect(screen.queryByText('Tags')).toBeNull();
   });
 
   it('says a failed save in the old words, as an alert', async () => {
@@ -191,7 +188,7 @@ describe('Game Detail: the note and tags save on their own', () => {
       window.dispatchEvent(new Event('pagehide'));
     });
     expect(saves(sent)).toEqual([
-      { path: '/api/game/annotation', body: { game_id: 'g1', note: 'Kept a two-lander. Tilted.', tags: ['keep'] }, keepalive: true },
+      { path: '/api/game/annotation', body: { game_id: 'g1', note: 'Kept a two-lander. Tilted.' }, keepalive: true },
     ]);
     // Sent once: leaving the dashboard page afterwards sends nothing more.
     unmount();
@@ -240,7 +237,6 @@ describe('Game Detail: the note and the AI Coach', () => {
     expect(saves(sent)[0].body).toEqual({
       game_id: 'g1',
       note: 'Kept a two-lander.\nMulligan two-landers on the play.',
-      tags: ['keep'],
     });
     expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('Kept a two-lander.\nMulligan two-landers on the play.');
     expect(await within(section).findByText('Added')).toBeInTheDocument();

@@ -385,7 +385,7 @@ export function CoachReportForm({
           <label className="coach-check">
             <input type="checkbox" checked={listGames} onChange={(event) => setListGames(event.target.checked)} />
             <span>
-              {words.title}, with your notes and tags
+              {words.title}, with your notes and reasons
               <small>
                 {data ? `All ${gameCount}, or only the ${notedCount} with notes` : `Every ${words.one}, or only those with notes`}
               </small>

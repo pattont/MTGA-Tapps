@@ -15,6 +15,7 @@ import { recapStep } from './recapModel';
 import { ReviewSelectionBar } from './ReviewSelectionBar';
 import { useReviewSelection } from './reviewSelection';
 import { GameRecap } from './GameRecap';
+import { TagsConvertedNote } from './TagsConvertedNote';
 import { LossCard, type LossCardActions, type LossCardLinks } from './LossCard';
 import {
   addOwnReason,
@@ -203,7 +204,7 @@ function YourLosses({ data }: { data: ReviewData }) {
             <ul aria-label="What the marks mean" className="review-legend">
               <li>
                 <i className="review-mark review-mark-reason" />
-                Reason, note, tags or bookmark
+                Reason, note or bookmark
               </li>
               <li>
                 <i className="review-mark review-mark-nothing" />
@@ -551,6 +552,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
         />
         <ReviewSelectionBar />
       </div>
+      <TagsConvertedNote converted={review.tags_converted} side={wins ? 'win' : 'loss'} />
       <Section headingAction={<PeriodSwitch route={route} />} id="review-losses" title={wins ? 'Your wins' : 'Your losses'}>
         <YourLosses data={review} />
       </Section>

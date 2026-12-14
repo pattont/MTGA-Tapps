@@ -22,7 +22,7 @@ const links: LossCardLinks = {
 
 function renderCard(row: ReviewLoss) {
   return render(
-    <LossCard actions={actions} links={links} loss={row} olderTags={[]} options={OPTIONS} ready returnHash="#/review?days=7" />,
+    <LossCard actions={actions} links={links} loss={row} options={OPTIONS} ready returnHash="#/review?days=7" />,
   );
 }
 
@@ -88,8 +88,6 @@ describe('a win flagged against the toughest matchup', () => {
 
 const repeatsActions: WhatRepeatsActions = {
   onNoteReason: vi.fn(async () => {}),
-  onAddFromTags: vi.fn(async () => {}),
-  onSetHidden: vi.fn(async () => {}),
 };
 
 describe('What repeats with a commander lost to most', () => {

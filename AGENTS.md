@@ -505,8 +505,10 @@ Primary code paths:
   as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
   by week), `tracker_saw` (after two losses in a row in a sitting, conceded by turn 6,
   after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
-  `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` and
-  `notes_without_reason`, and `filter_options` (`dashboard._filter_option_lists`, the
+  `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` (always
+  `[]` now: every tag became a reason, see `review_tags.py` below), `tags_converted`
+  (`{shown, hidden}`, the own reasons made from tags and not renamed since; left out at
+  zero) and `notes_without_reason`, and `filter_options` (`dashboard._filter_option_lists`, the
   Overview's Deck and Format choices, which the snapshot reads too). `result=win` (also
   `wins`; anything else is the losses) gives the same payload over the wins
   (`_loss_rows(outcome="win")`, which the deck report never asks for): `result: "win"`,
@@ -537,32 +539,89 @@ Primary code paths:
   removal: the six that name a part of the game are on both sides, and a side's picks
   count only on that side), each alphabetical
   (`_alphabetical`) with the own reasons after them, alphabetical too, Sideboarding Bo3 only on both; own reasons (1 to 30 printable
-  characters, at most 50, hideable per reason) with a side (`review_reasons.side`,
-  migration 47: `loss`, `win` or `both`; `has_sides`; without the column every own reason
-  is a loss reason, a win offers its starters alone and adding an own reason from a win
-  answers 409), `reason_options(conn, side)`, `fold` (case, spaces and punctuation aside:
-  the key labels and tags are compared by), `reasons_by_game` (one order for both sides:
-  the loss starters, the win starters, then own reasons), `nothing_to_learn`,
+  characters, at most 50). `catalog(conn)` is the one list every reader takes its reasons
+  from (`Reason`: `label`, `builtin` (the built-in reason's name in the code, its key; None
+  for an own one), `sides`, `hidden_loss` / `hidden_win`, `deleted`, `origin`): the
+  built-in reasons as the player left them (`review_builtin_reasons`, one row per changed
+  one), alphabetical by their name now, then the own ones. An own reason is listed on both
+  sides, off (`hidden_<side>`) on a side it was never added to, except a side where a
+  built-in reason has its name (by `fold`): there the built-in one stands for it. Before
+  migration 51 the switches are read from `hidden` and `side` and the list cannot be
+  edited. `reason_options(conn, side)` (`hidden` is that side's switch; `builtin` only on
+  a renamed built-in reason), `suggestions(conn)` (draw status to the reason's name now;
+  none for a deleted reason or one off on losses), `fold` (case, spaces and punctuation
+  aside: the key labels are compared by), `reasons_by_game` (the catalog's order),
+  `live_tags_sql` (a row's tags that are still tags, see `review_tags.py`),
+  `nothing_to_learn`,
   `game_fields` (Game Detail's `reasons`, `reason_options` of the game's side, with
   `suggested` on a loss only, `nothing_to_learn`, added only with the tables), the writes
   and `merge_review`. Writes: `POST /api/game/reasons` (`{game_id, reason, on}`,
   `{game_id, nothing_to_learn}`, or `{game_ids, nothing_to_learn: true}` up to 500),
-  `POST /api/review/reasons` (`{label, side?}`, `{label, hidden, side?}`: `side` `loss`
-  (default) or `win`; a new reason goes on that side, one of the other side becomes
-  `both`, the other side's starter is 400), `POST /api/review/reasons/from-tags`
-  (`{label, tags}`: the server finds the losses holding the tags; tags are never changed;
-  losses only). Local-origin JSON of at most 64 KB (403 / 400), `WRITE_LOCK` + `BEGIN
+  `POST /api/review/reasons` (`review_edits.save_own_reason`, below). An own reason can be
+  picked on either side, a built-in one only on its sides. Local-origin JSON of at most 64 KB (403 / 400), `WRITE_LOCK` + `BEGIN
   IMMEDIATE` (503), 409 without the tables, 404 for an unknown game, 400 for a pick on a
   draw or unfinished game, for the other side's reason (a loss takes loss reasons, a win
   win reasons) and for Nothing to learn on a game that is neither a loss nor a win; each
   clears the response cache. The dashboard fingerprint folds the three tables in (a
   digest, before the deck-name term, with each own reason's side once the column
-  exists) only when they exist. `scripts/dashboard_payloads.py` dumps `review.all`,
+  exists, and with migration 51 each side's switch, the built-in edits and the rename
+  rules) only when they exist. `scripts/dashboard_payloads.py` dumps `review.all`,
   `review.days-30`, `review.deck` and `review.wins-30`; `tests/test_scaling_tools.py`
   reads the losses and the wins over more games than SQLite binds.
-  `POST /api/game/annotation` without a `tags` key changes the note alone and keeps the
-  stored tags (`save_game_annotation(keep_tags=True)`): the Review page's note, which
-  only sees tags with names taken out.
+  `POST /api/game/annotation` changes the note alone and keeps the stored tags
+  (`save_game_annotation(keep_tags=True)`), whatever a page sends: no page has a Tags box.
+- `src/mtga_tracker/review_edits.py`: editing the reason list and merging it (reference:
+  `docs/REVIEW.md` Reasons). `POST /api/review/reasons`, `side` `loss` (default) or `win`,
+  one of: `{label}` (that reason shown on the side: a new own reason, off on the other
+  side; one already listed switched on there; a deleted built-in reason of the side
+  brought back; the other side's built-in reason is 400), `{label, hidden}` (the side's
+  Shown switch, any reason), `{label, rename_to, merge?}` (a name another reason has
+  answers 409 `error_code` `exists` with `target`, `losses`, `wins` unless `merge`: then
+  its games move to that reason and it leaves the list; 400 when it has games on a side
+  the target is not listed on, or for a deleted built-in reason's name), `{label, delete:
+  true}` (off the list and off its games; `removed.undo` is a token) and `{undo: token}`
+  (puts it back with its games, switches and the rules as they were, for `UNDO_SECONDS`
+  60; what was removed is kept in memory, `_UNDO`, so a restart ends it). `list: true`
+  adds `reason_list` to any answer. `GET /api/review/reasons[?label=&side=]`
+  (`review_store.handle_get`, read-only, never cached): `{ready, editable, reasons:
+  [{label, builtin, own, sides, hidden_loss, hidden_win, deleted, origin, bo3_only,
+  suggested, losses, wins}], own, max_own, max_label}`, with `label` also `detail`
+  (`losses`, `wins`, `back_to_review`: the games it alone marks reviewed, `suggested`).
+  `game_reasons` stores names, so a rename rewrites its rows (`_move_picks`; NOCASE-equal
+  spellings by UPDATE) and adds a rule to `review_reason_renames` (`from_key` the `fold`
+  of the old name, `to_label` NULL for a delete; no chains: what led to the old name
+  leads to the new one, and adding a reason drops the rule that leads from its name). A
+  built-in reason that is as the code has it keeps no row (`_save_edit`). An own reason's
+  `hidden` and `side` are kept in step for an older build (`_sync_legacy`: hidden when
+  off on both; `side` the sides it is shown on). Every change needs migration 51
+  (`edits_ready`, else 409 "Restart the tracker to edit your reasons"); picking a reason
+  does not. `restore_builtin_defaults` (Settings → Restore defaults, step "Review
+  reasons": names back with their games, switches on, deleted ones back without the games
+  they were removed from; own reasons untouched). `merge_review`: built-in reasons this
+  database has not edited take the backup's edits (a rename that would take a local name
+  is left out, a delete only when no game here has the reason), its rules are added
+  unless a reason with that name lives here, an own reason is shown on a side when either
+  database shows it there (unless off on both here; one renamed or deleted here does not
+  come back), and the backup's picked reasons are read through this database's rules.
+- `src/mtga_tracker/review_tags.py`: the old free-text game tags became reasons
+  (`convert(conn)`, inside the caller's transaction: migration 51, and
+  `backup.merge_snapshot_into` after `merge_review`; twice changes nothing). Per game with
+  tags, on its side: a tag that is a reason of that side (by `fold`: a built-in one under
+  its name now or its built-in name, an own one, or a name a rule leads from) gives the
+  game that reason; every other tag becomes an own reason grouped by `fold` over all
+  games (named by the spelling on the most games, the oldest on a tie; `origin` `tags`;
+  on each side shown from `SHOWN_MIN_GAMES` 3 games of that side, off under that; the
+  groups on the most games first, up to the 50 cap); what cannot be a reason (a draw or
+  unfinished game, the other side's built-in reason or a Bo3 reason on a Bo1 game, over
+  30 characters, past the cap) is added to the game's note as a last line `Tags: a, b`.
+  A reason keeps the annotation's time (so Reviewed this week does not jump) and clears
+  the nothing-to-learn flag, as a pick does. The `tags` column is never changed: the row
+  gets `tags_moved_at` and every reader shows only `review_store.live_tags_sql` (NULL
+  once moved; the column as it is before migration 51), so an older build still sees the
+  tags. A row whose leftover tags do not fit the 4,000-character note stays unmoved and
+  its tags stay tags (one stderr line). Readers: `coach_report._loss_rows`,
+  `review._loss_facts` / `_reviewed_this_week`, `review_store._game_state`,
+  `dashboard.game_annotation`, `game_delete._attached_counts`.
 - `ui/src/review/`: the Review page (`#/review`, `routes.reviewRouteHash` /
   `parseReviewRoute`: `result=wins` for the wins (left out for the losses), `deck`,
   `format`, `days=7|90|all`, 30 days left out, and `opp=<WUBRG letters>`, the opponent-color
@@ -578,7 +637,9 @@ Primary code paths:
   (types and the writes), `reviewModel.ts` (pure, tested: periods and words, `fold`,
   `offeredChips` (hidden own reasons out unless picked, Sideboarding on Bo3 only, a
   `suggested` chip marked and never picked), `ownReasonSuggestions` (an existing reason,
-  then an older tag group, then a new one), `withChanges` (a write's state, strip and
+  one switched off on this side said so, then a new one), `builtinLabel` (the name a
+  built-in reason has now: `agreeCards` and the Unlucky fact filter follow a renamed
+  Tilted or Unlucky), `withChanges` (a write's state, strip and
   counts before the page reads again), `tabList` (To review leaves out quick concessions
   and keeps cards changed since the tab opened, for Undo; Worth a look is the unreviewed
   flagged wins, quick wins aside, keeping changed cards the same way), `defaultTab` /
@@ -637,9 +698,12 @@ Primary code paths:
   @react-pdf, the report's turn table and the Share dialog chunk), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
   tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
   draw loss rates; on the wins Beat most, its rows and the win rates, the change against
-  before in a neutral colour; the empty state as three blocks (the message in its own box, then A
-  note without a reason and Your older tags, grouped, each under its own heading and
-  rule), Manage reasons with a `FeatureSwitch` per own reason; a Lost to most or Beat most
+  before in a neutral colour; the empty state as two blocks (the message in its own box, then A
+  note without a reason under its own heading and rule), Manage reasons a link to
+  Settings → Review reasons (`reasonSettings.reasonSettingsHash(side)`: the one editor);
+  `TagsConvertedNote.tsx` once after the update, from the payload's `tags_converted`
+  ("Your tags are now reasons: 3 shown, 14 hidden.", a link to Settings, closed for good in
+  localStorage `tapps.review.tagsConverted`); a Lost to most or Beat most
   with `commander: true` reads "Lost to most (commander)", its name a `CardLink` per
   partner and a Show these losses button in place of Open matchup, the filter matching by
   `commanderNames.isOpponentCommander`), `CommanderMatchup.tsx` (a Brawl row, one carrying
@@ -1123,21 +1187,23 @@ Primary code paths:
   Game details hosts the same component, see `ui/src/review/`, with `start`, `lede`,
   `replayInNewTab` and `onAnswerSaved`; on the game page it is the
   first part of the section `game-notes`, titled "AI Coach & Notes" while the part is drawn
-  (`onAvailable`) and "Notes & Tags" otherwise; sidebar entry "Coaching", same id; not
+  (`onAvailable`) and "Notes & Reasons" otherwise; sidebar entry "Coaching", same id; not
   rendered while `status.features.game` is false). The section is one column at one width
   (`.coach-notes`, every part and state inside its 16 px inset): the AI Coach part
   (`#game-second-opinion`, a small-caps "AI Coach" eyebrow in `--ai` like the Review page's
   "You said", the saved line or the wait on its right), a rule, then **Your take**
   (`components/YourTake.tsx`, its own gold eyebrow only while the AI part is drawn):
   `GameReasons`, the note (the only free-text box: "Your note: what do you think happened?
-  The AI Coach reads this when you ask."), then one wrapping row of Tags, the save status and
+  The AI Coach reads this when you ask."), then one wrapping row of
   `GameBookmarks` (a "Bookmarks (N)" disclosure, `aria-expanded`, closed unless the page was
-  opened with `focus=game-notes`; its list takes a row of its own under the fields). The
-  note and tags save on their own (`useGameNote.ts`: on a field's blur with a change, before
+  opened with `focus=game-notes`; its list takes a row of its own under the fields) and the
+  save status. There is no Tags box: tags became reasons (`review_tags.py`), and an Edit
+  reasons link at the end of the chips' row opens Settings → Review reasons. The
+  note saves on its own (`useGameNote.ts`: on the box's blur with a change, before
   an Ask or What is sent, when a takeaway is added, and on `pagehide` or unmount through a
   keepalive `saveGameAnnotationOnLeave`; one save at a time; never per keystroke; "Saved" or
-  the old "Save failed — ..." alert beside the fields; no Save button; the same
-  `POST /api/game/annotation` with note and tags). Pure rules in `coachNote.ts`
+  the old "Save failed — ..." alert under the note; no Save button; the same
+  `POST /api/game/annotation` with the note alone). Pure rules in `coachNote.ts`
   (`questionFromNote`: the note trimmed when at most `QUESTION_MAX` 600, else no question;
   `appendToNote`: a takeaway on its own line, never twice, never past `NOTE_MAX` 4,000;
   `FULL_ANSWER_STORAGE_KEY` `tapps.aiCoach.fullAnswer`). Asking saves the note, then sends
@@ -2174,16 +2240,18 @@ Primary code paths:
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
   two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, creators),
   AI (`components/settings/AiSettings.tsx`, see `ai_settings.py` below),
+  Review (the full-width Review reasons card, `settings-review-reasons`, `components/settings/ReviewReasons.tsx`, pure rules in `ui/src/review/reasonSettings.ts`: the Review page's Losses | Wins switch (`&side=win` in the address opens on wins), an All / Hidden / From your tags / Look alike filter shown only when one of the last three holds any, then the side's reasons under Built-in and Yours headings, each group two lists side by side read downwards (`inColumns`), a row its name, a tag beside it (From your tags, Best-of-3 games, Tracker suggests it), its games on that side with a bar against the side's most used, a Shown switch for that side alone, Rename (a box under the row; a name another reason has asks "Flood already exists. Move SUPERFLOOD's 1 loss to Flood?" before merging), Merge (a select of the side's other reasons, "Move its games to", a look-alike first, then the same question; it sends `rename_to` the target with `merge: true`) and Delete (a confirmation from `GET ?label=`: the games it comes off, how many go back to To review, that the tracker stops suggesting it; then Undo for `UNDO_VISIBLE_MS` 10 s); a reason of yours that looks like another of the side says so on a line under its row, "Similar to Flood" with Merge into Flood (`reasonSettings.similarTo`, worked out in the browser from the list: its name holds the other's, from 4 letters, or the two are a letter apart, two from 9 letters; only an own reason is pointed at another, a built-in target first, and of two of yours the one on fewer games; never merged without the confirmation); a long name wraps, never an ellipsis; deleted built-in reasons offered back under the list, an Add box, and what a change did (Undo, a status, an error) in a strip that sticks to the window's foot because the card is tall; every write sends `list: true` and the card takes the answer's list; read-only with a note until the tracker has run migration 51; Beside the card's collapse button a (?) (`ReviewReasonsHelp.tsx`, `Section`'s `headingAction`, the collapse button's look) opens "How review reasons work" in a `DeckModal` 920 px wide: what a reason is, a labelled row per control (Losses | Wins, Built-in and Yours, Shown, Rename, Merge, Delete, Add a reason), then "If you used the old Tags line" with four steps; it must not scroll at 1366x768 and no row may wrap to one word (measure after changing its words).),
   Streaming (a Stream Kit card that only links to `#/stream-kit`) and
   Your data (Backup beside Export at 60/40, `columns="split"`, stacking under 1240px), then
   Defaults: Restore defaults (`RestoreDefaults.tsx`, a confirmation listing what goes back and
   what stays) posts `POST /api/settings/restore-defaults` `{"confirm": true}`
   (`settings_api._restore_defaults`, local origin and JSON only). It puts startup,
   update preferences, saved game modes, the overlay, Buy on Paper, Deck naming, the
-  Deck AI switch and the AI section's review switches and local-model limits (step "AI",
-  `ai_settings.restore_defaults`) back to their defaults, step by step (a failing step is listed in
-  `errors`, the rest still run), and keeps Settings → AI's switch (a consent choice), Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder and
-  Stream Kit choices. Change a default and keep the dialog's lists in step. The page then reads
+  Deck AI switch, the AI section's review switches and local-model limits (step "AI",
+  `ai_settings.restore_defaults`) and the built-in review reasons (step "Review reasons",
+  `review_edits.restore_builtin_defaults` on the dashboard's database) back to their defaults, step by step (a failing step is listed in
+  `errors`, the rest still run), and keeps Settings → AI's switch (a consent choice), Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder,
+  Stream Kit choices and the review reasons the player added. Change a default and keep the dialog's lists in step. The page then reads
   the settings again and rebuilds every card above Defaults from them (`cardsKey`).
   Two-column groups drop to one under 940px of group width (container queries).
   Each card's state tag is `Section`'s `badge`; forms report saves upward
@@ -3265,10 +3333,13 @@ Preserve these behaviors unless the user explicitly changes requirements:
 - Review reasons: a loss takes loss reasons and a win win reasons, a draw none. The
   tracker suggests a reason on a loss (Flood, Mana screw from the Draw Status) and never
   picks one; it suggests nothing on a win (it cannot see the opponent's draws); picking a
-  reason clears the nothing-to-learn flag; older free-text tags are never changed,
-  deleted or migrated on their own (only the player's "Add as a reason" gives their
-  losses a reason). A loss or a win is reviewed when it has a reason, the flag, a
-  note or tag, or a replay bookmark (state `note`, as a note gives). Wins are never owed: the Wins side counts nothing as left to review and
+  reason clears the nothing-to-learn flag. The old free-text tags became reasons once
+  (`review_tags.py`): the stored `tags` text is never changed or deleted, a converted row
+  is marked `tags_moved_at`, and no page reads its tags again. Every reason can be
+  renamed, hidden per side, deleted or added in Settings; a hidden reason stays on its
+  games and is counted, a deleted one comes off its games, and a backup merge brings back
+  neither an old name nor a deleted reason. A loss or a win is reviewed when it has a reason, the flag, a
+  note (or a tag not converted yet), or a replay bookmark (state `note`, as a note gives). Wins are never owed: the Wins side counts nothing as left to review and
   only hands over the wins worth a look. No display name of either player is in
   `/api/review`.
 - AI calls happen only while Settings → AI is on, and are of two kinds; nothing else calls an
@@ -3598,11 +3669,18 @@ Important tables:
   one row per game while its nothing-to-learn flag is on; `review_reasons` the player's
   own reasons (`label` unique `COLLATE NOCASE`, `hidden`, and `side` `loss` / `win` /
   `both` from migration 47, also in the baseline, existing rows `loss`; readers work
-  without it). The first two are in
-  `RESET_TABLES`, `review_reasons` in `RESET_KEPT_TABLES` (the Reset page's lists must say
-  so); all three in `MERGE_SKIP_TABLES`, merged by `review_store.merge_review` (own
-  reasons by label, the local one winning, a label on one side here and the other in the
-  backup becoming `both`; then reasons and flags of games this database holds). A game
+  without it). Migration 51 (also in the baseline; 50 is held for Drafts) adds
+  `review_reasons.hidden_loss` / `hidden_win` (each side's Shown switch, filled from
+  `hidden` and `side`, which are kept in step) and `origin` (`tags`),
+  `review_builtin_reasons` (`builtin` primary key `COLLATE NOCASE`, `label`,
+  `hidden_loss`, `hidden_win`, `deleted`: one row per built-in reason the player
+  changed), `review_reason_renames` (`from_key` primary key, `from_label`, `to_label`
+  NULL for a delete) and `game_annotations.tags_moved_at`, and turns the old tags into
+  reasons (`review_tags.convert`). The first two are in
+  `RESET_TABLES`; `review_reasons`, `review_builtin_reasons` and `review_reason_renames`
+  in `RESET_KEPT_TABLES` (the Reset page's lists must say so); all five in
+  `MERGE_SKIP_TABLES`, merged by `review_edits.merge_review` (see above; then reasons and
+  flags of games this database holds). A game
   delete (`game_delete.py`) removes a game's rows; any an older build left are never
   counted: readers join through `games`. The dashboard never creates them.
 - `replay_bookmarks`: the player's replay bookmarks (migration 48, also in the baseline;
@@ -3700,7 +3778,8 @@ Important tables:
   raw SQL shows blobs. Payloads are lossless while retained, but startup maintenance
   prunes this diagnostic archive after 30 days; never assume arbitrary old raw games exist.
 - `rank_snapshots`: constructed and limited rank changes by season, with optional ranked match/game linkage.
-- `game_annotations`: user notes and comma-joined tags per game, written by
+- `game_annotations`: user notes per game (and `tags`, the comma-joined tags an older
+  build stored, read only until `tags_moved_at` is set: see `review_tags.py`), written by
   `POST /api/game/annotation`. Analytics query endpoints remain read-only GETs.
   `POST /api/db/reset` is destructive, requires `{"confirm": "RESET"}`, backs up first,
   and answers 409 while MTG Arena is open (`paths.arena_process_running`; unknown
@@ -3718,8 +3797,9 @@ Important tables:
   only, 409 on a database without the deck-name columns or table),
   `/api/sideboard-plans` and `/api/sideboard-plans/remove` (the player's sideboard plans;
   the same guard, 409 without the tables),
-  `/api/game/reasons`, `/api/review/reasons` and `/api/review/reasons/from-tags` (the
-  Review page's reasons and flags; the same guard, 409 without the tables),
+  `/api/game/reasons` and `/api/review/reasons` (the Review page's reasons and flags and
+  the edits to the reason list; the same guard, 409 without the tables or, for an edit,
+  before migration 51),
   `/api/replay-bookmarks`, `/api/replay-bookmarks/note` and `/api/replay-bookmarks/remove`
   (replay bookmarks; the same guard, 409 without the table),
   `/api/games/delete`, `/api/decks/delete` and their `/preview` routes (deleting games

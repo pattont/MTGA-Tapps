@@ -73,9 +73,6 @@ function stubServer(start: ReviewData, options: { fail?: Record<string, [number,
         data = { ...data, reasons };
         return json({ reason: option, created: !('hidden' in body), reasons });
       }
-      if (path === '/api/review/reasons/from-tags') {
-        return json({ reason: { label: body.label, own: true, hidden: false, bo3_only: false }, created: true, games: 2, added: 2, reasons: data.reasons });
-      }
       return json({});
     }),
   );
@@ -352,10 +349,10 @@ describe('Review page: writes', () => {
     await user.type(box, 'rope');
     const options = within(screen.getByRole('listbox', { name: 'Reasons' })).getAllByRole('option').map((option) => option.textContent);
     expect(options[0]).toContain('Roper');
-    expect(options[0]).toContain('hidden now');
+    expect(options[0]).toContain('switched off here');
     expect(options.at(-1)).toContain('Add "rope" as a new reason');
     await user.keyboard('{Enter}');
-    // A hidden reason is shown again first, then picked on this game.
+    // A reason switched off here is shown again first, then picked on this game.
     await waitFor(() => expect(server.posts('/api/game/reasons')).toEqual([{ game_id: 'a2', reason: 'Roper', on: true }]));
     expect(server.posts('/api/review/reasons')).toEqual([{ label: 'Roper' }]);
     expect(within(card('Mono-Red Aggro')).getByRole('button', { name: 'Roper' })).toHaveAttribute('aria-pressed', 'true');
@@ -400,47 +397,55 @@ describe('Review page: What repeats', () => {
     expect(screen.queryByText('Land streak')).toBeNull();
   });
 
-  it('with nothing picked, offers the notes without a reason and the older tags', async () => {
+  it('with nothing picked, offers the notes without a reason', async () => {
     const data = reviewData([loss('n', { note: 'Kept a two-lander.', reviewed: true, state: 'note' })], {
       notes_without_reason: [
         { game_id: 'n', started_at: '2026-12-01T21:40:00', note: 'Kept a two-lander.', deck: 'Golgari Midrange', opponent_deck: null },
-      ],
-      older_tags: [
-        { label: 'mana screw', reason: 'Mana screw', tags: [{ tag: 'mana screw', games: 1 }, { tag: 'MANASCREW', games: 1 }], games: 2, to_add: 2 },
       ],
     });
     const server = stubServer(data);
     const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
     const message = await screen.findByText('Nothing picked in the last 7 days yet.');
-    // Three separate blocks: the message in its own box, then each offer under its own heading.
+    // Two separate blocks: the message in its own box, then the offer under its own heading.
     expect(message.closest('p')).toHaveClass('review-empty-message');
     const blocks = [...document.querySelectorAll('.review-empty-said > .review-said-block')];
-    expect(blocks.map((block) => block.querySelector('h5')?.textContent)).toEqual([
-      'A note without a reason',
-      'Your older tags, grouped',
-    ]);
+    expect(blocks.map((block) => block.querySelector('h5')?.textContent)).toEqual(['A note without a reason']);
     expect(screen.getByRole('region', { name: 'A note without a reason' })).toBe(blocks[0]);
     const note = screen.getByText('Kept a two-lander.', { selector: '.review-suggest-note .review-quote' }).closest('.review-suggest-note') as HTMLElement;
     await user.click(within(note).getByRole('button', { name: 'Bad keep' }));
     await waitFor(() => expect(server.posts('/api/game/reasons')).toEqual([{ game_id: 'n', reason: 'Bad keep', on: true }]));
-    await user.click(screen.getByRole('button', { name: 'Add Mana screw as a reason to 2 losses' }));
-    await waitFor(() =>
-      expect(server.posts('/api/review/reasons/from-tags')).toEqual([{ label: 'Mana screw', tags: ['mana screw', 'MANASCREW'] }]),
-    );
   });
 
-  it('hides and shows your own reasons', async () => {
-    const server = stubServer(
+  it('sends Manage reasons to the one editor, in Settings, on the side shown', async () => {
+    stubServer(
       reviewData(THREE(), { you_said: [{ label: 'Shuffler', own: true, hidden: false, count: 1, before: null, by_week: [1] }] }),
     );
-    const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
-    await user.click(await screen.findByRole('button', { name: 'Manage reasons' }));
-    const shuffler = screen.getByRole('switch', { name: 'Offer Shuffler on losses' });
-    expect(shuffler).toHaveAttribute('aria-checked', 'true');
-    await user.click(shuffler);
-    await waitFor(() => expect(server.posts('/api/review/reasons')).toEqual([{ label: 'Shuffler', hidden: true }]));
-    expect(screen.getByRole('switch', { name: 'Offer Roper on losses' })).toHaveAttribute('aria-checked', 'false');
+    expect(await screen.findByRole('link', { name: 'Manage reasons' })).toHaveAttribute(
+      'href',
+      '#/settings?section=settings-review-reasons',
+    );
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('says once that the old tags are now reasons, until the note is closed', async () => {
+    window.localStorage.removeItem('tapps.review.tagsConverted');
+    stubServer(reviewData(THREE(), { tags_converted: { shown: 6, hidden: 18 } }));
+    const user = userEvent.setup();
+    const view = render(<ReviewPage route={ROUTE} />);
+    const note = await screen.findByRole('note');
+    expect(note).toHaveTextContent('Your tags are now reasons: 6 shown, 18 hidden.');
+    expect(within(note).getByRole('link', { name: 'Tidy them in Settings' })).toHaveAttribute(
+      'href',
+      '#/settings?section=settings-review-reasons',
+    );
+    await user.click(within(note).getByRole('button', { name: 'Close this note' }));
+    expect(screen.queryByRole('note')).toBeNull();
+    view.unmount();
+    render(<ReviewPage route={ROUTE} />);
+    await screen.findByText('losses reviewed in the last 7 days');
+    expect(screen.queryByRole('note')).toBeNull();
+    window.localStorage.removeItem('tapps.review.tagsConverted');
   });
 });

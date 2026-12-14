@@ -387,7 +387,7 @@ export function GameDetailPage({
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   // Bumped after the opponent deck name is changed: the game is fetched again.
   const [reloadToken, setReloadToken] = useState(0);
-  // The note and tags: saved on their own (blur, before asking the AI Coach, on leaving).
+  // The note: saved on its own (blur, before asking the AI Coach, on leaving).
   const notes = useGameNote(gameId);
   const loadNotes = notes.load;
   // The note as last saved here: the payload catches up on its next refresh.
@@ -465,7 +465,7 @@ export function GameDetailPage({
         if (!ignore) {
           setLoadState({ status: 'loaded', detail });
           // Only the first load fills the fields; later refreshes leave what is typed.
-          loadNotes(detail.annotation?.note ?? '', detail.annotation?.tags ?? []);
+          loadNotes(detail.annotation?.note ?? '');
         }
       } catch (error: unknown) {
         if (!ignore && !isAbortError(error)) {
@@ -1369,10 +1369,10 @@ export function GameDetailPage({
 
       <Section
         id="game-notes"
-        title={secondOpinionShown ? 'AI Coach & Notes' : 'Notes & Tags'}
+        title={secondOpinionShown ? 'AI Coach & Notes' : 'Notes & Reasons'}
         description={
           secondOpinionShown
-            ? "The AI Coach's read of this game, then your own. Reasons, notes, tags and bookmarks count on the Review page."
+            ? "The AI Coach's read of this game, then your own. Reasons, notes and bookmarks count on the Review page."
             : 'Your own notes for this game. Tags are comma-separated (e.g. misplay, flood, great game).'
         }
       >

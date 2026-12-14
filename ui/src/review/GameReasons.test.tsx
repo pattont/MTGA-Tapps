@@ -67,7 +67,7 @@ describe('GameReasons', () => {
   });
 });
 
-describe('Game Detail: Notes & Tags', () => {
+describe('Game Detail: Notes & Reasons', () => {
   function detail(outcome: string, review: Partial<GameDetail>): GameDetail {
     const timing = { total_seconds: null, turns_timed: 0, avg_seconds: null };
     return {
@@ -109,15 +109,19 @@ describe('Game Detail: Notes & Tags', () => {
   async function open(body: GameDetail) {
     vi.stubGlobal('fetch', vi.fn(async () => json(body)));
     render(<GameDetailPage gameId="g1" />);
-    return screen.findByRole('heading', { name: 'Notes & Tags' });
+    return screen.findByRole('heading', { name: 'Notes & Reasons' });
   }
 
-  it('offers the reasons on a loss beside the note and tags as they were', async () => {
+  it('offers the reasons on a loss beside the note, with a link to edit them', async () => {
     await open(detail('loss', REVIEW));
     expect(screen.getByText('What decided it?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bad keep' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('Kept a two-lander.');
-    expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveValue('keep');
+    expect(screen.queryByRole('textbox', { name: 'Tags' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Edit reasons' })).toHaveAttribute(
+      'href',
+      '#/settings?section=settings-review-reasons',
+    );
   });
 
   it('puts the AI Coach first and Your take under it, in one section before the Timeline', async () => {
@@ -159,7 +163,7 @@ describe('Game Detail: Notes & Tags', () => {
     expect(coach.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(take.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note).toHaveAttribute('placeholder', expect.stringContaining('The AI Coach reads this when you ask.'));
-    expect(within(section!).getAllByRole('textbox')).toHaveLength(2);
+    expect(within(section!).getAllByRole('textbox')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Save Notes' })).toBeNull();
     // Nothing of it is left at the top of the page, and the Timeline follows.
     expect(document.querySelectorAll('#game-second-opinion')).toHaveLength(1);
@@ -167,7 +171,7 @@ describe('Game Detail: Notes & Tags', () => {
     expect(take.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('is Notes & Tags with no Your take label while the AI Coach is not drawn', async () => {
+  it('is Notes & Reasons with no Your take label while the AI Coach is not drawn', async () => {
     await open(detail('loss', REVIEW));
     expect(screen.queryByRole('heading', { name: 'Your take' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'AI Coach' })).toBeNull();
@@ -212,7 +216,7 @@ describe('Game Detail: Notes & Tags', () => {
     );
     const user = userEvent.setup();
     render(<GameDetailPage gameId="g1" />);
-    await screen.findByRole('heading', { name: 'Notes & Tags' });
+    await screen.findByRole('heading', { name: 'Notes & Reasons' });
     expect(screen.getByText('What decided it?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Played well' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Misplay' })).toBeNull();

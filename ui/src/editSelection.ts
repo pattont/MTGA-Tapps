@@ -114,7 +114,7 @@ export function gameSelectionText(tally: { games: number; matches: number; hidde
 /** What goes with deleted games, in words; null when nothing does. */
 export function attachedText(counts: { notes: number; bookmarks: number; ai_answers: number; reasons?: number; sideboard_plans?: number }): string | null {
   const parts: string[] = [];
-  if (counts.notes) parts.push(`your notes and tags on ${plural(counts.notes, 'game')}`);
+  if (counts.notes) parts.push(`your notes on ${plural(counts.notes, 'game')}`);
   if (counts.reasons) parts.push(`the review reasons on ${plural(counts.reasons, 'game')}`);
   if (counts.bookmarks) parts.push(plural(counts.bookmarks, 'replay bookmark'));
   if (counts.sideboard_plans) parts.push(plural(counts.sideboard_plans, 'sideboard plan'));

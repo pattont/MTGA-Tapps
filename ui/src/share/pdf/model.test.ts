@@ -281,6 +281,20 @@ describe('report model', () => {
     expect(m.images.cards).toEqual([]);
   });
 
+  it('prints the reasons picked on the game beside the note, each once', () => {
+    const detail = baseDetail();
+    // Tags from before they became reasons, then the reasons, without repeats.
+    detail.annotation = { game_id: 'game-a', note: 'Kept a two-lander.', tags: ['mana-screw'] };
+    detail.reasons = ['Mana screw', 'Bad keep'];
+    expect(buildReportModel(detail, baseShare(), light).note).toEqual({
+      paragraphs: ['Kept a two-lander.'],
+      tags: ['mana-screw', 'Bad keep'],
+    });
+    // A reason alone is enough for the Notes block.
+    detail.annotation = undefined;
+    expect(buildReportModel(detail, baseShare(), light).note).toEqual({ paragraphs: [], tags: ['Mana screw', 'Bad keep'] });
+  });
+
   it('leaves the turn sections out of a game with no timeline', () => {
     const detail = baseDetail();
     detail.timeline = [];

@@ -146,11 +146,23 @@ function nameScrubber(detail: GameDetail, hideName: boolean): (text: string) => 
   };
 }
 
-/** The note and tags, with names out (`nameScrubber`). */
+/**
+ * The note with names out (`nameScrubber`), and beside it what decided the
+ * game: the reasons picked on it (and the tags of a game from before tags
+ * became reasons), each once.
+ */
 function noteOf(detail: GameDetail, scrub: (text: string) => string): ReportModel['note'] {
   const raw = String(detail.annotation?.note ?? '');
   const paragraphs = paragraphsOf(raw, scrub);
-  const tags = (detail.annotation?.tags ?? []).map((tag) => scrub(String(tag))).filter(Boolean);
+  const seen = new Set<string>();
+  const tags = [...(detail.annotation?.tags ?? []), ...(detail.reasons ?? [])]
+    .map((tag) => scrub(String(tag)))
+    .filter((tag) => {
+      const key = tag.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      if (!tag || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   return paragraphs.length || tags.length ? { paragraphs, tags } : null;
 }
 

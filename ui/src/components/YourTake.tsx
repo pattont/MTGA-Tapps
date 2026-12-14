@@ -7,8 +7,8 @@ import { GameBookmarks } from './BookmarkList';
 
 /**
  * Game Detail's "Your take": what decided it (the Review page's reasons), the
- * note, the tags and the game's replay bookmarks folded into one line. The
- * note and tags save on their own (see `useGameNote`); there is no Save button.
+ * note, and the game's replay bookmarks folded into one line. The note saves
+ * on its own (see `useGameNote`); there is no Save button.
  */
 export function YourTake({
   detail,
@@ -67,18 +67,6 @@ export function YourTake({
         />
       </label>
       <div className="coach-take-row">
-        <label className="coach-tags-label">
-          <span>Tags</span>
-          <input
-            className="annotation-tags"
-            placeholder="misplay, flood, great game"
-            type="text"
-            value={notes.tags}
-            onBlur={() => void notes.save()}
-            onChange={(event) => notes.setTags(event.target.value)}
-          />
-        </label>
-        <NoteStatus notes={notes} />
         <GameBookmarks
           defaultOpen={bookmarksOpen}
           gameId={gameId}
@@ -86,12 +74,13 @@ export function YourTake({
           replayAvailable={replayAvailable}
           returnHash={bookmarkReturnHash}
         />
+        <NoteStatus notes={notes} />
       </div>
     </div>
   );
 }
 
-/** Saving, Saved, or the failure in words: quiet, beside the fields. */
+/** Saving, Saved, or the failure in words: quiet, under the note. */
 function NoteStatus({ notes }: { notes: GameNote }) {
   if (notes.status === 'error') {
     return (

@@ -40,7 +40,7 @@ import {
   tabCounts,
   tabForFilter,
   tabList,
-  tagGroupLabel,
+  builtinLabel,
   toggledReasons,
   trackerRows,
   weekTitles,
@@ -122,8 +122,6 @@ describe('reasons', () => {
     expect(cleanOwnLabel('  Lost   to  the roper ')).toEqual({ label: 'Lost to the roper' });
     expect(cleanOwnLabel('!!!')).toEqual({ error: 'A reason needs a letter or a digit.' });
     expect(cleanOwnLabel('x'.repeat(31))).toEqual({ error: 'A reason can be at most 30 characters.' });
-    expect(tagGroupLabel({ label: 'izzetSlop', reason: null })).toBe('IzzetSlop');
-    expect(tagGroupLabel({ label: 'mana screw', reason: 'Mana screw' })).toBe('Mana screw');
   });
 
   it('offers every reason not hidden, Sideboarding on Bo3 only, and keeps a picked hidden one', () => {
@@ -154,23 +152,21 @@ describe('reasons', () => {
     expect(toggledReasons(['Misplay', 'Tilted'], 'misplay', false, OPTIONS)).toEqual(['Tilted']);
   });
 
-  it('offers an existing reason, then an older tag, before a new one', () => {
-    const groups = [
-      { label: 'mana screw', reason: 'Mana screw', tags: [{ tag: 'MANASCREW', games: 2 }], games: 2, to_add: 2 },
-      { label: 'roper', reason: 'Roper', tags: [{ tag: 'roper', games: 1 }], games: 1, to_add: 1 },
-      { label: 'screwed again', reason: null, tags: [{ tag: 'screwed again', games: 3 }], games: 3, to_add: 3 },
-    ];
-    const found = ownReasonSuggestions('screw', OPTIONS, groups);
+  it('offers an existing reason before a new one', () => {
+    const found = ownReasonSuggestions('screw', OPTIONS);
     expect(found.map((item) => [item.kind, item.label])).toEqual([
       ['reason', 'Mana screw'],
-      ['tag', 'Screwed again'],
       ['new', 'screw'],
     ]);
-    // Typing a reason exactly offers no new one; a hidden reason says so.
-    const roper = ownReasonSuggestions('Roper', OPTIONS, groups);
-    expect(roper).toEqual([{ kind: 'reason', label: 'Roper', hidden: true, detail: 'one of your reasons, hidden now' }]);
+    // Typing a reason exactly offers no new one; one switched off on this side says so.
+    const roper = ownReasonSuggestions('Roper', OPTIONS);
+    expect(roper).toEqual([
+      { kind: 'reason', label: 'Roper', hidden: true, detail: 'one of your reasons, switched off here' },
+    ]);
+    const hiddenBuiltIn = ownReasonSuggestions('tilt', [{ label: 'Tilted', own: false, hidden: true, bo3_only: false }]);
+    expect(hiddenBuiltIn[0]).toMatchObject({ label: 'Tilted', detail: 'on the list, switched off here' });
     // A reason the game already has is neither offered nor made again.
-    expect(ownReasonSuggestions('misplay', OPTIONS, [], ['Misplay'])).toEqual([]);
+    expect(ownReasonSuggestions('misplay', OPTIONS, ['Misplay'])).toEqual([]);
     expect(ownReasonSuggestions('  ', OPTIONS)).toEqual([]);
   });
 });
@@ -288,8 +284,35 @@ describe('What repeats', () => {
       '1 of your 2 Tilted losses came after two losses in a row. 1 more streak loss has another reason.',
       'The tracker flagged 1 of the 2 you put down to luck. In the other 1, lands looked normal.',
     ]);
-    expect(cards[1].link?.filter).toEqual({ kind: 'fact', key: 'unlucky_lands_normal', label: 'Unlucky, lands looked normal' });
+    expect(cards[1].link?.filter).toEqual({
+      kind: 'fact',
+      key: 'unlucky_lands_normal',
+      label: 'Unlucky, lands looked normal',
+      reason: 'Unlucky',
+    });
     expect(agreeCards([loss('x')])).toEqual([]);
+  });
+
+  it('follows a built-in reason the player renamed', () => {
+    const options = [
+      { label: 'Rage quit', own: false, hidden: false, bo3_only: false, builtin: 'Tilted' },
+      { label: 'Bad beats', own: false, hidden: false, bo3_only: false, builtin: 'Unlucky' },
+      { label: 'Tilted', own: true, hidden: false, bo3_only: false },
+    ];
+    expect(builtinLabel(options, 'Tilted')).toBe('Rage quit');
+    expect(builtinLabel(OPTIONS, 'Tilted')).toBe('Tilted');
+    expect(builtinLabel([], 'Unlucky')).toBe('Unlucky');
+    const cards = agreeCards(
+      [
+        loss('a', { reasons: ['Rage quit'], after_two_losses: true }),
+        loss('b', { reasons: ['Bad beats'] }),
+      ],
+      options,
+    );
+    expect(cards.map((card) => card.said.label)).toEqual(['You said Rage quit', 'You said Bad beats']);
+    const filter = cards[1].link?.filter;
+    expect(filter).toMatchObject({ label: 'Bad beats, lands looked normal', reason: 'Bad beats' });
+    expect(filter && matchesFilter(loss('b', { reasons: ['Bad beats'] }), filter)).toBe(true);
   });
 });
 

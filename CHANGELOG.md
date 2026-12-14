@@ -63,6 +63,29 @@
 
 ### Review
 
+- **Every reason can be edited.** Settings has a new **Review reasons** card. For losses
+  and for wins you can rename any reason, hide it, delete it or add your own, the
+  built-in ones included. Renaming one changes it on every game that has it. A new name
+  that another reason already has asks first, then merges the two. Deleting takes the
+  reason off its games after a confirmation that says how many, with Undo for ten
+  seconds. **Manage reasons** on the Review page and **Edit reasons** on a game's page
+  open the card, and its **(?)** explains each control.
+- **Merge a reason into another.** Each row has a Merge button with a list of your other
+  reasons: pick one, confirm, and its games move there. A reason of yours whose name looks
+  like another's says so ("Similar to Flood") with the merge one click away, and a **Look
+  alike** filter lists them.
+- **Shown is per side.** Each reason has one switch for losses and one for wins. A reason
+  you added on a loss is listed for wins too, switched off until you turn it on.
+- **Tags are now reasons.** The Tags line on a game's page is gone. The update turns
+  every tag you wrote into a reason, once: a tag that matches a reason ("MANASCREW",
+  "flood") joins it, and every other tag becomes a reason of your own. A tag used on
+  fewer than three games starts hidden, so it does not crowd the chips; it stays on its
+  games and is still counted. A tag that cannot be a reason (on a draw, or longer than
+  30 characters) is added to that game's note. The Review page says once how many there
+  are, and Settings → Review reasons has a **From your tags** filter to tidy them. The
+  text of your old tags is kept in the database.
+- Restore defaults puts the built-in reasons back (names, shown, deleted ones returned)
+  and keeps the reasons you added.
 - The Wins list says what "Worth a look" holds: a win at 5 life or less, after a mulligan,
   or against the deck you lose to most.
 - The note box and the "Your own reason" box show one gold edge while you type, not two.

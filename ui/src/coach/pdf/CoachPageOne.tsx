@@ -208,7 +208,7 @@ function NotedGames({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
         ))
       ) : (
         <Text style={{ fontSize: 8.5, color: t.muted, lineHeight: 1.4 }}>
-          {`None of these ${m.words.many} has a note yet. A note or tag you add on a game's page shows here.`}
+          {`None of these ${m.words.many} has a note yet. A note or reason you add on a game's page shows here.`}
         </Text>
       )}
       {noted.length > shown.length ? (

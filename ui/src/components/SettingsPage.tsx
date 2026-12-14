@@ -38,6 +38,9 @@ import { RestoreDefaults } from './RestoreDefaults';
 import { AiSettingsGroup } from './settings/AiSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
 import { OverlayMinimizedChooser } from './settings/OverlayMinimized';
+import { ReviewReasons } from './settings/ReviewReasons';
+import { ReviewReasonsHelpButton } from './settings/ReviewReasonsHelp';
+import { REASONS_SECTION_ID } from '../review/reasonSettings';
 import './settings/overlayCard.css';
 import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settings/settingsShared';
 import { StatusBadge } from './settings/StatusBadge';
@@ -808,6 +811,17 @@ export function SettingsPage({
         onAiChange={setAi}
         onDeckAiChange={setDeckAi}
       />
+
+      <SettingsGroup key={`review-${cardsKey}`} title="Review" columns={1}>
+        <Section
+          id={REASONS_SECTION_ID}
+          title="Review reasons"
+          description="The reasons you pick under What decided it? on a loss or a win. Rename, hide, delete or add any of them."
+          headingAction={<ReviewReasonsHelpButton />}
+        >
+          <ReviewReasons />
+        </Section>
+      </SettingsGroup>
 
       <SettingsGroup key={`streaming-${cardsKey}`} title="Streaming" columns={1}>
         <Section
