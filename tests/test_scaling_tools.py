@@ -210,7 +210,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     # The Review page reads every loss, its reasons and its tags in slices.
     assert unlimited["review"]["losses"] > 40
     assert unlimited["review"]["with_reason"] == unlimited["review"]["losses"]
-    assert unlimited["review"]["older_tags"][0]["games"] == unlimited["review"]["losses"]
+    assert all("Shuffler" in loss["tags"] for loss in unlimited["review"]["loss_games"])
     assert {row["bookmarks"] for row in unlimited["review"]["loss_games"]} == {1}
     # And every win, in slices too.
     assert unlimited["review_wins"]["losses"] > 40

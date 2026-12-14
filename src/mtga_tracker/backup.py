@@ -918,6 +918,7 @@ MERGE_SKIP_TABLES = {"live_status", "raw_game_payloads", "schema_migrations", "s
                      "ai_usage", "ai_reviews",
                      # The Review page's reasons and flags: merged below by review_store.merge_review (the local row wins).
                      "game_reasons", "game_review_state", "review_reasons",
+                     "review_builtin_reasons", "review_reason_renames",
                      # Replay bookmarks: merged below by merge_bookmarks, each moment found
                      # again among this database's event rows (their ids differ).
                      "replay_bookmarks",
@@ -1061,9 +1062,14 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         from .ai_reviews import merge_reviews
 
         counts["ai_reviews"] = merge_reviews(conn, "src")
-        from .review_store import merge_review
+        from .review_edits import merge_review
 
         counts.update(merge_review(conn, "src"))
+        # An older backup's games still carry free-text tags: they become
+        # reasons, as this database's own did (review_tags.py).
+        from .review_tags import convert as convert_tags
+
+        convert_tags(conn)
         from .replay_bookmarks import merge_bookmarks
 
         counts["replay_bookmarks"] = merge_bookmarks(conn, "src")

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from mtga_tracker import backup, coach_report, dashboard, review, review_store
+from mtga_tracker import backup, coach_report, dashboard, review, review_edits, review_store
 from mtga_tracker.analytics import AnalyticsStore
 from mtga_tracker.game_derived import DrawSummary
 from tests.test_sideboard_plans import _request
@@ -257,7 +257,7 @@ def test_picking_unpicking_and_the_nothing_flag(tmp_path):
     body = _pick(db_path, "a1", "misplay")  # any case: the starter
     assert body["reasons"] == ["Misplay"] and body["nothing_to_learn"] is False
     body = _pick(db_path, "a1", "Bad keep")
-    assert body["reasons"] == ["Misplay", "Bad keep"]
+    assert body["reasons"] == ["Bad keep", "Misplay"]  # in the offer list's order
     body = _pick(db_path, "a1", "Misplay", on=False)
     assert body["reasons"] == ["Bad keep"]
     body = _pick(db_path, "a1", "Bad keep", on=False)
@@ -297,16 +297,17 @@ def test_picking_unpicking_and_the_nothing_flag(tmp_path):
         ("/api/review/reasons", {"label": "tab\x07bell"}, 400),
         ("/api/review/reasons", {"label": "!!!"}, 400),
         ("/api/review/reasons", {"label": 7}, 400),
-        ("/api/review/reasons", {"label": "Flood", "hidden": True}, 400),
         ("/api/review/reasons", {"label": "Never added", "hidden": True}, 404),
+        ("/api/review/reasons", {"label": "Never added", "delete": True}, 404),
+        ("/api/review/reasons", {"label": "Never added", "rename_to": "Other"}, 404),
+        ("/api/review/reasons", {"label": "Flood", "rename_to": ""}, 400),
+        ("/api/review/reasons", {"label": "Flood", "rename_to": "x" * 31}, 400),
+        ("/api/review/reasons", {"undo": "no-such-token"}, 404),
+        ("/api/review/reasons", {"undo": 7}, 404),
         ("/api/review/reasons", {"label": "Roper", "side": "draw"}, 400),
         # The other side's starter is not an own reason.
         ("/api/review/reasons", {"label": "Played well"}, 400),
         ("/api/review/reasons", {"label": "Tilted", "side": "win"}, 400),
-        ("/api/review/reasons/from-tags", {"label": "Roper", "tags": []}, 400),
-        ("/api/review/reasons/from-tags", {"label": "Roper", "tags": "roper"}, 400),
-        ("/api/review/reasons/from-tags", {"label": "Roper", "tags": ["x" * 41]}, 400),
-        ("/api/review/reasons/from-tags", {"label": "", "tags": ["roper"]}, 400),
     ],
 )
 def test_every_refusal(tmp_path, path, body, status):
@@ -337,7 +338,6 @@ def test_without_the_tables_writes_answer_409_and_the_payload_is_not_ready(tmp_p
     for path, body in (
         ("/api/game/reasons", {"game_id": "a1", "reason": "Misplay", "on": True}),
         ("/api/review/reasons", {"label": "Shuffler"}),
-        ("/api/review/reasons/from-tags", {"label": "Roper", "tags": ["roper"]}),
     ):
         status, answer = _post(db_path, path, body)
         assert status == 409 and "Open the tracker once" in answer["error"]
@@ -391,6 +391,30 @@ def test_own_reasons_add_hide_and_show(tmp_path):
     # Adding it again shows it again.
     status, body = _post(db_path, "/api/review/reasons", {"label": "shuffler hosed"})
     assert body["reason"]["hidden"] is False
+
+
+def test_an_own_reason_a_starter_now_names_is_offered_once(tmp_path):
+    # Added in the player's words before "Misclick" was a starter.
+    db_path = _week(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO review_reasons (label, hidden, created_at, side) "
+            "VALUES ('Mis-click', 0, '2026-11-01T10:00:00', 'both')"
+        )
+        conn.execute(
+            "INSERT INTO game_reasons (game_id, reason, created_at) "
+            "VALUES ('a1', 'Mis-click', '2026-11-01T10:00:00')"
+        )
+    with sqlite3.connect(db_path) as conn:
+        losses = review_store.reason_options(conn, review_store.LOSS)
+        wins = review_store.reason_options(conn, review_store.WIN)
+        kept = review_store.reasons_by_game(conn, ["a1"])
+    assert [o["label"] for o in losses] == list(review_store.STARTER_REASONS)
+    # Misclick is no win starter: the wins still offer it as the player's own.
+    assert [o["label"] for o in wins][-1] == "Mis-click"
+    assert kept == {"a1": ["Mis-click"]}
+    status, body = _post(db_path, "/api/review/reasons", {"label": "mis click"})
+    assert body["reason"] == {"label": "Misclick", "own": False, "hidden": False, "bo3_only": False}
 
 
 def test_sideboarding_needs_a_best_of_three_game(tmp_path):
@@ -694,87 +718,6 @@ def test_notes_without_a_reason(tmp_path):
     }
 
 
-# --- older tags ----------------------------------------------------------------------
-
-
-def _tags(db_path, rows):
-    with sqlite3.connect(db_path) as conn:
-        conn.executemany(
-            "INSERT INTO game_annotations (game_id, note, tags, updated_at) "
-            "VALUES (?, '', ?, '2026-11-01 10:00:00')",
-            rows,
-        )
-
-
-def test_older_tags_are_grouped_and_accepted(tmp_path):
-    db_path = _week(tmp_path)
-    _tags(
-        db_path,
-        [
-            ("a1", "Shuffler"),
-            ("a2", "ShufflerScrewed,mana screw"),
-            ("a3", "StupidShuffler"),
-            ("a5", "MANASCREW,BLK"),
-            ("b1", "BLK,flood"),
-            ("b2", "SUPERFLOOD"),
-            ("a4", "Shuffler,Great game"),  # a win: never offered
-        ],
-    )
-    groups = {group["label"]: group for group in review.review_payload(db_path)["older_tags"]}
-    assert set(groups) == {"Shuffler", "Mana screw", "BLK", "Flood"}
-    assert groups["Shuffler"] == {
-        "label": "Shuffler",
-        "reason": None,
-        "tags": [
-            {"tag": "Shuffler", "games": 1},
-            {"tag": "StupidShuffler", "games": 1},
-            {"tag": "ShufflerScrewed", "games": 1},
-        ],
-        "games": 3,
-        "to_add": 3,
-    }
-    # Equal once folded, and the starter's own spelling as the label.
-    assert groups["Mana screw"]["reason"] == "Mana screw"
-    assert [tag["tag"] for tag in groups["Mana screw"]["tags"]] == ["MANASCREW", "mana screw"]
-    # A three-letter tag is no parent; "superflood" goes under "flood".
-    assert [tag["tag"] for tag in groups["Flood"]["tags"]] == ["flood", "SUPERFLOOD"]
-
-    # Accepting: the server finds the games; a client list of games is ignored.
-    status, body = _post(
-        db_path,
-        "/api/review/reasons/from-tags",
-        {
-            "label": "Shuffler",
-            "tags": ["Shuffler", "StupidShuffler", "ShufflerScrewed"],
-            "games": ["c1"],
-        },
-    )
-    assert status == 200 and body["created"] is True and body["games"] == 3 and body["added"] == 3
-    # Tags equal once folded are one: "MANASCREW" brings "mana screw" too.
-    status, body = _post(
-        db_path, "/api/review/reasons/from-tags", {"label": "mana screw", "tags": ["MANASCREW"]}
-    )
-    assert body["reason"]["label"] == "Mana screw" and body["created"] is False
-    assert body["games"] == 2
-    with sqlite3.connect(db_path) as conn:
-        picked = review_store.reasons_by_game(conn, ["a1", "a2", "a3", "a4", "a5", "c1"])
-        tags = dict(conn.execute("SELECT game_id, tags FROM game_annotations"))
-    assert picked == {
-        "a1": ["Shuffler"],
-        "a2": ["Mana screw", "Shuffler"],
-        "a3": ["Shuffler"],
-        "a5": ["Mana screw"],
-    }
-    assert tags["a2"] == "ShufflerScrewed,mana screw"  # never changed
-    groups = {group["label"]: group for group in review.review_payload(db_path)["older_tags"]}
-    assert set(groups) == {"BLK", "Flood"}
-    # A tag stays offered while one of its losses lacks the reason.
-    _pick(db_path, "b1", "Flood")
-    groups = {group["label"]: group for group in review.review_payload(db_path)["older_tags"]}
-    assert groups["Flood"]["tags"] == [{"tag": "SUPERFLOOD", "games": 1}]
-    assert groups["Flood"]["to_add"] == 1
-
-
 # --- Game Detail, the deck report and the AI prompts ------------------------------------
 
 
@@ -958,7 +901,7 @@ def test_a_note_saved_without_tags_keeps_the_stored_tags(tmp_path):
     assert dashboard.game_annotation(db_path, "a1")["tags"] == []
     dashboard.save_game_annotation(db_path, "a1", note="", keep_tags=True)
     assert dashboard.game_annotation(db_path, "a1")["note"] == ""
-    # Over HTTP: a body without "tags" changes the note alone; with them, both.
+    # Over HTTP the note alone changes, whatever tags a page still sends.
     dashboard.save_game_annotation(db_path, "a1", note="old", tags=["Tilt"])
     status, _ = _request(
         db_path, "POST", "/api/game/annotation", {"game_id": "a1", "note": "A new note"}
@@ -966,7 +909,8 @@ def test_a_note_saved_without_tags_keeps_the_stored_tags(tmp_path):
     assert status == 200
     assert dashboard.game_annotation(db_path, "a1")["tags"] == ["Tilt"]
     _request(db_path, "POST", "/api/game/annotation", {"game_id": "a1", "note": "x", "tags": []})
-    assert dashboard.game_annotation(db_path, "a1")["tags"] == []
+    stored = dashboard.game_annotation(db_path, "a1")
+    assert (stored["note"], stored["tags"]) == ("x", ["Tilt"])
 
 
 # --- wins -------------------------------------------------------------------------------
@@ -1084,7 +1028,7 @@ def test_reasons_and_nothing_to_learn_on_a_win(tmp_path):
     assert _pick(db_path, "w2", "Opponent misplayed", on=False)["reasons"] == []
 
 
-def test_own_reasons_have_a_side(tmp_path):
+def test_own_reasons_have_a_switch_per_side(tmp_path):
     db_path = _wins(tmp_path)
     status, body = _post(db_path, "/api/review/reasons", {"label": "Clutch topdeck", "side": "win"})
     assert status == 200 and body["created"] is True
@@ -1095,34 +1039,48 @@ def test_own_reasons_have_a_side(tmp_path):
         "bo3_only": False,
     }
     _post(db_path, "/api/review/reasons", {"label": "Shuffler"})
-    with sqlite3.connect(db_path) as conn:
-        losses = [o["label"] for o in review_store.reason_options(conn)]
-        wins = [o["label"] for o in review_store.reason_options(conn, "win")]
-    assert "Clutch topdeck" in wins and "Clutch topdeck" not in losses
-    assert "Shuffler" in losses and "Shuffler" not in wins
-    # A loss reason picked from a win becomes a reason on both.
+
+    def shown(side):
+        with sqlite3.connect(db_path) as conn:
+            return {o["label"] for o in review_store.reason_options(conn, side) if not o["hidden"]}
+
+    def listed(side):
+        with sqlite3.connect(db_path) as conn:
+            return {o["label"] for o in review_store.reason_options(conn, side)}
+
+    # Listed on both sides; shown on the side it was added from.
+    assert {"Clutch topdeck", "Shuffler"} <= listed("loss") & listed("win")
+    assert "Clutch topdeck" in shown("win") and "Clutch topdeck" not in shown("loss")
+    assert "Shuffler" in shown("loss") and "Shuffler" not in shown("win")
+    # A loss reason added from a win is shown on both.
     status, body = _post(db_path, "/api/review/reasons", {"label": "shuffler", "side": "win"})
     assert status == 200 and body["created"] is False and body["reason"]["label"] == "Shuffler"
+    assert body["reason"]["hidden"] is False
     _pick(db_path, "w5", "Shuffler")
     _pick(db_path, "a1", "Shuffler")
+    # The columns an older build reads follow.
     with sqlite3.connect(db_path) as conn:
         assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
             "Clutch topdeck": "win",
             "Shuffler": "both",
         }
-    # Hide stays per reason, whichever side asks.
+    # Hiding is per side.
     _post(db_path, "/api/review/reasons", {"label": "Shuffler", "hidden": True, "side": "win"})
+    assert "Shuffler" in shown("loss") and "Shuffler" not in shown("win")
     with sqlite3.connect(db_path) as conn:
-        assert [
-            o["hidden"] for o in review_store.reason_options(conn) if o["label"] == "Shuffler"
-        ] == [True]
-    status, _body = _post(
-        db_path, "/api/game/reasons", {"game_id": "a1", "reason": "Clutch topdeck", "on": True}
-    )
-    assert status == 400
+        assert conn.execute(
+            "SELECT side, hidden FROM review_reasons WHERE label = 'Shuffler'"
+        ).fetchone() == ("loss", 0)
+    _post(db_path, "/api/review/reasons", {"label": "Shuffler", "hidden": True})
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute(
+            "SELECT side, hidden FROM review_reasons WHERE label = 'Shuffler'"
+        ).fetchone() == ("loss", 1)
+    # An own reason can be picked on either side, shown there or not.
+    assert _pick(db_path, "a1", "Clutch topdeck")["reasons"] == ["Clutch topdeck", "Shuffler"]
 
 
-def test_merge_carries_the_side(tmp_path):
+def test_merge_shows_a_reason_where_either_database_shows_it(tmp_path):
     local = _wins(tmp_path)
     other = _db(tmp_path, [_g("w1", "2026-12-01T10:00:00", "win")], name="other.sqlite3")
     _post(local, "/api/review/reasons", {"label": "Clutch"})
@@ -1140,31 +1098,52 @@ def test_merge_carries_the_side(tmp_path):
         assert review_store.reasons_by_game(conn, ["w1"]) == {"w1": ["Lucky draw"]}
 
 
-def test_without_the_side_column(tmp_path):
+def _before_migration_51(db_path, side_column=True):
+    """The database as a build before migration 51 left it."""
+    with sqlite3.connect(db_path) as conn:
+        for column in ("hidden_loss", "hidden_win", "origin") + (() if side_column else ("side",)):
+            conn.execute(f"ALTER TABLE review_reasons DROP COLUMN {column}")
+        conn.execute("DROP TABLE review_builtin_reasons")
+        conn.execute("DROP TABLE review_reason_renames")
+        conn.execute("ALTER TABLE game_annotations DROP COLUMN tags_moved_at")
+        conn.execute("DELETE FROM schema_migrations WHERE version = 51")
+        assert not review_store.edits_ready(conn)
+
+
+@pytest.mark.parametrize("side_column", [True, False])
+def test_a_database_from_before_the_edits(tmp_path, side_column):
     db_path = _wins(tmp_path)
     _post(db_path, "/api/review/reasons", {"label": "Shuffler"})
+    _pick(db_path, "a1", "Shuffler")
     before = review.review_payload(db_path, days=7)
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("ALTER TABLE review_reasons DROP COLUMN side")
-        assert not review_store.has_sides(conn)
+    _before_migration_51(db_path, side_column)
     dashboard.clear_response_cache()
-    # The losses read as before; the wins offer their starters alone.
+    # It reads as before: the loss reason is shown on losses, off on wins.
     assert review.review_payload(db_path, days=7) == before
     wins = review.review_payload(db_path, days=7, result="win")
-    assert [o["label"] for o in wins["reasons"]] == list(review_store.WIN_STARTER_REASONS)
+    assert [o["label"] for o in wins["reasons"] if not o["hidden"]] == list(
+        review_store.WIN_STARTER_REASONS
+    )
+    # Picking still works; a change to the list waits for the tracker.
     assert _pick(db_path, "w1", "Got lucky")["reasons"] == ["Got lucky"]
-    status, body = _post(db_path, "/api/review/reasons", {"label": "Clutch", "side": "win"})
-    assert status == 409 and "Restart the tracker" in body["error"]
-    status, _body = _post(db_path, "/api/review/reasons", {"label": "Clutch"})
-    assert status == 200
+    for body in (
+        {"label": "Clutch", "side": "win"},
+        {"label": "Clutch"},
+        {"label": "Shuffler", "hidden": True},
+        {"label": "Shuffler", "rename_to": "Shuffled"},
+        {"label": "Shuffler", "delete": True},
+    ):
+        status, answer = _post(db_path, "/api/review/reasons", body)
+        assert status == 409 and "Restart the tracker" in answer["error"], body
+    assert review_edits.reasons_body(db_path)["editable"] is False
     assert dashboard._analytics_fingerprint(db_path) is not None
-    # Opening the database through the tracker adds it back, every reason a loss reason.
+    # Opening the database through the tracker brings the edits, the reason as it was.
     AnalyticsStore(db_path).connect().close()
     with sqlite3.connect(db_path) as conn:
-        assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
-            "Shuffler": "loss",
-            "Clutch": "loss",
-        }
+        assert conn.execute(
+            "SELECT label, side, hidden_loss, hidden_win FROM review_reasons"
+        ).fetchall() == [("Shuffler", "loss", 0, 1)]
+    assert _post(db_path, "/api/review/reasons", {"label": "Clutch", "side": "win"})[0] == 200
 
 
 def test_game_detail_offers_a_win_its_own_reasons(tmp_path):
@@ -1173,5 +1152,25 @@ def test_game_detail_offers_a_win_its_own_reasons(tmp_path):
     assert [o["label"] for o in fields["reason_options"]] == list(review_store.WIN_STARTER_REASONS)
     assert not any(o["suggested"] for o in fields["reason_options"])
     loss = review_store.game_fields(db_path, "a1", {"is_flood": True}, "loss")
-    assert [o["label"] for o in loss["reason_options"]][:2] == ["Misplay", "Missed lethal"]
+    assert [o["label"] for o in loss["reason_options"]][:2] == list(
+        review_store.STARTER_REASONS[:2]
+    )
     assert [o["label"] for o in loss["reason_options"] if o["suggested"]] == ["Flood"]
+
+
+def test_a_reason_on_both_sides_counts_with_each_side_alone(tmp_path):
+    db_path = _wins(tmp_path)
+    assert _pick(db_path, "w1", "attacks and blocks")["reasons"] == ["Attacks and blocks"]
+    assert _pick(db_path, "a1", "Attacks and blocks")["reasons"] == ["Attacks and blocks"]
+    # Misclick is a loss reason only.
+    status, body = _post(
+        db_path, "/api/game/reasons", {"game_id": "w1", "reason": "Misclick", "on": True}
+    )
+    assert status == 400 and "losses" in body["error"]
+    wins = {
+        row["label"]: row
+        for row in review.review_payload(db_path, days=7, result="win")["you_said"]
+    }
+    losses = {row["label"]: row for row in review.review_payload(db_path, days=7)["you_said"]}
+    assert wins["Attacks and blocks"]["count"] == 1
+    assert losses["Attacks and blocks"]["count"] == 1

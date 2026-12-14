@@ -623,10 +623,13 @@ def _attached_counts(conn: sqlite3.Connection, game_ids: Sequence[str]) -> Dict[
     tables = _tables(conn)
     counts = {"notes": 0, "reasons": 0, "bookmarks": 0, "ai_answers": 0}
     if "game_annotations" in tables:
+        from .review_store import live_tags_sql
+
         counts["notes"] = _count_in(
             conn,
             "SELECT COUNT(*) FROM game_annotations WHERE game_id IN ({marks}) "
-            "AND (TRIM(COALESCE(note, '')) != '' OR TRIM(COALESCE(tags, '')) != '')",
+            "AND (TRIM(COALESCE(note, '')) != '' "
+            f"OR TRIM(COALESCE({live_tags_sql(conn, '')}, '')) != '')",
             game_ids,
         )
     if "game_reasons" in tables:

@@ -638,6 +638,10 @@ class AnalyticsStore:
         # Which games offer each own reason (loss, win or both); migration 47
         # adds it to an older database.
         review_store.add_side_column(conn)
+        # Every reason editable (per-side switches, built-in edits, renames);
+        # migration 51 adds them to an older database and turns the old tags
+        # into reasons.
+        review_store.add_edit_tables(conn)
         # The player's replay bookmarks (replay_bookmarks.py); migration 48
         # adds the table to an older database.
         replay_bookmarks.create_tables(conn)
@@ -838,6 +842,8 @@ class AnalyticsStore:
             (47, AnalyticsStore._migrate_v47_review_reason_sides),
             (48, AnalyticsStore._migrate_v48_replay_bookmarks),
             (49, AnalyticsStore._migrate_v49_deleted_games),
+            # 50 is held for the Drafts tables (docs/plans/DRAFTS.md).
+            (51, AnalyticsStore._migrate_v51_review_reason_edits),
         )
 
     @staticmethod
@@ -1413,6 +1419,24 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _migrate_v51_review_reason_edits(conn: sqlite3.Connection) -> None:
+        """Make every review reason editable (``review_store.add_edit_tables``:
+        a Shown switch per side, the built-in reasons the player changed, the
+        rename rules) and turn every old free-text tag into a reason
+        (``review_tags.convert``). The tags column itself is left as it was."""
+        from . import review_tags
+
+        review_store.create_tables(conn)
+        review_store.add_edit_tables(conn)
+        stats = review_tags.convert(conn)
+        if stats["games"]:
+            print(
+                f"Your tags are now review reasons: {stats['matched']} matched a reason, "
+                f"{stats['reasons']} became reasons of your own, "
+                f"{stats['to_notes']} moved into notes."
+            )
 
     @staticmethod
     def _migrate_v49_deleted_games(conn: sqlite3.Connection) -> None:

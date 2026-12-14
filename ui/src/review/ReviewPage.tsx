@@ -19,11 +19,9 @@ import { LossCard, type LossCardActions, type LossCardLinks } from './LossCard';
 import {
   addOwnReason,
   markNothingToLearn,
-  reasonFromTags,
   saveLossNote,
   setGameReason,
   setNothingToLearn,
-  setOwnReasonHidden,
   type ReviewData,
   type ReviewLoss,
 } from './reviewApi';
@@ -271,7 +269,7 @@ function CaughtUpCard({
 }) {
   const next = longerPeriod(route.days);
   const notes = data.loss_games.filter((loss) => loss.note.trim()).length;
-  const cards = agreeCards(data.loss_games);
+  const cards = agreeCards(data.loss_games, data.reasons);
   return (
     <>
       <div className="review-caught">
@@ -351,7 +349,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
     [route.deck, route.format, route.days, route.wins],
   );
   const wins = Boolean(route.wins);
-  const { state, write, writeOther, reload } = useReview(query);
+  const { state, write, reload } = useReview(query);
   // Null until picked: the side's own first tab (wins: Worth a look when it has any, else All wins).
   const [pickedTab, setTab] = useState<ReviewTab | null>(null);
   const [filter, setFilter] = useState<LossFilter | null>(null);
@@ -422,7 +420,7 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
     onOwnReason: async (loss, choice) => {
       keep(loss);
       let label = choice.label;
-      // A new reason, an older tag's or a hidden one is added (or shown) first.
+      // A new reason, or one switched off on this side, is added (or shown) first.
       const known = data?.reasons.find((option) => fold(option.label) === fold(choice.label));
       if (!known || known.hidden) {
         const answer = await addOwnReason(choice.label, wins ? 'win' : 'loss');
@@ -650,7 +648,6 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
                           actions={actions}
                           justSaved={keepsCards && kept.has(loss.game_id)}
                           loss={loss}
-                          olderTags={review.older_tags}
                           options={review.reasons}
                           ready={review.ready}
                           wins={wins}
@@ -743,9 +740,6 @@ export function ReviewPage({ route }: { route: ReviewRoute }) {
                   if (!loss) return setGameReason(gameId, label, true).then(() => reload()).then(() => undefined);
                   return actions.onToggleReason(loss, label, true);
                 },
-                onAddFromTags: (group) =>
-                  writeOther(() => reasonFromTags(group.reason ?? group.label, group.tags.map((tag) => tag.tag))),
-                onSetHidden: (label, hidden) => writeOther(() => setOwnReasonHidden(label, hidden, wins ? 'win' : 'loss')),
               }}
               data={review}
               filter={filter}

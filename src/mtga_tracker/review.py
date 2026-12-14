@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlencode
 
-from . import dashboard, deck_names_games, replay_bookmarks, review_store
+from . import dashboard, deck_names_games, replay_bookmarks, review_edits, review_store
 from .colors import colors_in_name
 from .format_normalizer import deck_pool
 
@@ -66,9 +66,6 @@ TOUGHEST_MIN_LOSSES = 3
 RESULTS = {"loss": "You conceded", "win": "Opponent conceded"}
 #: Losses with a note and no reason offered for a reason, newest first.
 NOTES_OFFERED = 3
-#: A tag goes under a shorter one it contains when that one folds to at
-#: least this many characters ("shufflerscrewed" under "shuffler").
-TAG_PARENT_MIN = 4
 WEEK_DAYS = 7
 
 
@@ -179,7 +176,7 @@ def _loss_facts(
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
     notes_join = "LEFT JOIN game_annotations a ON a.game_id = g.id" if has_notes else ""
-    notes_columns = "a.note, a.tags" if has_notes else "NULL, NULL"
+    notes_columns = f"a.note, {review_store.live_tags_sql(conn)}" if has_notes else "NULL, NULL"
     rows = conn.execute(
         f"""
         SELECT
@@ -566,68 +563,6 @@ def _you_said(
     return [row for _key, row in out]
 
 
-def _tag_groups(conn: sqlite3.Connection, options: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The older free-text tags on losses, grouped for "Add as a reason":
-    tags equal once folded share a group, and a tag goes under a shorter one
-    it contains (folded to at least ``TAG_PARENT_MIN`` characters). A group's
-    label is the reason its folded form names, else its shortest spelling. A
-    tag whose losses all hold that reason is no longer offered."""
-    losses = review_store.losses_with_tags(conn)
-    if not losses:
-        return []
-    games_by_tag: Dict[str, Set[str]] = {}
-    for game_id, tags in losses:
-        for tag in tags:
-            if review_store.fold(tag):
-                games_by_tag.setdefault(tag, set()).add(game_id)
-    forms = sorted({review_store.fold(tag) for tag in games_by_tag}, key=lambda f: (len(f), f))
-    root: Dict[str, str] = {}
-    for form in forms:
-        parents = [
-            other
-            for other in forms
-            if len(other) >= TAG_PARENT_MIN and len(other) < len(form) and other in form
-        ]
-        root[form] = root[min(parents, key=lambda f: (len(f), f))] if parents else form
-    by_label = {review_store.fold(option["label"]): option["label"] for option in options}
-    picked = review_store.reasons_by_game(
-        conn, {g for games in games_by_tag.values() for g in games}
-    )
-    groups: Dict[str, Dict[str, Any]] = {}
-    for tag in sorted(games_by_tag, key=lambda t: (len(t), t.casefold(), t)):
-        groups.setdefault(root[review_store.fold(tag)], {"tags": []})["tags"].append(tag)
-    out = []
-    for form, group in groups.items():
-        reason = by_label.get(form)
-        label = reason or group["tags"][0]
-        key = review_store.fold(label)
-        tags = []
-        games: Set[str] = set()
-        for tag in group["tags"]:
-            tag_games = games_by_tag[tag]
-            lacking = [
-                game_id
-                for game_id in tag_games
-                if key not in {review_store.fold(r) for r in picked.get(game_id, [])}
-            ]
-            if not lacking:
-                continue
-            tags.append({"tag": tag, "games": len(tag_games)})
-            games.update(tag_games)
-        if not tags:
-            continue
-        to_add = sum(
-            1
-            for game_id in games
-            if key not in {review_store.fold(r) for r in picked.get(game_id, [])}
-        )
-        out.append(
-            {"label": label, "reason": reason, "tags": tags, "games": len(games), "to_add": to_add}
-        )
-    out.sort(key=lambda group: (-group["games"], group["label"].casefold()))
-    return out
-
-
 def _reviewed_this_week(
     conn: sqlite3.Connection, where: str, params: List[Any], since: str, outcome: str = "loss"
 ) -> Tuple[int, Optional[str]]:
@@ -644,11 +579,12 @@ def _reviewed_this_week(
         else ""
     )
     notes = (
-        """
+        f"""
         UNION ALL
         SELECT game_id, replace(datetime(updated_at, 'localtime'), ' ', 'T')
         FROM game_annotations
-        WHERE COALESCE(note, '') != '' OR COALESCE(tags, '') != ''
+        WHERE COALESCE(note, '') != ''
+           OR COALESCE({review_store.live_tags_sql(conn, '')}, '') != ''
         """
         if has_notes
         else ""
@@ -715,6 +651,9 @@ def review_payload(
         conn.execute("PRAGMA query_only = ON")
         ready = review_store.tables_ready(conn)
         options = review_store.reason_options(conn, side)
+        # The tracker's suggestion, under the name the player gave the reason.
+        suggest = review_store.suggestions(conn)
+        converted = review_edits.tags_converted(conn)
         rows = _loss_rows(conn, where, params, True, with_reasons=False, outcome=result)
         current = _loss_facts(conn, where, params, result)
         before = _loss_facts(conn, *before_where, result) if before_where else None
@@ -739,8 +678,6 @@ def review_payload(
             if has_bookmarks
             else {}
         )
-        # Turning older tags into reasons is offered on the losses only.
-        older_tags = _tag_groups(conn, options) if ready and not wins else []
         deck_options, format_options = dashboard._filter_option_lists(conn)
         this_week, last_reviewed = (
             _reviewed_this_week(
@@ -783,7 +720,9 @@ def review_payload(
             "note": fact["note"],
             "reasons": reasons.get(game_id, []),
             # The tracker suggests nothing on a win: it cannot see their draws.
-            "suggested": [] if wins else review_store.suggested_for_status(fact["status"]),
+            "suggested": (
+                [] if wins else review_store.suggested_for_status(fact["status"], suggest)
+            ),
             "nothing_to_learn": game_id in flagged,
             "state": states[game_id],
             "reviewed": states[game_id] in ("reason", "nothing", "note"),
@@ -838,11 +777,17 @@ def review_payload(
             if wins
             else _tracker_saw(current, before, after_two, weeks, sides, by_id)
         ),
-        "older_tags": older_tags,
+        # Every older tag became a reason at the update (review_tags.py); the
+        # key stays for a page left open across it.
+        "older_tags": [],
         "notes_without_reason": noted_only,
         # The page's Deck and Format pickers, as the Overview offers them.
         "filter_options": {"decks": deck_options, "formats": format_options},
     }
+    if converted["shown"] or converted["hidden"]:
+        # The reasons the update made from the old tags, until each is renamed:
+        # the page says so once. Without any, the payload is what it was.
+        body["tags_converted"] = converted
     if wins:
         # Only the wins' payload says which it is: the losses' stays as it was.
         body["result"] = "win"

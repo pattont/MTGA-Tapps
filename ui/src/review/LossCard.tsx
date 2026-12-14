@@ -7,7 +7,7 @@ import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
 import { CommanderMatchup } from './CommanderMatchup';
 import { OwnReasonPicker, ReasonChips } from './ReasonChips';
-import type { OlderTagGroup, ReasonOption, ReviewLoss } from './reviewApi';
+import type { ReasonOption, ReviewLoss } from './reviewApi';
 import { useReviewSelection } from './reviewSelection';
 import {
   endingText,
@@ -53,7 +53,6 @@ function failText(reason: unknown, what: string): string {
 export function LossCard({
   loss,
   options,
-  olderTags,
   ready,
   returnHash,
   justSaved,
@@ -64,7 +63,6 @@ export function LossCard({
 }: {
   loss: ReviewLoss;
   options: readonly ReasonOption[];
-  olderTags: readonly OlderTagGroup[];
   /** The database has the review tables: reasons can be picked. */
   ready: boolean;
   returnHash: string;
@@ -212,7 +210,6 @@ export function LossCard({
         ) : null}
         {picking ? (
           <OwnReasonPicker
-            olderTags={olderTags}
             options={options}
             picked={loss.reasons}
             wins={wins}

@@ -5,7 +5,6 @@
  */
 import type {
   LossState,
-  OlderTagGroup,
   ReasonOption,
   ReviewCount,
   ReviewData,
@@ -195,11 +194,6 @@ export function landBar(
   };
 }
 
-/** An older tag group's label as a reason reads: "Shuffler", "Izzet slop" stays as typed but starts upper case. */
-export function tagGroupLabel(group: Pick<OlderTagGroup, 'label' | 'reason'>): string {
-  return group.reason ?? capitalize(group.label);
-}
-
 // --- reasons ----------------------------------------------------------------
 
 /** review_store.fold: letters and digits, case set aside ("Mana-Screw" is "manascrew"). */
@@ -258,18 +252,16 @@ export function offeredChips(
 
 export type ReasonSuggestion =
   | { kind: 'reason'; label: string; hidden: boolean; detail: string }
-  | { kind: 'tag'; label: string; detail: string }
   | { kind: 'new'; label: string; detail: string };
 
 /**
  * "+ Your own reason": what the typed text could be, an existing reason first
- * (a starter, an own one, a hidden one), then an older tag group, then a new
- * reason (left out when the text is a reason already).
+ * (a built-in one, one of your own, one switched off here), then a new reason
+ * (left out when the text is a reason already).
  */
 export function ownReasonSuggestions(
   text: string,
   options: readonly ReasonOption[],
-  olderTags: readonly OlderTagGroup[] = [],
   picked: readonly string[] = [],
 ): ReasonSuggestion[] {
   const key = fold(text);
@@ -285,20 +277,13 @@ export function ownReasonSuggestions(
       kind: 'reason',
       label: option.label,
       hidden: option.hidden,
-      detail: option.hidden ? 'one of your reasons, hidden now' : option.own ? 'one of your reasons' : 'on the list',
-    });
-  }
-  for (const group of olderTags) {
-    const label = tagGroupLabel(group);
-    const labelKey = fold(label);
-    if (taken.has(labelKey) || pickedKeys.has(labelKey)) continue;
-    if (!labelKey.includes(key) && !group.tags.some((tag) => fold(tag.tag).includes(key))) continue;
-    taken.add(labelKey);
-    const spellings = group.tags.map((tag) => tag.tag).join(', ');
-    out.push({
-      kind: 'tag',
-      label,
-      detail: `your older tag, on ${group.games} ${group.games === 1 ? 'loss' : 'losses'} (${spellings})`,
+      detail: option.hidden
+        ? option.own
+          ? 'one of your reasons, switched off here'
+          : 'on the list, switched off here'
+        : option.own
+          ? 'one of your reasons'
+          : 'on the list',
     });
   }
   const clean = cleanOwnLabel(text);
@@ -405,7 +390,7 @@ export const LOW_LIFE = 5;
 export type LossFilter =
   | { kind: 'reason'; label: string }
   /** `commander`: `deck` is an opponent commander's name (Lost to most, Beat most). */
-  | { kind: 'fact'; key: FactKey; label: string; deck?: string; commander?: boolean };
+  | { kind: 'fact'; key: FactKey; label: string; deck?: string; commander?: boolean; reason?: string };
 
 /**
  * Against this deck, or with `commander` this opponent commander? A game whose
@@ -419,7 +404,14 @@ function against(loss: ReviewLoss, deck: string | undefined, commander: boolean)
 }
 
 /** Does this loss hold the tracker fact (the rule review.py counts it by)? */
-export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string, commander = false): boolean {
+export function hasFact(
+  loss: ReviewLoss,
+  key: FactKey,
+  deck?: string,
+  commander = false,
+  /** The name the player gave the built-in Unlucky reason. */
+  unlucky = 'Unlucky',
+): boolean {
   switch (key) {
     case 'after_two_losses':
       return loss.after_two_losses;
@@ -442,7 +434,7 @@ export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string, commander
     case 'lost_to_most':
       return against(loss, deck, commander);
     case 'unlucky_lands_normal':
-      return loss.reasons.some((reason) => fold(reason) === fold('Unlucky')) && landVerdict(loss.flags) === null;
+      return loss.reasons.some((reason) => fold(reason) === fold(unlucky)) && landVerdict(loss.flags) === null;
     default:
       return false;
   }
@@ -451,7 +443,7 @@ export function hasFact(loss: ReviewLoss, key: FactKey, deck?: string, commander
 export function matchesFilter(loss: ReviewLoss, filter: LossFilter | null): boolean {
   if (!filter) return true;
   if (filter.kind === 'reason') return loss.reasons.some((reason) => fold(reason) === fold(filter.label));
-  return hasFact(loss, filter.key, filter.deck, filter.commander === true);
+  return hasFact(loss, filter.key, filter.deck, filter.commander === true, filter.reason);
 }
 
 /** The tab a filter shows its games on: a reason under Reviewed, a tracker fact under All losses (or All wins). */
@@ -687,15 +679,24 @@ export interface AgreeCard {
   link: { label: string; filter: LossFilter } | null;
 }
 
+/** The name a built-in reason has now: the player may have renamed it in Settings. */
+export function builtinLabel(options: readonly ReasonOption[], builtin: string): string {
+  const key = fold(builtin);
+  return options.find((option) => !option.own && fold(option.builtin ?? option.label) === key)?.label ?? builtin;
+}
+
 /**
  * "Where you and the tracker agree": your Tilted losses against the losses
- * after two in a row, and your Unlucky losses against the land flags. Each
- * card only when both sides have something to compare.
+ * after two in a row, and your Unlucky losses against the land flags (each
+ * under the name you gave the reason). Each card only when both sides have
+ * something to compare.
  */
-export function agreeCards(losses: readonly ReviewLoss[]): AgreeCard[] {
+export function agreeCards(losses: readonly ReviewLoss[], options: readonly ReasonOption[] = []): AgreeCard[] {
   const said = (loss: ReviewLoss, label: string) => loss.reasons.some((reason) => fold(reason) === fold(label));
   const cards: AgreeCard[] = [];
-  const tilted = losses.filter((loss) => said(loss, 'Tilted'));
+  const tiltedName = builtinLabel(options, 'Tilted');
+  const unluckyName = builtinLabel(options, 'Unlucky');
+  const tilted = losses.filter((loss) => said(loss, tiltedName));
   const streak = losses.filter((loss) => loss.after_two_losses);
   if (tilted.length && streak.length) {
     const both = tilted.filter((loss) => loss.after_two_losses).length;
@@ -703,13 +704,13 @@ export function agreeCards(losses: readonly ReviewLoss[]): AgreeCard[] {
     cards.push({
       key: 'streaks',
       title: 'Losing streaks',
-      said: { label: 'You said Tilted', count: tilted.length },
+      said: { label: `You said ${tiltedName}`, count: tilted.length },
       saw: { label: 'After two losses in a row', count: streak.length },
-      text: `${both} of your ${tilted.length} Tilted ${tilted.length === 1 ? 'loss' : 'losses'} came after two losses in a row.${other ? ` ${other} more streak ${other === 1 ? 'loss has' : 'losses have'} another reason.` : ''}`,
+      text: `${both} of your ${tilted.length} ${tiltedName} ${tilted.length === 1 ? 'loss' : 'losses'} came after two losses in a row.${other ? ` ${other} more streak ${other === 1 ? 'loss has' : 'losses have'} another reason.` : ''}`,
       link: { label: `Show the ${streak.length} ${streak.length === 1 ? 'loss' : 'losses'}`, filter: { kind: 'fact', key: 'after_two_losses', label: 'After two losses in a row' } },
     });
   }
-  const unlucky = losses.filter((loss) => said(loss, 'Unlucky'));
+  const unlucky = losses.filter((loss) => said(loss, unluckyName));
   const flagged = losses.filter((loss) => landVerdict(loss.flags) !== null);
   if (unlucky.length) {
     const both = unlucky.filter((loss) => landVerdict(loss.flags) !== null).length;
@@ -717,10 +718,10 @@ export function agreeCards(losses: readonly ReviewLoss[]): AgreeCard[] {
     cards.push({
       key: 'lands',
       title: 'Land draws',
-      said: { label: 'You said Unlucky', count: unlucky.length },
+      said: { label: `You said ${unluckyName}`, count: unlucky.length },
       saw: { label: 'Flood, screw or streak', count: flagged.length },
       text: `The tracker flagged ${both} of the ${unlucky.length} you put down to luck.${normal ? ` In the other ${normal}, lands looked normal.` : ''}`,
-      link: normal ? { label: `Show the ${normal} that looked normal`, filter: { kind: 'fact', key: 'unlucky_lands_normal', label: 'Unlucky, lands looked normal' } } : null,
+      link: normal ? { label: `Show the ${normal} that looked normal`, filter: { kind: 'fact', key: 'unlucky_lands_normal', label: `${unluckyName}, lands looked normal`, reason: unluckyName } } : null,
     });
   }
   return cards;

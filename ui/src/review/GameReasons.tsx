@@ -3,6 +3,7 @@ import { Check, Plus } from 'lucide-react';
 import { OwnReasonPicker, ReasonChips } from './ReasonChips';
 import { addOwnReason, setGameReason, setNothingToLearn, type GameReviewAnswer, type ReasonOption } from './reviewApi';
 import { fold, offeredChips, toggledReasons, type ReasonSuggestion } from './reviewModel';
+import { reasonSettingsHash } from './reasonSettings';
 
 /**
  * Game Detail's "What decided it?" for a loss or a win: the Review page's
@@ -121,6 +122,10 @@ export function GameReasons({
         <span aria-live="polite" className={status?.kind === 'error' ? 'review-error' : 'review-saved-line'} role="status">
           {status?.text ?? ''}
         </span>
+        {/* Rename, hide or delete any reason: one editor, in Settings. */}
+        <a className="review-link game-reasons-edit" href={reasonSettingsHash(wins ? 'win' : 'loss')}>
+          Edit reasons
+        </a>
       </div>
     </div>
   );

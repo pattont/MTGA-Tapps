@@ -3226,7 +3226,8 @@ def test_annotation_post_endpoint(tmp_path):
         thread.join(timeout=5)
         assert not thread.is_alive()
     assert payload["note"] == "great game"
-    assert payload["tags"] == ["fun"]
+    # The note alone is saved: tags became review reasons (review_tags.py).
+    assert payload["tags"] == []
     assert bad_status == 400
 
 

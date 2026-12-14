@@ -5234,6 +5234,9 @@ RESET_KEPT_TABLES = (
     "ai_usage",
     # The player's own review reasons: their words, offered on later losses.
     "review_reasons",
+    # The player's edits to the built-in reasons, and the rename rules.
+    "review_builtin_reasons",
+    "review_reason_renames",
 )
 
 
@@ -7691,8 +7694,10 @@ def game_annotation(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
+        # Tags that became review reasons (review_tags.py) are no longer tags.
         row = conn.execute(
-            "SELECT note, tags, updated_at FROM game_annotations WHERE game_id = ?",
+            f"SELECT note, {review_store.live_tags_sql(conn, '')}, updated_at "
+            "FROM game_annotations WHERE game_id = ?",
             (game_id,),
         ).fetchone()
     if row is None:
@@ -7716,8 +7721,9 @@ def save_game_annotation(
     """Persist a note/tags for one game. The dashboard's only write path.
 
     The game must exist. Empty note + no tags deletes the row. ``keep_tags``
-    keeps the tags as stored and changes only the note (the Review page's
-    note, which never sees the stored tags: its payload's tags are scrubbed).
+    keeps the tags as stored and changes only the note: what every page
+    does since the Tags line went (``review_tags.py``); ``tags`` is for a
+    database's own tools and tests.
     """
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
@@ -7752,15 +7758,19 @@ def save_game_annotation(
                     )
                     """
                 )
+                shown_tags = clean_tags
                 if keep_tags:
+                    # The stored tags stay; the answer names those still shown
+                    # as tags (none once they became review reasons).
                     stored = conn.execute(
-                        "SELECT tags FROM game_annotations WHERE game_id = ?", (game_id,)
-                    ).fetchone()
-                    clean_tags = [
-                        tag.strip()
-                        for tag in str((stored or [""])[0] or "").split(",")
-                        if tag.strip()
-                    ]
+                        f"SELECT tags, {review_store.live_tags_sql(conn, '')} "
+                        "FROM game_annotations WHERE game_id = ?",
+                        (game_id,),
+                    ).fetchone() or ("", "")
+                    clean_tags, shown_tags = (
+                        [tag.strip() for tag in str(value or "").split(",") if tag.strip()]
+                        for value in stored
+                    )
                 if not clean_note and not clean_tags:
                     conn.execute("DELETE FROM game_annotations WHERE game_id = ?", (game_id,))
                 else:
@@ -7776,7 +7786,7 @@ def save_game_annotation(
                         (game_id, clean_note, ",".join(clean_tags)),
                     )
                 conn.commit()
-            return {"game_id": game_id, "note": clean_note, "tags": clean_tags}
+            return {"game_id": game_id, "note": clean_note, "tags": shown_tags}
         except sqlite3.OperationalError as exc:
             message = str(exc).lower()
             if "locked" not in message and "busy" not in message:
@@ -8507,6 +8517,21 @@ SELECT
 """
 
 
+# With migration 51 every reason can be edited: each side's switch, the
+# built-in reasons the player changed and the rename rules are part of it.
+_FINGERPRINT_REVIEW_EDITS_SQL = """
+SELECT
+  (SELECT GROUP_CONCAT(label || char(30) || hidden_loss || char(30) || hidden_win
+                       || char(30) || COALESCE(origin, ''), char(31))
+   FROM (SELECT label, hidden_loss, hidden_win, origin FROM review_reasons ORDER BY id)),
+  (SELECT GROUP_CONCAT(builtin || char(30) || label || char(30) || hidden_loss || char(30)
+                       || hidden_win || char(30) || deleted, char(31))
+   FROM (SELECT * FROM review_builtin_reasons ORDER BY builtin)),
+  (SELECT GROUP_CONCAT(from_key || char(30) || COALESCE(to_label, char(29)), char(31))
+   FROM (SELECT from_key, to_label FROM review_reason_renames ORDER BY from_key))
+"""
+
+
 # With migration 47 an own reason's side is part of it too.
 _FINGERPRINT_REVIEW_SIDES_SQL = _FINGERPRINT_REVIEW_SQL.replace(
     "label || char(30) || hidden, char(31))\n   FROM (SELECT label, hidden FROM",
@@ -8550,6 +8575,10 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                 if review_store.tables_ready(conn)
                 else None
             )
+            if review is not None and review_store.edits_ready(conn):
+                review = tuple(review) + tuple(
+                    conn.execute(_FINGERPRINT_REVIEW_EDITS_SQL).fetchone()
+                )
             bookmarks = (
                 conn.execute(replay_bookmarks.FINGERPRINT_SQL).fetchone()
                 if replay_bookmarks.table_ready(conn)
@@ -9304,7 +9333,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
                 payload = {}
             handled = settings_api.handle_post(
-                parsed.path, payload if isinstance(payload, dict) else {}
+                parsed.path, payload if isinstance(payload, dict) else {}, self.db_path
             )
             if handled is not None:
                 status, body = handled
@@ -9721,15 +9750,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
-        tags = payload.get("tags")
         try:
+            # The note alone: the Tags line is gone (tags became review
+            # reasons), so whatever a page left open across the update sends,
+            # the stored tags stay as they are.
             result = save_game_annotation(
                 self.db_path,
                 game_id,
                 note=str(payload.get("note") or ""),
-                tags=[str(tag) for tag in tags] if isinstance(tags, list) else [],
-                # No "tags" in the body: the note alone changes (the Review page).
-                keep_tags="tags" not in payload,
+                keep_tags=True,
             )
         except (FileNotFoundError, LookupError) as exc:
             _send_bytes(
@@ -10436,6 +10465,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode("utf-8")
             _send_bytes(
                 self, status, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
+            return
+        if request_path == review_store.GET_PATH:
+            # Settings → Review reasons: the list with each reason's games.
+            try:
+                status, answer = review_store.handle_get(
+                    request_path, parse_qs(parsed.query), self.db_path
+                ) or (404, {"error": "Not found"})
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc()
+                status, answer = 500, {"error": f"{type(exc).__name__}: {exc}"}
+            _send_bytes(
+                self,
+                status,
+                json.dumps(answer).encode("utf-8"),
+                "application/json; charset=utf-8",
+                {"Cache-Control": "no-store"},
             )
             return
         if request_path == "/api/review":

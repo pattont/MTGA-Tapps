@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check } from 'lucide-react';
-import type { OlderTagGroup, ReasonOption } from './reviewApi';
+import type { ReasonOption } from './reviewApi';
 import { ownReasonSuggestions, type OfferedChip, type ReasonSuggestion } from './reviewModel';
 
 /**
@@ -50,19 +50,17 @@ export function ReasonChips({
 }
 
 /**
- * "+ Your own reason": type, and an existing reason (or an older tag) is
- * offered before a new one is made.
+ * "+ Your own reason": type, and an existing reason is offered before a new
+ * one is made.
  */
 export function OwnReasonPicker({
   options,
-  olderTags,
   picked,
   onPick,
   onClose,
   wins = false,
 }: {
   options: readonly ReasonOption[];
-  olderTags?: readonly OlderTagGroup[];
   /** Reasons the game already has: not offered again. */
   picked: readonly string[];
   onPick: (choice: ReasonSuggestion) => Promise<void>;
@@ -76,7 +74,7 @@ export function OwnReasonPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const suggestions = ownReasonSuggestions(text, options, olderTags, picked);
+  const suggestions = ownReasonSuggestions(text, options, picked);
   const listId = `own-reason-list-${id}`;
   const current = suggestions[Math.min(active, suggestions.length - 1)];
 

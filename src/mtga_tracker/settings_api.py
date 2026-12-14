@@ -497,15 +497,17 @@ def _set_overlay_enabled(payload: Dict[str, Any]) -> Dict[str, Any]:
     return status
 
 
-def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _restore_defaults(payload: Dict[str, Any], db_path: Optional[Path] = None) -> Dict[str, Any]:
     """Settings → Restore defaults: put the page's preferences back as shipped.
 
     Startup, update preferences, saved game modes, the
-    overlay, Buy on Paper, deck naming updates, the Deck AI switch and the
-    AI review switches and local-model limits go back to their defaults.
+    overlay, Buy on Paper, deck naming updates, the Deck AI switch, the
+    AI review switches and local-model limits, and the built-in review
+    reasons (their names, shown on their sides, deleted ones back) go back
+    to their defaults.
     What is the user's own (Settings → AI's switch, Deck AI keys, provider and
-    models, Deck Finder creators, the backup folder, Stream Kit links, games
-    and decks) stays.
+    models, Deck Finder creators, the backup folder, Stream Kit links, the
+    review reasons they added, games and decks) stays.
     Each setting is restored on its own, so one failure (an overlay that
     cannot start) does not leave the rest unrestored; failures are listed.
     """
@@ -547,6 +549,15 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
         # Only the switch: keys, provider and models are the user's own.
         deck_llm.save_settings({"DECK_LLM_ENABLED": False})
 
+    def review_reasons() -> None:
+        # The built-in reasons as the code has them; the player's own stay.
+        if db_path is None:
+            return
+        from . import review_edits
+
+        review_edits.restore_builtin_defaults(db_path)
+        dashboard.clear_response_cache()
+
     def overlay() -> None:
         manager = get_manager()
         if manager.panels != OVERLAY_PANELS_DEFAULT:
@@ -573,6 +584,7 @@ def _restore_defaults(payload: Dict[str, Any]) -> Dict[str, Any]:
         ("Deck AI", deck_ai),
         # The review switches and local limits; never the AI switch itself.
         ("AI", lambda: ai_settings.restore_defaults(deck_llm.settings_path())),
+        ("Review reasons", review_reasons),
     )
     errors = []
     for name, step in steps:
@@ -614,7 +626,9 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
         return 500, {"error": f"{type(exc).__name__}: {exc}"}
 
 
-def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[str, Any]]]:
+def handle_post(
+    path: str, payload: Dict[str, Any], db_path: Optional[Path] = None
+) -> Optional[Tuple[int, Dict[str, Any]]]:
     try:
         if path == "/api/settings/deck-ai":
             return 200, {"deck_ai": _save_deck_ai(payload)}
@@ -641,7 +655,7 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
         if path == "/api/settings/overlay":
             return 200, {"overlay": _set_overlay_enabled(payload)}
         if path == "/api/settings/restore-defaults":
-            return 200, _restore_defaults(payload)
+            return 200, _restore_defaults(payload, db_path)
         if path == "/api/settings/updates":
             return 200, {"updates": _save_updates(payload)}
         if path == "/api/settings/buy-on-paper":

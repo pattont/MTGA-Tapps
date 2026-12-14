@@ -2,9 +2,9 @@ import { Fragment, useId, useState } from 'react';
 import { COMMANDER_JOIN, commanderList, frontFace, opponentName } from '../commanderNames';
 import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
-import { FeatureSwitch } from '../components/FeatureSwitch';
 import { ReasonChips } from './ReasonChips';
-import type { OlderTagGroup, ReviewCount, ReviewData, SideRate, WinSideRate } from './reviewApi';
+import { reasonSettingsHash } from './reasonSettings';
+import type { ReviewCount, ReviewData, SideRate, WinSideRate } from './reviewApi';
 import {
   beforeText,
   deltaOf,
@@ -17,7 +17,6 @@ import {
   sideText,
   shownWeeks,
   sidesBeforeText,
-  tagGroupLabel,
   trackerRows,
   weekTitles,
   winSideText,
@@ -31,12 +30,6 @@ import {
 export interface WhatRepeatsActions {
   /** Pick a reason on a loss (or a win) with a note and none yet. */
   onNoteReason: (gameId: string, label: string) => Promise<void>;
-  onAddFromTags: (group: OlderTagGroup) => Promise<void>;
-  onSetHidden: (label: string, hidden: boolean) => Promise<void>;
-}
-
-function lossesWord(count: number): string {
-  return `${count} ${count === 1 ? 'loss' : 'losses'}`;
 }
 
 /** The change against the period before: red more and green fewer on losses; on wins neither is good or bad. */
@@ -122,62 +115,6 @@ function ColumnHeads({ first, hasBefore, weeks, wins = false }: { first: string;
   );
 }
 
-function OlderTags({
-  groups,
-  onAdd,
-}: {
-  groups: readonly OlderTagGroup[];
-  onAdd: (group: OlderTagGroup) => Promise<void>;
-}) {
-  const [all, setAll] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const shown = all ? groups : groups.slice(0, 4);
-  return (
-    <div className="review-older">
-      <h5>Your older tags, grouped</h5>
-      {shown.map((group) => {
-        const label = tagGroupLabel(group);
-        return (
-          <div key={group.label} className="review-suggest-row">
-            <div>
-              <b>{label}</b> · {lossesWord(group.games)}
-              <small>{group.tags.map((tag) => tag.tag).join(', ')}</small>
-            </div>
-            <button
-              aria-label={`Add ${label} as a reason to ${lossesWord(group.to_add)}`}
-              className="review-button"
-              disabled={busy !== null}
-              type="button"
-              onClick={() => {
-                setBusy(group.label);
-                setError(null);
-                onAdd(group)
-                  .catch((reason: unknown) =>
-                    setError(`${label} was not added.${reason instanceof Error && reason.message ? ` ${reason.message}` : ''}`),
-                  )
-                  .finally(() => setBusy(null));
-              }}
-            >
-              {busy === group.label ? 'Adding…' : 'Add as a reason'}
-            </button>
-          </div>
-        );
-      })}
-      {groups.length > 4 ? (
-        <button className="review-link-button" type="button" onClick={() => setAll((current) => !current)}>
-          {all ? 'Show fewer' : `Show all ${groups.length}`}
-        </button>
-      ) : null}
-      {error ? (
-        <p className="review-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsActions }) {
   const id = useId().replace(/:/gu, '');
   const [error, setError] = useState<string | null>(null);
@@ -220,56 +157,6 @@ function EmptySaid({ data, actions }: { data: ReviewData; actions: WhatRepeatsAc
           })}
         </section>
       ) : null}
-      {data.older_tags.length ? (
-        <div className="review-said-block">
-          <OlderTags groups={data.older_tags} onAdd={actions.onAddFromTags} />
-        </div>
-      ) : null}
-      {error ? (
-        <p className="review-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function ManageReasons({ data, actions }: { data: ReviewData; actions: WhatRepeatsActions }) {
-  const own = data.reasons.filter((reason) => reason.own);
-  const many = isWins(data) ? 'wins' : 'losses';
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div className="review-manage">
-      <h5>Your own reasons</h5>
-      {own.length === 0 ? (
-        <p className="review-plain">No reasons of your own yet. Add one with Your own reason on any {isWins(data) ? 'win' : 'loss'}.</p>
-      ) : (
-        <ul className="review-manage-list">
-          {own.map((reason) => (
-            <li key={reason.label}>
-              <span>{reason.label}</span>
-              <FeatureSwitch
-                busy={busy === reason.label}
-                checked={!reason.hidden}
-                label={`Offer ${reason.label} on ${many}`}
-                text={reason.hidden ? 'Hidden' : 'Offered'}
-                onChange={(next) => {
-                  setBusy(reason.label);
-                  setError(null);
-                  actions
-                    .onSetHidden(reason.label, !next)
-                    .catch((failure: unknown) =>
-                      setError(`${reason.label} was not changed.${failure instanceof Error && failure.message ? ` ${failure.message}` : ''}`),
-                    )
-                    .finally(() => setBusy(null));
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="review-plain">A hidden reason stays on its {many} and is still counted here.</p>
       {error ? (
         <p className="review-error" role="alert">
           {error}
@@ -401,8 +288,6 @@ export function WhatRepeats({
   matchupHref: (deck: string) => string;
   actions: WhatRepeatsActions;
 }) {
-  const [managing, setManaging] = useState(false);
-  const manageId = `${useId().replace(/:/gu, '')}-manage`;
   const wins = isWins(data);
   const lossSaw = lossesSaw(data);
   const winSaw = winsSaw(data);
@@ -465,23 +350,10 @@ export function WhatRepeats({
               Marked nothing to learn: <b>{data.nothing_to_learn}</b>
             </span>
             <span aria-hidden="true">·</span>
-            <button
-              aria-controls={manageId}
-              aria-expanded={managing}
-              className="review-link-button"
-              type="button"
-              onClick={() => setManaging((current) => !current)}
-            >
+            {/* Rename, hide, delete or add reasons: one editor, in Settings. */}
+            <a className="review-link" href={reasonSettingsHash(wins ? 'win' : 'loss')}>
               Manage reasons
-            </button>
-          </div>
-        ) : null}
-        {data.ready && managing ? (
-          <div id={manageId}>
-            <ManageReasons actions={actions} data={data} />
-            {!empty && data.older_tags.length ? (
-              <OlderTags groups={data.older_tags} onAdd={actions.onAddFromTags} />
-            ) : null}
+            </a>
           </div>
         ) : null}
       </div>

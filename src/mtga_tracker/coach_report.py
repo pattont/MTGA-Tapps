@@ -269,7 +269,8 @@ def _loss_rows(
     shown_sql = deck_names_games.shown_name_sql("po", has_columns, has_renames)
     has_notes = dashboard._table_exists(conn, "game_annotations")
     notes_join = "LEFT JOIN game_annotations a ON a.game_id = g.id" if has_notes else ""
-    notes_columns = "a.note, a.tags" if has_notes else "NULL, NULL"
+    # Tags that became reasons (review_tags.py) are no longer read as tags.
+    notes_columns = f"a.note, {review_store.live_tags_sql(conn)}" if has_notes else "NULL, NULL"
     if outcome not in ("loss", "win"):
         raise ValueError(f"outcome must be loss or win, not {outcome!r}")
     rows = conn.execute(
