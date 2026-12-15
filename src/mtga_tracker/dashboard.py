@@ -10034,6 +10034,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     {"Cache-Control": "no-store"},
                 )
                 return
+        if request_path == "/api/mana-odds":
+            from . import mana_odds
+
+            status, body = mana_odds.handle_get(parse_qs(parsed.query))
+            _send_bytes(
+                self, status, json.dumps(body).encode(), "application/json",
+                {"Cache-Control": "no-store"},
+            )
+            return
         if request_path == "/api/backup":
             from . import backup_api
 

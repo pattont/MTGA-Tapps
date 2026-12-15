@@ -1337,7 +1337,10 @@ export function DeckDetailPage({
         </div>
       </Section>
 
-      <ManaCurveSection curve={curve} />
+      <ManaCurveSection curve={curve} library={detail.deck_export?.available ? {
+        size: detail.deck_export.main_deck.reduce((total, row) => total + row.quantity, 0),
+        lands: detail.deck_export.main_deck.reduce((total, row) => total + (row.type_category === 'Land' ? row.quantity : 0), 0),
+      } : undefined} />
 
       <Section
         id="deck-cards"

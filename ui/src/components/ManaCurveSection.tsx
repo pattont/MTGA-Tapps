@@ -1,3 +1,4 @@
+import { ManaOdds } from './ManaOdds';
 /**
  * The deck page's Mana Curve: the newest registered list's nonland cards by
  * mana value (creatures and other spells stacked), the average cost, the
@@ -212,7 +213,7 @@ function CurveBody({ curve }: { curve: ManaCurve }) {
 }
 
 /** The section; `curve` null when the deck has no list recorded. */
-export function ManaCurveSection({ curve }: { curve: ManaCurve | null }) {
+export function ManaCurveSection({ curve, library }: { curve: ManaCurve | null; library?: { size: number; lands: number } }) {
   const description = curve
     ? `Your deck's newest list · ${plural(curve.nonland + curve.unknown, 'nonland card')}, lands left out.`
     : undefined;
@@ -220,7 +221,10 @@ export function ManaCurveSection({ curve }: { curve: ManaCurve | null }) {
     <Section id={MANA_CURVE_SECTION_ID} title="Mana Curve" description={description}>
       <div className="mana-curve">
         {curve && curve.total > 0 ? (
-          <CurveBody curve={curve} />
+          <>
+            <CurveBody curve={curve} />
+            {library && <ManaOdds key={`${library.size}-${library.lands}`} {...library} />}
+          </>
         ) : (
           <p className="mana-curve-empty">No deck list recorded for this deck yet.</p>
         )}
