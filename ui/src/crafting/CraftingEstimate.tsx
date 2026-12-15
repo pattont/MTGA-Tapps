@@ -10,11 +10,15 @@ export function CraftingEstimate({ deck, state }: { deck: ParsedDeckImport; stat
     <details className="history-tool">
       <summary>Crafting estimate {result && `· ${result.owned} of ${result.total} owned (basics excluded)`}</summary>
       <p>Choose a JSON collection from Settings → Export collection. It stays in this page until you leave Deck Finder.</p>
-      <input aria-label="Collection JSON" type="file" accept=".json" disabled={busy} onChange={(event) => {
+      <label className="deck-neutral-button crafting-picker">
+        {snapshot ? 'Replace collection' : 'Choose collection JSON'}
+        <input aria-label="Collection JSON" type="file" accept=".json" disabled={busy} onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
-        if (file) void load(file);
-      }} />
+        if (!file) return;
+        void load(file);
+        }} />
+      </label>
       {busy && <p role="status">Checking your cards…</p>}
       {error && <p role="alert">{error}</p>}
       {snapshot && result && <>

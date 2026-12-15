@@ -23,4 +23,3 @@ export function useCrafting() {
   }
   return { snapshot, busy, error, load, clear: () => setSnapshot(null) };
 }
-

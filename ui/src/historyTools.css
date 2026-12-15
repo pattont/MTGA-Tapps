@@ -23,3 +23,8 @@
 .history-tool .history-search { gap: 8px; }
 .history-tool .history-search input[type="number"] { width: 78px; }
 .history-search-actions { display: flex; align-items: center; gap: 8px; }
+
+.deckfinder-detail .history-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.crafting-picker { position: relative; display: inline-flex; overflow: hidden; }
+.crafting-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.crafting-picker input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
