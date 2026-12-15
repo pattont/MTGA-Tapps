@@ -1,3 +1,4 @@
+import { SeasonRecap } from './components/SeasonRecap';
 import './historyTools.css';
 import { ChartNoAxesCombined, Flame, HeartCrack, Swords, TrendingDown, Trophy } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -1345,6 +1346,9 @@ function Dashboard({
         <div className="trend-wrap">
           <RankProgressChart rows={snapshot.rank_progress ?? []} />
         </div>
+        {snapshot.ranked_season_summary && (
+          <SeasonRecap key={snapshot.ranked_season_summary.season_ordinal} season={snapshot.ranked_season_summary.season_ordinal} />
+        )}
         {snapshot.ranked_season_summary ? (
           <section className="metric-grid ranked-metric-grid" aria-label="Season ranked record">
             {rankedMetricCards(snapshot.ranked_season_summary, 'Season Matches')}
