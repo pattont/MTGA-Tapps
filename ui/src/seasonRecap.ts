@@ -1,7 +1,7 @@
 import type { DashboardSnapshot } from './api';
 import { PRODUCT_NAME, PRODUCT_DOMAIN } from './branding';
 import { CANVAS_FONT, ellipsize, roundRect } from './canvas2d';
-import { normalizedRankRows } from './components/RankProgressChart';
+import { normalizedRankRows } from './rankRows';
 
 export function recapOf(snapshot: Pick<DashboardSnapshot, 'ranked_season_summary' | 'rank_progress'>) {
   const summary = snapshot.ranked_season_summary;
