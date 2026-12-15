@@ -528,16 +528,24 @@ to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
-Open a list to see the **Deck crafting calculator** above the cards.
-It compares the full cost of crafting the deck from scratch with the
-latest wildcard balances Arena reported to the tracker. Check the date
-beside the heading. The calculator shows any shortfall by rarity.
-It includes the commander and sideboard, counts a designated companion
-once and skips the five ordinary basic lands. It uses the lowest rarity
-found in the local Arena card database. Some printings may be unavailable
-to craft. Cards with unknown rarities are listed separately.
-Owned copies aren’t deducted. No collection export is needed, and the
-calculator never scans Arena or spends wildcards.
+The compact row above the cards shows **wildcards needed / available** by
+rarity. Before your first scan it shows **Full cost**. Expand the row and
+choose **Scan collection** with Arena open on Decks outside a match. The
+tracker uses the same local scan as [Export your collection](#export-your-collection)
+without creating an export. On macOS, approve the administrator prompt.
+Browsing a deck never starts a scan.
+
+Expand **Wildcards** to see the missing cards and dates of the collection
+and wildcard balance. Select **Rescan collection** after adding cards or
+switching Arena accounts. The tracker keeps one collection per tracker
+database on this computer, outside backups. Fresh scans in Settings also
+update it. Wildcard balances come separately from Arena’s log.
+
+The estimate combines owned printings, counts the commander and sideboard,
+counts a designated companion only once and skips ordinary basic lands.
+It uses the lowest known Arena rarity. Some printings may be unavailable
+to craft. Unknown rarities are listed separately. The calculator never
+spends wildcards.
 
 The Deck Finder lives **right inside the dashboard** — open it from the
 "Deck Finder" button at the bottom of the sidebar or the menu bar entry. Pick
@@ -1212,8 +1220,8 @@ replay bookmarks (`/api/replay-bookmarks`) and settings (`/api/settings/*`), del
 decks after a backup (`/api/games/delete`, `/api/decks/delete`), ask for
 or delete AI Coach answers (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
-(`/api/deck-downloader/launch`), and start collection exports
-(`/api/collection/export`). `/api/db/reset` clears the analytics database
+(`/api/deck-downloader/launch`), and start collection scans or exports
+(`/api/collection/scan`, `/api/collection/export`). `/api/db/reset` clears the analytics database
 only with an explicit `{"confirm": "RESET"}` body and takes a backup first; it
 refuses while MTG Arena is open or a game is in progress.
 

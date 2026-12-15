@@ -2,20 +2,15 @@
 
 import re
 import sqlite3
-import unicodedata
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
 from .card_database import CardDatabase
+from .collection_snapshot import card_key, for_deck
 
 _TIERS = {2: "common", 3: "uncommon", 4: "rare", 5: "mythic"}
-
-
-def _key(name: str) -> str:
-    face = name.split(" // ", 1)[0].strip()
-    return unicodedata.normalize("NFC", face).casefold().removeprefix("a-").replace("’", "'")
 
 
 @lru_cache(maxsize=1)
@@ -33,15 +28,17 @@ def _rarities(path: Path, modified: int) -> Dict[str, str]:
         tiers: Dict[str, int] = {}
         for title, rarity in rows:
             if title and rarity in _TIERS:
-                name = _key(re.sub(r"<[^>]*>", "", title))
+                name = card_key(re.sub(r"<[^>]*>", "", title))
                 tiers[name] = min(tiers.get(name, rarity), rarity)
         return {name: _TIERS[tier] for name, tier in tiers.items()}
 
 
 def inputs(db_path: Optional[Path], names: Iterable[str]) -> Dict[str, Any]:
-    from .collection_api import _arena_card_db_path, _readonly_conn
+    from .collection_api import _arena_card_db_path, _readonly_conn, _resolve_db_path
+    from .settings_api import _platform_info
     from .dashboard import _latest_inventory
 
+    names = set(names)
     path = _arena_card_db_path()
     try:
         rarities = _rarities(path, path.stat().st_mtime_ns) if path else {}
@@ -54,6 +51,8 @@ def inputs(db_path: Optional[Path], names: Iterable[str]) -> Dict[str, Any]:
         inventory = None
     # Send just the opened list, keeping the spelling its rows use.
     return {
-        "rarities": {name: rarities[key] for name in names if (key := _key(name)) in rarities},
+        "rarities": {name: rarities[key] for name in names if (key := card_key(name)) in rarities},
         "inventory": inventory,
+        "collection": for_deck(_resolve_db_path(db_path), names),
+        "scan_platform": _platform_info()["system"],
     }

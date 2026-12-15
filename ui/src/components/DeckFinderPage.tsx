@@ -1,3 +1,4 @@
+import { useCollectionScan } from '../crafting/useCollectionScan';
 import { CraftingEstimate } from '../crafting/CraftingEstimate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Copy, Dices, ExternalLink, FolderOpen, Info, Layers, Plus, RefreshCw, Search } from 'lucide-react';
@@ -182,6 +183,7 @@ export function DeckFinderPage() {
   const [lastFetch, setLastFetch] = useState<FetchArgs | null>(null);
 
   const pageVisible = usePageVisible();
+  const scan = useCollectionScan(pageVisible);
   const showingDeck = selectedDeck !== null;
   useEffect(() => {
     // Arena's status only gates the Add to Arena button, so it is read while a
@@ -570,7 +572,7 @@ export function DeckFinderPage() {
         if (!controller.signal.aborted) setCardInfo({ text: selectedText, info: { colors: null, card_info: {} } });
       });
     return () => controller.abort();
-  }, [selectedText, selectedKey, pageVisible]);
+  }, [selectedText, selectedKey, pageVisible, scan.generation]);
   const openFacts = cardInfo && cardInfo.text === selectedText ? cardInfo.info : null;
   const openColors = openFacts?.colors ?? selectedDeck?.colors;
 
@@ -906,7 +908,7 @@ export function DeckFinderPage() {
                   </ul>
                   {collections.length && ![{ name: 'Unsorted' }, ...collections].some((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase())) ? <p className="deck-manager-description">No collections match “{collectionQuery}”.</p> : null}
                 </DeckModal> : null}
-                {parsedDeck && <CraftingEstimate deck={parsedDeck} info={openFacts} />}
+                {parsedDeck && <CraftingEstimate key={selectedKey} deck={parsedDeck} info={openFacts} scan={scan} />}
                 {selectedDeck.deck_text ? (
                   parsedDeck ? <DeckFinderDeckList deck={parsedDeck} facts={openFacts?.card_info} /> : (
                     <pre className="deckfinder-decklist">{formatArenaImportText(selectedDeck.deck_text)}</pre>

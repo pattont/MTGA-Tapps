@@ -261,9 +261,10 @@ def test_card_info_answers_colors_and_costs_from_the_local_card_db(
         "/api/deckfinder/card-info", {"deck_text": text}, tmp_path / "empty"
     )
     assert status == 200
+    facts = body.pop("crafting")
+    assert facts["collection"] is None and not facts["rarities"]
     assert body == {
         "colors": "G",
-        "crafting": {"rarities": {}, "inventory": None},
         "card_info": {"Stub Bear": {"mana_cost": "{1}{G}", "mana_value": 2, "type": "Creature"}},
     }
 

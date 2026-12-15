@@ -36,4 +36,6 @@ def test_crafting_reads_local_printings_and_selected_inventory(tmp_path, monkeyp
     assert facts["inventory"]["captured_at"] == "2026-12-02"
     monkeypatch.setattr(collection_api, "_arena_card_db_path", lambda: None)
     assert crafting.inputs(db, ["Opt"])["inventory"] == facts["inventory"]
-    assert crafting.inputs(tmp_path / "missing", ["Opt"]) == {"rarities": {}, "inventory": None}
+    missing = crafting.inputs(tmp_path / "missing", ["Opt"])
+    assert missing["rarities"] == {} and missing["inventory"] is None
+    assert missing["collection"] is None

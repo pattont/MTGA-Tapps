@@ -212,12 +212,14 @@ Repo layout:
 
 ### Deck and history features
 
-- Deck Finder's `ui/src/crafting` shows the full list's cost from scratch
-  above the cards. The card-info POST includes `crafting` with just that
-  list's lowest primary non-token Arena rarities (cached by DB and mtime)
-  and the selected database's latest inventory, read again on tab return.
-  Owned copies are never inferred. Never attach or start an export for an
-  estimate. YouTube results keep just the Creator Decks title and Refresh.
+- Deck Finder's `ui/src/crafting` puts the wildcard cost and balance on one
+  expandable row. The card-info POST includes `crafting` with the list's
+  lowest primary non-token Arena rarities, the selected database's latest
+  inventory, scan platform and the saved collection's counts for only the
+  names in this deck. Without a snapshot, show Full cost and no shortages.
+  Read again when the tab becomes visible and after a successful scan.
+  Never scan when browsing or expanding the row. YouTube results keep just
+  the Creator Decks title and Refresh.
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
@@ -2706,6 +2708,15 @@ Primary code paths:
   `CardDatabase.rebalance_links_by_arena_id` pairs them (`RebalancedCardGrpId` while live,
   `DefunctRebalancedCardGrpId` after a revert) and `aggregate` counts each pair once, at
   the larger quantity. Never sum the two.
+  Each fresh scan with Arena metadata saves the aggregated names and counts
+  across sets through `collection_snapshot.py` in `<db>.collection.json`
+  (one atomic replacement beside the selected database, outside backups).
+  Keep the last snapshot on failure. The 5-minute raw cache is scoped to
+  that database and reusing it never changes the scan date. Deck Finder's
+  Scan collection button starts `POST /api/collection/scan {confirm: true}`
+  (format `scan`, always fresh, no export file) and polls the same GET as
+  exports. Only one job runs at a time. No fresh scan while in a game,
+  restoring a backup or transferring decks. Tests stub the scanner.
   On macOS the scan runs elevated through osascript: source runs use
   `python -m mtga_tracker.collection_export`, frozen builds run the tracker executable
   with `--collection-scan` (`app.main` routes it before the single-instance guard),
@@ -3868,8 +3879,8 @@ Important tables:
   tombstone table or while a game or match is being played, 503 when busy; a delete
   takes a `pre-delete` backup first and clears the response cache, a preview reads only),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
-  `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
-  (explicit memory scan/export job), and `/api/update/*` (update check, download, install,
+  `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export` and `/api/collection/scan`
+  (local-origin JSON, explicit memory scan with or without a file), and `/api/update/*` (update check, download, install,
   skip, acknowledge; `install` restarts the app and carries the Deck Manager-style Origin
   and Content-Type guard). Do not describe the entire dashboard as read-only.
 - `game_derived`: one row per finished game, keyed by the player's `participant_id`:

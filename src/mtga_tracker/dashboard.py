@@ -9357,14 +9357,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/collection/"):
             from . import collection_api
 
+            origin = self.headers.get("Origin")
+            if (origin and urlparse(origin).hostname not in {"localhost", "127.0.0.1", "::1"}) or (
+                self.headers.get_content_type() != "application/json"
+            ):
+                _send_bytes(self, 403, b'{"error":"Use the local dashboard."}', "application/json")
+                return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
-                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
-                payload = {}
-            handled = collection_api.handle_post(
-                parsed.path, payload if isinstance(payload, dict) else {}, self.db_path
-            )
+                if not 0 < length <= 65536:
+                    raise ValueError()
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError()
+            except (ValueError, UnicodeError):
+                _send_bytes(self, 400, b'{"error":"Invalid request."}', "application/json")
+                return
+            handled = collection_api.handle_post(parsed.path, payload, self.db_path)
             if handled is not None:
                 status, body = handled
                 _send_bytes(

@@ -4,7 +4,7 @@
 
 ### Decks, games and backups
 
-- **Deck Finder** automatically compares a deck’s full crafting cost with the latest recorded wildcard balances. YouTube results keep just the Creator Decks heading.
+- **Deck Finder** shows wildcard costs and balances in one expandable row. Scan once to deduct the Arena cards you own, then expand the row to see missing cards or refresh your collection. YouTube results keep just the Creator Decks heading.
 - **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
 - **Deck Experiments** in the deck sidebar compares any two registered versions and saves an experiment question in your browser.
 - **Constructed Ranked** previews and downloads a season recap as a PNG.

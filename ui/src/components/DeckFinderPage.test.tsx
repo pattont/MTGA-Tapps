@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
+  fetchCollectionExportJob, startCollectionScan, fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
   hydrateDeckFinderDeck, startDeckFinderFetch,
   type DeckFinderDeck, type DeckFinderJobStatus, type DeckFinderProvider, type DeckFinderView,
 } from '../api';
@@ -12,7 +12,7 @@ import { exportedDeckName } from '../deckFinderName';
 vi.mock('../deckManagerApi', () => ({ fetchDeckLibrary: vi.fn().mockResolvedValue({ collections: [], decks: [] }), importManagedDeck: vi.fn(), addDeckToArena: vi.fn(), fetchNativeDeckStatus: vi.fn(), fetchNativeDeckJob: vi.fn() }));
 
 vi.mock('../api', () => ({
-  fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
+  fetchCollectionExportJob: vi.fn(), startCollectionScan: vi.fn(), fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
   fetchDeckFinderSources: vi.fn(), hydrateDeckFinderDeck: vi.fn(),
   startDeckFinderFetch: vi.fn(), startDeckFinderSurprise: vi.fn(),
   startDeckFinderVariants: vi.fn(),
@@ -71,6 +71,7 @@ describe('YouTube Deck Finder', () => {
     });
     vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({
       colors: 'U', card_info: {}, crafting: {
+        collection: { scanned_at: '2026-12-06', owned: { Opt: 0 }, unmapped: 0 },
         rarities: { Opt: 'common' },
         inventory: { captured_at: '2026-12-07', wc_common: 3, wc_uncommon: 0, wc_rare: 8, wc_mythic: 5,
           gold: 0, gems: 0, vault_progress: 0 },
@@ -84,8 +85,37 @@ describe('YouTube Deck Finder', () => {
     expect(await within(calculator).findByText('4 / 3')).toBeVisible();
     expect(within(calculator).getByText('1 short')).toBeVisible();
     expect(within(calculator).getByText('0 / 8')).toBeVisible();
-    expect(within(calculator).getByText(/Balance as of/)).toBeVisible();
+    expect(within(calculator).getByText(/Collection .*Wildcards/)).not.toBeVisible();
+    fireEvent.click(within(calculator).getByText('Details'));
+    expect(within(calculator).getByText(/Collection .*Wildcards/)).toBeVisible();
     expect(calculator.querySelector('input[type=file]')).toBeNull();
+  });
+
+  it('only scans on request and refreshes the current list when the scan finishes', async () => {
+    const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
+    const facts = { rarities: { Opt: 'common' as const }, scan_platform: 'macos' as const, inventory: null };
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValueOnce({ colors: 'U', card_info: {}, crafting: facts })
+      .mockResolvedValue({ colors: 'U', card_info: {}, crafting: { ...facts,
+        collection: { scanned_at: '2026-12-14', unmapped: 0, owned: { Opt: 3 } },
+      } });
+    const scan = { job: 'job-id', format: 'scan' as const, detail: 'Scanning', file: null,
+      warning: null, unique: null, total: null, duration_seconds: null, error_code: null };
+    vi.mocked(startCollectionScan).mockResolvedValue({ ...scan, state: 'running' });
+    vi.mocked(fetchCollectionExportJob).mockResolvedValue({ ...scan, state: 'done' });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    const calculator = within(await screen.findByRole('region', { name: 'Deck crafting calculator' }));
+    expect(calculator.getByText('4 / —')).toBeVisible();
+    fireEvent.click(calculator.getByText('Full cost'));
+    expect(calculator.getByText(/macOS asks for administrator/)).toBeVisible();
+    expect(startCollectionScan).not.toHaveBeenCalled();
+    fireEvent.click(calculator.getByRole('button', { name: 'Scan collection' }));
+    expect(await calculator.findByText('1 / —')).toBeVisible();
+    expect(calculator.getByText(/1× Opt/)).toBeVisible();
+    expect(calculator.getByRole('button', { name: 'Rescan collection' })).toBeVisible();
+    expect(startCollectionScan).toHaveBeenCalledTimes(1);
+    expect(fetchCollectionExportJob).toHaveBeenCalledWith('job-id', expect.any(AbortSignal));
   });
 
   it('shows the deck colors beside its name and each card cost, the main deck by type', async () => {

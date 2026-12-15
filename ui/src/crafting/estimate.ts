@@ -7,7 +7,7 @@ function key(name: string) {
   return frontFaceName(name).normalize('NFC').toLowerCase().replace(/^a-/, '').replaceAll('’', "'");
 }
 
-/** Price the full list. Arena's logged wildcard balances contain no owned copies. */
+/** Combine all sections first so an owned copy cannot cover two slots. */
 export function estimate(deck: ParsedDeckImport, facts: CraftingFacts) {
   const required = new Map<string, { name: string; count: number }>();
   const sideboard = new Map<string, number>();
@@ -30,14 +30,25 @@ export function estimate(deck: ParsedDeckImport, facts: CraftingFacts) {
   }
   const needed = { common: 0, uncommon: 0, rare: 0, mythic: 0 };
   const unknown: string[] = [];
+  const missing = [];
+  let total = 0;
+  let owned = 0;
   for (const { name, count } of required.values()) {
+    const have = Math.min(count, facts.collection?.owned[name] ?? 0);
+    total += count;
+    owned += have;
+    const copies = count - have;
+    if (!copies) continue;
     const tier = facts.rarities[name];
-    if (tiers.includes(tier)) needed[tier] += count;
+    if (tiers.includes(tier)) needed[tier] += copies;
     else unknown.push(name);
+    missing.push({ name, copies, tier });
   }
   const costs = tiers.map((tier) => {
     const available = facts.inventory?.[`wc_${tier}`] ?? null;
-    return { tier, needed: needed[tier], available, short: available == null ? null : Math.max(0, needed[tier] - available) };
+    // Without ownership data the full price is an upper bound, not a shortage.
+    const short = !facts.collection || available == null ? null : Math.max(0, needed[tier] - available);
+    return { tier, needed: needed[tier], available, short };
   });
-  return { costs, unknown };
+  return { costs, unknown, missing, owned, total };
 }

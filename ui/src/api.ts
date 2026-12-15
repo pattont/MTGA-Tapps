@@ -2044,6 +2044,8 @@ export async function hydrateDeckFinderDeck(
 
 /** The open deck's colors and each card's cost and type, from Arena's local card DB. */
 export interface CraftingFacts {
+  collection?: { scanned_at: string; unmapped: number; owned: Record<string, number> } | null;
+  scan_platform?: 'macos' | 'windows' | 'other';
   inventory: PlayerInventory | null;
   rarities: Record<string, 'common' | 'uncommon' | 'rare' | 'mythic'>;
 }
@@ -2943,13 +2945,22 @@ export interface CollectionExportJob {
   job?: string;
   state: 'running' | 'done' | 'error';
   detail: string;
-  format: CollectionExportFormat;
+  format: CollectionExportFormat | 'scan';
   file: string | null;
   unique: number | null;
   total: number | null;
   duration_seconds: number | null;
   warning: string | null;
   error_code: string | null;
+}
+
+export async function startCollectionScan(): Promise<CollectionExportJob> {
+  const response = await fetch('/api/collection/scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  });
+  return deckFinderJson<CollectionExportJob>(response);
 }
 
 export async function startCollectionExport(

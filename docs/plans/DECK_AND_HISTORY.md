@@ -8,7 +8,7 @@ validation and Drafts remain separate projects.
 
 | Feature | Available now | Next work |
 | --- | --- | --- |
-| 2 | Deck Finder compares full list costs against recorded wildcard balances automatically. | Flag old balances, add filters and combined costs. |
+| 2 | Deck Finder deducts owned cards from a local scan and shows costs against recorded wildcard balances. | Flag old balances, add filters and combined costs. |
 | 4 | Bookmarkable searches combine player, deck or commander text with result, seat, turn range, mulligans and draw status. | Card and opener queries, review reasons, named searches and a Review shortcut. |
 | 5 | Use Deck Experiments in the deck sidebar to compare two versions, see net card changes and save a question in this browser. | Persist experiments with backups and split outcomes by mana, mulligans and opponent mix. |
 | 6 | Actual Arena season data was available. Constructed Ranked exports a PNG of the match record, best streak and rank progression. | Deck and comeback highlights. No calendar fallback needed for recorded seasons. |
@@ -27,12 +27,13 @@ personal records and offline card images. None is part of this branch.
 
 ## 2. Deck crafting calculator
 
-Above the cards in Deck Finder, show the cost of crafting the full list from
-scratch against the latest wildcard balances from Arena’s log. Include the
-main deck, commanders and sideboard, counting a companion once. No owned
-card deduction, export, file selection, scan or spending. Show the date and
-flag unknown rarities. Test reprints, basics, double faces, missing metadata
-and missing or zero balances.
+Deck Finder shows the wildcard cost and balance by rarity in a compact
+row. Expand it to scan the Arena collection or inspect missing cards and
+both dates. Deduct owned copies across printings and piles. Include the
+commander and sideboard and count a companion once. Until the first
+scan, show the full list cost without claiming shortages. Scans require
+a click and never craft cards. Check reprints, basic lands, double faces,
+unknowns, missing or zero balances and failed refreshes.
 Next add affordability filters for lists already loaded, Deck Manager support
 and a combined shopping list using maximum copies across decks.
 

@@ -25,24 +25,57 @@
 .history-search-actions { display: flex; align-items: center; gap: 8px; }
 
 .crafting {
-  margin: 12px 0 16px;
-  padding: 10px 12px;
+  container-type: inline-size;
+  margin: 8px 0 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 9px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
-.crafting-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
-.crafting h4 { margin: 0; color: var(--text); font-size: 14px; }
-.crafting-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
-.crafting-tier { padding: 6px 2px; background: var(--panel-strong); border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
-.crafting-tier span { display: flex; align-items: center; justify-content: center; gap: 4px; text-transform: capitalize; }
-.crafting-tier .wildcard-icon { width: 18px; height: 18px; }
-.crafting-tier strong { display: block; margin-top: 2px; color: var(--text); font-size: 15px; }
-.crafting-tier b { color: var(--danger); }
-.crafting p { margin: 4px 0 0; }
-.crafting summary { cursor: pointer; margin-top: 4px; color: var(--accent-strong); }
-@media (max-width: 560px) {
-  .crafting-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.crafting summary, .crafting-tier, .crafting-action, .crafting-scan, .crafting-scan button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crafting summary {
+  list-style: none;
+  padding: 9px 12px;
+  gap: 12px;
+  cursor: pointer;
+  border-radius: 9px;
+}
+.crafting summary::-webkit-details-marker { display: none; }
+.crafting summary:hover { background: var(--panel-strong); }
+.crafting summary strong, .crafting h4 { color: var(--text); }
+.crafting-costs { display: flex; align-items: center; justify-content: space-evenly; gap: 6px; flex: 1; flex-wrap: wrap; }
+.crafting-tier { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); font-weight: 650; }
+.crafting-tier .wildcard-icon { width: 19px; height: 19px; }
+.crafting-tier b { color: var(--danger); font-size: 12px; }
+.crafting-action { margin-left: auto; color: var(--accent-strong); font-weight: 600; }
+.crafting details[open] .crafting-action svg { transform: rotate(180deg); }
+.crafting-details { padding: 8px 12px 12px; border-top: 1px solid var(--border); line-height: 1.5; }
+.crafting p { margin: 2px 0; }
+.crafting h4 { margin: 10px 0 4px; font-size: 13px; }
+.crafting [role="alert"] { color: var(--danger); }
+.crafting-cards { display: grid; grid-template-columns: minmax(145px, auto) 1fr; gap: 10px; margin-top: 4px; }
+.crafting-cards strong { text-transform: capitalize; }
+.crafting-scan { margin: 10px 0 4px; flex-wrap: wrap; gap: 8px 12px; }
+.crafting-scan button { flex-shrink: 0; }
+.crafting-scan span { flex: 1 1 220px; font-size: 12px; }
+@container (max-width: 725px) {
+  .crafting-many-short summary { flex-wrap: wrap; gap: 6px; }
+  .crafting-many-short .crafting-costs { order: 1; flex-basis: 100%; justify-content: space-between; }
+}
+@container (max-width: 595px) {
+  .crafting summary { flex-wrap: wrap; gap: 6px; }
+  .crafting-costs { order: 1; flex-basis: 100%; justify-content: space-between; flex-wrap: wrap; }
+}
+@container (max-width: 515px) {
+  .crafting-costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .crafting-cards { display: block; }
+  .crafting-cards strong { display: block; }
+}
+@container (max-width: 350px) {
+  .crafting-tier { flex-wrap: wrap; gap: 2px 4px; }
 }
