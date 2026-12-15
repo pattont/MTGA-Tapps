@@ -5334,6 +5334,47 @@ tbody tr:hover {
   }
 }
 
+/* Table row heights are minimums in CSS table layout. Long labels, card
+   changes and two-line matchup records can still grow to fit their content. */
+.deck-page-main {
+  --deck-table-gutter: 9px;
+  --deck-table-heading: 0.76rem;
+  --deck-table-text: 0.9rem;
+}
+
+.deck-page-main :is(.table-wrap, .land-odds, .combat-group, .opponent-grid-scroll) {
+  thead tr { height: 36px; }
+  tbody tr, tfoot tr { height: 40px; }
+
+  thead th {
+    padding: 2px var(--deck-table-gutter);
+    font-size: var(--deck-table-heading);
+    letter-spacing: normal;
+    vertical-align: middle;
+  }
+
+  :is(tbody, tfoot) > tr > :is(th, td) {
+    padding: 5px var(--deck-table-gutter);
+    font-size: var(--deck-table-text);
+    vertical-align: middle;
+  }
+}
+
+/* Allow numeric columns to share spare space before a heading wraps. */
+@container table-fit (max-width: 1420px) {
+  .deck-page-main .table-wrap-fit .num { width: auto; min-width: 0; }
+}
+
+.deck-page-main .combat-group .stat-with-drawn { white-space: normal; }
+.deck-page-main .combat-group .stat-drawn-suffix { white-space: nowrap; }
+.deck-page-main .opponent-grid-scroll .opponent-grid-deck-head .table-sort { flex-direction: row; gap: 4px; }
+.deck-page-main .opponent-grid-scroll tbody tr td.opponent-grid-cell { padding: 3px; }
+
+@media (max-width: 1700px) {
+  .deck-page-main { --deck-table-gutter: 6px; }
+  .deck-page-main .table-sort-icon { margin-left: 0; }
+}
+
 #deck-versions > .section-heading {
   flex-wrap: wrap;
   padding-bottom: 6px;
@@ -5873,7 +5914,7 @@ tbody tr:hover {
   white-space: normal;
 }
 
-.combat-group-table thead th:first-child {
+.combat-group-table thead th:where(:first-child) {
   color: var(--accent);
   font-size: 0.8rem;
   letter-spacing: 0.08em;

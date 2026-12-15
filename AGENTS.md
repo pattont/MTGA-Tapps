@@ -239,6 +239,9 @@ Repo layout:
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
+- Deck detail tables share spacing under `.deck-page-main` in `ui/src/styles.css`.
+  Headers start at 36px and body and total rows at 40px. Let wrapped content
+  grow and keep both Land Availability tables aligned when side by side.
 - Deck page Mulligans shows the three most frequently bottomed cards and
   offers the full list (`components/BottomedCards.tsx`). The deck payload’s
   optional `bottomed` field comes from `dashboard._deck_bottomed_cards` over

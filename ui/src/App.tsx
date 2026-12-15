@@ -900,7 +900,7 @@ export default function App() {
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={
           liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' :
-            gamesRoute || decksRoute ? 'list-page-main' : undefined
+            gamesRoute || decksRoute ? 'list-page-main' : deckRoute ? 'deck-page-main' : undefined
         }
       >
         {replayRoute ? (

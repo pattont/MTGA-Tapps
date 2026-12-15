@@ -4,6 +4,7 @@
 
 ### Decks, games and backups
 
+- Deck page tables use consistent row spacing. The two **Land Availability** tables line up side by side, and longer entries wrap as needed.
 - **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
 - Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.
 - Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.

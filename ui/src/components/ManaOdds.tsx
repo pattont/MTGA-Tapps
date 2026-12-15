@@ -90,10 +90,10 @@ export function ManaOdds({ size, lands }: { size: number; lands: number }) {
           <option value="custom">Custom sources</option>
         </select>
       </div>
-      {custom && <CustomTarget size={size} target={target} apply={setTarget} />}
       <div aria-live="polite">
         <OddsTable key={query} query={query} sources={sources} custom={custom} />
       </div>
+      {custom && <CustomTarget size={size} target={target} apply={setTarget} />}
       <p>
         +/− shows the change in percentage points at a fixed size of {size} cards.
         {' '}Odds assume a random seven and normal draws, with no mulligans or hand smoothing. Tapped lands count.

@@ -1295,6 +1295,7 @@ export function DeckDetailPage({
           />
         ) : null}
         <SortableTable
+          fit
           caption="Deck list and card performance"
           columns={cardColumns}
           initialSort={{ key: 'type_category', direction: 'asc' }}
@@ -1312,6 +1313,7 @@ export function DeckDetailPage({
               </div>
             </div>
             <SortableTable
+              fit
               caption="Sideboard cards"
               columns={cardColumns}
               initialSort={{ key: 'type_category', direction: 'asc' }}
@@ -1488,6 +1490,7 @@ export function DeckDetailPage({
 
       <Section id="deck-games" title="Recent Games" description="Game length and average turn pace for both players.">
         <SortableTable
+          fit
           caption="Recent games for this deck"
           columns={gameColumnsWithReplay(deckRouteHashWithFilters(deckName, filters))}
           initialSort={{ key: 'started_at', direction: 'desc' }}
