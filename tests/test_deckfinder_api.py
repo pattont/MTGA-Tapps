@@ -120,6 +120,34 @@ assert not deckfinder_api._JOBS and not deckfinder_api._CACHE
     assert result.returncode == 0, result.stderr
 
 
+def test_dashboard_preserves_long_notes_and_labels_mixed_creator_rows(stub_provider):
+    view = stub_provider.result_view_config()
+    note = "12.25% of Metagame | Weekly change: +10.50 percentage points"
+    deck = DeckEntry(
+        name="Orzhov",
+        source_site="aetherhub.com",
+        source_url="https://example.invalid/1",
+        format_label="Standard / Bo1",
+        notes=note,
+    )
+    stub_provider.key = "aetherhub"
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], view)
+    assert rows[0]["notes"] == note
+
+    stub_provider.key = "moxfield"
+    deck = DeckEntry(
+        name="Ramp",
+        source_site="moxfield.com",
+        source_url="https://example.invalid/2",
+        format_label="Standard",
+        notes="Creator: Alex | Updated: 12/14/2026",
+    )
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], view)
+    assert rows[0]["player"] == "Alex"
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], view, "Alex")
+    assert "player" not in rows[0]
+
+
 def test_fetch_runs_as_job_then_serves_from_cache(stub_provider):
     status, body = deckfinder_api.handle_post(
         "/api/deckfinder/fetch", {"provider": "stub", "format": "bo1"}

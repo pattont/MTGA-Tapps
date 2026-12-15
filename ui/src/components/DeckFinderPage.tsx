@@ -122,6 +122,24 @@ const FORMAT_LONG_LABELS: Record<string, string> = {
   any: 'Any Format',
 };
 
+function resultMetadata(row: DeckFinderDeck, creator: string) {
+  const { format, player, notes, date } = row.cells ?? {};
+  // Moxfield puts the update date in Notes. TCGplayer can supply a date
+  // on the event itself even when the terminal table omits that column.
+  const when = date ?? row.event_date;
+  let context = notes === when ? null : notes;
+  if (row.source_site === 'aetherhub.com' && row.event_name) {
+    // Tournament listings repeat the date in the event title. Keep the
+    // placing and player, with the full event notes available on hover.
+    const event = when && row.event_name.endsWith(when)
+      ? row.event_name.slice(0, -when.length).trim() : row.event_name;
+    context = [row.notes?.split(' | ')[0], event].filter(Boolean).join(' · ');
+  }
+  const text = [format, creator ? null : player, context]
+    .filter((value) => value && value !== '-' && value !== '—').join(' · ');
+  return { text, date: when === '-' || when === '—' ? null : when };
+}
+
 interface FetchArgs {
   format: string;
   sourceUrl: string;
@@ -480,9 +498,16 @@ export function DeckFinderPage() {
     }
   }
 
-  const metadataColumns = (results?.view.columns ?? []).filter((column) =>
-    !['index', 'name', 'win_rate', 'matches', 'placing'].includes(column.key),
-  );
+  // YouTube and Moxfield have only creator sources. The other sites mix
+  // prefixed creator sources with tournaments and metagame lists.
+  const sourceName = lastFetch?.sourceName ?? '';
+  const creator = results && !variantsParent && (
+    provider?.key === 'youtube' || provider?.key === 'moxfield' || sourceName.startsWith('Creator: ')
+  ) ? sourceName.replace(/^Creator:\s*/u, '').trim() : '';
+  // TCGplayer uses the same URL for Trending, Latest and Events.
+  const isCurrentSource = (source: Pick<DeckFinderSource, 'name' | 'url'>) =>
+    lastFetch?.sourceUrl === source.url && lastFetch.sourceName === source.name;
+
   const deckColumns: Column<DeckFinderDeck>[] = (results?.view.columns ?? [])
     .filter((column) => ['index', 'name', 'win_rate', 'matches', 'placing'].includes(column.key))
     .map((column) => ({
@@ -491,10 +516,10 @@ export function DeckFinderPage() {
       key: column.key as keyof DeckFinderDeck,
       header: column.label,
       numeric: column.numeric,
+      center: column.key === 'placing',
       render: (row) => {
         if (column.key !== 'name') return row.cells?.[column.key] ?? '—';
-        const meta = metadataColumns.map((column) => row.cells?.[column.key])
-          .filter((value) => value && value !== '-' && value !== '—');
+        const meta = resultMetadata(row, creator);
         return (
           <span className="deckfinder-result-line">
             <span className="deckfinder-result-name">
@@ -511,12 +536,10 @@ export function DeckFinderPage() {
               </button>
               <ColorPips colors={listColors[deckRowKey(row)] ?? row.colors} size={14} />
             </span>
-            {meta.length > 0 && (
-              <span className="deckfinder-row-meta" title={meta.join(' · ')}>
-                {meta.length > 1 && (
-                  <span>{meta.slice(0, -1).join(' · ')}<span className="deckfinder-meta-dot"> · </span></span>
-                )}
-                <span>{meta[meta.length - 1]}</span>
+            {(meta.text || meta.date) && (
+              <span className="deckfinder-row-meta" title={row.event_name ? row.cells?.notes : undefined}>
+                <span>{meta.text}</span>
+                {meta.date && <span className="deckfinder-row-date">{meta.date}</span>}
               </span>
             )}
           </span>
@@ -675,11 +698,11 @@ export function DeckFinderPage() {
                 <button
                   key={`${source.name}-${source.url}`}
                   className={
-                    lastFetch?.sourceUrl === source.url
+                    isCurrentSource(source)
                       ? 'quick-filter quick-filter-active'
                       : 'quick-filter'
                   }
-                  aria-pressed={lastFetch?.sourceUrl === source.url}
+                  aria-pressed={isCurrentSource(source)}
                   title={source.description}
                   type="button"
                   onClick={() =>
@@ -725,11 +748,11 @@ export function DeckFinderPage() {
                 <button
                   key={`${source.name}-${source.url}`}
                   className={
-                    lastFetch?.sourceUrl === source.url
+                    isCurrentSource(source)
                       ? 'quick-filter quick-filter-active'
                       : 'quick-filter'
                   }
-                  aria-pressed={lastFetch?.sourceUrl === source.url}
+                  aria-pressed={isCurrentSource(source)}
                   title={source.description}
                   type="button"
                   onClick={() =>
@@ -756,11 +779,11 @@ export function DeckFinderPage() {
                 <button
                   key={creator.url}
                   className={
-                    lastFetch?.sourceUrl === creator.url
+                    isCurrentSource(creator)
                       ? 'quick-filter quick-filter-active'
                       : 'quick-filter'
                   }
-                  aria-pressed={lastFetch?.sourceUrl === creator.url}
+                  aria-pressed={isCurrentSource(creator)}
                   title={creator.description}
                   type="button"
                   onClick={() =>
@@ -803,8 +826,8 @@ export function DeckFinderPage() {
         <section className="dashboard-section deckfinder-results" aria-label="Deck results">
           {results ? <div className="section-heading deckfinder-results-heading">
             <div>
-              <h3>{results.view.title}</h3>
-              {provider?.key !== 'youtube' && <>
+              <h3>{creator ? `${creator} Decks` : results.view.title}</h3>
+              {!creator && <>
                 <p className="section-description">
                   {[resultContext, `${results.decks.length} ${results.view.count_label.toLowerCase()}`]
                     .filter(Boolean).join(' · ')}
@@ -835,7 +858,7 @@ export function DeckFinderPage() {
               </button>
             )}
           </div> : null}
-          <div className={results ? 'deckfinder-workspace' : 'deckfinder-workspace deckfinder-workspace-single'}>
+          <div className={results && selectedDeck ? 'deckfinder-workspace' : 'deckfinder-workspace deckfinder-workspace-single'}>
             {results ? <div className="deckfinder-browser">
               <SortableTable
                 caption="Deck Finder results"
@@ -882,7 +905,7 @@ export function DeckFinderPage() {
                     </div>
                   </div>
                   <p className="section-description">
-                    {[selectedDeck.player_name, selectedDeck.format_label,
+                    {[creator ? null : selectedDeck.player_name, selectedDeck.format_label,
                       parsedDeck ? `${parsedDeck.mainCount} cards` : null, selectedDeck.event_name]
                       .filter(Boolean)
                       .join(' · ')}
@@ -934,13 +957,7 @@ export function DeckFinderPage() {
                   </p>
                 )}
               </aside>
-            ) : (
-              <div className="deckfinder-detail deckfinder-detail-empty">
-                <Search aria-hidden="true" />
-                <h3>Choose a deck</h3>
-                <p>Select a result to see its full list and copy it into Arena.</p>
-              </div>
-            )}
+            ) : null}
           </div>
         </section>
       ) : null}

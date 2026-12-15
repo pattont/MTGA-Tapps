@@ -4,7 +4,7 @@
 
 ### Decks, games and backups
 
-- **Deck Finder** shows 15 compact results per page with larger deck names and details on the right. YouTube results keep just the Creator Decks heading.
+- **Deck Finder** puts the creator’s name in the heading once. All seven sites show larger deck titles with room for format and notes underneath. Dates stay on the right, and event and archetype lists use the full width until you open a deck. TCGplayer highlights only the selected section.
 - **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.
 - **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
 - **Deck Experiments** in the deck sidebar compares any two registered versions and saves an experiment question in your browser.

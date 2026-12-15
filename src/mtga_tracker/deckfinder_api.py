@@ -245,13 +245,6 @@ def _format_percent(value) -> str:
     return f"{value:.2f}%"
 
 
-def _truncate(value: str, limit: int) -> str:
-    value = value.strip()
-    if len(value) <= limit:
-        return value
-    return f"{value[: limit - 3]}..."
-
-
 def _note_value(notes: Optional[str], label: str) -> Optional[str]:
     if not notes:
         return None
@@ -296,13 +289,11 @@ def _is_magic_gg_ranked_decklist(event_name: Optional[str]) -> bool:
 
 def _table_note(
     deck,
-    truncate: bool,
     include_event_name: bool = True,
     source_name: str = "",
 ) -> str:
     if deck.source_site == "aetherhub.com" and source_name.startswith("Creator: "):
-        note = _aetherhub_creator_tags(deck.notes)
-        return _truncate(note, 42) if truncate else note
+        return _aetherhub_creator_tags(deck.notes)
     if deck.source_site == "moxfield.com":
         return deck.event_date or _note_value(deck.notes, "Updated") or "-"
     if deck.source_site == "magic.gg" and _is_magic_gg_ranked_decklist(deck.event_name):
@@ -315,8 +306,9 @@ def _table_note(
         note_parts.extend(_display_note_parts(deck.notes, deck.source_site))
     if not note_parts:
         return "-"
-    note = " | ".join(note_parts).replace("\n", " ").strip()
-    return _truncate(note, 42) if truncate else note
+    # Let the dashboard wrap notes to the space it has. A fixed terminal
+    # width can cut off a weekly change or the player in an event.
+    return " | ".join(note_parts).replace("\n", " ").strip()
 
 
 def _notes_column_label(provider_key: str) -> str:
@@ -350,8 +342,9 @@ def _table_spec(
     show_win_rate = any(deck.win_rate is not None for deck in decks)
     show_matches = any(deck.matches is not None for deck in decks)
     show_placing = any(deck.placing is not None for deck in decks)
-    show_player = provider_key != "tcgplayer" and any(
-        deck.player_name is not None for deck in decks
+    all_creators = provider_key == "moxfield" and not source_name
+    show_player = all_creators or (
+        provider_key != "tcgplayer" and any(deck.player_name is not None for deck in decks)
     )
     show_notes = (
         provider_key not in {"magic_gg", "tcgplayer"}
@@ -359,7 +352,6 @@ def _table_spec(
         else view.show_notes
     )
     date_label = _date_column_label(provider_key, decks)
-    is_magic_gg = provider_key == "magic_gg"
     suppress_event_names = (
         provider_key == "tcgplayer"
         and source_name == "Events"
@@ -377,9 +369,8 @@ def _table_spec(
     if show_placing:
         columns.append({"key": "placing", "label": "Place"})
     if show_player:
-        columns.append(
-            {"key": "player", "label": "Creator" if provider_key == "youtube" else "Player"}
-        )
+        label = "Creator" if all_creators or provider_key == "youtube" else "Player"
+        columns.append({"key": "player", "label": label})
     columns.append({"key": "format", "label": "Format"})
     if show_notes:
         columns.append({"key": "notes", "label": _notes_column_label(provider_key)})
@@ -400,11 +391,11 @@ def _table_spec(
         if show_placing:
             row["placing"] = deck.placing or "-"
         if show_player:
-            row["player"] = deck.player_name or "-"
+            player = _note_value(deck.notes, "Creator") if all_creators else deck.player_name
+            row["player"] = player or "-"
         if show_notes:
             row["notes"] = _table_note(
                 deck,
-                truncate=not is_magic_gg,
                 include_event_name=not suppress_event_names,
                 source_name=source_name,
             )

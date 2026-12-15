@@ -221,9 +221,14 @@ Repo layout:
   Without a snapshot, show the full deck Cost and no shortages. The balance
   timestamp in Details comes from inventory, independently of the scan.
   Read again when the tab becomes visible and after a successful scan.
-  Never scan when browsing or expanding the row. YouTube results keep just
-  the Creator Decks title and Refresh. Keep the 15 results compact with
-  metadata on the right and full names available on hover.
+  Never scan when browsing or expanding the row.
+  A single creator gets the heading "<name> Decks" and Refresh, with the name
+  omitted from rows and deck details. YouTube and Moxfield use plain source
+  names, AetherHub and TCGplayer prefix them with "Creator: ". Mixed Moxfield
+  results keep the creator per deck. Compare sources by name and URL since
+  TCGplayer uses one URL for three sections. Show format, player and notes
+  under the title, date at right, win rate, matches and placing in sortable
+  columns. Keep the complete notes in the dashboard API so they can wrap.
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
@@ -2605,9 +2610,11 @@ Primary code paths:
   fills, stronger on hover and selection; the picker omits the redundant Site
   label. Surprise Me sits beside the section collapse control in the Browse
   Decks heading. AetherHub uses a 228px asset; Magic.gg
-  uses a vector Planeswalker mark. Results use a 40/60 browser/selected-deck
-  layout that stacks on narrow screens. Detail results open the first deck;
-  the main-deck count sits beside the format, and filter pills hover in the
+  uses a vector Planeswalker mark. Lists of events and archetypes take the
+  full width. The selected deck sits beside the list in a 40/60 layout
+  (up to half the width for lists with extra stats) that stacks on narrow
+  screens. Detail results open the first deck.
+  The main-deck count sits beside the format, and filter pills hover in the
   provider's selection color. Deck names and titles share that provider hue,
   with a subtle matching selected-row tint and darker text in the light theme.
   Source and Export to Arena sit together at the far right of the deck-name

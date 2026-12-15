@@ -64,8 +64,75 @@ async function chooseCreator(name = 'Hello Good Game') {
   fireEvent.click(within(creators).getByRole('button', { name }));
 }
 
+describe('Deck Finder results across providers', () => {
+  it.each(['moxfield', 'aetherhub', 'tcgplayer'])('uses the %s creator as the heading', async (key) => {
+    const creator = { ...sources[0], name: key === 'moxfield' ? 'Alex' : 'Creator: Alex', label: 'Alex' };
+    const provider = {
+      ...youtube, key, display_name: key + '.com', source_picker_title: key === 'moxfield' ? 'Creators' : 'Sources',
+      creators: key === 'aetherhub' ? [creator] : [],
+    };
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([provider]);
+    vi.mocked(fetchDeckFinderSources).mockResolvedValue(key === 'aetherhub' ? sources : [creator, sources[1]]);
+    const listed = { ...deck, player_name: 'Alex', cells: { player: 'Alex', format: 'Standard' } };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view: { ...view, title: 'Deck Results' } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(provider.display_name) }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alex' }));
+    const results = await screen.findByRole('region', { name: 'Deck results' });
+    expect(within(results).getByRole('heading', { name: 'Alex Decks' })).toBeVisible();
+    expect(within(results).getByRole('table')).not.toHaveTextContent('Alex');
+    expect(within(results).getByRole('complementary')).not.toHaveTextContent('Alex');
+  });
+
+  it('keeps mixed creator names and shows the Moxfield update date once', async () => {
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([{ ...youtube, key: 'moxfield', display_name: 'moxfield.com', allow_all_sources: true }]);
+    const listed = { ...deck, event_date: '12/14/2026', cells: { player: 'Alex', format: 'Standard', notes: '12/14/2026' } };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view: { ...view, title: 'Deck Results' } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /moxfield.com/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^All \(/ }));
+    const table = await screen.findByRole('table');
+    expect(table).toHaveTextContent('Standard · Alex');
+    expect(table.textContent?.match(/12\/14\/2026/g)).toHaveLength(1);
+  });
+
+  it('distinguishes TCGplayer sections with the same URL', async () => {
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([{ ...youtube, key: 'tcgplayer', display_name: 'tcgplayer.com', source_picker_title: 'Sections' }]);
+    vi.mocked(fetchDeckFinderSources).mockResolvedValue(['Trending Decks', 'Latest Decks'].map(name => ({ ...sources[0], name })));
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [deck], view: { ...view, title: 'Latest Decks' } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /tcgplayer.com/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Latest Decks' }));
+    expect(await screen.findByRole('heading', { name: 'Latest Decks' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Trending Decks' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Latest Decks' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows AetherHub meta notes, matches and tournament results without repeating the date', async () => {
+    const provider = { ...youtube, key: 'aetherhub', display_name: 'aetherhub.com', source_picker_title: 'Sources' };
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([provider]);
+    vi.mocked(fetchDeckFinderSources).mockResolvedValue([{ ...sources[0], name: 'Tournament' }]);
+    const notes = '8.09% of Metagame | Weekly change: 0.16%';
+    const meta = { ...deck, source_site: provider.display_name, cells: { format: 'Standard / Bo1', notes, matches: '1466' } };
+    const event = {
+      ...meta, name: 'Test deck', source_url: 'https://example.com/event', event_name: 'Cup 12/14/2026',
+      event_date: '12/14/2026', notes: '1st - Alex | 90 participants',
+      cells: { format: 'Standard / Bo3', notes: 'Cup 12/14/2026 | 1st - Alex | 90 participants', date: '12/14/2026' },
+    };
+    const columns = [...view.columns, { key: 'matches', label: 'Matches', numeric: true }];
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [meta, event], view: { ...view, title: 'Deck Results', columns } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /aetherhub.com/ }));
+    const table = await screen.findByRole('table');
+    expect(table).toHaveTextContent('Standard / Bo1 · ' + notes);
+    expect(table).toHaveTextContent('1466');
+    expect(table).toHaveTextContent('1st - Alex · Cup');
+    expect(table.textContent?.match(/12\/14\/2026/g)).toHaveLength(1);
+  });
+});
+
 describe('YouTube Deck Finder', () => {
-  it('keeps just the Creator Decks heading and automatically shows the last wildcard balance', async () => {
+  it('shows the creator once in the heading and automatically shows the last wildcard balance', async () => {
     const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
     vi.mocked(startDeckFinderFetch).mockResolvedValue({
       done: true, decks: [listed], view: { ...view, helper_text: 'Latest 15 descriptions' },
@@ -80,8 +147,9 @@ describe('YouTube Deck Finder', () => {
     });
     render(<DeckFinderPage />);
     await chooseCreator();
-    const header = (await screen.findByRole('heading', { name: 'Creator Decks' })).parentElement!;
-    expect(header.textContent).toBe('Creator Decks');
+    const header = (await screen.findByRole('heading', { name: 'Hello Good Game Decks' })).parentElement!;
+    expect(header.textContent).toBe('Hello Good Game Decks');
+    expect(screen.getByRole('table')).not.toHaveTextContent('Hello Good Game');
     const calculator = await screen.findByRole('region', { name: 'Deck crafting calculator' });
     expect(within(calculator).getByText('Wild Cards')).toBeVisible();
     expect(within(calculator).getByText(`Last scan ${formatDateTime('2026-12-06T14:36:00')}`)).toBeVisible();
@@ -125,7 +193,7 @@ describe('YouTube Deck Finder', () => {
     expect(fetchCollectionExportJob).toHaveBeenCalledWith('job-id', expect.any(AbortSignal));
   });
 
-  it('keeps all 15 names selectable with the format and date beside them', async () => {
+  it('keeps all 15 names selectable with the format and date below', async () => {
     const decks = Array.from({ length: 15 }, (_, i) => ({
       ...deck, name: `Deck ${i + 1} with a long title to fit in one row`, source_url: `${deck.source_url}-${i}`,
       cells: { index: String(i + 1), format: 'Standard', date: '12/15/2026' },
@@ -135,7 +203,7 @@ describe('YouTube Deck Finder', () => {
     render(<DeckFinderPage />);
     await chooseCreator();
     const table = await screen.findByRole('table', { name: 'Deck Finder results' });
-    expect(within(table).getAllByTitle('Standard · 12/15/2026')).toHaveLength(15);
+    expect(within(table).getAllByText('Standard')).toHaveLength(15);
     expect(within(table).getAllByText('12/15/2026')).toHaveLength(15);
     const last = within(table).getByRole('button', { name: decks[14].name });
     expect(last).toHaveAttribute('title', decks[14].name);
@@ -205,7 +273,7 @@ describe('YouTube Deck Finder', () => {
     await chooseCreator();
     const panel = await screen.findByRole('complementary', { name: 'Selected deck' });
     expect(within(panel).getByRole('heading', { name: 'Ramp 5 Lands at Once (HGG)' })).toBeInTheDocument();
-    expect(within(panel).getByText('Hello Good Game · Standard · 60 cards')).toBeInTheDocument();
+    expect(within(panel).getByText('Standard · 60 cards')).toBeInTheDocument();
     expect(within(panel).queryByText('Selected deck')).not.toBeInTheDocument();
     expect(within(panel).queryByText(/card names/)).not.toBeInTheDocument();
     expect(within(panel).getByRole('list', { name: 'Deck cards' })).toHaveTextContent('4Opt56Island');

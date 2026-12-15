@@ -554,9 +554,11 @@ The Deck Finder lives **right inside the dashboard** — open it from the
 "Deck Finder" button at the bottom of the sidebar or the menu bar entry. Pick
 a site (AetherHub, magic.gg, Moxfield,
 MTGO, TCGplayer, untapped.gg, or youtube.com) and a format or creator, and it lists matching decks in a
-table tuned to each site — win rates and matches for untapped.gg archetypes,
-event placings for tournament sites, and so on. Open any deck to see its list,
-then **Export to Arena** copies it in Arena's import format (or **Source**
+table of up to 15 results per page. A creator’s name appears in the heading.
+Each row shows the title and colors above the format and notes, with the date
+on the right when available. Win rates, matches and placings have their own
+sortable columns. Pick an event or archetype to see its decklists.
+Open any deck to see its list, then **Export to Arena** copies it in Arena's import format (or **Source**
 opens the original page). The selected deck appears beside the results with
 its main deck and any sideboard, commander or companion section; hover a card
 to see its image. The
