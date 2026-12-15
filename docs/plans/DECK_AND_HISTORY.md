@@ -1,0 +1,63 @@
+# Deck and history features
+
+Branch `features/deck-and-history`. These six independent slices can ship separately.
+The numbers follow the original feature list. Personal Meta is undecided. Linux
+validation and Drafts remain separate projects.
+
+## 2. Deck crafting calculator
+
+Start in Deck Finder on an opened list. Read a player-supplied local collection
+export, combine usable printings by card, count the main deck, commanders and
+sideboard, and show the shortage against the latest known wildcard balances.
+Never scan, spend or craft automatically. Mark unknown rarities and stale data.
+Test reprints, basics, double faces, missing metadata and no inventory.
+Next add affordability filters for lists already loaded, Deck Manager support
+and a combined shopping list using maximum copies across decks.
+
+## 4. Advanced game search
+
+Extend All Games with composable filters on known game facts. Preserve the
+existing filters, match grouping and report selection. Check unknown values,
+inclusive boundaries, resets and searches that only match one game of a match.
+Next add card and opener queries, review reasons, saved searches and a Review
+shortcut. Use bounded set-based reads for history and verify on a scaled copy.
+
+## 5. Deck experiments
+
+Compare two registered versions on the deck page. Show the cards changed,
+sample sizes, records and percentage point differences. Keep sideboarding
+inside the registered version. Start with descriptive comparisons. Follow with
+named hypotheses, mana and mulligan rates and a comparison of opponents faced.
+Check non-adjacent versions, reversions, draws and small samples.
+
+## 6. Season recap
+
+Give players a local recap with a shareable picture, a period, record, deck
+highlights and streaks. Exclude player names. Start with a clearly labelled
+calendar month where actual Arena season boundaries are unavailable. Test
+local midnight, draws, ties, empty months and long deck names. Follow with
+rank changes from actual season snapshots, comeback highlights and more cards.
+
+## 7. Mana base analyzer
+
+Start with the deck page and a what-if calculator for a chosen number of mana
+sources and a target turn, on the play or draw. Show assumptions and exact
+probabilities. Test guaranteed, impossible and small known cases. Follow with
+printed cost targets and source detection, then conditional lands, tapped lands,
+modal cards and mana creatures. Keep source odds distinct from castability.
+
+## 9. Automatic backups
+
+Opt in from Settings with an existing backup destination, daily or weekly
+scheduling, bounded retention and visible success or failure. Use online SQLite
+snapshots of the launcher's selected database, exclude keys, verify before
+pruning, and preserve manual and safety backups. Avoid live games and restores.
+Test missed runs, errors, retries, retention isolation and disabled settings.
+Follow with notifications and a restore drill on disposable data.
+
+## Delivery checks
+
+Keep each first slice usable independently. Document shipped behavior in the
+README, changelog and agent guide. Run the Python suite, Vitest, TypeScript,
+lint and production build. Keep generated assets out of commits. Test with
+fixtures and isolated databases without touching Arena or the running tracker.
