@@ -13,7 +13,8 @@ export function VersionComparison({ deck, rows }: { deck: string; rows: DeckVers
   const changes = versionDiff(rows, from, to);
   const pair = [rows[from], rows[to]];
   return (
-    <div className="history-tool">
+    <div className="history-tool version-comparison">
+      <h4>Deck Experiments</h4>
       <div className="history-controls">
         {pair.map((_, side) => (
           <label key={side}>{side ? 'Compare with' : 'Baseline'}
@@ -33,8 +34,8 @@ export function VersionComparison({ deck, rows }: { deck: string; rows: DeckVers
             </select>
           </label>
         ))}
+        <ExperimentNote deck={deck} pair={pair} />
       </div>
-      <ExperimentNote deck={deck} pair={pair} />
       <div className="history-stats">
         {pair.map((row) => <div key={row.version}>Version {row.version} · {row.games} {row.games === 1 ? 'game' : 'games'}
           <strong>{row.wins}–{row.losses} · {formatPercent(row.win_rate)}</strong></div>)}

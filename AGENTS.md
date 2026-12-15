@@ -239,8 +239,9 @@ Repo layout:
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
-- Deck Experiments (`deck-experiments` in the deck sidebar) precedes Decklist
-  Changes. `versionDiff.ts` combines registered version deltas. Experiment questions
+- Decklist Changes (`deck-versions` in the deck sidebar) includes Deck Experiments
+  directly below the version table when at least two registered versions are in
+  view. `versionDiff.ts` combines registered version deltas. Experiment questions
   are localStorage `tapps.experiment.` keys by deck and ordered first-played
   timestamps. `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
   A preview fetches the selected season without other filters.

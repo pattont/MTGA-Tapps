@@ -179,8 +179,9 @@ events contain enough evidence; unavailable values remain blank.
   the search again. The address includes any name you typed. Games Report
   follows the search, including when you change the report period. Edit
   still selects whole Best-of-3 matches.
-- On a deck page, **Deck Experiments** in the sidebar shows the net
-  changes between two registered lists and the difference in win rates.
+- Open **Decklist Changes** in the deck sidebar. When two or more versions
+  are in view, **Deck Experiments** appears below the version table. Compare
+  any two registered lists to see the net card changes and difference in win rates.
   Save an experiment question for that pair in this browser. The question
   follows the deck name and both versions' first appearances in view, so
   switching dates can change which question appears. Other factors such

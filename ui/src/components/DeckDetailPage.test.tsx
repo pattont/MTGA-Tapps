@@ -204,6 +204,33 @@ describe('DeckDetailPage decklist changes', () => {
     window.history.replaceState(null, '', '#');
   });
 
+  const versions = [1, 2].map(version => ({
+    version, games: 2, wins: 1, losses: 1, win_rate: 50,
+    first_played: `2026-08-0${version}T09:00:00`, last_played: null,
+    added: version === 2 ? ['1x Mouse Mentor'] : [], removed: [],
+  }));
+
+  it.each([0, 1])('omits experiments with %i registered versions in view', async count => {
+    fetchDetail.mockResolvedValue({ ...DETAIL, versions: versions.slice(0, count) });
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    await screen.findByRole('heading', { name: 'Decklist Changes' });
+    expect(screen.queryByRole('heading', { name: 'Deck Experiments' })).toBeNull();
+    expect(screen.queryByLabelText('Experiment question')).toBeNull();
+  });
+
+  it('puts experiments after the version differences inside Decklist Changes', async () => {
+    fetchDetail.mockResolvedValue({ ...DETAIL, versions });
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    const heading = await screen.findByRole('heading', { name: 'Decklist Changes' });
+    const section = within(heading.closest('section')!);
+    const table = section.getByRole('table', { name: 'Deck versions' });
+    const experiments = section.getByRole('heading', { name: 'Deck Experiments' });
+    expect(table.compareDocumentPosition(experiments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.getByLabelText('Experiment question')).toBeVisible();
+    expect(section.getByText('+1 Mouse Mentor')).toBeVisible();
+    expect(deckNavItems.some(item => item.id === 'deck-experiments')).toBe(false);
+  });
+
   it('lists a card cut from the deck, never one only boarded in for games 2 and 3', async () => {
     fetchDetail.mockResolvedValue({
       ...DETAIL,
@@ -225,8 +252,6 @@ describe('DeckDetailPage decklist changes', () => {
       await Promise.resolve();
     });
     const cut = await screen.findByRole('table', { name: 'Cards cut from the current list' });
-    expect(screen.getByRole('heading', { name: 'Deck Experiments' })).toBeVisible();
-    expect(screen.getByText(/Compare two versions of this deck/)).toBeVisible();
     expect(cut).toHaveTextContent('Retired Lantern');
     expect(cut).not.toHaveTextContent('Harbor Warden');
     expect(cut).not.toHaveTextContent('Mouse Mentor');

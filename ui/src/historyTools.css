@@ -20,6 +20,19 @@
 .history-stats > div::first-letter { text-transform: uppercase; }
 .history-stats strong { display: block; color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
 
+/* The comparison belongs to the same section as the version table. */
+.version-comparison {
+  margin: 8px 12px;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.version-comparison h4 { margin: 0; font-size: 1rem; }
+.version-comparison form { flex: 1 1 420px; margin: 0; }
+.version-comparison .history-controls p { flex-basis: 100%; margin: 0; }
+
 .history-tool .history-search { gap: 8px; }
 .history-tool .history-search input[type="number"] { width: 78px; }
 .history-search-actions { display: flex; align-items: center; gap: 8px; }

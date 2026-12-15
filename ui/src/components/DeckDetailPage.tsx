@@ -1480,16 +1480,6 @@ export function DeckDetailPage({
         <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
       </Section>
 
-      <Section id="deck-experiments" title="Deck Experiments">
-        {detail.versions && detail.versions.length > 1 ? (
-          <VersionComparison deck={detail.deck_name} key={detail.versions.length} rows={detail.versions} />
-        ) : (
-          <p className="empty-state">
-            Compare two versions of this deck. Widen your filters or play a game after changing the main deck in Arena.
-          </p>
-        )}
-      </Section>
-
       <Section
         id="deck-versions"
         title="Decklist Changes"
@@ -1505,6 +1495,9 @@ export function DeckDetailPage({
           />
         ) : (
           <p className="empty-state">No submitted decklists recorded for this deck yet.</p>
+        )}
+        {detail.versions && detail.versions.length > 1 && (
+          <VersionComparison deck={detail.deck_name} key={detail.versions.length} rows={detail.versions} />
         )}
         {cutCards.length > 0 ? (
           <>
