@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Decks, games and backups
+
+- **Deck Finder** estimates missing copies and wildcard costs from your Tapps collection JSON.
+- **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
+- **Decklist Changes** compares any two versions and saves an experiment question in your browser.
+- **Constructed Ranked** previews and downloads a season recap as a PNG.
+- **Mana Curve** calculates the chance of seeing a target number of sources on the play and draw.
+- **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.
+
 ### In-game overlay
 
 - **A bar in place of the rails.** Settings → In-game overlay has a new **When minimized**

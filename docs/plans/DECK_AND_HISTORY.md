@@ -4,6 +4,27 @@ Branch `features/deck-and-history`. These six independent slices can ship separa
 The numbers follow the original feature list. Personal Meta is undecided. Linux
 validation and Drafts remain separate projects.
 
+## First versions on this branch
+
+| Feature | Available now | Next work |
+| --- | --- | --- |
+| 2 | Deck Finder reads a local Tapps JSON export and shows dated wildcard estimates. | Flag old snapshots, add filters and combined costs. |
+| 4 | Bookmarkable searches combine player, deck or commander text with result, seat, turn range, mulligans and draw status. | Card and opener queries, review reasons, named searches and a Review shortcut. |
+| 5 | Compare any two versions, see net card changes and save a question in this browser. | Persist experiments with backups and split outcomes by mana, mulligans and opponent mix. |
+| 6 | Actual Arena season data was available. Constructed Ranked exports a PNG of the match record, best streak and rank progression. | Deck and comeback highlights. No calendar fallback needed for recorded seasons. |
+| 7 | Calculate source odds on the play and draw, including two fewer or more sources. | Detect sources and suggest targets from costs. |
+| 9 | Daily or weekly desktop backups, archive verification, retention and Settings status. | Notifications and recovery exercises on both installed platforms. |
+
+## Other ideas for later
+
+Personal Meta (#1) remains undecided. The other unstarted ideas from the
+same discussion are a Mulligan Trainer (#3) with real or generated hands,
+Replay Practice (#8) using bookmarks with hindsight off, and an Economy
+Tracker (#10) pending a log coverage check. Smaller candidates include
+Bo3 opponent memory and public-card reconstruction, post-game overlay
+actions, pinned decks, automatic replay highlights, sideboard plan adherence,
+personal records and offline card images. None is part of this branch.
+
 ## 2. Deck crafting calculator
 
 Start in Deck Finder on an opened list. Read a player-supplied local collection

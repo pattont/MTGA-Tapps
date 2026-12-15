@@ -210,6 +210,30 @@ Repo layout:
   Latest, its tag and status line, as up to date unless a newer release is published)
   show it. Labels only: the actual package version, update check and actions are unchanged.
 
+### Deck and history features
+
+- Deck Finder's `ui/src/crafting` reads a user-selected collection JSON in
+  memory. GET `/api/collection/crafting` supplies the lowest primary non-token
+  Arena rarities and the selected database's latest inventory. Never attach
+  or start an export for an estimate.
+- All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
+  other periods in Games Report. The search is in the hash only. Keep its
+  free text out of the report, which can hide names.
+- `versionDiff.ts` combines registered version deltas. Experiment questions
+  are localStorage `tapps.experiment.` keys by deck and ordered first-played
+  timestamps. `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
+  A preview fetches the selected season without other filters.
+- GET `/api/mana-odds` takes size, sources, need and turn. It calls
+  `draw_quality.hypergeom_tail_at_least` with a random seven plus normal draw
+  steps. Use the main deck alone for the library, excluding commanders.
+- `automatic_backup.py` starts beside the updater in the unified launcher only.
+  POST `/api/backup/schedule` takes frequency (off, daily, weekly) and keep
+  (7, 14, 30). GET `/api/backup` includes `automatic`. The schedule is local
+  to the backup settings, install, selected database path and destination.
+  The last run and errors live beside the database in `<db>.automatic.json`.
+  Restore and merge share the operation lock. Verify before publication and
+  prune only this database's tagged automatic archives. No automatic keys.
+
 ### Entry points
 
 `pyproject.toml` defines these console scripts (all runnable as `python -m` equivalents):

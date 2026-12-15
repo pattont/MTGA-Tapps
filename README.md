@@ -171,6 +171,30 @@ breakdowns, and a database health audit that can repair its own
 inconsistencies. Historical backfills recover stats where the recorded
 events contain enough evidence; unavailable values remain blank.
 
+### Explore your history
+
+- In **All Games → Advanced search**, combine a deck, opponent or commander
+  name with outcome, play or draw, draw status, mulligans and a range of
+  total turns. Both bounds count. Apply and bookmark the address to use
+  the search again. The address includes any name you typed. Games Report
+  follows the search, including when you change the report period. Edit
+  still selects whole Best-of-3 matches.
+- On a deck page, **Decklist Changes → Compare deck versions** shows the net
+  changes between two registered lists and the difference in win rates.
+  Save an experiment question for that pair in this browser. The question
+  follows the deck name and both versions' first appearances in view, so
+  switching dates can change which question appears. Other factors such
+  as opponents and play order can also affect the results.
+- **Mana Curve → Mana base analyzer** starts with the registered main deck's
+  land count. For a color, enter how many cards in that deck produce it.
+  Choose how many sources you want to see and by which turn. The model
+  assumes a random seven plus regular draw steps. It ignores mulligans,
+  smoothing, extra draws and whether a source is ready to use.
+- In **Constructed Ranked**, select a season and choose **Preview season
+  recap**. Save a PNG of your recorded ranks, match record and best win
+  streak. The recap uses the whole selected season across all your decks
+  and leaves out player and deck names.
+
 ## Settings
 
 Open **Settings** from the gear at the top right of the dashboard or from the
@@ -504,6 +528,16 @@ to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
+**Crafting estimate** on an open deck reads a Tapps [JSON collection
+export](#export-your-collection) in your browser. It compares owned copies
+across printings with the deck, commanders and sideboard, counting a
+designated companion once and skipping the five ordinary basic lands.
+Check both dates before relying on the estimate. It uses the lowest
+rarity found in the local Arena card database. Some printings may be
+unavailable to craft. An unknown rarity or wildcard balance is marked.
+The file stays in memory until you clear it or leave Deck Finder.
+The calculator never scans Arena or spends wildcards.
+
 The Deck Finder lives **right inside the dashboard** — open it from the
 "Deck Finder" button at the bottom of the sidebar or the menu bar entry. Pick
 a site (AetherHub, magic.gg, Moxfield,
@@ -675,6 +709,21 @@ on disk until your first backup lands there — then **Back up now**. Choose a
 folder your sync client mirrors and the file turns up on your other computer
 by itself; nothing in the tracker talks to a cloud service, so a USB stick or
 an email works just as well.
+
+**Automatic backups** starts off. Set an absolute backup folder and choose
+Daily or Weekly to save your first copy when the app next checks between
+games. The unified app checks after 30 seconds and then every five minutes.
+It catches up on missed runs with one copy. Daily means a new local date,
+weekly means seven calendar days since the last success. The dashboard-only
+server runs no timer. Choose **Refresh status** to see the last verified date
+and any failure. A failed export is retried at the next check.
+
+Scheduled copies always exclude API keys. Before publishing a file, the
+app checks its manifest and reads every archive entry to verify its checksum.
+It keeps the newest 7, 14 or 30 automatic backups for this install and
+database in the destination. Manual and safety backups stay. Changing the
+folder turns the schedule off. Keep the folder private, as backups contain
+your history and notes.
 
 **Backup Files** lists what is in the folder with four actions on each:
 
