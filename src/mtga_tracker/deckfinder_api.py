@@ -400,7 +400,10 @@ def _table_spec(
                 source_name=source_name,
             )
         if date_label:
-            row["date"] = deck.event_date or "-"
+            # A deck may be published days after the tournament. Keep the
+            # event date intact for opening the event's own decklists.
+            posted = _note_value(deck.notes, "Created") if date_label == "Created" else None
+            row["date"] = posted or deck.event_date or "-"
         cells.append(row)
     return columns, cells
 

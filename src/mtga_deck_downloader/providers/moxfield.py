@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
 
 from mtga_deck_downloader.config import MoxfieldCreator, load_config
 from mtga_deck_downloader.models import DeckEntry, DeckSource, MatchFormat
@@ -54,9 +55,18 @@ class MoxfieldProvider(DeckProvider):
         decks: list[DeckEntry] = []
         for item in sources:
             decks.extend(self._scraper.fetch_user_decks(item.name, limit=min(limit, 15)))
-            if len(decks) >= limit:
-                break
+        # All creators: a later profile may have the newest deck. Apply
+        # the combined limit only after comparing each profile's results.
+        if len(sources) > 1:
+            decks.sort(key=self._updated, reverse=True)
         return decks[:limit]
+
+    @staticmethod
+    def _updated(deck: DeckEntry) -> datetime:
+        try:
+            return datetime.strptime(deck.event_date or "", "%m/%d/%Y")
+        except ValueError:
+            return datetime.min
 
     def hydrate_deck(self, deck: DeckEntry) -> DeckEntry:
         if deck.source_site != "moxfield.com" or deck.deck_text:

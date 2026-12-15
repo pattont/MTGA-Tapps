@@ -17,6 +17,21 @@ class RecordingTCGPlayerScraper(TCGPlayerScraper):
 
 
 class TCGPlayerScraperTests(unittest.TestCase):
+    def test_deck_listings_keep_publication_and_event_dates_separate(self) -> None:
+        trending = {
+            "id": 123,
+            "deck": {"name": "Ramp", "created": "2026-01-01T10:20:30Z", "eventDate": "12-31-2025"},
+        }
+        latest = {
+            "deckID": "234",
+            "date": "1/1/2026",
+            "deckData": {"deckName": "Burn", "eventDate": "12-31-2025"},
+        }
+        scraper = RecordingTCGPlayerScraper([{"result": [trending]}, {"result": [latest]}])
+        for deck in scraper.fetch_trending_decks() + scraper.fetch_latest_decks():
+            self.assertEqual(deck.event_date, "12/31/2025")
+            self.assertEqual(deck.notes, "Created: 01/01/2026")
+
     def test_creator_decks_search_by_author_name_across_magic_formats(self) -> None:
         scraper = RecordingTCGPlayerScraper(
             [

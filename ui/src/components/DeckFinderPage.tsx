@@ -23,7 +23,8 @@ import {
   type DeckFinderSource,
 } from '../api';
 import { Section } from './Section';
-import { SortableTable, type Column } from './SortableTable';
+import { listingDate, newestDecksFirst } from '../deckFinderDates';
+import { SortableTable, type Column, type TableSort } from './SortableTable';
 import { parseDeckFinderImport } from '../deckFinderImport';
 import { DeckFinderDeckList } from './DeckFinderDeckList';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
@@ -123,10 +124,8 @@ const FORMAT_LONG_LABELS: Record<string, string> = {
 };
 
 function resultMetadata(row: DeckFinderDeck, creator: string) {
-  const { format, player, notes, date } = row.cells ?? {};
-  // Moxfield puts the update date in Notes. TCGplayer can supply a date
-  // on the event itself even when the terminal table omits that column.
-  const when = date ?? row.event_date;
+  const { format, player, notes } = row.cells ?? {};
+  const when = listingDate(row);
   let context = notes === when ? null : notes;
   if (row.source_site === 'aetherhub.com' && row.event_name) {
     // Tournament listings repeat the date in the event title. Keep the
@@ -137,8 +136,11 @@ function resultMetadata(row: DeckFinderDeck, creator: string) {
   }
   const text = [format, creator ? null : player, context]
     .filter((value) => value && value !== '-' && value !== '—').join(' · ');
-  return { text, date: when === '-' || when === '—' ? null : when };
+  return { text, date: when };
 }
+
+type ResultRow = DeckFinderDeck & { index: number };
+const DEFAULT_SORT: TableSort<ResultRow> = { key: 'index', direction: 'asc' };
 
 interface FetchArgs {
   format: string;
@@ -153,7 +155,8 @@ export function DeckFinderPage() {
   const [format, setFormat] = useState('any');
   const [sources, setSources] = useState<DeckFinderSource[]>([]);
   const [sourcesLoaded, setSourcesLoaded] = useState(false);
-  const [results, setResults] = useState<DeckFinderResults | null>(null);
+  const [results, setResults] = useState<{ decks: ResultRow[]; view: DeckFinderResults['view'] } | null>(null);
+  const [sort, setSort] = useState(DEFAULT_SORT);
   const [variantsParent, setVariantsParent] = useState<DeckFinderDeck | null>(null);
   const [busyNote, setBusyNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -316,6 +319,20 @@ export function DeckFinderPage() {
     [provider],
   );
 
+  // A header choice belongs to this list. Opening a new list always
+  // starts with the newest deck, including cached results and variants.
+  const showResults = useCallback(
+    ({ decks, view }: DeckFinderResults, site: DeckFinderProvider) => {
+      const rows = newestDecksFirst(decks);
+      setResults({ decks: rows, view });
+      setSort(DEFAULT_SORT);
+      if (view.selection_action === 'details' && rows[0]) {
+        void openDeck(rows[0], site);
+      }
+    },
+    [openDeck],
+  );
+
   const runFetch = useCallback(
     async (nextProvider: DeckFinderProvider, args: FetchArgs, refresh = false) => {
       const seq = beginRequest();
@@ -346,10 +363,7 @@ export function DeckFinderPage() {
           view = finished.view;
         }
         if (requestSeq.current === seq && decks && view) {
-          setResults({ decks, view });
-          if (view.selection_action === 'details' && decks[0]) {
-            void openDeck(decks[0], nextProvider);
-          }
+          showResults({ decks, view }, nextProvider);
         }
       } catch (exc: unknown) {
         if (requestSeq.current === seq) {
@@ -361,7 +375,7 @@ export function DeckFinderPage() {
         }
       }
     },
-    [beginRequest, openDeck],
+    [beginRequest, showResults],
   );
 
   const loadSources = useCallback(
@@ -423,12 +437,8 @@ export function DeckFinderPage() {
         });
         const finished = await waitForJob(started.job);
         if (requestSeq.current === seq && finished.decks && finished.view) {
-          setResults({ decks: finished.decks, view: finished.view });
           setVariantsParent(parent);
-          setSelectedDeck(null);
-          if (finished.view.selection_action === 'details' && finished.decks[0]) {
-            void openDeck(finished.decks[0]);
-          }
+          showResults({ decks: finished.decks, view: finished.view }, provider);
         }
       } catch (exc: unknown) {
         if (requestSeq.current === seq) {
@@ -440,7 +450,7 @@ export function DeckFinderPage() {
         }
       }
     },
-    [beginRequest, format, lastFetch, openDeck, provider],
+    [beginRequest, format, lastFetch, provider, showResults],
   );
 
   const runSurprise = useCallback(async () => {
@@ -508,16 +518,17 @@ export function DeckFinderPage() {
   const isCurrentSource = (source: Pick<DeckFinderSource, 'name' | 'url'>) =>
     lastFetch?.sourceUrl === source.url && lastFetch.sourceName === source.name;
 
-  const deckColumns: Column<DeckFinderDeck>[] = (results?.view.columns ?? [])
+  const deckColumns: Column<ResultRow>[] = (results?.view.columns ?? [])
     .filter((column) => ['index', 'name', 'win_rate', 'matches', 'placing'].includes(column.key))
     .map((column) => ({
       // Column identity is the server-provided table-spec key, not a DeckEntry
       // field; SortableTable only uses it as an identifier.
-      key: column.key as keyof DeckFinderDeck,
+      key: column.key as keyof ResultRow,
       header: column.label,
       numeric: column.numeric,
       center: column.key === 'placing',
       render: (row) => {
+        if (column.key === 'index') return row.index;
         if (column.key !== 'name') return row.cells?.[column.key] ?? '—';
         const meta = resultMetadata(row, creator);
         return (
@@ -548,15 +559,13 @@ export function DeckFinderPage() {
       sortValue: (row) => {
         switch (column.key) {
           case 'index':
-            return Number(row.cells?.index ?? 0);
+            return row.index;
           case 'name':
             return row.name;
           case 'win_rate':
             return row.win_rate;
           case 'matches':
             return row.matches;
-          case 'date':
-            return row.event_date ?? '';
           default:
             return row.cells?.[column.key] ?? '';
         }
@@ -863,6 +872,8 @@ export function DeckFinderPage() {
               <SortableTable
                 caption="Deck Finder results"
                 columns={deckColumns}
+                sort={sort}
+                onSortChange={setSort}
                 getRowKey={(row) => `${row.source_url}#${row.cells?.index ?? row.name}`}
                 pageSize={15}
                 paginationKey={`${provider?.key}:${lastFetch?.sourceUrl}:${variantsParent?.source_url}`}

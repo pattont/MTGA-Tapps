@@ -229,6 +229,13 @@ Repo layout:
   TCGplayer uses one URL for three sections. Show format, player and notes
   under the title, date at right, win rate, matches and placing in sortable
   columns. Keep the complete notes in the dashboard API so they can wrap.
+  Deck Finder orders each result set before numbering, paging and opening
+  the first deck (deckFinderDates.ts). Use the displayed date, newest first,
+  with stable ties and undated entries last. Untapped archetypes and variants
+  and AetherHub meta lists lack posting dates and keep their source ranking.
+  A manual sort belongs only to the current result set. Moxfield compares
+  updates across all requested profiles before the combined limit. TCGplayer
+  deck listings use Created when available and keep event_date for events.
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.

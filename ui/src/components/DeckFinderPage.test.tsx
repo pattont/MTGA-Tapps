@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchCollectionExportJob, startCollectionScan, fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
-  hydrateDeckFinderDeck, startDeckFinderFetch,
+  hydrateDeckFinderDeck, startDeckFinderFetch, startDeckFinderVariants,
   type DeckFinderDeck, type DeckFinderJobStatus, type DeckFinderProvider, type DeckFinderView,
 } from '../api';
 import { fetchDeckLibrary, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob } from '../deckManagerApi';
@@ -65,6 +65,59 @@ async function chooseCreator(name = 'Hello Good Game') {
 }
 
 describe('Deck Finder results across providers', () => {
+  const rankedView = { ...view, columns: [{ key: 'index', label: '#' }, ...view.columns] };
+  function row(name: string, date: string | null, index: number) {
+    return { ...deck, name, event_date: date, source_url: 'https://example.com/' + index,
+      deck_text: 'Deck\n60 Island', cells: { index: String(index) } };
+  }
+
+  it('opens the newest deck across pages and resets a manual sort on the next list', async () => {
+    const decks = Array.from({ length: 15 }, (_, i) => row('A' + i, '12/31/2025', i + 1));
+    decks.push(row('Z new', '2026-01-01', 16));
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks, view: rankedView });
+    const key = 'mtga-table-sort:Deck Finder results';
+    sessionStorage.setItem(key, JSON.stringify({ key: 'name', direction: 'asc' }));
+    try {
+      render(<DeckFinderPage />);
+      await chooseCreator();
+      const first = () => within(screen.getByRole('table')).getAllByRole('row')[1];
+      await screen.findByRole('heading', { name: 'Z new' });
+      expect(first()).toHaveTextContent('1Z new');
+      expect(within(first()).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Deck' }));
+      expect(first()).toHaveTextContent('A0');
+      fireEvent.click(screen.getByRole('button', { name: 'Sloth' }));
+      await screen.findByRole('heading', { name: 'Sloth Decks' });
+      expect(first()).toHaveTextContent('1Z new');
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  });
+
+  it('preserves undated archetype ranks and orders variants by date with stable ties', async () => {
+    const parent = { ...youtube, key: 'untapped', display_name: 'untapped.gg', uses_source_picker: false };
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([parent]);
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({
+      done: true, decks: [row('Zoo', null, 1), row('Aggro', null, 2)],
+      view: { ...rankedView, selection_action: 'variants' },
+    });
+    vi.mocked(startDeckFinderVariants).mockResolvedValue({ job: 'variants' });
+    vi.mocked(fetchDeckFinderJob).mockResolvedValue({ status: 'done', view: rankedView, decks: [
+      row('Unknown', null, 1), row('Older', 'December 31, 2025', 2),
+      row('Winner', 'January 2, 2026', 3), row('Finalist', '01/02/2026', 4),
+      row('Bad date', '02/30/2026', 5),
+    ] });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /untapped.gg/ }));
+    const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+      .map(r => within(r).getByRole('button').textContent);
+    const zoo = await screen.findByRole('button', { name: 'Zoo' });
+    expect(names()).toEqual(['Zoo', 'Aggro']);
+    fireEvent.click(zoo);
+    await screen.findByRole('heading', { name: 'Winner' });
+    expect(names()).toEqual(['Winner', 'Finalist', 'Older', 'Unknown', 'Bad date']);
+  });
+
   it.each(['moxfield', 'aetherhub', 'tcgplayer'])('uses the %s creator as the heading', async (key) => {
     const creator = { ...sources[0], name: key === 'moxfield' ? 'Alex' : 'Creator: Alex', label: 'Alex' };
     const provider = {

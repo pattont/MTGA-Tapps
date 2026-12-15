@@ -148,6 +148,16 @@ def test_dashboard_preserves_long_notes_and_labels_mixed_creator_rows(stub_provi
     assert "player" not in rows[0]
 
 
+def test_tcgplayer_lists_the_posting_date_before_the_event_date(stub_provider):
+    stub_provider.key = "tcgplayer"
+    deck = DeckEntry(
+        "Ramp", "tcgplayer.com", "url", "Standard",
+        event_date="12/31/2025", notes="Created: 01/02/2026",
+    )
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], stub_provider.result_view_config())
+    assert rows[0]["date"] == "01/02/2026"
+
+
 def test_fetch_runs_as_job_then_serves_from_cache(stub_provider):
     status, body = deckfinder_api.handle_post(
         "/api/deckfinder/fetch", {"provider": "stub", "format": "bo1"}

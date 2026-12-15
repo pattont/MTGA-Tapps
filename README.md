@@ -554,7 +554,11 @@ The Deck Finder lives **right inside the dashboard** — open it from the
 "Deck Finder" button at the bottom of the sidebar or the menu bar entry. Pick
 a site (AetherHub, magic.gg, Moxfield,
 MTGO, TCGplayer, untapped.gg, or youtube.com) and a format or creator, and it lists matching decks in a
-table of up to 15 results per page. A creator’s name appears in the heading.
+table of up to 15 results per page. Each list opens newest first by the date
+shown (posted, updated, or event date). Ties keep their original order. Decks
+without dates come last, so undated lists such as Untapped keep their ranking.
+Click a column heading to change the order for that list.
+A creator’s name appears in the heading.
 Each row shows the title and colors above the format and notes, with the date
 on the right when available. Win rates, matches and placings have their own
 sortable columns. Pick an event or archetype to see its decklists.

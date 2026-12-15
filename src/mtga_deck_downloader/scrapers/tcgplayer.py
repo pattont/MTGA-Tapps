@@ -63,7 +63,9 @@ class TCGPlayerScraper:
         rows = payload.get("result") if isinstance(payload, dict) else None
         if not isinstance(rows, list):
             raise ScrapeError("Unexpected TCGPlayer latest deck payload.")
-        return [entry for row in rows[:limit] if (entry := self._parse_latest_row(row)) is not None]
+        return [
+            entry for row in rows[:limit] if (entry := self._parse_search_deck_row(row)) is not None
+        ]
 
     def fetch_creator_decks(
         self, author_name: str, limit: int = DEFAULT_DECK_LIMIT
@@ -224,6 +226,7 @@ class TCGPlayerScraper:
         if not canonical:
             canonical = self._deck_canonical_url(deck_name, str(deck_id))
 
+        published = self._format_date(str(deck.get("created") or "").strip())
         return DeckEntry(
             name=deck_name,
             source_site="tcgplayer.com",
@@ -232,7 +235,8 @@ class TCGPlayerScraper:
             player_name=self._clean_text(deck.get("playerName")),
             placing=self._clean_text(deck.get("eventRank")),
             event_name=self._clean_text(deck.get("eventName")),
-            event_date=self._format_date(str(deck.get("eventDate") or "").strip()),
+            event_date=self._format_date(str(deck.get("eventDate") or "").strip()) or published,
+            notes=f"Created: {published}" if published else None,
         )
 
     def _parse_search_deck_row(self, row: Any) -> DeckEntry | None:
