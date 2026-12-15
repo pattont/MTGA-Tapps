@@ -243,6 +243,8 @@ Repo layout:
   start at 36px and body and total rows at 40px. Let artwork, controls and
   wrapping grow a row. Keep both Land Availability tables aligned when
   side by side, with the custom source fields below the odds table.
+  In Habits & Schedule, keep all three tables inset 10px from the outer
+  edges, including when the two upper tables stack or scroll horizontally.
 - Deck page Mulligans shows the three most frequently bottomed cards and
   offers the full list (`components/BottomedCards.tsx`). The deck payload’s
   optional `bottomed` field comes from `dashboard._deck_bottomed_cards` over

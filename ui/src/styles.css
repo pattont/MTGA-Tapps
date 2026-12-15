@@ -858,7 +858,8 @@ a.best-deck-name:focus-visible {
   box-shadow: var(--shadow);
 }
 
-.overview-analytics {
+.overview-analytics,
+.habits-breakdowns {
   display: grid;
   gap: 10px;
   margin-top: 8px;
@@ -902,6 +903,33 @@ a.best-deck-name:focus-visible {
 .overview-panel thead th {
   white-space: normal;
   text-wrap: balance;
+}
+
+/* Inset the scroll areas so the three tables stay clear of both edges. */
+#habits {
+  container: habits / inline-size;
+}
+
+#habits .table-container {
+  margin-inline: 10px;
+}
+
+#habits .table-wrap {
+  padding-inline: 0;
+}
+
+/* Leave room for the full time ranges beside the weekday table. */
+@container habits (min-width: 960px) {
+  .habits-breakdowns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+  }
+
+  .habits-breakdowns > .overview-panel + .overview-panel {
+    border-top: 0;
+    padding-top: 0;
+    border-left: 1px solid var(--border);
+  }
 }
 
 @media (min-width: 981px) {

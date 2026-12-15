@@ -4,7 +4,7 @@
 
 ### Decks, games and backups
 
-- Dashboard tables use consistent header and row spacing. The two **Land Availability** tables stay aligned even when you select **Custom sources**.
+- Dashboard tables use consistent header and row spacing. All three **Habits & Schedule** tables now have the same inset from the panel edges. The two **Land Availability** tables stay aligned even when you select **Custom sources**.
 - Damage averages and deck profiles use only games with reliable damage records. The dashboard and Deck Report show a dash for missing damage. Older games still count toward your record, life totals and combat activity.
 - **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
 - Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.

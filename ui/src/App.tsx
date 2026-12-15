@@ -1551,7 +1551,7 @@ function Dashboard({
         title="Habits & Schedule"
         description="When you play and how many games into the day you are, versus how often you win."
       >
-        <div className="overview-analytics">
+        <div className="habits-breakdowns">
           <section className="overview-panel" aria-labelledby="habits-weekday-title">
             <div className="section-heading">
               <div>
@@ -1590,12 +1590,14 @@ function Dashboard({
             </p>
           </div>
         </div>
-        <SortableTable
-          caption="Win rate by game of the day"
-          columns={fatigueColumns}
-          getRowKey={(row) => row.label}
-          rows={snapshot.fatigue ?? []}
-        />
+        <div className="overview-panel">
+          <SortableTable
+            caption="Win rate by game of the day"
+            columns={fatigueColumns}
+            getRowKey={(row) => row.label}
+            rows={snapshot.fatigue ?? []}
+          />
+        </div>
       </Section>
 
       <Section
