@@ -39,7 +39,7 @@ export function ManaOdds({ size, lands }: { size: number; lands: number }) {
     {error && <p role="alert">Couldn’t calculate odds. Check the dashboard connection.</p>}
     {rows.length > 0 && <div className="history-stats" aria-live="polite">
       {rows.map((row) => <div key={row.sources}>
-        {row.sources} sources {row.sources === target && '· selected'}
+        {row.sources} {row.sources === 1 ? 'source' : 'sources'} {row.sources === target && '· selected'}
         {[row.play, row.draw].map((p, i) => <strong key={i}>{labels[i]} · {(p * 100).toFixed(1)}%</strong>)}
       </div>)}
     </div>}

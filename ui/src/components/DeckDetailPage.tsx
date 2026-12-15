@@ -1498,7 +1498,7 @@ export function DeckDetailPage({
         description="Each version is a main deck you registered, in play order, with its record and the diff against the previous one. Swaps in games 2 and 3 are not changes; they are listed under Sideboarding (Bo3)."
       >
         {detail.versions && detail.versions.length > 1 && (
-          <VersionComparison key={detail.versions.length} rows={detail.versions} />
+          <VersionComparison deck={detail.deck_name} key={detail.versions.length} rows={detail.versions} />
         )}
         {(detail.versions ?? []).length > 0 ? (
           <SortableTable

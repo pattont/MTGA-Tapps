@@ -5,7 +5,7 @@ export const choices = {
   result: { win: 'Wins', loss: 'Losses' },
   seat: { play: 'On the play', draw: 'On the draw' },
   status: { flood: 'Flood', screw: 'Mana screw', streak: 'Land streak', normal: 'Normal' },
-  mull: { zero: 'Kept seven', one: 'One', many: 'Two or more' },
+  mull: { zero: 'None', one: 'One', many: 'Two or more' },
 };
 export type GameSearch = Partial<Record<keyof typeof choices | 'minTurns' | 'maxTurns' | 'find', string>>;
 
@@ -33,8 +33,9 @@ export function matchesSearch(row: AllGamesRow, search?: GameSearch) {
   if (search.maxTurns && (row.total_turns == null || row.total_turns > Number(search.maxTurns))) return false;
   if (search.mull && (row.mulligans == null || Math.min(2, row.mulligans) !== ['zero', 'one', 'many'].indexOf(search.mull))) return false;
   if (search.find) {
-    const fields = [row.deck_name, row.opponent_name, ...row.commanders ?? [], ...row.opponent_commanders ?? []];
-    return fields.some((text) => text?.toLowerCase().includes(search.find!.toLowerCase()));
+    const query = search.find.toLowerCase();
+    const fields = [row.deck_name, row.opponent_name, ...(row.commanders ?? []), ...(row.opponent_commanders ?? [])];
+    return fields.some((text) => text?.toLowerCase().includes(query));
   }
   return true;
 }

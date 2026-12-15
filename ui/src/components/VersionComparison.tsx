@@ -1,9 +1,10 @@
+import { ExperimentNote } from './ExperimentNote';
 import { useState } from 'react';
 import type { DeckVersionRow } from '../api';
 import { versionDiff } from '../versionDiff';
-import { formatPercent } from '../format';
+import { formatPercent } from '../dashboardData';
 
-export function VersionComparison({ rows }: { rows: DeckVersionRow[] }) {
+export function VersionComparison({ deck, rows }: { deck: string; rows: DeckVersionRow[] }) {
   const [from, setFrom] = useState(rows.length - 2);
   const [to, setTo] = useState(rows.length - 1);
   const before = rows[from].win_rate;
@@ -34,10 +35,11 @@ export function VersionComparison({ rows }: { rows: DeckVersionRow[] }) {
           </label>
         ))}
       </div>
+      <ExperimentNote deck={deck} pair={pair} />
       <div className="history-stats">
-        {pair.map((row) => <div key={row.version}>Version {row.version} · {row.games} games
+        {pair.map((row) => <div key={row.version}>Version {row.version} · {row.games} {row.games === 1 ? 'game' : 'games'}
           <strong>{row.wins}–{row.losses} · {formatPercent(row.win_rate)}</strong></div>)}
-        <div>Win rate change<strong>{delta == null ? '—' : `${delta > 0 ? '+' : ''}${delta} percentage points`}</strong></div>
+        <div>Win rate change<strong>{delta == null ? '—' : `${delta > 0 ? '+' : ''}${delta} percentage point${Math.abs(delta) === 1 ? '' : 's'}`}</strong></div>
       </div>
       <div className="version-changes">
         {changes?.map(([name, count]) => <span key={name} className={count > 0 ? 'version-change version-change-in' : 'version-change version-change-out'}>

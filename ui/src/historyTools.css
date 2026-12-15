@@ -19,3 +19,7 @@
 .history-stats > div { flex: 1 1 140px; padding: 10px 12px; background: var(--panel-strong); border-radius: 7px; color: var(--muted); font-size: 13px; }
 .history-stats > div::first-letter { text-transform: uppercase; }
 .history-stats strong { display: block; color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+
+.history-tool .history-search { gap: 8px; }
+.history-tool .history-search input[type="number"] { width: 78px; }
+.history-search-actions { display: flex; align-items: center; gap: 8px; }

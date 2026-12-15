@@ -1,7 +1,6 @@
 import type { ParsedDeckImport } from '../deckFinderImport';
 import { formatDateTime } from '../format';
 import { estimate } from './estimate';
-
 import type { useCrafting } from './useCrafting';
 
 export function CraftingEstimate({ deck, state }: { deck: ParsedDeckImport; state: ReturnType<typeof useCrafting> }) {
@@ -9,7 +8,7 @@ export function CraftingEstimate({ deck, state }: { deck: ParsedDeckImport; stat
   const result = snapshot && estimate(deck, snapshot);
   return (
     <details className="history-tool">
-      <summary>Crafting estimate {result && `· ${result.owned} of ${result.total} owned`}</summary>
+      <summary>Crafting estimate {result && `· ${result.owned} of ${result.total} owned (basics excluded)`}</summary>
       <p>Choose a JSON collection from Settings → Export collection. It stays in this page until you leave Deck Finder.</p>
       <input aria-label="Collection JSON" type="file" accept=".json" disabled={busy} onChange={(event) => {
         const file = event.currentTarget.files?.[0];
