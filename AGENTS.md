@@ -246,7 +246,12 @@ Repo layout:
   A preview fetches the selected season without other filters.
 - GET `/api/mana-odds` takes size, sources, need and turn. It calls
   `draw_quality.hypergeom_tail_at_least` with a random seven plus normal draw
-  steps. Use the main deck alone for the library, excluding commanders.
+  steps. The deck page's Land Availability (`LandAvailability.tsx`) pairs
+  recorded games with `ManaOdds.tsx`. Keep the time bases explicit. History
+  uses global Arena turns across all versions in view. Odds use the player's
+  own turns and only the newest registered main deck, excluding commanders
+  and sideboards. Show the difference in percentage points between modeled
+  counts only. The Overview keeps the historical table alone.
 - `automatic_backup.py` starts beside the updater in the unified launcher only.
   POST `/api/backup/schedule` takes frequency (off, daily, weekly) and keep
   (7, 14, 30). GET `/api/backup` includes `automatic`. The schedule is local

@@ -76,7 +76,7 @@ import { copyPlainText } from '../copyText';
 import { LazyDeckShareDialog } from './LazyDeckShareDialog';
 import { deckShareExtrasOf } from './deckShareLauncher';
 import { parseDeckFinderImport } from '../deckFinderImport';
-import { ManaReadinessTable } from './ManaReadinessTable';
+import { LandAvailability } from './LandAvailability';
 import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
 import { OldDamageNote } from './OldDamageCount';
@@ -1337,10 +1337,7 @@ export function DeckDetailPage({
         </div>
       </Section>
 
-      <ManaCurveSection curve={curve} library={detail.deck_export?.available ? {
-        size: detail.deck_export.main_deck.reduce((total, row) => total + row.quantity, 0),
-        lands: detail.deck_export.main_deck.reduce((total, row) => total + (row.type_category === 'Land' ? row.quantity : 0), 0),
-      } : undefined} />
+      <ManaCurveSection curve={curve} />
 
       <Section
         id="deck-cards"
@@ -1429,11 +1426,7 @@ export function DeckDetailPage({
       <Section
         id="deck-lands"
         title={landProfile ? 'Land Statistics' : 'Land Availability'}
-        description={
-          landProfile
-            ? `Across ${landProfile.classified_games} classified games`
-            : 'How often this deck had N lands by turn N, and the cost of falling behind.'
-        }
+        description={landProfile ? `Across ${landProfile.classified_games} classified games` : undefined}
       >
         {landProfile ? (
           <>
@@ -1480,16 +1473,11 @@ export function DeckDetailPage({
               />
             </section>
             <div className="section-heading">
-              <div>
-                <h3>Land Availability</h3>
-                <p className="section-description">
-                  How often this deck had N lands by turn N, and the cost of falling behind.
-                </p>
-              </div>
+              <h3>Land Availability</h3>
             </div>
           </>
         ) : null}
-        <ManaReadinessTable caption="Deck land availability" rows={detail.mana_readiness ?? []} />
+        <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
       </Section>
 
       <Section id="deck-experiments" title="Deck Experiments">

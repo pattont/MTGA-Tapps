@@ -10,7 +10,7 @@
 - **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
 - **Deck Experiments** in the deck sidebar compares any two registered versions and saves an experiment question in your browser.
 - **Constructed Ranked** previews and downloads a season recap as a PNG.
-- **Mana Curve** calculates the chance of seeing a target number of sources on the play and draw.
+- **Land Availability** on each deck page shows recorded results alongside the odds of drawing enough lands on the play and draw. Compare up to two more or fewer lands, or choose Custom sources for a specific color.
 - **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.
 
 ### In-game overlay

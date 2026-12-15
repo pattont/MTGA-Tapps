@@ -185,11 +185,15 @@ events contain enough evidence; unavailable values remain blank.
   follows the deck name and both versions' first appearances in view, so
   switching dates can change which question appears. Other factors such
   as opponents and play order can also affect the results.
-- **Mana Curve → Mana base analyzer** starts with the registered main deck's
-  land count. For a color, enter how many cards in that deck produce it.
-  Choose how many sources you want to see and by which turn. The model
-  assumes a random seven plus regular draw steps. It ignores mulligans,
-  smoothing, extra draws and whether a source is ready to use.
+- On a deck page, **Land Statistics → Land Availability** shows your
+  recorded games and lets you compare land counts. The history counts
+  both players’ turns, as Arena does. For the odds, pick a target on
+  your own turn 2, 3, 4 or 5. The highlighted row uses your latest
+  registered main deck in view. The other rows show how adding or cutting
+  lands changes the odds in percentage points at the same deck size.
+  Choose **Custom sources** for a specific color or another target.
+  The model assumes a random seven and regular draw steps. It ignores
+  mulligans, hand smoothing, extra draws and whether a source enters tapped.
 - In **Constructed Ranked**, select a season and choose **Preview season
   recap**. Save a PNG of your recorded ranks, match record and best win
   streak. The recap uses the whole selected season across all your decks
