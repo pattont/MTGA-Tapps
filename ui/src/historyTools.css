@@ -24,7 +24,25 @@
 .history-tool .history-search input[type="number"] { width: 78px; }
 .history-search-actions { display: flex; align-items: center; gap: 8px; }
 
-.deckfinder-detail .history-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.crafting-picker { position: relative; display: inline-flex; overflow: hidden; }
-.crafting-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.crafting-picker input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.crafting {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.crafting-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.crafting h4 { margin: 0; color: var(--text); font-size: 14px; }
+.crafting-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.crafting-tier { padding: 6px 2px; background: var(--panel-strong); border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.crafting-tier span { display: flex; align-items: center; justify-content: center; gap: 4px; text-transform: capitalize; }
+.crafting-tier .wildcard-icon { width: 18px; height: 18px; }
+.crafting-tier strong { display: block; margin-top: 2px; color: var(--text); font-size: 15px; }
+.crafting-tier b { color: var(--danger); }
+.crafting p { margin: 4px 0 0; }
+.crafting summary { cursor: pointer; margin-top: 4px; color: var(--accent-strong); }
+@media (max-width: 560px) {
+  .crafting-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

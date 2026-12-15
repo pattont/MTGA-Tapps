@@ -212,14 +212,17 @@ Repo layout:
 
 ### Deck and history features
 
-- Deck Finder's `ui/src/crafting` reads a user-selected collection JSON in
-  memory. GET `/api/collection/crafting` supplies the lowest primary non-token
-  Arena rarities and the selected database's latest inventory. Never attach
-  or start an export for an estimate.
+- Deck Finder's `ui/src/crafting` shows the full list's cost from scratch
+  above the cards. The card-info POST includes `crafting` with just that
+  list's lowest primary non-token Arena rarities (cached by DB and mtime)
+  and the selected database's latest inventory, read again on tab return.
+  Owned copies are never inferred. Never attach or start an export for an
+  estimate. YouTube results keep just the Creator Decks title and Refresh.
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
-- `versionDiff.ts` combines registered version deltas. Experiment questions
+- Deck Experiments (`deck-experiments` in the deck sidebar) precedes Decklist
+  Changes. `versionDiff.ts` combines registered version deltas. Experiment questions
   are localStorage `tapps.experiment.` keys by deck and ordered first-played
   timestamps. `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
   A preview fetches the selected season without other filters.
@@ -2613,7 +2616,7 @@ Primary code paths:
   {deck_text}` (`deckfinder_api._handle_card_info`: the list parsed by
   `deck_manager.parse_import`, `deck_colors.deck_colors` and
   `deck_manager_api._card_info`, Arena's local card DB only, no network) for
-  `{colors, card_info}`: pips beside the title, the main deck under
+  `{colors, card_info, crafting}`: pips beside the title, the main deck under
   `deckCardGroups.groupByType`'s type headings and each card's cost with
   `stream/widgets/ManaCost.tsx` (`DeckFinderDeckList`), the answer kept only for
   the text on screen; a failure leaves the site's order without costs. Every

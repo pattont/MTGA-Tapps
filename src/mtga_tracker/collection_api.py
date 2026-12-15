@@ -534,10 +534,6 @@ def handle_get(
         if payload is None:
             return 404, {"error": "unknown job"}
         return 200, payload
-    if path == "/api/collection/crafting":
-        from .crafting import inputs
-
-        return 200, inputs(db_path)
     if path == "/api/collection/download":
         return _download(query)
     return None

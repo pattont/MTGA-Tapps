@@ -13,8 +13,7 @@ export function VersionComparison({ deck, rows }: { deck: string; rows: DeckVers
   const changes = versionDiff(rows, from, to);
   const pair = [rows[from], rows[to]];
   return (
-    <details className="history-tool">
-      <summary>Compare deck versions</summary>
+    <div className="history-tool">
       <div className="history-controls">
         {pair.map((_, side) => (
           <label key={side}>{side ? 'Compare with' : 'Baseline'}
@@ -47,6 +46,6 @@ export function VersionComparison({ deck, rows }: { deck: string; rows: DeckVers
         </span>) ?? 'Changes unavailable'}
       </div>
       <p>{pair.some((row) => row.wins + row.losses < 10) && 'Small sample. '}Different opponents and play order can affect these results. Each record includes all games with that version in view.</p>
-    </details>
+    </div>
   );
 }

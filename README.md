@@ -179,7 +179,7 @@ events contain enough evidence; unavailable values remain blank.
   the search again. The address includes any name you typed. Games Report
   follows the search, including when you change the report period. Edit
   still selects whole Best-of-3 matches.
-- On a deck page, **Decklist Changes → Compare deck versions** shows the net
+- On a deck page, **Deck Experiments** in the sidebar shows the net
   changes between two registered lists and the difference in win rates.
   Save an experiment question for that pair in this browser. The question
   follows the deck name and both versions' first appearances in view, so
@@ -528,15 +528,16 @@ to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
-**Crafting estimate** on an open deck reads a Tapps [JSON collection
-export](#export-your-collection) in your browser. It compares owned copies
-across printings with the deck, commanders and sideboard, counting a
-designated companion once and skipping the five ordinary basic lands.
-Check both dates before relying on the estimate. It uses the lowest
-rarity found in the local Arena card database. Some printings may be
-unavailable to craft. An unknown rarity or wildcard balance is marked.
-The file stays in memory until you clear it or leave Deck Finder.
-The calculator never scans Arena or spends wildcards.
+Open a list to see the **Deck crafting calculator** above the cards.
+It compares the full cost of crafting the deck from scratch with the
+latest wildcard balances Arena reported to the tracker. Check the date
+beside the heading. The calculator shows any shortfall by rarity.
+It includes the commander and sideboard, counts a designated companion
+once and skips the five ordinary basic lands. It uses the lowest rarity
+found in the local Arena card database. Some printings may be unavailable
+to craft. Cards with unknown rarities are listed separately.
+Owned copies aren’t deducted. No collection export is needed, and the
+calculator never scans Arena or spends wildcards.
 
 The Deck Finder lives **right inside the dashboard** — open it from the
 "Deck Finder" button at the bottom of the sidebar or the menu bar entry. Pick

@@ -1,38 +1,36 @@
+import type { DeckFinderCardInfo } from '../api';
+import { WildcardIcon } from '../components/WildcardStrip';
 import type { ParsedDeckImport } from '../deckFinderImport';
 import { formatDateTime } from '../format';
 import { estimate } from './estimate';
-import type { useCrafting } from './useCrafting';
 
-export function CraftingEstimate({ deck, state }: { deck: ParsedDeckImport; state: ReturnType<typeof useCrafting> }) {
-  const { snapshot, busy, error, load, clear } = state;
-  const result = snapshot && estimate(deck, snapshot);
+export function CraftingEstimate({ deck, info }: { deck: ParsedDeckImport; info: DeckFinderCardInfo | null }) {
+  const facts = info?.crafting;
+  const result = facts && estimate(deck, facts);
+  const date = facts?.inventory?.captured_at;
   return (
-    <details className="history-tool">
-      <summary>Crafting estimate {result && `· ${result.owned} of ${result.total} owned (basics excluded)`}</summary>
-      <p>Choose a JSON collection from Settings → Export collection. It stays in this page until you leave Deck Finder.</p>
-      <label className="deck-neutral-button crafting-picker">
-        {snapshot ? 'Replace collection' : 'Choose collection JSON'}
-        <input aria-label="Collection JSON" type="file" accept=".json" disabled={busy} onChange={(event) => {
-        const file = event.currentTarget.files?.[0];
-        event.currentTarget.value = '';
-        if (!file) return;
-        void load(file);
-        }} />
-      </label>
-      {busy && <p role="status">Checking your cards…</p>}
-      {error && <p role="alert">{error}</p>}
-      {snapshot && result && <>
-        <p>Collection from {formatDateTime(snapshot.date)} · Wildcards {snapshot.inventory ? formatDateTime(snapshot.inventory.captured_at) : 'unknown'}</p>
-        <strong>{result.message}</strong>
-        <div className="history-stats">
-          {result.costs.map(({ tier, needed, available }) => (
-            <div key={tier}>{tier}<strong>{needed} needed · {available ?? '—'} held</strong></div>
+    <section className="crafting" aria-label="Deck crafting calculator">
+      <div className="crafting-header">
+        <h4>Deck crafting calculator</h4>
+        {date && <span>Balance as of {formatDateTime(date)}</span>}
+      </div>
+      {!result ? <p>{info ? 'Crafting data unavailable.' : 'Checking wildcards…'}</p> : <>
+        <div className="crafting-grid">
+          {result.costs.map(({ tier, needed, available, short }) => (
+            <div key={tier} className="crafting-tier">
+              <span><WildcardIcon rarity={tier} />{tier}</span>
+              <strong>{needed} / {available ?? '—'}</strong>
+              {short != null && short > 0 && <b>{short} short</b>}
+            </div>
           ))}
         </div>
-        {result.missing.map(({ name, copies, tier }) => <div key={name}>{copies} × {name} · {tier ?? 'unknown rarity'}</div>)}
-        <p>Includes sideboard and commanders. Skips the five ordinary basic lands. Uses the lowest Arena rarity found. Check printing availability in Arena before crafting.</p>
-        <button type="button" className="deck-neutral-button" onClick={clear}>Clear collection</button>
+        <p>Full deck cost / wildcards available. Owned cards aren’t deducted.</p>
+        {!date && <p>No wildcard balance recorded yet. Open Arena with the tracker running.</p>}
+        {result.unknown.length > 0 && <details>
+          <summary>Excluded {result.unknown.length} {result.unknown.length === 1 ? 'card' : 'cards'} with unknown rarity</summary>
+          {result.unknown.join(', ')}
+        </details>}
       </>}
-    </details>
+    </section>
   );
 }

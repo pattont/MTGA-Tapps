@@ -225,6 +225,8 @@ describe('DeckDetailPage decklist changes', () => {
       await Promise.resolve();
     });
     const cut = await screen.findByRole('table', { name: 'Cards cut from the current list' });
+    expect(screen.getByRole('heading', { name: 'Deck Experiments' })).toBeVisible();
+    expect(screen.getByText(/Compare two versions of this deck/)).toBeVisible();
     expect(cut).toHaveTextContent('Retired Lantern');
     expect(cut).not.toHaveTextContent('Harbor Warden');
     expect(cut).not.toHaveTextContent('Mouse Mentor');

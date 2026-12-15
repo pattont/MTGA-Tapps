@@ -80,6 +80,7 @@ export const deckNavItems: AppNavItem[] = [
   { id: 'deck-cards', label: 'Deck List & Card Performance' },
   { id: 'deck-mulligans', label: 'Mulligans' },
   { id: 'deck-lands', label: 'Land Statistics' },
+  { id: 'deck-experiments', label: 'Deck Experiments' },
   { id: 'deck-versions', label: 'Decklist Changes' },
   { id: 'deck-games', label: 'Recent Games' },
 ];

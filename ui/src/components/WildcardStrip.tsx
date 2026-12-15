@@ -11,7 +11,7 @@ const RARITIES: { key: Rarity; label: string; field: keyof PlayerInventory }[] =
 ];
 
 /** Five-petal wildcard burst; the rarity picks the gradient. */
-function WildcardIcon({ rarity }: { rarity: Rarity }) {
+export function WildcardIcon({ rarity }: { rarity: Rarity }) {
   const id = `wc-${rarity}`;
   return (
     <svg className={`wildcard-icon wildcard-${rarity}`} viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">

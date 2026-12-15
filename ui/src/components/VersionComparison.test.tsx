@@ -10,7 +10,6 @@ it('keeps a question with the same two observations when versions are renumbered
     first_played: `2026-11-0${version}T09:00:00`, last_played: null,
   }));
   const { rerender } = render(<VersionComparison deck="Sample" rows={rows} />);
-  await user.click(screen.getByText('Compare deck versions'));
   const question = () => screen.getByLabelText('Experiment question');
   await user.type(question(), 'Is 24 lands enough?');
   await user.click(screen.getByText('Save question'));

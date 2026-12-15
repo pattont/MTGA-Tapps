@@ -1492,14 +1492,21 @@ export function DeckDetailPage({
         <ManaReadinessTable caption="Deck land availability" rows={detail.mana_readiness ?? []} />
       </Section>
 
+      <Section id="deck-experiments" title="Deck Experiments">
+        {detail.versions && detail.versions.length > 1 ? (
+          <VersionComparison deck={detail.deck_name} key={detail.versions.length} rows={detail.versions} />
+        ) : (
+          <p className="empty-state">
+            Compare two versions of this deck. Widen your filters or play a game after changing the main deck in Arena.
+          </p>
+        )}
+      </Section>
+
       <Section
         id="deck-versions"
         title="Decklist Changes"
         description="Each version is a main deck you registered, in play order, with its record and the diff against the previous one. Swaps in games 2 and 3 are not changes; they are listed under Sideboarding (Bo3)."
       >
-        {detail.versions && detail.versions.length > 1 && (
-          <VersionComparison deck={detail.deck_name} key={detail.versions.length} rows={detail.versions} />
-        )}
         {(detail.versions ?? []).length > 0 ? (
           <SortableTable
             caption="Deck versions"

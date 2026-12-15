@@ -8,9 +8,9 @@ validation and Drafts remain separate projects.
 
 | Feature | Available now | Next work |
 | --- | --- | --- |
-| 2 | Deck Finder reads a local Tapps JSON export and shows dated wildcard estimates. | Flag old snapshots, add filters and combined costs. |
+| 2 | Deck Finder compares full list costs against recorded wildcard balances automatically. | Flag old balances, add filters and combined costs. |
 | 4 | Bookmarkable searches combine player, deck or commander text with result, seat, turn range, mulligans and draw status. | Card and opener queries, review reasons, named searches and a Review shortcut. |
-| 5 | Compare any two versions, see net card changes and save a question in this browser. | Persist experiments with backups and split outcomes by mana, mulligans and opponent mix. |
+| 5 | Use Deck Experiments in the deck sidebar to compare two versions, see net card changes and save a question in this browser. | Persist experiments with backups and split outcomes by mana, mulligans and opponent mix. |
 | 6 | Actual Arena season data was available. Constructed Ranked exports a PNG of the match record, best streak and rank progression. | Deck and comeback highlights. No calendar fallback needed for recorded seasons. |
 | 7 | Calculate source odds on the play and draw, including two fewer or more sources. | Detect sources and suggest targets from costs. |
 | 9 | Daily or weekly desktop backups, archive verification, retention and Settings status. | Notifications and recovery exercises on both installed platforms. |
@@ -27,11 +27,12 @@ personal records and offline card images. None is part of this branch.
 
 ## 2. Deck crafting calculator
 
-Start in Deck Finder on an opened list. Read a player-supplied local collection
-export, combine usable printings by card, count the main deck, commanders and
-sideboard, and show the shortage against the latest known wildcard balances.
-Never scan, spend or craft automatically. Mark unknown rarities and stale data.
-Test reprints, basics, double faces, missing metadata and no inventory.
+Above the cards in Deck Finder, show the cost of crafting the full list from
+scratch against the latest wildcard balances from Arena’s log. Include the
+main deck, commanders and sideboard, counting a companion once. No owned
+card deduction, export, file selection, scan or spending. Show the date and
+flag unknown rarities. Test reprints, basics, double faces, missing metadata
+and missing or zero balances.
 Next add affordability filters for lists already loaded, Deck Manager support
 and a combined shopping list using maximum copies across decks.
 

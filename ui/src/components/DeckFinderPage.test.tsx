@@ -64,6 +64,30 @@ async function chooseCreator(name = 'Hello Good Game') {
 }
 
 describe('YouTube Deck Finder', () => {
+  it('keeps just the Creator Decks heading and automatically shows the last wildcard balance', async () => {
+    const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({
+      done: true, decks: [listed], view: { ...view, helper_text: 'Latest 15 descriptions' },
+    });
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({
+      colors: 'U', card_info: {}, crafting: {
+        rarities: { Opt: 'common' },
+        inventory: { captured_at: '2026-12-07', wc_common: 3, wc_uncommon: 0, wc_rare: 8, wc_mythic: 5,
+          gold: 0, gems: 0, vault_progress: 0 },
+      },
+    });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    const header = (await screen.findByRole('heading', { name: 'Creator Decks' })).parentElement!;
+    expect(header.textContent).toBe('Creator Decks');
+    const calculator = await screen.findByRole('region', { name: 'Deck crafting calculator' });
+    expect(await within(calculator).findByText('4 / 3')).toBeVisible();
+    expect(within(calculator).getByText('1 short')).toBeVisible();
+    expect(within(calculator).getByText('0 / 8')).toBeVisible();
+    expect(within(calculator).getByText(/Balance as of/)).toBeVisible();
+    expect(calculator.querySelector('input[type=file]')).toBeNull();
+  });
+
   it('shows the deck colors beside its name and each card cost, the main deck by type', async () => {
     const listed = { ...deck, colors: 'U', deck_text: 'Deck\n4 Opt (STA) 19\n2 Tolarian Terror\n54 Island\nSideboard\n2 Negate (MOM) 68' };
     vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });

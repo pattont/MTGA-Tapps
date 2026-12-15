@@ -1,4 +1,3 @@
-import { useCrafting } from '../crafting/useCrafting';
 import { CraftingEstimate } from '../crafting/CraftingEstimate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Copy, Dices, ExternalLink, FolderOpen, Info, Layers, Plus, RefreshCw, Search } from 'lucide-react';
@@ -129,7 +128,6 @@ interface FetchArgs {
 }
 
 export function DeckFinderPage() {
-  const crafting = useCrafting();
   const [providers, setProviders] = useState<DeckFinderProvider[] | null>(null);
   const [providersError, setProvidersError] = useState<string | null>(null);
   const [provider, setProvider] = useState<DeckFinderProvider | null>(null);
@@ -558,18 +556,21 @@ export function DeckFinderPage() {
   const selectedText = parsedDeck ? selectedDeck?.deck_text ?? null : null;
   const selectedKey = selectedDeck ? deckRowKey(selectedDeck) : null;
   useEffect(() => {
-    if (!selectedText) return undefined;
+    if (!selectedText || !pageVisible) return undefined;
     const controller = new AbortController();
     fetchDeckFinderCardInfo(selectedText, controller.signal)
       .then((info) => {
+        if (controller.signal.aborted) return;
         setCardInfo({ text: selectedText, info });
         const colors = info.colors;
         if (colors && selectedKey) setListColors((known) => (known[selectedKey] === colors ? known : { ...known, [selectedKey]: colors }));
       })
       // Without the facts the list keeps the site's order and shows no costs.
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) setCardInfo({ text: selectedText, info: { colors: null, card_info: {} } });
+      });
     return () => controller.abort();
-  }, [selectedText, selectedKey]);
+  }, [selectedText, selectedKey, pageVisible]);
   const openFacts = cardInfo && cardInfo.text === selectedText ? cardInfo.info : null;
   const openColors = openFacts?.colors ?? selectedDeck?.colors;
 
@@ -792,17 +793,13 @@ export function DeckFinderPage() {
           {results ? <div className="section-heading deckfinder-results-heading">
             <div>
               <h3>{results.view.title}</h3>
-              <p className="section-description">
-                {[
-                  resultContext,
-                  `${results.decks.length} ${results.view.count_label.toLowerCase()}`,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-              {results.view.helper_text ? (
-                <p className="section-description">{results.view.helper_text}</p>
-              ) : null}
+              {provider?.key !== 'youtube' && <>
+                <p className="section-description">
+                  {[resultContext, `${results.decks.length} ${results.view.count_label.toLowerCase()}`]
+                    .filter(Boolean).join(' · ')}
+                </p>
+                {results.view.helper_text && <p className="section-description">{results.view.helper_text}</p>}
+              </>}
             </div>
             {variantsParent ? (
               <button
@@ -909,7 +906,7 @@ export function DeckFinderPage() {
                   </ul>
                   {collections.length && ![{ name: 'Unsorted' }, ...collections].some((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase())) ? <p className="deck-manager-description">No collections match “{collectionQuery}”.</p> : null}
                 </DeckModal> : null}
-                {parsedDeck && <CraftingEstimate deck={parsedDeck} state={crafting} />}
+                {parsedDeck && <CraftingEstimate deck={parsedDeck} info={openFacts} />}
                 {selectedDeck.deck_text ? (
                   parsedDeck ? <DeckFinderDeckList deck={parsedDeck} facts={openFacts?.card_info} /> : (
                     <pre className="deckfinder-decklist">{formatArenaImportText(selectedDeck.deck_text)}</pre>

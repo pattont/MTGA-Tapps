@@ -250,12 +250,20 @@ def test_a_list_overrides_the_colors_a_site_listed(local_card_db):
     assert deckfinder_api._serialize_deck(opened)["colors"] == "G"
 
 
-def test_card_info_answers_colors_and_costs_from_the_local_card_db(local_card_db):
+def test_card_info_answers_colors_and_costs_from_the_local_card_db(
+    local_card_db, tmp_path, monkeypatch
+):
+    from mtga_tracker import collection_api
+
+    monkeypatch.setattr(collection_api, "_arena_card_db_path", lambda: None)
     text = "Deck\n4 Stub Bear (FDN) 123\n20 Forest\n\nSideboard\n2 Other Card"
-    status, body = deckfinder_api.handle_post("/api/deckfinder/card-info", {"deck_text": text})
+    status, body = deckfinder_api.handle_post(
+        "/api/deckfinder/card-info", {"deck_text": text}, tmp_path / "empty"
+    )
     assert status == 200
     assert body == {
         "colors": "G",
+        "crafting": {"rarities": {}, "inventory": None},
         "card_info": {"Stub Bear": {"mana_cost": "{1}{G}", "mana_value": 2, "type": "Creature"}},
     }
 

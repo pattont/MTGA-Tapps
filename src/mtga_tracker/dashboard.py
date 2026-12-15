@@ -9252,7 +9252,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
                 payload = {}
             handled = deckfinder_api.handle_post(
-                parsed.path, payload if isinstance(payload, dict) else {}
+                parsed.path, payload if isinstance(payload, dict) else {}, self.db_path
             )
             if handled is not None:
                 status, body = handled

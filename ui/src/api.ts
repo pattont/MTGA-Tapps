@@ -2043,7 +2043,13 @@ export async function hydrateDeckFinderDeck(
 }
 
 /** The open deck's colors and each card's cost and type, from Arena's local card DB. */
+export interface CraftingFacts {
+  inventory: PlayerInventory | null;
+  rarities: Record<string, 'common' | 'uncommon' | 'rare' | 'mythic'>;
+}
+
 export interface DeckFinderCardInfo {
+  crafting?: CraftingFacts;
   colors: string | null;
   card_info: Record<string, CardFacts>;
 }

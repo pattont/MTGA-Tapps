@@ -17,7 +17,7 @@ Endpoints (all under /api/deckfinder/):
 - POST variants {provider, format, deck, source_name?}
                                  -> {job} (archetype variants / event decklists)
 - POST surprise {format?}        -> {job} resolving to one random hydrated deck
-- POST card-info {deck_text}     -> {colors, card_info} from Arena's local card DB
+- POST card-info {deck_text}     -> {colors, card_info, crafting} from local databases
 
 A deck that carries its list also carries "colors" (WUBRG letters), worked out
 from the same local card DB; a deck listed without its cards carries the colors
@@ -150,8 +150,8 @@ def _deck_colors(cards: Optional[List[Dict[str, Any]]]) -> Optional[str]:
         return None
 
 
-def _handle_card_info(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """The open deck's colors and each card's mana cost and type.
+def _handle_card_info(payload: Dict[str, Any], db_path: Optional[Path]) -> Dict[str, Any]:
+    """The open deck's colors, mana costs, types and crafting estimate inputs.
 
     Local lookups only (the indexes Deck Manager's dialogs use, kept in
     memory), so opening a deck asks no website for anything.
@@ -162,9 +162,14 @@ def _handle_card_info(payload: Dict[str, Any]) -> Dict[str, Any]:
     cards = _deck_cards(text)
     if not cards:
         return {"colors": None, "card_info": {}}
+    from . import crafting
     from .deck_manager_api import _card_info
 
-    return {"colors": _deck_colors(cards), "card_info": _card_info(cards)}
+    return {
+        "colors": _deck_colors(cards),
+        "card_info": _card_info(cards),
+        "crafting": crafting.inputs(db_path, (card["name"] for card in cards)),
+    }
 
 
 def _deck_from_payload(payload: Dict[str, Any]):
@@ -748,7 +753,9 @@ def handle_get(path: str, query: Dict[str, List[str]]) -> Optional[Tuple[int, Di
     return None
 
 
-def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[str, Any]]]:
+def handle_post(
+    path: str, payload: Dict[str, Any], db_path: Optional[Path] = None
+) -> Optional[Tuple[int, Dict[str, Any]]]:
     try:
         if path == "/api/deckfinder/fetch":
             return 200, _handle_fetch(payload)
@@ -759,7 +766,7 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
         if path == "/api/deckfinder/surprise":
             return 200, _handle_surprise(payload)
         if path == "/api/deckfinder/card-info":
-            return 200, _handle_card_info(payload)
+            return 200, _handle_card_info(payload, db_path)
     except LookupError as exc:
         return 404, {"error": str(exc)}
     except (ValueError, TypeError) as exc:

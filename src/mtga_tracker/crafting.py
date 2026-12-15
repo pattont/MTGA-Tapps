@@ -1,15 +1,21 @@
-"""Read-only inputs for the Deck Finder estimate. The collection stays in the browser."""
+"""Read-only inputs for the Deck Finder estimate. No collection scan or export."""
 
 import re
 import sqlite3
+import unicodedata
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from .card_database import CardDatabase
 
 _TIERS = {2: "common", 3: "uncommon", 4: "rare", 5: "mythic"}
+
+
+def _key(name: str) -> str:
+    face = name.split(" // ", 1)[0].strip()
+    return unicodedata.normalize("NFC", face).casefold().removeprefix("a-").replace("’", "'")
 
 
 @lru_cache(maxsize=1)
@@ -27,12 +33,12 @@ def _rarities(path: Path, modified: int) -> Dict[str, str]:
         tiers: Dict[str, int] = {}
         for title, rarity in rows:
             if title and rarity in _TIERS:
-                name = re.sub(r"<[^>]*>", "", title).strip()
+                name = _key(re.sub(r"<[^>]*>", "", title))
                 tiers[name] = min(tiers.get(name, rarity), rarity)
         return {name: _TIERS[tier] for name, tier in tiers.items()}
 
 
-def inputs(db_path: Optional[Path]) -> Dict[str, Any]:
+def inputs(db_path: Optional[Path], names: Iterable[str]) -> Dict[str, Any]:
     from .collection_api import _arena_card_db_path, _readonly_conn
     from .dashboard import _latest_inventory
 
@@ -46,4 +52,8 @@ def inputs(db_path: Optional[Path]) -> Dict[str, Any]:
             inventory = _latest_inventory(conn)
     except sqlite3.Error:
         inventory = None
-    return {"rarities": rarities, "inventory": inventory}
+    # Send just the opened list, keeping the spelling its rows use.
+    return {
+        "rarities": {name: rarities[key] for name in names if (key := _key(name)) in rarities},
+        "inventory": inventory,
+    }
