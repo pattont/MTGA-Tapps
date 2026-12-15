@@ -171,6 +171,36 @@ breakdowns, and a database health audit that can repair its own
 inconsistencies. Historical backfills recover stats where the recorded
 events contain enough evidence; unavailable values remain blank.
 
+### Explore your history
+
+- In **All Games → Advanced search**, combine a deck, opponent or commander
+  name with outcome, play or draw, draw status, mulligans and a range of
+  total turns. Both bounds count. Apply and bookmark the address to use
+  the search again. The address includes any name you typed. Games Report
+  follows the search, including when you change the report period. Edit
+  still selects whole Best-of-3 matches.
+- On a deck page, **Mulligans** shows the three cards you most often put
+  on the bottom after keeping a hand. Each copy counts once. **Show all**
+  lists the rest. The count under the heading tells you how many games
+  have recorded choices. Throwing back a whole hand adds nothing to the list.
+- Open **Decklist Changes** in the deck sidebar to see each version’s record.
+  By default, the table shows card changes and the difference in win rate
+  from the previous version. Use **Compare Versions** in the header to compare
+  every row with a version you choose.
+- On a deck page, **Land Statistics → Land Availability** shows your
+  recorded games and lets you compare land counts. The history counts
+  both players’ turns, as Arena does. For the odds, pick a target on
+  your own turn 2, 3, 4 or 5. The highlighted row uses your latest
+  registered main deck in view. The other rows show how adding or cutting
+  lands changes the odds in percentage points at the same deck size.
+  Choose **Custom sources** for a specific color or another target.
+  The model assumes a random seven and regular draw steps. It ignores
+  mulligans, hand smoothing, extra draws and whether a source enters tapped.
+- In **Constructed Ranked**, select a season and choose **Preview season
+  recap**. Save a PNG of your recorded ranks, match record and best win
+  streak. The recap uses the whole selected season across all your decks
+  and leaves out player and deck names.
+
 ## Settings
 
 Open **Settings** from the gear at the top right of the dashboard or from the
@@ -539,13 +569,41 @@ to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
+The **Wild Cards** row shows how many wildcards you **Have** at each rarity.
+Before your first collection scan, **Cost** covers the entire deck. After a
+scan, **Need** counts only missing copies. The last scan time appears beside
+the totals. A dash means the tracker hasn't seen your wildcard balance yet.
+
+Expand the row and choose **Scan collection** with Arena open on Decks outside a match. The
+tracker uses the same local scan as [Export your collection](#export-your-collection)
+without creating an export. On macOS, approve the administrator prompt.
+Browsing a deck never starts a scan.
+
+Expand **Wild Cards** to see the missing cards and when Arena last
+reported your wildcard balance. Select **Rescan collection** after adding cards or
+switching Arena accounts. The tracker keeps one collection per tracker
+database on this computer, outside backups. Fresh scans in Settings also
+update it. Wildcard balances come separately from Arena’s log.
+
+The estimate combines owned printings, counts the commander and sideboard,
+counts a designated companion only once and skips ordinary basic lands.
+It uses the lowest known Arena rarity. Some printings may be unavailable
+to craft. Unknown rarities are listed separately. The calculator never
+spends wildcards.
+
 The Deck Finder lives **right inside the dashboard** — open it from the
 "Deck Finder" button at the bottom of the sidebar or the menu bar entry. Pick
 a site (AetherHub, magic.gg, Moxfield,
 MTGO, TCGplayer, untapped.gg, or youtube.com) and a format or creator, and it lists matching decks in a
-table tuned to each site — win rates and matches for untapped.gg archetypes,
-event placings for tournament sites, and so on. Open any deck to see its list,
-then **Export to Arena** copies it in Arena's import format (or **Source**
+table of up to 15 results per page. Each list opens newest first by the date
+shown (posted, updated, or event date). Ties keep their original order. Decks
+without dates come last, so undated lists such as Untapped keep their ranking.
+Click a column heading to change the order for that list.
+A creator’s name appears in the heading.
+Each row shows the title and colors above the format and notes, with the date
+on the right when available. Win rates, matches and placings have their own
+sortable columns. Pick an event or archetype to see its decklists.
+Open any deck to see its list, then **Export to Arena** copies it in Arena's import format (or **Source**
 opens the original page). The selected deck appears beside the results with
 its main deck and any sideboard, commander or companion section; hover a card
 to see its image. The
@@ -710,6 +768,21 @@ on disk until your first backup lands there — then **Back up now**. Choose a
 folder your sync client mirrors and the file turns up on your other computer
 by itself; nothing in the tracker talks to a cloud service, so a USB stick or
 an email works just as well.
+
+**Automatic backups** starts off. Set an absolute backup folder and choose
+Daily or Weekly to save your first copy when the app next checks between
+games. The unified app checks after 30 seconds and then every five minutes.
+It catches up on missed runs with one copy. Daily means a new local date,
+weekly means seven calendar days since the last success. The dashboard-only
+server runs no timer. Choose **Refresh status** to see the last verified date
+and any failure. A failed export is retried at the next check.
+
+Scheduled copies always exclude API keys. Before publishing a file, the
+app checks its manifest and reads every archive entry to verify its checksum.
+It keeps the newest 7, 14 or 30 automatic backups for this install and
+database in the destination. Manual and safety backups stay. Changing the
+folder turns the schedule off. Keep the folder private, as backups contain
+your history and notes.
 
 **Backup Files** lists what is in the folder with four actions on each:
 
@@ -1197,8 +1270,8 @@ replay bookmarks (`/api/replay-bookmarks`) and settings (`/api/settings/*`), del
 decks after a backup (`/api/games/delete`, `/api/decks/delete`), ask for
 or delete AI Coach answers (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
-(`/api/deck-downloader/launch`), and start collection exports
-(`/api/collection/export`). `/api/db/reset` clears the analytics database
+(`/api/deck-downloader/launch`), and start collection scans or exports
+(`/api/collection/scan`, `/api/collection/export`). `/api/db/reset` clears the analytics database
 only with an explicit `{"confirm": "RESET"}` body and takes a backup first; it
 refuses while MTG Arena is open or a game is in progress.
 

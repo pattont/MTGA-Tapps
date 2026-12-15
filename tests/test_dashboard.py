@@ -326,8 +326,8 @@ def _sample_dashboard_db(tmp_path):
                 game_id, participant_id, attack_steps, attacking_creatures,
                 attackers_lost, blocking_creatures, blockers_lost, damage_dealt,
                 damage_taken, life_lost, self_damage, life_gained, cards_played,
-                cards_drawn, cards_discarded, cards_milled, cards_exiled
-            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cards_drawn, cards_discarded, cards_milled, cards_exiled, damage_to_permanents
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
             [
                 ("game-1", "player-1", 4, 9, 1, 2, 3, 20, 6, 8, 2, 3, 12, 1, 0, 0, 1),
@@ -1149,6 +1149,43 @@ def test_dashboard_handler_applies_snapshot_query_filters(tmp_path):
     payload = json.loads(body)
     assert payload["summary"]["games"] == 2
     assert payload["filters"] == {"deck": "Boros Mouse", "format": "Play", "days": None, "season": None, "since": None, "until": None}
+
+
+def test_deck_bottomed_cards_count_copies_in_filtered_player_hands(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    assert "bottomed" not in deck_detail(db_path, "Boros Mouse")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE games SET started_at = '2026-06-03T23:56:00' WHERE id = 'game-1'")
+        conn.execute("UPDATE participants SET mulligans = 2 WHERE id = 'player-1'")
+        conn.executemany(
+            """
+            INSERT INTO game_mulligan_hands (
+                game_id, participant_id, hand_number, hand_position, display_name, bottomed
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("game-1", "player-1", 1, 1, "Thrown back", 0),
+                ("game-1", "player-1", 3, 1, "Mountain (Land)", 1),
+                ("game-1", "player-1", 3, 2, "Mountain", 1),
+                ("game-1", "player-1", 3, 3, "Kept", 0),
+                ("game-2", "player-2", 2, 1, "Shock", 1),
+                ("game-2", "opponent-2", 2, 1, "Their card", 1),
+            ],
+        )
+    assert deck_detail(db_path, "Boros Mouse")["bottomed"] == {
+        "games": 2,
+        "cards": [
+            {"display_name": "Mountain", "copies": 2},
+            {"display_name": "Shock", "copies": 1},
+        ],
+    }
+    assert deck_detail(db_path, "Boros Mouse", since="2026-06-04")["bottomed"] == {
+        "games": 1,
+        "cards": [{"display_name": "Shock", "copies": 1}],
+    }
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DROP TABLE game_mulligan_hands")
+    assert "bottomed" not in deck_detail(db_path, "Boros Mouse")
 
 
 def test_deck_detail_reports_cards_openers_and_mulligans(tmp_path):
@@ -4619,8 +4656,8 @@ def test_combat_profile_covers_every_deck_not_just_the_first_forty(tmp_path):
                 "insert into game_participant_stats (game_id, participant_id, attack_steps, "
                 "attacking_creatures, attackers_lost, blocking_creatures, blockers_lost, damage_dealt, "
                 "damage_taken, life_lost, self_damage, life_gained, cards_played, cards_drawn, "
-                "cards_discarded, cards_milled, cards_exiled) "
-                "values (?, ?, 3, 6, 0, 0, 0, 20, 4, 4, 0, 0, 8, 6, 0, 0, 0)",
+                "cards_discarded, cards_milled, cards_exiled, damage_to_permanents) "
+                "values (?, ?, 3, 6, 0, 0, 0, 20, 4, 4, 0, 0, 8, 6, 0, 0, 0, 0)",
                 (game_id, f"{game_id}-p"),
             )
 

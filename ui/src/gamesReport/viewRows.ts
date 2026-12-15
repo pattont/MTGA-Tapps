@@ -1,3 +1,4 @@
+import { matchesSearch, type GameSearch } from '../gameSearch';
 /**
  * All Games' own row filter: the format pill and the two color filters (your
  * deck's and the opponent's), which the page applies in the browser. The table and the Games Report both
@@ -9,13 +10,13 @@ import { quickFilterPredicate } from '../quickFilters';
 
 export function rowsInView(
   rows: AllGamesRow[],
-  view: { quick: string; colors?: string | null; deckColors?: string | null },
+  view: { search?: GameSearch; quick: string; colors?: string | null; deckColors?: string | null },
 ): AllGamesRow[] {
   const matchesQuick = quickFilterPredicate(view.quick);
   return rows.filter(
     (row) =>
       matchesQuick(row.format_label.toLocaleLowerCase()) &&
       hasColors(row.opp_colors, view.colors ?? '') &&
-      hasColors(row.deck_colors, view.deckColors ?? ''),
+      hasColors(row.deck_colors, view.deckColors ?? '') && matchesSearch(row, view.search),
   );
 }

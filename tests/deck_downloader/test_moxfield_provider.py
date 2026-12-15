@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from mtga_deck_downloader.config import AppConfig, MoxfieldCreator
 from mtga_deck_downloader.models import DeckEntry, MatchFormat
@@ -28,6 +29,21 @@ class FakeScraper:
 
 
 class MoxfieldProviderTests(unittest.TestCase):
+    def test_all_creators_compares_dates_before_applying_limit(self) -> None:
+        config = AppConfig(moxfield_creators=(MoxfieldCreator("Alex"), MoxfieldCreator("Jo")))
+        provider = MoxfieldProvider()
+        provider._scraper = FakeScraper()
+
+        def listed(username, limit):
+            day = "12/31/2025" if username == "Alex" else "01/01/2026"
+            return [DeckEntry(username, "moxfield.com", "url", "Standard", event_date=day)]
+
+        with patch.object(provider_module, "load_config", return_value=config), patch.object(
+            provider._scraper, "fetch_user_decks", side_effect=listed
+        ):
+            decks = provider.fetch_decks(MatchFormat.ANY, limit=1)
+        self.assertEqual([deck.name for deck in decks], ["Jo"])
+
     def test_fetch_decks_keeps_ui_names_clean_and_import_name_gets_creator_label(self) -> None:
         original_load_config = provider_module.load_config
         provider_module.load_config = lambda: AppConfig(

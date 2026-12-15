@@ -371,6 +371,7 @@ def export_backup(
     now: Optional[datetime] = None,
     progress: Optional[Callable[[str], None]] = None,
     record: bool = True,
+    verify: bool = False,
 ) -> Dict[str, Any]:
     """Write a backup into `folder` and return its manifest plus `path` and
     `size`. `record=True` notes it as the last backup in settings.json."""
@@ -436,12 +437,19 @@ def export_backup(
 
         report("Compressing")
         partial = target.with_suffix(target.suffix + ".part")
-        with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-            archive.writestr(MANIFEST_NAME, json.dumps(manifest, indent=2))
-            archive.write(snapshot, DATABASE_NAME)
-            for name, blob in files.items():
-                archive.writestr(name, blob)
-        os.replace(partial, target)
+        try:
+            with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                archive.writestr(MANIFEST_NAME, json.dumps(manifest, indent=2))
+                archive.write(snapshot, DATABASE_NAME)
+                for name, blob in files.items():
+                    archive.writestr(name, blob)
+            if verify:
+                with zipfile.ZipFile(partial) as archive:
+                    if archive.testzip() is not None or read_manifest(partial) != manifest:
+                        raise BackupError("The backup could not be verified.")
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
 
     result = _public(manifest)
     result["path"] = str(target)
@@ -1251,11 +1259,14 @@ def reveal_backup(path: Path, *, run: Optional[Callable[[List[str]], None]] = No
 def backup_status(db_path: Path, *, settings_path: Optional[Path] = None) -> Dict[str, Any]:
     section = backup_settings(settings_path)
     folder = section.get("folder") if isinstance(section.get("folder"), str) else None
+    from . import automatic_backup
+
     detected = detect_sync_folders()
     local = local_summary(db_path)
     return {
         "folder": folder,
         "detected_folders": detected,
+        "automatic": automatic_backup.status(Path(db_path), section),
         "default_folder": detected[0]["path"] if detected else str(Path(db_path).parent / SAFETY_DIR_NAME),
         "machine": machine_name(),
         "install_id": install_id(settings_path),
@@ -1280,7 +1291,10 @@ def set_backup_folder(folder: Optional[str], *, settings_path: Optional[Path] = 
             if not parent.is_dir():
                 raise BackupError(f"{parent} does not exist", "bad-folder")
         value = str(resolved)
-    update_settings_section("backup", {"folder": value or None}, settings_path)
+    change: Dict[str, Any] = {"folder": value or None}
+    if backup_settings(settings_path).get("folder") != change["folder"]:
+        change["schedule"] = None
+    update_settings_section("backup", change, settings_path)
     return value or None
 
 

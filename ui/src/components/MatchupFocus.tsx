@@ -474,6 +474,7 @@ function LatestGamesPanel({
         ) : null}
       </div>
       <SortableTable
+        fit
         caption={LATEST_CAPTION}
         columns={columns}
         getRowKey={(row) => row.game_id}

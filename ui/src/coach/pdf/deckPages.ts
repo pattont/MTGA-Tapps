@@ -13,13 +13,13 @@
  * deck page's (`combatResources.ts`).
  */
 import type { DeckInteractionProfile, GameDeckCardRow } from '../../api';
-import { interactionText, oldDamageText, profileGroups, type InteractionGroup, type InteractionText } from '../../combatResources';
-import { damageBasisOf } from '../../damageCount';
+import { interactionText, profileGroups, type InteractionGroup, type InteractionText } from '../../combatResources';
+import { damageTitle } from '../../damageCount';
 import { TYPE_GROUPS } from '../../deckCardGroups';
 import { deckStacks, stackType } from '../../gameDeck';
 import { averageText, manaCurve, unknownText, type ManaColor } from '../../manaCurve';
 import { CONTENT_W } from '../../share/pdf/layout';
-import { printable, printableName } from '../../share/pdf/text';
+import { printableName } from '../../share/pdf/text';
 import type { CoachDeckCard } from '../coachApi';
 import { labelLines } from './textWidth';
 
@@ -322,7 +322,7 @@ export interface CombatModel {
   /** "Per-game averages over 46 games · You / Opponent". */
   subLine: string;
   columns: CombatGroupBox[][];
-  /** The deck page's one line under figures counted the old way; null for the new count. */
+  /** Sample size when only some games have reliable damage. */
   note: string | null;
   /** The whole block, title and note included. */
   height: number;
@@ -365,7 +365,7 @@ export function combatModel(profile: DeckInteractionProfile | null | undefined):
     0,
     ...columns.map((column) => column.reduce((sum, group, index) => sum + group.height + (index ? COMBAT_GROUP_GAP : 0), 0)),
   );
-  const note = damageBasisOf(profile) === 'old' ? printable(oldDamageText(profile)) : null;
+  const note = damageTitle(profile, profile.games) ?? null;
   const games = profile.games ?? profile.games_tracked;
   return {
     subLine: `Per-game averages over ${plural(games, 'game')} · You / Opponent`,

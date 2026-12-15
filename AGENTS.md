@@ -231,6 +231,72 @@ Repo layout:
   Latest, its tag and status line, as up to date unless a newer release is published)
   show it. Labels only: the actual package version, update check and actions are unchanged.
 
+### Deck and history features
+
+- Deck Finder's `ui/src/crafting` puts the wildcard cost and balance on one
+  expandable row. The card-info POST includes `crafting` with the list's
+  lowest primary non-token Arena rarities, the selected database's latest
+  inventory, scan platform and the saved collection's counts for only the
+  names in this deck. The collapsed Wild Cards row shows the collection's
+  last scan time, Need (missing copies) and Have (wildcard balance) per rarity.
+  Without a snapshot, show the full deck Cost and no shortages. The balance
+  timestamp in Details comes from inventory, independently of the scan.
+  Read again when the tab becomes visible and after a successful scan.
+  Never scan when browsing or expanding the row.
+  A single creator gets the heading "<name> Decks" and Refresh, with the name
+  omitted from rows and deck details. YouTube and Moxfield use plain source
+  names, AetherHub and TCGplayer prefix them with "Creator: ". Mixed Moxfield
+  results keep the creator per deck. Compare sources by name and URL since
+  TCGplayer uses one URL for three sections. Show format, player and notes
+  under the title, date at right, win rate, matches and placing in sortable
+  columns. Keep the complete notes in the dashboard API so they can wrap.
+  Deck Finder orders each result set before numbering, paging and opening
+  the first deck (deckFinderDates.ts). Use the displayed date, newest first,
+  with stable ties and undated entries last. Untapped archetypes and variants
+  and AetherHub meta lists lack posting dates and keep their source ranking.
+  A manual sort belongs only to the current result set. Moxfield compares
+  updates across all requested profiles before the combined limit. TCGplayer
+  deck listings use Created when available and keep event_date for events.
+- All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
+  other periods in Games Report. The search is in the hash only. Keep its
+  free text out of the report, which can hide names.
+- Dashboard tables share the base table styles in `ui/src/styles.css`. Headers
+  start at 36px and body and total rows at 40px. Let artwork, controls and
+  wrapping grow a row. Keep both Land Availability tables aligned when
+  side by side, with the custom source fields below the odds table.
+  In Habits & Schedule, keep all three tables inset 10px from the outer
+  edges, including when the two upper tables stack or scroll horizontally.
+- Deck page Mulligans shows the three most frequently bottomed cards and
+  offers the full list (`components/BottomedCards.tsx`). The deck payload’s
+  optional `bottomed` field comes from `dashboard._deck_bottomed_cards` over
+  the same filters. Each player copy flagged `game_mulligan_hands.bottomed = 1`
+  counts once. Skip unknown cards and rejected hands. Count distinct games
+  with named choices for coverage and omit the field when there are none.
+- Game Detail memoizes its `TimelineList` and keeps the replay link callback
+  stable so edits to notes and mana cost lookups can reuse the event list.
+- Decklist Changes (`deck-versions`, `VersionComparison.tsx`) shows one table of
+  registered versions and records. With two or more versions, Compare Versions
+  in the header defaults to each row's previous version in play order. Picking
+  a fixed baseline updates the net card changes (`versionDiff.ts`) and win-rate
+  differences in percentage points before the table sorts the rows.
+- `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
+  A preview fetches the selected season without other filters.
+- GET `/api/mana-odds` takes size, sources, need and turn. It calls
+  `draw_quality.hypergeom_tail_at_least` with a random seven plus normal draw
+  steps. The deck page's Land Availability (`LandAvailability.tsx`) pairs
+  recorded games with `ManaOdds.tsx`. Keep the time bases explicit. History
+  uses global Arena turns across all versions in view. Odds use the player's
+  own turns and only the newest registered main deck, excluding commanders
+  and sideboards. Show the difference in percentage points between modeled
+  counts only. The Overview keeps the historical table alone.
+- `automatic_backup.py` starts beside the updater in the unified launcher only.
+  POST `/api/backup/schedule` takes frequency (off, daily, weekly) and keep
+  (7, 14, 30). GET `/api/backup` includes `automatic`. The schedule is local
+  to the backup settings, install, selected database path and destination.
+  The last run and errors live beside the database in `<db>.automatic.json`.
+  Restore and merge share the operation lock. Verify before publication and
+  prune only this database's tagged automatic archives. No automatic keys.
+
 ### Entry points
 
 `pyproject.toml` defines these console scripts (all runnable as `python -m` equivalents):
@@ -890,8 +956,11 @@ Primary code paths:
   `components/DeleteDialogs.tsx` confirms from the preview. On All Games the bar also has a
   Games Report button left of Delete (`SelectionBar`'s `actions` slot, shown with a game
   ticked): it opens `SelectedGamesReportDialog` over every loaded row the selection holds,
-  the set Delete would send, and the ticks stay when it closes. Both pages are laid out
-  alike: the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
+  the set Delete would send, and the ticks stay when it closes. Both pages use
+  `list-page-main` for compact spacing. A titleless collapsible `Section` puts
+  the description beside the collapse button. All Games places Advanced search
+  under the dates with the same 16px inset as the filters. Both pages start with
+  the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
   `wideDeck`, then the page's own filters through `extra` (All Games: `ColorSelect`s for
   your deck's colors and the opponent's; All Decks: one for deck colors and the sort
   menu), then, on a line of their own, Period / From / To), then
@@ -1777,11 +1846,10 @@ Primary code paths:
   fit its box at a 1240 px window, since a scrolling table lets the Watch column's hidden
   label stretch the page). Teal `--replay` is reserved for replay
   affordances; everything replay-related carries `replay-wide-only` and is hidden below
-  900 px. `ReplayLink`'s full button (`.replay-link-button`: the game page's header and
-  foot, the Review cards and Game details, the Live Scoreboard's game-ended line) is
-  hollow, the Share button's look in teal (teal edge and text on `--panel-strong`), with
-  a dashed edge for a reconstructed game; its round icon (`.replay-link-icon`, tables and
-  Today's Games) and Export video (`.share-export`) stay filled.
+  900 px. `ReplayLink` uses a hollow teal button on game pages, Review and Live
+  Scoreboard. The round replay icons in tables and Today's Games use the same
+  outline with a light tint. A dashed edge marks reconstructed games on both.
+  Export video (`.share-export`) shares the hollow button style.
   On Live Scoreboard, the header replay link matches the other pills, the
   between-game waiting status sits beside the format on the right, and Today's
   Games uses compact 20 px replay icons and one-letter W/L/D results in filled rounded
@@ -2150,7 +2218,7 @@ Primary code paths:
   You / Opp table whose value columns are as wide as their content ("(2.31 drawn)" and a
   scry share on a second line), a long label broken in two by `textWidth.labelLines`
   (Inter 400 advance widths, never one word alone; `textWidth.test.ts` measures every
-  line with the font itself through fontkit), and the deck page's old-count line; it
+  line with the font itself through fontkit), and the sample size for partial damage averages; it
   sits under the deck list's last page when it fits (`combatFitsUnder`), else on a page of
   its own (always for every deck). The model's `listPage` is where the listed games
   start, and `pageNote` / page 1's "N more with notes on page N" say so ("Pages 2–3: the
@@ -2658,9 +2726,11 @@ Primary code paths:
   fills, stronger on hover and selection; the picker omits the redundant Site
   label. Surprise Me sits beside the section collapse control in the Browse
   Decks heading. AetherHub uses a 228px asset; Magic.gg
-  uses a vector Planeswalker mark. Results use a 40/60 browser/selected-deck
-  layout that stacks on narrow screens. Detail results open the first deck;
-  the main-deck count sits beside the format, and filter pills hover in the
+  uses a vector Planeswalker mark. Lists of events and archetypes take the
+  full width. The selected deck sits beside the list in a 40/60 layout
+  (up to half the width for lists with extra stats) that stacks on narrow
+  screens. Detail results open the first deck.
+  The main-deck count sits beside the format, and filter pills hover in the
   provider's selection color. Deck names and titles share that provider hue,
   with a subtle matching selected-row tint and darker text in the light theme.
   Source and Export to Arena sit together at the far right of the deck-name
@@ -2675,7 +2745,7 @@ Primary code paths:
   {deck_text}` (`deckfinder_api._handle_card_info`: the list parsed by
   `deck_manager.parse_import`, `deck_colors.deck_colors` and
   `deck_manager_api._card_info`, Arena's local card DB only, no network) for
-  `{colors, card_info}`: pips beside the title, the main deck under
+  `{colors, card_info, crafting}`: pips beside the title, the main deck under
   `deckCardGroups.groupByType`'s type headings and each card's cost with
   `stream/widgets/ManaCost.tsx` (`DeckFinderDeckList`), the answer kept only for
   the text on screen; a failure leaves the site's order without costs. Every
@@ -2765,6 +2835,15 @@ Primary code paths:
   `CardDatabase.rebalance_links_by_arena_id` pairs them (`RebalancedCardGrpId` while live,
   `DefunctRebalancedCardGrpId` after a revert) and `aggregate` counts each pair once, at
   the larger quantity. Never sum the two.
+  Each fresh scan with Arena metadata saves the aggregated names and counts
+  across sets through `collection_snapshot.py` in `<db>.collection.json`
+  (one atomic replacement beside the selected database, outside backups).
+  Keep the last snapshot on failure. The 5-minute raw cache is scoped to
+  that database and reusing it never changes the scan date. Deck Finder's
+  Scan collection button starts `POST /api/collection/scan {confirm: true}`
+  (format `scan`, always fresh, no export file) and polls the same GET as
+  exports. Only one job runs at a time. No fresh scan while in a game,
+  restoring a backup or transferring decks. Tests stub the scanner.
   On macOS the scan runs elevated through osascript: source runs use
   `python -m mtga_tracker.collection_export`, frozen builds run the tracker executable
   with `--collection-scan` (`app.main` routes it before the single-instance guard),
@@ -3113,9 +3192,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   numbered pages with ellipses, first/last navigation and a validated page jump.
   All Games retains 30 rows per page (a Bo3 match is one row, as on Recent Games);
   sorting and filter changes reset the page.
-  Recent Games, All Games, the Overview's Decks table and All Decks pass `SortableTable`'s
+  Recent Games, All Games, the Overview's Decks table, All Decks, the deck page's card and
+  recent game tables and the matchup page's latest games pass `SortableTable`'s
   `fit`: the table's container is a `table-fit` container, and while it is under 1420px
-  (the widest of them needs about 1410px) headers wrap, cells pad 6px, a Best-of-3 row's
+  (the widest of them needs about 1410px) headers wrap, numeric columns share available width,
+  cells pad 6px (4px at 1000px and below), a Best-of-3 row's
   date may break after the day and a deck's name folds at 120px, so each fits a 1366px
   window with the sidebar open instead of scrolling sideways. With the room nothing
   changes. A header holding " / " ("Dmg Dealt / Game") breaks only before the slash
@@ -3852,14 +3933,17 @@ Important tables:
   seat's land play is a shock land's life paid; `life_paid` stays NULL on a recounted
   seat with any other loss without damage whose source is not named (the damage
   figures are still exact). Its write goes by `(game_id, participant_id)` so the unique
-  index serves it. Older games keep their numbers. Pages never average the two kinds
-  together: `dashboard._pick_damage_basis` uses a deck's new games once there are
-  `DAMAGE_NEW_MIN_GAMES` (5) of them or at least as many as its old ones, else its old
-  games with the old cut-offs (`PROFILE_CUTOFFS`), and says which as `damage_basis`; the
-  wins/losses split takes the basis of its games together and each row averages only
-  its games of that kind. An average over fewer games than its row shows says "Damage
-  figures from N of M games" (`damageCoverage`); the UI marks old numbers "Old count"
-  (`damageCount.ts`, `OldDamageCount.tsx`). The share PDF and post text read life lost and are unaffected.
+  index serves it. The original totals of games without a recount remain stored.
+  Dashboard reads exclude them. Game Detail returns null for unreliable damage on
+  both seats. Deck and outcome averages and aggression profiles use only games
+  with the marker, including the turn and attack averages used to classify a deck
+  (`_damage_averages_sql`, `_set_aggression_profile`, `_interaction_deck_profile`).
+  Every aggregate carries `damage_basis: "new"` and `damage_games` (0 if unavailable).
+  Unknown damage and profiles show a dash. A smaller, positive sample reads
+  "Damage figures from N of M games" in tooltips and the Deck Report. Keep all
+  games for independent stats such as life lost, life gained and attack steps.
+  An older server may send legacy totals, which the UI suppresses (`damageCount.ts`).
+  The share PDF and post text read life lost and are unaffected.
 - `game_turns`: observed turn start/end timestamps and duration by active seat; `timing_source`
   distinguishes exact `live` rows, exact `recovered_previous_turn_logs` rows restored from
   durable console headers, and `estimated_header_events` historical backfills.
@@ -3931,8 +4015,8 @@ Important tables:
   tombstone table or while a game or match is being played, 503 when busy; a delete
   takes a `pre-delete` backup first and clears the response cache, a preview reads only),
   `/api/deckfinder/*` (fetch/variants/hydrate/surprise jobs),
-  `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export`
-  (explicit memory scan/export job), and `/api/update/*` (update check, download, install,
+  `/api/deck-downloader/launch` (terminal launcher), `/api/collection/export` and `/api/collection/scan`
+  (local-origin JSON, explicit memory scan with or without a file), and `/api/update/*` (update check, download, install,
   skip, acknowledge; `install` restarts the app and carries the Deck Manager-style Origin
   and Content-Type guard). Do not describe the entire dashboard as read-only.
 - `game_derived`: one row per finished game, keyed by the player's `participant_id`:

@@ -107,9 +107,8 @@ export interface CombatDeckRow {
   avg_player_turns: number | null;
   damage_per_turn?: number | null;
   aggression_profile: 'Aggro' | 'Midrange' | 'Control' | null;
-  /** Which games the damage averages and the profile come from: "new" (damage
-      from Arena's damage events alone, migration 42) or "old" (absent from an
-      older server, which is old). */
+  /** Only "new" averages use Arena damage events. Older servers can send "old"
+      or omit the field, in which case the damage and profile are unavailable. */
   damage_basis?: DamageBasis;
   /** How many games those averages cover. */
   damage_games?: number;
@@ -529,6 +528,7 @@ export interface FilterOptions {
 }
 
 export interface SnapshotFilters {
+  search?: import('./gameSearch').GameSearch;
   deck?: string;
   format?: string;
   days?: number;
@@ -913,6 +913,8 @@ export interface DeckDetail {
   card_performance: CardPerformanceRow[];
   opening_hands: OpeningHandRow[];
   mulligans: MulliganRow[];
+  /** Named copies put on the bottom after keeping, and games with recorded choices. */
+  bottomed?: { games: number; cards: { display_name: string; copies: number }[] };
   recent: DeckGameRow[];
   trend: TrendRow[];
 }
@@ -1108,10 +1110,10 @@ export interface GameParticipantStatsRow {
   attackers_lost: number;
   blocking_creatures: number;
   blockers_lost: number;
-  damage_dealt: number;
-  damage_taken: number;
+  damage_dealt: number | null;
+  damage_taken: number | null;
   life_lost: number;
-  self_damage: number;
+  self_damage: number | null;
   life_gained: number;
   /** Damage to creatures and planeswalkers. Null on a game counted the old
       way (before migration 42), when damage_dealt included it and could count
@@ -2042,7 +2044,15 @@ export async function hydrateDeckFinderDeck(
 }
 
 /** The open deck's colors and each card's cost and type, from Arena's local card DB. */
+export interface CraftingFacts {
+  collection?: { scanned_at: string; unmapped: number; owned: Record<string, number> } | null;
+  scan_platform?: 'macos' | 'windows' | 'other';
+  inventory: PlayerInventory | null;
+  rarities: Record<string, 'common' | 'uncommon' | 'rare' | 'mythic'>;
+}
+
 export interface DeckFinderCardInfo {
+  crafting?: CraftingFacts;
   colors: string | null;
   card_info: Record<string, CardFacts>;
 }
@@ -2816,7 +2826,15 @@ export interface BackupSummary {
   sessions: number;
 }
 
+export interface BackupSchedule {
+  frequency: 'off' | 'daily' | 'weekly';
+  keep: number;
+  last?: string | null;
+  error?: string | null;
+}
+
 export interface BackupStatus {
+  automatic?: BackupSchedule;
   folder: string | null;
   detected_folders: { name: string; path: string }[];
   default_folder: string;
@@ -2873,6 +2891,10 @@ async function postBackup<T>(path: string, payload: Record<string, unknown>): Pr
   return deckFinderJson<T>(response);
 }
 
+export function saveBackupSchedule(frequency: BackupSchedule['frequency'], keep: number) {
+  return postBackup<BackupSchedule>('/api/backup/schedule', { frequency, keep });
+}
+
 export async function saveBackupFolder(folder: string): Promise<string | null> {
   const body = await postBackup<{ folder: string | null }>('/api/settings/backup', { folder });
   return body.folder;
@@ -2924,13 +2946,22 @@ export interface CollectionExportJob {
   job?: string;
   state: 'running' | 'done' | 'error';
   detail: string;
-  format: CollectionExportFormat;
+  format: CollectionExportFormat | 'scan';
   file: string | null;
   unique: number | null;
   total: number | null;
   duration_seconds: number | null;
   warning: string | null;
   error_code: string | null;
+}
+
+export async function startCollectionScan(): Promise<CollectionExportJob> {
+  const response = await fetch('/api/collection/scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  });
+  return deckFinderJson<CollectionExportJob>(response);
 }
 
 export async function startCollectionExport(

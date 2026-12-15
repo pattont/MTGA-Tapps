@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Decks, games and backups
+
+- Dashboard tables use consistent header and row spacing. All three **Habits & Schedule** tables now have the same inset from the panel edges. The two **Land Availability** tables stay aligned even when you select **Custom sources**.
+- Damage averages and deck profiles use only games with reliable damage records. The dashboard and Deck Report show a dash for missing damage. Older games still count toward your record, life totals and combat activity.
+- **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
+- Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.
+- Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.
+- **Deck Finder** opens the newest dated deck first. Undated lists such as Untapped keep their ranking. Moxfield’s All creators list includes recent decks from every configured profile before applying the result limit.
+- **Deck Finder** puts the creator’s name in the heading once. All seven sites show larger deck titles with room for format and notes underneath. Dates stay on the right, and event and archetype lists use the full width until you open a deck. TCGplayer highlights only the selected section.
+- **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.
+- **All Games** and **All Decks** show more rows on screen with a shorter header. Advanced search lines up with the filters on both sides.
+- **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
+- **Decklist Changes** shows records, win rates and card changes in one table. Use **Compare Versions** to compare each list with the previous one or with a version you choose.
+- **Constructed Ranked** previews and downloads a season recap as a PNG.
+- **Land Availability** on each deck page shows recorded results alongside the odds of drawing enough lands on the play and draw. Compare up to two more or fewer lands, or choose Custom sources for a specific color.
+- **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.
+
 ### In-game overlay
 
 - Bar and Minimal now share a 52 px height and 22 px button text at 100% scale. Both grow to fit

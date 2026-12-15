@@ -7,10 +7,7 @@ export interface CombatGroupTable {
   rows: [string, ReactNode, ReactNode][];
 }
 
-/**
- * "played (N drawn)" cell that never wraps: the drawn part renders as a
- * small muted one-line suffix so wide values stay on a single row.
- */
+/** The muted "(N drawn)" suffix stays together when the value wraps. */
 // eslint-disable-next-line react-refresh/only-export-components
 export function withDrawnSuffix(played: ReactNode, drawn: ReactNode): ReactNode {
   return (

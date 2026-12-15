@@ -1,3 +1,5 @@
+import { BottomedCards } from './BottomedCards';
+import { VersionComparison } from './VersionComparison';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChartNoAxesCombined,
@@ -27,7 +29,6 @@ import {
   type DeckInteractionSide,
   type DeckPlayedManaSeat,
   type DeckShare,
-  type DeckVersionRow,
   type MulliganRow,
   type OpponentColorRow,
   type SideboardSwapRow,
@@ -75,18 +76,16 @@ import { copyPlainText } from '../copyText';
 import { LazyDeckShareDialog } from './LazyDeckShareDialog';
 import { deckShareExtrasOf } from './deckShareLauncher';
 import { parseDeckFinderImport } from '../deckFinderImport';
-import { ManaReadinessTable } from './ManaReadinessTable';
+import { LandAvailability } from './LandAvailability';
 import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
-import { OldDamageNote } from './OldDamageCount';
-import { damageBasisOf, damageCoverage, damageTitle, OLD_DAMAGE_LABEL } from '../damageCount';
+import { damageBasisOf, damageTitle } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
 import {
   DAMAGE_KEYS,
   interactionGroups as interactionGroupsFor,
   interactionText,
   NO_VALUE,
-  oldDamageText,
   type InteractionRow,
 } from '../combatResources';
 import { TrendChart } from './TrendChart';
@@ -383,62 +382,6 @@ const cardColumns: Column<DeckListManaRow>[] = [
   },
 ];
 
-type VersionRowWithDelta = DeckVersionRow & { wr_delta: number | null };
-
-const versionColumns: Column<VersionRowWithDelta>[] = [
-  { key: 'version', header: 'Version', numeric: true },
-  {
-    key: 'first_played',
-    header: 'First Played',
-    render: (row) => (row.first_played ? formatDateTime(row.first_played) : '—'),
-    sortValue: (row) => row.first_played ?? '',
-  },
-  {
-    key: 'last_played',
-    header: 'Last Played',
-    render: (row) => (row.last_played ? formatDateTime(row.last_played) : '—'),
-    sortValue: (row) => row.last_played ?? '',
-  },
-  { key: 'games', header: 'Games', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-  {
-    key: 'wr_delta',
-    header: 'WR vs Previous',
-    render: (row) =>
-      row.wr_delta === null ? '—' : `${row.wr_delta > 0 ? '+' : ''}${Math.round(row.wr_delta * 10) / 10}%`,
-    sortValue: (row) => row.wr_delta,
-    numeric: true,
-  },
-  {
-    key: 'added',
-    header: 'Changes vs Previous',
-    render: (row) =>
-      row.added.length === 0 && row.removed.length === 0 ? (
-        row.version === 1 ? 'Initial list' : 'No changes'
-      ) : (
-        <span className="version-changes">
-          {row.added.map((change) => (
-            <span key={`in-${change}`} className="version-change version-change-in">
-              + {change}
-            </span>
-          ))}
-          {row.removed.map((change) => (
-            <span key={`out-${change}`} className="version-change version-change-out">
-              − {change}
-            </span>
-          ))}
-        </span>
-      ),
-    sortValue: (row) => row.added.length + row.removed.length,
-  },
-];
-
 const mulliganColumns: Column<MulliganRow>[] = [
   { key: 'mulligans', header: 'Mulligans', numeric: true },
   { key: 'games', header: 'Games', numeric: true },
@@ -555,17 +498,6 @@ type CutCardRow = DeckCompositionRow & {
   win_rate_in_deck: number | null;
 };
 
-function versionsWithDelta(versions: DeckVersionRow[]): VersionRowWithDelta[] {
-  return versions.map((version, index) => {
-    const previous = index > 0 ? versions[index - 1] : null;
-    const delta =
-      previous && previous.win_rate !== null && version.win_rate !== null
-        ? version.win_rate - previous.win_rate
-        : null;
-    return { ...version, wr_delta: delta };
-  });
-}
-
 function cutCardRows(detail: DeckDetail): CutCardRow[] {
   if (!detail.deck_export.available) {
     return [];
@@ -638,10 +570,10 @@ function landsLabel(label: string, pct: number | null | undefined): string {
 
 /** The Profile card's line: which games the damage pace comes from. */
 function profileDetail(row: CombatDeckRow): string | undefined {
-  if (!row.aggression_profile) return undefined;
+  if (!row.aggression_profile || damageBasisOf(row) !== 'new') return undefined;
   const games = row.damage_games ?? row.games;
-  const pace = row.damage_per_turn ? `${row.damage_per_turn} dmg/turn · ` : '';
-  return damageBasisOf(row) === 'old' ? `${pace}${OLD_DAMAGE_LABEL.toLowerCase()}` : `${pace}${games} games`;
+  const pace = row.damage_per_turn != null ? `${row.damage_per_turn} dmg/turn · ` : '';
+  return `${pace}${games} ${games === 1 ? 'game' : 'games'}`;
 }
 
 export function DeckDetailPage({
@@ -935,7 +867,7 @@ export function DeckDetailPage({
   const interactionBasis = damageBasisOf(interaction);
   // The damage rows of the Life group say how many games they average when
   // that is fewer than the deck's games in view.
-  const interactionDamageTitle = damageCoverage(interaction?.damage_games, interaction?.games);
+  const interactionDamageTitle = damageTitle(interaction, interaction?.games);
   const withDamageTitle = (key: keyof DeckInteractionSide, cell: ReactNode): ReactNode =>
     interactionDamageTitle && DAMAGE_KEYS.has(key) ? <span title={interactionDamageTitle}>{cell}</span> : cell;
   /** Average cell: folds the drawn average into the played cell like the
@@ -1118,6 +1050,7 @@ export function DeckDetailPage({
                   icon={<Gauge />}
                   label="Profile"
                   value={
+                    damageBasisOf(detail.combat_profile) !== 'new' ? '—' :
                     detail.combat_profile.aggression_profile &&
                     damageTitle(detail.combat_profile, detail.combat_profile.games) ? (
                       <span title={damageTitle(detail.combat_profile, detail.combat_profile.games)}>
@@ -1238,11 +1171,6 @@ export function DeckDetailPage({
         ) : (
           <p className="empty-state">No interaction stats recorded for this deck yet.</p>
         )}
-        {interaction && interactionBasis === 'old' ? (
-          <OldDamageNote>
-            {oldDamageText(interaction)}
-          </OldDamageNote>
-        ) : null}
       </Section>
 
       <Section
@@ -1361,6 +1289,7 @@ export function DeckDetailPage({
           />
         ) : null}
         <SortableTable
+          fit
           caption="Deck list and card performance"
           columns={cardColumns}
           initialSort={{ key: 'type_category', direction: 'asc' }}
@@ -1378,6 +1307,7 @@ export function DeckDetailPage({
               </div>
             </div>
             <SortableTable
+              fit
               caption="Sideboard cards"
               columns={cardColumns}
               initialSort={{ key: 'type_category', direction: 'asc' }}
@@ -1413,23 +1343,20 @@ export function DeckDetailPage({
         ) : null}
       </Section>
 
-      <Section id="deck-mulligans" title="Mulligans" description="Results grouped by how many times you mulliganed.">
+      <Section id="deck-mulligans" title="Mulligans">
         <SortableTable
           caption="Mulligan performance"
           columns={mulliganColumns}
           getRowKey={(row) => String(row.mulligans)}
           rows={detail.mulligans}
         />
+        <BottomedCards detail={detail} returnHash={deckRouteHashWithFilters(deckName, filters)} />
       </Section>
 
       <Section
         id="deck-lands"
         title={landProfile ? 'Land Statistics' : 'Land Availability'}
-        description={
-          landProfile
-            ? `Across ${landProfile.classified_games} classified games`
-            : 'How often this deck had N lands by turn N, and the cost of falling behind.'
-        }
+        description={landProfile ? `Across ${landProfile.classified_games} classified games` : undefined}
       >
         {landProfile ? (
           <>
@@ -1476,34 +1403,14 @@ export function DeckDetailPage({
               />
             </section>
             <div className="section-heading">
-              <div>
-                <h3>Land Availability</h3>
-                <p className="section-description">
-                  How often this deck had N lands by turn N, and the cost of falling behind.
-                </p>
-              </div>
+              <h3>Land Availability</h3>
             </div>
           </>
         ) : null}
-        <ManaReadinessTable caption="Deck land availability" rows={detail.mana_readiness ?? []} />
+        <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
       </Section>
 
-      <Section
-        id="deck-versions"
-        title="Decklist Changes"
-        description="Each version is a main deck you registered, in play order, with its record and the diff against the previous one. Swaps in games 2 and 3 are not changes; they are listed under Sideboarding (Bo3)."
-      >
-        {(detail.versions ?? []).length > 0 ? (
-          <SortableTable
-            caption="Deck versions"
-            columns={versionColumns}
-            getRowKey={(row) => String(row.version)}
-            initialSort={{ key: 'version', direction: 'asc' }}
-            rows={versionsWithDelta(detail.versions ?? [])}
-          />
-        ) : (
-          <p className="empty-state">No submitted decklists recorded for this deck yet.</p>
-        )}
+      <VersionComparison rows={detail.versions ?? []}>
         {cutCards.length > 0 ? (
           <>
             <div className="section-heading">
@@ -1531,7 +1438,7 @@ export function DeckDetailPage({
               <div>
                 <h3>Sideboarding (Bo3)</h3>
                 <p className="section-description">
-                  Game 1 record vs post-sideboard record across {detail.sideboard.matches}{' '}
+                  Sideboard swaps stay with the original version. Game 1 vs later games across {detail.sideboard.matches}{' '}
                   multi-game {detail.sideboard.matches === 1 ? 'match' : 'matches'}.
                 </p>
               </div>
@@ -1573,10 +1480,11 @@ export function DeckDetailPage({
             ) : null}
           </>
         ) : null}
-      </Section>
+      </VersionComparison>
 
       <Section id="deck-games" title="Recent Games" description="Game length and average turn pace for both players.">
         <SortableTable
+          fit
           caption="Recent games for this deck"
           columns={gameColumnsWithReplay(deckRouteHashWithFilters(deckName, filters))}
           initialSort={{ key: 'started_at', direction: 'desc' }}

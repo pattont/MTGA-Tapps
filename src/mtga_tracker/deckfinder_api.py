@@ -17,7 +17,7 @@ Endpoints (all under /api/deckfinder/):
 - POST variants {provider, format, deck, source_name?}
                                  -> {job} (archetype variants / event decklists)
 - POST surprise {format?}        -> {job} resolving to one random hydrated deck
-- POST card-info {deck_text}     -> {colors, card_info} from Arena's local card DB
+- POST card-info {deck_text}     -> {colors, card_info, crafting} from local databases
 
 A deck that carries its list also carries "colors" (WUBRG letters), worked out
 from the same local card DB; a deck listed without its cards carries the colors
@@ -150,8 +150,8 @@ def _deck_colors(cards: Optional[List[Dict[str, Any]]]) -> Optional[str]:
         return None
 
 
-def _handle_card_info(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """The open deck's colors and each card's mana cost and type.
+def _handle_card_info(payload: Dict[str, Any], db_path: Optional[Path]) -> Dict[str, Any]:
+    """The open deck's colors, mana costs, types and crafting estimate inputs.
 
     Local lookups only (the indexes Deck Manager's dialogs use, kept in
     memory), so opening a deck asks no website for anything.
@@ -162,9 +162,14 @@ def _handle_card_info(payload: Dict[str, Any]) -> Dict[str, Any]:
     cards = _deck_cards(text)
     if not cards:
         return {"colors": None, "card_info": {}}
+    from . import crafting
     from .deck_manager_api import _card_info
 
-    return {"colors": _deck_colors(cards), "card_info": _card_info(cards)}
+    return {
+        "colors": _deck_colors(cards),
+        "card_info": _card_info(cards),
+        "crafting": crafting.inputs(db_path, (card["name"] for card in cards)),
+    }
 
 
 def _deck_from_payload(payload: Dict[str, Any]):
@@ -240,13 +245,6 @@ def _format_percent(value) -> str:
     return f"{value:.2f}%"
 
 
-def _truncate(value: str, limit: int) -> str:
-    value = value.strip()
-    if len(value) <= limit:
-        return value
-    return f"{value[: limit - 3]}..."
-
-
 def _note_value(notes: Optional[str], label: str) -> Optional[str]:
     if not notes:
         return None
@@ -291,13 +289,11 @@ def _is_magic_gg_ranked_decklist(event_name: Optional[str]) -> bool:
 
 def _table_note(
     deck,
-    truncate: bool,
     include_event_name: bool = True,
     source_name: str = "",
 ) -> str:
     if deck.source_site == "aetherhub.com" and source_name.startswith("Creator: "):
-        note = _aetherhub_creator_tags(deck.notes)
-        return _truncate(note, 42) if truncate else note
+        return _aetherhub_creator_tags(deck.notes)
     if deck.source_site == "moxfield.com":
         return deck.event_date or _note_value(deck.notes, "Updated") or "-"
     if deck.source_site == "magic.gg" and _is_magic_gg_ranked_decklist(deck.event_name):
@@ -310,8 +306,9 @@ def _table_note(
         note_parts.extend(_display_note_parts(deck.notes, deck.source_site))
     if not note_parts:
         return "-"
-    note = " | ".join(note_parts).replace("\n", " ").strip()
-    return _truncate(note, 42) if truncate else note
+    # Let the dashboard wrap notes to the space it has. A fixed terminal
+    # width can cut off a weekly change or the player in an event.
+    return " | ".join(note_parts).replace("\n", " ").strip()
 
 
 def _notes_column_label(provider_key: str) -> str:
@@ -345,8 +342,9 @@ def _table_spec(
     show_win_rate = any(deck.win_rate is not None for deck in decks)
     show_matches = any(deck.matches is not None for deck in decks)
     show_placing = any(deck.placing is not None for deck in decks)
-    show_player = provider_key != "tcgplayer" and any(
-        deck.player_name is not None for deck in decks
+    all_creators = provider_key == "moxfield" and not source_name
+    show_player = all_creators or (
+        provider_key != "tcgplayer" and any(deck.player_name is not None for deck in decks)
     )
     show_notes = (
         provider_key not in {"magic_gg", "tcgplayer"}
@@ -354,7 +352,6 @@ def _table_spec(
         else view.show_notes
     )
     date_label = _date_column_label(provider_key, decks)
-    is_magic_gg = provider_key == "magic_gg"
     suppress_event_names = (
         provider_key == "tcgplayer"
         and source_name == "Events"
@@ -372,9 +369,8 @@ def _table_spec(
     if show_placing:
         columns.append({"key": "placing", "label": "Place"})
     if show_player:
-        columns.append(
-            {"key": "player", "label": "Creator" if provider_key == "youtube" else "Player"}
-        )
+        label = "Creator" if all_creators or provider_key == "youtube" else "Player"
+        columns.append({"key": "player", "label": label})
     columns.append({"key": "format", "label": "Format"})
     if show_notes:
         columns.append({"key": "notes", "label": _notes_column_label(provider_key)})
@@ -395,16 +391,19 @@ def _table_spec(
         if show_placing:
             row["placing"] = deck.placing or "-"
         if show_player:
-            row["player"] = deck.player_name or "-"
+            player = _note_value(deck.notes, "Creator") if all_creators else deck.player_name
+            row["player"] = player or "-"
         if show_notes:
             row["notes"] = _table_note(
                 deck,
-                truncate=not is_magic_gg,
                 include_event_name=not suppress_event_names,
                 source_name=source_name,
             )
         if date_label:
-            row["date"] = deck.event_date or "-"
+            # A deck may be published days after the tournament. Keep the
+            # event date intact for opening the event's own decklists.
+            posted = _note_value(deck.notes, "Created") if date_label == "Created" else None
+            row["date"] = posted or deck.event_date or "-"
         cells.append(row)
     return columns, cells
 
@@ -748,7 +747,9 @@ def handle_get(path: str, query: Dict[str, List[str]]) -> Optional[Tuple[int, Di
     return None
 
 
-def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[str, Any]]]:
+def handle_post(
+    path: str, payload: Dict[str, Any], db_path: Optional[Path] = None
+) -> Optional[Tuple[int, Dict[str, Any]]]:
     try:
         if path == "/api/deckfinder/fetch":
             return 200, _handle_fetch(payload)
@@ -759,7 +760,7 @@ def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[
         if path == "/api/deckfinder/surprise":
             return 200, _handle_surprise(payload)
         if path == "/api/deckfinder/card-info":
-            return 200, _handle_card_info(payload)
+            return 200, _handle_card_info(payload, db_path)
     except LookupError as exc:
         return 404, {"error": str(exc)}
     except (ValueError, TypeError) as exc:

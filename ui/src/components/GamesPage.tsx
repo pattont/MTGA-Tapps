@@ -1,3 +1,4 @@
+import { GameSearchForm } from './GameSearchForm';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardList, FileText } from 'lucide-react';
 import {
@@ -169,8 +170,8 @@ export function GamesPage({
   }, [rows]);
 
   const visibleRows = useMemo(
-    () => rowsInView(rows, { quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors }),
-    [filters.colors, filters.deckColors, quickFilter, rows],
+    () => rowsInView(rows, { search: filters.search, quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors }),
+    [filters.colors, filters.deckColors, filters.search, quickFilter, rows],
   );
   // The table: the games in view with each Best-of-3 match as one row, as Recent Games shows them
   // (filtered per game first, then grouped). The Games Report keeps the per-game rows.
@@ -183,7 +184,7 @@ export function GamesPage({
   const loadReportRows = useCallback(
     async (period: GamesReportPeriod, signal: AbortSignal) => {
       const response = await fetchAllGames({ ...filters, days: period.days, since: period.since, until: period.until }, signal);
-      return rowsInView(response.games, { quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors });
+      return rowsInView(response.games, { search: filters.search, quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors });
     },
     [filters, quickFilter],
   );
@@ -277,6 +278,10 @@ export function GamesPage({
             }
           />
         ) : null}
+        {!editing && onFiltersChange && (
+          <GameSearchForm search={filters.search} count={visibleRows.length}
+            apply={(search) => onFiltersChange({ ...filters, search, quick: quickFilter })} />
+        )}
         <div className="list-toolbar">
           <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />
           {editing ? null : (
@@ -350,7 +355,8 @@ export function GamesPage({
             rows={visibleRows}
             scope={{
               deck: filters.deck,
-              formatLabel: quickFilterLabel(quickFilter),
+              formatLabel: filters.search ? [quickFilterLabel(quickFilter), 'Filtered games'].filter(Boolean).join(' · ') : quickFilterLabel(quickFilter),
+              result: filters.search?.result === 'win' || filters.search?.result === 'loss' ? filters.search.result : undefined,
               days: filters.days,
               since: filters.since,
               until: filters.until,

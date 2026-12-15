@@ -9,6 +9,7 @@ feature is usually a check on Windows 11 and in an installed build.
 
 | Detailed plan | Remaining work |
 | --- | --- |
+| [Deck and history features](DECK_AND_HISTORY.md) | First versions built. Remaining work includes affordability filters, card queries, more detailed version comparisons, season highlights, source detection and backup notifications. |
 | [Linux support](linux_implementation.md) | Discovery, controller, overlay, packaging and desktop validation. |
 | [Install discovery](MTGA_INSTALL_DISCOVERY.md) | Editable overrides and evidence-driven platform fallbacks; [current behavior](../MTGA_INSTALL_DISCOVERY.md) is documented separately. |
 | [Windows code signing](CODE_SIGNING.md) | Apply to SignPath Foundation's free open-source signing (application text and eligibility check in the plan; README's Code signing policy is published). After approval: sign the tracker and overlay executables and the setup in `release.yml`, and confirm on Windows that Inno's unpacked setup `.tmp` is signed and passes Smart App Control. |
@@ -38,10 +39,8 @@ feature is usually a check on Windows 11 and in an installed build.
   Native removal must follow a verified local archive; interrupted operations
   must reconcile without repeating a write. The native proof of concept's results
   (`deck-manager/NATIVE_POC.md`, in git history, last in 8bd52b7) are evidence, not a release support claim. [Current behavior](../../README.md#deck-manager-beta) is in the README.
-- **Backup and sync:** An opt-in automatic backup after completed sessions
-  should reuse the existing online SQLite snapshot and `.tappsbackup` format,
-  with bounded retention and visible failure status. Direct cloud APIs need a
-  separate design only if sync-client folders prove insufficient.
+- **Backup and sync:** Scheduled local backups are in the [backup guide](../../README.md#backup--restore).
+  Direct cloud APIs need a separate design only if sync-client folders prove insufficient.
 - **Surveil:** Capture and display surveil choices with the same seat,
   visibility and destination rules as scry. Validate opponent scry attribution
   against more real logs. Until then, surveil columns remain NULL.

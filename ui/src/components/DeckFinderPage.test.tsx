@@ -1,18 +1,19 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
-  hydrateDeckFinderDeck, startDeckFinderFetch,
+  fetchCollectionExportJob, startCollectionScan, fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
+  hydrateDeckFinderDeck, startDeckFinderFetch, startDeckFinderVariants,
   type DeckFinderDeck, type DeckFinderJobStatus, type DeckFinderProvider, type DeckFinderView,
 } from '../api';
 import { fetchDeckLibrary, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob } from '../deckManagerApi';
 import { DeckFinderPage } from './DeckFinderPage';
+import { formatDateTime } from '../format';
 import { exportedDeckName } from '../deckFinderName';
 
 vi.mock('../deckManagerApi', () => ({ fetchDeckLibrary: vi.fn().mockResolvedValue({ collections: [], decks: [] }), importManagedDeck: vi.fn(), addDeckToArena: vi.fn(), fetchNativeDeckStatus: vi.fn(), fetchNativeDeckJob: vi.fn() }));
 
 vi.mock('../api', () => ({
-  fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
+  fetchCollectionExportJob: vi.fn(), startCollectionScan: vi.fn(), fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
   fetchDeckFinderSources: vi.fn(), hydrateDeckFinderDeck: vi.fn(),
   startDeckFinderFetch: vi.fn(), startDeckFinderSurprise: vi.fn(),
   startDeckFinderVariants: vi.fn(),
@@ -63,7 +64,206 @@ async function chooseCreator(name = 'Hello Good Game') {
   fireEvent.click(within(creators).getByRole('button', { name }));
 }
 
+describe('Deck Finder results across providers', () => {
+  const rankedView = { ...view, columns: [{ key: 'index', label: '#' }, ...view.columns] };
+  function row(name: string, date: string | null, index: number) {
+    return { ...deck, name, event_date: date, source_url: 'https://example.com/' + index,
+      deck_text: 'Deck\n60 Island', cells: { index: String(index) } };
+  }
+
+  it('opens the newest deck across pages and resets a manual sort on the next list', async () => {
+    const decks = Array.from({ length: 15 }, (_, i) => row('A' + i, '12/31/2025', i + 1));
+    decks.push(row('Z new', '2026-01-01', 16));
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks, view: rankedView });
+    const key = 'mtga-table-sort:Deck Finder results';
+    sessionStorage.setItem(key, JSON.stringify({ key: 'name', direction: 'asc' }));
+    try {
+      render(<DeckFinderPage />);
+      await chooseCreator();
+      const first = () => within(screen.getByRole('table')).getAllByRole('row')[1];
+      await screen.findByRole('heading', { name: 'Z new' });
+      expect(first()).toHaveTextContent('1Z new');
+      expect(within(first()).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Deck' }));
+      expect(first()).toHaveTextContent('A0');
+      fireEvent.click(screen.getByRole('button', { name: 'Sloth' }));
+      await screen.findByRole('heading', { name: 'Sloth Decks' });
+      expect(first()).toHaveTextContent('1Z new');
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  });
+
+  it('preserves undated archetype ranks and orders variants by date with stable ties', async () => {
+    const parent = { ...youtube, key: 'untapped', display_name: 'untapped.gg', uses_source_picker: false };
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([parent]);
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({
+      done: true, decks: [row('Zoo', null, 1), row('Aggro', null, 2)],
+      view: { ...rankedView, selection_action: 'variants' },
+    });
+    vi.mocked(startDeckFinderVariants).mockResolvedValue({ job: 'variants' });
+    vi.mocked(fetchDeckFinderJob).mockResolvedValue({ status: 'done', view: rankedView, decks: [
+      row('Unknown', null, 1), row('Older', 'December 31, 2025', 2),
+      row('Winner', 'January 2, 2026', 3), row('Finalist', '01/02/2026', 4),
+      row('Bad date', '02/30/2026', 5),
+    ] });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /untapped.gg/ }));
+    const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+      .map(r => within(r).getByRole('button').textContent);
+    const zoo = await screen.findByRole('button', { name: 'Zoo' });
+    expect(names()).toEqual(['Zoo', 'Aggro']);
+    fireEvent.click(zoo);
+    await screen.findByRole('heading', { name: 'Winner' });
+    expect(names()).toEqual(['Winner', 'Finalist', 'Older', 'Unknown', 'Bad date']);
+  });
+
+  it.each(['moxfield', 'aetherhub', 'tcgplayer'])('uses the %s creator as the heading', async (key) => {
+    const creator = { ...sources[0], name: key === 'moxfield' ? 'Alex' : 'Creator: Alex', label: 'Alex' };
+    const provider = {
+      ...youtube, key, display_name: key + '.com', source_picker_title: key === 'moxfield' ? 'Creators' : 'Sources',
+      creators: key === 'aetherhub' ? [creator] : [],
+    };
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([provider]);
+    vi.mocked(fetchDeckFinderSources).mockResolvedValue(key === 'aetherhub' ? sources : [creator, sources[1]]);
+    const listed = { ...deck, player_name: 'Alex', cells: { player: 'Alex', format: 'Standard' } };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view: { ...view, title: 'Deck Results' } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(provider.display_name) }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alex' }));
+    const results = await screen.findByRole('region', { name: 'Deck results' });
+    expect(within(results).getByRole('heading', { name: 'Alex Decks' })).toBeVisible();
+    expect(within(results).getByRole('table')).not.toHaveTextContent('Alex');
+    expect(within(results).getByRole('complementary')).not.toHaveTextContent('Alex');
+  });
+
+  it('keeps mixed creator names and shows the Moxfield update date once', async () => {
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([{ ...youtube, key: 'moxfield', display_name: 'moxfield.com', allow_all_sources: true }]);
+    const listed = { ...deck, event_date: '12/14/2026', cells: { player: 'Alex', format: 'Standard', notes: '12/14/2026' } };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view: { ...view, title: 'Deck Results' } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /moxfield.com/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^All \(/ }));
+    const table = await screen.findByRole('table');
+    expect(table).toHaveTextContent('Standard · Alex');
+    expect(table.textContent?.match(/12\/14\/2026/g)).toHaveLength(1);
+  });
+
+  it('distinguishes TCGplayer sections with the same URL', async () => {
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([{ ...youtube, key: 'tcgplayer', display_name: 'tcgplayer.com', source_picker_title: 'Sections' }]);
+    vi.mocked(fetchDeckFinderSources).mockResolvedValue(['Trending Decks', 'Latest Decks'].map(name => ({ ...sources[0], name })));
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [deck], view: { ...view, title: 'Latest Decks' } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /tcgplayer.com/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Latest Decks' }));
+    expect(await screen.findByRole('heading', { name: 'Latest Decks' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Trending Decks' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Latest Decks' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows AetherHub meta notes, matches and tournament results without repeating the date', async () => {
+    const provider = { ...youtube, key: 'aetherhub', display_name: 'aetherhub.com', source_picker_title: 'Sources' };
+    vi.mocked(fetchDeckFinderProviders).mockResolvedValue([provider]);
+    vi.mocked(fetchDeckFinderSources).mockResolvedValue([{ ...sources[0], name: 'Tournament' }]);
+    const notes = '8.09% of Metagame | Weekly change: 0.16%';
+    const meta = { ...deck, source_site: provider.display_name, cells: { format: 'Standard / Bo1', notes, matches: '1466' } };
+    const event = {
+      ...meta, name: 'Test deck', source_url: 'https://example.com/event', event_name: 'Cup 12/14/2026',
+      event_date: '12/14/2026', notes: '1st - Alex | 90 participants',
+      cells: { format: 'Standard / Bo3', notes: 'Cup 12/14/2026 | 1st - Alex | 90 participants', date: '12/14/2026' },
+    };
+    const columns = [...view.columns, { key: 'matches', label: 'Matches', numeric: true }];
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [meta, event], view: { ...view, title: 'Deck Results', columns } });
+    render(<DeckFinderPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /aetherhub.com/ }));
+    const table = await screen.findByRole('table');
+    expect(table).toHaveTextContent('Standard / Bo1 · ' + notes);
+    expect(table).toHaveTextContent('1466');
+    expect(table).toHaveTextContent('1st - Alex · Cup');
+    expect(table.textContent?.match(/12\/14\/2026/g)).toHaveLength(1);
+  });
+});
+
 describe('YouTube Deck Finder', () => {
+  it('shows the creator once in the heading and automatically shows the last wildcard balance', async () => {
+    const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({
+      done: true, decks: [listed], view: { ...view, helper_text: 'Latest 15 descriptions' },
+    });
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({
+      colors: 'U', card_info: {}, crafting: {
+        collection: { scanned_at: '2026-12-06T14:36:00', owned: { Opt: 0 }, unmapped: 0 },
+        rarities: { Opt: 'common' },
+        inventory: { captured_at: '2026-12-07', wc_common: 3, wc_uncommon: 0, wc_rare: 8, wc_mythic: 5,
+          gold: 0, gems: 0, vault_progress: 0 },
+      },
+    });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    const header = (await screen.findByRole('heading', { name: 'Hello Good Game Decks' })).parentElement!;
+    expect(header.textContent).toBe('Hello Good Game Decks');
+    expect(screen.getByRole('table')).not.toHaveTextContent('Hello Good Game');
+    const calculator = await screen.findByRole('region', { name: 'Deck crafting calculator' });
+    expect(within(calculator).getByText('Wild Cards')).toBeVisible();
+    expect(within(calculator).getByText(`Last scan ${formatDateTime('2026-12-06T14:36:00')}`)).toBeVisible();
+    const common = within(calculator).getByRole('group', { name: 'common wildcards' });
+    expect(common).toHaveTextContent('Need 4 · Have 3');
+    expect(within(common).getByText('1 short')).toBeVisible();
+    expect(within(calculator).getByRole('group', { name: 'rare wildcards' })).toHaveTextContent('Need 0 · Have 8');
+    const balance = within(calculator).getByText(`Wild card balance as of ${formatDateTime('2026-12-07')}`);
+    expect(balance).not.toBeVisible();
+    fireEvent.click(within(calculator).getByText('Details'));
+    expect(balance).toBeVisible();
+    expect(calculator.querySelector('input[type=file]')).toBeNull();
+  });
+
+  it('only scans on request and refreshes the current list when the scan finishes', async () => {
+    const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
+    const facts = { rarities: { Opt: 'common' as const }, scan_platform: 'macos' as const, inventory: null };
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValueOnce({ colors: 'U', card_info: {}, crafting: facts })
+      .mockResolvedValue({ colors: 'U', card_info: {}, crafting: { ...facts,
+        collection: { scanned_at: '2026-12-14', unmapped: 0, owned: { Opt: 3 } },
+      } });
+    const scan = { job: 'job-id', format: 'scan' as const, detail: 'Scanning', file: null,
+      warning: null, unique: null, total: null, duration_seconds: null, error_code: null };
+    vi.mocked(startCollectionScan).mockResolvedValue({ ...scan, state: 'running' });
+    vi.mocked(fetchCollectionExportJob).mockResolvedValue({ ...scan, state: 'done' });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    const calculator = within(await screen.findByRole('region', { name: 'Deck crafting calculator' }));
+    expect(calculator.getByText('Full deck · No scan yet')).toBeVisible();
+    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Cost 4 · Have —');
+    fireEvent.click(calculator.getByText('Wild Cards'));
+    expect(calculator.getByText(/macOS asks for administrator/)).toBeVisible();
+    expect(startCollectionScan).not.toHaveBeenCalled();
+    fireEvent.click(calculator.getByRole('button', { name: 'Scan collection' }));
+    expect(await calculator.findByText(`Last scan ${formatDateTime('2026-12-14')}`)).toBeVisible();
+    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Need 1 · Have —');
+    expect(calculator.getByText(/1× Opt/)).toBeVisible();
+    expect(calculator.getByRole('button', { name: 'Rescan collection' })).toBeVisible();
+    expect(startCollectionScan).toHaveBeenCalledTimes(1);
+    expect(fetchCollectionExportJob).toHaveBeenCalledWith('job-id', expect.any(AbortSignal));
+  });
+
+  it('keeps all 15 names selectable with the format and date below', async () => {
+    const decks = Array.from({ length: 15 }, (_, i) => ({
+      ...deck, name: `Deck ${i + 1} with a long title to fit in one row`, source_url: `${deck.source_url}-${i}`,
+      cells: { index: String(i + 1), format: 'Standard', date: '12/15/2026' },
+    }));
+    const columns = ['index', 'name', 'format', 'date'].map((key) => ({ key, label: key }));
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks, view: { ...view, columns } });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    const table = await screen.findByRole('table', { name: 'Deck Finder results' });
+    expect(within(table).getAllByText('Standard')).toHaveLength(15);
+    expect(within(table).getAllByText('12/15/2026')).toHaveLength(15);
+    const last = within(table).getByRole('button', { name: decks[14].name });
+    expect(last).toHaveAttribute('title', decks[14].name);
+    fireEvent.click(last);
+    await waitFor(() => expect(last).toHaveAttribute('aria-pressed', 'true'));
+  });
+
   it('shows the deck colors beside its name and each card cost, the main deck by type', async () => {
     const listed = { ...deck, colors: 'U', deck_text: 'Deck\n4 Opt (STA) 19\n2 Tolarian Terror\n54 Island\nSideboard\n2 Negate (MOM) 68' };
     vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
@@ -126,7 +326,7 @@ describe('YouTube Deck Finder', () => {
     await chooseCreator();
     const panel = await screen.findByRole('complementary', { name: 'Selected deck' });
     expect(within(panel).getByRole('heading', { name: 'Ramp 5 Lands at Once (HGG)' })).toBeInTheDocument();
-    expect(within(panel).getByText('Hello Good Game · Standard · 60 cards')).toBeInTheDocument();
+    expect(within(panel).getByText('Standard · 60 cards')).toBeInTheDocument();
     expect(within(panel).queryByText('Selected deck')).not.toBeInTheDocument();
     expect(within(panel).queryByText(/card names/)).not.toBeInTheDocument();
     expect(within(panel).getByRole('list', { name: 'Deck cards' })).toHaveTextContent('4Opt56Island');

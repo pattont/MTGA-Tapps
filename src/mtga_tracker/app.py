@@ -81,6 +81,7 @@ class UnifiedLauncher:
         self.tracker: Optional[CardTracker] = None
         self.tracker_thread: Optional[threading.Thread] = None
         self.tracker_error: Optional[Exception] = None
+        self._backup_stop: Optional[threading.Event] = None
         self._stop_requested = threading.Event()
         #: Clear while a tracker session runs on any thread (the background
         #: worker, or the main thread in --no-gui mode); set once it returned.
@@ -246,6 +247,9 @@ class UnifiedLauncher:
         self._set_status("tracker-stopped")
 
     def stop_dashboard(self) -> None:
+        if self._backup_stop is not None:
+            self._backup_stop.set()
+            self._backup_stop = None
         server = self.dashboard_server
         if server is None:
             return
@@ -264,8 +268,11 @@ class UnifiedLauncher:
         """Start the in-app updater (a no-op unless this is a frozen build
         with update checks on). Call after start_dashboard(), never from it:
         tests and tools create launchers freely."""
+        from . import automatic_backup
         from .updater import get_manager
 
+        if self._backup_stop is None:
+            self._backup_stop = automatic_backup.start(self.db_path)
         manager = get_manager()
         manager.configure(
             db_path=self.db_path,

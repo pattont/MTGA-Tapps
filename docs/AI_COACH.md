@@ -758,8 +758,10 @@ With **Deck list** and **Combat & Resources** ticked (both every time the dialog
 offered only when the answer has `deck_list`, one deck, and `interaction`), the PDF adds
 after page 1 the deck list (type tiles, a mana curve, the cards under their types in the
 dashboard's order, the sideboard under its own heading) and Combat & Resources (the deck
-page's groups, labels and old-count line, from `ui/src/combatResources.ts`), on the deck
-list's last page when it fits there, else on a page of its own. The deck page's two mana
+page's groups and labels from `ui/src/combatResources.ts`), on the deck list's last
+page when it fits there, else on a page of its own. Damage averages include only
+games with reliable damage events. The report shows the sample size when it covers
+part of the history and a dash when no reliable figure is available. The deck page's two mana
 rows under Cards are not in the report: the page fills missing costs from Scryfall, which
 the report never asks.
 

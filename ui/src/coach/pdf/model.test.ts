@@ -606,12 +606,22 @@ describe('deck report deck pages', () => {
     expect(model.pageNote).toBe('Pages 2–3: the deck list and Combat & Resources. Page 4: all 19 losses.');
   });
 
-  it('says the damage figures are the old count, with the page’s line', () => {
+  it('omits unreliable damage and keeps life totals without a warning', () => {
     const combat = coachReportModel(coachDeckData(deckList60(), { interaction: interactionProfile('old') }), withPages()).combat!;
-    expect(combat.note).toBe('Damage figures average 31 games counted the old way.');
+    expect(combat.note).toBeNull();
+    const rows = combat.columns[0][2].rows;
+    expect(rows[0].you).toBeNull();
+    expect(rows[0].opp).toBeNull();
+    expect(rows[2].you?.value).toBe('12.9');
     const life = combat.columns[0][2].rows.map((row) => row.label.join(' '));
     expect(life).not.toContain('Life paid');
     expect(life).not.toContain('Damage to creatures & planeswalkers');
+  });
+
+  it('reports the sample size when damage covers a subset of the games', () => {
+    const interaction = { ...interactionProfile(), damage_games: 3 };
+    const combat = coachReportModel(coachDeckData(deckList60(), { interaction }), withPages()).combat!;
+    expect(combat.note).toBe('Damage figures from 3 of 46 games');
   });
 
   it('puts Combat & Resources under a short list, and on its own page for every deck', () => {

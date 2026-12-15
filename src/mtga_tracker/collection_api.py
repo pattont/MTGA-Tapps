@@ -7,6 +7,7 @@ from that cache — so a second export within the cache window skips the scan
 the produced files are written under DATA_DIR/exports and served back by name.
 
 Endpoints:
+- POST /api/collection/scan    {confirm: true}    -> {job} (snapshot only)
 - POST /api/collection/export  {format, refresh?} -> {job}
 - GET  /api/collection/export?job=<id>            -> job status
 - GET  /api/collection/download?file=<name>       -> the exported file
@@ -58,16 +59,21 @@ def _set(job_id: str, **fields: Any) -> None:
             job.update(fields)
 
 
-def _cached_collection() -> Optional[Dict[int, int]]:
+def _cached_collection(db_path: Path) -> Optional[Dict[int, int]]:
     with _SCAN_CACHE_LOCK:
         collection = _SCAN_CACHE["collection"]
-        if collection is not None and (time.monotonic() - _SCAN_CACHE["at"]) < _SCAN_CACHE_TTL:
+        if (
+            collection is not None
+            and _SCAN_CACHE.get("db") == db_path
+            and (time.monotonic() - _SCAN_CACHE["at"]) < _SCAN_CACHE_TTL
+        ):
             return dict(collection)
     return None
 
 
-def _store_collection(collection: Dict[int, int]) -> None:
+def _store_collection(db_path: Path, collection: Dict[int, int]) -> None:
     with _SCAN_CACHE_LOCK:
+        _SCAN_CACHE["db"] = db_path
         _SCAN_CACHE["collection"] = dict(collection)
         _SCAN_CACHE["at"] = time.monotonic()
 
@@ -84,6 +90,8 @@ def start_export(db_path: Optional[Path], fmt: str, *, refresh: bool) -> str:
     job_id = uuid.uuid4().hex
     with _JOBS_LOCK:
         _prune_jobs(now)
+        if any(job["state"] == "running" for job in _JOBS.values()):
+            raise _ExportError("busy", "A collection scan or export is already running.")
         _JOBS[job_id] = {
             "created": now,
             "started_at": time.monotonic(),
@@ -130,14 +138,22 @@ def _run_export(
 ) -> None:
     from . import collection_export as ce
 
-    collection = None if refresh else _cached_collection()
+    from . import backup_api, collection_snapshot, deck_native_api
+
+    db = _resolve_db_path(db_path).expanduser().resolve()
+    collection = None if refresh else _cached_collection(db)
+    fresh = collection is None
     if collection is None:
-        if recorded_game_count(db_path) == 0:
+        if not recorded_game_count(db_path):
             # The scan finds the collection by matching cards the tracker has
             # already seen; with no games it has nothing to match against.
             raise _ExportError("no_games", _ERROR_TEXT["no_games"])
+        if deck_native_api.game_in_progress(db):
+            raise _ExportError("in_game", "Finish your game before scanning your collection.")
+        if backup_api.restore_in_progress() or deck_native_api.job_active():
+            raise _ExportError("busy", "Wait for the current restore or deck transfer to finish.")
         collection = _scan(db_path, progress)
-        _store_collection(collection)
+        scanned_at = datetime.now().isoformat()
     else:
         progress("Using the last scan…")
 
@@ -155,6 +171,32 @@ def _run_export(
             "The scan returned no cards this tool could name — try again with "
             "Arena's Decks tab open.",
         )
+
+    snapshot_warning = None
+    if fresh:
+        if not arena_db_found:
+            snapshot_warning = "Arena’s card database is unavailable. Collection not updated."
+        else:
+            try:
+                collection_snapshot.save(
+                    db, entries, scanned_at, len(collection.keys() - metadata.keys())
+                )
+            except (OSError, ValueError) as error:
+                snapshot_warning = f"Couldn’t save the collection for Deck Finder. {error}"
+            else:
+                _store_collection(db, collection)
+
+    if fmt == "scan":
+        if snapshot_warning:
+            raise _ExportError("snapshot_failed", snapshot_warning)
+        _set(
+            job_id,
+            state="done",
+            detail="Collection updated.",
+            unique=len(entries),
+            total=sum(e.count for e in entries),
+        )
+        return
 
     writer, ext = ce.WRITERS[fmt]
     out_dir = _exports_dir()
@@ -182,7 +224,7 @@ def _run_export(
     with _JOBS_LOCK:
         started = _JOBS.get(job_id, {}).get("started_at")
     duration = round(time.monotonic() - started, 1) if started is not None else None
-    warnings = []
+    warnings = [snapshot_warning] if snapshot_warning else []
     if unresolved_ids:
         warnings.append(
             f"{unresolved_ids:,} of {len(entries):,} cards have no Scryfall ID "
@@ -516,12 +558,24 @@ def _cleanup(path: str) -> None:
 def handle_post(
     path: str, payload: Dict[str, Any], db_path: Optional[Path]
 ) -> Optional[Tuple[int, Dict[str, Any]]]:
-    if path != "/api/collection/export":
+    if path == "/api/collection/scan":
+        from .settings_api import _platform_info
+
+        if payload.get("confirm") is not True:
+            return 400, {"error": "Confirm the collection scan."}
+        if not _platform_info()["collection_export"]:
+            return 409, {"error": "Collection scans require macOS or Windows."}
+        fmt = "scan"
+    elif path == "/api/collection/export":
+        fmt = str(payload.get("format") or "").strip().lower()
+        if fmt not in _VALID_FORMATS:
+            return 400, {"error": f"Unknown format: {fmt!r}"}
+    else:
         return None
-    fmt = str(payload.get("format") or "").strip().lower()
-    if fmt not in _VALID_FORMATS:
-        return 400, {"error": f"Unknown format: {fmt!r}"}
-    job_id = start_export(db_path, fmt, refresh=bool(payload.get("refresh")))
+    try:
+        job_id = start_export(db_path, fmt, refresh=fmt == "scan" or bool(payload.get("refresh")))
+    except _ExportError as exc:
+        return 409, {"error": exc.message}
     return 202, {"job": job_id, **_job_payload(job_id)}
 
 

@@ -204,6 +204,31 @@ describe('DeckDetailPage decklist changes', () => {
     window.history.replaceState(null, '', '#');
   });
 
+  const versions = [1, 2].map(version => ({
+    version, games: 2, wins: 1, losses: 1, win_rate: 50,
+    first_played: `2026-08-0${version}T09:00:00`, last_played: null,
+    added: version === 2 ? ['1x Mouse Mentor'] : [], removed: [],
+  }));
+
+  it.each([0, 1])('omits the comparison with %i registered versions in view', async count => {
+    fetchDetail.mockResolvedValue({ ...DETAIL, versions: versions.slice(0, count) });
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    await screen.findByRole('heading', { name: 'Decklist Changes' });
+    expect(screen.queryByRole('combobox', { name: 'Compare Versions' })).toBeNull();
+  });
+
+  it('compares versions in the Decklist Changes table', async () => {
+    fetchDetail.mockResolvedValue({ ...DETAIL, versions });
+    render(<DeckDetailPage deckName="Boros Mouse" filters={{}} />);
+    const heading = await screen.findByRole('heading', { name: 'Decklist Changes' });
+    const section = within(heading.closest('section')!);
+    const table = section.getByRole('table', { name: 'Deck versions' });
+    expect(section.getByRole('combobox', { name: 'Compare Versions' })).toBeVisible();
+    expect(section.getByText('+1 Mouse Mentor')).toBeVisible();
+    expect(table).toContainElement(section.getByText('+1 Mouse Mentor'));
+    expect(deckNavItems.some(item => item.label === 'Compare Versions')).toBe(false);
+  });
+
   it('lists a card cut from the deck, never one only boarded in for games 2 and 3', async () => {
     fetchDetail.mockResolvedValue({
       ...DETAIL,
@@ -229,7 +254,7 @@ describe('DeckDetailPage decklist changes', () => {
     expect(cut).not.toHaveTextContent('Harbor Warden');
     expect(cut).not.toHaveTextContent('Mouse Mentor');
     expect(
-      screen.getByText(/Swaps in games 2 and 3 are not changes; they are listed under Sideboarding \(Bo3\)\./),
+      screen.getByText(/Sideboard swaps stay with the original version/),
     ).toBeInTheDocument();
   });
 });

@@ -55,21 +55,50 @@ def _rows(conn):
     return {row["deck_name"]: row for row in dashboard._combat_deck_rows(conn, "1=1", [])}
 
 
-def test_a_deck_keeps_its_old_numbers_while_old_games_outnumber_new_ones(tmp_path):
+def test_a_single_reliable_game_supplies_damage_and_pace_only(tmp_path):
     _path, conn = _db(tmp_path)
     for n in range(5):
-        _game(conn, n, "Old Deck", new=False, dealt=32)  # 4 a turn, old way: Aggro
-    for n in range(5, 9):
-        _game(conn, n, "Old Deck", new=True, dealt=4)  # 0.5 a turn, new way
-    row = _rows(conn)["Old Deck"]
-    assert row["damage_basis"] == "old"
-    assert row["damage_games"] == 5
-    assert row["avg_damage_dealt"] == 32
-    assert row["avg_damage_to_permanents"] is None
-    assert row["aggression_profile"] == "Aggro"
+        _game(conn, n, "Mixed", new=False, dealt=32, turns=2, attacks=1)
+    _game(conn, 5, "Mixed", new=True, dealt=4)
+    conn.execute("UPDATE game_participant_stats SET removal_played = 0")
+    row = _rows(conn)["Mixed"]
+    assert row["games"] == 6 and row["damage_games"] == 1
+    assert row["avg_damage_dealt"] == 4
+    assert row["damage_per_turn"] == 0.5
+    assert row["aggression_profile"] == "Control"
+    assert row["avg_attack_steps"] == 1.5
+    profile = dashboard._interaction_deck_profile(conn, "1=1", [])
+    assert profile["damage_games"] == 1
+    assert profile["player"]["damage_dealt"] == profile["opponent"]["damage_taken"] == 4
+    assert profile["player"]["attack_steps"] == 1.5
 
 
-def test_as_many_new_games_as_old_ones_switch_the_deck(tmp_path):
+def test_unreliable_damage_is_missing_but_life_totals_survive(tmp_path):
+    _path, conn = _db(tmp_path)
+    _game(conn, 0, "Legacy", new=False, dealt=32)
+    conn.execute("UPDATE game_participant_stats SET removal_played = 0, life_lost = 7")
+    row = _rows(conn)["Legacy"]
+    assert row["games"] == 1 and row["damage_games"] == 0
+    assert row["aggression_profile"] is None and row["damage_per_turn"] is None
+    assert row["avg_damage_dealt"] is None and row["avg_damage_taken"] is None
+    profile = dashboard._interaction_deck_profile(conn, "1=1", [])
+    assert profile["damage_games"] == 0
+    for key in ("player", "opponent"):
+        assert profile[key]["life_lost"] == 7
+        for column in ("damage_dealt", "damage_taken", "self_damage"):
+            assert profile[key][column] is None
+
+
+def test_real_zero_damage_is_still_known(tmp_path):
+    _path, conn = _db(tmp_path)
+    _game(conn, 0, "Zero", new=True, dealt=0)
+    conn.execute("UPDATE game_participant_stats SET damage_to_permanents = 0")
+    row = _rows(conn)["Zero"]
+    assert row["damage_games"] == 1 and row["avg_damage_dealt"] == 0
+    assert row["damage_per_turn"] == 0 and row["aggression_profile"] == "Control"
+
+
+def test_mixed_deck_keeps_total_games_and_averages_reliable_damage(tmp_path):
     _path, conn = _db(tmp_path)
     for n in range(2):
         _game(conn, n, "Even Deck", new=False, dealt=32)
@@ -82,7 +111,7 @@ def test_as_many_new_games_as_old_ones_switch_the_deck(tmp_path):
     assert row["avg_damage_dealt"] == 12
 
 
-def test_five_new_games_switch_the_deck_to_new_numbers_and_cut_offs(tmp_path):
+def test_reliable_damage_uses_event_based_cutoffs(tmp_path):
     _path, conn = _db(tmp_path)
     for n in range(3):
         _game(conn, n, "Switched", new=False, dealt=32)
@@ -106,7 +135,7 @@ def test_a_deck_with_only_new_games_uses_them_however_few(tmp_path):
     assert row["aggression_profile"] == "Control"
 
 
-def test_wins_and_losses_use_the_basis_of_their_games_together(tmp_path):
+def test_losses_without_reliable_damage_stay_unknown(tmp_path):
     _path, conn = _db(tmp_path)
     for n in range(6):
         _game(conn, n, "Deck", new=True, dealt=10, outcome="win")
@@ -152,3 +181,29 @@ def test_the_game_page_carries_the_new_columns(tmp_path):
     old = dashboard.game_detail(path, "Deck-1")["participant_stats"]
     assert new[0]["damage_to_permanents"] == 2 and new[0]["life_paid"] == 1
     assert old[0]["damage_to_permanents"] is None and old[0]["life_paid"] is None
+    for seat in old:
+        assert seat["damage_dealt"] is None
+        assert seat["damage_taken"] is None
+        assert seat["self_damage"] is None
+        assert seat["attack_steps"] == 4
+    assert new[0]["damage_dealt"] == new[1]["damage_taken"] == 10
+    assert conn.execute(
+        "SELECT damage_dealt FROM game_participant_stats WHERE participant_id = 'Deck-1:player'"
+    ).fetchone() == (20,)
+
+
+def test_missing_damage_columns_on_an_unmigrated_database(tmp_path, monkeypatch):
+    path, conn = _db(tmp_path)
+    _game(conn, 0, "Legacy", new=False, dealt=21)
+    conn.execute("UPDATE game_participant_stats SET removal_played = 0")
+    conn.commit()
+    columns = dashboard._table_columns
+
+    def before_recount(db, table):
+        return columns(db, table) - {"damage_to_permanents", "life_paid"}
+
+    monkeypatch.setattr(dashboard, "_table_columns", before_recount)
+    assert _rows(conn)["Legacy"]["avg_damage_dealt"] is None
+    assert dashboard._combat_split_rows(conn, "1=1", [])[0]["damage_games"] == 0
+    assert dashboard._interaction_deck_profile(conn, "1=1", [])["player"]["self_damage"] is None
+    assert dashboard.game_detail(path, "Legacy-0")["participant_stats"][1]["damage_taken"] is None

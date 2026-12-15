@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameDetail, GameParticipantStatsRow } from '../api';
-import { damageBasisOf, damageCoverage, damageTitle, isNewDamageCount, OLD_DAMAGE_TOOLTIP } from '../damageCount';
+import { damageBasisOf, damageCoverage, damageTitle, isNewDamageCount } from '../damageCount';
+import { damageCell, reliableDamage } from '../deckColumns';
 import { GameDetailPage } from './GameDetailPage';
 
 function stats(role: string, fields: Partial<GameParticipantStatsRow>): GameParticipantStatsRow {
@@ -86,9 +87,8 @@ describe('damage counted the new way or the old way', () => {
     expect(damageCoverage(6, 6)).toBeNull();
     expect(damageTitle({ damage_basis: 'new', damage_games: 6 }, 6)).toBeUndefined();
     expect(damageTitle({ damage_basis: 'new', damage_games: 4 }, 6)).toBe('Damage figures from 4 of 6 games');
-    expect(damageTitle({ damage_basis: 'old', damage_games: 2 }, 6)).toBe(
-      `Damage figures from 2 of 6 games. ${OLD_DAMAGE_TOOLTIP}`,
-    );
+    expect(damageTitle({ damage_basis: 'old', damage_games: 2 }, 6)).toBeUndefined();
+    expect(damageCoverage(0, 6)).toBeNull();
   });
 
   it('shows a new game’s damage to permanents and life paid, and no note', async () => {
@@ -104,12 +104,22 @@ describe('damage counted the new way or the old way', () => {
     expect(screen.queryByText('Old count')).not.toBeInTheDocument();
   });
 
-  it('marks an old game’s numbers with one line, the detail in its tooltip', async () => {
+  it('ignores legacy totals in dashboard cells and sorting, and keeps real zeros', () => {
+    expect(damageCell({ damage_basis: 'old' }, 15)).toBe('—');
+    expect(damageCell({}, 7)).toBe('—');
+    expect(reliableDamage({ damage_basis: 'old' }, 'Aggro')).toBeNull();
+    expect(damageCell({ damage_basis: 'new' }, 0)).toBe('0');
+  });
+
+  it('hides unreliable damage for both seats while preserving life totals', async () => {
     serve(game([stats('player', { damage_dealt: 16 }), stats('opponent', {})]));
     render(<GameDetailPage gameId="g1" />);
-    const note = await screen.findByText('Damage in this game was counted the old way.');
-    expect(note.closest('p')).toHaveAttribute('title', OLD_DAMAGE_TOOLTIP);
-    expect(screen.getByText('Old count')).toBeInTheDocument();
+    const life = within(await screen.findByRole('table', { name: 'Life stats by seat' }));
+    for (const name of ['Damage dealt', 'Damage taken', 'Self damage']) {
+      expect(life.getByRole('row', { name: new RegExp(name) })).toHaveTextContent(`${name}——`);
+    }
+    expect(life.getByRole('row', { name: /Life lost/ })).toHaveTextContent('Life lost44');
+    expect(screen.queryByText(/old count/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Life paid')).not.toBeInTheDocument();
   });
 });

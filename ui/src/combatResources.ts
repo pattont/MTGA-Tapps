@@ -11,7 +11,7 @@
  * fills gaps from Scryfall.
  */
 import type { DeckInteractionProfile, DeckInteractionSide } from './api';
-import { damageBasisOf, type DamageBasis } from './damageCount';
+import { damageBasisOf, isNewDamageCount, type DamageBasis } from './damageCount';
 
 export type InteractionKey = keyof DeckInteractionSide;
 
@@ -163,6 +163,8 @@ export interface InteractionText {
 
 /** One side's cell for a row; `withDrawn` false leaves the drawn average out (the opponent's draws are hidden). */
 export function interactionText(side: DeckInteractionSide | null | undefined, item: InteractionRow, withDrawn = true): InteractionText | null {
+  // The deck page and report can also be opened against an older tracker.
+  if (DAMAGE_KEYS.has(item.key) && !isNewDamageCount(side)) return null;
   const value = side?.[item.key];
   if (value == null) return null;
   if (item.key === 'scry_top' || item.key === 'scry_bottom') {
@@ -172,9 +174,4 @@ export function interactionText(side: DeckInteractionSide | null | undefined, it
   if (item.key === 'land_replacement_pct') return { value: `${value}%`, drawn: null, share: null };
   const drawn = withDrawn && item.drawnKey ? side?.[item.drawnKey] : null;
   return { value: String(value), drawn: drawn == null ? null : String(drawn), share: null };
-}
-
-/** The one line under figures counted the old way (the page's note, the report's too). */
-export function oldDamageText(profile: DeckInteractionProfile): string {
-  return `Damage figures average ${profile.damage_games ?? profile.games_tracked} games counted the old way.`;
 }

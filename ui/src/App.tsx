@@ -1,3 +1,5 @@
+import { SeasonRecap } from './components/SeasonRecap';
+import './historyTools.css';
 import { ChartNoAxesCombined, Flame, HeartCrack, Swords, TrendingDown, Trophy } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -23,6 +25,7 @@ import { ReplayListPage } from './components/ReplayListPage';
 import {
   columnSortLabel,
   damageCell,
+  reliableDamage,
   DECK_SORT_OPTIONS,
   deckColumnsFor,
   deckSortOptionId,
@@ -338,14 +341,14 @@ const combatSplitColumns: Column<CombatSplitRow>[] = [
     key: 'avg_damage_dealt',
     header: 'Dmg Dealt',
     render: (row) => damageCell(row, row.avg_damage_dealt),
-    sortValue: (row) => row.avg_damage_dealt,
+    sortValue: (row) => reliableDamage(row, row.avg_damage_dealt),
     numeric: true,
   },
   {
     key: 'avg_damage_taken',
     header: 'Dmg Taken',
-    render: (row) => damageCell(row, row.avg_damage_taken, false),
-    sortValue: (row) => row.avg_damage_taken,
+    render: (row) => damageCell(row, row.avg_damage_taken),
+    sortValue: (row) => reliableDamage(row, row.avg_damage_taken),
     numeric: true,
   },
   {
@@ -896,7 +899,10 @@ export default function App() {
         heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : reviewRoute ? 'Review' : gamesRoute ? 'All Games' : decksRoute ? 'All Decks' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
-        mainClassName={liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' : undefined}
+        mainClassName={
+          liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' :
+            gamesRoute || decksRoute ? 'list-page-main' : undefined
+        }
       >
         {replayRoute ? (
           replayRoute.gameId ? (
@@ -1344,6 +1350,9 @@ function Dashboard({
         <div className="trend-wrap">
           <RankProgressChart rows={snapshot.rank_progress ?? []} />
         </div>
+        {snapshot.ranked_season_summary && (
+          <SeasonRecap key={snapshot.ranked_season_summary.season_ordinal} season={snapshot.ranked_season_summary.season_ordinal} />
+        )}
         {snapshot.ranked_season_summary ? (
           <section className="metric-grid ranked-metric-grid" aria-label="Season ranked record">
             {rankedMetricCards(snapshot.ranked_season_summary, 'Season Matches')}
@@ -1542,7 +1551,7 @@ function Dashboard({
         title="Habits & Schedule"
         description="When you play and how many games into the day you are, versus how often you win."
       >
-        <div className="overview-analytics">
+        <div className="habits-breakdowns">
           <section className="overview-panel" aria-labelledby="habits-weekday-title">
             <div className="section-heading">
               <div>
@@ -1581,12 +1590,14 @@ function Dashboard({
             </p>
           </div>
         </div>
-        <SortableTable
-          caption="Win rate by game of the day"
-          columns={fatigueColumns}
-          getRowKey={(row) => row.label}
-          rows={snapshot.fatigue ?? []}
-        />
+        <div className="overview-panel">
+          <SortableTable
+            caption="Win rate by game of the day"
+            columns={fatigueColumns}
+            getRowKey={(row) => row.label}
+            rows={snapshot.fatigue ?? []}
+          />
+        </div>
       </Section>
 
       <Section

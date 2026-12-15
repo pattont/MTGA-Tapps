@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Clock, Heart, Hourglass, Pencil, Play, RefreshCw, Repeat, Share2, Timer } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
   type GameShare,
@@ -43,7 +43,6 @@ import { CommanderVersus } from './CommanderPanel';
 import { Section } from './Section';
 import { LifeChart } from './LifeChart';
 import { MetricCard } from './MetricCard';
-import { OldDamageNote } from './OldDamageCount';
 import { isNewDamageCount } from '../damageCount';
 import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
@@ -371,6 +370,9 @@ function formatWholePercent(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : `${Math.round(value)}%`;
 }
 
+// Loading mana costs, editing notes and opening Share leave the event list unchanged.
+const GameTimeline = memo(TimelineList);
+
 export function GameDetailPage({
   gameId,
   backHref = '#overview',
@@ -387,6 +389,13 @@ export function GameDetailPage({
   // Bumped after the opponent deck name is changed: the game is fetched again.
   const [reloadToken, setReloadToken] = useState(0);
   // The note: saved on its own (blur, before asking the AI Coach, on leaving).
+  const timelineReturnHash = gameRouteHash(gameId, backHref, 'game-timeline');
+  const timelineReplayHref = useCallback(
+    (row: GameTimelineRow) => typeof row.id === 'number'
+      ? replayRouteHash(gameId, { row: row.id, returnHash: timelineReturnHash })
+      : null,
+    [gameId, timelineReturnHash],
+  );
   const notes = useGameNote(gameId);
   const loadNotes = notes.load;
   // The note as last saved here: the payload catches up on its next refresh.
@@ -621,6 +630,8 @@ export function GameDetailPage({
     const replaced = stats.lands_replaced;
     return {
       ...stats,
+      // An older server may still return unreliable damage totals.
+      ...(!isNewDamageCount(stats) && { damage_dealt: null, damage_taken: null, self_damage: null }),
       scry_top: withScryShare(stats.scry_top, stats.scry_top, stats.scry_bottom),
       scry_bottom: withScryShare(stats.scry_bottom, stats.scry_top, stats.scry_bottom),
       removal_played: withDrawn(stats.removal_played, stats.removal_drawn),
@@ -678,7 +689,7 @@ export function GameDetailPage({
     {
       title: 'Life',
       // A game counted from Arena's damage events alone (migration 42) has
-      // damage to permanents and life paid; an older one keeps its numbers.
+      // damage to permanents and life paid.
       rows: newDamageCount
         ? [
             ['Damage dealt', 'damage_dealt'],
@@ -851,15 +862,8 @@ export function GameDetailPage({
         (row) => row.turn_number === null || row.turn_number === undefined || visibleDrawTurns.has(row.turn_number),
       )
     : detail.drawn;
-  const timelineReturnHash = gameRouteHash(gameId, backHref, 'game-timeline');
   const currentGameHash = gameRouteHash(gameId, backHref);
   const replayAvailable = replayState(detail.game.replay) !== 'unavailable';
-  const timelineReplayHref = replayAvailable
-    ? (row: GameTimelineRow) =>
-        typeof row.id === 'number'
-          ? replayRouteHash(detail.game.game_id, { row: row.id, returnHash: timelineReturnHash })
-          : null
-    : undefined;
   const matchGames = detail.match_games ?? [];
   const matchWins = matchGames.filter((game) => game.outcome === 'win').length;
   const matchLosses = matchGames.filter((game) => game.outcome === 'loss').length;
@@ -1146,9 +1150,6 @@ export function GameDetailPage({
         ) : (
           <p className="empty-state">No combat stats recorded for this game.</p>
         )}
-        {detail.participant_stats.length > 0 && !newDamageCount ? (
-          <OldDamageNote>Damage in this game was counted the old way.</OldDamageNote>
-        ) : null}
       </Section>
 
       <Section id="game-life" title="Life Totals" description="Life-total changes captured from the game timeline.">
@@ -1367,12 +1368,12 @@ export function GameDetailPage({
         title="Timeline"
         description="Turn-by-turn play history captured from the tracker log."
       >
-        <TimelineList
+        <GameTimeline
           cardReturnHash={timelineReturnHash}
           highlightTurn={timelineTurn}
           rows={detail.timeline}
           timings={detail.turns}
-          replayHref={timelineReplayHref}
+          replayHref={replayAvailable ? timelineReplayHref : undefined}
         />
         <div className={`timeline-end timeline-end-${detail.game.outcome ?? 'unknown'}`}>
           <strong>

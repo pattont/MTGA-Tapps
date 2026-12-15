@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, Optional, Tuple
 
-from . import backup
+from . import automatic_backup, backup
 
 Response = Tuple[int, Dict[str, Any]]
 
@@ -39,7 +39,8 @@ def _restore_in_flight() -> Iterator[None]:
     with _RESTORES_LOCK:
         _RESTORES_ACTIVE += 1
     try:
-        yield
+        with automatic_backup.OPERATION:
+            yield
     finally:
         with _RESTORES_LOCK:
             _RESTORES_ACTIVE -= 1
@@ -84,6 +85,8 @@ def handle_post(
     before_swap: Any = None,
 ) -> Optional[Response]:
     try:
+        if path == "/api/backup/schedule":
+            return 200, automatic_backup.configure(db_path, payload)
         if path == "/api/settings/backup":
             folder = backup.set_backup_folder(payload.get("folder"))
             return 200, {"folder": folder}

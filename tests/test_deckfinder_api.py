@@ -120,6 +120,44 @@ assert not deckfinder_api._JOBS and not deckfinder_api._CACHE
     assert result.returncode == 0, result.stderr
 
 
+def test_dashboard_preserves_long_notes_and_labels_mixed_creator_rows(stub_provider):
+    view = stub_provider.result_view_config()
+    note = "12.25% of Metagame | Weekly change: +10.50 percentage points"
+    deck = DeckEntry(
+        name="Orzhov",
+        source_site="aetherhub.com",
+        source_url="https://example.invalid/1",
+        format_label="Standard / Bo1",
+        notes=note,
+    )
+    stub_provider.key = "aetherhub"
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], view)
+    assert rows[0]["notes"] == note
+
+    stub_provider.key = "moxfield"
+    deck = DeckEntry(
+        name="Ramp",
+        source_site="moxfield.com",
+        source_url="https://example.invalid/2",
+        format_label="Standard",
+        notes="Creator: Alex | Updated: 12/14/2026",
+    )
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], view)
+    assert rows[0]["player"] == "Alex"
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], view, "Alex")
+    assert "player" not in rows[0]
+
+
+def test_tcgplayer_lists_the_posting_date_before_the_event_date(stub_provider):
+    stub_provider.key = "tcgplayer"
+    deck = DeckEntry(
+        "Ramp", "tcgplayer.com", "url", "Standard",
+        event_date="12/31/2025", notes="Created: 01/02/2026",
+    )
+    _, rows = deckfinder_api._table_spec(stub_provider, [deck], stub_provider.result_view_config())
+    assert rows[0]["date"] == "01/02/2026"
+
+
 def test_fetch_runs_as_job_then_serves_from_cache(stub_provider):
     status, body = deckfinder_api.handle_post(
         "/api/deckfinder/fetch", {"provider": "stub", "format": "bo1"}
@@ -250,10 +288,19 @@ def test_a_list_overrides_the_colors_a_site_listed(local_card_db):
     assert deckfinder_api._serialize_deck(opened)["colors"] == "G"
 
 
-def test_card_info_answers_colors_and_costs_from_the_local_card_db(local_card_db):
+def test_card_info_answers_colors_and_costs_from_the_local_card_db(
+    local_card_db, tmp_path, monkeypatch
+):
+    from mtga_tracker import collection_api
+
+    monkeypatch.setattr(collection_api, "_arena_card_db_path", lambda: None)
     text = "Deck\n4 Stub Bear (FDN) 123\n20 Forest\n\nSideboard\n2 Other Card"
-    status, body = deckfinder_api.handle_post("/api/deckfinder/card-info", {"deck_text": text})
+    status, body = deckfinder_api.handle_post(
+        "/api/deckfinder/card-info", {"deck_text": text}, tmp_path / "empty"
+    )
     assert status == 200
+    facts = body.pop("crafting")
+    assert facts["collection"] is None and not facts["rarities"]
     assert body == {
         "colors": "G",
         "card_info": {"Stub Bear": {"mana_cost": "{1}{G}", "mana_value": 2, "type": "Creature"}},

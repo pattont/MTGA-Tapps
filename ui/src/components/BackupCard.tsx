@@ -8,6 +8,8 @@ import {
   restoreBackup,
   revealBackup,
   saveBackupFolder,
+  saveBackupSchedule,
+  type BackupSchedule,
   type BackupFile,
   type BackupMergeResult,
   type BackupPreview,
@@ -78,6 +80,19 @@ export function BackupCard() {
       setFolder(refreshed.folder ?? '');
     } catch (exc) {
       setError(message(exc, 'Could not save the folder'));
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function changeSchedule(frequency: BackupSchedule['frequency'], keep: number) {
+    setFolderBusy(true);
+    setError(null);
+    try {
+      const automatic = await saveBackupSchedule(frequency, keep);
+      setStatus((current) => current && { ...current, automatic });
+    } catch (exc) {
+      setError(message(exc, 'Could not save the schedule'));
     } finally {
       setFolderBusy(false);
     }
@@ -204,6 +219,7 @@ export function BackupCard() {
   const described = preview ? describePreview(preview) : null;
   const confirmOk = !preview?.requires_confirm || confirmText.trim() === 'REPLACE';
   const backups = status.backups;
+  const schedule = status.automatic;
 
   return (
     <div className="backup-card">
@@ -215,6 +231,8 @@ export function BackupCard() {
           <>
             last backed up {formatDateTime(status.last_backup.at)} ({plural(status.last_backup.games, 'game')})
           </>
+        ) : schedule?.last ? (
+          <>last automatic backup {schedule.last}</>
         ) : (
           <span className="backup-summary-warn">never backed up</span>
         )}
@@ -261,6 +279,33 @@ export function BackupCard() {
           up on your other computers automatically. The folder is created with your first backup.
         </p>
       </div>
+
+      {schedule && <div className="history-tool">
+        <strong>Automatic backups</strong>
+        <div className="history-controls">
+          <label>Schedule
+            <select value={schedule.frequency} disabled={folderBusy || !status.folder || folder.trim() !== status.folder}
+              onChange={(event) => void changeSchedule(event.target.value as BackupSchedule['frequency'], schedule.keep)}>
+              <option value="off">Off</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+            </select>
+          </label>
+          {schedule.frequency !== 'off' && <label>Keep newest
+            <select value={schedule.keep} disabled={folderBusy}
+              onChange={(event) => void changeSchedule(schedule.frequency, Number(event.target.value))}>
+              {[7, 14, 30].map((n) => <option value={n} key={n}>{n} automatic backups</option>)}
+            </select>
+          </label>}
+        </div>
+        <p>The desktop app checks while idle and catches up after a missed day. It excludes API keys and verifies each archive before removing older automatic copies. Changing folders turns the schedule off.</p>
+        {schedule.frequency !== 'off' && <p role="status">
+          {schedule.last ? `Last verified on ${schedule.last}.` : 'Waiting for the first verified backup.'}
+          {' '}<button type="button" className="deck-neutral-button" disabled={folderBusy}
+            onClick={() => void fetchBackupStatus().then(setStatus).catch(() => setError('Could not refresh backup status'))}>Refresh status</button>
+        </p>}
+        {schedule.error && <p role="alert">Automatic backup problem · {schedule.error}</p>}
+      </div>}
 
       <div className="backup-actions">
         <button
