@@ -2687,98 +2687,47 @@ def _mana_readiness_rows(
     return rows
 
 
-#: A deck's damage averages and profile use its games counted from
-#: DamageDealt alone (migration 42) once it has this many of them, or at least
-#: as many of them as old ones; otherwise its games counted the old way, with
-#: the old cut-offs. The two kinds of game are never averaged together.
-DAMAGE_NEW_MIN_GAMES = 5
-
-#: Profile cut-offs on damage dealt per one of the player's own turns:
-#: (Aggro at or above, Aggro at or above within 5.5 turns, Control at or below,
-#: Control at or below when attacking on at most a fifth of turns). The new
-#: number is damage to the opposing player only, about 0.43 of the old one
-#: on the recounted games; these give every deck with 5 or more recounted
-#: games the profile the old cut-offs gave it over its old numbers.
-PROFILE_CUTOFFS = {
-    "old": (3.2, 2.9, 2.4, 2.7),
-    "new": (1.4, 1.25, 1.0, 1.15),
-}
+#: Damage to the opposing player per own turn. The second Aggro threshold
+#: applies through 5.5 turns, the second Control threshold through 20% attacks.
+PROFILE_CUTOFFS = (1.4, 1.25, 1.0, 1.15)
 
 
-def _damage_marker(conn: sqlite3.Connection, alias: str = "s") -> str:
+def _damage_marker(columns: Set[str], alias: str = "s") -> str:
     """SQL true for a game counted the new way; false on a database the
     tracker has not migrated (the dashboard never migrates)."""
-    if "damage_to_permanents" in _table_columns(conn, "game_participant_stats"):
+    if "damage_to_permanents" in columns:
         return f"{alias}.damage_to_permanents IS NOT NULL"
     return "0"
 
 
-def _damage_basis_sql(marker: str, damage_to_permanents: str) -> str:
-    """Per-kind damage averages for one group of games (see ``_pick_damage_basis``)."""
-    parts = []
-    for kind, test in (("new", marker), ("old", f"NOT ({marker})")):
-        parts.extend(
-            [
-                f"SUM(CASE WHEN {test} THEN 1 ELSE 0 END) AS {kind}_damage_games",
-                f"ROUND(AVG(CASE WHEN {test} THEN s.damage_dealt END), 1) AS {kind}_damage_dealt",
-                f"ROUND(AVG(CASE WHEN {test} THEN s.damage_taken END), 1) AS {kind}_damage_taken",
-                # Rounded as the averages always were, so a deck on the old
-                # basis keeps exactly the pace and profile it had.
-                f"ROUND(AVG(CASE WHEN {test} THEN s.attack_steps END), 1)"
-                f" AS {kind}_attack_steps",
-                f"ROUND(AVG(CASE WHEN {test} THEN g.player_turns END), 1)"
-                f" AS {kind}_player_turns",
-            ]
-        )
-    parts.append(
-        f"ROUND(AVG(CASE WHEN {marker} THEN {damage_to_permanents} END), 1)"
-        " AS new_damage_to_permanents"
-    )
-    return ",\n              ".join(parts)
+def _damage_averages_sql(marker: str) -> str:
+    """Only event-based games contribute to damage and its pace denominators.
+
+    Keep damage_basis for clients that also read older server responses.
+    A sample of zero means unknown damage, even if the stored totals are zero.
+    """
+    permanents = "s.damage_to_permanents" if marker != "0" else "NULL"
+    return f"""
+              'new' AS damage_basis,
+              COUNT(CASE WHEN {marker} THEN 1 END) AS damage_games,
+              ROUND(AVG(CASE WHEN {marker} THEN s.damage_dealt END), 1) AS avg_damage_dealt,
+              ROUND(AVG(CASE WHEN {marker} THEN s.damage_taken END), 1) AS avg_damage_taken,
+              ROUND(AVG({permanents}), 1) AS avg_damage_to_permanents"""
 
 
-def _damage_basis_of(row: Dict[str, Any]) -> str:
-    """ "new" once a row has DAMAGE_NEW_MIN_GAMES games counted the new way,
-    or at least as many of them as old ones; else "old"."""
-    new_games = int(row.get("new_damage_games") or 0)
-    old_games = int(row.get("old_damage_games") or 0)
-    if new_games >= DAMAGE_NEW_MIN_GAMES or (new_games and new_games >= old_games):
-        return "new"
-    return "old"
-
-
-def _pick_damage_basis(row: Dict[str, Any], basis: Optional[str] = None) -> None:
-    """Set a row's damage averages and profile from one kind of game only
-    (``basis``, else ``_damage_basis_of``); the per-kind helper columns are
-    removed."""
-    basis = basis or _damage_basis_of(row)
-    new_games = int(row.pop("new_damage_games", 0) or 0)
-    old_games = int(row.pop("old_damage_games", 0) or 0)
-    picked = {
-        key: row.get(f"{basis}_{key}")
-        for key in ("damage_dealt", "damage_taken", "attack_steps", "player_turns")
-    }
-    damage_to_permanents = row.pop("new_damage_to_permanents", None)
-    for kind in ("new", "old"):
-        for key in ("damage_dealt", "damage_taken", "attack_steps", "player_turns"):
-            row.pop(f"{kind}_{key}", None)
-    row["damage_basis"] = basis
-    row["damage_games"] = new_games if basis == "new" else old_games
-    row["avg_damage_dealt"] = picked["damage_dealt"]
-    row["avg_damage_taken"] = picked["damage_taken"]
-    row["avg_damage_to_permanents"] = damage_to_permanents if basis == "new" else None
+def _set_aggression_profile(row: Dict[str, Any]) -> None:
     # Aggression is judged by damage pace (damage dealt per one of your
     # turns), not attack frequency: decks that close games through burn or
     # a few big swings attack on well under half their turns but are still
     # aggressive, while grindy decks can attack often and slowly.
-    turns = picked["player_turns"] or 0
-    damage = picked["damage_dealt"] or 0
-    attacks = picked["attack_steps"] or 0
-    damage_per_turn = (damage / turns) if turns else None
-    attacks_per_turn = (attacks / turns) if turns else 0
-    row["damage_per_turn"] = round(damage_per_turn, 2) if damage_per_turn else None
-    aggro, aggro_short, control, control_passive = PROFILE_CUTOFFS[basis]
-    if damage_per_turn is None or not row["damage_games"]:
+    turns = row.pop("damage_player_turns") or 0
+    attacks = row.pop("damage_attack_steps") or 0
+    damage = row["avg_damage_dealt"]
+    damage_per_turn = damage / turns if turns and damage is not None else None
+    attacks_per_turn = attacks / turns if turns else 0
+    row["damage_per_turn"] = round(damage_per_turn, 2) if damage_per_turn is not None else None
+    aggro, aggro_short, control, control_passive = PROFILE_CUTOFFS
+    if damage_per_turn is None:
         row["aggression_profile"] = None
     elif damage_per_turn >= aggro or (damage_per_turn >= aggro_short and turns <= 5.5):
         row["aggression_profile"] = "Aggro"
@@ -2798,11 +2747,10 @@ def _combat_deck_rows(
     No row cap: the Decks table joins these by name, and a cap (this used to
     stop at 40 decks) silently blanked the Profile and combat columns for
     every deck past it — a player with many small decks saw dashes on rows
-    with plenty of games. Damage averages and the profile come from one kind
-    of game only (``_pick_damage_basis``).
+    with plenty of games. Only the damage figures and profile
+    exclude games without reliable damage events.
     """
-    marker = _damage_marker(conn)
-    to_permanents = "s.damage_to_permanents" if marker != "0" else "NULL"
+    marker = _damage_marker(_table_columns(conn, "game_participant_stats"))
     rows = _dict_rows(
         conn.execute(
             f"""
@@ -2812,7 +2760,9 @@ def _combat_deck_rows(
               SUM(g.outcome = 'win') AS wins,
               SUM(g.outcome = 'loss') AS losses,
               ROUND(100.0 * SUM(g.outcome = 'win') / NULLIF(SUM(g.outcome IN ('win', 'loss')), 0), 1) AS win_rate,
-              {_damage_basis_sql(marker, to_permanents)},
+              {_damage_averages_sql(marker)},
+              ROUND(AVG(CASE WHEN {marker} THEN s.attack_steps END), 1) AS damage_attack_steps,
+              ROUND(AVG(CASE WHEN {marker} THEN g.player_turns END), 1) AS damage_player_turns,
               ROUND(AVG(s.attack_steps), 1) AS avg_attack_steps,
               ROUND(1.0 * SUM(s.attacking_creatures) / NULLIF(SUM(s.attack_steps), 0), 2) AS attackers_per_attack,
               SUM(s.attackers_lost) AS attackers_lost,
@@ -2831,7 +2781,7 @@ def _combat_deck_rows(
         )
     )
     for row in rows:
-        _pick_damage_basis(row)
+        _set_aggression_profile(row)
         attackers_lost = int(row.get("attackers_lost") or 0)
         blockers_lost = int(row.get("blockers_lost") or 0)
         row["trade_ratio"] = round(blockers_lost / attackers_lost, 2) if attackers_lost else None
@@ -2885,11 +2835,15 @@ _INTERACTION_STAT_COLUMNS = (
 )
 
 
-#: Columns whose meaning changed with migration 42: averaged over one kind of
-#: game only (``DAMAGE_NEW_MIN_GAMES``).
-_DAMAGE_STAT_COLUMNS = ("damage_dealt", "damage_taken", "self_damage")
-#: Columns only games counted the new way have.
-_NEW_DAMAGE_STAT_COLUMNS = ("damage_to_permanents", "life_paid")
+#: Only these values require Arena's damage events. Life lost and life gained
+#: are measured independently from life totals across the entire history.
+_DAMAGE_STAT_COLUMNS = (
+    "damage_dealt",
+    "damage_taken",
+    "self_damage",
+    "damage_to_permanents",
+    "life_paid",
+)
 
 
 def _interaction_deck_profile(
@@ -2906,32 +2860,17 @@ def _interaction_deck_profile(
     # A column added by a migration the tracker has not run on this database
     # yet reads as NULL (a dash), never as an error.
     present = _table_columns(conn, "game_participant_stats")
-    # The damage columns never average games counted the old way with games
-    # counted from DamageDealt alone (migration 42): both are read here and
-    # one is kept below, by the player's row (both seats are recounted
-    # together).
-    marker = _damage_marker(conn)
-    select_parts.append(f"SUM(CASE WHEN {marker} THEN 1 ELSE 0 END) AS new_damage_games")
-    select_parts.append(f"SUM(CASE WHEN NOT ({marker}) THEN 1 ELSE 0 END) AS old_damage_games")
+    marker = _damage_marker(present)
+    select_parts.append(f"COUNT(CASE WHEN {marker} THEN 1 END) AS damage_games")
     for prefix, alias in (("p", "s"), ("o", "os")):
+        test = marker if alias == "s" else f"{marker} AND {_damage_marker(present, alias)}"
         for column in _INTERACTION_STAT_COLUMNS:
             value = f"{alias}.{column}" if column in present else "NULL"
             if column in _DAMAGE_STAT_COLUMNS:
-                for kind, test in (("new", marker), ("old", f"NOT ({marker})")):
-                    select_parts.append(
-                        f"ROUND(AVG(CASE WHEN {test} THEN {value} END), 2)"
-                        f" AS {kind}_{prefix}_{column}"
-                    )
-                continue
-            if column in _NEW_DAMAGE_STAT_COLUMNS:
-                select_parts.append(
-                    f"ROUND(AVG(CASE WHEN {marker} THEN {value} END), 2) AS {prefix}_{column}"
-                )
-                select_parts.append(
-                    f"SUM(CASE WHEN {marker} AND {value} IS NOT NULL THEN 1 ELSE 0 END)"
-                    f" AS {prefix}_{column}_known"
-                )
-                continue
+                # Both seats are recounted together. Guard partial records too.
+                value = f"CASE WHEN {test} THEN {value} END"
+                if column in ("damage_to_permanents", "life_paid"):
+                    select_parts.append(f"COUNT({value}) AS {prefix}_{column}_known")
             select_parts.append(f"ROUND(AVG({value}), 2) AS {prefix}_{column}")
         other = "os" if alias == "s" else "s"
         select_parts.append(f"ROUND(AVG({other}.spells_countered), 2) AS {prefix}_counters_landed")
@@ -2969,15 +2908,10 @@ def _interaction_deck_profile(
     if not rows or not int(rows[0].get("games_tracked") or 0):
         return None
     row = rows[0]
-    basis = _damage_basis_of(row)
-    new_games = int(row.get("new_damage_games") or 0)
     for prefix in ("p", "o"):
-        for column in _DAMAGE_STAT_COLUMNS:
-            row[f"{prefix}_{column}"] = row.get(f"{basis}_{prefix}_{column}")
-        for column in _NEW_DAMAGE_STAT_COLUMNS:
-            # Old basis: not shown. Life paid is not known on some recounted
-            # games; an average over the rest would read as "never paid".
-            if basis == "old" or int(row.get(f"{prefix}_{column}_known") or 0) < new_games:
+        for column in ("damage_to_permanents", "life_paid"):
+            # Life paid can remain unknown even after a successful recount.
+            if row[f"{prefix}_{column}_known"] < row["damage_games"]:
                 row[f"{prefix}_{column}"] = None
     side_keys = list(_INTERACTION_STAT_COLUMNS) + [
         "counters_landed",
@@ -2987,8 +2921,8 @@ def _interaction_deck_profile(
     ]
     return {
         "games_tracked": row["games_tracked"],
-        "damage_basis": basis,
-        "damage_games": int(row.get(f"{basis}_damage_games") or 0),
+        "damage_basis": "new",
+        "damage_games": row["damage_games"],
         "games": int(row.get("games") or 0),
         "player": {key: row.get(f"p_{key}") for key in side_keys},
         "opponent": {key: row.get(f"o_{key}") for key in side_keys},
@@ -3074,16 +3008,15 @@ def _deck_mode_splits(match_rows: List[Dict[str, Any]]) -> Optional[Dict[str, An
 def _combat_split_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> List[Dict[str, Any]]:
-    """Aggression aggregates split by game outcome (wins vs losses)."""
-    marker = _damage_marker(conn)
-    to_permanents = "s.damage_to_permanents" if marker != "0" else "NULL"
-    rows = _dict_rows(
+    """Combat aggregates split by game outcome (wins vs losses)."""
+    marker = _damage_marker(_table_columns(conn, "game_participant_stats"))
+    return _dict_rows(
         conn.execute(
             f"""
             SELECT
               CASE WHEN g.outcome = 'win' THEN 'Wins' ELSE 'Losses' END AS split,
               COUNT(*) AS games,
-              {_damage_basis_sql(marker, to_permanents)},
+              {_damage_averages_sql(marker)},
               ROUND(AVG(s.attack_steps), 1) AS avg_attack_steps,
               ROUND(AVG(s.life_gained), 1) AS avg_life_gained,
               ROUND(AVG(s.cards_drawn), 1) AS avg_cards_drawn,
@@ -3099,20 +3032,6 @@ def _combat_split_rows(
             params,
         )
     )
-    # Both rows on the basis of their games together (the same games as the
-    # top-line figures), so wins and losses compare like with like; a row
-    # with no game of that kind shows dashes.
-    basis = _damage_basis_of(
-        {
-            "new_damage_games": sum(int(row.get("new_damage_games") or 0) for row in rows),
-            "old_damage_games": sum(int(row.get("old_damage_games") or 0) for row in rows),
-        }
-    )
-    for row in rows:
-        _pick_damage_basis(row, basis)
-        row.pop("aggression_profile", None)
-        row.pop("damage_per_turn", None)
-    return rows
 
 
 #: SQL tests for the matches of an optional game mode the dashboard hides
@@ -6030,6 +5949,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             "s.damage_to_permanents" if "damage_to_permanents" in stat_columns else "NULL"
         )
         life_paid = "s.life_paid" if "life_paid" in stat_columns else "NULL"
+        damage_known = _damage_marker(stat_columns)
         participant_stats = _dict_rows(
             conn.execute(
                 f"""
@@ -6041,10 +5961,10 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   s.attackers_lost,
                   s.blocking_creatures,
                   s.blockers_lost,
-                  s.damage_dealt,
-                  s.damage_taken,
+                  CASE WHEN {damage_known} THEN s.damage_dealt END AS damage_dealt,
+                  CASE WHEN {damage_known} THEN s.damage_taken END AS damage_taken,
                   s.life_lost,
-                  s.self_damage,
+                  CASE WHEN {damage_known} THEN s.self_damage END AS self_damage,
                   s.life_gained,
                   s.cards_played,
                   s.cards_drawn,
@@ -6077,7 +5997,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   s.scry_top,
                   s.scry_bottom,
                   {damage_to_permanents} AS damage_to_permanents,
-                  {life_paid} AS life_paid
+                  CASE WHEN {damage_known} THEN {life_paid} END AS life_paid
                 FROM game_participant_stats s
                 JOIN participants p ON p.id = s.participant_id
                 WHERE s.game_id = ?

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeckInteractionProfile, DeckInteractionSide } from './api';
-import { DAMAGE_KEYS, interactionGroups, interactionText, oldDamageText, profileGroups, scryShare } from './combatResources';
+import { DAMAGE_KEYS, interactionGroups, interactionText, profileGroups, scryShare } from './combatResources';
 
 const side = (values: Partial<DeckInteractionSide>) => values as DeckInteractionSide;
 
@@ -38,9 +38,10 @@ describe('combat and resources', () => {
     expect(scryShare(null, 1, 1)).toBeNull();
   });
 
-  it('says how many games the old count averages', () => {
-    const profile = { games_tracked: 9, damage_games: 7, player: side({}), opponent: side({}) } as DeckInteractionProfile;
-    expect(oldDamageText(profile)).toBe('Damage figures average 7 games counted the old way.');
-    expect(oldDamageText({ ...profile, damage_games: undefined })).toBe('Damage figures average 9 games counted the old way.');
+  it('keeps life changes even when damage cannot be verified', () => {
+    const life = interactionGroups('old').find((group) => group.title === 'Life')!.rows;
+    const legacy = side({ damage_dealt: 30, life_lost: 8 });
+    expect(interactionText(legacy, life[0])).toBeNull();
+    expect(interactionText(legacy, life[2])?.value).toBe('8');
   });
 });

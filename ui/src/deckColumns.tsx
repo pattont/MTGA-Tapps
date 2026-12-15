@@ -7,10 +7,9 @@ import { Badge } from './components/Badge';
 import { ColorPips } from './components/ColorPips';
 import { DeckLink } from './components/DeckLink';
 import { DeckVisual } from './components/DeckVisual';
-import { OldDamageValue } from './components/OldDamageCount';
 import type { Column, TableSort } from './components/SortableTable';
 import { WinRateBar } from './components/WinRateBar';
-import { damageBasisOf, damageTitle, OLD_DAMAGE_LABEL, type DamageBasis } from './damageCount';
+import { damageBasisOf, damageTitle, type DamageBasis } from './damageCount';
 import { formatCardName, formatDateTime, formatNumber, formatTimeAgo } from './format';
 
 export type DeckWithCombatRow = DeckRow & Partial<CombatDeckRow>;
@@ -83,19 +82,19 @@ export function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean) 
   );
 }
 
-/** A damage average: plain on the new basis; on the old one marked "old count"
-    (the first column) or carrying the explanation as its tooltip. */
+/** Keep old server values out of both display and sorting. */
+export function reliableDamage<T>(row: { damage_basis?: DamageBasis }, value: T): T | null {
+  return damageBasisOf(row) === 'new' ? value : null;
+}
+
 export function damageCell(
   row: { damage_basis?: DamageBasis; damage_games?: number; games?: number },
   value: number | null | undefined,
-  marked = true,
 ): ReactNode {
-  if (value === null || value === undefined) return '—';
+  const damage = reliableDamage(row, value);
+  if (damage == null) return '—';
   const title = damageTitle(row, row.games);
-  if (damageBasisOf(row) === 'new' || !marked) {
-    return title ? <span title={title}>{formatNumber(value)}</span> : formatNumber(value);
-  }
-  return <OldDamageValue value={formatNumber(value)} title={title} />;
+  return title ? <span title={title}>{formatNumber(damage)}</span> : formatNumber(damage);
 }
 
 function profileTitle(row: {
@@ -104,11 +103,8 @@ function profileTitle(row: {
   damage_games?: number;
   games?: number;
 }): string | undefined {
-  if (!row.damage_per_turn) return undefined;
-  const pace =
-    damageBasisOf(row) === 'new'
-      ? `${row.damage_per_turn} damage per turn to the opponent`
-      : `${row.damage_per_turn} damage per turn, ${OLD_DAMAGE_LABEL.toLowerCase()}`;
+  if (row.damage_per_turn == null) return undefined;
+  const pace = `${row.damage_per_turn} damage per turn to the opponent`;
   const detail = damageTitle(row, row.games);
   return detail ? `${pace}. ${detail}` : pace;
 }
@@ -124,14 +120,14 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
     key: 'aggression_profile',
     header: 'Profile',
     render: (row) =>
-      row.aggression_profile ? (
+      reliableDamage(row, row.aggression_profile) ? (
         <span title={profileTitle(row)}>
           <Badge tone="flood">{row.aggression_profile}</Badge>
         </span>
       ) : (
         '—'
       ),
-    sortValue: (row) => row.aggression_profile ?? '',
+    sortValue: (row) => reliableDamage(row, row.aggression_profile) ?? '',
   },
   {
     key: 'colors',
@@ -151,14 +147,14 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
     key: 'avg_damage_dealt',
     header: 'Dmg Dealt / Game',
     render: (row) => damageCell(row, row.avg_damage_dealt),
-    sortValue: (row) => row.avg_damage_dealt,
+    sortValue: (row) => reliableDamage(row, row.avg_damage_dealt),
     numeric: true,
   },
   {
     key: 'avg_damage_taken',
     header: 'Dmg Taken / Game',
-    render: (row) => damageCell(row, row.avg_damage_taken, false),
-    sortValue: (row) => row.avg_damage_taken,
+    render: (row) => damageCell(row, row.avg_damage_taken),
+    sortValue: (row) => reliableDamage(row, row.avg_damage_taken),
     numeric: true,
   },
   {

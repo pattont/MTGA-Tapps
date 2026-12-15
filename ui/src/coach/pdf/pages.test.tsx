@@ -270,14 +270,14 @@ describe('deck report pages', () => {
     expect(pages[3]).toContain('Every loss');
   });
 
-  it('puts a Brawl commander first and the old damage count’s line under Combat & Resources', () => {
+  it('puts a Brawl commander first and omits the legacy damage warning', () => {
     const include = { summary: true, losses: 'none' as const, turnTables: false, deckList: true, combat: true };
     const pages = pagesOf(coachReportModel(coachDeckData(brawlList(), { interaction: interactionProfile('old') }), options({ include })));
     expect(pages[1]).toContain('100 cards · 38 lands');
     expect(pages[1].indexOf('COMMANDER')).toBeLessThan(pages[1].indexOf('CREATURES'));
     expect(pages[1]).toContain('1Tatyova, Benthic Druid');
     const combat = pages[pages.length - 1];
-    expect(combat).toContain('Old count Damage figures average 31 games counted the old way.');
+    expect(combat).not.toContain('Old count');
     expect(combat).not.toContain('Life paid');
   });
 });

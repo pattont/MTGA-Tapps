@@ -321,7 +321,6 @@ export function CombatBlock({ t, combat }: { t: ReportTheme; combat: CombatModel
       {combat.note ? (
         <View style={{ height: COMBAT_NOTE_H, justifyContent: 'flex-end' }}>
           <Text style={{ fontSize: 7.5, color: t.subtle }}>
-            <Text style={{ fontWeight: 700, color: t.muted }}>Old count </Text>
             {combat.note}
           </Text>
         </View>

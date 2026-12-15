@@ -326,8 +326,8 @@ def _sample_dashboard_db(tmp_path):
                 game_id, participant_id, attack_steps, attacking_creatures,
                 attackers_lost, blocking_creatures, blockers_lost, damage_dealt,
                 damage_taken, life_lost, self_damage, life_gained, cards_played,
-                cards_drawn, cards_discarded, cards_milled, cards_exiled
-            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cards_drawn, cards_discarded, cards_milled, cards_exiled, damage_to_permanents
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
             [
                 ("game-1", "player-1", 4, 9, 1, 2, 3, 20, 6, 8, 2, 3, 12, 1, 0, 0, 1),
@@ -4656,8 +4656,8 @@ def test_combat_profile_covers_every_deck_not_just_the_first_forty(tmp_path):
                 "insert into game_participant_stats (game_id, participant_id, attack_steps, "
                 "attacking_creatures, attackers_lost, blocking_creatures, blockers_lost, damage_dealt, "
                 "damage_taken, life_lost, self_damage, life_gained, cards_played, cards_drawn, "
-                "cards_discarded, cards_milled, cards_exiled) "
-                "values (?, ?, 3, 6, 0, 0, 0, 20, 4, 4, 0, 0, 8, 6, 0, 0, 0)",
+                "cards_discarded, cards_milled, cards_exiled, damage_to_permanents) "
+                "values (?, ?, 3, 6, 0, 0, 0, 20, 4, 4, 0, 0, 8, 6, 0, 0, 0, 0)",
                 (game_id, f"{game_id}-p"),
             )
 

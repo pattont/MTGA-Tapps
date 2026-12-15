@@ -79,7 +79,7 @@ import { parseDeckFinderImport } from '../deckFinderImport';
 import { LandAvailability } from './LandAvailability';
 import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
-import { damageBasisOf, damageCoverage, damageTitle, OLD_DAMAGE_LABEL, oldDamageExplanation } from '../damageCount';
+import { damageBasisOf, damageTitle } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
 import {
   DAMAGE_KEYS,
@@ -570,10 +570,10 @@ function landsLabel(label: string, pct: number | null | undefined): string {
 
 /** The Profile card's line: which games the damage pace comes from. */
 function profileDetail(row: CombatDeckRow): string | undefined {
-  if (!row.aggression_profile) return undefined;
+  if (!row.aggression_profile || damageBasisOf(row) !== 'new') return undefined;
   const games = row.damage_games ?? row.games;
-  const pace = row.damage_per_turn ? `${row.damage_per_turn} dmg/turn · ` : '';
-  return damageBasisOf(row) === 'old' ? `${pace}${OLD_DAMAGE_LABEL.toLowerCase()}` : `${pace}${games} games`;
+  const pace = row.damage_per_turn != null ? `${row.damage_per_turn} dmg/turn · ` : '';
+  return `${pace}${games} ${games === 1 ? 'game' : 'games'}`;
 }
 
 export function DeckDetailPage({
@@ -867,7 +867,7 @@ export function DeckDetailPage({
   const interactionBasis = damageBasisOf(interaction);
   // The damage rows of the Life group say how many games they average when
   // that is fewer than the deck's games in view.
-  const interactionDamageTitle = damageCoverage(interaction?.damage_games, interaction?.games);
+  const interactionDamageTitle = damageTitle(interaction, interaction?.games);
   const withDamageTitle = (key: keyof DeckInteractionSide, cell: ReactNode): ReactNode =>
     interactionDamageTitle && DAMAGE_KEYS.has(key) ? <span title={interactionDamageTitle}>{cell}</span> : cell;
   /** Average cell: folds the drawn average into the played cell like the
@@ -1050,6 +1050,7 @@ export function DeckDetailPage({
                   icon={<Gauge />}
                   label="Profile"
                   value={
+                    damageBasisOf(detail.combat_profile) !== 'new' ? '—' :
                     detail.combat_profile.aggression_profile &&
                     damageTitle(detail.combat_profile, detail.combat_profile.games) ? (
                       <span title={damageTitle(detail.combat_profile, detail.combat_profile.games)}>
@@ -1152,7 +1153,6 @@ export function DeckDetailPage({
       >
         {interaction ? (
           <CombatGroupColumns
-            damageNote={interactionBasis === 'old' ? oldDamageExplanation(interaction.damage_games ?? interaction.games_tracked) : undefined}
             columns={bucketCombatGroups(
               interactionGroups.map((group) => ({
                 title: group.title,

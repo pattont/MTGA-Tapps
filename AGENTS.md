@@ -2130,7 +2130,7 @@ Primary code paths:
   You / Opp table whose value columns are as wide as their content ("(2.31 drawn)" and a
   scry share on a second line), a long label broken in two by `textWidth.labelLines`
   (Inter 400 advance widths, never one word alone; `textWidth.test.ts` measures every
-  line with the font itself through fontkit), and an old-count line for older figures; it
+  line with the font itself through fontkit), and the sample size for partial damage averages; it
   sits under the deck list's last page when it fits (`combatFitsUnder`), else on a page of
   its own (always for every deck). The model's `listPage` is where the listed games
   start, and `pageNote` / page 1's "N more with notes on page N" say so ("Pages 2–3: the
@@ -3841,15 +3841,16 @@ Important tables:
   seat's land play is a shock land's life paid; `life_paid` stays NULL on a recounted
   seat with any other loss without damage whose source is not named (the damage
   figures are still exact). Its write goes by `(game_id, participant_id)` so the unique
-  index serves it. Older games keep their numbers. Pages never average the two kinds
-  together: `dashboard._pick_damage_basis` uses a deck's new games once there are
-  `DAMAGE_NEW_MIN_GAMES` (5) of them or at least as many as its old ones, else its old
-  games with the old cut-offs (`PROFILE_CUTOFFS`), and says which as `damage_basis`; the
-  wins/losses split takes the basis of its games together and each row averages only
-  its games of that kind. An average over fewer games than its row shows says "Damage
-  figures from N of M games" (`damageCoverage`); the UI marks old numbers "Old count"
-  (`damageCount.ts`, `OldDamageCount.tsx`). On deck and game pages this is a disclosure
-  next to Life in `CombatGroupColumns.tsx`, with the sample size on the deck page.
+  index serves it. The original totals of games without a recount remain stored.
+  Dashboard reads exclude them. Game Detail returns null for unreliable damage on
+  both seats. Deck and outcome averages and aggression profiles use only games
+  with the marker, including the turn and attack averages used to classify a deck
+  (`_damage_averages_sql`, `_set_aggression_profile`, `_interaction_deck_profile`).
+  Every aggregate carries `damage_basis: "new"` and `damage_games` (0 if unavailable).
+  Unknown damage and profiles show a dash. A smaller, positive sample reads
+  "Damage figures from N of M games" in tooltips and the Deck Report. Keep all
+  games for independent stats such as life lost, life gained and attack steps.
+  An older server may send legacy totals, which the UI suppresses (`damageCount.ts`).
   The share PDF and post text read life lost and are unaffected.
 - `game_turns`: observed turn start/end timestamps and duration by active seat; `timing_source`
   distinguishes exact `live` rows, exact `recovered_previous_turn_logs` rows restored from

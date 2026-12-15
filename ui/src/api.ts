@@ -107,9 +107,8 @@ export interface CombatDeckRow {
   avg_player_turns: number | null;
   damage_per_turn?: number | null;
   aggression_profile: 'Aggro' | 'Midrange' | 'Control' | null;
-  /** Which games the damage averages and the profile come from: "new" (damage
-      from Arena's damage events alone, migration 42) or "old" (absent from an
-      older server, which is old). */
+  /** Only "new" averages use Arena damage events. Older servers can send "old"
+      or omit the field, in which case the damage and profile are unavailable. */
   damage_basis?: DamageBasis;
   /** How many games those averages cover. */
   damage_games?: number;
@@ -1111,10 +1110,10 @@ export interface GameParticipantStatsRow {
   attackers_lost: number;
   blocking_creatures: number;
   blockers_lost: number;
-  damage_dealt: number;
-  damage_taken: number;
+  damage_dealt: number | null;
+  damage_taken: number | null;
   life_lost: number;
-  self_damage: number;
+  self_damage: number | null;
   life_gained: number;
   /** Damage to creatures and planeswalkers. Null on a game counted the old
       way (before migration 42), when damage_dealt included it and could count

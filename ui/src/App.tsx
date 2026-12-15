@@ -25,6 +25,7 @@ import { ReplayListPage } from './components/ReplayListPage';
 import {
   columnSortLabel,
   damageCell,
+  reliableDamage,
   DECK_SORT_OPTIONS,
   deckColumnsFor,
   deckSortOptionId,
@@ -340,14 +341,14 @@ const combatSplitColumns: Column<CombatSplitRow>[] = [
     key: 'avg_damage_dealt',
     header: 'Dmg Dealt',
     render: (row) => damageCell(row, row.avg_damage_dealt),
-    sortValue: (row) => row.avg_damage_dealt,
+    sortValue: (row) => reliableDamage(row, row.avg_damage_dealt),
     numeric: true,
   },
   {
     key: 'avg_damage_taken',
     header: 'Dmg Taken',
-    render: (row) => damageCell(row, row.avg_damage_taken, false),
-    sortValue: (row) => row.avg_damage_taken,
+    render: (row) => damageCell(row, row.avg_damage_taken),
+    sortValue: (row) => reliableDamage(row, row.avg_damage_taken),
     numeric: true,
   },
   {

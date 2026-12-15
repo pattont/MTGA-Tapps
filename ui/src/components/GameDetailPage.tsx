@@ -43,7 +43,7 @@ import { CommanderVersus } from './CommanderPanel';
 import { Section } from './Section';
 import { LifeChart } from './LifeChart';
 import { MetricCard } from './MetricCard';
-import { isNewDamageCount, oldDamageExplanation } from '../damageCount';
+import { isNewDamageCount } from '../damageCount';
 import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
@@ -631,6 +631,8 @@ export function GameDetailPage({
     const replaced = stats.lands_replaced;
     return {
       ...stats,
+      // An older server may still return unreliable damage totals.
+      ...(!isNewDamageCount(stats) && { damage_dealt: null, damage_taken: null, self_damage: null }),
       scry_top: withScryShare(stats.scry_top, stats.scry_top, stats.scry_bottom),
       scry_bottom: withScryShare(stats.scry_bottom, stats.scry_top, stats.scry_bottom),
       removal_played: withDrawn(stats.removal_played, stats.removal_drawn),
@@ -688,7 +690,7 @@ export function GameDetailPage({
     {
       title: 'Life',
       // A game counted from Arena's damage events alone (migration 42) has
-      // damage to permanents and life paid; an older one keeps its numbers.
+      // damage to permanents and life paid.
       rows: newDamageCount
         ? [
             ['Damage dealt', 'damage_dealt'],
@@ -1132,7 +1134,6 @@ export function GameDetailPage({
       >
         {detail.participant_stats.length > 0 ? (
           <CombatGroupColumns
-            damageNote={newDamageCount ? undefined : oldDamageExplanation()}
             columns={bucketCombatGroups(
               combatGroups.map((group) => ({
                 title: group.title,
