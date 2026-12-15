@@ -48,7 +48,7 @@ export function FilterBar({
       filters.since ||
       filters.until ||
       filters.colors ||
-      filters.deckColors,
+      filters.deckColors || filters.search,
   );
   return (
     <div className="filter-bar" role="group" aria-label="Dashboard filters">

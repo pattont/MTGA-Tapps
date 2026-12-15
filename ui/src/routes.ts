@@ -1,3 +1,4 @@
+import { readSearch } from './gameSearch';
 import type { SnapshotFilters } from './api';
 import type { PlaybackSpeed } from './replay/player';
 
@@ -342,7 +343,9 @@ export function parseLiveRoute(hash: string): boolean {
 }
 
 export function gamesRouteHash(filters: SnapshotFilters = {}): string {
-  const query = routeQuery(filters, true);
+  const params = new URLSearchParams(routeQuery(filters, true));
+  for (const [key, value] of Object.entries(filters.search ?? {})) if (value) params.set(key, value);
+  const query = params.toString();
   return `#/games${query ? `?${query}` : ''}`;
 }
 
@@ -378,7 +381,10 @@ export function parseGamesRoute(hash: string): { filters: SnapshotFilters } | nu
     return null;
   }
   const query = hash.startsWith('#/games?') ? hash.slice('#/games?'.length) : '';
-  return { filters: parseFilters(query, true) };
+  const filters = parseFilters(query, true);
+  const search = readSearch(new URLSearchParams(query));
+  if (search) filters.search = search;
+  return { filters };
 }
 
 export interface ReplayRoute {

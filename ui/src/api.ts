@@ -529,6 +529,7 @@ export interface FilterOptions {
 }
 
 export interface SnapshotFilters {
+  search?: import('./gameSearch').GameSearch;
   deck?: string;
   format?: string;
   days?: number;

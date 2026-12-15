@@ -101,7 +101,7 @@ export function GamesReportDialog({
   const [since, setSince] = useState(scope.since ?? '');
   const [until, setUntil] = useState(scope.until ?? '');
   const [newest, setNewest] = useState<number>(NEWEST_START);
-  const [result, setResult] = useState<GamesResult>('both');
+  const [result, setResult] = useState<GamesResult>(scope.result ?? 'both');
   const [summary, setSummary] = useState(true);
   const [games, setGames] = useState(true);
   // On every time the dialog opens: never read from or written to storage.
@@ -223,7 +223,7 @@ export function GamesReportDialog({
             </span>
             <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-result`}>
               {RESULTS.map((item) => (
-                <button key={item.value} type="button" aria-pressed={result === item.value} disabled={busy} onClick={() => setResult(item.value)}>
+                <button key={item.value} type="button" aria-pressed={result === item.value} disabled={busy || Boolean(scope.result)} onClick={() => setResult(item.value)}>
                   {item.label}
                 </button>
               ))}
