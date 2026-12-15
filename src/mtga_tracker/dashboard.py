@@ -9268,6 +9268,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Backups: export / inspect / restore, and the backup folder.
             from . import backup_api, live_api
 
+            if parsed.path in ("/api/backup/schedule", "/api/settings/backup"):
+                origin = urlparse(self.headers.get("Origin") or "")
+                content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+                if (
+                    origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
+                ) or content_type != "application/json":
+                    _send_bytes(self, 403, b'{"error":"Use the local dashboard."}', "application/json")
+                    return
+
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}

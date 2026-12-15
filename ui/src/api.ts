@@ -2817,7 +2817,15 @@ export interface BackupSummary {
   sessions: number;
 }
 
+export interface BackupSchedule {
+  frequency: 'off' | 'daily' | 'weekly';
+  keep: number;
+  last?: string | null;
+  error?: string | null;
+}
+
 export interface BackupStatus {
+  automatic?: BackupSchedule;
   folder: string | null;
   detected_folders: { name: string; path: string }[];
   default_folder: string;
@@ -2872,6 +2880,10 @@ async function postBackup<T>(path: string, payload: Record<string, unknown>): Pr
     body: JSON.stringify(payload),
   });
   return deckFinderJson<T>(response);
+}
+
+export function saveBackupSchedule(frequency: BackupSchedule['frequency'], keep: number) {
+  return postBackup<BackupSchedule>('/api/backup/schedule', { frequency, keep });
 }
 
 export async function saveBackupFolder(folder: string): Promise<string | null> {

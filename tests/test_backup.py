@@ -792,3 +792,52 @@ def test_merge_looks_each_card_up_by_key(tmp_path):
     assert counts["games"] == 2
     assert len(created) == 1
     assert plan and all("SEARCH" in step for step in plan)
+
+
+def test_scheduled_backups_are_scoped_and_verified_before_pruning(tmp_path, monkeypatch):
+    from mtga_tracker import automatic_backup as auto, backup_api, live_api
+
+    db = _db(tmp_path / "first.sqlite", ["one"])
+    other = _db(tmp_path / "second.sqlite", ["two"])
+    settings = _settings(tmp_path / "settings.json")
+    folder = tmp_path / "cloud"
+    monkeypatch.setattr(backup, "_settings_path", lambda: settings)
+    monkeypatch.setattr(backup, "_deckfinder_config_path", lambda: tmp_path / "none")
+    monkeypatch.setattr(backup, "overlay_settings_path", lambda **_: tmp_path / "none")
+    today = datetime(2026, 9, 1)
+    monkeypatch.setattr(backup, "_now", lambda: today)
+    auto.run_due(db)
+    assert not folder.exists()
+    route = "/api/backup/schedule"
+    assert backup_api.handle_post(route, {"frequency": "daily", "keep": 0}, db)[0] == 400
+    assert backup_api.handle_post(route, {"frequency": "weekly", "keep": 7}, db)[0] == 200
+    auto.run_due(other, today.date())
+    with backup_api._restore_in_flight():
+        auto.run_due(db, today.date())
+    with monkeypatch.context() as patch:
+        patch.setattr(live_api, "game_activity", lambda _: {"tracker": "live"})
+        auto.run_due(db, today.date())
+    assert not folder.exists()
+    manual = backup.export_backup(db, folder)
+    safety = backup.export_backup(db, folder, tag="pre-delete")
+    for _ in range(7):
+        auto.run_due(db, today.date())
+        auto.run_due(db, (today + timedelta(days=6)).date())
+        today += timedelta(days=8)
+    paths = list(folder.glob("*-auto-*.tappsbackup"))
+    assert len(paths) == 7
+    with zipfile.ZipFile(paths[0]) as archive:
+        assert "sk-secret" not in archive.read("settings.json").decode()
+    with monkeypatch.context() as patch:
+        patch.setattr(zipfile.ZipFile, "testzip", lambda _: "tracker.sqlite3")
+        auto.run_due(db, today.date())
+    assert all(path.exists() for path in paths)
+    assert not list(folder.glob("*.part"))
+    assert auto.status(db, backup.backup_settings())["error"]
+    auto.run_due(db, today.date())
+    assert not auto.status(db, backup.backup_settings())["error"]
+    assert len(list(folder.glob("*-auto-*.tappsbackup"))) == 7
+    assert sum(path.exists() for path in paths) == 6
+    assert Path(manual["path"]).exists() and Path(safety["path"]).exists()
+    backup.set_backup_folder(str(tmp_path / "different"))
+    assert auto.status(db, backup.backup_settings())["frequency"] == "off"

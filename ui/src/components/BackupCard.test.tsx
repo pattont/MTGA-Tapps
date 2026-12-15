@@ -291,3 +291,17 @@ it('allows a deck-only merge and names revisions that a replacement would lose',
   expect(await screen.findByRole('dialog')).toHaveTextContent('drops 1 deck and 3 saved revisions');
   expect(screen.getByRole('button', { name: 'Restore this backup' })).toBeDisabled();
 });
+
+it('opts into a schedule independently of the manual export key checkbox', async () => {
+  const user = userEvent.setup();
+  const fetcher = vi.fn(async (url: string) => url.endsWith('/schedule')
+    ? json({ frequency: 'weekly', keep: 7 })
+    : json(status({ automatic: { frequency: 'off', keep: 7 } })));
+  vi.stubGlobal('fetch', fetcher);
+  render(<BackupCard />);
+  await user.selectOptions(await screen.findByLabelText('Schedule'), 'weekly');
+  expect(await screen.findByLabelText('Keep newest')).toHaveValue('7');
+  expect(fetcher).toHaveBeenCalledWith('/api/backup/schedule', expect.objectContaining({
+    body: JSON.stringify({ frequency: 'weekly', keep: 7 }),
+  }));
+});
