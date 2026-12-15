@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Clock, Heart, Hourglass, Pencil, Play, RefreshCw, Repeat, Share2, Timer } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   fetchGameDetail,
   type GameShare,
@@ -372,6 +372,9 @@ function formatWholePercent(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : `${Math.round(value)}%`;
 }
 
+// Loading mana costs, editing notes and opening Share leave the event list unchanged.
+const GameTimeline = memo(TimelineList);
+
 export function GameDetailPage({
   gameId,
   backHref = '#overview',
@@ -388,6 +391,13 @@ export function GameDetailPage({
   // Bumped after the opponent deck name is changed: the game is fetched again.
   const [reloadToken, setReloadToken] = useState(0);
   // The note: saved on its own (blur, before asking the AI Coach, on leaving).
+  const timelineReturnHash = gameRouteHash(gameId, backHref, 'game-timeline');
+  const timelineReplayHref = useCallback(
+    (row: GameTimelineRow) => typeof row.id === 'number'
+      ? replayRouteHash(gameId, { row: row.id, returnHash: timelineReturnHash })
+      : null,
+    [gameId, timelineReturnHash],
+  );
   const notes = useGameNote(gameId);
   const loadNotes = notes.load;
   // The note as last saved here: the payload catches up on its next refresh.
@@ -852,15 +862,8 @@ export function GameDetailPage({
         (row) => row.turn_number === null || row.turn_number === undefined || visibleDrawTurns.has(row.turn_number),
       )
     : detail.drawn;
-  const timelineReturnHash = gameRouteHash(gameId, backHref, 'game-timeline');
   const currentGameHash = gameRouteHash(gameId, backHref);
   const replayAvailable = replayState(detail.game.replay) !== 'unavailable';
-  const timelineReplayHref = replayAvailable
-    ? (row: GameTimelineRow) =>
-        typeof row.id === 'number'
-          ? replayRouteHash(detail.game.game_id, { row: row.id, returnHash: timelineReturnHash })
-          : null
-    : undefined;
   const matchGames = detail.match_games ?? [];
   const matchWins = matchGames.filter((game) => game.outcome === 'win').length;
   const matchLosses = matchGames.filter((game) => game.outcome === 'loss').length;
@@ -1403,12 +1406,12 @@ export function GameDetailPage({
         title="Timeline"
         description="Turn-by-turn play history captured from the tracker log."
       >
-        <TimelineList
+        <GameTimeline
           cardReturnHash={timelineReturnHash}
           highlightTurn={timelineTurn}
           rows={detail.timeline}
           timings={detail.turns}
-          replayHref={timelineReplayHref}
+          replayHref={replayAvailable ? timelineReplayHref : undefined}
         />
         <div className={`timeline-end timeline-end-${detail.game.outcome ?? 'unknown'}`}>
           <strong>

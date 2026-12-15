@@ -914,6 +914,8 @@ export interface DeckDetail {
   card_performance: CardPerformanceRow[];
   opening_hands: OpeningHandRow[];
   mulligans: MulliganRow[];
+  /** Named copies put on the bottom after keeping, and games with recorded choices. */
+  bottomed?: { games: number; cards: { display_name: string; copies: number }[] };
   recent: DeckGameRow[];
   trend: TrendRow[];
 }

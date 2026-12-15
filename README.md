@@ -179,6 +179,10 @@ events contain enough evidence; unavailable values remain blank.
   the search again. The address includes any name you typed. Games Report
   follows the search, including when you change the report period. Edit
   still selects whole Best-of-3 matches.
+- On a deck page, **Mulligans** shows the three cards you most often put
+  on the bottom after keeping a hand. Each copy counts once. **Show all**
+  lists the rest. The count under the heading tells you how many games
+  have recorded choices. Throwing back a whole hand adds nothing to the list.
 - Open **Decklist Changes** in the deck sidebar to see each version’s record.
   By default, the table shows card changes and the difference in win rate
   from the previous version. Use **Compare Versions** in the header to compare

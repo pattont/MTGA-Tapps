@@ -1,3 +1,4 @@
+import { BottomedCards } from './BottomedCards';
 import { VersionComparison } from './VersionComparison';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -1346,13 +1347,14 @@ export function DeckDetailPage({
         ) : null}
       </Section>
 
-      <Section id="deck-mulligans" title="Mulligans" description="Results grouped by how many times you mulliganed.">
+      <Section id="deck-mulligans" title="Mulligans">
         <SortableTable
           caption="Mulligan performance"
           columns={mulliganColumns}
           getRowKey={(row) => String(row.mulligans)}
           rows={detail.mulligans}
         />
+        <BottomedCards detail={detail} returnHash={deckRouteHashWithFilters(deckName, filters)} />
       </Section>
 
       <Section

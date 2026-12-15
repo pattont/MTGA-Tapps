@@ -4,6 +4,9 @@
 
 ### Decks, games and backups
 
+- **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
+- Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.
+- Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.
 - **Deck Finder** opens the newest dated deck first. Undated lists such as Untapped keep their ranking. Moxfield’s All creators list includes recent decks from every configured profile before applying the result limit.
 - **Deck Finder** puts the creator’s name in the heading once. All seven sites show larger deck titles with room for format and notes underneath. Dates stay on the right, and event and archetype lists use the full width until you open a deck. TCGplayer highlights only the selected section.
 - **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.

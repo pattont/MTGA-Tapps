@@ -5929,6 +5929,32 @@ tbody tr:hover {
   padding: 12px 16px 0;
 }
 
+/* The short ranking sits below the deck's mulligan results. */
+.deck-bottomed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin: 0 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+.deck-bottomed small { display: block; margin-top: 3px; color: var(--muted); }
+.deck-bottomed .mulligan-cards { flex: 1 1 320px; }
+.deck-bottomed .mulligan-card { color: var(--text); background: var(--panel-strong); border-color: var(--border); }
+.deck-bottomed .mulligan-card strong { color: var(--accent-strong); }
+.deck-bottomed button {
+  cursor: pointer;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.deck-bottomed button:hover { text-decoration: underline; }
+
 .mulligan-hand {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -11904,8 +11930,8 @@ a.sidebar-deck-finder {
   gap: 7px;
   border: 1px solid var(--replay);
   border-radius: 6px;
-  background: var(--replay);
-  color: #ffffff;
+  background: var(--panel-strong);
+  color: color-mix(in srgb, var(--replay) 85%, var(--text));
   font: inherit;
   font-size: 0.8rem;
   font-weight: 750;
@@ -11932,6 +11958,9 @@ a.sidebar-deck-finder {
   height: 28px;
   padding: 0;
   border-radius: 999px;
+  border-color: color-mix(in srgb, var(--replay) 70%, var(--border));
+  background: color-mix(in srgb, var(--replay) 10%, transparent);
+  color: var(--replay);
 }
 
 .replay-link-icon .replay-link-glyph {
@@ -11942,9 +11971,8 @@ a.sidebar-deck-finder {
 
 .replay-link:hover,
 .replay-link:focus-visible {
-  border-color: color-mix(in srgb, var(--replay) 80%, var(--text));
-  background: color-mix(in srgb, var(--replay) 85%, var(--text));
-  color: #ffffff;
+  border-color: var(--replay);
+  background: color-mix(in srgb, var(--replay) 12%, var(--panel));
 }
 
 .replay-link:focus-visible {
@@ -11952,16 +11980,13 @@ a.sidebar-deck-finder {
   outline-offset: 2px;
 }
 
-/* Reconstructed (older game, approximate board): outline instead of fill. */
+/* Both replay styles are hollow. A dashed edge marks an approximate board. */
 .replay-link-reconstructed {
-  border-color: color-mix(in srgb, var(--replay) 70%, var(--border));
-  background: color-mix(in srgb, var(--replay) 10%, transparent);
-  color: var(--replay);
+  border-style: dashed;
 }
 
-.replay-link-reconstructed:hover,
-.replay-link-reconstructed:focus-visible {
-  border-color: var(--replay);
+.replay-link-icon:hover,
+.replay-link-icon:focus-visible {
   background: color-mix(in srgb, var(--replay) 20%, transparent);
   color: color-mix(in srgb, var(--replay) 70%, var(--text));
 }
@@ -11973,28 +11998,6 @@ a.sidebar-deck-finder {
   color: var(--subtle);
   cursor: not-allowed;
   opacity: 0.6;
-}
-
-/* The full "Watch replay" button is hollow, the Share button's look
-   (`.deck-export-button`) in teal: it sits beside Share on the game page and
-   the Review cards, and a filled teal button shouted over it. A reconstructed
-   game's button has a dashed edge. The round icon in tables stays filled, and
-   so does Export video (`.share-export`), a dialog's own action. */
-.replay-link-button:not(.share-export):not(:disabled) {
-  border-color: var(--replay);
-  background: var(--panel-strong);
-  color: color-mix(in srgb, var(--replay) 85%, var(--text));
-}
-
-.replay-link-button:not(.share-export):not(:disabled):hover,
-.replay-link-button:not(.share-export):not(:disabled):focus-visible {
-  border-color: var(--replay);
-  background: color-mix(in srgb, var(--replay) 12%, var(--panel));
-  color: color-mix(in srgb, var(--replay) 85%, var(--text));
-}
-
-.replay-link-button.replay-link-reconstructed:not(.share-export) {
-  border-style: dashed;
 }
 
 /* Game Detail: back link row above the summary title. */

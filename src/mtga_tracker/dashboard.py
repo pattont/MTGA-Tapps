@@ -4733,6 +4733,40 @@ def _play_draw_record(conn: sqlite3.Connection, where: str, params: List[Any]) -
     }
 
 
+def _deck_bottomed_cards(
+    conn: sqlite3.Connection, where: str, params: Sequence[Any]
+) -> Optional[Dict[str, Any]]:
+    """Count individual copies put back after keeping, never whole rejected hands."""
+    if not _table_exists(conn, "game_mulligan_hands"):
+        return None
+    counts: Dict[str, int] = {}
+    games = set()
+    for game_id, display_name in conn.execute(
+        f"""
+        SELECT g.id, m.display_name
+        FROM games g
+        CROSS JOIN participants p ON p.game_id = g.id AND p.role = 'player'
+        CROSS JOIN game_mulligan_hands m ON m.game_id = g.id AND m.participant_id = p.id
+        WHERE {where} AND p.mulligans > 0 AND m.bottomed = 1
+        """,
+        params,
+    ):
+        name = _clean_card_name(display_name)
+        if not name or name.startswith("Card #"):
+            continue
+        counts[name] = counts.get(name, 0) + 1
+        games.add(game_id)
+    if not counts:
+        return None
+    return {
+        "games": len(games),
+        "cards": [
+            {"display_name": name, "copies": counts[name]}
+            for name in sorted(counts, key=lambda n: (-counts[n], n.casefold(), n))
+        ],
+    }
+
+
 def deck_detail(
     db_path: Path = DEFAULT_DB_PATH,
     deck_name: str = "(unknown)",
@@ -4962,6 +4996,11 @@ def deck_detail(
                 params,
             )
         )
+        bottomed = (
+            _deck_bottomed_cards(conn, where, params)
+            if any(row["mulligans"] > 0 for row in mulligan_rows)
+            else None
+        )
         recent_rows = _dict_rows(
             conn.execute(
                 f"""
@@ -5168,6 +5207,7 @@ def deck_detail(
         "card_mana": deck_card_mana,
         "opening_hands": opener_rows,
         "mulligans": mulligan_rows,
+        **({"bottomed": bottomed} if bottomed else {}),
         "recent": recent_rows,
         "trend": trend_rows,
     }

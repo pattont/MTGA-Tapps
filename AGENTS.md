@@ -239,6 +239,14 @@ Repo layout:
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
+- Deck page Mulligans shows the three most frequently bottomed cards and
+  offers the full list (`components/BottomedCards.tsx`). The deck payload’s
+  optional `bottomed` field comes from `dashboard._deck_bottomed_cards` over
+  the same filters. Each player copy flagged `game_mulligan_hands.bottomed = 1`
+  counts once. Skip unknown cards and rejected hands. Count distinct games
+  with named choices for coverage and omit the field when there are none.
+- Game Detail memoizes its `TimelineList` and keeps the replay link callback
+  stable so edits to notes and mana cost lookups can reuse the event list.
 - Decklist Changes (`deck-versions`, `VersionComparison.tsx`) shows one table of
   registered versions and records. With two or more versions, Compare Versions
   in the header defaults to each row's previous version in play order. Picking
@@ -1746,11 +1754,10 @@ Primary code paths:
   fit its box at a 1240 px window, since a scrolling table lets the Watch column's hidden
   label stretch the page). Teal `--replay` is reserved for replay
   affordances; everything replay-related carries `replay-wide-only` and is hidden below
-  900 px. `ReplayLink`'s full button (`.replay-link-button`: the game page's header and
-  foot, the Review cards and Game details, the Live Scoreboard's game-ended line) is
-  hollow, the Share button's look in teal (teal edge and text on `--panel-strong`), with
-  a dashed edge for a reconstructed game; its round icon (`.replay-link-icon`, tables and
-  Today's Games) and Export video (`.share-export`) stay filled.
+  900 px. `ReplayLink` uses a hollow teal button on game pages, Review and Live
+  Scoreboard. The round replay icons in tables and Today's Games use the same
+  outline with a light tint. A dashed edge marks reconstructed games on both.
+  Export video (`.share-export`) shares the hollow button style.
   On Live Scoreboard, the header replay link matches the other pills, the
   between-game waiting status sits beside the format on the right, and Today's
   Games uses compact 20 px replay icons and one-letter W/L/D results in filled rounded
