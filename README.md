@@ -528,15 +528,18 @@ to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
-The compact row above the cards shows **wildcards needed / available** by
-rarity. Before your first scan it shows **Full cost**. Expand the row and
-choose **Scan collection** with Arena open on Decks outside a match. The
+The **Wild Cards** row shows how many wildcards you **Have** at each rarity.
+Before your first collection scan, **Cost** covers the entire deck. After a
+scan, **Need** counts only missing copies. The last scan time appears beside
+the totals. A dash means the tracker hasn't seen your wildcard balance yet.
+
+Expand the row and choose **Scan collection** with Arena open on Decks outside a match. The
 tracker uses the same local scan as [Export your collection](#export-your-collection)
 without creating an export. On macOS, approve the administrator prompt.
 Browsing a deck never starts a scan.
 
-Expand **Wildcards** to see the missing cards and dates of the collection
-and wildcard balance. Select **Rescan collection** after adding cards or
+Expand **Wild Cards** to see the missing cards and when Arena last
+reported your wildcard balance. Select **Rescan collection** after adding cards or
 switching Arena accounts. The tracker keeps one collection per tracker
 database on this computer, outside backups. Fresh scans in Settings also
 update it. Wildcard balances come separately from Arena’s log.

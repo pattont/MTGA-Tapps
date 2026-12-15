@@ -216,10 +216,14 @@ Repo layout:
   expandable row. The card-info POST includes `crafting` with the list's
   lowest primary non-token Arena rarities, the selected database's latest
   inventory, scan platform and the saved collection's counts for only the
-  names in this deck. Without a snapshot, show Full cost and no shortages.
+  names in this deck. The collapsed Wild Cards row shows the collection's
+  last scan time, Need (missing copies) and Have (wildcard balance) per rarity.
+  Without a snapshot, show the full deck Cost and no shortages. The balance
+  timestamp in Details comes from inventory, independently of the scan.
   Read again when the tab becomes visible and after a successful scan.
   Never scan when browsing or expanding the row. YouTube results keep just
-  the Creator Decks title and Refresh.
+  the Creator Decks title and Refresh. Keep the 15 results compact with
+  metadata on the right and full names available on hover.
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.

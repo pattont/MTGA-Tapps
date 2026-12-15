@@ -491,28 +491,37 @@ export function DeckFinderPage() {
       key: column.key as keyof DeckFinderDeck,
       header: column.label,
       numeric: column.numeric,
-      render: (row) =>
-        column.key === 'name' ? (
-          <>
-            <button
-              className="deckfinder-deck-link"
-              type="button"
-              aria-pressed={selectedDeck?.source_url === row.source_url && selectedDeck?.name === row.name}
-              onClick={() =>
-                results?.view.selection_action === 'details' ? void openDeck(row) : void runVariants(row)
-              }
-            >
-              {row.name}
-            </button>
-            <ColorPips colors={listColors[deckRowKey(row)] ?? row.colors} size={14} />
-            <span className="deckfinder-row-meta">
-              {metadataColumns.map((column) => row.cells?.[column.key])
-                .filter((value) => value && value !== '-' && value !== '—').join(' · ')}
+      render: (row) => {
+        if (column.key !== 'name') return row.cells?.[column.key] ?? '—';
+        const meta = metadataColumns.map((column) => row.cells?.[column.key])
+          .filter((value) => value && value !== '-' && value !== '—');
+        return (
+          <span className="deckfinder-result-line">
+            <span className="deckfinder-result-name">
+              <button
+                className="deckfinder-deck-link"
+                title={row.name}
+                type="button"
+                aria-pressed={selectedDeck?.source_url === row.source_url && selectedDeck?.name === row.name}
+                onClick={() =>
+                  results?.view.selection_action === 'details' ? void openDeck(row) : void runVariants(row)
+                }
+              >
+                {row.name}
+              </button>
+              <ColorPips colors={listColors[deckRowKey(row)] ?? row.colors} size={14} />
             </span>
-          </>
-        ) : (
-          (row.cells?.[column.key] ?? '—')
-        ),
+            {meta.length > 0 && (
+              <span className="deckfinder-row-meta" title={meta.join(' · ')}>
+                {meta.length > 1 && (
+                  <span>{meta.slice(0, -1).join(' · ')}<span className="deckfinder-meta-dot"> · </span></span>
+                )}
+                <span>{meta[meta.length - 1]}</span>
+              </span>
+            )}
+          </span>
+        );
+      },
       sortValue: (row) => {
         switch (column.key) {
           case 'index':

@@ -7,6 +7,7 @@ import {
 } from '../api';
 import { fetchDeckLibrary, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob } from '../deckManagerApi';
 import { DeckFinderPage } from './DeckFinderPage';
+import { formatDateTime } from '../format';
 import { exportedDeckName } from '../deckFinderName';
 
 vi.mock('../deckManagerApi', () => ({ fetchDeckLibrary: vi.fn().mockResolvedValue({ collections: [], decks: [] }), importManagedDeck: vi.fn(), addDeckToArena: vi.fn(), fetchNativeDeckStatus: vi.fn(), fetchNativeDeckJob: vi.fn() }));
@@ -71,7 +72,7 @@ describe('YouTube Deck Finder', () => {
     });
     vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({
       colors: 'U', card_info: {}, crafting: {
-        collection: { scanned_at: '2026-12-06', owned: { Opt: 0 }, unmapped: 0 },
+        collection: { scanned_at: '2026-12-06T14:36:00', owned: { Opt: 0 }, unmapped: 0 },
         rarities: { Opt: 'common' },
         inventory: { captured_at: '2026-12-07', wc_common: 3, wc_uncommon: 0, wc_rare: 8, wc_mythic: 5,
           gold: 0, gems: 0, vault_progress: 0 },
@@ -82,12 +83,16 @@ describe('YouTube Deck Finder', () => {
     const header = (await screen.findByRole('heading', { name: 'Creator Decks' })).parentElement!;
     expect(header.textContent).toBe('Creator Decks');
     const calculator = await screen.findByRole('region', { name: 'Deck crafting calculator' });
-    expect(await within(calculator).findByText('4 / 3')).toBeVisible();
-    expect(within(calculator).getByText('1 short')).toBeVisible();
-    expect(within(calculator).getByText('0 / 8')).toBeVisible();
-    expect(within(calculator).getByText(/Collection .*Wildcards/)).not.toBeVisible();
+    expect(within(calculator).getByText('Wild Cards')).toBeVisible();
+    expect(within(calculator).getByText(`Last scan ${formatDateTime('2026-12-06T14:36:00')}`)).toBeVisible();
+    const common = within(calculator).getByRole('group', { name: 'common wildcards' });
+    expect(common).toHaveTextContent('Need 4 · Have 3');
+    expect(within(common).getByText('1 short')).toBeVisible();
+    expect(within(calculator).getByRole('group', { name: 'rare wildcards' })).toHaveTextContent('Need 0 · Have 8');
+    const balance = within(calculator).getByText(`Wild card balance as of ${formatDateTime('2026-12-07')}`);
+    expect(balance).not.toBeVisible();
     fireEvent.click(within(calculator).getByText('Details'));
-    expect(within(calculator).getByText(/Collection .*Wildcards/)).toBeVisible();
+    expect(balance).toBeVisible();
     expect(calculator.querySelector('input[type=file]')).toBeNull();
   });
 
@@ -106,16 +111,36 @@ describe('YouTube Deck Finder', () => {
     render(<DeckFinderPage />);
     await chooseCreator();
     const calculator = within(await screen.findByRole('region', { name: 'Deck crafting calculator' }));
-    expect(calculator.getByText('4 / —')).toBeVisible();
-    fireEvent.click(calculator.getByText('Full cost'));
+    expect(calculator.getByText('Full deck · No scan yet')).toBeVisible();
+    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Cost 4 · Have —');
+    fireEvent.click(calculator.getByText('Wild Cards'));
     expect(calculator.getByText(/macOS asks for administrator/)).toBeVisible();
     expect(startCollectionScan).not.toHaveBeenCalled();
     fireEvent.click(calculator.getByRole('button', { name: 'Scan collection' }));
-    expect(await calculator.findByText('1 / —')).toBeVisible();
+    expect(await calculator.findByText(`Last scan ${formatDateTime('2026-12-14')}`)).toBeVisible();
+    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Need 1 · Have —');
     expect(calculator.getByText(/1× Opt/)).toBeVisible();
     expect(calculator.getByRole('button', { name: 'Rescan collection' })).toBeVisible();
     expect(startCollectionScan).toHaveBeenCalledTimes(1);
     expect(fetchCollectionExportJob).toHaveBeenCalledWith('job-id', expect.any(AbortSignal));
+  });
+
+  it('keeps all 15 names selectable with the format and date beside them', async () => {
+    const decks = Array.from({ length: 15 }, (_, i) => ({
+      ...deck, name: `Deck ${i + 1} with a long title to fit in one row`, source_url: `${deck.source_url}-${i}`,
+      cells: { index: String(i + 1), format: 'Standard', date: '12/15/2026' },
+    }));
+    const columns = ['index', 'name', 'format', 'date'].map((key) => ({ key, label: key }));
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks, view: { ...view, columns } });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    const table = await screen.findByRole('table', { name: 'Deck Finder results' });
+    expect(within(table).getAllByTitle('Standard · 12/15/2026')).toHaveLength(15);
+    expect(within(table).getAllByText('12/15/2026')).toHaveLength(15);
+    const last = within(table).getByRole('button', { name: decks[14].name });
+    expect(last).toHaveAttribute('title', decks[14].name);
+    fireEvent.click(last);
+    await waitFor(() => expect(last).toHaveAttribute('aria-pressed', 'true'));
   });
 
   it('shows the deck colors beside its name and each card cost, the main deck by type', async () => {

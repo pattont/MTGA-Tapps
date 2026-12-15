@@ -8003,12 +8003,47 @@ a.match-game-pill:hover {
   border-color: #ff6f78;
 }
 
+.deckfinder-result-line, .deckfinder-result-name {
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.deckfinder-result-line {
+  container: deck-result / inline-size;
+  flex-wrap: wrap;
+}
+
+.deckfinder-result-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.deckfinder-result-line .color-pips {
+  flex: none;
+}
+
+.deckfinder-browser td:has(.deckfinder-result-line) {
+  width: 100%;
+  min-width: 130px;
+}
+
+.deckfinder-deck-link, .deckfinder-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .deckfinder-deck-link {
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
   color: var(--deckfinder-text-color);
   font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
   text-align: left;
   cursor: pointer;
 }
@@ -8032,6 +8067,7 @@ a.match-game-pill:hover {
 }
 
 .deckfinder-browser {
+  container: deck-list / inline-size;
   min-width: 0;
 }
 
@@ -8046,8 +8082,7 @@ a.match-game-pill:hover {
 }
 
 .deckfinder-browser td {
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-block: 4px;
 }
 
 .deckfinder-browser .deckfinder-row-selected {
@@ -8055,11 +8090,51 @@ a.match-game-pill:hover {
 }
 
 .deckfinder-row-meta {
-  display: block;
-  margin-top: 4px;
+  margin-left: auto;
+  flex: 0 0 auto;
+  max-width: 45%;
   color: var(--muted);
-  font-size: 0.72rem;
-  overflow-wrap: anywhere;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep both the date and format legible in the narrow side-by-side layout. */
+@container deck-result (max-width: 370px) {
+  .deckfinder-deck-link { font-size: 0.94rem; }
+}
+
+@container deck-result (220px <= width <= 370px) {
+  .deckfinder-row-meta {
+    max-width: min(35%, 100px);
+    font-size: 0.7rem;
+    line-height: 1.15;
+    text-align: right;
+  }
+  .deckfinder-row-meta > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .deckfinder-meta-dot { display: none; }
+}
+
+/* Some providers also reserve columns for win rate, matches and placing. */
+@container deck-result (width < 220px) {
+  .deckfinder-deck-link { min-height: 20px; }
+  .deckfinder-row-meta {
+    line-height: 13px;
+    flex-basis: 100%;
+    max-width: 100%;
+    font-size: 0.7rem;
+  }
+}
+
+@container deck-list (max-width: 500px) {
+  .deckfinder-browser table:has(th:nth-child(4)) :is(th, td) {
+    padding: 2px 3px;
+  }
+  .deckfinder-browser th { font-size: 0.68rem; }
+  .deckfinder-browser .table-sort-icon { margin-left: 0; }
 }
 
 .deckfinder-detail {
@@ -8085,6 +8160,7 @@ a.match-game-pill:hover {
 
 .deckfinder-detail-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
@@ -8113,7 +8189,7 @@ a.match-game-pill:hover {
 }
 
 .deckfinder-detail-title-row h3 {
-  flex: 1;
+  flex: 1 1 220px;
   min-width: 0;
 }
 
@@ -8214,11 +8290,6 @@ a.match-game-pill:hover {
 /* Deck colors beside the open deck's name and each result's name. */
 .deckfinder-detail h3 .color-pips {
   margin-left: 10px;
-  vertical-align: -2px;
-}
-
-.deckfinder-browser .deckfinder-deck-link + .color-pips {
-  margin-left: 8px;
   vertical-align: -2px;
 }
 
@@ -8387,14 +8458,6 @@ a.match-game-pill:hover {
   .deckfinder-results-heading {
     flex-wrap: wrap;
     gap: 10px;
-  }
-
-  .deckfinder-detail-title-row {
-    flex-wrap: wrap;
-  }
-
-  .deckfinder-detail-title-row h3 {
-    flex-basis: 180px;
   }
 
   .deckfinder-title-export {

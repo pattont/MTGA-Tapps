@@ -19,27 +19,30 @@ export function CraftingEstimate({ deck, info, scan }: Props) {
   const { costs, total, owned, missing, unknown } = estimate(deck, facts);
   const canScan = platform === 'macos' || platform === 'windows';
   const incomplete = unknown.length > 0 || Boolean(collection?.unmapped);
-  const manyShort = costs.filter((cost) => cost.short).length > 2;
+  const costLabel = collection ? 'Need' : 'Cost';
   const action = scan.running ? 'Scanning…' : scan.message ? 'Scan failed'
     : !collection && canScan ? 'Scan collection' : incomplete ? 'Partial estimate'
     : collection && total === owned ? 'All owned' : 'Details';
 
   return (
-    <section className={manyShort ? 'crafting crafting-many-short' : 'crafting'} aria-label="Deck crafting calculator">
+    <section className="crafting" aria-label="Deck crafting calculator">
       <details>
         <summary>
-          <strong>{collection ? 'Wildcards' : 'Full cost'}</strong>
+          <span className="crafting-heading">
+            <strong>Wild Cards</strong>
+            <span>{collection ? `Last scan ${formatDateTime(collection.scanned_at)}` : 'Full deck · No scan yet'}</span>
+          </span>
           <span className="crafting-costs">
-            {costs.map(({ tier, needed, available, short }) => {
-              const label = `${tier} wildcards · ${needed} ${collection ? 'needed' : 'full cost'} · ${available ?? 'unknown'} available`;
-              return (
-                <span key={tier} className="crafting-tier" title={label} aria-label={label} role="group">
+            {costs.map(({ tier, needed, available, short }) => (
+              <span key={tier} className="crafting-tier" role="group" aria-label={`${tier} wildcards`}>
+                <span className="crafting-rarity">
                   <WildcardIcon rarity={tier} />
-                  <span>{needed} / {available ?? '—'}</span>
+                  <strong>{tier}</strong>
                   {short != null && short > 0 && <b>{short} short</b>}
                 </span>
-              );
-            })}
+                <span>{costLabel} <strong>{needed}</strong> · Have <strong>{available ?? '—'}</strong></span>
+              </span>
+            ))}
           </span>
           <span className="crafting-action">{action}<ChevronDown size={15} aria-hidden="true" /></span>
         </summary>
@@ -47,8 +50,7 @@ export function CraftingEstimate({ deck, info, scan }: Props) {
           <p>{collection
             ? `${owned} of ${total} copies owned · ${total - owned} missing.`
             : 'Full deck cost before deducting owned cards.'} Ordinary basic lands excluded.</p>
-          <p>{collection && <>Collection {formatDateTime(collection.scanned_at)} · </>}
-            {inventory ? `Wildcards ${formatDateTime(inventory.captured_at)}` : 'No wildcard balance recorded yet.'}</p>
+          <p>{inventory ? `Wild card balance as of ${formatDateTime(inventory.captured_at)}` : 'No wildcard balance recorded yet.'}</p>
           {collection && collection.unmapped > 0 && <p>Couldn’t identify {collection.unmapped} collection entries. Costs may be high.</p>}
           {canScan && <div className="crafting-scan">
             <button type="button" className="deck-neutral-button" onClick={() => void scan.start()} disabled={scan.running}>
@@ -60,10 +62,10 @@ export function CraftingEstimate({ deck, info, scan }: Props) {
           </div>}
           {scan.message && <p role={scan.running ? 'status' : 'alert'}>{scan.message}</p>}
           {missing.length > 0 && <>
-            <h4>{collection ? 'Missing cards' : 'Full list'} · cost / available</h4>
-            {costs.map(({ tier, needed, available }) => needed > 0 && (
+            <h4>{collection ? 'Missing cards' : 'Full list'}</h4>
+            {costs.map(({ tier, needed }) => needed > 0 && (
               <div className="crafting-cards" key={tier}>
-                <strong>{tier} · {needed} / {available ?? '—'}</strong>
+                <strong>{tier} · {needed}</strong>
                 <span>{missing.filter((card) => card.tier === tier).map(({ name, copies }) => `${copies}× ${name}`).join(', ')}</span>
               </div>
             ))}

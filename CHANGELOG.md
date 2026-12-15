@@ -4,7 +4,8 @@
 
 ### Decks, games and backups
 
-- **Deck Finder** shows wildcard costs and balances in one expandable row. Scan once to deduct the Arena cards you own, then expand the row to see missing cards or refresh your collection. YouTube results keep just the Creator Decks heading.
+- **Deck Finder** shows 15 compact results per page with larger deck names and details on the right. YouTube results keep just the Creator Decks heading.
+- **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.
 - **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
 - **Deck Experiments** in the deck sidebar compares any two registered versions and saves an experiment question in your browser.
 - **Constructed Ranked** previews and downloads a season recap as a PNG.
