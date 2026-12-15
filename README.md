@@ -179,13 +179,10 @@ events contain enough evidence; unavailable values remain blank.
   the search again. The address includes any name you typed. Games Report
   follows the search, including when you change the report period. Edit
   still selects whole Best-of-3 matches.
-- Open **Decklist Changes** in the deck sidebar. When two or more versions
-  are in view, **Deck Experiments** appears below the version table. Compare
-  any two registered lists to see the net card changes and difference in win rates.
-  Save an experiment question for that pair in this browser. The question
-  follows the deck name and both versions' first appearances in view, so
-  switching dates can change which question appears. Other factors such
-  as opponents and play order can also affect the results.
+- Open **Decklist Changes** in the deck sidebar to see each version’s record.
+  By default, the table shows card changes and the difference in win rate
+  from the previous version. Use **Compare Versions** in the header to compare
+  every row with a version you choose.
 - On a deck page, **Land Statistics → Land Availability** shows your
   recorded games and lets you compare land counts. The history counts
   both players’ turns, as Arena does. For the odds, pick a target on

@@ -28,7 +28,6 @@ import {
   type DeckInteractionSide,
   type DeckPlayedManaSeat,
   type DeckShare,
-  type DeckVersionRow,
   type MulliganRow,
   type OpponentColorRow,
   type SideboardSwapRow,
@@ -384,62 +383,6 @@ const cardColumns: Column<DeckListManaRow>[] = [
   },
 ];
 
-type VersionRowWithDelta = DeckVersionRow & { wr_delta: number | null };
-
-const versionColumns: Column<VersionRowWithDelta>[] = [
-  { key: 'version', header: 'Version', numeric: true },
-  {
-    key: 'first_played',
-    header: 'First Played',
-    render: (row) => (row.first_played ? formatDateTime(row.first_played) : '—'),
-    sortValue: (row) => row.first_played ?? '',
-  },
-  {
-    key: 'last_played',
-    header: 'Last Played',
-    render: (row) => (row.last_played ? formatDateTime(row.last_played) : '—'),
-    sortValue: (row) => row.last_played ?? '',
-  },
-  { key: 'games', header: 'Games', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-  {
-    key: 'wr_delta',
-    header: 'WR vs Previous',
-    render: (row) =>
-      row.wr_delta === null ? '—' : `${row.wr_delta > 0 ? '+' : ''}${Math.round(row.wr_delta * 10) / 10}%`,
-    sortValue: (row) => row.wr_delta,
-    numeric: true,
-  },
-  {
-    key: 'added',
-    header: 'Changes vs Previous',
-    render: (row) =>
-      row.added.length === 0 && row.removed.length === 0 ? (
-        row.version === 1 ? 'Initial list' : 'No changes'
-      ) : (
-        <span className="version-changes">
-          {row.added.map((change) => (
-            <span key={`in-${change}`} className="version-change version-change-in">
-              + {change}
-            </span>
-          ))}
-          {row.removed.map((change) => (
-            <span key={`out-${change}`} className="version-change version-change-out">
-              − {change}
-            </span>
-          ))}
-        </span>
-      ),
-    sortValue: (row) => row.added.length + row.removed.length,
-  },
-];
-
 const mulliganColumns: Column<MulliganRow>[] = [
   { key: 'mulligans', header: 'Mulligans', numeric: true },
   { key: 'games', header: 'Games', numeric: true },
@@ -555,17 +498,6 @@ type CutCardRow = DeckCompositionRow & {
   losses_in_deck: number;
   win_rate_in_deck: number | null;
 };
-
-function versionsWithDelta(versions: DeckVersionRow[]): VersionRowWithDelta[] {
-  return versions.map((version, index) => {
-    const previous = index > 0 ? versions[index - 1] : null;
-    const delta =
-      previous && previous.win_rate !== null && version.win_rate !== null
-        ? version.win_rate - previous.win_rate
-        : null;
-    return { ...version, wr_delta: delta };
-  });
-}
 
 function cutCardRows(detail: DeckDetail): CutCardRow[] {
   if (!detail.deck_export.available) {
@@ -1480,25 +1412,7 @@ export function DeckDetailPage({
         <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
       </Section>
 
-      <Section
-        id="deck-versions"
-        title="Decklist Changes"
-        description="Each version is a main deck you registered, in play order, with its record and the diff against the previous one. Swaps in games 2 and 3 are not changes; they are listed under Sideboarding (Bo3)."
-      >
-        {(detail.versions ?? []).length > 0 ? (
-          <SortableTable
-            caption="Deck versions"
-            columns={versionColumns}
-            getRowKey={(row) => String(row.version)}
-            initialSort={{ key: 'version', direction: 'asc' }}
-            rows={versionsWithDelta(detail.versions ?? [])}
-          />
-        ) : (
-          <p className="empty-state">No submitted decklists recorded for this deck yet.</p>
-        )}
-        {detail.versions && detail.versions.length > 1 && (
-          <VersionComparison deck={detail.deck_name} key={detail.versions.length} rows={detail.versions} />
-        )}
+      <VersionComparison rows={detail.versions ?? []}>
         {cutCards.length > 0 ? (
           <>
             <div className="section-heading">
@@ -1526,7 +1440,7 @@ export function DeckDetailPage({
               <div>
                 <h3>Sideboarding (Bo3)</h3>
                 <p className="section-description">
-                  Game 1 record vs post-sideboard record across {detail.sideboard.matches}{' '}
+                  Sideboard swaps stay with the original version. Game 1 vs later games across {detail.sideboard.matches}{' '}
                   multi-game {detail.sideboard.matches === 1 ? 'match' : 'matches'}.
                 </p>
               </div>
@@ -1568,7 +1482,7 @@ export function DeckDetailPage({
             ) : null}
           </>
         ) : null}
-      </Section>
+      </VersionComparison>
 
       <Section id="deck-games" title="Recent Games" description="Game length and average turn pace for both players.">
         <SortableTable

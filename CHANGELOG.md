@@ -9,7 +9,7 @@
 - **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.
 - **All Games** and **All Decks** show more rows on screen with a shorter header. Advanced search lines up with the filters on both sides.
 - **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
-- **Decklist Changes** includes **Deck Experiments** below the version table when at least two versions are in view. Compare any two versions and save a question in your browser.
+- **Decklist Changes** shows records, win rates and card changes in one table. Use **Compare Versions** to compare each list with the previous one or with a version you choose.
 - **Constructed Ranked** previews and downloads a season recap as a PNG.
 - **Land Availability** on each deck page shows recorded results alongside the odds of drawing enough lands on the play and draw. Compare up to two more or fewer lands, or choose Custom sources for a specific color.
 - **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.

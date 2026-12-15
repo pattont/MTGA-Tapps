@@ -9,7 +9,7 @@ feature is usually a check on Windows 11 and in an installed build.
 
 | Detailed plan | Remaining work |
 | --- | --- |
-| [Deck and history features](DECK_AND_HISTORY.md) | First versions built. Remaining work includes affordability filters, card queries, deeper experiments, season highlights, source detection and backup notifications. |
+| [Deck and history features](DECK_AND_HISTORY.md) | First versions built. Remaining work includes affordability filters, card queries, more detailed version comparisons, season highlights, source detection and backup notifications. |
 | [Linux support](linux_implementation.md) | Discovery, controller, overlay, packaging and desktop validation. |
 | [Install discovery](MTGA_INSTALL_DISCOVERY.md) | Editable overrides and evidence-driven platform fallbacks; [current behavior](../MTGA_INSTALL_DISCOVERY.md) is documented separately. |
 | [Windows code signing](CODE_SIGNING.md) | Apply to SignPath Foundation's free open-source signing (application text and eligibility check in the plan; README's Code signing policy is published). After approval: sign the tracker and overlay executables and the setup in `release.yml`, and confirm on Windows that Inno's unpacked setup `.tmp` is signed and passes Smart App Control. |

@@ -239,11 +239,12 @@ Repo layout:
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
-- Decklist Changes (`deck-versions` in the deck sidebar) includes Deck Experiments
-  directly below the version table when at least two registered versions are in
-  view. `versionDiff.ts` combines registered version deltas. Experiment questions
-  are localStorage `tapps.experiment.` keys by deck and ordered first-played
-  timestamps. `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
+- Decklist Changes (`deck-versions`, `VersionComparison.tsx`) shows one table of
+  registered versions and records. With two or more versions, Compare Versions
+  in the header defaults to each row's previous version in play order. Picking
+  a fixed baseline updates the net card changes (`versionDiff.ts`) and win-rate
+  differences in percentage points before the table sorts the rows.
+- `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
   A preview fetches the selected season without other filters.
 - GET `/api/mana-odds` takes size, sources, need and turn. It calls
   `draw_quality.hypergeom_tail_at_least` with a random seven plus normal draw

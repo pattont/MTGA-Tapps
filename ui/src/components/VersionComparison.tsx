@@ -1,52 +1,124 @@
-import { ExperimentNote } from './ExperimentNote';
-import { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { DeckVersionRow } from '../api';
-import { versionDiff } from '../versionDiff';
-import { formatPercent } from '../dashboardData';
+import { formatDateTime } from '../format';
+import { versionChanges } from '../versionDiff';
+import { Section } from './Section';
+import { SortableTable, type Column } from './SortableTable';
+import { WinRateBar } from './WinRateBar';
 
-export function VersionComparison({ deck, rows }: { deck: string; rows: DeckVersionRow[] }) {
-  const [from, setFrom] = useState(rows.length - 2);
-  const [to, setTo] = useState(rows.length - 1);
-  const before = rows[from].win_rate;
-  const after = rows[to].win_rate;
-  const delta = before == null || after == null ? null : Number((after - before).toFixed(1));
-  const changes = versionDiff(rows, from, to);
-  const pair = [rows[from], rows[to]];
+function comparisonRows(rows: DeckVersionRow[], baseline: number | null) {
+  const changes = versionChanges(rows, baseline);
+  return rows.map((row, index) => {
+    const reference = rows[baseline ?? index - 1];
+    const delta = reference && reference !== row && reference.win_rate != null && row.win_rate != null
+      ? Number((row.win_rate - reference.win_rate).toFixed(1))
+      : null;
+    return {
+      ...row,
+      record: row.wins - row.losses,
+      wr_delta: delta,
+      changes: changes[index],
+      marker: index === baseline ? 'Baseline' : !reference ? 'Initial list' : null,
+    };
+  });
+}
+
+type Version = ReturnType<typeof comparisonRows>[number];
+
+function CardChanges({ row }: { row: Version }) {
+  if (row.marker) return <span className="version-marker">{row.marker}</span>;
+  if (!row.changes) return <>Changes unavailable</>;
+  if (!row.changes.length) return <>No changes</>;
   return (
-    <div className="history-tool version-comparison">
-      <h4>Deck Experiments</h4>
-      <div className="history-controls">
-        {pair.map((_, side) => (
-          <label key={side}>{side ? 'Compare with' : 'Baseline'}
-            <select value={side ? to : from} onChange={(event) => {
-              const index = Number(event.target.value);
-              if (side) {
-                if (index === from) setFrom(to);
-                setTo(index);
-              } else {
-                if (index === to) setTo(from);
-                setFrom(index);
-              }
-            }}>
-              {rows.map((version, i) => <option key={version.version} value={i}>
-                Version {version.version} · {version.first_played?.slice(0, 10) ?? 'Undated'}
-              </option>)}
-            </select>
-          </label>
-        ))}
-        <ExperimentNote deck={deck} pair={pair} />
-      </div>
-      <div className="history-stats">
-        {pair.map((row) => <div key={row.version}>Version {row.version} · {row.games} {row.games === 1 ? 'game' : 'games'}
-          <strong>{row.wins}–{row.losses} · {formatPercent(row.win_rate)}</strong></div>)}
-        <div>Win rate change<strong>{delta == null ? '—' : `${delta > 0 ? '+' : ''}${delta} percentage point${Math.abs(delta) === 1 ? '' : 's'}`}</strong></div>
-      </div>
-      <div className="version-changes">
-        {changes?.map(([name, count]) => <span key={name} className={count > 0 ? 'version-change version-change-in' : 'version-change version-change-out'}>
+    <span className="version-changes">
+      {row.changes.map(([name, count]) => (
+        <span key={name} className={`version-change version-change-${count > 0 ? 'in' : 'out'}`}>
           {count > 0 ? '+' : '−'}{Math.abs(count)} {name}
-        </span>) ?? 'Changes unavailable'}
-      </div>
-      <p>{pair.some((row) => row.wins + row.losses < 10) && 'Small sample. '}Different opponents and play order can affect these results. Each record includes all games with that version in view.</p>
-    </div>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const versionColumns: Column<Version>[] = [
+  { key: 'version', header: 'Version', numeric: true },
+  {
+    key: 'first_played', header: 'First played',
+    render: row => row.first_played ? formatDateTime(row.first_played) : '—',
+  },
+  {
+    key: 'last_played', header: 'Last played',
+    render: row => row.last_played ? formatDateTime(row.last_played) : '—',
+  },
+  { key: 'games', header: 'Games', numeric: true },
+  { key: 'record', header: 'W–L', numeric: true, render: row => `${row.wins}–${row.losses}` },
+  {
+    key: 'win_rate', header: 'Win rate', numeric: true,
+    render: row => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
+  },
+];
+
+const changeColumns: Column<Version>[] = [
+  {
+    key: 'wr_delta', header: 'Win rate change', numeric: true,
+    render: ({ wr_delta: delta }) => delta == null ? '—' : (
+      <span title="Change in percentage points">{delta > 0 ? '+' : ''}{delta} pts</span>
+    ),
+  },
+  {
+    key: 'added', header: 'Card changes',
+    render: row => <CardChanges row={row} />,
+    sortValue: row => row.changes?.length ?? null,
+  },
+];
+
+const comparisonColumns = [...versionColumns, ...changeColumns];
+
+function versionKey(row: DeckVersionRow) {
+  return `${row.version}-${row.first_played}`;
+}
+
+export function VersionComparison({ rows, children }: { rows: DeckVersionRow[]; children?: ReactNode }) {
+  const [selected, setSelected] = useState('');
+  const index = rows.findIndex(row => versionKey(row) === selected);
+  const comparing = rows.length > 1;
+  const baseline = comparing && index >= 0 ? index : null;
+  const versions = useMemo(() => comparisonRows(rows, baseline), [rows, baseline]);
+  const smallSample = comparing && rows.some(row => row.wins + row.losses < 10);
+
+  return (
+    <Section
+      id="deck-versions"
+      title="Decklist Changes"
+      headingAction={comparing && (
+        <label className="version-picker">
+          Compare Versions
+          <select value={baseline === null ? '' : selected} onChange={event => setSelected(event.target.value)}>
+            <option value="">Against previous version</option>
+            {rows.map(row => (
+              <option key={row.version} value={versionKey(row)}>Against version {row.version}</option>
+            ))}
+          </select>
+        </label>
+      )}
+    >
+      {versions.length ? (
+        <SortableTable
+          caption="Deck versions"
+          columns={comparing ? comparisonColumns : versionColumns}
+          getRowKey={row => row.version}
+          getRowClassName={row => row.marker === 'Baseline' ? 'version-baseline' : undefined}
+          initialSort={{ key: 'version', direction: 'asc' }}
+          rows={versions}
+          fit
+        />
+      ) : (
+        <p className="empty-state">No submitted decklists recorded for this deck yet.</p>
+      )}
+      {smallSample && (
+        <p className="version-note">Win rates can vary widely with fewer than 10 decided games.</p>
+      )}
+      {children}
+    </Section>
   );
 }

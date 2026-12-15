@@ -10,7 +10,7 @@ validation and Drafts remain separate projects.
 | --- | --- | --- |
 | 2 | Deck Finder deducts owned cards from a local scan and shows costs against recorded wildcard balances. | Flag old balances, add filters and combined costs. |
 | 4 | Bookmarkable searches combine player, deck or commander text with result, seat, turn range, mulligans and draw status. | Card and opener queries, review reasons, named searches and a Review shortcut. |
-| 5 | Use Deck Experiments below the version table in Decklist Changes to compare two versions, see net card changes and save a question in this browser. | Persist experiments with backups and split outcomes by mana, mulligans and opponent mix. |
+| 5 | Use Compare Versions in Decklist Changes to see net card changes and compare records. | Split outcomes by mana, mulligans and opponent mix. |
 | 6 | Actual Arena season data was available. Constructed Ranked exports a PNG of the match record, best streak and rank progression. | Deck and comeback highlights. No calendar fallback needed for recorded seasons. |
 | 7 | Calculate source odds on the play and draw, including two fewer or more sources. | Detect sources and suggest targets from costs. |
 | 9 | Daily or weekly desktop backups, archive verification, retention and Settings status. | Notifications and recovery exercises on both installed platforms. |
@@ -45,12 +45,12 @@ inclusive boundaries, resets and searches that only match one game of a match.
 Next add card and opener queries, review reasons, saved searches and a Review
 shortcut. Use bounded set-based reads for history and verify on a scaled copy.
 
-## 5. Deck experiments
+## 5. Compare versions
 
-Compare two registered versions on the deck page. Show the cards changed,
-sample sizes, records and percentage point differences. Keep sideboarding
-inside the registered version. Start with descriptive comparisons. Follow with
-named hypotheses, mana and mulligan rates and a comparison of opponents faced.
+Compare each registered version with its predecessor or a chosen baseline.
+Show net card changes, game counts, records and win-rate differences in
+percentage points. Count post-board games with the registered version.
+Next compare mana and mulligan rates and the opponents faced.
 Check non-adjacent versions, reversions, draws and small samples.
 
 ## 6. Season recap
