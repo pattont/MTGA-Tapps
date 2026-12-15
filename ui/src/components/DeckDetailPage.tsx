@@ -1,3 +1,4 @@
+import { VersionComparison } from './VersionComparison';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChartNoAxesCombined,
@@ -1493,6 +1494,9 @@ export function DeckDetailPage({
         title="Decklist Changes"
         description="Each version is a main deck you registered, in play order, with its record and the diff against the previous one. Swaps in games 2 and 3 are not changes; they are listed under Sideboarding (Bo3)."
       >
+        {detail.versions && detail.versions.length > 1 && (
+          <VersionComparison key={detail.versions.length} rows={detail.versions} />
+        )}
         {(detail.versions ?? []).length > 0 ? (
           <SortableTable
             caption="Deck versions"
