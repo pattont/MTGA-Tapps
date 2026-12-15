@@ -239,9 +239,10 @@ Repo layout:
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
-- Deck detail tables share spacing under `.deck-page-main` in `ui/src/styles.css`.
-  Headers start at 36px and body and total rows at 40px. Let wrapped content
-  grow and keep both Land Availability tables aligned when side by side.
+- Dashboard tables share the base table styles in `ui/src/styles.css`. Headers
+  start at 36px and body and total rows at 40px. Let artwork, controls and
+  wrapping grow a row. Keep both Land Availability tables aligned when
+  side by side, with the custom source fields below the odds table.
 - Deck page Mulligans shows the three most frequently bottomed cards and
   offers the full list (`components/BottomedCards.tsx`). The deck payload’s
   optional `bottomed` field comes from `dashboard._deck_bottomed_cards` over
@@ -2129,7 +2130,7 @@ Primary code paths:
   You / Opp table whose value columns are as wide as their content ("(2.31 drawn)" and a
   scry share on a second line), a long label broken in two by `textWidth.labelLines`
   (Inter 400 advance widths, never one word alone; `textWidth.test.ts` measures every
-  line with the font itself through fontkit), and the deck page's old-count line; it
+  line with the font itself through fontkit), and an old-count line for older figures; it
   sits under the deck list's last page when it fits (`combatFitsUnder`), else on a page of
   its own (always for every deck). The model's `listPage` is where the listed games
   start, and `pageNote` / page 1's "N more with notes on page N" say so ("Pages 2–3: the
@@ -3099,9 +3100,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   numbered pages with ellipses, first/last navigation and a validated page jump.
   All Games retains 30 rows per page (a Bo3 match is one row, as on Recent Games);
   sorting and filter changes reset the page.
-  Recent Games, All Games, the Overview's Decks table and All Decks pass `SortableTable`'s
+  Recent Games, All Games, the Overview's Decks table, All Decks, the deck page's card and
+  recent game tables and the matchup page's latest games pass `SortableTable`'s
   `fit`: the table's container is a `table-fit` container, and while it is under 1420px
-  (the widest of them needs about 1410px) headers wrap, cells pad 6px, a Best-of-3 row's
+  (the widest of them needs about 1410px) headers wrap, numeric columns share available width,
+  cells pad 6px (4px at 1000px and below), a Best-of-3 row's
   date may break after the day and a deck's name folds at 120px, so each fits a 1366px
   window with the sidebar open instead of scrolling sideways. With the room nothing
   changes. A header holding " / " ("Dmg Dealt / Game") breaks only before the slash
@@ -3845,7 +3848,9 @@ Important tables:
   wins/losses split takes the basis of its games together and each row averages only
   its games of that kind. An average over fewer games than its row shows says "Damage
   figures from N of M games" (`damageCoverage`); the UI marks old numbers "Old count"
-  (`damageCount.ts`, `OldDamageCount.tsx`). The share PDF and post text read life lost and are unaffected.
+  (`damageCount.ts`, `OldDamageCount.tsx`). On deck and game pages this is a disclosure
+  next to Life in `CombatGroupColumns.tsx`, with the sample size on the deck page.
+  The share PDF and post text read life lost and are unaffected.
 - `game_turns`: observed turn start/end timestamps and duration by active seat; `timing_source`
   distinguishes exact `live` rows, exact `recovered_previous_turn_logs` rows restored from
   durable console headers, and `estimated_header_events` historical backfills.

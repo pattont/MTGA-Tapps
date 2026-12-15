@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { OLD_DAMAGE_LABEL } from '../damageCount';
 import { scryShare } from '../combatResources';
 
 /** One Combat & Resources category table: rows are [label, you, opp] cells. */
@@ -8,8 +9,7 @@ export interface CombatGroupTable {
 }
 
 /**
- * "played (N drawn)" cell that never wraps: the drawn part renders as a
- * small muted one-line suffix so wide values stay on a single row.
+ * The muted "(N drawn)" suffix stays together when the value wraps.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function withDrawnSuffix(played: ReactNode, drawn: ReactNode): ReactNode {
@@ -53,7 +53,9 @@ export function withScryShare(
  * height, which broke groups into different columns on each page; a fixed
  * column assignment keeps "the same box in the same place" everywhere.
  */
-export function CombatGroupColumns({ columns }: { columns: CombatGroupTable[][] }) {
+export function CombatGroupColumns({ columns, damageNote }: { columns: CombatGroupTable[][]; damageNote?: string }) {
+  const [showNote, setShowNote] = useState(false);
+  const noteId = useId();
   return (
     <div className="combat-columns">
       {columns.map((groups, index) => (
@@ -64,7 +66,21 @@ export function CombatGroupColumns({ columns }: { columns: CombatGroupTable[][] 
                 <caption className="visually-hidden">{group.title} stats by seat</caption>
                 <thead>
                   <tr>
-                    <th scope="col">{group.title}</th>
+                    <th scope="col">
+                      {group.title}
+                      {group.title === 'Life' && damageNote && (
+                        <button
+                          type="button"
+                          className="damage-note-toggle"
+                          title={damageNote}
+                          aria-expanded={showNote}
+                          aria-controls={noteId}
+                          onClick={() => setShowNote(!showNote)}
+                        >
+                          {OLD_DAMAGE_LABEL}
+                        </button>
+                      )}
+                    </th>
                     <th scope="col" className="numeric">
                       You
                     </th>
@@ -83,6 +99,9 @@ export function CombatGroupColumns({ columns }: { columns: CombatGroupTable[][] 
                   ))}
                 </tbody>
               </table>
+              {group.title === 'Life' && damageNote && (
+                <p id={noteId} className="damage-note" hidden={!showNote}>{damageNote}</p>
+              )}
             </div>
           ))}
         </div>

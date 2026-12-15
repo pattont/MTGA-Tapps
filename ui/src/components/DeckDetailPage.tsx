@@ -79,15 +79,13 @@ import { parseDeckFinderImport } from '../deckFinderImport';
 import { LandAvailability } from './LandAvailability';
 import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
-import { OldDamageNote } from './OldDamageCount';
-import { damageBasisOf, damageCoverage, damageTitle, OLD_DAMAGE_LABEL } from '../damageCount';
+import { damageBasisOf, damageCoverage, damageTitle, OLD_DAMAGE_LABEL, oldDamageExplanation } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
 import {
   DAMAGE_KEYS,
   interactionGroups as interactionGroupsFor,
   interactionText,
   NO_VALUE,
-  oldDamageText,
   type InteractionRow,
 } from '../combatResources';
 import { TrendChart } from './TrendChart';
@@ -1154,6 +1152,7 @@ export function DeckDetailPage({
       >
         {interaction ? (
           <CombatGroupColumns
+            damageNote={interactionBasis === 'old' ? oldDamageExplanation(interaction.damage_games ?? interaction.games_tracked) : undefined}
             columns={bucketCombatGroups(
               interactionGroups.map((group) => ({
                 title: group.title,
@@ -1172,11 +1171,6 @@ export function DeckDetailPage({
         ) : (
           <p className="empty-state">No interaction stats recorded for this deck yet.</p>
         )}
-        {interaction && interactionBasis === 'old' ? (
-          <OldDamageNote>
-            {oldDamageText(interaction)}
-          </OldDamageNote>
-        ) : null}
       </Section>
 
       <Section

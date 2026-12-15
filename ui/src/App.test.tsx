@@ -1470,7 +1470,6 @@ describe('App', () => {
     expect((await screen.findAllByRole('heading', { name: 'Boros Mouse' })).length).toBeGreaterThan(0);
     expect(fetchMock).toHaveBeenCalledWith('/api/deck?name=Boros+Mouse', expect.anything());
     expect(document.title).toBe('Tapps Tracker – Boros Mouse');
-    expect(screen.getByRole('main')).toHaveClass('deck-page-main');
     ['Win Rate Trend', 'Deck List & Card Performance', 'Mulligans', 'Decklist Changes', 'Formats', 'Recent Games'].forEach(
       (sectionName) => {
         expect(screen.getByRole('heading', { name: sectionName })).toBeInTheDocument();
@@ -1529,7 +1528,6 @@ describe('App', () => {
 
     expect(await screen.findByLabelText('Overview metrics')).toBeInTheDocument();
     expect(document.title).toBe('Tapps Tracker – Overview');
-    expect(screen.getByRole('main')).not.toHaveClass('deck-page-main');
     expect(screen.queryByRole('heading', { name: 'Deck List & Card Performance' })).not.toBeInTheDocument();
   });
 

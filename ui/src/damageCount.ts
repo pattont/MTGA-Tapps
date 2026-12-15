@@ -12,12 +12,17 @@
  */
 export type DamageBasis = 'new' | 'old';
 
-/** The one-line note shown wherever old numbers appear. */
+/** A compact marker for damage figures recorded before the event-based count. */
 export const OLD_DAMAGE_LABEL = 'Old count';
 export const OLD_DAMAGE_TOOLTIP =
-  'Counted before damage came only from Arena’s damage events: damage dealt also included ' +
-  'damage to creatures and planeswalkers, a combat hit could count twice, and life a player ' +
-  'paid counted as self damage.';
+  'Damage dealt includes damage to creatures and planeswalkers. Some combat hits may count twice. ' +
+  'Life paid counts as self damage.';
+
+export function oldDamageExplanation(games?: number): string {
+  return games == null
+    ? OLD_DAMAGE_TOOLTIP
+    : `Damage averages cover ${games} ${games === 1 ? 'game' : 'games'}. ${OLD_DAMAGE_TOOLTIP}`;
+}
 
 /** True when a game's stats row was counted from damage events alone. */
 export function isNewDamageCount(stats: { damage_to_permanents?: number | null } | null | undefined): boolean {

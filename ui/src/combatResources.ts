@@ -174,7 +174,7 @@ export function interactionText(side: DeckInteractionSide | null | undefined, it
   return { value: String(value), drawn: drawn == null ? null : String(drawn), share: null };
 }
 
-/** The one line under figures counted the old way (the page's note, the report's too). */
+/** The printed deck report includes the sample size beside its old-count marker. */
 export function oldDamageText(profile: DeckInteractionProfile): string {
   return `Damage figures average ${profile.damage_games ?? profile.games_tracked} games counted the old way.`;
 }

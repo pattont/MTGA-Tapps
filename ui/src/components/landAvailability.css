@@ -34,7 +34,6 @@
 .land-odds table { min-width: 0; font-variant-numeric: tabular-nums; }
 .land-odds th:not(:first-child), .land-odds td { text-align: right; white-space: nowrap; }
 .land-odds tbody th {
-  font-size: 0.9rem;
   font-weight: 500;
   color: var(--text);
   text-transform: none;
@@ -66,9 +65,9 @@
 }
 @container availability (max-width: 420px) {
   .land-odds {
-    --deck-table-gutter: 2px;
-    --deck-table-heading: 0.68rem;
-    --deck-table-text: 0.78rem;
+    --table-gutter: 2px;
+    --table-heading: 0.68rem;
+    --table-text: 0.78rem;
   }
   .land-odds thead th { white-space: normal; }
   .land-odds tbody th span, .land-change { display: block; margin: 0; font-size: 0.72rem; }

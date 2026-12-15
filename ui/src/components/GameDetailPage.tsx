@@ -43,8 +43,7 @@ import { CommanderVersus } from './CommanderPanel';
 import { Section } from './Section';
 import { LifeChart } from './LifeChart';
 import { MetricCard } from './MetricCard';
-import { OldDamageNote } from './OldDamageCount';
-import { isNewDamageCount } from '../damageCount';
+import { isNewDamageCount, oldDamageExplanation } from '../damageCount';
 import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
@@ -1133,6 +1132,7 @@ export function GameDetailPage({
       >
         {detail.participant_stats.length > 0 ? (
           <CombatGroupColumns
+            damageNote={newDamageCount ? undefined : oldDamageExplanation()}
             columns={bucketCombatGroups(
               combatGroups.map((group) => ({
                 title: group.title,
@@ -1150,9 +1150,6 @@ export function GameDetailPage({
         ) : (
           <p className="empty-state">No combat stats recorded for this game.</p>
         )}
-        {detail.participant_stats.length > 0 && !newDamageCount ? (
-          <OldDamageNote>Damage in this game was counted the old way.</OldDamageNote>
-        ) : null}
       </Section>
 
       <Section id="game-life" title="Life Totals" description="Life-total changes captured from the game timeline.">
