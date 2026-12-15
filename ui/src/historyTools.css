@@ -33,7 +33,17 @@
 .version-comparison form { flex: 1 1 420px; margin: 0; }
 .version-comparison .history-controls p { flex-basis: 100%; margin: 0; }
 
-.history-tool .history-search { gap: 8px; }
+.game-search {
+  margin: 0 16px 10px;
+  padding: 0;
+  border-radius: 7px;
+}
+.game-search summary { padding: 7px 12px; border-radius: inherit; }
+.game-search summary:hover { background: var(--panel-strong); }
+.game-search summary:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.game-search .history-search { gap: 8px; margin: 4px 12px 10px; }
+.history-search label:first-child { flex: 1 1 190px; min-width: 0; }
+.game-search p { margin: 0 12px 10px; font-size: 0.82rem; }
 .history-tool .history-search input[type="number"] { width: 78px; }
 .history-search-actions { display: flex; align-items: center; gap: 8px; }
 

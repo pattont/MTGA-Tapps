@@ -43,7 +43,8 @@ it('lists every deck with full pagination; colors and sort sit with the filters,
   expect(within(table).getAllByRole('link')[0]).toHaveTextContent('Deck 00');
   const pagination = screen.getByRole('navigation', { name: 'All decks pagination' });
   expect(within(pagination).getByText('Showing 1-20 of 45')).toBeInTheDocument();
-  expect(screen.getByText(/Every deck you have games with \(45 decks\)/)).toBeInTheDocument();
+  const heading = screen.getByText(/Every deck you have games with \(45 decks\)/).closest('.section-heading');
+  expect(heading).toContainElement(screen.getByRole('button', { name: 'Collapse section' }));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sort decks' }), 'name-desc');
   expect(within(table).getAllByRole('link')[0]).toHaveTextContent('Deck 44');
   // The deck links to its own page.

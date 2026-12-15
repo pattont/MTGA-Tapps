@@ -71,7 +71,8 @@ it('shows a Best-of-3 as one row that opens to its games, with the match result'
   render(<GamesPage filters={{}} onFiltersChange={() => {}} />);
   const table = await screen.findByRole('table', { name: 'All games' });
   // The count above the table counts games, not rows.
-  expect(screen.getByText(/Every tracked game \(4 total\)/)).toBeInTheDocument();
+  const heading = screen.getByText(/Every tracked game \(4 total\)/).closest('.section-heading');
+  expect(heading).toContainElement(screen.getByRole('button', { name: 'Collapse section' }));
   expect(bodyRows(table)).toHaveLength(3);
   const [early, , won] = bodyRows(table);
   expect(within(early).getByText('Std. BO3 · 1 game')).toBeInTheDocument();

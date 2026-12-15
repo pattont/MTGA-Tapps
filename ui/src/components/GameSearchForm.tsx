@@ -6,7 +6,7 @@ export function GameSearchForm({ search, count, apply }: {
   search?: GameSearch; count: number; apply: (search?: GameSearch) => void;
 }) {
   return (
-    <details className="history-tool" open={Boolean(search)}>
+    <details className="history-tool game-search" open={Boolean(search)}>
       <summary>Advanced search {search && `· ${count} matching game${count === 1 ? '' : 's'}`}</summary>
       <form className="history-controls history-search" key={JSON.stringify(search)} onSubmit={(event) => {
         event.preventDefault();

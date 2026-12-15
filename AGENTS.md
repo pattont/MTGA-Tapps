@@ -911,8 +911,11 @@ Primary code paths:
   `components/DeleteDialogs.tsx` confirms from the preview. On All Games the bar also has a
   Games Report button left of Delete (`SelectionBar`'s `actions` slot, shown with a game
   ticked): it opens `SelectedGamesReportDialog` over every loaded row the selection holds,
-  the set Delete would send, and the ticks stay when it closes. Both pages are laid out
-  alike: the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
+  the set Delete would send, and the ticks stay when it closes. Both pages use
+  `list-page-main` for compact spacing. A titleless collapsible `Section` puts
+  the description beside the collapse button. All Games places Advanced search
+  under the dates with the same 16px inset as the filters. Both pages start with
+  the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
   `wideDeck`, then the page's own filters through `extra` (All Games: `ColorSelect`s for
   your deck's colors and the opponent's; All Decks: one for deck colors and the sort
   menu), then, on a line of their own, Period / From / To), then

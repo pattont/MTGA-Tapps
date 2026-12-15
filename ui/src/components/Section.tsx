@@ -29,6 +29,7 @@ export function Section({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const contentId = `${id}-content`;
+  const descriptionLine = description ? <p className="section-description">{description}</p> : null;
 
   if (!collapsible) {
     return (
@@ -36,7 +37,7 @@ export function Section({
         <div className="section-heading">
           <div>
             {title ? <SectionTitle title={title} badge={badge} /> : null}
-            {description ? <p className="section-description">{description}</p> : null}
+            {descriptionLine}
           </div>
           {headingAction}
         </div>
@@ -51,7 +52,7 @@ export function Section({
       id={id}
     >
       <div className="section-heading">
-        {title ? <SectionTitle title={title} badge={badge} /> : <span aria-hidden="true" />}
+        {title ? <SectionTitle title={title} badge={badge} /> : descriptionLine}
         <div className="section-heading-actions">
           {headingAction}
           <button
@@ -68,7 +69,7 @@ export function Section({
         </div>
       </div>
       <div className="section-content" id={contentId} hidden={collapsed}>
-        {description ? <p className="section-description">{description}</p> : null}
+        {title ? descriptionLine : null}
         {children}
       </div>
     </section>

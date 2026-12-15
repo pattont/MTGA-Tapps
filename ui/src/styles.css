@@ -18019,17 +18019,28 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 .delete-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 /* Inside a section box, inset like the filter row it replaces. */
 .dashboard-section .edit-bar { margin: 10px 16px 12px; }
-/* The row right above a list page's table (All Games, All Decks): the format
-   pills on the left, the table's own actions (sort, Edit, the reports) on the
-   right, their bottoms level with the pills'. */
+/* All Games and All Decks share a compact header and a 16px filter inset. */
+.dashboard-main.list-page-main { padding-top: 12px; }
+.list-page-main .topbar { margin-bottom: 10px; }
+.list-page-main > .dashboard-section { margin-top: 0; }
+.list-page-main > .dashboard-section > .section-heading { padding: 6px 12px 6px 16px; }
+.list-page-main .section-heading .section-description { margin: 0; }
+/* The zero-height line break in FilterBar gets a row gap on each side. */
+.list-page-main .filter-bar { margin: 0 16px 10px; row-gap: 5px; }
+
+/* Keep format pills and table actions together, including at laptop widths. */
 .list-toolbar {
   display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
   gap: 10px 16px; padding-bottom: 8px;
 }
 .list-toolbar > .quick-filter-stack { flex: 1 1 320px; min-width: 0; }
+.list-page-main .list-toolbar { padding: 0 16px 6px; }
+.list-page-main .quick-filter-stack .quick-filters { padding: 0; gap: 6px; }
+.list-page-main .quick-filter { padding-inline: 10px; }
+.list-page-main .quick-filter-stack .quick-filters-sub { padding: 8px 0 0 14px; }
 .list-toolbar-actions {
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
-  gap: 10px; margin-left: auto; padding: 0 16px 4px;
+  gap: 10px; margin-left: auto;
 }
 .list-toolbar-actions select { min-height: 36px; }
 /* Edit mode's bar takes the actions' place, right above the table. */
