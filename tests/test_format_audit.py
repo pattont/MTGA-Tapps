@@ -31,10 +31,21 @@ def test_format_normalizer_labels_nonstandard_constructed_queues():
     assert format_label("Traditional_Historic_Ranked") == "Historic Best-of-3 (Ranked)"
     assert format_label("Historic_Ranked") == "Historic Best-of-1 (Ranked)"
     assert format_label("Timeless_Play") == "Timeless Best-of-1 (Unranked)"
-    assert format_label("Explorer_Ranked") == "Explorer Best-of-1 (Ranked)"
+    assert format_label("Explorer_Ranked") == "Pioneer Best-of-1 (Ranked)"
     assert format_label("Traditional_Alchemy_Ranked") == "Alchemy Best-of-3 (Ranked)"
     assert format_label("Historic_Brawl") == "Brawl"
     assert normalize_match_format("Historic_Brawl").is_brawl
+
+
+def test_pioneer_display_keeps_arena_identifiers_and_match_length():
+    for name in ("Pioneer", "Explorer"):
+        raw = f"{name}_Ladder"
+        fmt = normalize_match_format(raw)
+        assert fmt.raw == raw and fmt.family == "explorer"
+        assert fmt.label == "Pioneer Best-of-1 (Ranked)"
+        assert format_label(raw, default_best_of=3) == "Pioneer Best-of-3 (Ranked)"
+        assert format_label(f"Traditional_{name}_Play") == "Pioneer Best-of-3 (Unranked)"
+        assert normalize_match_format(f"Qualifier_{name}_20261201").family == "event"
 
 
 def test_format_normalizer_labels_other_modes_and_events():
@@ -766,3 +777,15 @@ def test_traditional_limited_queues_are_best_of_three():
         assert (normalized.label, normalized.family, normalized.best_of) == (label, family, 3)
     for raw in ("PremierDraft_MSH_20260623", "QuickDraft_MSH_20260623", "Sealed_MSH_20260623"):
         assert normalize_match_format(raw).best_of == 1
+
+
+def test_tracker_recognizes_pioneer_queue_before_command_zone_inference():
+    from tests.test_tracker_combat_winner import make_tracker
+
+    tracker = make_tracker()
+    for name in ("Explorer_Play", "Pioneer_Play", "Traditional_Pioneer_Ladder"):
+        assert tracker._is_trusted_queue_event_name(name)
+        tracker.game_state.format_str = name
+        assert tracker._has_explicit_non_brawl_format()
+    assert not tracker._is_trusted_queue_event_name("ExplorerWithAllowList")
+    assert not tracker._is_trusted_queue_event_name("Qualifier_Pioneer_20261201")

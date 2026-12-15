@@ -441,10 +441,6 @@ def _get_gemini_model() -> str:
     return _get_model("gemini")
 
 
-def _get_claude_model() -> str:
-    return _get_model("claude")
-
-
 def _seen_colors(colors_by_name: Optional[Mapping[str, str]]) -> str:
     """WUBRG letters across every card whose color identity is known."""
     return normalize_colors(
@@ -601,13 +597,30 @@ _CLAUDE_TIMEOUT = 15
 #: the review features follow Settings → AI's switch for that feature.
 PURPOSES = ("deck_name", "game", "losses", "sideboard")
 
-#: The token-starvation retry's budget: Deck AI's as it always was, and for a
-#: review the 4,000 the cost estimate's "at most" allows for.
 #: Seconds Deck AI waits before its one retry after an HTTP 503.
 _UNAVAILABLE_RETRY_SECONDS = 2.0
 
-_RETRY_TOKENS = {"deck_name": 2048}
-_REVIEW_RETRY_TOKENS = 4000
+_DECK_RETRY_TOKENS = 2048
+_LOCAL_REVIEW_RETRY_TOKENS = 4000
+
+# These are successful HTTP responses, even when generation stopped before
+# the first text block. Never pass a prefix to the Coach's plain-text fallback.
+OUTPUT_LIMIT_REASONS = ("length", "max_tokens", "MAX_TOKENS", "model_context_window_exceeded")
+REFUSAL_REASONS = ("refusal", "content_filter", "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT")
+
+
+def adaptive_claude(provider: str, model: str) -> bool:
+    """Models with thinking on by default in Anthropic's Messages API.
+    Older Claude models may support thinking but require an explicit opt-in.
+    https://platform.claude.com/docs/en/build-with-claude/thinking
+    """
+    return provider == "claude" and bool(
+        re.match(
+            r"^claude-(?:(?:opus|sonnet|haiku|fable|mythos)-5|mythos-preview)(?:-|$)",
+            model or "",
+            re.I,
+        )
+    )
 
 
 def _wants_low_effort(provider: str, model: str) -> bool:
@@ -616,6 +629,8 @@ def _wants_low_effort(provider: str, model: str) -> bool:
     Grok's reasoning models default to "high" effort and cannot turn
     reasoning off; only the "-non-reasoning" variants skip it.
     """
+    if provider == "claude":
+        return adaptive_claude(provider, model)
     if provider == "grok":
         return "non-reasoning" not in model.lower()
     if provider == "openai":
@@ -775,6 +790,7 @@ def _post_stream(
         req.add_header(name, value)
     parts: List[str] = []
     length = 0
+    refused = False
     finish: Optional[str] = None
     usage: Optional[Dict[str, Any]] = None
     with _open(req, timeout, cancel) as resp:
@@ -797,6 +813,8 @@ def _post_stream(
                 if not isinstance(choice, dict):
                     continue
                 delta = choice.get("delta") or {}
+                if isinstance(delta, dict) and delta.get("refusal"):
+                    refused = True
                 piece = delta.get("content") if isinstance(delta, dict) else None
                 if isinstance(piece, str) and piece:
                     parts.append(piece)
@@ -809,6 +827,8 @@ def _post_stream(
                     finish = str(choice["finish_reason"])
     if cancel is not None and cancel.is_set():
         raise _Cancelled()
+    if refused:
+        finish = "refusal"
     reply: Dict[str, Any] = {
         "choices": [{"message": {"content": "".join(parts)}, "finish_reason": finish}]
     }
@@ -854,16 +874,24 @@ class _Usage:
         self.reasoning = self._add(self.reasoning, reasoning)
         self.cached = self._add(self.cached, cached)
 
-    def add_openai(self, data: Dict[str, Any]) -> None:
+    def add_openai(self, data: Dict[str, Any], provider: str) -> None:
         usage = data.get("usage")
         if not isinstance(usage, dict):
             return
         details = usage.get("completion_tokens_details")
         prompt_details = usage.get("prompt_tokens_details")
+        prompt = _count(usage.get("prompt_tokens"))
+        output = _count(usage.get("completion_tokens"))
+        reasoning = _count(details.get("reasoning_tokens")) if isinstance(details, dict) else None
+        # Some xAI replies count reasoning outside completion_tokens. Require
+        # the reported total to confirm that split before adding it.
+        if provider == "grok" and reasoning and prompt is not None and output is not None:
+            if _count(usage.get("total_tokens")) == prompt + output + reasoning:
+                output += reasoning
         self.add(
-            _count(usage.get("prompt_tokens")),
-            _count(usage.get("completion_tokens")),
-            _count(details.get("reasoning_tokens")) if isinstance(details, dict) else None,
+            prompt,
+            output,
+            reasoning,
             (
                 _count(prompt_details.get("cached_tokens"))
                 if isinstance(prompt_details, dict)
@@ -918,9 +946,8 @@ def _openai_complete(
     Reasoning models (gpt-5 family, o-series, most of Grok 4) burn completion
     tokens on hidden reasoning before emitting any visible text — and those
     hidden tokens are billed. Two mitigations, both cost-savers: request low
-    reasoning effort when the model looks reasoning-class, and retry once
-    with a modestly larger budget only if the reply still comes back empty
-    with finish_reason=length.
+    reasoning effort when the model looks reasoning-class, and for Deck AI
+    or local reviews only, retry an empty length-limited reply with more room.
     """
     global _last_error
     model = _get_model(provider)
@@ -953,7 +980,7 @@ def _openai_complete(
             data = _post_stream(url, body, headers, wait, cancel, stream_progress)
         else:
             data = _post(url, body, headers, wait, cancel)
-        usage.add_openai(data)
+        usage.add_openai(data, provider)
         return data["choices"][0]
 
     # "low" is accepted across reasoning families (gpt-5, o-series, Grok 4);
@@ -970,17 +997,14 @@ def _openai_complete(
         else:
             raise
     text = (choice.get("message", {}).get("content") or "").strip()
-    if not text and choice.get("finish_reason") == "length":
+    if not text and choice.get("finish_reason") == "length" and retry_tokens > max_tokens:
         # Hidden reasoning consumed the whole budget; one modest retry.
         choice = _call(retry_tokens, effort)
         text = (choice.get("message", {}).get("content") or "").strip()
     finish = choice.get("finish_reason")
     finish = str(finish) if finish is not None else None
     if not text:
-        _last_error = (
-            f"empty reply (finish_reason={choice.get('finish_reason')}) — "
-            "reasoning model consumed the token budget even after retry"
-        )
+        _last_error = f"empty reply (finish_reason={finish})"
         return None, finish
     return text, finish
 
@@ -1023,11 +1047,10 @@ def _gemini_complete(
 
     Gemini bills its thinking as output and counts it against
     maxOutputTokens: a model that thinks past the cap answers with no text at
-    all (finishReason MAX_TOKENS), and the thinking is still billed. The same
-    two mitigations as the OpenAI-style path: ask a thinking model for the
-    "low" level (a model that refuses it with HTTP 400 gets the request once
-    more without it), and retry once with a larger budget only when the reply
-    comes back empty with MAX_TOKENS. The key goes in a header, never the URL.
+    all (finishReason MAX_TOKENS), and the thinking is still billed. Ask for
+    low effort where supported. A model that refuses it with HTTP 400 gets
+    the request once more without it. Only Deck AI retries an empty
+    MAX_TOKENS response. The key goes in a header, never the URL.
     """
     global _last_error
     model = _get_gemini_model()
@@ -1060,23 +1083,18 @@ def _gemini_complete(
             text, finish = _call(max_tokens, level)
         else:
             raise
-    if not text and finish == "MAX_TOKENS":
-        # Thinking consumed the whole budget; one modest retry.
+    if not text and finish == "MAX_TOKENS" and retry_tokens > max_tokens:
+        # Only Deck AI gets a larger second attempt.
         text, finish = _call(retry_tokens, level)
     if not text:
-        if finish == "MAX_TOKENS":
-            _last_error = (
-                "empty reply (finishReason=MAX_TOKENS): "
-                "the model's thinking used the token budget even after retry"
-            )
-        else:
-            _last_error = f"empty reply (finishReason={finish})"
+        _last_error = f"empty reply (finishReason={finish})"
         return None, finish
     return text, finish
 
 
 def _claude_complete(
     prompt: str,
+    model: str,
     api_key: str,
     max_tokens: int,
     *,
@@ -1087,12 +1105,14 @@ def _claude_complete(
     sent: List[int],
 ) -> Tuple[Optional[str], Optional[str]]:
     body: Dict[str, Any] = {
-        "model": _get_claude_model(),
+        "model": model,
         "max_tokens": max_tokens,
         "messages": [{"role": "user", "content": prompt}],
     }
     if system:
         body["system"] = system
+    if _wants_low_effort("claude", model):
+        body["output_config"] = {"effort": "low"}
     headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
     sent[0] += 1
     data = _post(
@@ -1105,13 +1125,12 @@ def _claude_complete(
     usage.add_claude(data)
     finish = data.get("stop_reason")
     texts = [
-        str(block.get("text", ""))
-        for block in data.get("content", [])
+        str(block.get("text") or "")
+        for block in (data.get("content") or [])
         if isinstance(block, dict) and block.get("type") == "text"
     ]
-    if not texts:
-        return None, (str(finish) if finish is not None else None)
-    return "".join(texts), (str(finish) if finish is not None else None)
+    text = "".join(texts)
+    return text if text.strip() else None, str(finish) if finish is not None else None
 
 
 def _purpose_allowed(purpose: str) -> bool:
@@ -1129,6 +1148,7 @@ def complete(
     timeout: Optional[float] = None,
     stream_progress: Optional[Callable[[int], None]] = None,
     cancel: Optional[CancelToken] = None,
+    local_reply_room: Optional[int] = None,
 ) -> Completion:
     """Send a prompt to the configured provider; never raises.
 
@@ -1140,9 +1160,7 @@ def complete(
     providers answer in one piece. ``timeout`` None means the provider's
     usual wait. ``cancel`` lets another thread end the request.
 
-    max_tokens is generous because reasoning-class models (OpenAI gpt-5
-    family, o-series, Grok 4) burn completion tokens on hidden reasoning before any
-    visible text — a small cap returns an EMPTY reply, not a shorter one.
+    local_reply_room bounds a local retry by the context left after the prompt.
     """
     global _last_error
     if purpose not in PURPOSES:
@@ -1199,6 +1217,15 @@ def complete(
     # Deck AI runs with nobody there to click again, so a provider that
     # answers 503 (overloaded: nothing was generated or billed) is asked once
     # more after a short wait. A review reports it; Try again is the retry.
+    # Hosted reviews already use the full output budget. A second generation
+    # could bill for the entire prompt again without giving the answer more room.
+    retry_tokens = 0
+    if purpose == "deck_name":
+        retry_tokens = _DECK_RETRY_TOKENS
+    elif info.local:
+        retry_tokens = _LOCAL_REVIEW_RETRY_TOKENS
+        if local_reply_room is not None:
+            retry_tokens = min(retry_tokens, local_reply_room)
     attempts = 2 if purpose == "deck_name" else 1
     for attempt in range(attempts):
         text, finish, error = None, None, None
@@ -1214,7 +1241,7 @@ def complete(
                     cancel=cancel,
                     usage=usage,
                     sent=sent,
-                    retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
+                    retry_tokens=retry_tokens,
                 )
                 if text is None:
                     error = _last_error
@@ -1230,13 +1257,14 @@ def complete(
                     cancel=cancel,
                     usage=usage,
                     sent=sent,
-                    retry_tokens=_RETRY_TOKENS.get(purpose, _REVIEW_RETRY_TOKENS),
+                    retry_tokens=retry_tokens,
                 )
                 if text is None:
                     error = _last_error
             elif provider == "claude":
                 text, finish = _claude_complete(
                     prompt,
+                    model,
                     api_key,
                     max_tokens,
                     system=system,
@@ -1246,7 +1274,18 @@ def complete(
                     sent=sent,
                 )
                 if text is None:
-                    error = "no text in response"
+                    error = f"no text in response (stop_reason={finish})"
+            if purpose != "deck_name":
+                if finish in OUTPUT_LIMIT_REASONS:
+                    text, error = None, f"output limit (finish_reason={finish})"
+                elif finish in REFUSAL_REASONS:
+                    text, error = None, f"refused (finish_reason={finish})"
+                elif text:
+                    from .ai_replies import incomplete_reason
+
+                    error = incomplete_reason(text)
+                    if error:
+                        text = None
         except _Cancelled:
             text, error = None, "cancelled"
         except urllib.error.HTTPError as exc:

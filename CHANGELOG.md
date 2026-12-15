@@ -4,7 +4,20 @@
 
 ### In-game overlay
 
-- **A bar in place of the rails.** Settings → In-game overlay has a new **When minimized**
+- Bar and Minimal now share a 52 px height and 22 px button text at 100% scale. Both grow to fit
+  the opponent’s deck name. Bar separates buttons and stats with thin vertical
+  lines. The eye stays the same color and has a slash when its panel is hidden.
+  Minimal still flashes when the opponent plays a new card.
+
+- Fixed hover cards getting cut off in short opponent and deck panels.
+  The whole card and its details now fit in preview and during games.
+
+- **Preview overlay** at the right of the overlay status in Settings shows a sample game for one minute, even with
+  Arena closed. The Stop preview button turns red while the sample is on.
+  Preview ends automatically when the tracker detects a game. New diagrams
+  show which panels each option opens.
+
+- **A bar in place of the rails.** Settings → In-game overlay has a new **Minimized appearance**
   choice, with a picture of each: **Rail** (the slim strip on the left or right edge of the
   screen, as before), **Bar** or **Minimal**. The bar is one small strip in place of both
   rails. Its Deck and Opponent buttons show and hide the two panels, and the Opponent
@@ -12,8 +25,12 @@
 - **The bar attaches to the edges of the screen.** It starts in the bottom-left corner.
   Drop it near the top, bottom, left or right and it snaps flush to that edge, the way
   the rail sits in its edge; anywhere else it floats.
-- **A minimal bar.** Minimal is the same bar as one plain line of white text on a
+- **A minimal bar.** Minimal shows one line of white text on a
   half-dark strip (its own Bar opacity, 50% to start), with the same buttons and the same Customize.
+- During loading and on Arena Home, Bar and Minimal show only the logo and gear.
+  The controls return automatically when a game starts.
+- Fixed a macOS crash when switching back to Rail from the dashboard or turning
+  off the opponent panel.
 - **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
   order, or onto Hidden to take them off. You can show land odds, library, today's
   record, the turn, flood or screw, your record against their deck, cards seen and your
@@ -55,6 +72,36 @@
   comfortably: the dark theme's quietest grey, and in the light theme the gold, the replay
   teal, the win green, the "on the play" teal and the opponent's life line. Each is now a
   touch darker (or, for the grey, lighter) so it meets the usual contrast guideline.
+
+### Replay
+
+- Replay Options adds Deep Teal, Midnight Blue, Espresso and Sage felt, plus
+  Ivory, Copper, Aqua and Orchid sleeves. The new **Textured** and **Smooth**
+  styles have higher-resolution sleeves, tighter shadows and a thin wood
+  border that gives more room to the felt. **Border** also offers **Black**,
+  **Carbon fiber** and **None** for a borderless table. **Restore original
+  colors** brings back your pre-update felt and sleeve colors.
+- **Next combat** in Actions (or **C**) skips empty combat phases and pauses
+  when the next attack begins. Older games can jump to a block or combat damage
+  when the attack is missing.
+- Blue sparkles on the timeline mark turns from the latest saved **AI Coach**
+  review. Hover or focus to read the advice, click to jump to the turn, or
+  hide the markers in Replay Options. Opening a replay uses no AI credits.
+- Search the Actions log for a card, spell or combat step. Enter and Shift+Enter
+  pause the replay at the next or previous match.
+- Hover over the timeline to see the turn, time and action before jumping.
+- Choose **Custom clip** in Export video to save an MP4 between two events.
+  Pick each event from a list or move the playhead and click **Set here**.
+- Fixed overlapping player stats and elapsed time in videos exported from smaller windows.
+- Playback controls and shortcuts stay inactive while a video renders. Cancel
+  remains available. The replay returns to your position when the export ends.
+  If the browser cannot draw the table, export now reports the problem.
+- Keyboard focus now circles the playhead, keeping the turn labels and Play button clear.
+- Clicking near a turn boundary now takes you to the turn shown by the color under
+  the pointer. Leaving Go to turn blank keeps your position.
+- Fixed a time counter that could show more elapsed time than the total game length.
+- Space now toggles a focused checkbox in Replay Options or Export video without
+  starting or pausing the replay.
 
 ### Reports of the games you pick
 
@@ -104,7 +151,26 @@
   their costs on hover, plus the average cost, your lands and the colors your spells ask for. The Deck Report PDF shows the same figures, and the
   game report PDF adds a one-line curve under your deck's name.
 
+### Pioneer
+
+- Arena games and deck formats recorded as Explorer now display as Pioneer
+  in the tracker, Deck Manager and AI Coach. Existing games keep their
+  original queue IDs and match lengths.
+
 ### AI Coach
+
+- **More room for long games and large decks.** Hosted game reviews, sideboard
+  plans and losses reviews now allow 16,000 estimated input tokens and request
+  up to 16,000 output tokens each. Longer requests can cost more. When a hosted
+  review reaches its output limit, Tapps explains the possible charge and stops
+  without retrying. Claude 5 uses low effort and estimates include thinking.
+  [#70](https://github.com/pattont/MTGA-Tapps/issues/70)
+
+- All providers now report cut-off answers and refusals without saving
+  unfinished reviews. Tapps keeps the reported usage, including separately
+  counted Grok reasoning tokens. Grok now shows only an estimated cost because
+  reasoning can exceed the requested token limit. Ollama and LM Studio retries respect the
+  configured context size.
 
 - **The AI Coach knows your mana curve.** Game reviews, sideboard plans and losses reviews
   now tell the AI your deck's mana curve, average cost and land count.
@@ -173,7 +239,8 @@ Optional, with your own key (OpenAI, Anthropic, Google or xAI) or a model on you
 ### Review your losses and wins
 
 - **A Review page**, from a tile in the sidebar: each loss on a card with what the tracker knows, and one click files a reason (Misplay, Play sequencing, Attacks and blocks, Use of removal, Misclick, Bad keep, Mana screw, Rushing, Tilted and the rest, or your own words). The tracker suggests a reason from the land count but never picks one.
-- **Game details** opens a recap over the page (the kept hand, every card your opponent cast or revealed as pictures in the order they came, life by turn, the timeline and the AI Coach's answer) and steps to the next loss. **Share** and **Watch replay** are on every card.
+- **Game details** shows your mulligans, marks the cards you bottomed and counts your kept cards by type. A divider separates your hand from pictures of the cards your opponent cast or revealed. The recap also shows life by turn, the timeline and the AI Coach's answer. You can step through games without closing it. **Share** and **Watch replay** are on every card.
+- **Timeline** has a wider search box in both the recap and the game page. Search for a card or text, choose an event type and switch between **Everyone**, **You**, **Opponent** and **Game**.
 - **What repeats** puts what you said beside what the tracker saw (losses after two in a row, early concessions, mulligans, mana screw and flood, the deck you lost to most), against the period before.
 - **Wins too.** A **Losses | Wins** switch turns the page to your wins: never a backlog, it opens on the wins worth a look, with reasons of their own. An **Opp** color picker narrows either side.
 - **Replay bookmarks.** Press **B** in a replay to mark a moment with a note. Bookmarks are gold pins on the bar and are listed on the game page and the Review page; a game with one counts as reviewed.

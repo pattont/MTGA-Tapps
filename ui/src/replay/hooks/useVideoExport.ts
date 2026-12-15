@@ -3,14 +3,13 @@
  * shared between the transport bar button, the dialog/progress panel and
  * the scene's ExportDriver through `handle`.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supportsVideoExport } from '../export/mp4Encoder';
 import type { VideoFormat, VideoQuality } from '../export/mp4Encoder';
-import { buildVideoPlan } from '../export/videoPlan';
+import { planForRange, type VideoRange } from '../export/videoRange';
 import { withoutOpponentName } from '../export/anonymize';
-import { openingEndIndex } from '../scrub';
-import type { Pacing, PlaybackClock, PlaybackSpeed } from '../player';
-import type { ReplayStream } from '../types';
+import { PlaybackClock, type Pacing, type PlaybackSpeed } from '../player';
+import type { ReplayTimeline } from '../reducer';
 import type { ExportHandle, ExportJob, ExportProgress, ExportResult } from '../components/ExportDriver';
 
 export type ExportState =
@@ -23,7 +22,7 @@ export type ExportState =
 export interface ExportOptions {
   speed: PlaybackSpeed;
   pacing: Pacing;
-  range: 'game' | 'here';
+  range: VideoRange;
   targetWidth: number;
   includeLog: boolean;
   /** "Opponent" in place of the opponent's Arena name in the video. */
@@ -48,12 +47,13 @@ export interface VideoExportController {
 let nextJobId = 1;
 
 export function useVideoExport(
-  stream: ReplayStream,
+  timeline: ReplayTimeline,
   clock: PlaybackClock,
-  currentIndex: number,
   /** Start with the options dialog open (the Share dialog's Export video link). */
   openOnLoad = false,
 ): VideoExportController {
+  const { stream } = timeline;
+  const active = useRef<{ id: number; resume: boolean } | null>(null);
   const [state, setState] = useState<ExportState>(() => (openOnLoad ? { status: 'dialog' } : { status: 'idle' }));
   const supported = useMemo(() => supportsVideoExport(), []);
 
@@ -65,16 +65,31 @@ export function useVideoExport(
   }, [state]);
 
   const open = useCallback(() => setState((s) => (s.status === 'running' ? s : { status: 'dialog' })), []);
-  const close = useCallback(() => setState({ status: 'idle' }), []);
-  const cancel = useCallback(() => setState({ status: 'idle' }), []);
+  // Late completions from a cancelled renderer must never finish a later job.
+  const finish = useCallback(
+    (id: number, next: () => ExportState) => {
+      if (active.current?.id !== id) return;
+      const { resume } = active.current;
+      active.current = null;
+      setState(next());
+      if (resume) clock.play();
+    },
+    [clock],
+  );
+  const close = useCallback(() => {
+    if (active.current) finish(active.current.id, () => ({ status: 'idle' }));
+    else setState({ status: 'idle' });
+  }, [finish]);
 
   const start = useCallback(
     (options: ExportOptions) => {
-      const plan = buildVideoPlan(stream.events, {
-        speed: options.speed,
-        pacing: options.pacing,
-        fromIndex: options.range === 'here' ? currentIndex : openingEndIndex(stream.events),
-      });
+      if (active.current) return;
+      const clip = typeof options.range === 'object' ? options.range : null;
+      const plan = planForRange(stream, clock.snapshot.index, options);
+      if (clip && (clip.fromIndex !== plan.fromIndex || clip.toIndex !== plan.toIndex || plan.truncated)) {
+        setState({ status: 'error', message: 'Choose a valid clip of up to 20 minutes.' });
+        return;
+      }
       if (!plan.frames.length) {
         setState({ status: 'error', message: 'There is nothing to export.' });
         return;
@@ -82,6 +97,7 @@ export function useVideoExport(
       const job: ExportJob = {
         id: nextJobId,
         plan,
+        clip,
         targetWidth: options.targetWidth,
         includeLog: options.includeLog,
         hideOpponentName: options.hideOpponentName,
@@ -90,9 +106,11 @@ export function useVideoExport(
         format: options.format,
       };
       nextJobId += 1;
+      active.current = { id: job.id, resume: clock.isPlaying };
+      clock.pause();
       setState({ status: 'running', job, progress: null });
     },
-    [stream.events, currentIndex],
+    [stream, clock],
   );
 
   const job = state.status === 'running' ? state.job : null;
@@ -102,12 +120,13 @@ export function useVideoExport(
       job,
       // The video's own copy: the opponent's name taken out when asked (the table keeps the original).
       stream: job.hideOpponentName ? withoutOpponentName(stream) : stream,
-      clock,
+      // Shares the immutable stream and keyframes, never the viewer's event index or timers.
+      clock: new PlaybackClock(timeline, { seq: stream.events[job.plan.fromIndex].seq }),
       onProgress: (progress) => setState((s) => (s.status === 'running' && s.job.id === job.id ? { ...s, progress } : s)),
-      onDone: (result) => setState({ status: 'done', result, url: URL.createObjectURL(result.blob) }),
-      onError: (message) => setState({ status: 'error', message }),
+      onDone: (result) => finish(job.id, () => ({ status: 'done', result, url: URL.createObjectURL(result.blob) })),
+      onError: (message) => finish(job.id, () => ({ status: 'error', message })),
     };
-  }, [job, stream, clock]);
+  }, [job, stream, timeline, finish]);
 
-  return { state, supported, open, close, start, cancel, handle };
+  return { state, supported, open, close, start, cancel: close, handle };
 }

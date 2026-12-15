@@ -5,6 +5,13 @@ import { formatCardName, formatTurnDuration } from '../format';
 import { CardLink } from './CardLink';
 import { TypeChip } from './TypeChip';
 
+const ACTOR_FILTERS = [
+  { value: '', label: 'Everyone' },
+  { value: 'player', label: 'You' },
+  { value: 'opponent', label: 'Opponent' },
+  { value: 'system', label: 'Game' },
+];
+
 const EVENT_TYPE_LABELS: Record<string, string> = {
   turn: 'Turn',
   cast: 'Cast',
@@ -295,6 +302,7 @@ export function TimelineList({
   timings = [],
   cardReturnHash,
   showFilters = true,
+  compactFilters = false,
   replayHref,
   highlightTurn = null,
   cardPreviewOnly = false,
@@ -307,6 +315,8 @@ export function TimelineList({
   replayHref?: (row: GameTimelineRow) => string | null;
   /** False hides the filter bar (search, event type, actor). */
   showFilters?: boolean;
+  /** The narrower Live Scoreboard feed uses an actor dropdown. */
+  compactFilters?: boolean;
   /**
    * A turn to scroll to and highlight (the AI Coach's "Show in timeline");
    * a new `token` asks again for the same turn. Filters that would hide it are cleared.
@@ -372,19 +382,15 @@ export function TimelineList({
   return (
     <div className="timeline-wrap" ref={wrapRef}>
       {showFilters ? (
-      <div className="timeline-filter" role="group" aria-label="Timeline filters">
-        <label>
-          <span>Search</span>
+        <div className="timeline-filter" role="group" aria-label="Timeline filters">
           <input
+            aria-label={compactFilters ? 'Search' : 'Search Card or Text'}
             type="search"
             value={search}
-            placeholder="Card or text"
+            placeholder={compactFilters ? 'Card or text' : 'Search Card or Text'}
             onChange={(event) => setSearch(event.target.value)}
           />
-        </label>
-        <label>
-          <span>Event Type</span>
-          <select value={eventType} onChange={(event) => setEventType(event.target.value)}>
+          <select aria-label="Event Type" value={eventType} onChange={(event) => setEventType(event.target.value)}>
             <option value="">All events</option>
             {eventTypes.map((type) => (
               <option key={type} value={type}>
@@ -392,20 +398,30 @@ export function TimelineList({
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          <span>Actor</span>
-          <select value={actor} onChange={(event) => setActor(event.target.value)}>
-            <option value="">Everyone</option>
-            <option value="player">You</option>
-            <option value="opponent">Opponent</option>
-            <option value="system">Game</option>
-          </select>
-        </label>
-        <span className="timeline-count" role="status">
-          {filtered.length} of {visibleRows.length} events
-        </span>
-      </div>
+          {compactFilters ? (
+            <select aria-label="Actor" value={actor} onChange={(event) => setActor(event.target.value)}>
+              {ACTOR_FILTERS.map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          ) : (
+            <div className="opponents-section-switch timeline-actor-switch" role="group" aria-label="Actor">
+              {ACTOR_FILTERS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={actor === value}
+                  onClick={() => setActor(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="timeline-count" role="status">
+            {filtered.length} of {visibleRows.length} events
+          </span>
+        </div>
       ) : null}
       {groups.length === 0 ? (
         <p className="empty-state">No events match the current filters.</p>

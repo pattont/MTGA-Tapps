@@ -7,6 +7,10 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Optional
 
+# Arena still uses Explorer in queue and deck identifiers. Keep the internal
+# family and deck-names file key stable for both generations of identifiers.
+PIONEER_LABEL = "Pioneer"
+
 #: Families whose Bo1/Bo3 split comes from the queue name alone — and can
 #: therefore be upgraded when the caller has authoritative knowledge (Arena's
 #: matchWinCondition) that the match is actually best-of-three.
@@ -32,6 +36,16 @@ def normalize_match_text(value: Optional[str]) -> str:
     if not isinstance(value, str):
         return ""
     return "".join(ch for ch in value.lower() if ch.isalnum())
+
+
+def is_pioneer_queue(value: Optional[str]) -> bool:
+    """Only queue identifiers, excluding deck-only attributes and event names."""
+    return bool(
+        re.fullmatch(
+            r"(?:traditional)?(?:pioneer|explorer)(?:play|ranked|ladder)?",
+            normalize_match_text(value),
+        )
+    )
 
 
 def is_momir_format(value: Optional[str]) -> bool:
@@ -304,8 +318,8 @@ def _normalize_match_format_inner(
     # mirror the Standard labels so Bo1/Bo3 records don't get lumped together.
     for token, name, family in (
         ("historic", "Historic", "historic"),
-        ("explorer", "Explorer", "explorer"),
-        ("pioneer", "Explorer", "explorer"),
+        ("explorer", PIONEER_LABEL, "explorer"),
+        ("pioneer", PIONEER_LABEL, "explorer"),
         ("timeless", "Timeless", "timeless"),
         ("alchemy", "Alchemy", "alchemy"),
     ):
@@ -362,7 +376,7 @@ def deck_pool(raw_format: Optional[str]) -> Optional[str]:
     """The deck-names format whose lists and rules name a game's decks, or None.
 
     Every Brawl queue is ``brawl`` and the Standard queues ``standard``; other
-    constructed queues are found by name, Explorer (or Pioneer) first. Limited,
+    constructed queues are found by name, Pioneer (formerly Explorer) first. Limited,
     Midweek Magic, Jump In! and Color Challenge have no pool.
     """
     family = normalize_match_format(raw_format).family

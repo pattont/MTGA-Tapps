@@ -19,9 +19,10 @@ the `manifest` job adds the signed update manifest (see below). The
 maintainer reviews the artifacts and notes, then publishes the draft.
 Every run also uploads the builds as Actions artifacts; manual runs on a
 branch produce only those, while a run on a tag follows the tag-release
-path. Ordinary branch pushes do not build installers. There is currently
-no separate Python/frontend test workflow; run the checks below before
-release.
+path. Ordinary branch pushes do not build installers. The Python tests
+workflow runs on pull requests and must pass before either release build
+starts. It uses fake AI providers. Run the frontend, overlay and applicable
+live checks below before release.
 
 A tag containing a hyphen (`v0.6.7-rc.1`) is created as a **prerelease**
 with `make_latest: false`. GitHub never serves drafts or prereleases from
@@ -196,6 +197,8 @@ venv/bin/python -m pytest tests -q --ignore=tests/test_menu_app.py \
 - Check first launch with no database, missing Arena/log, and Detailed Logs
   disabled. Check a completed game, correct deck/opponent attribution,
   dashboard pages, and the displayed version against the release tag.
+- For AI changes, run the [AI Coach provider checks](AI_COACH.md#hosted-provider-checks).
+  Record which models were tested and which checks remain unverified.
 - Open Deck Finder from the menu and verify all providers appear. Exercise
   the bundled `--deck-finder` terminal mode too. Verify that the seven provider
   icons load from the bundled `ui/dist/providers/` folder, including an

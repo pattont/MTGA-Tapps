@@ -5,10 +5,11 @@
  * (ExportDriver).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_TARGET_WIDTH, LOG_PX, frameLayout } from '../export/frameComposer';
+import { DEFAULT_TARGET_WIDTH, frameLayout } from '../export/frameComposer';
 import { encoderCodec, estimateBytes, projectedBytes, qualityIgnored, sizeNote } from '../export/mp4Encoder';
 import type { VideoFormat, VideoQuality } from '../export/mp4Encoder';
-import { buildVideoPlan } from '../export/videoPlan';
+import { planForRange, type Clip } from '../export/videoRange';
+import { ClipPicker } from './ClipPicker';
 import { openingEndIndex } from '../scrub';
 import type { ExportOptions, VideoExportController } from '../hooks/useVideoExport';
 import { formatClock } from '../logText';
@@ -17,6 +18,11 @@ import type { Pacing, PlaybackSpeed } from '../player';
 import type { ReplayPrefs } from '../prefs';
 import type { ReplayStream } from '../types';
 import type { ExportProgress, ExportResult } from './ExportDriver';
+
+// Focus progress once, leaving Cancel one Tab away without binding Space to it.
+function focusProgress(node: HTMLProgressElement | null) {
+  node?.focus({ preventScroll: true });
+}
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
@@ -42,8 +48,8 @@ const QUALITIES: ReadonlyArray<{ value: VideoQuality; label: string }> = [
 ];
 
 const FORMATS: ReadonlyArray<{ value: VideoFormat; label: string }> = [
-  { value: 'h264', label: 'H.264 (plays everywhere)' },
-  { value: 'vp9', label: 'VP9 (sharper in Chrome and Edge)' },
+  { value: 'h264', label: 'H.264' },
+  { value: 'vp9', label: 'VP9' },
 ];
 
 /**
@@ -94,16 +100,29 @@ function OptionsForm({
 }) {
   const [speed, setSpeed] = useState<PlaybackSpeed>(initialSpeed ?? prefs.speed);
   const [pacing, setPacing] = useState<Pacing>(prefs.pacing);
-  const [range, setRange] = useState<'game' | 'here'>('game');
+  const [mode, setMode] = useState<'game' | 'here' | 'clip'>('game');
+  const [clip, setClip] = useState<Clip | null>(null);
+  const range = mode === 'clip' && clip ? clip : mode === 'here' ? 'here' : 'game';
+  const changeRange = (value: string) => {
+    if (value === 'clip' && !clip) {
+      setClip({ fromIndex: Math.max(openingEndIndex(stream.events), currentIndex), toIndex: stream.events.length - 1 });
+    }
+    setMode(value === 'clip' || value === 'here' ? value : 'game');
+  };
   const [targetWidth, setTargetWidth] = useState(DEFAULT_TARGET_WIDTH);
   const [includeLog, setIncludeLog] = useState(true);
   const [hideOpponentName, setHideOpponentName] = useState(initialHideName);
   const [quality, setQuality] = useState<VideoQuality>('balanced');
   const [format, setFormat] = useState<VideoFormat>('h264');
-  const plan = useMemo(
-    () => buildVideoPlan(stream.events, { speed, pacing, fromIndex: range === 'here' ? currentIndex : openingEndIndex(stream.events) }),
-    [stream.events, speed, pacing, range, currentIndex],
-  );
+  const plan = useMemo(() => planForRange(stream, currentIndex, { speed, pacing, range }), [stream, speed, pacing, range, currentIndex]);
+  const rangeError =
+    mode === 'clip' && clip
+      ? clip.toIndex < clip.fromIndex
+        ? 'Choose an end at or after the start.'
+        : plan.truncated
+          ? 'This clip exceeds 20 minutes. Shorten it or raise the speed.'
+          : null
+      : null;
   const estimate = useMemo(() => {
     const size = stageSize ?? { width: 840, height: 659 };
     const layout = frameLayout(size.width, size.height, targetWidth, includeLog);
@@ -112,10 +131,7 @@ function OptionsForm({
   const qualityLocked = useQualityLocked(estimate.layout.width, estimate.layout.height, plan.fps, format);
   return (
     <>
-      <p className="replay-export-lead">
-        Renders the table exactly as it plays here, with the HUD, stack, badges and each action as a caption, into an
-        MP4 you can share. Nothing is uploaded.
-      </p>
+      <p className="replay-export-lead">Save the replay as an MP4 on this computer. Nothing is uploaded.</p>
       <div className="replay-export-grid">
         <label>
           <span>Speed</span>
@@ -130,17 +146,19 @@ function OptionsForm({
         <label>
           <span>Pacing</span>
           <select value={pacing} onChange={(event) => setPacing(event.target.value as Pacing)}>
-            <option value="paced">Paced (readable holds)</option>
-            <option value="realtime">Real time (the game's own gaps)</option>
+            <option value="paced">Paced</option>
+            <option value="realtime">Real time</option>
           </select>
         </label>
         <label>
           <span>Range</span>
-          <select value={range} onChange={(event) => setRange(event.target.value as 'game' | 'here')}>
+          <select value={mode} onChange={(event) => changeRange(event.target.value)}>
             <option value="game">Whole game</option>
             <option value="here">From the current moment</option>
+            <option value="clip">Custom clip</option>
           </select>
         </label>
+        {mode === 'clip' && clip && <ClipPicker stream={stream} currentIndex={currentIndex} clip={clip} onChange={setClip} />}
         <label>
           <span>Size</span>
           <select value={targetWidth} onChange={(event) => setTargetWidth(Number(event.target.value))}>
@@ -176,48 +194,60 @@ function OptionsForm({
             ))}
           </select>
         </label>
-        <label className="replay-export-check">
-          <input type="checkbox" checked={includeLog} onChange={(event) => setIncludeLog(event.target.checked)} />
-          <span>Actions log beside the table ({LOG_PX} px column)</span>
-        </label>
-        <label className="replay-export-check">
-          <input type="checkbox" checked={hideOpponentName} onChange={(event) => setHideOpponentName(event.target.checked)} />
-          <span>Hide opponent&apos;s name (the video says &ldquo;Opponent&rdquo;)</span>
-        </label>
+        <div className="replay-export-checks">
+          <label className="replay-export-check">
+            <input type="checkbox" checked={includeLog} onChange={(event) => setIncludeLog(event.target.checked)} />
+            <span>Include the Actions log</span>
+          </label>
+          <label className="replay-export-check">
+            <input type="checkbox" checked={hideOpponentName} onChange={(event) => setHideOpponentName(event.target.checked)} />
+            <span>Hide opponent&apos;s name</span>
+          </label>
+        </div>
       </div>
-      <p className="replay-export-estimate" aria-live="polite">
-        About {formatClock(plan.seconds)} of video at 30 fps, {estimate.layout.width}×{estimate.layout.height}
-        {qualityLocked ? '' : `, at most about ${formatBytes(estimate.bytes)}`}
-        {plan.truncated ? ' (capped at 20 minutes; raise the speed for the whole game)' : ''}.
-      </p>
-      {qualityLocked ? (
-        <p className="replay-export-note">
-          Firefox&apos;s VP9 encoder sets its own quality and file size, so Quality can&apos;t be changed here and the
-          size shows as the export runs. Chrome and Edge follow the Quality setting.
+      {rangeError ? (
+        <p className="replay-export-error" role="alert">
+          {rangeError}
         </p>
       ) : (
-        <p className="replay-export-note">
-          That&apos;s a ceiling, not a forecast: the table is mostly still, and the encoder spends less on still frames,
-          so most files come out well under it. Firefox often sets its own quality, and its files are usually much
-          smaller.
+        <p className="replay-export-estimate" aria-live="polite">
+          About {formatClock(plan.seconds)} of video at 30 fps, {estimate.layout.width}×{estimate.layout.height}
+          {qualityLocked ? '' : `, at most about ${formatBytes(estimate.bytes)}`}
+          {plan.truncated ? ' (capped at 20 minutes; raise the speed for the whole game)' : ''}.
         </p>
       )}
-      <p className="replay-export-note">
-        {format === 'vp9'
-          ? "VP9 follows the Quality setting in Chrome and Edge. It plays in browsers, VLC, Discord and Windows' Media Player, but not in QuickTime or on iPhone."
-          : 'If Best quality looks no sharper than Balanced in Chrome or Edge, the browser is using its software H.264 encoder, which ignores Quality. Choose VP9 instead.'}
-      </p>
-      <div className="replay-export-actions">
-        <button
-          type="button"
-          className="replay-btn replay-btn-primary"
-          onClick={() => onStart({ speed, pacing, range, targetWidth, includeLog, quality, format, hideOpponentName, fileBase })}
-        >
-          Export
-        </button>
-        <button type="button" className="replay-btn" onClick={onClose}>
-          Cancel
-        </button>
+      <div className="replay-export-footer">
+        <details className="replay-export-help">
+          <summary>Quality and file size</summary>
+          {qualityLocked ? (
+            <p className="replay-export-note">
+              Firefox&apos;s VP9 encoder sets its own quality and file size, so Quality can&apos;t be changed here and the size shows as the
+              export runs. Chrome and Edge follow the Quality setting.
+            </p>
+          ) : (
+            <p className="replay-export-note">
+              File size is an upper estimate. Videos with long pauses or little movement usually take less space.
+            </p>
+          )}
+          <p className="replay-export-note">
+            {format === 'vp9'
+              ? "VP9 follows the Quality setting in Chrome and Edge. It plays in browsers, VLC, Discord and Windows' Media Player, but not in QuickTime or on iPhone."
+              : 'If Best quality looks no sharper than Balanced in Chrome or Edge, the browser is using its software H.264 encoder, which ignores Quality. Choose VP9 instead.'}
+          </p>
+        </details>
+        <div className="replay-export-actions">
+          <button
+            disabled={Boolean(rangeError) || !plan.frames.length}
+            type="button"
+            className="replay-btn replay-btn-primary"
+            onClick={() => onStart({ speed, pacing, range, targetWidth, includeLog, quality, format, hideOpponentName, fileBase })}
+          >
+            Export
+          </button>
+          <button type="button" className="replay-btn" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
       </div>
     </>
   );
@@ -239,11 +269,7 @@ const PHASE_TEXT: Record<ExportProgress['phase'], string> = {
 function DoneSizeNote({ result }: { result: ExportResult }) {
   const note = sizeNote(result.blob.size, result.estimateBytes, result.codec, navigator.userAgent);
   if (!note) return null;
-  return (
-    <p className="replay-export-note">
-      {note}
-    </p>
-  );
+  return <p className="replay-export-note">{note}</p>;
 }
 
 export function VideoExportPanel({
@@ -285,7 +311,7 @@ export function VideoExportPanel({
   if (state.status === 'idle') return null;
   return (
     <div className="replay-export" role="dialog" aria-label="Export video" aria-modal="false">
-      <div className="replay-export-card">
+      <div className={state.status === 'dialog' && supported ? 'replay-export-card replay-export-options' : 'replay-export-card'}>
         <h3>Export video</h3>
         {state.status === 'dialog' ? (
           supported ? (
@@ -303,8 +329,7 @@ export function VideoExportPanel({
           ) : (
             <>
               <p className="replay-export-lead">
-                This browser cannot encode video (it lacks WebCodecs). Chrome, Edge, Safari 16.4 or Firefox 130 and
-                newer can.
+                This browser cannot encode video (it lacks WebCodecs). Chrome, Edge, Safari 16.4 or Firefox 130 and newer can.
               </p>
               <div className="replay-export-actions">
                 <button type="button" className="replay-btn" onClick={close}>
@@ -323,12 +348,14 @@ export function VideoExportPanel({
                 : ''}
             </p>
             <progress
+              tabIndex={-1}
+              ref={focusProgress}
               className="replay-export-progress"
               max={state.progress?.total ?? 1}
               value={state.progress?.phase === 'art' ? undefined : (state.progress?.done ?? 0)}
               aria-label="Export progress"
             />
-            <p className="replay-export-note">The table is busy rendering; playback resumes where it was when this finishes.</p>
+            <p className="replay-export-note">Rendering video. You’ll return to your replay position when it finishes.</p>
             <div className="replay-export-actions">
               <button type="button" className="replay-btn" onClick={cancel}>
                 Cancel
@@ -339,9 +366,8 @@ export function VideoExportPanel({
         {state.status === 'done' ? (
           <>
             <p className="replay-export-lead">
-              Saved <strong>{state.result.fileName}</strong> · {formatClock(state.result.seconds)} ·{' '}
-              {state.result.width}×{state.result.height} · {codecName(state.result.codec)} ·{' '}
-              {formatBytes(state.result.blob.size)}
+              Saved <strong>{state.result.fileName}</strong> · {formatClock(state.result.seconds)} · {state.result.width}×
+              {state.result.height} · {codecName(state.result.codec)} · {formatBytes(state.result.blob.size)}
             </p>
             <DoneSizeNote result={state.result} />
             <div className="replay-export-actions">

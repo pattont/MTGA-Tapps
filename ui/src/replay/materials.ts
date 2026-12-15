@@ -7,8 +7,8 @@
 import type { ReplayCard } from './types';
 
 export const FELT_SIZE = 1024;
-export const SLEEVE_WIDTH = 256;
-export const SLEEVE_HEIGHT = 358;
+export const SLEEVE_WIDTH = 512;
+export const SLEEVE_HEIGHT = 716;
 export const FACE_WIDTH = 488;
 export const FACE_HEIGHT = 680;
 
@@ -73,21 +73,25 @@ function tileableNoise(size: number, cells: number, random: () => number): (x: n
   };
 }
 
-/** Tileable 512×512 pool-table cloth: soft mottling, fine grain and a faint weave. */
+/** Tileable cloth with a fine weave and subtle variations in brightness. */
 export function createFeltCanvas(color: string): HTMLCanvasElement {
   const { canvas, ctx } = makeCanvas(FELT_SIZE, FELT_SIZE);
   if (!ctx) return canvas;
   const random = seeded(0x5eed);
   const broad = tileableNoise(FELT_SIZE, 8, random);
-  const fine = tileableNoise(FELT_SIZE, 64, random);
+  const fine = tileableNoise(FELT_SIZE, 96, random);
+  const period = 16;
+  const thread = 0.008;
+  const mottling = 0.024;
+  const grain = 0.113;
   const [r, g, b] = parseHex(color);
   const image = ctx.createImageData(FELT_SIZE, FELT_SIZE);
   const data = image.data;
   for (let y = 0; y < FELT_SIZE; y += 1) {
     for (let x = 0; x < FELT_SIZE; x += 1) {
-      const weave = ((x + y) % 6 < 3 ? 1 : -1) * 0.014;
+      const weave = ((x + y) % period < period / 2 ? 1 : -1) * thread;
       const light =
-        1 + (broad(x, y) - 0.5) * 0.1 + (fine(x, y) - 0.5) * 0.08 + (random() - 0.5) * 0.06 + weave;
+        1 + (broad(x, y) - 0.5) * mottling + (fine(x, y) - 0.5) * grain + (random() - 0.5) * 0.06 + weave;
       const offset = (y * FELT_SIZE + x) * 4;
       data[offset] = Math.max(0, Math.min(255, r * light));
       data[offset + 1] = Math.max(0, Math.min(255, g * light));
@@ -109,12 +113,63 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
+/** Walnut grain along the rail, with a narrow highlight at each rounded edge. */
+export function createRailCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(1024, 64);
+  if (!ctx) return canvas;
+  const random = seeded(0x7261696c);
+  const bevel = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  bevel.addColorStop(0, '#27180f');
+  bevel.addColorStop(0.06, '#765036');
+  bevel.addColorStop(0.12, '#4e3424');
+  bevel.addColorStop(0.88, '#432a1c');
+  bevel.addColorStop(0.94, '#66432c');
+  bevel.addColorStop(1, '#21130c');
+  ctx.fillStyle = bevel;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (let y = 0; y < canvas.height; y++) {
+    ctx.strokeStyle = random() < 0.5 ? 'rgba(255,191,127,0.08)' : 'rgba(32,12,4,0.22)';
+    ctx.lineWidth = 0.5 + random() * 1.5;
+    ctx.beginPath();
+    for (let x = 0; x <= canvas.width; x += 4) {
+      const bend = 2 * Math.sin(x / 73 + y / 20) + Math.sin(x / 29 + y / 7);
+      ctx.lineTo(x, y + bend + random() * 0.6);
+    }
+    ctx.stroke();
+  }
+  return canvas;
+}
+
+/** Two-over, two-under carbon weave with a soft reflection across each strand. */
+export function createCarbonCanvas(): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(2048, 16);
+  if (!ctx) return canvas;
+  const image = ctx.createImageData(canvas.width, canvas.height);
+  const strand = 8;
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const vertical = (Math.floor(x / strand) + Math.floor(y / strand)) % 4 < 2;
+      const across = ((vertical ? x : y) % strand + 0.5) / strand;
+      const tone = (vertical ? 29 : 54) + Math.round(29 * Math.sin(across * Math.PI));
+      const i = (y * canvas.width + x) * 4;
+      image.data[i] = tone;
+      image.data[i + 1] = tone + 4;
+      image.data[i + 2] = tone + 8;
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
 /** Card back: solid color, faint diamond lattice, thin inner border, small emblem. */
-export function createSleeveCanvas(color: string, accent: string = shade(color, 0.35)): HTMLCanvasElement {
+export function createSleeveCanvas(color: string, accent = shade(color, 0.35)): HTMLCanvasElement {
+  const w = SLEEVE_WIDTH / 2;
+  const h = SLEEVE_HEIGHT / 2;
   const { canvas, ctx } = makeCanvas(SLEEVE_WIDTH, SLEEVE_HEIGHT);
   if (!ctx) return canvas;
-  const w = SLEEVE_WIDTH;
-  const h = SLEEVE_HEIGHT;
+  ctx.save();
+  ctx.scale(2, 2);
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, w, h);
   const glow = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, h * 0.7);
@@ -163,6 +218,7 @@ export function createSleeveCanvas(color: string, accent: string = shade(color, 
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, w - 2, h - 2);
+  ctx.restore();
   return canvas;
 }
 

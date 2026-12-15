@@ -44,7 +44,7 @@ export function createCardAlphaCanvas(): HTMLCanvasElement {
 }
 
 /** Soft blurred shadow; the plane using it is larger than the card. */
-export function createShadowCanvas(blur = 10, alpha = 0.75): HTMLCanvasElement {
+export function createShadowCanvas(blur = 7, alpha = 0.75): HTMLCanvasElement {
   const { canvas, ctx } = canvas2d(128, 160);
   if (!ctx) return canvas;
   ctx.filter = `blur(${blur}px)`;
@@ -56,7 +56,7 @@ export function createShadowCanvas(blur = 10, alpha = 0.75): HTMLCanvasElement {
 
 /** A hovering (flying) card's shadow: tighter and darker, so it reads clear of the card. */
 export function createHoverShadowCanvas(): HTMLCanvasElement {
-  return createShadowCanvas(8, 0.8);
+  return createShadowCanvas(6, 0.8);
 }
 
 /**
@@ -139,8 +139,10 @@ export function createUnknownCanvas(color: string, accent: string): HTMLCanvasEl
   const canvas = createSleeveCanvas(color, accent);
   const ctx = context2d(canvas);
   if (!ctx) return canvas;
-  const cx = canvas.width / 2;
-  const cy = canvas.height / 2;
+  const scale = 2;
+  ctx.scale(scale, scale);
+  const cx = canvas.width / (2 * scale);
+  const cy = canvas.height / (2 * scale);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.beginPath();
   ctx.arc(cx, cy, 44, 0, Math.PI * 2);

@@ -27,6 +27,49 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
   await page.waitForTimeout(400);
   if (steps) await steps(page);
   await page.waitForTimeout(250);
+  if (name.includes('hover')) {
+    const fits = await page.locator('.hover').evaluate((tip) => {
+      const box = tip.getBoundingClientRect();
+      const image = tip.querySelector('.card-img');
+      return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+        && image.offsetHeight > 0 && getComputedStyle(image).objectFit === 'contain'
+        && tip.lastElementChild.getBoundingClientRect().bottom <= box.bottom;
+    });
+    if (!fits) throw new Error(`${name}: clipped hover card`);
+  }
+  if (['bar-game', 'bar-open', 'bar-reordered', 'bar-nobg'].includes(name)) {
+    const flat = await page.locator('.bar').evaluate((row) => {
+      const items = [...row.querySelectorAll(':scope > [data-item]')];
+      return items.every((item, index) => {
+        const css = getComputedStyle(item);
+        if ((css.backgroundImage !== 'none') !== (index > 0)) return false;
+        if (!item.matches('.bar-btn')) return true;
+        const eye = item.querySelector('svg');
+        return css.borderWidth === '0px' && css.backgroundColor === 'rgba(0, 0, 0, 0)'
+          && getComputedStyle(eye).stroke === getComputedStyle(row).color
+          && eye.querySelectorAll('path').length === (item.getAttribute('aria-pressed') === 'true' ? 1 : 2);
+      });
+    });
+    if (!flat) throw new Error(`${name}: unexpected panel button or divider`);
+  }
+  if (name === 'bar-open' || name === 'minimal-open') {
+    const row = await page.locator('.bar').evaluate((el) => [el.offsetHeight, getComputedStyle(el.querySelector('.bar-btn')).fontSize]);
+    if (row[0] !== 52 || row[1] !== '22px') throw new Error(`${name}: unexpected bar dimensions ${row}`);
+  }
+  if (name.endsWith('-name-limit')) {
+    const fits = await page.locator('.bar-gear').evaluate((gear) => gear.getBoundingClientRect().right <= innerWidth);
+    if (!fits) throw new Error(`${name}: long name pushed settings off screen`);
+  }
+  if (name.endsWith('-long-name') || name === 'bar-open' || name === 'minimal-open') {
+    const button = page.locator('.bar-btn.opp');
+    const fits = await button.evaluate((el) => {
+      const label = el.querySelector('.bar-name');
+      const style = getComputedStyle(el);
+      return label.scrollWidth <= label.clientWidth && getComputedStyle(label).textDecorationLine === 'none'
+        && style.boxShadow === 'none' && el.closest('.bar').getBoundingClientRect().right <= innerWidth;
+    });
+    if (!fits) throw new Error(`${name}: clipped or highlighted deck name`);
+  }
   await page.screenshot({ path: `shots/${name}.png`, omitBackground: false });
   const h = await page.evaluate(() => { const bs = document.querySelector('.bar-shell'); if (bs) { const row = bs.querySelector('.bar'); return { bar: `${bs.offsetWidth}x${bs.offsetHeight}`, row: row.offsetHeight, overflow: Array.from(bs.querySelectorAll('*')).filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible' && !el.classList.contains('bar-name')).length }; } const r = document.querySelector('.opp-rail'); if (r) { const kids = Array.from(r.children); const cs = getComputedStyle(r); return { oppRailNatural: kids.reduce((s, k) => s + k.offsetHeight, 0) + parseFloat(cs.rowGap || cs.gap || 0) * (kids.length - 1) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) }; } const op = document.querySelector('.panel.opp'); if (op) { let t = 0; for (const c of op.children) t += c.classList.contains('list') ? (c.querySelector('.list-body')?.offsetHeight ?? 0) : c.offsetHeight; return { oppNatural: t }; } const p = document.querySelector('.panel'); const l = p?.querySelector('.list'); const b = p?.querySelector('.list-body'); return p ? { panel: p.offsetHeight, list: l?.clientHeight, rows: b?.offsetHeight, natural: b ? p.offsetHeight - l.clientHeight + b.offsetHeight : null } : null; });
   console.log(name, JSON.stringify(h));
@@ -83,6 +126,16 @@ await shot('opp-rail-empty', 'oppEmpty', { width: 58, height: 196 }, null, OPP);
 await shot('opp-rail-brawl', 'oppBrawl', { width: 58, height: 196 }, board, OPP);
 await shot('opp-panel', 'game', { width: 583, height: 400 }, async (page) => { await board(page); await openOpp(page); }, OPP);
 await shot('opp-panel-hover', 'game', { width: 583, height: 520 }, async (page) => { await board(page); await openOpp(page); await page.hover('.list-body .row:nth-of-type(3)'); }, OPP);
+// Short lists make the window shorter than a full-sized card. Resize with the tooltip open too.
+for (const scale of [100, 150]) {
+  const width = Math.round(583 * scale / 100);
+  await shot(`opp-panel-hover-short-${scale}`, 'game', { width, height: 800 }, async (page) => {
+    await board(page);
+    await openOpp(page);
+    await page.hover('.list-body .row:nth-of-type(3)');
+    await page.setViewportSize({ width, height: Math.round(324 * scale / 100) });
+  }, OPP, { scale });
+}
 await shot('opp-panel-colors', 'oppColors', { width: 583, height: 220 }, async (page) => { await board(page); await openOpp(page); }, OPP);
 await shot('opp-panel-empty', 'oppEmpty', { width: 583, height: 200 }, async (page) => { await board(page); await openOpp(page); }, OPP);
 await shot('opp-panel-brawl', 'oppBrawl', { width: 583, height: 240 }, async (page) => { await board(page); await openOpp(page); }, OPP);
@@ -98,62 +151,67 @@ const BAR = '/?view=bar';
 const barOn = (extra = {}) => ({ minimized: 'bar', ...extra });
 const everyPill = ['deck', 'opponent', 'land', 'library', 'today', 'turn', 'flood', 'versus', 'seen', 'rank'];
 const customize = async (page) => { await page.click('button[aria-label="Customize the bar"]'); await page.mouse.move(5, 90); };
-await shot('bar-game', 'game', { width: 480, height: 46 }, null, BAR, barOn());
-await shot('bar-game-board', 'game', { width: 480, height: 46 }, board, BAR, barOn());
-await shot('bar-open', 'game', { width: 480, height: 46 }, board, BAR, barOn(), { deckOpen: true, opponentOpen: true });
-await shot('bar-idle', 'idle', { width: 460, height: 46 }, board, BAR, barOn());
-await shot('bar-bare', 'barBare', { width: 460, height: 46 }, board, BAR, barOn());
-await shot('bar-offline', 'offline', { width: 460, height: 46 }, board, BAR, barOn());
-await shot('bar-all-pills', 'game', { width: 820, height: 46 }, board, BAR, barOn({ barOrder: everyPill }));
-await shot('bar-long-name', 'barLong', { width: 900, height: 46 }, board, BAR, barOn({ barOrder: everyPill }));
-await shot('bar-opponent-off', 'game', { width: 460, height: 46 }, board, BAR, barOn({ opponentPanel: false }));
-await shot('bar-deck-off', 'game', { width: 460, height: 46 }, board, BAR, barOn({ deckPanel: false }));
-await shot('bar-nobg', 'game', { width: 480, height: 46 }, board, BAR, barOn({ railOpacity: 0 }));
-await shot('bar-nobg-all', 'barLong', { width: 900, height: 46 }, board, BAR, barOn({ railOpacity: 0, barOrder: everyPill }));
-await shot('bar-colorblind-contrast', 'game', { width: 820, height: 46 }, board, BAR, barOn({ palette: 'colorblind', highContrast: true, barOrder: everyPill }));
-await shot('bar-scale150', 'game', { width: 690, height: 66 }, board, BAR, barOn({ scale: 150 }));
-await shot('bar-customize', 'game', { width: 700, height: 92 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
-await shot('bar-customize-above', 'game', { width: 700, height: 92 }, async (page) => { await board(page); await customize(page); }, BAR, barOn(), { trayAbove: true });
-await shot('bar-customize-idle', 'idle', { width: 700, height: 92 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
-await shot('bar-customize-all', 'game', { width: 900, height: 92 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ barOrder: everyPill }));
-await shot('bar-customize-nobg', 'game', { width: 700, height: 92 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ railOpacity: 0 }));
+await shot('bar-game', 'game', { width: 800, height: 54 }, null, BAR, barOn());
+await shot('bar-game-board', 'game', { width: 800, height: 54 }, board, BAR, barOn());
+await shot('bar-open', 'game', { width: 800, height: 54 }, board, BAR, barOn(), { deckOpen: true, opponentOpen: true });
+await shot('bar-reordered', 'game', { width: 800, height: 54 }, board, BAR, barOn({ barOrder: ['land', 'opponent', 'library', 'deck', 'today'] }), { opponentOpen: true });
+await shot('bar-idle', 'idle', { width: 740, height: 54 }, board, BAR, barOn());
+await shot('bar-bare', 'barBare', { width: 740, height: 54 }, board, BAR, barOn());
+await shot('bar-offline', 'offline', { width: 740, height: 54 }, board, BAR, barOn());
+await shot('bar-all-pills', 'game', { width: 1366, height: 54 }, board, BAR, barOn({ barOrder: everyPill }));
+await shot('bar-long-name', 'barLong', { width: 1920, height: 54 }, board, BAR, barOn({ barOrder: everyPill }));
+await shot('bar-opponent-off', 'game', { width: 740, height: 54 }, board, BAR, barOn({ opponentPanel: false }));
+await shot('bar-deck-off', 'game', { width: 740, height: 54 }, board, BAR, barOn({ deckPanel: false }));
+await shot('bar-nobg', 'game', { width: 800, height: 54 }, board, BAR, barOn({ railOpacity: 0 }));
+await shot('bar-nobg-all', 'barLong', { width: 1920, height: 54 }, board, BAR, barOn({ railOpacity: 0, barOrder: everyPill }));
+await shot('bar-colorblind-contrast', 'game', { width: 1366, height: 54 }, board, BAR, barOn({ palette: 'colorblind', highContrast: true, barOrder: everyPill }));
+await shot('bar-scale150', 'game', { width: 1200, height: 100 }, board, BAR, barOn({ scale: 150 }));
+await shot('bar-customize', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
+await shot('bar-customize-above', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn(), { trayAbove: true });
+await shot('bar-customize-idle', 'idle', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
+await shot('bar-customize-all', 'game', { width: 1000, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ barOrder: everyPill }));
+await shot('bar-customize-nobg', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ railOpacity: 0 }));
 // A pill held mid-drag over the Hidden row.
-await shot('bar-customize-drag', 'game', { width: 700, height: 92 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 10, { steps: 4 }); }, BAR, barOn());
+await shot('bar-customize-drag', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 10, { steps: 4 }); }, BAR, barOn());
 // Bar style in the deck window: folded it draws nothing, and the settings open in it.
 await shot('bar-deck-window-settings', 'game', { width: 396, height: 800 }, async (page) => { await board(page); await page.evaluate(() => window.dispatchEvent(new CustomEvent('tapps:overlay-open-settings'))); }, '/', barOn());
-// The minimal bar (the third "When minimized" choice): the same bar as one black-and-white line, 26 px tall.
+// The minimal bar (the third "When minimized" choice): the same bar as one black-and-white line, 52 px tall.
 const minimalOn = (extra = {}) => ({ minimized: 'minimal', ...extra });
-await shot('minimal-game', 'game', { width: 640, height: 34 }, null, BAR, minimalOn());
-await shot('minimal-game-board', 'game', { width: 640, height: 34 }, board, BAR, minimalOn());
-await shot('minimal-open', 'game', { width: 640, height: 34 }, board, BAR, minimalOn(), { deckOpen: true, opponentOpen: true });
-await shot('minimal-idle', 'idle', { width: 640, height: 34 }, board, BAR, minimalOn());
-await shot('minimal-bare', 'barBare', { width: 640, height: 34 }, board, BAR, minimalOn());
-await shot('minimal-offline', 'offline', { width: 640, height: 34 }, board, BAR, minimalOn());
-await shot('minimal-all-pills', 'game', { width: 1100, height: 34 }, board, BAR, minimalOn({ barOrder: everyPill }));
-await shot('minimal-long-name', 'barLong', { width: 1240, height: 34 }, board, BAR, minimalOn({ barOrder: everyPill }));
-await shot('minimal-opponent-off', 'game', { width: 640, height: 34 }, board, BAR, minimalOn({ opponentPanel: false }));
-await shot('minimal-nobg', 'game', { width: 640, height: 34 }, board, BAR, minimalOn({ minimalOpacity: 0 }));
-await shot('minimal-nobg-all', 'barLong', { width: 1240, height: 34 }, board, BAR, minimalOn({ minimalOpacity: 0, barOrder: everyPill }));
-await shot('minimal-colorblind-contrast', 'game', { width: 1100, height: 34 }, board, BAR, minimalOn({ palette: 'colorblind', highContrast: true, railOpacity: 30, barOrder: everyPill }));
-await shot('minimal-scale150', 'game', { width: 940, height: 48 }, board, BAR, minimalOn({ scale: 150 }));
-await shot('minimal-customize', 'game', { width: 900, height: 72 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn());
-await shot('minimal-customize-above', 'game', { width: 900, height: 72 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn(), { trayAbove: true });
-await shot('minimal-customize-all', 'game', { width: 900, height: 64 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ barOrder: everyPill }));
-await shot('minimal-customize-nobg', 'game', { width: 900, height: 72 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ minimalOpacity: 0 }));
-await shot('minimal-customize-drag', 'game', { width: 900, height: 72 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 6, { steps: 4 }); }, BAR, minimalOn());
+await shot('minimal-game', 'game', { width: 900, height: 58 }, null, BAR, minimalOn());
+await shot('minimal-game-board', 'game', { width: 900, height: 58 }, board, BAR, minimalOn());
+await shot('minimal-open', 'game', { width: 900, height: 58 }, board, BAR, minimalOn(), { deckOpen: true, opponentOpen: true });
+await shot('minimal-idle', 'idle', { width: 900, height: 58 }, board, BAR, minimalOn());
+await shot('minimal-bare', 'barBare', { width: 900, height: 58 }, board, BAR, minimalOn());
+await shot('minimal-offline', 'offline', { width: 900, height: 58 }, board, BAR, minimalOn());
+await shot('minimal-all-pills', 'game', { width: 1366, height: 58 }, board, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-long-name', 'barLong', { width: 1920, height: 58 }, board, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-opponent-off', 'game', { width: 900, height: 58 }, board, BAR, minimalOn({ opponentPanel: false }));
+await shot('minimal-nobg', 'game', { width: 900, height: 58 }, board, BAR, minimalOn({ minimalOpacity: 0 }));
+await shot('minimal-nobg-all', 'barLong', { width: 1920, height: 58 }, board, BAR, minimalOn({ minimalOpacity: 0, barOrder: everyPill }));
+await shot('minimal-colorblind-contrast', 'game', { width: 1366, height: 58 }, board, BAR, minimalOn({ palette: 'colorblind', highContrast: true, railOpacity: 30, barOrder: everyPill }));
+await shot('minimal-scale150', 'game', { width: 1366, height: 86 }, board, BAR, minimalOn({ scale: 150 }));
+await shot('minimal-customize', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn());
+await shot('minimal-customize-above', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn(), { trayAbove: true });
+await shot('minimal-customize-all', 'game', { width: 1200, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-customize-nobg', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ minimalOpacity: 0 }));
+await shot('minimal-customize-drag', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 6, { steps: 4 }); }, BAR, minimalOn());
+for (const [style, on] of [['bar', barOn], ['minimal', minimalOn]]) {
+  await shot(`${style}-default-long-name`, 'barLong', { width: 1366, height: 54 }, board, BAR, on());
+  await shot(`${style}-name-limit`, 'barLong', { width: 1366, height: 54 }, board, BAR, on({ barOrder: everyPill }));
+}
 // Either bar attached to a screen edge (dock::bar_frame; the shell says which edges in BarInfo.attached).
 // The viewport stands for a piece of the screen here: the page is pinned to the edges named, as the window would be.
 const attached = (sides) => ({ attached: { top: false, bottom: false, left: false, right: false, ...sides } });
 const pinned = (css, more) => async (page) => { await board(page); await page.addStyleTag({ content: `#root{position:fixed;height:auto;${css}}` }); if (more) await more(page); };
 for (const [style, on] of [['bar', barOn], ['minimal', minimalOn]]) {
-  await shot(`${style}-at-bottom`, 'game', { width: 640, height: 110 }, pinned('left:90px;right:0;bottom:0'), BAR, on(), attached({ bottom: true }));
-  await shot(`${style}-at-top`, 'game', { width: 640, height: 110 }, pinned('left:90px;right:0;top:0'), BAR, on(), attached({ top: true }));
-  await shot(`${style}-at-corner`, 'game', { width: 640, height: 110 }, pinned('left:0;right:0;bottom:0'), BAR, on(), attached({ bottom: true, left: true }));
-  await shot(`${style}-at-corner-right`, 'game', { width: 640, height: 110 }, pinned('left:0;right:0;top:0'), BAR, on(), attached({ top: true, right: true }));
-  await shot(`${style}-at-left`, 'game', { width: 640, height: 110 }, pinned('left:0;right:0;top:36px'), BAR, on(), attached({ left: true }));
+  await shot(`${style}-at-bottom`, 'game', { width: 980, height: 110 }, pinned('left:90px;right:0;bottom:0'), BAR, on(), attached({ bottom: true }));
+  await shot(`${style}-at-top`, 'game', { width: 980, height: 110 }, pinned('left:90px;right:0;top:0'), BAR, on(), attached({ top: true }));
+  await shot(`${style}-at-corner`, 'game', { width: 980, height: 110 }, pinned('left:0;right:0;bottom:0'), BAR, on(), attached({ bottom: true, left: true }));
+  await shot(`${style}-at-corner-right`, 'game', { width: 980, height: 110 }, pinned('left:0;right:0;top:0'), BAR, on(), attached({ top: true, right: true }));
+  await shot(`${style}-at-left`, 'game', { width: 980, height: 110 }, pinned('left:0;right:0;top:36px'), BAR, on(), attached({ left: true }));
   // Customize on an edge: the second row on the inner side, the bar's own row still on the edge.
-  await shot(`${style}-at-bottom-customize`, 'game', { width: 760, height: 130 }, pinned('left:0;right:0;bottom:0', customize), BAR, on(), { ...attached({ bottom: true, left: true }), trayAbove: true });
-  await shot(`${style}-at-top-right-customize`, 'game', { width: 760, height: 130 }, pinned('left:0;right:0;top:0', customize), BAR, on(), attached({ top: true, right: true }));
+  await shot(`${style}-at-bottom-customize`, 'game', { width: 1000, height: 130 }, pinned('left:0;right:0;bottom:0', customize), BAR, on(), { ...attached({ bottom: true, left: true }), trayAbove: true });
+  await shot(`${style}-at-top-right-customize`, 'game', { width: 1000, height: 130 }, pinned('left:0;right:0;top:0', customize), BAR, on(), attached({ top: true, right: true }));
 }
 // The Deck tracker list (⚙ → Deck list → Deck tracker): the Stream Kit deck widget at the panel's width.
 const trackerOn = (extra = {}) => ({ panelStyle: 'tracker', ...extra });

@@ -6,8 +6,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, PointerEvent } from 'react';
 import { bookmarkWhenText } from '../../bookmarks';
+import type { AiReviewMoment } from '../../api';
+import { coachMarkers, MARKER_WIDTH } from '../coachMarkers';
+import { CoachTick } from './CoachTick';
 import type { PinPlacement } from '../bookmarks';
 import type { PlaybackClock, PlaybackSnapshot } from '../player';
+import { actionText } from '../replayActions';
+import { formatClock } from '../logText';
 import { fractionOfIndex, indexAtFraction, openingEndIndex, scrubSegments, visibleTurnLabels } from '../scrub';
 import type { ReplayStream } from '../types';
 
@@ -18,6 +23,7 @@ interface ScrubBarProps {
   /** The game's bookmarks as gold pins over the bar; a click jumps there. */
   pins?: readonly PinPlacement[];
   onPin?: (pin: PinPlacement) => void;
+  moments?: AiReviewMoment[];
 }
 
 /** A bookmark ribbon, drawn in currentColor. */
@@ -29,7 +35,7 @@ function PinGlyph() {
   );
 }
 
-export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBarProps) {
+export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }: ScrubBarProps) {
   const segments = useMemo(() => scrubSegments(stream), [stream]);
   // The bar covers the navigable range: from the first turn header to the end.
   const first = useMemo(() => openingEndIndex(stream.events), [stream]);
@@ -37,6 +43,9 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<{ resume: boolean; frame: number; fraction: number } | null>(null);
   const [width, setWidth] = useState(800);
+  const [pointerFocus, setPointerFocus] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const preview = previewIndex === null ? undefined : stream.events[previewIndex];
 
   useEffect(() => {
     const node = track.current;
@@ -69,6 +78,9 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
     // No text selection and no native drag-and-drop: either would let the
     // browser lift the bar off its track as a drag image and cancel this drag.
     event.preventDefault();
+    // Explicit focus after preventDefault can match :focus-visible even on a mouse click.
+    setPointerFocus(true);
+    setPreviewIndex(null);
     event.currentTarget.focus({ preventScroll: true });
     drag.current = { resume: snapshot.playing, frame: 0, fraction: fractionAt(event.clientX) };
     clock.pause();
@@ -77,7 +89,10 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const state = drag.current;
-    if (!state) return;
+    if (!state) {
+      if (event.pointerType !== 'touch') setPreviewIndex(first + indexAtFraction(fractionAt(event.clientX), total));
+      return;
+    }
     state.fraction = fractionAt(event.clientX);
     if (state.frame) return;
     state.frame = requestAnimationFrame(() => {
@@ -100,6 +115,8 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
   const onPointerCancel = (event: PointerEvent<HTMLDivElement>) => endDrag(event, null);
   const onDragStart = (event: DragEvent<HTMLDivElement>) => event.preventDefault();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    setPreviewIndex(null);
+    setPointerFocus(false);
     // Arrow keys are handled by the page-wide shortcuts; Page keys jump turns here.
     if (event.key === 'PageUp') {
       event.preventDefault();
@@ -112,22 +129,34 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
 
   const turnSegments = segments.filter((segment) => segment.turn !== null);
   const labelled = useMemo(() => visibleTurnLabels(segments, width), [segments, width]);
+  const markers = useMemo(() => moments?.length ? coachMarkers(segments, moments, width) : [], [moments, segments, width]);
+  const seekMarker = (seq: number) => {
+    clock.pause();
+    clock.seek(seq);
+  };
   const position = fractionOfIndex(snapshot.index - first, total) * 100;
+  const previewPosition = previewIndex === null ? 0 : fractionOfIndex(previewIndex - first, total) * 100;
   const current = stream.events[snapshot.index];
   return (
     <div className={pins.length ? 'replay-scrub replay-scrub-has-pins' : 'replay-scrub'}>
-      <div className="replay-scrub-labels" aria-hidden="true">
-        {turnSegments.map((segment) =>
-          labelled.has(segment.key) ? (
-            <span key={segment.key} style={{ left: `${segment.start * 100}%` }}>
+      <div className={markers.length ? 'replay-scrub-labels replay-with-coach' : 'replay-scrub-labels'}>
+        {turnSegments.map((segment) => {
+          const x = segment.start * width;
+          if (!labelled.has(segment.key) || markers.some(marker =>
+            marker.turn === segment.turn || (x + 30 > marker.left && x < marker.left + MARKER_WIDTH)
+          )) return null;
+          return (
+            <span aria-hidden="true" key={segment.key} style={{ left: `${segment.start * 100}%` }}>
               T{segment.turn}
             </span>
-          ) : null,
-        )}
+          );
+        })}
+        {markers.map(marker => <CoachTick key={marker.seq} marker={marker} width={width} onSeek={seekMarker} />)}
       </div>
       <div
         ref={track}
         className="replay-scrub-track"
+        data-pointer-focus={pointerFocus || undefined}
         role="slider"
         tabIndex={0}
         aria-label="Replay position"
@@ -136,12 +165,15 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
         aria-valuenow={Math.max(0, snapshot.index - first)}
         aria-valuetext={`Event ${snapshot.index - first + 1} of ${total}${snapshot.turn ? `, turn ${snapshot.turn}` : ''}`}
         onPointerDown={onPointerDown}
+        onPointerEnter={onPointerMove}
+        onPointerLeave={() => setPreviewIndex(null)}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onLostPointerCapture={onPointerCancel}
         onDragStart={onDragStart}
         onKeyDown={onKeyDown}
+        onBlur={() => setPointerFocus(false)}
       >
         {segments.map((segment) => (
           <span
@@ -150,10 +182,21 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin }: ScrubBar
               segment.seat === null ? 'replay-seg-pre' : segment.seat === stream.player_seat ? 'replay-seg-you' : 'replay-seg-opp'
             }${current && segment.turn !== null && segment.turn === snapshot.turn ? ' replay-seg-current' : ''}`}
             style={{ left: `${segment.start * 100}%`, width: `${(segment.end - segment.start) * 100}%` }}
-            title={segment.turn === null ? 'Pre-game' : `Turn ${segment.turn}`}
           />
         ))}
         <span className="replay-scrub-head" style={{ left: `${position}%` }} />
+        {preview && previewIndex !== null && (
+          <span
+            className="replay-scrub-preview"
+            aria-hidden="true"
+            style={{ left: `${previewPosition}%`, transform: `translateX(-${previewPosition}%)` }}
+          >
+            <span>
+              <b>{preview.turn ? `Turn ${preview.turn}` : 'Pre-game'} · {formatClock(preview.t)}</b>
+              {actionText(preview, stream)}
+            </span>
+          </span>
+        )}
       </div>
       {pins.length ? (
         // Beside the slider, not in it: each pin is a button of its own.

@@ -3,8 +3,8 @@
 //! Always-on-top, frameless, transparent windows that switch between the rail
 //! and the panel layout, dock flush to a screen edge, and answer the page's
 //! commands: the deck window (`main`, always there), the opponent window
-//! (`opponent`, only while Settings → Opponent panel is on, docked on the
-//! other edge) and the bar (`bar`, only while the tracker's "When minimized"
+//! (`opponent`, shown only while Settings → Opponent panel is on, docked on the
+//! other edge) and the bar (`bar`, shown only while the tracker's "Minimized appearance"
 //! choice is the bar or its minimal look: one small window in place of both
 //! rails, floating or attached to a screen edge).
 //! The page (Preact) owns everything that is drawn; this side owns the
@@ -46,10 +46,9 @@ const ARENA_POLL_IDLE: Duration = Duration::from_secs(2);
 const CURSOR_POLL: Duration = Duration::from_millis(100);
 const RAIL_HOVER_OPEN: Duration = Duration::from_millis(250);
 
-/// The overlay's windows. The deck window always exists; the opponent
-/// window exists only while its setting is on, and the bar only while the
-/// minimized style is the bar. The bar is never a rail or a panel: it has
-/// its own geometry (`apply_bar_geometry`) and always takes the mouse.
+/// The deck window always exists. The opponent and bar windows are built
+/// on first use and hidden when disabled. Destroying a converted NSPanel
+/// can abort the process in WebKit's WKWindowVisibilityObserver teardown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
     Deck,
@@ -77,6 +76,15 @@ impl Pane {
     }
 }
 
+/// Preview owns only temporary presentation state. Preferences and live data stay separate.
+#[derive(Debug, Clone, Copy)]
+struct Preview {
+    until: std::time::Instant,
+    deck: Layout,
+    opponent: Layout,
+    hidden: bool,
+}
+
 /// Everything about the windows that is not a saved preference: what both
 /// share (visibility, the monitor, Arena), and each window's own state.
 #[derive(Debug, Clone)]
@@ -87,6 +95,7 @@ struct Runtime {
     hidden_for_arena: bool,
     /// Shown regardless of Arena while a flyout opened from the tracker's menu is up.
     force_show: bool,
+    preview: Option<Preview>,
     /// The monitor the windows were last placed on. Sticky: it only changes
     /// when Arena's window turns up on another one.
     area: Option<Rect>,
@@ -135,10 +144,41 @@ impl Runtime {
         }
     }
 
+    fn set_preview(&mut self, start: bool, settings: &Settings) {
+        if start {
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            if let Some(preview) = self.preview.as_mut() {
+                preview.until = until;
+                return;
+            }
+            self.preview = Some(Preview {
+                until, deck: self.deck.layout, opponent: self.opponent.layout, hidden: self.hidden_by_user,
+            });
+            self.hidden_by_user = false;
+            self.deck.layout = Layout::Rail;
+            self.opponent.layout = Layout::Rail;
+        } else if let Some(saved) = self.preview.take() {
+            self.hidden_by_user = saved.hidden;
+            self.deck.layout = if settings.deck_panel { saved.deck } else { Layout::Rail };
+            self.opponent.layout = if settings.opponent_panel && self.opponent_live { saved.opponent } else { Layout::Rail };
+        }
+    }
+
+    fn preview_finished(&self, frontmost: bool, now: std::time::Instant) -> bool {
+        self.preview.is_some_and(|sample| frontmost || now >= sample.until)
+    }
+
     /// Shown or hidden, per window. The opponent window also needs its
     /// setting on and a game on screen, and is never forced up by the
     /// tracker's menu (that only opens the deck window's settings).
     fn visible(&self, pane: Pane, settings: &Settings) -> bool {
+        if self.preview.is_some() && !self.hidden_by_user {
+            return match pane {
+                Pane::Deck => true,
+                Pane::Opponent => settings.opponent_panel,
+                Pane::Bar => settings.minimized.is_bar(),
+            };
+        }
         match pane {
             Pane::Deck => !self.hidden_by_user && (self.force_show || !self.hidden_for_arena),
             Pane::Opponent => settings.opponent_panel && self.opponent_live && !self.hidden_by_user && !self.hidden_for_arena,
@@ -210,6 +250,7 @@ impl Default for Runtime {
             hidden_by_user: false,
             hidden_for_arena: true,
             force_show: false,
+            preview: None,
             area: None,
             monitor: None,
             last_arena: ArenaStatus::default(),
@@ -325,6 +366,7 @@ fn bar_sizes(settings: &Settings, runtime: &Runtime, area: &Rect) -> (dock::Size
 #[serde(rename_all = "camelCase")]
 struct BarInfo {
     visible: bool,
+    preview: bool,
     tray_above: bool,
     attached: BarAttached,
     deck_open: bool,
@@ -354,6 +396,7 @@ struct LayoutInfo {
     /// The deck panel is "on" (see Settings::panel_open).
     panel_open: bool,
     visible: bool,
+    preview: bool,
     dock: Dock,
 }
 
@@ -562,6 +605,7 @@ fn bar_info(app: &AppHandle) -> BarInfo {
     let settings = state.settings.lock().unwrap();
     let runtime = state.runtime.lock().unwrap();
     BarInfo {
+        preview: runtime.preview.is_some(),
         visible: runtime.visible(Pane::Bar, &settings),
         tray_above: runtime.bar_tray_above,
         attached: runtime.bar_edges.into(),
@@ -721,6 +765,7 @@ fn current_layout(app: &AppHandle, pane: Pane) -> LayoutInfo {
         },
         pinned: prefs.pinned,
         panel_open: prefs.open,
+        preview: runtime.preview.is_some(),
         visible: runtime.visible(pane, &settings),
         dock: prefs.dock,
     }
@@ -758,7 +803,7 @@ fn set_layout_inner(app: &AppHandle, pane: Pane, layout: Layout, why: Why) {
             own.rail_hover_armed = false;
         }
         let open = layout == Layout::Panel;
-        if !off && why == Why::User && pane_prefs(&settings, pane).open != open {
+        if !off && runtime.preview.is_none() && why == Why::User && pane_prefs(&settings, pane).open != open {
             set_pane_open(&mut settings, pane, open);
             true
         } else {
@@ -932,10 +977,8 @@ fn configure_window(app: &AppHandle, window: &WebviewWindow, pane: Pane) {
     });
 }
 
-/// Build the opponent window when its setting is on, destroy it when off.
-/// Window creation waits on the event loop, so this never runs inside a
-/// synchronous command on the main thread (WebView2 deadlocks there): the
-/// command hands it to a thread of its own.
+/// Create on first use off the command thread (WebView2 requires this).
+/// Reuse the native window on later settings changes.
 fn sync_opponent_window(app: &AppHandle) {
     let enabled = app.state::<AppState>().settings.lock().unwrap().opponent_panel;
     let existing = app.get_webview_window(OPPONENT_WINDOW);
@@ -970,7 +1013,7 @@ fn sync_opponent_window(app: &AppHandle) {
                         let state = app.state::<AppState>();
                         let settings = state.settings.lock().unwrap();
                         let mut runtime = state.runtime.lock().unwrap();
-                        let reopen = runtime.opponent_live && settings.opponent_open && settings.opponent_pinned;
+                        let reopen = runtime.preview.is_none() && runtime.opponent_live && settings.opponent_open && settings.opponent_pinned;
                         if reopen {
                             runtime.opponent.layout = Layout::Panel;
                         }
@@ -986,13 +1029,7 @@ fn sync_opponent_window(app: &AppHandle) {
                 Err(err) => diag::log(format!("opponent window failed to build: {err}")),
             }
         }
-        (false, Some(window)) => {
-            let destroyed = window.destroy();
-            diag::log(format!("opponent window closed: {:?}", destroyed.err()));
-            // A fresh window starts from the rail with nothing measured.
-            let state = app.state::<AppState>();
-            state.runtime.lock().unwrap().opponent = PaneRuntime::default();
-        }
+        (_, Some(_)) => refresh_pane_visibility(app, Pane::Opponent),
         _ => {}
     }
 }
@@ -1007,9 +1044,8 @@ fn payload_has_opponent(payload: &serde_json::Value) -> bool {
 // The bar window
 // ---------------------------------------------------------------------------
 
-/// Build the bar window while the minimized style is the bar (either
-/// look), destroy it when it is the rails. Like the opponent window it is never built inside a
-/// synchronous command on the main thread (see sync_opponent_window).
+/// Create on first use off the command thread (WebView2 requires this).
+/// Reuse the native window on later settings changes.
 fn sync_bar_window(app: &AppHandle) {
     let enabled = app.state::<AppState>().settings.lock().unwrap().minimized.is_bar();
     let existing = app.get_webview_window(BAR_WINDOW);
@@ -1045,23 +1081,13 @@ fn sync_bar_window(app: &AppHandle) {
                 Err(err) => diag::log(format!("bar window failed to build: {err}")),
             }
         }
-        (false, Some(window)) => {
-            let destroyed = window.destroy();
-            diag::log(format!("bar window closed: {:?}", destroyed.err()));
-            // A fresh window starts with nothing measured.
-            let state = app.state::<AppState>();
-            let mut runtime = state.runtime.lock().unwrap();
-            runtime.bar = PaneRuntime::default();
-            runtime.bar_content = BarContent::default();
-            runtime.bar_tray_above = false;
-            runtime.bar_edges = dock::BarEdges::default();
-        }
+        (_, Some(_)) => refresh_pane_visibility(app, Pane::Bar),
         _ => {}
     }
 }
 
 /// `--minimized rail|bar|minimal` on the command line: the tracker's Settings →
-/// In-game overlay → When minimized choice, sent at every launch and on a change.
+/// In-game overlay → Minimized appearance choice, sent at every launch and on a change.
 fn minimized_from_args(args: impl Iterator<Item = String>) -> Option<Minimized> {
     let mut args = args;
     while let Some(arg) = args.next() {
@@ -1076,7 +1102,7 @@ fn minimized_from_args(args: impl Iterator<Item = String>) -> Option<Minimized> 
 }
 
 /// Switch between the rails, the bar and the minimal bar while running.
-/// The bar window is built or destroyed on a thread of its own (between its
+/// The bar window is created on demand on a thread of its own (between its
 /// two looks it stays, and its page draws and measures itself again); the
 /// deck and opponent windows stay, and only what a folded one draws changes
 /// (a rail, or nothing).
@@ -1107,7 +1133,7 @@ fn set_minimized(app: &AppHandle, minimized: Minimized) {
 // ---------------------------------------------------------------------------
 
 /// `--panels both|deck|opponent` on the command line: the tracker's Settings
-/// → In-game overlay → Panels choice, sent at every launch and on a change.
+/// → In-game overlay → Which panels do you want? choice, sent at every launch and on a change.
 fn panels_from_args(args: impl Iterator<Item = String>) -> Option<(bool, bool)> {
     let mut args = args;
     while let Some(arg) = args.next() {
@@ -1124,7 +1150,7 @@ fn panels_from_args(args: impl Iterator<Item = String>) -> Option<(bool, bool)> 
 /// Turn the deck panel and the opponent panel on or off while running. The
 /// deck window is never destroyed (it holds the poller and the settings):
 /// off, it goes back to an empty rail that lets every click through. The
-/// opponent window is built or destroyed on a thread of its own, as window
+/// opponent window is built on demand on a thread of its own, as window
 /// creation must never run inside the caller on the main thread.
 fn set_panels(app: &AppHandle, deck: bool, opponent: bool) {
     let next = {
@@ -1135,6 +1161,11 @@ fn set_panels(app: &AppHandle, deck: bool, opponent: bool) {
         }
         settings.deck_panel = deck;
         settings.opponent_panel = opponent;
+        if !opponent {
+            let mut runtime = state.runtime.lock().unwrap();
+            runtime.opponent.layout = Layout::Rail;
+            runtime.opponent_live = false;
+        }
         if !deck {
             state.runtime.lock().unwrap().deck.layout = Layout::Rail;
         }
@@ -1153,6 +1184,27 @@ fn set_panels(app: &AppHandle, deck: bool, opponent: bool) {
     emit_layout(app);
 }
 
+#[tauri::command]
+fn end_preview(app: AppHandle) {
+    set_preview(&app, false);
+}
+
+fn set_preview(app: &AppHandle, start: bool) {
+    {
+        let state = app.state::<AppState>();
+        let settings = state.settings.lock().unwrap();
+        let mut runtime = state.runtime.lock().unwrap();
+        if !start && runtime.preview.is_none() {
+            return;
+        }
+        runtime.set_preview(start, &settings);
+    }
+    apply_geometry(app);
+    apply_click_through_all(app);
+    emit_layout(app);
+    refresh_visibility(app);
+}
+
 /// The tracker's menu bar drives the overlay by starting a second instance
 /// with a flag; the single-instance plugin hands those arguments here and
 /// the second instance exits. No tray of our own — one menu-bar icon.
@@ -1169,6 +1221,8 @@ fn handle_request(app: &AppHandle, args: &[String]) {
     }
     for arg in args {
         match arg.as_str() {
+            "--preview" => set_preview(app, true),
+            "--end-preview" => set_preview(app, false),
             "--open-settings" => {
                 {
                     let state = app.state::<AppState>();
@@ -1244,7 +1298,11 @@ fn start_arena_poll(app: AppHandle) {
                     false
                 }
             };
-            if flip {
+            let finished = app.state::<AppState>().runtime.lock().unwrap()
+                .preview_finished(status.frontmost, std::time::Instant::now());
+            if finished {
+                set_preview(&app, false);
+            } else if flip {
                 refresh_visibility(&app);
                 emit_layout(&app);
             } else if changed && status.running && status.frontmost {
@@ -1412,20 +1470,20 @@ fn set_page_open(app: AppHandle, window: WebviewWindow, flyout: bool, sideboard:
 #[tauri::command]
 fn share_payload(app: AppHandle, payload: serde_json::Value) {
     let live = payload_has_opponent(&payload);
-    let (changed, reopen) = {
+    let (changed, reopen, bar_enabled, opponent_enabled) = {
         let state = app.state::<AppState>();
         *state.latest_payload.lock().unwrap() = payload.clone();
         let settings = state.settings.lock().unwrap();
         let mut runtime = state.runtime.lock().unwrap();
-        let changed = runtime.opponent_live != live;
-        runtime.opponent_live = live;
-        (changed, settings.opponent_open && settings.opponent_pinned)
+        let changed = runtime.preview.is_none() && runtime.opponent_live != live;
+        runtime.opponent_live = live && settings.opponent_panel;
+        (changed, settings.opponent_open && settings.opponent_pinned, settings.minimized.is_bar(), settings.opponent_panel)
     };
     // The bar shows the same body, whether or not the opponent panel is on.
-    if app.get_webview_window(BAR_WINDOW).is_some() {
+    if bar_enabled && app.get_webview_window(BAR_WINDOW).is_some() {
         let _ = app.emit_to(EventTarget::webview_window(BAR_WINDOW), "overlay-payload", payload.clone());
     }
-    if app.get_webview_window(OPPONENT_WINDOW).is_none() {
+    if !opponent_enabled || app.get_webview_window(OPPONENT_WINDOW).is_none() {
         return;
     }
     if changed {
@@ -1488,8 +1546,12 @@ fn toggle_pane(app: AppHandle, pane: String) {
         "opponent" => Pane::Opponent,
         _ => return,
     };
-    if target == Pane::Opponent && !app.state::<AppState>().runtime.lock().unwrap().opponent_live {
-        return;
+    if target == Pane::Opponent {
+        let state = app.state::<AppState>();
+        let runtime = state.runtime.lock().unwrap();
+        if !runtime.opponent_live && runtime.preview.is_none() {
+            return;
+        }
     }
     toggle_layout(&app, target);
 }
@@ -1733,6 +1795,7 @@ pub fn run() {
             quit_overlay,
             set_page_open,
             share_payload,
+            end_preview,
             latest_payload,
             open_settings,
             get_bar,
@@ -1934,6 +1997,43 @@ mod tests {
 
     fn args(list: &[&str]) -> impl Iterator<Item = String> {
         list.iter().map(|a| a.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn preview_uses_selected_windows_without_arena_and_restores_visibility() {
+        let mut settings = Settings { minimized: Minimized::Minimal, ..Settings::default() };
+        let mut runtime = Runtime { hidden_by_user: true, ..Runtime::default() };
+        runtime.deck.layout = Layout::Panel;
+        runtime.set_preview(true, &settings);
+        assert_eq!(runtime.deck.layout, Layout::Rail);
+        assert!(runtime.visible(Pane::Deck, &settings));
+        assert!(runtime.visible(Pane::Opponent, &settings));
+        assert!(runtime.visible(Pane::Bar, &settings));
+        settings.opponent_panel = false;
+        settings.minimized = Minimized::Rail;
+        assert!(!runtime.visible(Pane::Opponent, &settings));
+        assert!(!runtime.visible(Pane::Bar, &settings));
+        runtime.set_preview(true, &settings);
+        let now = std::time::Instant::now();
+        assert!(!runtime.preview_finished(false, now));
+        assert!(runtime.preview_finished(true, now));
+        assert!(runtime.preview_finished(false, now + Duration::from_secs(61)));
+        runtime.set_preview(false, &settings);
+        assert!(runtime.hidden_by_user);
+        assert!(!runtime.visible(Pane::Deck, &settings));
+        assert_eq!(runtime.deck.layout, Layout::Panel);
+    }
+
+    #[test]
+    fn a_retained_bar_follows_live_style_changes_and_arena_focus() {
+        let mut runtime = Runtime { hidden_for_arena: false, ..Runtime::default() };
+        let mut settings = Settings::default();
+        for style in [Minimized::Minimal, Minimized::Rail, Minimized::Bar, Minimized::Minimal] {
+            settings.minimized = style;
+            assert_eq!(runtime.visible(Pane::Bar, &settings), style != Minimized::Rail);
+        }
+        runtime.hidden_for_arena = true;
+        assert!(!runtime.visible(Pane::Bar, &settings));
     }
 
     #[test]

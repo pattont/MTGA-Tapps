@@ -33,7 +33,8 @@ describe('OverlayPoller', () => {
     });
     const onPayload = vi.fn();
     const onLink = vi.fn();
-    const poller = new OverlayPoller('http://127.0.0.1:8765/', { onPayload, onLink }, fetchImpl as unknown as typeof fetch);
+    const onLiveGame = vi.fn();
+    const poller = new OverlayPoller('http://127.0.0.1:8765/', { onPayload, onLink, onLiveGame }, fetchImpl as unknown as typeof fetch);
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchImpl.mock.calls[0][0]).toBe('http://127.0.0.1:8765/api/overlay');
@@ -41,6 +42,7 @@ describe('OverlayPoller', () => {
     expect(onLink).toHaveBeenCalledWith('online');
     await vi.advanceTimersByTimeAsync(INTERVALS.inGame);
     expect((calls[1].headers as Record<string, string>)['If-None-Match']).toBe('"abc"');
+    expect(onLiveGame).toHaveBeenCalledTimes(2);
     expect(onPayload).toHaveBeenCalledTimes(1);
     poller.stop();
   });

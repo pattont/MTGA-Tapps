@@ -325,13 +325,13 @@ def test_gemini_thinking_past_the_budget_is_retried_once_with_more(ai_settings_f
     assert (result.input_tokens, result.output_tokens) == (800, 1020 + 245 + 1358)
 
 
-def test_gemini_review_retry_uses_the_review_budget(ai_settings_file, monkeypatch):
+def test_gemini_review_stops_after_one_billed_generation(ai_settings_file, monkeypatch):
     _gemini(ai_settings_file, "gemini-4-hydrogen")
     starved = {"candidates": [{"finishReason": "MAX_TOKENS", "content": {}}]}
-    calls = _gemini_replies(monkeypatch, [starved, GEMINI_REPLY])
-    result = deck_llm.complete("The game log", purpose="game", max_tokens=1500)
-    assert result.text == "An answer" and result.requests == 2
-    assert [c["body"]["generationConfig"]["maxOutputTokens"] for c in calls] == [1500, 4000]
+    calls = _gemini_replies(monkeypatch, [starved])
+    result = deck_llm.complete("The game log", purpose="game", max_tokens=16000)
+    assert result.text is None and result.requests == 1 and result.finish_reason == "MAX_TOKENS"
+    assert [c["body"]["generationConfig"]["maxOutputTokens"] for c in calls] == [16000]
 
 
 def test_gemini_still_empty_after_the_retry_says_why_and_stops(ai_settings_file, monkeypatch):
@@ -642,3 +642,55 @@ def test_a_cancelled_token_sends_nothing(ai_settings_file, fake_server):
     result = deck_llm.complete("log", purpose="game", cancel=token)
     assert result.error == "cancelled" and result.requests == 0
     assert server.bodies == []
+
+
+def test_claude_legacy_and_non_limit_stop(ai_settings_file, monkeypatch):
+    model = "claude-sonnet-4-6"
+    ai_settings_file(
+        {"DECK_LLM_PROVIDER": "claude", "DECK_LLM_CLAUDE_MODEL": model, "CLAUDE_API_KEY": FAKE_KEY}
+    )
+    calls = _capture(monkeypatch, {"content": [], "stop_reason": "refusal"})
+    result = deck_llm.complete("log", purpose="game", max_tokens=16000)
+    assert calls[0]["body"]["max_tokens"] == 16000
+    assert len(calls) == 1 and "output_config" not in calls[0]["body"]
+    assert result.text is None and result.finish_reason == "refusal"
+    assert result.error == "refused (finish_reason=refusal)"
+
+
+def test_default_claude_deck_name_stays_at_one_small_request(ai_settings_file, monkeypatch):
+    ai_settings_file(
+        {"DECK_LLM_ENABLED": True, "DECK_LLM_PROVIDER": "claude", "CLAUDE_API_KEY": FAKE_KEY}
+    )
+    calls = _capture(
+        monkeypatch,
+        {
+            "content": [{"type": "thinking"}],
+            "stop_reason": "max_tokens",
+            "usage": {"input_tokens": 300, "output_tokens": 1024},
+        },
+    )
+    result = deck_llm.complete("cards", purpose="deck_name")
+    assert result.text is None and result.finish_reason == "max_tokens"
+    assert result.output_tokens == 1024 and result.requests == len(calls) == 1
+    assert calls[0]["body"]["max_tokens"] == 1024
+    assert calls[0]["body"]["output_config"] == {"effort": "low"}
+
+
+def test_grok_combined_output_does_not_count_reasoning_twice(ai_settings_file, monkeypatch):
+    ai_settings_file(
+        {"DECK_LLM_PROVIDER": "grok", "GROK_API_KEY": FAKE_KEY, "DECK_LLM_GROK_MODEL": "grok-4"}
+    )
+    reply = {**OPENAI_REPLY, "usage": {**OPENAI_REPLY["usage"], "total_tokens": 3512 + 1684}}
+    calls = _capture(monkeypatch, reply)
+    result = deck_llm.complete("cards", purpose="game")
+    assert calls[0]["body"]["reasoning_effort"] == "low"
+    assert result.output_tokens == 1684 and result.reasoning_tokens == 900
+
+
+@pytest.mark.parametrize("room,expected", [(900, [1000]), (1000, [1000]), (1300, [1000, 1300])])
+def test_local_retry_needs_room_for_a_larger_answer(ai_settings_file, monkeypatch, room, expected):
+    ai_settings_file({"DECK_LLM_PROVIDER": "ollama", "DECK_LLM_OLLAMA_MODEL": "test"})
+    calls = _capture(monkeypatch, {"choices": [{"message": {}, "finish_reason": "length"}]})
+    result = deck_llm.complete("cards", purpose="game", max_tokens=1000, local_reply_room=room)
+    assert result.text is None and result.finish_reason == "length"
+    assert [c["body"]["max_tokens"] for c in calls] == expected

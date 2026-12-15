@@ -3033,6 +3033,15 @@ export async function fetchDeckAiModels(provider: string, apiKey: string, baseUr
   return body.models ?? [];
 }
 
+export async function previewOverlay(start: boolean): Promise<void> {
+  const response = await fetch('/api/settings/overlay', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request: start ? 'preview' : 'end-preview' }),
+  });
+  await deckFinderJson(response);
+}
+
 export async function setOverlayPanels(panels: OverlayPanels): Promise<OverlaySettings> {
   const response = await fetch('/api/settings/overlay', {
     method: 'POST',

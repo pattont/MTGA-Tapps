@@ -613,7 +613,7 @@ export function LiveLogPage() {
             <div className="live-feed-wrap">
               {/* The exact same Timeline the /game page renders, live. */}
               <div className="live-feed" ref={feedRef} onScroll={onFeedScroll}>
-                <TimelineList cardReturnHash="#/live" rows={events} />
+                <TimelineList cardReturnHash="#/live" compactFilters rows={events} />
                 {/* Same closing banner the /game timeline shows, once the
                     finished game has persisted. */}
                 {endedGame ? (

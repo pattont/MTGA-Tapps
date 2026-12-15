@@ -2,7 +2,7 @@ import type { OverlayMinimized } from '../../api';
 import './overlayMinimized.css';
 
 /**
- * Settings → In-game overlay → When minimized: how the overlay looks with its
+ * Settings → In-game overlay → Minimized appearance: how the overlay looks with its
  * panels closed. Each choice is a picture of it over a board, rendered from
  * the overlay's own page (`overlay/scripts`), 960x540 and drawn at half that
  * or smaller.
@@ -23,7 +23,7 @@ const CHOICES: Array<{ value: OverlayMinimized; label: string; note: string; pic
   {
     value: 'minimal',
     label: 'Minimal',
-    note: 'The same bar as one line of plain white text on a light strip, no colors. Customize works the same way.',
+    note: 'One line of white text on a dark strip. Customize it just like Bar.',
     picture: 'minimized-minimal.png',
   },
 ];
@@ -51,7 +51,8 @@ export function OverlayMinimizedChooser({
       aria-disabled={disabled || undefined}
       className={disabled ? 'collection-export-formats overlay-min overlay-min-busy' : 'collection-export-formats overlay-min'}
     >
-      <legend className="collection-export-legend">When minimized</legend>
+      <legend className="collection-export-legend">Minimized appearance</legend>
+      <p className="overlay-choice-help">Choose how the overlay looks when your panels are closed.</p>
       <div className="overlay-min-cards">
         {CHOICES.map((choice) => {
           const chosen = value === choice.value;

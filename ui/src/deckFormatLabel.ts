@@ -4,7 +4,7 @@
  *
  * "TraditionalStandard" → "Traditional Standard",
  * "HistoricBrawlWithAllowList_20260825" → "Historic Brawl".
- * Names that already contain spaces (typed by the user) are left alone.
+ * Arena still stores Pioneer as Explorer. Custom names with spaces are left alone.
  */
 export function deckFormatLabel(format: string | null | undefined): string {
   const raw = (format ?? '').trim();
@@ -12,6 +12,7 @@ export function deckFormatLabel(format: string | null | undefined): string {
   return raw
     .replace(/_\d{8}$/, '')
     .replace(/WithAllowList$/, '')
+    .replace(/^(Traditional)?Explorer$/, '$1Pioneer')
     .replace(/([a-z\d])([A-Z])/g, '$1 $2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/_/g, ' ')

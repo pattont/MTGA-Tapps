@@ -9,7 +9,7 @@ describe('OverlayMinimizedChooser', () => {
     const user = userEvent.setup();
     render(<OverlayMinimizedChooser value="bar" disabled={false} onChange={onChange} />);
 
-    const group = screen.getByRole('group', { name: 'When minimized' });
+    const group = screen.getByRole('group', { name: 'Minimized appearance' });
     expect(group).not.toHaveAttribute('aria-disabled');
     expect(screen.getByRole('radio', { name: /^Bar/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /^Bar/ }).closest('label')).toHaveClass('overlay-min-card-chosen');
@@ -31,7 +31,7 @@ describe('OverlayMinimizedChooser', () => {
     // Said to assistive technology, but never the `disabled` attribute: a
     // browser drops the focus of a disabled radio, and the next arrow key
     // would then go nowhere.
-    expect(screen.getByRole('group', { name: 'When minimized' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('group', { name: 'Minimized appearance' })).toHaveAttribute('aria-disabled', 'true');
     const rail = screen.getByRole('radio', { name: /^Rail/ });
     const bar = screen.getByRole('radio', { name: /^Bar/ });
     expect(rail).toBeEnabled();
@@ -43,7 +43,7 @@ describe('OverlayMinimizedChooser', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(rail).toBeChecked();
     expect(bar).not.toBeChecked();
-    expect(screen.getByRole('group', { name: 'When minimized' })).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByRole('group', { name: 'Minimized appearance' })).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('offers three styles in order, each with its picture and what it is', async () => {
@@ -69,7 +69,7 @@ describe('OverlayMinimizedChooser', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('The same bar as one line of plain white text on a light strip, no colors. Customize works the same way.'),
+      screen.getByText('One line of white text on a dark strip. Customize it just like Bar.'),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: /^Bar/ }));

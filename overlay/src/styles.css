@@ -1555,8 +1555,32 @@ img {
 
 /* ---------------------------------------------------------- hover card */
 
-.hover {
+/* Start beside the row. The spacer gives up its height first, then the
+   image shrinks to leave room for the name and details. Row coordinates
+   are in screen pixels, while the gutter is laid out before Scale. */
+.hover-slot {
   position: absolute;
+  inset: 2px 6px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.hover-slot::before {
+  content: '';
+  height: max(0px, calc(var(--row-top) / var(--scale) - 2px));
+}
+
+.side-left .hover-slot {
+  align-items: flex-end;
+}
+
+.hover {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  max-height: 100%;
   width: 270px;
   background: var(--panel-strong);
   border: 1px solid var(--border);
@@ -1565,18 +1589,18 @@ img {
   overflow: hidden;
   font-size: 13px;
   box-shadow: 0 12px 30px rgb(0 0 0 / 50%);
-  z-index: 3;
-  pointer-events: none;
 }
 
-.gutter.side-left .hover,
 .gutter.side-left .sideboard {
   right: 6px;
 }
 
-.gutter.side-right .hover,
 .gutter.side-right .sideboard {
   left: 6px;
+}
+
+.hover > :not(.card-img) {
+  flex: none;
 }
 
 /* The card itself, Scryfall's "normal" image (488:680), full width of the
@@ -1585,8 +1609,9 @@ img {
   display: block;
   width: calc(100% + 20px);
   margin: 0 -10px 7px;
+  min-height: 0;
   aspect-ratio: 488 / 680;
-  object-fit: cover;
+  object-fit: contain;
   background: rgba(0, 0, 0, 0.35);
 }
 
@@ -2212,8 +2237,7 @@ img {
 /* The bar (BarApp): the overlay minimized as one small floating strip in
    place of both rails. Its window is exactly this content (the page
    measures .bar-shell and the shell sizes the window to it), so nothing
-   here may depend on the window's width. 38 px tall at Scale 100 (24 px
-   in the minimal look, further down). */
+   here may depend on the window's width. Both styles share the same dimensions at Scale 100. */
 .bar-root {
   align-items: flex-start;
 }
@@ -2243,7 +2267,7 @@ img {
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 38px;
+  height: 52px;
   padding: 0 7px 0 9px;
   border-radius: var(--bar-tl) var(--bar-tr) var(--bar-br) var(--bar-bl);
   background: rgba(24, 28, 34, var(--rail-alpha, var(--tint-alpha)));
@@ -2251,20 +2275,31 @@ img {
   flex: none;
 }
 
+/* The monitor limits long names. Using the window width here would
+   prevent the window from growing when the tracker identifies a deck. */
+.bar-shell:not(.customizing) .bar {
+  max-width: var(--bar-limit, none);
+}
+
+.bar-btn.opp {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 /* The card mark, as on the rail: the handle the bar is dragged by. */
 .bar .logo-wrap {
   position: relative;
   display: block;
-  width: 17px;
-  height: 24px;
+  width: 24px;
+  height: 34px;
   margin-right: 2px;
   flex: none;
 }
 
 .bar .logo {
   display: block;
-  width: 17px;
-  height: 24px;
+  width: 24px;
+  height: 34px;
   cursor: grab;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%));
 }
@@ -2294,41 +2329,23 @@ img {
   box-shadow: 0 0 0 2px rgba(24, 28, 34, 0.9);
 }
 
-/* Deck and Opponent: the rail's open-panel button with a word in it. The
-   eye is struck through while the panel is folded. */
+/* The eye alone indicates panel state. Keep the whole row clickable. */
 .bar-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px 0 7px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--panel-strong);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  gap: 7px;
+  align-self: stretch;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 500;
   line-height: 1;
   flex: none;
 }
 
 .bar-btn svg {
   flex: none;
-  color: var(--subtle);
-}
-
-.bar-btn.on {
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.bar-btn.on svg {
-  color: var(--accent-strong);
-}
-
-.bar-btn:hover:not(:disabled) {
-  color: var(--text);
-  border-color: var(--accent);
+  width: 26px;
+  height: 26px;
 }
 
 /* Outside a game there is no opponent to show. */
@@ -2344,30 +2361,27 @@ img {
 }
 
 .bar-pips img {
-  width: 12px;
-  height: 12px;
+  width: 18px;
+  height: 18px;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 55%));
 }
 
-/* The opponent's deck name: one line, cut with an ellipsis. */
+/* The opponent's deck name: one line, shortened only at the monitor limit. */
 .bar-name {
-  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   /* Room for descenders inside the clipped box. */
   line-height: 1.25;
 }
 
-/* A card new this game: the button's edge pulses, as the opponent rail's
-   Seen cell does. */
-.bar-btn.pulse {
+/* New cards pulse the name only, leaving the eye and divider steady. */
+.bar-shell:not(.minimal) .bar-btn.pulse .bar-name {
   animation: bar-pulse 1s ease-in-out 4;
 }
 
 @keyframes bar-pulse {
   50% {
-    border-color: var(--accent-strong);
-    box-shadow: 0 0 0 2px rgba(var(--accent-strong-rgb), 0.4);
+    opacity: 0.5;
   }
 }
 
@@ -2380,9 +2394,10 @@ img {
   flex: none;
 }
 
-.bar-cell + .bar-cell {
+/* The same separator follows any visible item, in any saved order. */
+.bar-shell .bar > [data-item] + [data-item] {
   padding-left: 7px;
-  background: linear-gradient(var(--hairline), var(--hairline)) left center / 1px 22px no-repeat;
+  background: linear-gradient(var(--hairline), var(--hairline)) left center / 1px 30px no-repeat;
 }
 
 .bar-pill {
@@ -2396,7 +2411,7 @@ img {
 }
 
 .bar-pill .k {
-  font-size: 8px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--subtle);
   text-transform: uppercase;
@@ -2404,7 +2419,7 @@ img {
 }
 
 .bar-pill .v {
-  font-size: 14px;
+  font-size: 22px;
   font-weight: 800;
   line-height: 1;
   color: var(--text);
@@ -2416,7 +2431,7 @@ img {
 .bar-pill .v .of {
   color: var(--muted);
   font-weight: 700;
-  font-size: 9.5px;
+  font-size: 12px;
   margin-left: 1px;
 }
 
@@ -2465,13 +2480,13 @@ img {
 }
 
 /* A value in words (the flood meter's status, the rank): smaller, in the
-   same 14 px line so every pill's label sits at one height. */
+   same 22 px line so every pill's label sits at one height. */
 .bar-pill .v.word {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 14px;
-  font-size: 11.5px;
+  height: 22px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0;
 }
@@ -2501,14 +2516,14 @@ img {
   color: var(--subtle);
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 26px;
+  width: 34px;
+  height: 42px;
   flex: none;
 }
 
 .bar-gear svg {
-  width: 13px;
-  height: 13px;
+  width: 22px;
+  height: 22px;
 }
 
 .bar-gear:hover {
@@ -2638,28 +2653,34 @@ img {
 }
 
 /* Background off: the bar's text carries a shadow instead of a ground, as
-   the rail's does; the buttons keep their own. */
+   the rail's does. */
 .no-bg .bar-shell .bar {
   background: transparent;
   text-shadow: 0 1px 2px rgb(0 0 0 / 85%), 0 0 6px rgb(0 0 0 / 60%);
 }
 
-.no-bg .bar-cell + .bar-cell {
+.no-bg .bar-shell:not(.minimal) .bar > [data-item] + [data-item] {
   background-image: linear-gradient(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.24));
 }
 
-.no-bg .bar-btn,
+.no-bg .bar-btn {
+  text-shadow: inherit;
+}
+
+.no-bg .bar-btn svg {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}
+
 .no-bg .bar-edit {
   text-shadow: none;
 }
 
 /* ------------------------------------------------- bar: the minimal look */
 
-/* The tracker's third "When minimized" choice: the same bar (same items,
+/* The tracker's third "Minimized appearance" choice: the same bar (same items,
    buttons, Customize) as one plain line of white text on a black strip with
    its own opacity slider (`minimalOpacity`, half by default; at 0 the strip
-   is gone). 26 px tall at Scale 100, the text as tall as the card mark beside
-   it, black and white only: no tone, no record colours, no mana pips (the opponent's
+   is gone). Black and white only: no tone, no record colours, no mana pips (the opponent's
    colours are letters), nothing boxed. The !important rules are what "no
    colour anywhere" means: they beat every toned figure above, whatever is
    added to the bar later. */
@@ -2670,36 +2691,31 @@ img {
   --bar-br: 3px;
   --bar-bl: 3px;
   --mono: #ffffff;
-  --mono-dim: #a9a9a9;
+  --mono-dim: #ccc;
   --mono-line: rgba(255, 255, 255, 0.3);
 }
 
 .bar-shell.minimal .bar {
   gap: 0;
-  height: 26px;
-  padding: 0 3px 0 8px;
   background: rgba(0, 0, 0, var(--rail-alpha, var(--tint-alpha)));
   color: var(--mono);
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .bar-shell.minimal button:focus-visible {
   outline-color: var(--mono);
 }
 
-/* The card mark in white, small. */
+/* The card mark in white. */
 .bar-shell.minimal .bar .logo-wrap {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   width: auto;
-  height: 16px;
   margin-right: 1px;
 }
 
 .bar-shell.minimal .bar .logo {
-  width: 11px;
-  height: 16px;
   color: var(--mono);
   filter: none;
 }
@@ -2718,7 +2734,7 @@ img {
   background: none;
   box-shadow: none;
   color: var(--mono);
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 800;
   line-height: 1;
 }
@@ -2731,51 +2747,25 @@ img {
 }
 
 .bar-shell.minimal .bar > [data-item] + [data-item] {
-  background: linear-gradient(var(--mono-line), var(--mono-line)) left center / 1px 15px no-repeat;
+  background: linear-gradient(var(--mono-line), var(--mono-line)) left center / 1px 28px no-repeat;
 }
 
-/* Deck and Opponent: plain words with a small eye. An open panel is the
-   word in white, underlined; a folded one is grey. */
 .bar-shell.minimal .bar-btn {
-  height: auto;
   gap: 4px;
-  border: 0;
-  border-radius: 0;
   color: var(--mono-dim);
-  font-size: 15px;
-  font-weight: 500;
 }
 
 .bar-shell.minimal .bar-btn svg {
-  width: 14px;
-  height: 14px;
   color: currentColor;
 }
 
-.bar-shell.minimal .bar-btn.on,
 .bar-shell.minimal .bar-btn:hover:not(:disabled) {
   color: var(--mono);
-}
-
-.bar-shell.minimal .bar-btn.on svg {
-  color: currentColor;
-}
-
-.bar-shell.minimal .bar-btn.on > span:last-of-type {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
 }
 
 .bar-letters {
   font-weight: 700;
   letter-spacing: 0.04em;
-}
-
-/* Tall enough that the clipped box keeps the open panel's underline. */
-.bar-shell.minimal .bar-name {
-  max-width: 160px;
-  line-height: 22px;
 }
 
 /* A card new this game: the button flashes white. */
@@ -2804,7 +2794,7 @@ img {
 }
 
 .bar-shell.minimal .bar-pill .k {
-  font-size: 14px;
+  font-size: 19px;
   letter-spacing: 0;
   text-transform: none;
   color: var(--mono-dim);
@@ -2819,7 +2809,6 @@ img {
 .bar-shell.minimal .bar-pill .v {
   display: inline;
   height: auto;
-  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -2830,7 +2819,7 @@ img {
 
 .bar-shell.minimal .bar-pill .v .of {
   color: var(--mono-dim) !important;
-  font-size: 14px;
+  font-size: 19px;
   font-weight: 500;
   margin-left: 0;
   position: static;
@@ -2845,14 +2834,7 @@ img {
 }
 
 .bar-shell.minimal .bar-gear {
-  width: 24px;
-  height: 26px;
   color: var(--mono-dim);
-}
-
-.bar-shell.minimal .bar-gear svg {
-  width: 14px;
-  height: 14px;
 }
 
 .bar-shell.minimal .bar-gear:hover {
@@ -2860,7 +2842,7 @@ img {
 }
 
 /* Customize, in the same black and white. The bar's own row keeps its
-   26 px, so it does not move when the second row opens. */
+   52 px, so it does not move when the second row opens. */
 .bar-shell.minimal .bar-items {
   gap: 4px;
 }
@@ -2875,7 +2857,7 @@ img {
 
 .bar-shell.minimal .bar-edit {
   gap: 5px;
-  height: 22px;
+  height: 27px;
   padding: 0 7px 0 5px;
   border: 1px dashed #7a7a7a;
   border-radius: 3px;
@@ -2901,19 +2883,19 @@ img {
 
 .bar-shell.minimal .bar-edit-name {
   gap: 5px;
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 500;
 }
 
 .bar-shell.minimal .bar-edit-name svg {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   color: var(--mono-dim);
 }
 
 .bar-shell.minimal .bar-tray {
   gap: 7px;
-  height: 30px;
+  height: 35px;
   padding: 0 4px 0 8px;
   border: 1px solid #5c5c5c;
   border-radius: 3px;
@@ -2959,12 +2941,7 @@ img {
   background: transparent;
 }
 
-.no-bg .bar-shell.minimal .bar-btn {
-  text-shadow: inherit;
-}
-
 .no-bg .bar-shell.minimal .bar .logo,
-.no-bg .bar-shell.minimal .bar-btn svg,
 .no-bg .bar-shell.minimal .bar-gear svg {
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
 }

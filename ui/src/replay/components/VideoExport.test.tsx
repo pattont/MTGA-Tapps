@@ -4,6 +4,7 @@ import * as encoder from '../export/mp4Encoder';
 import { makeSampleStream } from '../fixtures/sampleStream';
 import type { ExportState, VideoExportController } from '../hooks/useVideoExport';
 import { DEFAULT_PREFS } from '../prefs';
+import { openingEndIndex } from '../scrub';
 import type { ExportResult } from './ExportDriver';
 import { VideoExportPanel } from './VideoExport';
 
@@ -38,6 +39,21 @@ afterEach(() => {
 });
 
 describe('VideoExportPanel', () => {
+  it('rejects reversed clips and allows a single event with its closing hold', () => {
+    const { controller } = panelWithController({ status: 'dialog' });
+    fireEvent.change(screen.getByLabelText('Range'), { target: { value: 'clip' } });
+    const first = openingEndIndex(stream.events);
+    const button = screen.getByRole('button', { name: 'Export' });
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: String(first + 1) } });
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: String(first) } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose an end at or after the start');
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: String(first + 1) } });
+    expect(screen.getByText(/About 0:03 of video/)).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ range: { fromIndex: first + 1, toIndex: first + 1 } }));
+  });
+
   it('shows the size so far and the projected total while rendering', () => {
     const job = { id: 1, plan: { frames: [], fps: 30, seconds: 60 }, targetWidth: 1920, includeLog: true, quality: 'balanced', format: 'h264' } as never;
     panel({ status: 'running', job, progress: { phase: 'frames', done: 450, total: 1800, bytes: 6_000_000 } });

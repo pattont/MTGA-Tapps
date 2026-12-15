@@ -3,7 +3,7 @@
  * (docs/REPLAY_FORMAT.md §3). Renderer-agnostic; the WebGL scene only draws
  * what this returns.
  *
- * Units: the table is TABLE_DEPTH deep (y) and `tableWidth` wide (x; it
+ * Units: the felt is feltDepth(railWidth) deep (y) and `tableWidth` wide (x; it
  * follows the stage's aspect, see scene/cameraFit `fitTableForView`),
  * origin at the center, +y toward the opponent, z up. Each seat has two
  * battlefield tiers (Arena style): creatures in front with planeswalkers to
@@ -25,10 +25,17 @@ export const CARD_HEIGHT = 1.2;
 /** Rotation (radians) of a tapped card. */
 export const TAPPED_ROTATION = Math.PI / 2;
 
-/** Felt depth: two battlefield tiers per seat. Fixed, so card size on screen is set by the stage height. */
+/** Baseline felt depth with the original rails, anchoring the hand and battlefield rows. */
 export const TABLE_DEPTH = 6.4;
 /** Wooden rail around the felt; the hands rest just past it. */
 export const RAIL_WIDTH = 0.3;
+export const THIN_RAIL_WIDTH = 0.08;
+
+/** Extend the cloth to the thinner end rails without moving either hand. */
+export function feltDepth(railWidth: number): number {
+  return TABLE_DEPTH + 2 * (RAIL_WIDTH - railWidth);
+}
+
 /** Width used until the stage has been measured (and by tests). */
 export const DEFAULT_TABLE_WIDTH = 12;
 /** Narrowest table: the pile lane plus a row of six untapped creatures. */
@@ -254,6 +261,7 @@ export interface LayoutOptions {
   playerSeat: number;
   /** Felt width (from the stage aspect); DEFAULT_TABLE_WIDTH when omitted. */
   tableWidth?: number;
+  railWidth?: number;
   /** Hand card scale the stage has room for (clamped to HAND_SCALE_MIN..MAX); the minimum when omitted. */
   handScale?: number;
   /** The opponent's hand card scale (from OPPONENT_HAND_SCALE up); OPPONENT_HAND_SCALE when omitted. */
@@ -340,6 +348,7 @@ export interface PilePlacement {
 }
 
 export interface TableGeometry {
+  railWidth: number;
   width: number;
   depth: number;
   /** Battlefield and hand cards stay within [rowLeft, rowRight] (right of the pile lane). */
@@ -375,12 +384,14 @@ export function tableGeometry(
   commandZone = false,
   handScale?: number,
   opponentHandScale?: number,
+  railWidth: number = RAIL_WIDTH,
 ): TableGeometry {
   const w = clampTableWidth(width);
   const lane = PILE_MARGIN * 2 + CARD_WIDTH * pileScale(commandZone) + LANE_PAD;
   return {
     width: w,
-    depth: TABLE_DEPTH,
+    depth: feltDepth(railWidth),
+    railWidth,
     rowLeft: -w / 2 + lane,
     rowRight: w / 2 - RIGHT_MARGIN,
     stackX: w / 2 - STACK_EDGE - (CARD_WIDTH * STACK_SCALE) / 2,
@@ -1093,7 +1104,7 @@ export function layoutBoard(state: BoardState, opts: LayoutOptions): Layout {
   const attachments = collectAttachments(state, seatIds);
   const tucked = tuckedAway(attachments);
   const castable = collectCastable(state, seatIds, tucked);
-  const table = tableGeometry(opts.tableWidth, opts.commandZone ?? false, opts.handScale, opts.opponentHandScale);
+  const table = tableGeometry(opts.tableWidth, opts.commandZone ?? false, opts.handScale, opts.opponentHandScale, opts.railWidth);
   const held = new Set(state.effects.held.keys());
   const ctx: Context = { state, opts, table, targeted, damaged, blockers, attachments, tucked, castable, held, stacked: new Map(), out: [] };
   const piles: PilePlacement[] = [];
@@ -1136,7 +1147,7 @@ function seatMarkPlacements(state: BoardState, table: TableGeometry, playerSeat:
   const out: SeatMarkPlacement[] = [];
   for (const [seat, marks] of state.effects.seats) {
     if (!marks.life && !marks.damage && !marks.milled) continue;
-    const y = table.depth / 2 + RAIL_WIDTH / 2;
+    const y = table.depth / 2 + table.railWidth / 2;
     out.push({ seat, marks, x: 0, y: seat === playerSeat ? -y : y });
   }
   return out.sort((a, b) => a.seat - b.seat);

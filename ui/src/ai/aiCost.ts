@@ -5,7 +5,7 @@
  */
 
 export interface CostOptions {
-  /** A reasoning model's ceiling: the reply cap and one retry. */
+  /** Includes any additional attempt the provider adapter can make. */
   atMost?: number | null;
   /** A model on this computer: nothing to pay. */
   local?: boolean;
@@ -34,7 +34,9 @@ export function formatCost(usd: number, options: CostOptions = {}): string {
   let text = usd < 0.001 ? amount : `about ${amount}`;
   if (options.atMost != null && options.atMost > usd) {
     // A ceiling is rounded up, so "at most" never reads lower than the bill.
-    text += `, at most ${options.atMost < 0.001 ? '0.1¢' : costAmount(options.atMost)}`;
+    const scale = options.atMost < 0.01 ? 1000 : 100;
+    const ceiling = Math.ceil(Number((options.atMost * scale).toPrecision(14))) / scale;
+    text += `, at most ${costAmount(ceiling)}`;
   }
   if (options.freeTier) text += ` (${FREE_TIER_TEXT.charAt(0).toLowerCase()}${FREE_TIER_TEXT.slice(1)})`;
   return text;

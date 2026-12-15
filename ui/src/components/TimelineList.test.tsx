@@ -115,7 +115,8 @@ describe('TimelineList card references', () => {
     const { container } = render(<TimelineList rows={timelineRows} />);
     const lines = () => Array.from(container.querySelectorAll('.timeline-event .timeline-text')).map((el) => el.textContent);
     const total = lines().length;
-    const search = screen.getByLabelText('Search');
+    const search = screen.getByRole('searchbox', { name: 'Search Card or Text' });
+    expect(search).toHaveAttribute('placeholder', 'Search Card or Text');
     fireEvent.change(search, { target: { value: 'stashed SKELETON' } });
     expect(lines()).toHaveLength(1);
     expect(lines()[0]).toContain('Case of the Stashed Skeleton');
@@ -124,10 +125,37 @@ describe('TimelineList card references', () => {
     fireEvent.change(search, { target: { value: 'played' } });
     expect(lines()[0]).toContain('Island');
     // Narrowed by the actor filter as well.
-    fireEvent.change(screen.getByLabelText('Actor'), { target: { value: 'player' } });
+    fireEvent.click(screen.getByRole('button', { name: 'You' }));
     expect(screen.getByText('No events match the current filters.')).toBeTruthy();
     fireEvent.change(search, { target: { value: '   ' } });
-    expect(lines().length).toBeGreaterThan(0);
+    expect(lines()).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Event Type'), { target: { value: 'cast' } });
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain('Case of the Stashed Skeleton');
+  });
+
+  it('selects one actor at a time and returns to Everyone for a highlighted turn', () => {
+    const rows = [...timelineRows, { ...timelineRows[0], actor_role: null, text: 'Game ended', text_segments: [] }];
+    const { rerender } = render(<TimelineList rows={rows} />);
+    const actors = within(screen.getByRole('group', { name: 'Actor' }));
+    const selected = () => actors.getByRole('button', { pressed: true }).textContent;
+    expect(selected()).toBe('Everyone');
+    for (const [label, count] of [['You', 2], ['Opponent', 1], ['Game', 1], ['Everyone', 4]] as const) {
+      fireEvent.click(actors.getByRole('button', { name: label }));
+      expect(selected()).toBe(label);
+      expect(screen.getByRole('status')).toHaveTextContent(`${count} of 4 events`);
+      if (label === 'Game') expect(screen.getByText('Game ended')).toBeInTheDocument();
+    }
+    fireEvent.click(actors.getByRole('button', { name: 'Opponent' }));
+    rerender(<TimelineList rows={rows} highlightTurn={{ turn: 2, token: 1 }} />);
+    expect(selected()).toBe('Everyone');
+    expect(screen.getByRole('status')).toHaveTextContent('4 of 4 events');
+  });
+
+  it('keeps the compact actor dropdown in the live feed', () => {
+    render(<TimelineList rows={timelineRows} compactFilters />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Actor' }), { target: { value: 'opponent' } });
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 3 events');
   });
 
   it('displays a single slash while retaining the canonical card route', () => {

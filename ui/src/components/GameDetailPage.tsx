@@ -37,7 +37,7 @@ import {
 } from './CombatGroupColumns';
 import { CardLink } from './CardLink';
 import { GameDeckStacks } from './GameDeckStacks';
-import { OpeningHandCards } from './OpeningHandCards';
+import { MulliganHistory, OpeningHandCards } from './OpeningHandCards';
 import { ColorPips } from './ColorPips';
 import { CommanderVersus } from './CommanderPanel';
 import { Section } from './Section';
@@ -49,7 +49,6 @@ import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
 import { SecondOpinionSection } from '../ai/SecondOpinionSection';
-import { typeToneClass } from '../cardTypes';
 import { TypeChip } from './TypeChip';
 
 const DETAIL_REFRESH_MS = 20_000;
@@ -1187,42 +1186,7 @@ export function GameDetailPage({
           </p>
         ) : null}
         {mulliganHands.length > 0 ? (
-          <div className="mulligan-history">
-            {mulliganHands.map((hand) => {
-              const bottomedCount = hand.cards.filter((card) => card.bottomed).length;
-              const kept = bottomedCount > 0;
-              return (
-                <div key={hand.hand_number} className="mulligan-hand">
-                  <div className="mulligan-hand-head">
-                    <span className="mulligan-hand-title">
-                      {hand.hand_number === 1
-                        ? 'Hand 1 — first seven'
-                        : `Hand ${hand.hand_number} — after mulligan ${hand.hand_number - 1}`}
-                    </span>
-                    <span className={kept ? 'mulligan-hand-verdict mulligan-hand-kept' : 'mulligan-hand-verdict'}>
-                      {kept
-                        ? `Kept · bottomed ${bottomedCount} ${bottomedCount === 1 ? 'card' : 'cards'}`
-                        : 'Mulliganed away'}
-                    </span>
-                  </div>
-                  <ul className="mulligan-cards">
-                    {hand.cards.map((card) => (
-                      <li
-                        key={`${hand.hand_number}-${card.hand_position}`}
-                        className={`mulligan-card ${typeToneClass(card.type_category)}${
-                          card.bottomed ? ' mulligan-card-bottomed' : ''
-                        }`}
-                      >
-                        <CardLink cardName={card.display_name} />
-                        {card.bottomed ? <span className="mulligan-card-note">bottomed</span> : null}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-            <h4 className="mulligan-kept-title">Kept hand</h4>
-          </div>
+          <MulliganHistory hands={mulliganHands} />
         ) : (detail.player.mulligans ?? 0) > 0 ? (
           <p className="mulligan-history-missing">
             Mulligan history is not available for this game; only the kept hand below was saved.

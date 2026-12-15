@@ -10,7 +10,7 @@
  * (layout.apronDepth, sized by the hand scale) and the opponent's smaller hand
  * half off the top (layout.opponentApronDepth, sized by its own scale, larger
  * on a tall high-resolution stage, see `opponentHandBase`). The
- * felt's depth is fixed (layout.TABLE_DEPTH); `fitTableForView` picks its
+ * outer depth is fixed (the felt expands into thin rails); `fitTableForView` picks its
  * width and the hand scale for a stage: the widest felt that still lets the
  * framed depth bind (with the smallest hands), so the table fills the stage
  * height and the cards are as large as the stage allows, extra width (a
@@ -33,18 +33,19 @@ import {
   clampHandScale,
   clampOpponentHandScale,
   clampTableWidth,
+  feltDepth,
 } from '../layout';
 
 export { RAIL_WIDTH };
 
 /** Near (player) half depth of the framed region: felt, rail and the visible part of the hand. */
-export function framedHalfDepth(depth: number, handScale: number = HAND_SCALE_MIN): number {
-  return depth / 2 + RAIL_WIDTH + apronDepth(handScale);
+export function framedHalfDepth(depth: number, handScale: number = HAND_SCALE_MIN, railWidth: number = RAIL_WIDTH): number {
+  return depth / 2 + railWidth + apronDepth(handScale);
 }
 
 /** Far (opponent) half depth of the framed region, before the tilt's stretch allowance. */
-export function framedFarDepth(depth: number, opponentHandScale: number = OPPONENT_HAND_SCALE): number {
-  return depth / 2 + RAIL_WIDTH + opponentApronDepth(opponentHandScale);
+export function framedFarDepth(depth: number, opponentHandScale: number = OPPONENT_HAND_SCALE, railWidth: number = RAIL_WIDTH): number {
+  return depth / 2 + railWidth + opponentApronDepth(opponentHandScale);
 }
 
 /** Hand scale steps, so a 1 px resize does not relayout the hands. */
@@ -94,6 +95,8 @@ export const TOPDOWN_FOV_DEG = 6;
 export const FAR_STRETCH = 1 / Math.cos(MathUtils.degToRad(TABLE_TILT_DEG + TABLE_FOV_DEG / 2));
 
 export interface TableSize {
+  /** Side borders consume width. Hand positions fix the vertical extent independently. */
+  railWidth?: number;
   /** Felt width and depth (the rail is added around them, and the hand aprons past the near and far rails). */
   width: number;
   depth: number;
@@ -146,9 +149,9 @@ export interface OrthoFrustum {
 const half = { w: 1, d: 1, far: 1 };
 
 function setTable(table: TableSize): void {
-  half.w = table.width / 2 + RAIL_WIDTH;
-  half.d = framedHalfDepth(table.depth, table.handScale);
-  half.far = framedFarDepth(table.depth, table.opponentHandScale);
+  half.w = table.width / 2 + (table.railWidth ?? RAIL_WIDTH);
+  half.d = framedHalfDepth(table.depth, table.handScale, table.railWidth);
+  half.far = framedFarDepth(table.depth, table.opponentHandScale, table.railWidth);
 }
 
 /** The framed region for `table`: half width, near (player) and far (opponent) depth. */
@@ -339,18 +342,22 @@ export function tableWidthForView(
   view: Viewport,
   margins: FitMargins,
   preset: 'table' | 'topdown' = 'table',
-  depth: number = TABLE_DEPTH,
+  depth: number | undefined = undefined,
   handScale: number = HAND_SCALE_MIN,
   opponentHandScale: number = OPPONENT_HAND_SCALE,
+  railWidth: number = RAIL_WIDTH,
 ): number {
+  depth ??= feltDepth(railWidth);
   const snap = (width: number) => clampTableWidth(Math.floor(width / TABLE_WIDTH_STEP + 1e-6) * TABLE_WIDTH_STEP);
   if (preset === 'topdown') {
     const b = ndcBounds(view, margins);
     const aspect = Math.max(1, view.width) / Math.max(1, view.height);
-    const perNdcY = (framedHalfDepth(depth, handScale) + framedFarDepth(depth, opponentHandScale)) / (b.maxY - b.minY);
-    return snap((b.maxX - b.minX) * aspect * perNdcY - 2 * RAIL_WIDTH);
+    const extentY = framedHalfDepth(depth, handScale, railWidth) + framedFarDepth(depth, opponentHandScale, railWidth);
+    const perNdcY = extentY / (b.maxY - b.minY);
+    return snap((b.maxX - b.minX) * aspect * perNdcY - 2 * railWidth);
   }
   widthProbe.depth = depth;
+  widthProbe.railWidth = railWidth;
   widthProbe.handScale = handScale;
   widthProbe.opponentHandScale = opponentHandScale;
   let lo = 1;
@@ -416,14 +423,17 @@ export function fitTableForView(
   view: Viewport,
   margins: FitMargins,
   preset: 'table' | 'topdown' = 'table',
-  depth: number = TABLE_DEPTH,
+  depth: number | undefined = undefined,
   pixelRatio = 1,
+  railWidth: number = RAIL_WIDTH,
 ): TableFit {
+  depth ??= feltDepth(railWidth);
   const base = opponentHandBase(view.height * (Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1));
   const fit = (handScale: number): TableFit => ({ width, handScale, opponentHandScale: opponentHandScaleFor(base, handScale) });
-  const width = tableWidthForView(view, margins, preset, depth, HAND_SCALE_MIN, opponentHandScaleFor(base, HAND_SCALE_MIN));
+  const width = tableWidthForView(view, margins, preset, depth, HAND_SCALE_MIN, opponentHandScaleFor(base, HAND_SCALE_MIN), railWidth);
   if (width > MIN_TABLE_WIDTH + 1e-9) return fit(HAND_SCALE_MIN);
   scaleProbe.depth = depth;
+  scaleProbe.railWidth = railWidth;
   const probe = (handScale: number) => {
     scaleProbe.handScale = handScale;
     scaleProbe.opponentHandScale = opponentHandScaleFor(base, handScale);

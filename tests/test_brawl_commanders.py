@@ -261,14 +261,14 @@ def brawl_game(tmp_path, monkeypatch):
     return db_path, game_id
 
 
-def _prompt(db_path, game_id, level=None, budget=12000):
+def _prompt(db_path, game_id, level=None, budget=16000):
     return ai_prompts.build_game_prompt(
         db_path,
         game_id,
         None,
         budget_tokens=budget,
         chars_per_token=3.8,
-        max_tokens=1500,
+        max_tokens=16000,
         level=level,
     )
 

@@ -4684,27 +4684,6 @@ tbody tr:hover {
   font-size: 0.82rem;
 }
 
-.timeline-filter {
-  padding: 12px 16px 0;
-}
-
-.timeline-filter label {
-  display: inline-grid;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-.timeline-filter select,
-.timeline-filter input {
-  min-width: 180px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  padding: 8px 10px;
-}
-
 .table-filter {
   padding: 10px 12px 6px;
 }
@@ -5139,10 +5118,52 @@ tbody tr:hover {
 
 .timeline-filter {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 0;
+}
+
+/* Keep the same dimensions inside DeckModal, whose form fields normally span a row. */
+.timeline-wrap .timeline-filter :is(input, select) {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.timeline-wrap .timeline-filter input {
+  flex: 1 1 220px;
+  max-width: min(420px, 100%);
+  text-align: left;
+}
+
+.timeline-actor-switch button {
+  padding: 0 12px;
+  font-size: 0.86rem;
+}
+
+.timeline-actor-switch button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 75%, transparent);
+  color: var(--accent-strong);
+}
+
+.timeline-actor-switch button:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (max-width: 640px) {
+  .timeline-actor-switch button {
+    padding: 0 7px;
+    font-size: 0.8rem;
+  }
 }
 
 .timeline-count {
@@ -5949,7 +5970,8 @@ tbody tr:hover {
   border-style: dashed;
 }
 
-.mulligan-card-bottomed a {
+.mulligan-card-bottomed a,
+.mulligan-card-bottomed .card-preview-trigger {
   text-decoration: line-through;
 }
 
@@ -10373,7 +10395,7 @@ a.settings-link-button {
 }
 
 /* Search and filters: one compact row that stays put while the feed
-   scrolls under it. Sticky also makes it the box its hidden labels sit in. */
+   scrolls under it. */
 .live-feed .timeline-filter {
   position: sticky;
   top: 0;
@@ -10384,34 +10406,16 @@ a.settings-link-button {
   background: var(--panel);
 }
 
-.live-feed .timeline-filter label {
-  position: relative;
-  display: block;
-}
-
-/* The controls say what they are (placeholder, "All events", "Everyone"). */
-.live-feed .timeline-filter label > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 .live-feed .timeline-filter input,
 .live-feed .timeline-filter select {
-  min-width: 0;
+  height: auto;
   padding: 4px 8px;
-  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
   font-size: 0.8rem;
 }
 
 .live-feed .timeline-filter input {
-  width: 200px;
+  flex: 0 1 200px;
 }
 
 .live-feed-empty {
@@ -16958,6 +16962,12 @@ select:not([multiple]):not([size]) {
   color: var(--text);
 }
 
+.review-gd-opening .mulligan-history,
+.review-gd-opening .opening-hand-cards {
+  padding: 0;
+  min-width: 0;
+}
+
 /* Nine columns whatever the dialog's width, as their cards below: a hand is
    always one row (a fixed card size wrapped the seventh once the body had a
    scrollbar), at the same card size, and the hand leaves room above the fold
@@ -16966,6 +16976,9 @@ select:not([multiple]):not([size]) {
   display: grid;
   grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* Each card shows the site's hover preview. */
@@ -16996,16 +17009,16 @@ select:not([multiple]):not([size]) {
   font-size: 0.72rem;
 }
 
-/* The AI Coach's part of the recap (the game page's own, at the recap's width),
-   closed by a rule so the answer reads apart from the game's record under it. */
-.review-gd-coach {
+/* Separate the coach, your opening hand and the opponent's cards. */
+.review-gd-coach,
+.review-gd-opening {
   min-width: 0;
   padding-bottom: 22px;
   border-bottom: 1px solid var(--border);
 }
 
-/* The game page's Timeline inside the recap, with the Live Scoreboard's compact
-   filter row (see .live-feed): one row that stays at the top of the body. */
+/* Use the game page's insets for both the controls and turn headers.
+   Only the recap keeps the filter row pinned inside its scroller. */
 .review-gd-timeline {
   min-width: 0;
   border: 1px solid var(--border);
@@ -17017,47 +17030,10 @@ select:not([multiple]):not([size]) {
   position: sticky;
   top: -4px;
   z-index: 2;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 10px 12px;
+  margin: 0 -16px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-}
-
-.review-gd-timeline .timeline-filter label {
-  position: relative;
-  display: block;
-}
-
-.review-gd-timeline .timeline-filter label > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-.review-gd-timeline .timeline-filter input,
-.review-gd-timeline .timeline-filter select {
-  min-width: 0;
-  margin: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.8rem;
-}
-
-.review-gd-timeline .timeline-filter input {
-  width: 180px;
-}
-
-.review-gd-timeline .timeline {
-  margin: 0;
-  padding: 4px 12px 12px;
 }
 
 /* Their cards: nine columns whatever the dialog's width (a grid, never a fixed
@@ -17262,10 +17238,6 @@ select:not([multiple]):not([size]) {
   .review-gd-modal .deck-manager-heading-actions {
     width: 100%;
     justify-content: space-between;
-  }
-
-  .review-gd-timeline .timeline-filter input {
-    width: 100%;
   }
 }
 

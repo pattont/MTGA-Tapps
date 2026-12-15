@@ -60,11 +60,11 @@ await compose(
 
 // The bars: attached in the bottom-left corner, where they start (flush, square corners on
 // those two sides), as wide as the frame allows with a little of the board left at the right
-// end. Both at one scale, so the minimal bar is as much smaller in the picture as it is on screen.
+// end. Use the same scale for both styles so their shared height is clear.
 const inCorner = { attached: { top: false, bottom: true, left: true, right: false } };
 const measureBar = () => { const shell = document.querySelector('.bar-shell'); return { width: shell.offsetWidth, height: shell.offsetHeight }; };
-const bar = await capture('/?view=bar', { width: 700, height: 60 }, { minimized: 'bar' }, measureBar, inCorner);
-const minimal = await capture('/?view=bar', { width: 700, height: 60 }, { minimized: 'minimal' }, measureBar, inCorner);
+const bar = await capture('/?view=bar', { width: 900, height: 60 }, { minimized: 'bar' }, measureBar, inCorner);
+const minimal = await capture('/?view=bar', { width: 900, height: 60 }, { minimized: 'minimal' }, measureBar, inCorner);
 const barScale = (WIDTH - 36) / Math.max(bar.width, minimal.width);
 const cards = `${cardShape(170, 90, -3)}${cardShape(350, 74, 1)}${cardShape(530, 90, 4)}${cardShape(710, 114, 7)}`;
 const edges = `<i style="position:absolute;left:0;top:0;bottom:0;width:3px;background:rgba(0,0,0,0.45)"></i>

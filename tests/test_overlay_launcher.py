@@ -190,6 +190,9 @@ def test_send_launches_a_second_instance_with_the_flag(tmp_path, monkeypatch):
     manager.set_enabled(True)
     assert manager.send("open-settings") is True
     assert launched[-1].args == [str(binary), "--open-settings"]
+    for request in ("preview", "end-preview"):
+        assert manager.send(request)
+        assert launched[-1].args == [str(binary), "--" + request]
     assert manager.running is True  # the request never replaces the real process
     with pytest.raises(ValueError):
         manager.send("dance")

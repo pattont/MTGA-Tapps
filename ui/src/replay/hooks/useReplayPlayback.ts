@@ -5,8 +5,9 @@
  * never per animation frame.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { layoutBoard, usesCommandZone } from '../layout';
+import { THIN_RAIL_WIDTH, layoutBoard, usesCommandZone } from '../layout';
 import type { Layout } from '../layout';
+import { useVideoExport, type VideoExportController } from './useVideoExport';
 import { PlaybackClock } from '../player';
 import type { PlaybackSnapshot } from '../player';
 import { loadPrefs, subscribePrefs } from '../prefs';
@@ -23,6 +24,7 @@ export function usePrefs(): ReplayPrefs {
 
 export interface ReplayPlayback {
   timeline: ReplayTimeline;
+  video: VideoExportController;
   clock: PlaybackClock;
   snapshot: PlaybackSnapshot;
   state: BoardState;
@@ -37,6 +39,7 @@ export function useReplayPlayback(
   stream: ReplayStream,
   prefs: ReplayPrefs,
   initialSeq: number | null,
+  openExport: boolean,
   tableFit?: { width: number; handScale: number; opponentHandScale?: number },
 ): ReplayPlayback {
   const timeline = useMemo(() => buildTimeline(stream), [stream]);
@@ -48,8 +51,10 @@ export function useReplayPlayback(
         pacing: prefs.pacing,
       }),
   );
-  const subscribe = useCallback((listener: () => void) => clock.subscribe(listener), [clock]);
-  const getSnapshot = useCallback(() => clock.snapshot, [clock]);
+  const video = useVideoExport(timeline, clock, openExport);
+  const activeClock = video.handle?.clock ?? clock;
+  const subscribe = useCallback((listener: () => void) => activeClock.subscribe(listener), [activeClock]);
+  const getSnapshot = useCallback(() => activeClock.snapshot, [activeClock]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot);
 
   useEffect(() => clock.setSpeed(prefs.speed), [clock, prefs.speed]);
@@ -73,17 +78,24 @@ export function useReplayPlayback(
   const state = useMemo(() => stateAt(timeline, snapshot.seq), [timeline, snapshot.seq]);
   const { mirrorOpponent, hindsight } = prefs;
   const commandZone = useMemo(() => usesCommandZone(stream), [stream]);
+  const railWidth = prefs.tableBorder === 'none' ? 0 : THIN_RAIL_WIDTH;
   const tableWidth = tableFit?.width;
   const handScale = tableFit?.handScale;
   const opponentHandScale = tableFit?.opponentHandScale;
   const layout = useMemo(
-    () => layoutBoard(state, { mirrorOpponent, hindsight, playerSeat: stream.player_seat, tableWidth, handScale, opponentHandScale, commandZone }),
-    [state, mirrorOpponent, hindsight, stream.player_seat, tableWidth, handScale, opponentHandScale, commandZone],
+    () => layoutBoard(state, {
+      mirrorOpponent, hindsight, playerSeat: stream.player_seat, tableWidth, railWidth, handScale, opponentHandScale, commandZone,
+    }),
+    [state, mirrorOpponent, hindsight, stream.player_seat, tableWidth, railWidth, handScale, opponentHandScale, commandZone],
   );
 
-  const [jump, setJump] = useState({ index: snapshot.index, jumped: true });
-  if (jump.index !== snapshot.index) {
-    setJump({ index: snapshot.index, jumped: Math.abs(snapshot.index - jump.index) > SNAP_DISTANCE });
+  const [jump, setJump] = useState({ clock: activeClock, index: snapshot.index, jumped: true });
+  if (jump.clock !== activeClock || jump.index !== snapshot.index) {
+    setJump({
+      clock: activeClock,
+      index: snapshot.index,
+      jumped: jump.clock !== activeClock || Math.abs(snapshot.index - jump.index) > SNAP_DISTANCE,
+    });
   }
-  return { timeline, clock, snapshot, state, layout, jumped: jump.jumped };
+  return { timeline, clock, video, snapshot, state, layout, jumped: jump.jumped };
 }

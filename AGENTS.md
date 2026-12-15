@@ -46,10 +46,10 @@ Repo layout:
   dragged. Never leave the gutter taking clicks; the rail window has none.
   The opponent panel (overlay setting `opponentPanel`, default on) is a second
   window, `opponent`, built by `lib.rs` `sync_opponent_window` while the setting is
-  on and destroyed when it is off (never built on the caller's thread:
+  on and hidden for reuse when it is off (never built on the caller's thread:
   WebView2 deadlocks, so `set_panels` hands it to a thread).
   Which panels are on belongs to the tracker, not the ⚙ flyout: Settings →
-  In-game overlay → Panels (`settings.json` `overlay.panels`: `both` / `deck` /
+  In-game overlay → Which panels do you want? (`settings.json` `overlay.panels`: `both` / `deck` /
   `opponent`, never neither; `OverlayManager.set_panels`, `POST
   /api/settings/overlay {panels}`). The tracker passes `--panels` on every launch
   and handoff and sends it through a second launch on a change; `lib.rs`
@@ -121,8 +121,18 @@ Repo layout:
   a panic, so the overlay quit (a style picked in Settings seconds after launch did this).
   The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
   (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
+  Settings → In-game overlay → Preview overlay uses the existing POST
+  /api/settings/overlay request channel (preview / end-preview). The running shell
+  saves temporary visibility and layout in Runtime.preview and sends preview via
+  LayoutInfo and BarInfo. Each page uses src/preview.ts locally. Never send the sample
+  through share_payload or the tracker. The deck page keeps polling during preview.
+  A real live tracker or active game (including a 304 confirming the last body)
+  calls end_preview. Stop, Arena focus and the 60-second deadline also restore
+  visibility and layouts. Settings polls /api/overlay while the preview tab is
+  visible to reset the red Stop preview button on game detection. Panel toggles during preview do not overwrite
+  open preferences. Style changes, customization and position edits still persist.
   The minimized style belongs to the tracker like the panels: Settings → In-game
-  overlay → When minimized (`settings.json` `overlay.minimized`: `rail`, the default,
+  overlay → Minimized appearance (`settings.json` `overlay.minimized`: `rail`, the default,
   which a missing or unknown value reads as, `bar`, or `minimal`, the bar in black and
   white; `overlay_launcher.OVERLAY_MINIMIZED`,
   `OverlayManager.minimized` / `set_minimized`, `POST /api/settings/overlay {minimized}`,
@@ -155,8 +165,13 @@ Repo layout:
   opens below the bar when it fits and above otherwise (`dock::bar_frame`,
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
   match-score pill: the payload has none. The rail style is not configurable.
+  Bar and Minimal are 52 px tall at 100% scale. Both styles show open state with the
+  eye alone. Bar separates adjacent buttons and stats with the same hairline
+  in any saved order. Newly seen cards pulse only the name on Bar.
+  The opponent name grows with its text, limited by the monitor
+  width at the selected scale (`--bar-limit`), never the current window.
   `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
-  as one plain line of white text, 26 px tall, the text about as tall as the logo, on a
+  as one plain line of white text with 19 px labels and 22 px figures, on a
   black strip with a slider of its own (`minimalOpacity`, serde default 0.5, no
   `SETTINGS_VERSION` bump: the flyout's Bar opacity edits it while Minimal is chosen and
   `railOpacity` otherwise; `BarApp` passes it to `rootLook` as the minimized opacity).
@@ -165,9 +180,15 @@ Repo layout:
   never compare with `bar` alone). The page draws it from `settings.minimized`
   (`.bar-shell.minimal` in styles.css: a terse word and the figure for each pill,
   `barModel.MINIMAL_LABELS`; the opponent's colours as letters; `Icons.CardMarkMono`
-  for the logo; an open panel underlined; nothing in those rules may carry a colour,
+  for the logo; a white flash for newly seen cards; nothing in those rules may carry a colour,
   and the `!important` ones are what keep toned figures white). Switching between
   `bar` and `minimal` keeps the window; the page measures itself again.
+  The shell keeps both secondary windows once built. Hide and reuse them on
+  live style or panel changes. Destroying an NSPanel during a switch triggered
+  an uncaught WKWindowVisibilityObserver exception on macOS. Only enabled views
+  receive payloads. Switching to Rail ends Customize. Outside a game both bar
+  styles keep just the logo and gear unless Customize is open. Keep controls
+  for game_active, game_over (results) and sideboard_plan.
   The bar attaches to screen edges: within `dock::BAR_SNAP` (16 px) of the top,
   bottom, left or right of the work area its own row snaps flush (`dock::bar_frame`,
   at every placement: a drop, a saved spot, the default), and the page squares the
@@ -265,6 +286,10 @@ Primary code paths:
 - `src/mtga_tracker/tracker_opening_deck.py`: opening hand, mulligan, format, commander, deck metadata.
 - `src/mtga_tracker/tracker_analytics.py`: SQLite persistence helpers.
 - `src/mtga_tracker/format_normalizer.py`: single source of truth for raw queue/format labels and best-of inference. Unknown identifiers with an `Event` token or a terminal YYYYMMDD date are generic events: preserve and humanize them instead of guessing a constructed or Brawl format.
+  Arena's Explorer and Pioneer identifiers both display as Pioneer. Keep
+  the original queue and deck values and the `explorer` family and deck pool.
+  `is_pioneer_queue` accepts queue names only. Deck Manager's `deckFormatLabel`
+  and the sideboard prompt use the same display name.
   `deck_pool(raw_format)` maps a match to its deck-names pool (`standard` / `explorer` /
   `historic` / `timeless` / `alchemy` / `brawl`, events by the format word in their id) or
   None (limited, Midweek Magic, Jump In!, Color Challenge, unknown); deck naming and the
@@ -703,10 +728,12 @@ Primary code paths:
   its log the recap's own with names taken out, its replay links open a new tab, "Show in
   timeline" scrolls the Timeline below, and a saved answer reads the page again for the
   card's badge. The card's **AI Coach** badge is a plain label, not a link), the
-  kept hand with `ai/ReviewParts` `CardPicture` (the share extras'
-  local urls, else the page's batched `ai/cardImages` lookup) in a grid of nine columns
+  opening hand through the game page's `MulliganHistory` (when recorded, bottomed cards
+  crossed out, else the mulligan count when known) and `OpeningHandCards` in preview-only
+  mode. Type counts cover just the kept cards. Their pictures use `opening_hand_images`,
+  then the share extras' urls, then the batched `ai/cardImages` lookup in a grid of nine columns
   (never a fixed card size: the body's scrollbar wrapped the seventh; four columns under
-  640 px), each inside a `CardLink previewOnly` for the site's hover preview, then Their
+  640 px), each inside a `CardLink previewOnly` for the site's hover preview, then a rule and Their
   cards (`TheirCardsSection`, `.review-gd-theirs`, the same nine columns and card size:
   Cast, every nonland card they cast as a picture by its first turn with "Turn 3 · ×2"
   under it; their lands on one line of `CardLink`s; Revealed, not cast, the game page's
@@ -714,7 +741,10 @@ Primary code paths:
   `ai/LifeRace` without pins, the
   game page's own Timeline (`TimelineList` over `timeline` with `cardPreviewOnly` and
   `replayInNewTab`, so card names are hover previews and its replay links open a new tab;
-  its filter bar in the Live Scoreboard's compact sticky form, `.review-gd-timeline`), the
+  its filter bar stays pinned in `.review-gd-timeline`). Here and on Game Detail,
+  `TimelineList` shows a left-aligned Search Card or Text field up to 420 px wide,
+  the event type menu and an Everyone / You / Opponent / Game switch (Everyone by
+  default and after Show in timeline). Controls have accessible labels and no headings. Then the
   note; a foot with `ReasonChips` through the page's
   own writes and Open game page / Share / Replay in a new tab; focus back to the pill, or to
   the card of the game it ended on; no display name anywhere), `recapModel.ts` (pure,
@@ -773,7 +803,7 @@ Primary code paths:
   query on `.review-page` (under 1080 px What repeats moves above the list, its halves side
   by side; under 640 px one column), and the recap's `.review-gd-*` rules (its body
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). `.review-gd-body`
-  is `position: relative` so the Timeline's visually-hidden labels belong to it: left to the
+  is `position: relative` so visually hidden content stays in the scroller. Left to the
   dialog they made it scrollable under its hidden overflow, and a `scrollIntoView` inside
   it moved the header away. Gold is
   what the player picked (and the game page's gold Share look), `--ai` only the AI
@@ -974,8 +1004,9 @@ Primary code paths:
   `gemini/`, `xai/` key, else the bare id only when its `litellm_provider` is the
   provider's own; per-token prices × 1,000,000, `input_cost_per_token_above_<N>k_tokens`
   as the long tier). Both lists' reasoning flags (`reasoning`, `supports_reasoning`) say a
-  model CAN reason; `counts_reasoning` counts it only where the request lets it (never
-  Claude, which reasons only when asked; always when `deck_llm._wants_low_effort`).
+  model CAN reason; `counts_reasoning` counts it only where the request lets it. Claude follows
+  `deck_llm.adaptive_claude`. `review_allowance` adds 3,800 tokens there until a
+  measured median already includes thinking.
   Stream-parsed with ijson (only the wanted providers or keys are built; models.dev stops
   once it has them), `MAX_BYTES` 16 MB, a price must be a number from 0 to 1,000 per
   million. `open_list` sends a GET with only a generic User-Agent (`TappsTracker
@@ -996,7 +1027,10 @@ Primary code paths:
   `cost_usd` / `rates` (the per-million rates as used, the long tier from `long_from`):
   about = input × in + (expected output, plus
   the reasoning allowance for a reasoning model) × out; "at most" (reasoning models only)
-  = input × 2 × in + (max_tokens + 4,000) × out; the long tier from `long_from`; a local
+  = input × in + max_tokens × out for OpenAI, Gemini and Claude.
+  For Grok leave `at_most_usd` null, since reasoning
+  can take billed output past the requested cap (see the live checks in
+  `docs/AI_COACH.md`). The long tier starts at `long_from`. A local
   provider is free; `free_tier` for Gemini is a note; no price is `priced=False` with
   the provider's `models_url`. Tests never fetch: `tests/conftest.py` replaces
   `_default_fetch` and `start_daily` and gives each test its own cache folder; fixtures are
@@ -1052,8 +1086,8 @@ Primary code paths:
   YOUR MAIN DECK ends with it too, and the losses prompt carries the curve of the deck's
   newest registered list under its DECK line (`ai_losses.newest_list_curve`, over
   `coach_report._deck_list`, a fixed number of statements).
-  `budget_for`: cloud game 12,000 / 1,500; local the context less 1,000 and 400, reply
-  1,000. Names: actors are the tracker's "You"/"Opponent", card names come from the card
+  The hosted and local budgets are shared with the other reviews below.
+  Names: actors are the tracker's "You"/"Opponent", card names come from the card
   table and lists; the free-text parts (note, tags, question, both deck names) lose links
   and brackets, go through `name_scrub.scrub` with the game's two display names, then
   `find_names`, and a name left raises `NameLeft` (nothing is sent). A stored name that is
@@ -1084,8 +1118,11 @@ Primary code paths:
   patterns asked) and `build_losses_prompt(db, deck, opponent, n, ...)` (`opponent` None
   for every opponent, a string for a group, a list for exact names), built in
   `ai_losses.py`; `preview_text` heads it "the losses". `budget_for(kind, local=,
-  context_tokens=, ...)` (`_BUDGETS`): hosted game 12,000 in / 1,500 out, sideboard 6,000 /
-  800, losses 6,000 / 1,000; local the context less `LOCAL_REPLY_RESERVE` (1,000) and
+  context_tokens=, ...)` gives all three hosted reviews `HOSTED_COACH_TOKENS`
+  (16,000) each for input and output, including Claude. Settings prices the same
+  reply cap. `ai_review_api._prompt` reserves each hosted system message through
+  `hosted_user_budget` before building the user message. Local uses the context
+  less `LOCAL_REPLY_RESERVE` (1,000) and
   `LOCAL_SYSTEM_RESERVE` (400), replies 1,000 / 800 / 1,000. A builder's `fits` compares
   the user message's tokens at the model's characters per token with that budget.
 - `src/mtga_tracker/ai_losses.py`: what a losses review sends. `scoped_games` picks the
@@ -1140,7 +1177,8 @@ Primary code paths:
   the first `{` through its matching `}`; a game reply's moments outside turns 1 to
   `total_turns`, or naming a `card` not in the game (`clean_card_name`, case folded, each
   face), are dropped and listed in `dropped`; an unknown assessment becomes "unclear"; at
-  most 6 moments and 3 takeaways. Text that is not JSON is `plain`; empty is None. A
+  most 6 moments and 3 takeaways. Prose is `plain`. Empty replies, thinking alone
+  and malformed JSON objects at the start of a line return None. A
   sideboard reply (`decklist=`, `known_cards=` the opponent's cards) keeps a card in only
   from the sideboard and out only from the main deck (by name, any face, case aside;
   written back as the list spells it), adds up a card's lines and drops one over the
@@ -1417,8 +1455,15 @@ Primary code paths:
   are unchanged; the socket is kept aside because urllib drops `conn.sock` once headers
   arrive) and the call ends `"cancelled"`. Without `cancel` requests still go through
   `urllib.request.urlopen`, and Deck AI's bodies, URLs, headers, timeouts and retry
-  (2,048 tokens) are what they were, Gemini's aside (below); a review's retry budget is
-  4,000.
+  (2,048 tokens) are what they were, except for Gemini and Claude (below).
+  Hosted reviews never retry a token limit. A local review can retry an empty
+  length-limited response once, up to 4,000 tokens, limited by
+  `local_reply_room` (context less estimated input) and skips it when that
+  gives no more room than the original cap. Grok's reasoning tokens are added
+  only when the usage total confirms they are outside completion tokens.
+  Every Coach provider drops partial replies at a limit or refusal, and uses
+  `ai_replies.incomplete_reason` to reject thinking alone and broken leading
+  JSON before logging usage. Preserve counts even on failure.
   `_complete_raw` is `complete(purpose="deck_name").text`, and
   `identify_deck(..., on_usage=)` hands the request's `Completion` to the caller once,
   which `_start_opponent_archetype_lookup` logs (`ai_usage.log_usage`, priced from
@@ -1426,17 +1471,22 @@ Primary code paths:
   thread-local record of the last `_complete_raw` call, so tests that replace
   `_complete_raw` keep working). Reasoning-class OpenAI models (gpt-5/o-series) and
   Grok models other than `-non-reasoning` ones get `reasoning_effort: low` (a model
-  that refuses it with HTTP 400 gets the request once more without it) and a retry on
-  token-starved empty replies (`finish_reason` length). Gemini gets the same two
+  that refuses it with HTTP 400 gets the request once more without it). Only Deck AI
+  retries an empty hosted reply with `finish_reason` length. Gemini follows the same rules
   (`_gemini_complete`): its thinking is billed as output and counts against
   `maxOutputTokens`, so a model that thinks past the cap answers with no text
   (`finishReason` `MAX_TOKENS`, often no `content` at all; `_gemini_text` reads any shape).
   Every Gemini model but the `-lite` ones is asked for `thinkingConfig.thinkingLevel`
   `low` (`_wants_low_effort`; the lite ones already think minimally or not at all, and a
-  model that refuses it with HTTP 400 gets the request once more without it), and an empty
-  `MAX_TOKENS` reply is asked for once more with the retry budget. Its key goes in the
+  model that refuses it with HTTP 400 gets the request once more without it). Only Deck AI
+  retries an empty `MAX_TOKENS` reply. Its key goes in the
   `x-goog-api-key` header, never the URL, and its timeout is `_CLOUD_TIMEOUT` (30 s).
-  Claude gets neither (it thinks only when asked). Deck AI alone (`purpose`
+  Claude 5 and Mythos Preview think by default (`adaptive_claude`). Request low
+  effort and allow 16,000 output tokens per Coach request including thinking. Deck AI
+  keeps its cap. Never retry a Claude token limit. On `stop_reason=max_tokens`
+  keep reported usage, discard partial text and report `output_limit` with a
+  billing warning. Check all providers for the same failure when changing one
+  (docs/AI_COACH.md, Hosted provider checks). Deck AI alone (`purpose`
   `deck_name`, any provider) asks once more `_UNAVAILABLE_RETRY_SECONDS` (2 s) after an
   HTTP 503, which generated and billed nothing; a review reports the 503 (Try again is
   the player's click) and no other HTTP error is ever repeated.
@@ -1655,7 +1705,43 @@ Primary code paths:
   A draw whose card next leaves the other seat's hand was that seat's
   (`_reassign_misread_draws`, older rows from the reused-id bug), and a
   mulligan's bottomed cards are dealt into the opening hand (`_add_bottomed`).
-- `ui/src/replay/`: the Replay page — pure reducer/layout/playback-clock/image-queue/prefs
+- `ui/src/replay/`: The timeline shows keyboard focus on the playhead only
+  (`replay-controls.css`). Keep `scrubSegments` boundaries at the same midpoints where
+  `indexAtFraction` changes turns. In `ReplayControls` the event count excludes the
+  opening deal and the time counter uses the original timestamps through the last event.
+  A blank Go to turn keeps the position. Space toggles a focused checkbox in Replay
+  Options or Export video without starting playback.
+  `replayActions.ts` supplies the hover preview and clip picker descriptions, and
+  includes silent phase and combat steps in search and clip logs. A search jump
+  pauses playback. `export/videoRange.ts` gives the estimate and encoder the same
+  plan. Custom clip bounds include both events and use stream indices internally,
+  with playable event numbers on screen and in the file name. During rendering
+  `useVideoExport` pauses the viewer and supplies a separate clock on the same
+  timeline. Keep the URL unchanged, controls inert, shortcuts off and Cancel
+  available until completion, cancellation or error returns the viewer to its
+  previous position and play state. In exported video, `frameComposer.drawHud`
+  measures the remaining width for the phase and puts seat stats on a second
+  line below 1,000 CSS px of table width to avoid covering the clock.
+  `combat.ts` groups attackers, blocks and combat damage into one stop per
+  fight for Next combat in Actions (C even when collapsed). The jump pauses
+  and skips empty phases. `useReplayCoach` reads the latest saved review
+  through `readCoachStart` on a wide replay and when its tab becomes visible.
+  Never start a review from Replay. `coachMarkers.ts` groups moments by turn,
+  `CoachTick` shows the advice above the timeline and jumps to the turn's
+  first event. The blue markers stay separate from gold bookmarks and out of
+  the video. Replay Options remembers `coachMarkers` (default on) in the
+  viewer's existing replay preferences.
+  Replay Options (`components/TablePopover.tsx`, `prefs.ts`) keeps ten felt
+  and ten sleeve colors. `tableStyle` defaults to `textured` (one shared neutral
+  grain map tinted per color). `smooth` has no grain. Both use 512×716 sleeves,
+  tighter shadows and the saved `tableBorder` (thin `wood` by default, `black`,
+  `carbon` or `none`). Pass the same `railWidth` to layout and camera fitting,
+  including zero for None, which draws no rail meshes. `feltDepth` extends the
+  felt without moving either hand. Retired values fall back to the defaults.
+  Restore original colors applies the pre-update colors (`originalColors`,
+  captured before the first save), preserving all other settings.
+  Keep the sleeve, unknown card and library textures in sync across styles.
+  The Replay page — pure reducer/layout/playback-clock/image-queue/prefs
   modules with tests, bookmarks (see `replay_bookmarks.py` above; the deep link's
   `?step=&turn=` in `routes.ts`), `export/` (pure video plan, Canvas 2D frame composer, WebCodecs +
   mp4-muxer encoder for the in-browser MP4 export; each codec is probed with one frame and
@@ -1724,8 +1810,8 @@ Primary code paths:
   box, Opponent's Cards (`LiveOpponentCards.tsx`, `groupSeen` over `opponent_seen`,
   shown while a game or the frozen last game has any) and the games list with an
   All games link; the rail scrolls on a short window. The feed shows `TimelineList`'s
-  filter bar (search by card or text, event type, actor) as a sticky compact row;
-  the search box is part of the shared component, so Game Detail has it too. The page's main area is one window tall and the
+  filter bar as a sticky compact row (`compactFilters` keeps the narrow search
+  field and dropdowns for event type and actor). The page's main area is one window tall and the
   panels fill what the header leaves (the Replay page's pattern); `.live-games` is
   `position: relative` so its rows' visually-hidden labels cannot stretch the page.
 - `ui/src/share/` + `src/mtga_tracker/game_share.py`: **Share this game**. Game Detail's
@@ -2296,7 +2382,7 @@ Primary code paths:
   changing a Features card's words, measure both cards of its row again. In Features the
   In-game overlay card and Buy on Paper each take a full row
   (`components/settings/overlayCard.css`); Deck Finder Creators and Deck naming share the
-  next. The overlay card holds its status line, Panels and When minimized
+  next. The overlay card holds its status line with Preview overlay at the right while running, the panel chooser and Minimized appearance
   (`components/settings/OverlayMinimized.tsx`, `overlayMinimized.css`: a radio group of
   three picture cards, Rail, Bar and Minimal), then the hotkeys. It has two layouts by the
   group's width. Under 1240 px (a 1366 or 1440 px window) Panels is three across and the
@@ -2855,7 +2941,11 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
 - `.github/workflows/release.yml` builds both OS artifacts and attaches them to a **draft**
   GitHub Release on a `v*` tag. Manual branch runs upload Actions artifacts; manual tag
   runs use the draft-release path. Publishing the draft is the human "go" button; ordinary
-  pushes never run it. There is no separate Python/frontend test workflow in this checkout.
+  pushes never run it. The reusable `python-tests.yml` workflow runs on pull
+  requests, manually and before each release build. It never uses live AI keys.
+  For manual checks, `venv/bin/python scripts/check_ai_coach.py --provider claude --kind all`
+  estimates all three jobs on disposable test data. Only `--send` sends requests
+  and can incur charges. See the hosted provider checks in `docs/AI_COACH.md`.
   See `docs/RELEASING.md`.
 
 ## Local Paths
@@ -3392,9 +3482,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   a failed log write never costs the name.
   **User-started (the AI Coach: the game review, the sideboard plan and the losses
   review, `ai_review_api.py`):** only from a click while that feature's switch is on.
-  One request per click (plus the same retry, and the one resend without
-  `reasoning_effort` or Gemini's thinking level when a model refuses it), never queued,
-  repeated or retried on its own (a 503 is reported, not retried: that is Deck AI's alone).
+  One hosted generation per click. Only a rejected low-effort parameter (HTTP 400
+  from OpenAI, Grok or Gemini) permits a resend without that parameter. Only a local
+  review can retry after an empty length-limited answer. A 503 ends any review.
   One job at a time on a background job thread, never on the tracker thread or the dashboard
   handler. No player names in what is sent (`name_scrub`, failing closed). The provider,
   size and estimated cost are shown before the click, and the reported usage is logged after.

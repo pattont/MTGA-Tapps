@@ -10,6 +10,7 @@ import { hasCommanders, opponentCommander, opponentName } from '../commanderName
 import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
 import { DeckModal } from '../components/DeckModal';
+import { MulliganHistory, OpeningHandCards } from '../components/OpeningHandCards';
 import { ReplayLink } from '../components/ReplayLink';
 import { TimelineList } from '../components/TimelineList';
 import { BookmarkList } from '../components/BookmarkList';
@@ -183,6 +184,7 @@ function RecapBody({
       }
     },
   };
+  const mulliganHands = detail.mulligan_hands ?? [];
   // Shown with a saved answer, or when one can be asked for; never just to say no provider is set up.
   const coachShown = coach !== null && (coach.status.provider_ready || coach.reviews.reviews.length > 0);
   return (
@@ -203,24 +205,20 @@ function RecapBody({
         </div>
       ) : null}
 
-      <section className="review-gd-section" aria-labelledby="review-gd-hand">
+      <section className="review-gd-section review-gd-opening" aria-labelledby="review-gd-hand">
         <h4 id="review-gd-hand">Opening hand</h4>
+        {mulliganHands.length ? (
+          <MulliganHistory hands={mulliganHands} previewOnly />
+        ) : recap.hand && (detail.player.mulligans ?? 0) > 0 ? (
+          <p className="review-gd-plain">{recap.hand.label}</p>
+        ) : null}
         {recap.hand ? (
-          <>
-            <p className="review-gd-plain">{recap.hand.label}</p>
-            <div className="review-gd-hand">
-              {recap.hand.kept.map((name, index) => (
-                // The site's hover preview, as on card names: the full card beside the pointer.
-                <CardLink key={`${name}-${index}`} cardName={name} className="review-gd-hand-card" previewOnly>
-                  <CardPicture
-                    className="so-hand-card review-gd-card"
-                    image={recap.images[name] ? { image_url: recap.images[name], art_url: null } : undefined}
-                    name={name}
-                  />
-                </CardLink>
-              ))}
-            </div>
-          </>
+          <OpeningHandCards
+            cards={recap.hand.kept}
+            images={{ ...recap.images, ...detail.opening_hand_images }}
+            label={mulliganHands.length ? 'Kept hand' : 'Opening hand'}
+            previewOnly
+          />
         ) : (
           <p className="review-gd-plain">The tracker did not see the opening hand of this game.</p>
         )}

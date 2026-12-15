@@ -6,7 +6,7 @@ the next draw, the library count, and — in its panel — the full decklist
 with per-card draw odds. An optional second window, the opponent panel,
 docks on the other edge during games with the opponent's played cards and
 likely deck. Minimized it is a rail on each screen edge, or (the tracker's
-Settings → In-game overlay → When minimized) one small bar in place of both
+Settings → In-game overlay → Minimized appearance) one small bar in place of both
 rails, as pills or as one plain line of white text. It reads the tracker's local `GET /api/overlay`
 and, when you hover a card, that card's image from Scryfall — nothing
 else. The tracker enables it by default when its binary is available;
@@ -80,9 +80,18 @@ state remains marked FINAL through Arena's results screen. The shell follows
 Arena's display and focus; macOS supports its fullscreen Space, while Windows
 exclusive fullscreen can cover the overlay.
 
+### Preview
+
+Settings sends `--preview` or `--end-preview` to the running overlay. The shell
+temporarily shows the selected windows without Arena, initially folded. Each page
+displays `previewGame` from `src/preview.ts` while its layout says preview. The
+deck page keeps polling the real tracker separately. Detecting a live game
+ends preview even when Arena is in the background. Stop preview, Arena taking
+focus and the one-minute timeout also restore visibility and panel layout. Positions and preferences still save.
+
 ### The bar
 
-With the tracker's "When minimized" choice on Bar or Minimal (it arrives as
+With the tracker's "Minimized appearance" choice on Bar or Minimal (it arrives as
 `--minimized bar` or `--minimized minimal`, like `--panels`; both are "bar
 style", `Minimized::is_bar` and `barModel.isBarStyle`), a third window,
 `bar`, is built and
@@ -95,6 +104,11 @@ mouse, stays where it was dropped (`positions.barX` / `barY`; dragged by
 its logo) and gets each `/api/overlay` body from the deck page like the
 opponent window does.
 
+Switching to Rail hides the bar for reuse. On macOS destroying its NSPanel
+during a switch can crash WebKit. Both bar styles show just the logo and gear
+at startup and on Home. Customize remains available, and game controls stay
+through the result screen and sideboarding.
+
 Within `dock::BAR_SNAP` (16 px) of a screen edge the bar attaches to it,
 flush, the way a rail lives in its edge: top or bottom, left or right, or
 two of them in a corner. It starts attached in the bottom-left corner.
@@ -105,6 +119,10 @@ remembered as such (`positions.barRight` / `barBottom`), because the saved
 corner alone would let go of them when the bar changes size (a deck name,
 the minimal look, Scale); attached to the right, the bar's right end is
 what stays put.
+
+At 100% scale Bar and Minimal are 52 px tall. Both styles use the eye icon to indicate
+whether a panel is open. The bar grows with the opponent deck name until
+it reaches the monitor width. The button tooltip carries the full name.
 
 Left to right: the logo, the items of `barOrder` (`deck` and `opponent`
 are the panel buttons, which open and fold the two panels where they dock
@@ -119,11 +137,11 @@ below the bar when there is room and above it otherwise
 settings" opens the ⚙ flyout in the deck window.
 
 `minimal` is the same bar (same window, items, `barOrder`, Customize,
-buttons, edges) drawn as one plain line of white text, 26 px tall, the text as tall as the logo, no colour, on a black strip with its own opacity (`minimalOpacity`, 50% by default; the Bar opacity slider edits it while Minimal is chosen).
+buttons, edges) drawn as one plain line of white text with 19 px labels and 22 px figures, no colour, on a black strip with its own opacity (`minimalOpacity`, 50% by default; the Bar opacity slider edits it while Minimal is chosen).
 Each pill is a terse word and its figure (`barModel.MINIMAL_LABELS`: "Land
 27%", "Lib 41/60", "Today 6–2"; a rank has no word), the opponent's colours
-are letters ("BR"), the logo is a white line drawing, an open panel is its
-button's word underlined, and a new opponent card flashes the button white.
+are letters ("BR"), the logo is a white line drawing, and a new
+opponent card flashes the button white.
 The `.bar-shell.minimal` rules in `styles.css` do it; nothing in them may
 carry a colour. The panels it opens are the ordinary ones.
 
@@ -142,8 +160,8 @@ The page polls `/api/overlay` every 300 ms in game, 2 s between games, and
 10 s while offline, with ETag/304 handling.
 
 The opponent panel is a second window, `opponent`, built while it is on and
-destroyed when it is turned off. Which panels are on is the tracker's setting,
-not the flyout's: the dashboard's Settings → In-game overlay → Panels (Both,
+hidden for reuse when it is turned off. Which panels are on is the tracker's setting,
+not the flyout's: the dashboard's Settings → In-game overlay → Which panels do you want? (Both,
 My deck, Opponent; `settings.json` `overlay.panels`), which the tracker passes
 as `--panels both|deck|opponent` on every launch and, on a change, through a
 second launch. `overlay.json`'s `deckPanel` / `opponentPanel` only mirror it

@@ -1,5 +1,6 @@
 /** Transport bar: scrub bar, turn/step/play buttons, speed, pacing, go-to-turn and counters. */
 import { useState } from 'react';
+import type { AiReviewMoment } from '../../api';
 import type { FormEvent, RefObject } from 'react';
 import { formatClock } from '../logText';
 import { PLAYBACK_SPEEDS } from '../player';
@@ -18,21 +19,24 @@ interface ReplayControlsProps {
   goToTurnRef: RefObject<HTMLInputElement | null>;
   /** The game's bookmarks: pins on the bar and the Bookmark controls (absent: none). */
   bookmarks?: ReplayBookmarks;
+  locked?: boolean;
+  moments?: AiReviewMoment[];
 }
 
-export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks }: ReplayControlsProps) {
+export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks, locked, moments }: ReplayControlsProps) {
   const [turnInput, setTurnInput] = useState('');
   const events = stream.events;
   // Counted from the first turn header: the opening deal is not part of playback.
   const first = openingEndIndex(events);
   const total = events.length - first;
   const current = events[snapshot.index];
-  const duration = events[total - 1]?.t ?? 0;
+  const duration = events.at(-1)?.t ?? 0;
   const turns = stream.turns;
   const maxTurn = turns.length ? turns[turns.length - 1].turn : 0;
 
   const goToTurn = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!turnInput.trim()) return;
     const turn = Number(turnInput);
     if (!Number.isFinite(turn) || !turns.length) return;
     const clamped = Math.max(turns[0].turn, Math.min(maxTurn, Math.round(turn)));
@@ -42,8 +46,8 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks
   };
 
   return (
-    <div className="replay-controls">
-      <ScrubBar stream={stream} clock={clock} snapshot={snapshot} pins={bookmarks?.pins} onPin={bookmarks?.seekTo} />
+    <div className="replay-controls" inert={locked}>
+      <ScrubBar stream={stream} clock={clock} snapshot={snapshot} pins={bookmarks?.pins} onPin={bookmarks?.seekTo} moments={moments} />
       <div className="replay-controls-row">
         <div className="replay-transport" role="group" aria-label="Playback">
           <button type="button" className="replay-btn" onClick={() => clock.prevTurn()} title="Previous turn (J)">

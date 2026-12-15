@@ -54,6 +54,7 @@ export function CameraRig({ preset, table, zoom }: { preset: CameraPreset; table
     table: {
       width: table.width,
       depth: table.depth,
+      railWidth: table.railWidth,
       handScale: table.handScale,
       opponentHandScale: table.opponentHandScale,
     } as TableSize,
@@ -96,11 +97,12 @@ export function CameraRig({ preset, table, zoom }: { preset: CameraPreset; table
     scratch.current.view.height = height;
     scratch.current.table.width = table.width;
     scratch.current.table.depth = table.depth;
+    scratch.current.table.railWidth = table.railWidth;
     scratch.current.table.handScale = table.handScale;
     scratch.current.table.opponentHandScale = table.opponentHandScale;
     apply.current(a.u);
     invalidate();
-  }, [blend, width, height, table.width, table.depth, table.handScale, table.opponentHandScale, invalidate]);
+  }, [blend, width, height, table.width, table.depth, table.railWidth, table.handScale, table.opponentHandScale, invalidate]);
 
   useFrame(() => {
     const a = anim.current;

@@ -11,13 +11,18 @@ describe('scrub bar geometry', () => {
     expect(segments.map((s) => s.turn)).toEqual(stream.turns.map((t) => t.turn));
     for (let i = 1; i < segments.length; i += 1) expect(segments[i].start).toBeCloseTo(segments[i - 1].end);
     expect(segments[segments.length - 1].end).toBe(1);
-    // Turn 1's share is its own events over the navigable range, not the pre-game ones.
-    const first = openingEndIndex(stream.events);
-    const second = stream.events.findIndex((e) => e.kind === 'turn' && e.seq === stream.turns[1].first_seq);
-    expect(segments[0].end).toBeCloseTo((second - first) / (stream.events.length - first));
     // No turn headers at all: one pre-game segment spanning the bar.
     const noTurns = { ...stream, turns: [], events: stream.events.filter((e) => e.kind !== 'turn') };
     expect(scrubSegments(noTurns)).toMatchObject([{ turn: null, start: 0, end: 1 }]);
+  });
+
+  it('seeks to the indicated turn on either side of every color change', () => {
+    const events = stream.events.slice(openingEndIndex(stream.events));
+    const turnAt = (fraction: number) => events[indexAtFraction(fraction, events.length)].turn;
+    for (const segment of scrubSegments(stream)) {
+      expect(turnAt(segment.start + 0.00001)).toBe(segment.turn);
+      expect(turnAt(segment.end - 0.00001)).toBe(segment.turn);
+    }
   });
 
   it('converts between bar position and event index', () => {

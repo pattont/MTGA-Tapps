@@ -13,7 +13,9 @@ describe('formatCost', () => {
   });
 
   it('adds a reasoning model\'s ceiling, a local model\'s "free" and Google\'s free tier', () => {
-    expect(formatCost(0.0011, { atMost: 0.0041 })).toBe('about 0.1¢, at most 0.4¢');
+    expect(formatCost(0.0011, { atMost: 0.0041 })).toBe('about 0.1¢, at most 0.5¢');
+    expect(formatCost(0.021, { atMost: 0.031 })).toBe('about 2¢, at most 4¢');
+    expect(formatCost(0.021, { atMost: 0.07 })).toBe('about 2¢, at most 7¢');
     expect(formatCost(0.0007, { atMost: 0.0009 })).toBe('under 0.1¢, at most 0.1¢');
     expect(formatCost(0.003, { atMost: null })).toBe('about 0.3¢');
     expect(formatCost(0, { local: true })).toBe('Free, runs on this computer');

@@ -19,6 +19,8 @@ export const INTERVALS = {
 export interface PollHandlers {
   onPayload: (payload: OverlayPayload) => void;
   onLink: (link: Link) => void;
+  /** Includes a 304 confirming a game that was live before preview began. */
+  onLiveGame?: () => void;
 }
 
 export function intervalFor(link: Link, payload: OverlayPayload | null): number {
@@ -110,6 +112,10 @@ export class OverlayPoller {
         this.handlers.onPayload(payload);
       } else {
         this.setLink('offline');
+        return;
+      }
+      if (base === this.baseUrl && (this.last?.tracker.state === 'live' || this.last?.state?.game_active)) {
+        this.handlers.onLiveGame?.();
       }
     } catch {
       if (base === this.baseUrl) this.setLink('offline');

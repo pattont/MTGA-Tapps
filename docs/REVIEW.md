@@ -40,16 +40,24 @@ holds only **Back to dashboard**; the Review tile stays lit while you are on it.
     game's saved answer as the game page shows it, with Show the full answer,
     Add to my note and Ask again; or, with no answer yet and a provider set up,
     **Ask the AI Coach** with its cost first, which reads the card's note; see
-    [AI Coach](AI_COACH.md)), the kept hand as cards (mulligans in words),
-    **Their cards** (every card they cast, as pictures in the order they came
-    with the turn under each and how often they cast it; their lands on one
-    line; and **Revealed, not cast**: cards they discarded or milled, exiled
-    from their hand or library, or were seen drawing, each saying how), life by
-    turn, the **Timeline** (the game page's own: one block a turn under its
-    header, each line with its time; its search and filters sit in one compact
-    row; point at a card name to see the card; a line's time opens the replay
-    there in a new tab) and your note. A game with no log keeps the rest and says so. At the
-    foot: the same reason chips and Nothing to learn (a pick shows on the card
+    [AI Coach](AI_COACH.md)). **Opening hand** counts the cards you kept by
+    type above their pictures. If you took a mulligan, the hands you saw
+    appear first, with the cards you bottomed crossed out. Older games without
+    that history show the mulligan count when available.
+
+    Below the divider, **Their cards** shows the spells your opponent cast,
+    with the first turn and cast count when known. Lands appear on one line.
+    The revealed cards show how you saw each one, including discards, mills,
+    cards exiled from hand or library and revealed draws.
+
+    The life chart is followed by the **Timeline** and your note. As on the
+    game page, use **Search Card or Text** with the event type menu and the
+    **Everyone** (default), **You**, **Opponent** and **Game** buttons.
+    **Game** shows events with no player attached. The filters stay in view as
+    you scroll through turns in the recap. Point at a card name to see the card
+    or click a time to open the replay there in a new tab. A game with no log
+    keeps the rest of the recap. At the foot are the same reason chips and
+    Nothing to learn (a pick shows on the card
     behind it at once), **Open game page**, **Share** and **Watch replay**. It
     reads the game page's own data when it opens, and shows no player's name,
     only the decks: a name in a log line reads "Opponent" or "You".

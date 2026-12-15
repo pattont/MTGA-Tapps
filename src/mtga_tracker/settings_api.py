@@ -17,7 +17,7 @@ Endpoints (all under /api/settings):
                                   {panels: "both"|"deck"|"opponent"} which panels
                                   it draws, {minimized: "rail"|"bar"|"minimal"} how it
                                   looks minimized, or {request: "open-settings"}
-                                  to open its ⚙ flyout
+                                  to open its ⚙ flyout, or request preview / end-preview
 - POST /api/settings/buy-on-paper -> {enabled} show Buy on Paper; off stops store
                                   price downloads and deletes the saved lists
 - POST /api/settings/deck-names -> {enabled} the daily deck-names download;
@@ -228,8 +228,8 @@ def _ai_prices_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
                 int(own.get("median_input") or typical["input_tokens"]),
                 max_tokens=typical["max_tokens"],
                 expected_output=int(own.get("median_output") or typical["expected_output"]),
-                reasoning_allowance=int(
-                    own.get("median_reasoning") or typical["reasoning_allowance"]
+                reasoning_allowance=ai_prices.review_allowance(
+                    provider, model, own, typical["reasoning_allowance"]
                 ),
             )
             entry["calibrated"] = any(value is not None for value in own.values())

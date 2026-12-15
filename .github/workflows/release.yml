@@ -16,7 +16,12 @@ permissions:
   contents: write
 
 jobs:
+  tests:
+    uses: ./.github/workflows/python-tests.yml
+    permissions:
+      contents: read
   build:
+    needs: tests
     name: Build (${{ matrix.os }})
     strategy:
       fail-fast: false

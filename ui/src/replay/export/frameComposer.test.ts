@@ -209,6 +209,39 @@ describe('composeFrame', () => {
     expect(offCentre(bare)).toBeLessThan(6 * layout.scale);
   });
 
+  it('keeps the clock clear of player stats on a laptop and fits long phases on a wide table', () => {
+    for (const width of [768, 1132]) {
+      const layout = frameLayout(width, 600, width + LOG_PX, true);
+      const ctx = recordingContext();
+      composeFrame(ctx, layout, {
+        scene: {} as CanvasImageSource,
+        hud: {
+          turn: 'Turn 12',
+          whose: "Opponent's turn",
+          whoseIsPlayer: false,
+          phase: 'Combat – Declare attackers'.repeat(4),
+          clock: '12:30',
+          you: { name: 'You', life: 20, hand: 4, library: 52, active: false },
+          opponent: { name: 'Opponent', life: 19, hand: 3, library: 52, active: true },
+        },
+        labels: [], stack: [], arrows: [], caption: null, log: null, ending: null,
+        colors: { player: '#4cc38a', opponent: '#e5484d' },
+      });
+      const position = (text: string) => {
+        const [, x, y] = ctx.calls.find(c => c.name === 'fillText' && c.args[0] === text)!.args;
+        return { x: Number(x), y: Number(y) };
+      };
+      const time = '12:30 elapsed';
+      const clock = position(time);
+      const you = position('You');
+      if (width === 768) expect(you.y - clock.y).toBeGreaterThanOrEqual(18);
+      else {
+        expect(you.y).toBe(clock.y);
+        expect(clock.x + ctx.measureText(time).width).toBeLessThan(you.x - ctx.measureText('You').width);
+      }
+    }
+  });
+
   it('skips the ending and caption when absent and tolerates a scene that cannot be drawn', () => {
     const layout = frameLayout(840, 659, 1280);
     const ctx = recordingContext();

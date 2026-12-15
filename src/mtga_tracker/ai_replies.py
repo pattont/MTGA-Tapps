@@ -28,8 +28,8 @@ A losses review is checked against the losses sent (``letters``: A, B, C...):
 - at most 5 patterns and 3 next steps.
 
 A reply that is text but not JSON is kept as ``plain`` (shown as written,
-with "turn N" linked). An empty reply or an unclosed ``<think>`` block gives
-None: nothing usable, nothing is saved. There is no retry.
+with "turn N" linked). An empty reply, an unclosed ``<think>`` block or a broken
+JSON answer gives None. Nothing is saved. There is no retry.
 """
 
 import json
@@ -81,39 +81,32 @@ def strip_thinking(raw: Optional[str]) -> Optional[str]:
     return text.strip()
 
 
+def incomplete_reason(raw: str) -> Optional[str]:
+    """Catch interrupted output even from a server that reports a normal stop."""
+    text = strip_thinking(raw)
+    if not text:
+        return "thinking without an answer"
+    unfenced = _FENCE.sub("", text).strip()
+    if not unfenced:
+        return "empty response"
+    if _starts_object(unfenced) and _json_object(unfenced) is None:
+        return "incomplete JSON"
+    return None
+
+
+def _starts_object(text: str) -> bool:
+    # Allow an introduction before a JSON answer and mana symbols in prose.
+    return bool(re.search(r'^\s*\{\s*(?:"|\Z)', text, re.MULTILINE))
+
+
 def _json_object(text: str) -> Optional[dict]:
     start = text.find("{")
     if start < 0:
         return None
-    depth = 0
-    in_string = False
-    escaped = False
-    for index in range(start, len(text)):
-        char = text[index]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return _loads(text[start : index + 1])
-    end = text.rfind("}")
-    return _loads(text[start : end + 1]) if end > start else None
-
-
-def _loads(text: str) -> Optional[dict]:
     try:
-        value = json.loads(text)
-    except ValueError:
+        # Accept prose after the first complete object, never a partial one.
+        value, _ = json.JSONDecoder().raw_decode(text, start)
+    except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 
@@ -420,6 +413,8 @@ def parse_reply(
         return None
     data = _json_object(unfenced)
     if data is None:
+        if _starts_object(unfenced):
+            return None
         return ParsedReply("plain", None, unfenced, [])
     if kind == "game":
         known = card_keys(known_cards) if known_cards is not None else None

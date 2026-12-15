@@ -102,7 +102,7 @@ rename a name onto itself goes.
 commanders as the colours (the cards seen when no commander is recorded).
 
 The format comes from the match's queue through `format_normalizer.deck_pool`:
-`standard`, `alchemy`, `explorer` (Explorer and Pioneer queues), `historic`,
+`standard`, `alchemy`, `explorer` (Pioneer queues, including Arena’s older Explorer IDs), `historic`,
 `timeless` or `brawl`. Events take the pool from the format word in their id.
 Limited, Midweek Magic, Jump In! and Color Challenge have none and are never named.
 

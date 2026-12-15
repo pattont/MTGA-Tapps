@@ -7,7 +7,7 @@ import { Bar } from '../components/Bar';
 import { restoredDefaults } from '../components/Flyout';
 import { __setShell, defaultSettings, pageView } from '../tauri';
 import type { BarInfo, Settings } from '../types';
-import { drawQuality, idlePayload, inGamePayload, offlinePayload, opponentBlock, opponentPayload, todayRecord } from './fixtures';
+import { drawQuality, idlePayload, inGamePayload, offlinePayload, planPayload, opponentBlock, opponentPayload, todayRecord } from './fixtures';
 
 afterEach(cleanup);
 
@@ -61,12 +61,21 @@ describe('Bar', () => {
     expect(container.querySelector('[data-item="rank"] .v')?.textContent).toBe('Diamond 23/6');
   });
 
-  it('leaves out a pill with nothing to show, so the bar is short between games', () => {
-    const { container } = render(<Bar {...barProps({ payload: { ...idlePayload(), today: todayRecord() } })} />);
-    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'today']);
-    cleanup();
-    const bare = render(<Bar {...barProps({ payload: idlePayload() })} />);
-    expect(itemsOf(bare.container)).toEqual(['deck', 'opponent']);
+  it.each(['bar', 'minimal'] as const)('keeps only the logo and gear at Home on %s', (minimized) => {
+    const settings = { ...defaultSettings(), minimized };
+    const onCustomize = vi.fn();
+    const idle = { ...idlePayload(), today: todayRecord() };
+    const { container, rerender } = render(<Bar {...barProps({ settings, payload: idle, onCustomize })} />);
+    expect(itemsOf(container)).toEqual([]);
+    expect(container.querySelector('.logo')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Customize the bar' }));
+    expect(onCustomize).toHaveBeenCalledOnce();
+    for (const payload of [game(), planPayload()]) {
+      rerender(<Bar {...barProps({ settings, payload })} />);
+      expect(itemsOf(container)).toContain('deck');
+    }
+    rerender(<Bar {...barProps({ settings, payload: idle })} />);
+    expect(itemsOf(container)).toEqual([]);
   });
 
   it('shows on each button whether its panel is open, and toggles it', () => {
@@ -93,12 +102,7 @@ describe('Bar', () => {
     expect(button.classList.contains('pulse')).toBe(true);
   });
 
-  it('dims the opponent button outside a game, and names no deck before one is known', () => {
-    const idle = render(<Bar {...barProps({ payload: idlePayload() })} />);
-    const button = idle.container.querySelector('[data-item="opponent"]') as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toBe('Opponent');
-    cleanup();
+  it('names no deck before one is known', () => {
     const unknown = { ...game(), opponent: { ...opponentBlock(), colors: '', deck: { label: null, source: 'none' as const, matched_cards: null } } };
     const early = render(<Bar {...barProps({ payload: unknown })} />);
     const live = early.container.querySelector('[data-item="opponent"]') as HTMLButtonElement;
@@ -115,11 +119,11 @@ describe('Bar', () => {
     expect(itemsOf(opponentOnly.container)).toEqual(['opponent', 'land', 'library', 'today']);
   });
 
-  it('says the tracker is not running on the logo, and shows only the buttons', () => {
+  it('says the tracker is not running on the logo, and hides game controls', () => {
     const { container } = render(<Bar {...barProps({ payload: offlinePayload(), offline: true })} />);
     expect(container.querySelector('.logo-wrap.offline .warn-badge')).toBeTruthy();
     expect(container.querySelector('.logo-wrap')?.getAttribute('title')).toMatch(/Not connected to Tapps Tracker/);
-    expect(itemsOf(container)).toEqual(['deck', 'opponent']);
+    expect(itemsOf(container)).toEqual([]);
     cleanup();
     const online = render(<Bar {...barProps()} />);
     expect(online.container.querySelector('.warn-badge')).toBeNull();
@@ -350,7 +354,9 @@ describe('the minimal bar', () => {
     const onCustomize = vi.fn();
     const { container } = render(<Bar {...barProps({ settings: minimal(), onToggle, onCustomize, info: { ...closed, deckOpen: true } })} />);
     const deck = screen.getByRole('button', { name: 'Hide the deck panel' });
-    expect(deck.classList.contains('on')).toBe(true);
+    expect(deck.getAttribute('aria-pressed')).toBe('true');
+    expect(deck.querySelectorAll('svg path')).toHaveLength(1);
+    expect(container.querySelectorAll('.bar-btn.opp svg path')).toHaveLength(2);
     fireEvent.click(deck);
     fireEvent.click(screen.getByRole('button', { name: 'Customize the bar' }));
     expect(onToggle).toHaveBeenCalledWith('deck');
@@ -551,6 +557,23 @@ describe('bar style in the other windows', () => {
     await vi.waitFor(() => expect(container.querySelector('.rail')).toBeTruthy());
   });
 
+  it('ends preview on a real game even with only the deck rail enabled', async () => {
+    let live = false;
+    const fetchGame = vi.fn(async () => Response.json(live ? inGamePayload() : idlePayload()));
+    vi.stubGlobal('fetch', fetchGame);
+    const shell = fakeShell({ ...defaultSettings(), opponentPanel: false });
+    render(<App />);
+    await vi.waitFor(() => expect(fetchGame).toHaveBeenCalled());
+    const layout = { layout: 'rail', pinned: false, panelOpen: false, visible: true, dock: 'left', preview: true };
+    fetchGame.mockClear();
+    shell.send('overlay-layout', layout);
+    await vi.waitFor(() => expect(fetchGame).toHaveBeenCalled());
+    expect(shell.named('end_preview')).toHaveLength(0);
+    live = true;
+    shell.send('overlay-settings', { ...defaultSettings(), opponentPanel: false });
+    await vi.waitFor(() => expect(shell.named('end_preview').length).toBeGreaterThan(0));
+  });
+
   it('shares each body with the bar even with the opponent panel off', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(inGamePayload()), { status: 200, headers: { ETag: '"1"' } })));
     const shell = fakeShell({ ...defaultSettings(), minimized: 'bar', opponentPanel: false });
@@ -596,6 +619,32 @@ describe('bar style in the other windows', () => {
     render(<App />);
     type Shared = { payload: object | null };
     await vi.waitFor(() => expect((shell.named('share_payload') as Shared[]).some((call) => call.payload !== null)).toBe(true));
+  });
+
+  it('shows a sample while previewing and returns to the actual idle payload', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    const shell = fakeShell({ ...defaultSettings(), minimized: 'bar' });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(shell.hears('overlay-payload')).toBe(true));
+    shell.send('overlay-payload', idlePayload());
+    shell.send('overlay-bar', { ...closed, preview: true });
+    await vi.waitFor(() => expect(itemsOf(container)).toContain('library'));
+    expect(container.textContent).toContain('Rakdos Midrange');
+    shell.send('overlay-bar', { ...closed, preview: false });
+    await vi.waitFor(() => expect(itemsOf(container)).toEqual([]));
+  });
+
+  it('reuses the bar after Rail without reopening Customize', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    const shell = fakeShell({ ...defaultSettings(), minimized: 'minimal' });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(shell.hears('overlay-settings')).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize the bar' }));
+    await vi.waitFor(() => expect(container.querySelector('.bar-tray')).toBeTruthy());
+    shell.send('overlay-settings', { ...defaultSettings(), minimized: 'rail' });
+    shell.send('overlay-settings', { ...defaultSettings(), minimized: 'bar' });
+    await vi.waitFor(() => expect(container.querySelector('.bar-tray')).toBeNull());
+    expect(container.querySelector('.bar-shell')).toBeTruthy();
   });
 
   it('gives the bar window the minimal look and the edges the shell reports', async () => {

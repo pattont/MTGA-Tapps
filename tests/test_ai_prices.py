@@ -378,29 +378,30 @@ def test_the_request_carries_nothing_but_the_request(monkeypatch):
 def test_estimates(ai_on):
     ai_prices.lookup_now(DEFAULTS, _fetch())
     luna = ai_prices.estimate(
-        "openai", "gpt-6-luna", 3000, max_tokens=1500, expected_output=800, reasoning_allowance=0
+        "openai", "gpt-6-luna", 3000, max_tokens=16000, expected_output=800, reasoning_allowance=0
     )
     assert luna.about_usd == pytest.approx(0.0007)
-    assert luna.at_most_usd == pytest.approx((6000 * 0.1 + 5500 * 0.5) / 1e6)
+    assert luna.at_most_usd == pytest.approx((3000 * 0.1 + 16000 * 0.5) / 1e6)
     assert luna.priced and not luna.local and luna.source == "models.dev"
     haiku = ai_prices.estimate(
         "claude",
         "claude-haiku-5-5",
         3000,
-        max_tokens=1500,
+        max_tokens=16000,
         expected_output=800,
-        reasoning_allowance=600,
+        reasoning_allowance=3800,
     )
-    # Claude reasons only when asked to: no allowance, no "at most".
-    assert haiku.about_usd == pytest.approx(0.0007) and haiku.at_most_usd is None
+    assert haiku.about_usd == pytest.approx((3000 * 0.1 + 4600 * 0.5) / 1e6)
+    assert haiku.at_most_usd == pytest.approx((3000 * 0.1 + 16000 * 0.5) / 1e6)
     gemini = ai_prices.estimate(
         "gemini",
         "gemini-3.5-flash-lite",
         3000,
-        max_tokens=1500,
+        max_tokens=16000,
         expected_output=800,
         reasoning_allowance=600,
     )
+    assert gemini.at_most_usd == pytest.approx((3000 * 0.3 + 16000 * 2.5) / 1e6)
     assert gemini.free_tier is True
     assert gemini.about_usd == pytest.approx((3000 * 0.3 + 1400 * 2.5) / 1e6)
     local = ai_prices.estimate(
@@ -408,10 +409,25 @@ def test_estimates(ai_on):
     )
     assert local.local is True and local.about_usd == 0
     unknown = ai_prices.estimate(
-        "openai", "gpt-unknown", 3000, max_tokens=1500, expected_output=800, reasoning_allowance=0
+        "openai", "gpt-unknown", 3000, max_tokens=16000, expected_output=800, reasoning_allowance=0
     )
     assert unknown.priced is False and unknown.about_usd is None
     assert unknown.pricing_url == deck_llm.get_provider_info("openai").models_url
+
+
+def test_grok_estimates_reasoning_without_promising_a_spending_limit():
+    price = ai_prices.ModelPrice(2, 6, None, None, None, None, None, "xai", "")
+    estimate = ai_prices.estimate_with(
+        "grok",
+        "grok-4.7",
+        price,
+        2832,
+        max_tokens=16000,
+        expected_output=800,
+        reasoning_allowance=600,
+    )
+    assert estimate.about_usd == pytest.approx((2832 * 2 + 1400 * 6) / 1e6)
+    assert estimate.at_most_usd is None
 
 
 def test_the_long_tier_applies_from_its_size(ai_on):
@@ -431,8 +447,13 @@ def test_settings_carry_the_prices_and_a_typical_review(ai_on, tmp_path):
     entry = prices["models"]["openai"]["gpt-6-luna"]
     assert (entry["input"], entry["output"], entry["source"]) == (0.1, 0.5, "models.dev")
     assert entry["typical_usd"] == pytest.approx((3000 * 0.1 + 1400 * 0.5) / 1e6)
-    assert entry["typical_at_most_usd"] is not None and entry["counts_reasoning"] is True
-    assert prices["models"]["claude"]["claude-haiku-5-5"]["typical_at_most_usd"] is None
+    assert prices["typical"]["max_tokens"] == 16000
+    assert entry["counts_reasoning"] is True
+    assert entry["typical_at_most_usd"] == pytest.approx((3000 * 0.1 + 16000 * 0.5) / 1e6)
+    claude = prices["models"]["claude"]["claude-haiku-5-5"]
+    assert claude["counts_reasoning"]
+    assert claude["typical_usd"] == pytest.approx((3000 * 0.1 + 4600 * 0.5) / 1e6)
+    assert claude["typical_at_most_usd"] == pytest.approx((3000 * 0.1 + 16000 * 0.5) / 1e6)
     assert prices["typical"]["input_tokens"] == 3000
 
 
@@ -461,3 +482,14 @@ def test_a_picked_model_and_the_settings_read_start_lookups(ai_on, monkeypatch, 
     # A local model is never looked up.
     settings_api.handle_post("/api/settings/ai/prices", {"provider": "ollama", "model": "m"})
     assert ai_prices.running() is False
+
+
+def test_anthropic_measured_output_already_includes_thinking(ai_on, tmp_path, monkeypatch):
+    from mtga_tracker import ai_usage, settings_api
+
+    ai_prices.lookup_now(DEFAULTS, _fetch())
+    model = "claude-haiku-5-5"
+    measured = {("claude", model): {"median_output": 2567, "median_reasoning": None}}
+    monkeypatch.setattr(ai_usage, "calibrations", lambda db, kind: measured)
+    entry = settings_api._ai_prices_payload(tmp_path / "test.db")["models"]["claude"][model]
+    assert entry["typical_usd"] == pytest.approx((3000 * 0.1 + 2567 * 0.5) / 1e6)

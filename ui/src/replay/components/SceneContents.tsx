@@ -11,7 +11,6 @@ import type { ReplayPrefs, SleeveColor } from '../prefs';
 import type { BoardState } from '../reducer';
 import { seatAnchor } from '../scene/arrows';
 import type { ArrowEnd, SceneArrow } from '../scene/arrows';
-import { RAIL_WIDTH } from '../scene/cameraFit';
 import type { SceneKit } from '../scene/kit';
 import type { SceneLabel } from '../scene/labels';
 import type { Pose } from '../scene/motion';
@@ -49,28 +48,39 @@ export interface SceneContentsProps {
   zoom: ViewZoom;
 }
 
-/** Felt, wooden base and rails, scaled to the stage-dependent felt size. */
-function Table({ store, felt, kit, table }: { store: TextureStore; felt: ReplayPrefs['felt']; kit: SceneKit; table: TableGeometry }) {
+/** Felt and optional rails, scaled to the stage-dependent felt size. */
+function Table({ store, prefs, kit, table }: {
+  store: TextureStore;
+  prefs: ReplayPrefs;
+  kit: SceneKit;
+  table: TableGeometry;
+}) {
+  const cloth = store.feltMaterial(prefs.felt, prefs.tableStyle);
   const invalidate = useThree((s) => s.invalidate);
   const { width, depth } = table;
   useLayoutEffect(() => {
     // One felt tile per ~2.4 units, so the weave keeps its size as the table widens.
-    store.felt(felt).repeat.set(width / 2.4, depth / 2.4);
+    cloth.map?.repeat.set(width / 2.4, depth / 2.4);
     invalidate();
-  }, [felt, width, depth, store, invalidate]);
-  const outerW = width + RAIL_WIDTH * 2;
-  const outerD = depth + RAIL_WIDTH * 2;
-  const railX = width / 2 + RAIL_WIDTH / 2;
-  const railY = depth / 2 + RAIL_WIDTH / 2;
+  }, [cloth, width, depth, invalidate]);
+  const rail = table.railWidth;
+  const trim = store.borderMaterial(prefs.tableBorder);
+  const outerW = width + rail * 2;
+  const railX = width / 2 + rail / 2;
+  const railY = depth / 2 + rail / 2;
+  const rise = 0.025;
   return (
     <group>
-      <mesh geometry={kit.unitPlane} material={store.feltMaterial(felt)} scale={[width, depth, 1]} />
+      <mesh geometry={kit.unitPlane} material={cloth} scale={[width, depth, 1]} />
       <mesh geometry={kit.unitPlane} material={kit.vignetteMaterial} scale={[width, depth, 1]} position-z={0.001} renderOrder={-1} />
-      <mesh geometry={kit.unitBox} material={kit.railMaterial} position-z={-0.085} scale={[outerW + 0.16, outerD + 0.16, 0.16]} />
-      <mesh geometry={kit.unitBox} material={kit.railMaterial} position={[0, railY, 0.045]} scale={[outerW, RAIL_WIDTH, 0.09]} />
-      <mesh geometry={kit.unitBox} material={kit.railMaterial} position={[0, -railY, 0.045]} scale={[outerW, RAIL_WIDTH, 0.09]} />
-      <mesh geometry={kit.unitBox} material={kit.railMaterial} position={[railX, 0, 0.045]} scale={[RAIL_WIDTH, depth, 0.09]} />
-      <mesh geometry={kit.unitBox} material={kit.railMaterial} position={[-railX, 0, 0.045]} scale={[RAIL_WIDTH, depth, 0.09]} />
+      {trim && (
+        <>
+          <mesh geometry={kit.unitBox} material={trim} position={[0, railY, rise / 2]} scale={[outerW, rail, rise]} />
+          <mesh geometry={kit.unitBox} material={trim} position={[0, -railY, rise / 2]} scale={[outerW, rail, rise]} />
+          <mesh geometry={kit.unitBox} material={trim} position={[railX, 0, rise / 2]} rotation-z={Math.PI / 2} scale={[depth, rail, rise]} />
+          <mesh geometry={kit.unitBox} material={trim} position={[-railX, 0, rise / 2]} rotation-z={Math.PI / 2} scale={[depth, rail, rise]} />
+        </>
+      )}
     </group>
   );
 }
@@ -275,7 +285,7 @@ export function SceneContents(props: SceneContentsProps) {
       <directionalLight position={[-5, -7, 14]} intensity={2.2} />
       <CameraRig preset={prefs.camera} table={layout.table} zoom={props.zoom} />
       <Anisotropy store={store} />
-      <Table store={store} felt={prefs.felt} kit={kit} table={layout.table} />
+      <Table store={store} prefs={prefs} kit={kit} table={layout.table} />
       {layout.piles.map((pile) => (
         <Pile key={`${pile.seat}:${pile.zone}`} pile={pile} sleeve={sleeveOf(pile.seat)} store={store} kit={kit} />
       ))}

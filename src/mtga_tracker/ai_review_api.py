@@ -311,7 +311,10 @@ def _prompt(
         context_tokens=provider["context_tokens"],
         chars_per_token=chars_per_token,
     )
-    prompt = _build(db_path, kind, target, question, budget, chars_per_token, max_tokens)
+    user_budget = budget
+    if not provider["local"]:
+        user_budget = ai_prompts.hosted_user_budget(kind, budget, chars_per_token)
+    prompt = _build(db_path, kind, target, question, user_budget, chars_per_token, max_tokens)
     facts = {
         "provider": provider,
         "calibration": calibration,
@@ -334,7 +337,9 @@ def _cost(kind: str, prompt: Any, facts: Dict[str, Any]) -> Dict[str, Any]:
             input_tokens,
             max_tokens=prompt.max_tokens,
             expected_output=int(calibration.get("median_output") or EXPECTED_OUTPUT[kind]),
-            reasoning_allowance=int(calibration.get("median_reasoning") or REASONING_ALLOWANCE),
+            reasoning_allowance=ai_prices.review_allowance(
+                provider["provider"], provider["model"], calibration, REASONING_ALLOWANCE
+            ),
         )
     except Exception:  # noqa: BLE001 - no price is "tokens only", never an error
         return {
@@ -497,13 +502,36 @@ def _minutes(seconds: float) -> str:
 
 
 def user_error(
-    error: Optional[str], provider: Dict[str, Any], timeout: float
+    error: Optional[str],
+    provider: Dict[str, Any],
+    timeout: float,
+    *,
+    finish_reason: Optional[str] = None,
 ) -> Tuple[str, str, str]:
     """(headline, hint, code) for a failed request, in the page's words."""
+    from . import deck_llm
+
     label = provider.get("provider_label") or "The provider"
     local = bool(provider.get("local"))
     text = str(error or "")
     nothing = "Nothing was saved."
+    billing = "" if local else f" {label} may charge for tokens already used."
+    if finish_reason in deck_llm.OUTPUT_LIMIT_REASONS:
+        return (
+            f"{label} reached the token limit ({finish_reason}) before finishing",
+            f"Thinking can use up the limit. No answer was saved.{billing} "
+            "Consider a different model.",
+            "output_limit",
+        )
+    if finish_reason in deck_llm.REFUSAL_REASONS:
+        return (f"{label} declined this request ({finish_reason})", nothing + billing, "refused")
+    if text in ("thinking without an answer", "incomplete JSON"):
+        detail = "returned only thinking" if text.startswith("thinking") else "sent incomplete JSON"
+        return (
+            f"{label} {detail}",
+            f"{nothing}{billing} Consider a different model.",
+            "incomplete",
+        )
     match = re.match(r"HTTP (\d{3})", text)
     if match:
         code = int(match.group(1))
@@ -553,7 +581,7 @@ def user_error(
         return (f"{label} is not set up", "Finish it in Settings → AI provider.", "no_provider")
     return (
         f"{label} sent back no answer",
-        f"{nothing} Try again, or pick another model in Settings → AI provider.",
+        f"{nothing}{billing} Consider a different model in Settings → AI provider.",
         "empty",
     )
 
@@ -578,6 +606,11 @@ def _run(
 
     try:
         _set(job_id, step="reading")
+        local_reply_room = None
+        if provider["local"]:
+            local_reply_room = provider["context_tokens"] - ai_prompts.tokens_for(
+                prompt.input_chars, facts["chars_per_token"]
+            )
         completion = deck_llm.complete(
             prompt.user,
             purpose=kind,
@@ -586,6 +619,7 @@ def _run(
             timeout=timeout,
             stream_progress=progress,
             cancel=cancel,
+            local_reply_room=local_reply_room,
         )
         cancelled = cancel.is_set() or completion.error == "cancelled"
         usage_id = None
@@ -609,7 +643,9 @@ def _run(
             _finish(job_id, "cancelled", error="Cancelled. Nothing was saved.", code="cancelled")
             return
         if completion.text is None:
-            headline, hint, code = user_error(completion.error, provider, timeout)
+            headline, hint, code = user_error(
+                completion.error, provider, timeout, finish_reason=completion.finish_reason
+            )
             _finish(job_id, "error", error=headline, hint=hint, code=code)
             return
         _set(job_id, step="saving")

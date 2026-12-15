@@ -49,7 +49,15 @@ export interface ReplaySceneProps {
   exportHandle?: ExportHandle | null;
 }
 
-function WebGLNotice({ detail }: { detail?: string }) {
+interface WebGLFallbackProps {
+  onExportError?: ExportHandle['onError'];
+}
+
+function WebGLNotice({ detail, onExportError }: WebGLFallbackProps & { detail?: string }) {
+  // Without a canvas there is no ExportDriver to finish the job.
+  useEffect(() => {
+    onExportError?.('Video export needs a working WebGL table. Enable hardware acceleration or try another browser.');
+  }, [onExportError]);
   return (
     <div className="state-panel replay-webgl-notice" role="note">
       <strong>The 3D table needs WebGL.</strong> This browser could not start it, so the table cannot be drawn. The
@@ -60,7 +68,7 @@ function WebGLNotice({ detail }: { detail?: string }) {
 }
 
 /** A WebGL context that fails after the probe (a lost GPU, a blocked renderer) must not blank the page. */
-class SceneErrorBoundary extends Component<{ children: ReactNode }, { message: string | null }> {
+class SceneErrorBoundary extends Component<WebGLFallbackProps & { children: ReactNode }, { message: string | null }> {
   state = { message: null as string | null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -68,7 +76,7 @@ class SceneErrorBoundary extends Component<{ children: ReactNode }, { message: s
   }
 
   render() {
-    if (this.state.message !== null) return <WebGLNotice detail={this.state.message} />;
+    if (this.state.message !== null) return <WebGLNotice detail={this.state.message} onExportError={this.props.onExportError} />;
     return this.props.children;
   }
 }
@@ -243,18 +251,21 @@ function ReplaySceneImpl({
 
   // The felt and the hands follow the stage aspect: measure the stage, report the fit.
   const preset = prefs.camera;
+  const railWidth = layout.table.railWidth;
   useEffect(() => {
     const node = wrap.current;
     if (!node || !onTableFit || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const { width, height } = node.getBoundingClientRect();
-      if (width > 0 && height > 0) onTableFit(fitTableForView({ width, height }, DEFAULT_MARGINS, preset, undefined, window.devicePixelRatio));
+      if (width > 0 && height > 0) {
+        onTableFit(fitTableForView({ width, height }, DEFAULT_MARGINS, preset, undefined, window.devicePixelRatio, railWidth));
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [onTableFit, preset]);
+  }, [onTableFit, preset, railWidth]);
 
   const handlers = useMemo<CardHandlers>(() => {
     const inspectable = (p: CardPlacement) => p.faceUp && p.card !== null && !isUnknownCard(p.card, cards[p.card]);
@@ -295,13 +306,14 @@ function ReplaySceneImpl({
   return (
     <div
       className={`replay-canvas-wrap${zoomLevel > 1 ? ' is-zoomed' : ''}`}
+      inert={Boolean(exportHandle)}
       ref={wrap}
       onPointerLeave={() => {
         if (hover.get()?.source === 'scene') hover.set(null);
       }}
     >
       {webgl ? (
-        <SceneErrorBoundary>
+        <SceneErrorBoundary onExportError={exportHandle?.onError}>
           <Canvas
             className="replay-canvas"
             frameloop="demand"
@@ -343,7 +355,7 @@ function ReplaySceneImpl({
           </Canvas>
         </SceneErrorBoundary>
       ) : (
-        <WebGLNotice />
+        <WebGLNotice onExportError={exportHandle?.onError} />
       )}
       {/* Arrows go under the labels, so a damage number always reads over them. */}
       <svg className={`replay-arrows${snap ? ' replay-arrows-snap' : ''}`} aria-hidden="true">

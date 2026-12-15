@@ -1,3 +1,4 @@
+import { previewGame } from './preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { rootLook } from './App';
 import { NO_EDGES, edgeClasses, type BarItemId } from './barModel';
@@ -33,7 +34,8 @@ export function BarApp() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [info, setInfo] = useState<BarInfo>({ visible: true, trayAbove: false, attached: NO_EDGES, deckOpen: false, opponentOpen: false });
   /** The body on screen; null while the tracker is not answering (the deck page shares null then). */
-  const [payload, setPayload] = useState<OverlayPayload | null>(null);
+  const [livePayload, setPayload] = useState<OverlayPayload | null>(null);
+  const payload = info.preview ? previewGame : livePayload;
   const [customizing, setCustomizing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -42,14 +44,26 @@ export function BarApp() {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
     (async () => {
+      // A second style can be selected while this webview is loading.
+      // Subscribe before reading settings so the change cannot fall in a gap.
+      let receivedSettings = false;
+      const offSettings = await tauri.listen<Settings>('overlay-settings', (next) => {
+        receivedSettings = true;
+        if (next.minimized === 'rail') setCustomizing(false);
+        setSettings(next);
+      });
+      if (disposed) return offSettings();
+      unlisteners.push(offSettings);
       const [initial, current] = await Promise.all([tauri.invoke<Settings>('get_settings'), tauri.invoke<BarInfo | undefined>('get_bar')]);
       if (disposed) return;
       log(`bar window ready: visible=${current?.visible}`);
-      setSettings(initial);
+      if (!receivedSettings) setSettings(initial);
       if (current) setInfo(current);
       unlisteners.push(
-        await tauri.listen<BarInfo>('overlay-bar', (next) => setInfo(next)),
-        await tauri.listen<Settings>('overlay-settings', (next) => setSettings(next)),
+        await tauri.listen<BarInfo>('overlay-bar', (next) => {
+          if (!next.visible) setCustomizing(false);
+          setInfo(next);
+        }),
         await tauri.listen<OverlayPayload | null>('overlay-payload', (next) => setPayload(next)),
       );
       if (isTauri()) {
@@ -127,12 +141,14 @@ export function BarApp() {
 
   if (!settings) return <div ref={rootRef} class="root" />;
 
+  const screenWidth = window.screen.availWidth;
+  const barLimit = screenWidth > 0 ? `${Math.floor(screenWidth * 100 / settings.scale) - 1}px` : undefined;
   // The minimal bar has a slider of its own (half by default), since plain
   // text wants a lighter ground than the rail and the bar.
   const ownOpacity = settings.minimized === 'minimal' ? (settings.minimalOpacity ?? 0.5) : settings.railOpacity;
   const look = rootLook(settings, ownOpacity, ownOpacity);
   return (
-    <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
+    <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--bar-limit': barLimit, '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
       <Bar
         payload={payload}
         offline={offline}

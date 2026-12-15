@@ -8,11 +8,13 @@ import { REPLAY_ROUTE_HASH, cardRouteHash, parseReplayRoute, replayRouteHash } f
 import { Badge } from '../../components/Badge';
 import { CollapseToggle } from '../../components/CollapseToggle';
 import { DEFAULT_TABLE_WIDTH, HAND_SCALE_MIN, OPPONENT_HAND_SCALE } from '../layout';
+import { combatStops } from '../combat';
 import type { TableFit } from '../scene/cameraFit';
 import { savePrefs } from '../prefs';
 import { usePrefs, useReplayPlayback } from '../hooks/useReplayPlayback';
 import { useReplayKeyboard } from '../hooks/useReplayKeyboard';
 import { useReplayBookmarks } from '../hooks/useReplayBookmarks';
+import { useReplayCoach } from '../hooks/useReplayCoach';
 import { useTexturePriorities, useTextureStore } from '../hooks/useTextures';
 import { useNarrowViewport } from '../hooks/useViewport';
 import { HoverStore } from '../scene/hoverStore';
@@ -26,7 +28,6 @@ import { FidelityBadge, ReplayHud } from './ReplayHud';
 import { ReplayLog } from './ReplayLog';
 import { ReplayScene } from './ReplayScene';
 import { TablePopover } from './TablePopover';
-import { useVideoExport } from '../hooks/useVideoExport';
 import { VideoExportPanel } from './VideoExport';
 
 export const HASH_DEBOUNCE_MS = 300;
@@ -57,11 +58,19 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
       prev.width === fit.width && prev.handScale === fit.handScale && prev.opponentHandScale === fit.opponentHandScale ? prev : fit,
     );
   }, []);
-  const { timeline, clock, snapshot, state, layout, jumped } = useReplayPlayback(stream, prefs, at, tableFit);
+
   const store = useTextureStore(stream);
   const narrow = useNarrowViewport();
   // The export dialog lives on the table, which a narrow window doesn't show.
-  const video = useVideoExport(stream, clock, snapshot.index, Boolean(exportSpeed) && !narrow);
+  const { timeline, clock, snapshot, state, layout, jumped, video } = useReplayPlayback(
+    stream, prefs, at, Boolean(exportSpeed) && !narrow, tableFit,
+  );
+  const exporting = video.state.status === 'running';
+  // Narrow layouts unmount the canvas. Never leave a job locked without a renderer.
+  const { cancel } = video;
+  useEffect(() => {
+    if (narrow && exporting) cancel();
+  }, [narrow, exporting, cancel]);
   // Used once: drop `?export=` from the address so a reload opens the replay as usual.
   useEffect(() => {
     const route = exportSpeed ? parseReplayRoute(window.location.hash) : null;
@@ -98,8 +107,17 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
   const closeTable = useCallback(() => setTableOpen(false), []);
   // Bookmarks: never below 900 px (no table) and never while a video export is open.
   const bookmarks = useReplayBookmarks(stream, gameId, clock, !narrow && video.state.status === 'idle');
+  const pauseAndSeek = useCallback((seq: number) => {
+    clock.pause();
+    clock.seek(seq);
+  }, [clock]);
+  const fights = useMemo(() => combatStops(stream), [stream]);
+  const moments = useReplayCoach(gameId, !narrow);
+  const nextCombatSeq = fights.find((seq) => seq > snapshot.seq);
+  const nextCombat = nextCombatSeq === undefined ? undefined : () => pauseAndSeek(nextCombatSeq);
 
   useReplayKeyboard(clock, {
+    nextCombat,
     bookmark: bookmarks.enabled ? bookmarks.bookmarkNow : undefined,
     focusGoToTurn: () => goToTurnRef.current?.focus(),
     toggleTable: () => setTableOpen((open) => !open),
@@ -107,12 +125,12 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
       if (direction === 'reset') zoom.reset();
       else zoom.zoomBy(direction === 'in' ? KEY_ZOOM_STEP : 1 / KEY_ZOOM_STEP);
     },
-  });
+  }, !exporting);
 
   // Shareable position: rewrite `?at=` while paused (never during playback, never a new entry).
   const written = useRef(snapshot.seq);
   useEffect(() => {
-    if (snapshot.playing || snapshot.seq === written.current) return;
+    if (exporting || snapshot.playing || snapshot.seq === written.current) return;
     const timer = setTimeout(() => {
       written.current = snapshot.seq;
       // Never pull the user back: once the hash has left this replay (a nav
@@ -125,7 +143,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
       }
     }, HASH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [gameId, returnHash, snapshot.playing, snapshot.seq]);
+  }, [gameId, returnHash, snapshot.playing, snapshot.seq, exporting]);
 
   const hereHash = useCallback(() => replayRouteHash(gameId, { at: clock.seq, returnHash }), [clock, gameId, returnHash]);
   const onSeek = useCallback((seq: number) => clock.seek(seq), [clock]);
@@ -150,7 +168,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
 
   return (
     <div className="replay-page">
-      <header className="replay-header">
+      <header className="replay-header" inert={exporting}>
         <a className="replay-back" href={back}>
           ← Back
         </a>
@@ -192,7 +210,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
             Replay Options
           </button>
           {tableOpen ? (
-            <TablePopover prefs={prefs} hindsightAvailable={timeline.hindsight.size > 0} onClose={closeTable} />
+            <TablePopover prefs={prefs} hindsightAvailable={timeline.hindsight.size > 0} coachAvailable={moments.length > 0} onClose={closeTable} />
           ) : null}
         </div>
       </header>
@@ -236,9 +254,21 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
             </div>
           )}
         </section>
-        <aside className={`replay-log-panel${logCollapsed ? ' replay-log-collapsed' : ''}`} aria-label="Action log">
+        <aside inert={exporting} className={`replay-log-panel${logCollapsed ? ' replay-log-collapsed' : ''}`} aria-label="Action log">
           <div className="replay-log-head">
             {logCollapsed ? null : <h3>Actions</h3>}
+            {!logCollapsed && fights.length > 0 && (
+              <button
+                className="replay-next-combat"
+                type="button"
+                aria-keyshortcuts="C"
+                disabled={!nextCombat}
+                title={nextCombat ? 'Jump to the next combat (C)' : 'No more combats'}
+                onClick={nextCombat}
+              >
+                Next combat <span aria-hidden="true">→</span>
+              </button>
+            )}
             {narrow ? null : (
               <CollapseToggle
                 collapsed={logCollapsed}
@@ -262,11 +292,20 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
               cardReturnHash={replayRouteHash(gameId, { returnHash })}
               returnHashNow={hereHash}
               onSeek={onSeek}
+              onMatch={pauseAndSeek}
             />
           )}
         </aside>
       </div>
-      <ReplayControls stream={stream} clock={clock} snapshot={snapshot} goToTurnRef={goToTurnRef} bookmarks={bookmarks} />
+      <ReplayControls
+        locked={exporting}
+        stream={stream}
+        clock={clock}
+        snapshot={snapshot}
+        goToTurnRef={goToTurnRef}
+        bookmarks={bookmarks}
+        moments={prefs.coachMarkers ? moments : undefined}
+      />
       <CardPreview hover={hover} store={store} />
     </div>
   );

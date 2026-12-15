@@ -1,3 +1,5 @@
+import { CardTooltip } from './components/CardTooltip';
+import { previewGame } from './preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Flyout } from './components/Flyout';
 import { Panel } from './components/Panel';
@@ -18,25 +20,10 @@ interface HoverCard {
   row: Row;
   /** The hovered row's box, in window coordinates. */
   top: number;
-  bottom: number;
 }
 
-/** Width of the hover card: the gutter less its margins. */
-export const HOVER_CARD_WIDTH = 270;
-/** Height of the hover card: the card image (HOVER_CARD_WIDTH wide at 488:680) plus the odds block. */
-const HOVER_CARD_HEIGHT = Math.round((HOVER_CARD_WIDTH * 680) / 488) + 112;
 /** The minimised rail draws a step larger than the panel at the same Scale setting. */
 export const RAIL_BOOST = 1.2;
-
-/** Card top: level with the row, kept whole inside the window. */
-export function hoverCardTop(rowTop: number, _rowBottom: number, viewportHeight: number): number {
-  return Math.max(2, Math.min(rowTop, viewportHeight - HOVER_CARD_HEIGHT - 2));
-}
-
-/** Scryfall's image for a card by exact name (the front face of a double-faced card). */
-export function cardImageUrl(name: string): string {
-  return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}&format=image&version=large`;
-}
 
 function verticalPadding(element: HTMLElement | null): number {
   if (!element || typeof getComputedStyle !== 'function') return 0;
@@ -109,8 +96,10 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [platform, setPlatform] = useState('windows');
   const [layout, setLayout] = useState<LayoutInfo>({ layout: 'rail', pinned: false, panelOpen: false, visible: true, dock: 'right' });
-  const [payload, setPayload] = useState<OverlayPayload | null>(null);
-  const [link, setLink] = useState<Link>('connecting');
+  const [livePayload, setPayload] = useState<OverlayPayload | null>(null);
+  const payload = layout.preview ? previewGame : livePayload;
+  const [liveLink, setLink] = useState<Link>('connecting');
+  const link = layout.preview ? 'online' : liveLink;
   const [sort, setSort] = useState<SortKey>('odds');
   const [hover, setHover] = useState<HoverCard | null>(null);
   /** The cursor over the page, as the shell sees it (null when off the window). */
@@ -174,6 +163,9 @@ export function App() {
     if (!settings) return;
     if (!pollerRef.current) {
       pollerRef.current = new OverlayPoller(settings.apiUrl, {
+        onLiveGame: () => {
+          if (layoutRef.current.preview) void tauri.invoke('end_preview');
+        },
         onPayload: (next) => {
           setPayload(next);
           shareRef.current.last = next;
@@ -196,14 +188,14 @@ export function App() {
   useEffect(() => {
     const poller = pollerRef.current;
     if (!poller) return;
-    // A hidden overlay does no work at all; a shown one resumes immediately.
-    if (layout.visible) {
+    // Keep detecting real games while the pages display their local sample.
+    if (layout.visible || layout.preview) {
       poller.start();
       poller.kick();
     } else {
       poller.stop();
     }
-  }, [layout.visible, settings]);
+  }, [layout.visible, layout.preview, settings]);
 
   useEffect(() => () => pollerRef.current?.stop(), []);
 
@@ -314,6 +306,7 @@ export function App() {
       ((payload?.state && (payload.state.game_active || payload.state.game_over) && !payload.state.mid_game_attach) || showsPlan(payload)),
   );
   useEffect(() => {
+    if (layout.preview) return;
     const before = wasActive.current;
     wasActive.current = gameActive;
     if (before === null || before === gameActive) return;
@@ -322,7 +315,7 @@ export function App() {
     } else if (layoutRef.current.panelOpen && layoutRef.current.pinned && layoutRef.current.layout === 'rail') {
       void openPanel(true);
     }
-  }, [gameActive, collapse, openPanel]);
+  }, [gameActive, layout.preview, collapse, openPanel]);
 
   // The shell owns hovering: it watches the real cursor (the page's mouse
   // events are unreliable in a never-key overlay window), opens the panel
@@ -343,15 +336,9 @@ export function App() {
     setHover((current) => {
       if (!row || !box) return current === null ? current : null;
       if (current && current.row.key === row.key && current.top === box.top) return current;
-      return { row, top: box.top, bottom: box.bottom };
+      return { row, top: box.top };
     });
   }, []);
-
-  const hoverStyle = useMemo(() => {
-    if (!hover) return undefined;
-    const viewport = typeof window !== 'undefined' ? window.innerHeight : 600;
-    return { top: `${hoverCardTop(hover.top, hover.bottom, viewport)}px` };
-  }, [hover]);
 
   const landsInPlay = useMemo(() => {
     const state = payload?.state;
@@ -412,9 +399,7 @@ export function App() {
               sideboard fly out here, beside the panel rather than over it. */}
           <div class={`gutter side-${side}`}>
             {hover ? (
-              <div class="hover" style={hoverStyle} role="tooltip">
-                <img class="card-img" src={cardImageUrl(hover.row.name)} alt="" draggable={false} onError={(event) => ((event.currentTarget as HTMLImageElement).style.display = 'none')} />
-                <b>{hover.row.name}</b>
+              <CardTooltip name={hover.row.name} rowTop={hover.top}>
                 <div class="r">
                   <span>Next draw</span>
                   <span>{formatPct(hover.row.odds['1'])}</span>
@@ -433,7 +418,7 @@ export function App() {
                     {hover.row.left} of {hover.row.total}
                   </span>
                 </div>
-              </div>
+              </CardTooltip>
             ) : null}
             {flyout ? (
               <Flyout settings={settings} platform={platform} onChange={updateSettings} onClose={() => setFlyout(false)} onQuit={quit} />

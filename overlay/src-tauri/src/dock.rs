@@ -209,7 +209,7 @@ pub fn docked_position(
 pub const BAR_SNAP: i32 = 16;
 /// Before the page has measured anything. Kept under the shortest bar (the
 /// minimal style at Scale 50), so the window is never taller than its content.
-pub const BAR_MIN_WIDTH: i32 = 60;
+pub const BAR_MIN_WIDTH: i32 = 20;
 pub const BAR_MIN_HEIGHT: i32 = 10;
 
 /// The bar window's size: the page's measurement of its content (base
@@ -468,6 +468,8 @@ mod tests {
         assert_eq!(bar_size(5000, 5000, 100, &WORK), Size { width: 1920, height: 1055 });
         // The minimal style at Scale 50 is shorter than a bar: the window is still its content.
         assert_eq!(bar_size(400, 24, 50, &WORK).height, 12);
+        // The idle logo and gear must not intercept clicks in an empty margin.
+        assert_eq!(bar_size(48, 26, 50, &WORK).width, 24);
     }
 
     const ROW: Size = Size { width: 420, height: 38 };

@@ -15,8 +15,7 @@ only for the models it needs, from public, community-kept lists:
 Both lists also say whether a model can reason (models.dev ``reasoning``,
 LiteLLM ``supports_reasoning``). That is a capability, not what a call
 costs: it is kept as ``ModelPrice.reasoning``, and ``estimate`` counts a
-model as reasoning only where the app's request lets it reason (never for
-Claude, which reasons only when asked to).
+model as reasoning only where the app's request lets it reason.
 
 A lookup runs on a daemon thread, never on a request's thread or in the
 tracker loop: when a model is picked or saved, when Settings' AI section is
@@ -48,6 +47,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, ContextManager, Dict, Iterable, List, Optional, Set, Tuple
 
+from .ai_prompts import HOSTED_COACH_TOKENS
 from .paths import DATA_DIR
 
 MODELS_DEV_URL = "https://models.dev/api.json"
@@ -95,7 +95,7 @@ TYPICAL_GAME_REVIEW = {
     "input_tokens": 3000,
     "expected_output": 800,
     "reasoning_allowance": 600,
-    "max_tokens": 1500,
+    "max_tokens": HOSTED_COACH_TOKENS,
 }
 
 #: Google gives some keys a free tier: a note beside the price, never a price.
@@ -841,14 +841,23 @@ def _models_url(provider: str) -> Optional[str]:
     return info.models_url if info else None
 
 
+def review_allowance(provider: str, model: str, calibration: Dict[str, Any], default: int) -> int:
+    """Estimated extra output tokens for both the Settings table and a review."""
+    from . import deck_llm
+
+    if deck_llm.adaptive_claude(provider, model):
+        # Issue 70 reported 4,592 total tokens vs 800 expected visible. Anthropic
+        # reports combined output, so a measured median already includes thinking.
+        return 3800 if calibration.get("median_output") is None else 0
+    return int(calibration.get("median_reasoning") or default)
+
+
 def counts_reasoning(provider: str, model: str, price: Optional[ModelPrice]) -> bool:
-    """Whether a request to this model may bill hidden reasoning: the list
-    says it can reason, or the app asks it for low effort. Never Claude: it
-    reasons only when a request turns thinking on, which the app never does."""
+    """Whether this request may bill hidden reasoning."""
     from . import deck_llm
 
     if provider == "claude":
-        return False
+        return deck_llm.adaptive_claude(provider, model)
     return bool(
         (price is not None and price.reasoning) or deck_llm._wants_low_effort(provider, model)
     )
@@ -879,9 +888,9 @@ def estimate(
     expected_output: int,
     reasoning_allowance: int,
 ) -> CostEstimate:
-    """About what a request costs, and for a reasoning model at most what it
-    can (the reply cap and one token-starvation retry of 4,000, plus the
-    input again). Local providers are free; no price found is ``priced=False``."""
+    """Estimate one hosted request, including an upper estimate where the
+    reply cap includes reasoning.
+    Local providers are free. No price found is ``priced=False``."""
     return estimate_with(
         provider,
         model,
@@ -916,9 +925,10 @@ def estimate_with(
     output = expected_output + (reasoning_allowance if reasoning else 0)
     about = cost_usd(price, input_tokens, output)
     at_most = None
-    if reasoning:
-        rate_in, rate_out = rates(price, input_tokens)
-        at_most = (input_tokens * 2 * rate_in + (max_tokens + 4000) * rate_out) / 1_000_000
+    # Grok 4.7 reported 2,083 billed output tokens on one 1,500-token
+    # request. Reasoning can fall outside the cap, even with low effort.
+    if reasoning and provider != "grok":
+        at_most = cost_usd(price, input_tokens, max_tokens)
     return CostEstimate(about, at_most, True, False, free_tier, _models_url(provider), price.source)
 
 

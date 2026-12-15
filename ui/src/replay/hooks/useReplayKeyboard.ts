@@ -1,6 +1,6 @@
 /**
  * Page-wide replay shortcuts: Space play/pause, ←/→ step, J/K turn,
- * Home/End, [ ] speed, G go-to-turn, T Replay Options popover, B bookmark,
+ * Home/End, [ ] speed, G go-to-turn, C next combat, T Replay Options popover, B bookmark,
  * +/- and 0 table zoom. Ignored while typing
  * and when a modifier key is held.
  */
@@ -12,6 +12,7 @@ import { savePrefs } from '../prefs';
 export interface KeyboardActions {
   focusGoToTurn: () => void;
   toggleTable: () => void;
+  nextCombat?: () => void;
   /** Table zoom; the zoom keys are not handled without it. */
   zoom?: (direction: 'in' | 'out' | 'reset') => void;
   /** Bookmark the moment on screen; B is not handled without it (no table, a video export open). */
@@ -69,6 +70,10 @@ export function handleReplayKey(key: string, clock: PlaybackClock, actions: Keyb
     case 'G':
       actions.focusGoToTurn();
       return true;
+    case 'c':
+    case 'C':
+      actions.nextCombat?.();
+      return actions.nextCombat !== undefined;
     case 't':
     case 'T':
       actions.toggleTable();
@@ -93,21 +98,25 @@ export function handleReplayKey(key: string, clock: PlaybackClock, actions: Keyb
   }
 }
 
-export function useReplayKeyboard(clock: PlaybackClock, actions: KeyboardActions): void {
+export function useReplayKeyboard(clock: PlaybackClock, actions: KeyboardActions, enabled = true): void {
   const latest = useRef(actions);
   useEffect(() => {
     latest.current = actions;
   });
   useEffect(() => {
+    if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
-      // Let focused sliders/buttons keep Enter; Space is ours everywhere.
+      if (event.target instanceof Element && event.target.closest('.replay-export, .replay-action-search')) return;
+      // Space is the native toggle for checkboxes in Replay Options and Export video.
+      if ((event.key === ' ' || event.key === 'Spacebar') && event.target instanceof HTMLInputElement) return;
       if (handleReplayKey(event.key, clock, latest.current)) event.preventDefault();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       // Stop a focused button from also "clicking" on Space release.
-      if (event.key === ' ' && !isTypingTarget(event.target) && event.target instanceof HTMLButtonElement) {
+      if (event.key === ' ' && !isTypingTarget(event.target) && event.target instanceof HTMLButtonElement &&
+          !event.target.closest('.replay-export, .replay-action-search')) {
         event.preventDefault();
       }
     };
@@ -117,5 +126,5 @@ export function useReplayKeyboard(clock: PlaybackClock, actions: KeyboardActions
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [clock]);
+  }, [clock, enabled]);
 }

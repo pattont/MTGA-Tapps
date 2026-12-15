@@ -1,4 +1,4 @@
-/* Settings → In-game overlay → When minimized: three picture cards, one radio
+/* Settings → In-game overlay → Minimized appearance: three picture cards, one radio
    group. Its own file: the chooser is the only thing that uses these rules.
    The fieldset and legend take the card's shared `collection-export-*` look.
    How wide the chooser is belongs to the card (overlayCard.css): a picture is

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { StreamBuilder } from '../fixtures/streamBuilder';
 import { buildTimeline } from '../reducer';
-import { CARD_HEIGHT, CARD_WIDTH, layoutBoard } from '../layout';
+import { CARD_HEIGHT, CARD_WIDTH, RAIL_WIDTH, THIN_RAIL_WIDTH, layoutBoard } from '../layout';
 import type { CardPlacement } from '../layout';
 import { DEFAULT_MARGINS, applyPerspective, fitPerspective, fitTableForView } from './cameraFit';
 import { depthStretch, stretchedScale } from './motion';
@@ -32,7 +32,7 @@ function screenY(camera: PerspectiveCamera, cards: CardPlacement[]): { min: numb
 }
 
 describe('hand framing', () => {
-  it('keeps both floating hands on screen for laptop, desktop, Retina and narrow stages', () => {
+  it.each([RAIL_WIDTH, THIN_RAIL_WIDTH, 0])('keeps both hands on screen with rail width %s across stage sizes', (railWidth) => {
     const b = new StreamBuilder();
     b.add('game_start', { seats_hand_sizes: { 1: 7, 2: 7 }, library_sizes: { 1: 40, 2: 40 } });
     const state = buildTimeline(b.build({}, { playerSeat: 1 })).final;
@@ -46,12 +46,13 @@ describe('hand framing', () => {
       [{ width: 840, height: 1100 }, 1], // narrow: the hands grow
     ];
     for (const [view, pixelRatio] of stages) {
-      const fit = fitTableForView(view, DEFAULT_MARGINS, 'table', undefined, pixelRatio);
+      const fit = fitTableForView(view, DEFAULT_MARGINS, 'table', undefined, pixelRatio, railWidth);
       const { cards, table } = layoutBoard(state, {
         mirrorOpponent: false,
         hindsight: false,
         playerSeat: 1,
         tableWidth: fit.width,
+        railWidth,
         handScale: fit.handScale,
         opponentHandScale: fit.opponentHandScale,
       });

@@ -5,7 +5,7 @@
  * what this returns. The timeline is the game page's own (`TimelineList`
  * over `timeline`), with both players' names taken out first.
  */
-import type { GameDetail, GameShare, GameTimelineRow, OpponentVisibleCardRow } from '../api';
+import type { GameDetail, GameOpeningHandRow, GameShare, GameTimelineRow, OpponentVisibleCardRow } from '../api';
 import { lifeSeries } from '../ai/secondOpinion';
 import { replaceOpponentName } from '../share/names';
 
@@ -30,7 +30,7 @@ export interface TheirCards {
 
 export interface RecapHand {
   /** The kept hand, in hand order. */
-  kept: string[];
+  kept: GameOpeningHandRow[];
   /** "Kept 7", "Kept 6 after one mulligan", "Kept 5 after two mulligans". */
   label: string;
 }
@@ -98,9 +98,8 @@ export function gameRecap(detail: GameDetail, share: GameShare | null): GameReca
     : [];
 
   const keptCards = [...(detail.opening_hand ?? [])]
-    .sort((a, b) => a.hand_position - b.hand_position)
-    .map((card) => card.display_name)
-    .filter(Boolean);
+    .filter((card) => card.display_name)
+    .sort((a, b) => a.hand_position - b.hand_position);
   const hand = keptCards.length ? { kept: keptCards, label: keptLabel(keptCards.length, player.mulligans) } : null;
 
   const theirCards = theirCardsOf(detail.opponent_cards ?? []);

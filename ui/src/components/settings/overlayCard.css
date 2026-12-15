@@ -10,10 +10,10 @@
 
 /* The overlay card at full width has two layouts, by the group's width.
    Up to 1239px (a 1366 or 1440px window): the status line, Panels three
-   across, then the three When minimized pictures across the whole card, the
+   across, then the three Minimized appearance pictures across the whole card, the
    hotkeys closing it. Three pictures beside Panels there would be under 230px
-   each and unreadable. From 1240px (a 1730px window and wider): status and
-   Panels on the left, the pictures on the right at up to 355px each, the
+   each and unreadable. From 1240px (a 1730px window and wider): status above both columns,
+   panels on the left, the pictures on the right at up to 355px each, the
    hotkeys across both. There the three Panels choices are rows that share the
    pictures' height, so the two halves end level at every width. Below the
    width where the group itself goes to one column (styles.css, 940px) the
@@ -26,18 +26,18 @@
     gap: 10px 28px;
   }
 
-  .overlay-body-split > :is(.feature-status, .overlay-panels) {
+  .overlay-body-split > .overlay-panels {
     grid-column: 1;
   }
 
-  .overlay-body-split > :is(.feature-keys, .collection-export-status) {
+  .overlay-body-split > :is(.feature-status, .feature-keys, .collection-export-status) {
     grid-column: 1 / -1;
   }
 
   .overlay-body-split > .overlay-min {
     grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: start;
+    grid-row: 2;
+    align-self: stretch;
     margin-top: 0;
   }
 
@@ -66,4 +66,68 @@
    longest one otherwise ends on a word alone. */
 .overlay-body-split .overlay-panel-choices .collection-export-choice-note {
   text-wrap: balance;
+}
+
+.overlay-choice-help {
+  font-size: 0.84rem;
+  color: var(--muted);
+  line-height: 1.4;
+  margin: 0 0 10px;
+  text-wrap: pretty;
+}
+
+.overlay-panel-diagram {
+  width: 72px;
+  flex: none;
+  color: var(--muted);
+}
+
+.overlay-body-split .overlay-panel-choices .collection-export-choice {
+  align-items: center;
+}
+
+.overlay-body-split .overlay-panel-choices input {
+  margin-top: 0;
+}
+
+.overlay-body-split .overlay-min {
+  display: flex;
+  flex-direction: column;
+}
+
+.overlay-body-split .overlay-min-cards {
+  flex: 1;
+}
+
+.overlay-preview {
+  display: inline-flex;
+  margin-inline-start: auto;
+  text-align: end;
+  text-wrap: balance;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.81rem;
+}
+
+.overlay-preview button {
+  min-width: 10rem;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.overlay-preview button[data-active='true'] {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+}
+
+.overlay-preview button[data-active='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 22%, var(--panel));
+}
+
+@container (max-width: 1239px) {
+  .overlay-panel-diagram {
+    width: 60px;
+  }
 }

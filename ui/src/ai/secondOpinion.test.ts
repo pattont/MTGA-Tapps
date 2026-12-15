@@ -50,8 +50,8 @@ const ESTIMATE: AiReviewEstimate = {
   cut_level: 0,
   cut_text: null,
   fits: true,
-  budget_tokens: 12000,
-  max_tokens: 1500,
+  budget_tokens: 16000,
+  max_tokens: 16000,
   folded_turns: [],
   provider: 'openai',
   provider_label: 'OpenAI',
@@ -119,7 +119,7 @@ describe('AI Coach helpers', () => {
       'Free, runs on this computer.',
     );
     expect(costMoney({ ...ESTIMATE, cost: { ...ESTIMATE.cost, priced: false, about_usd: null } })).toBe(
-      'About 3,674 tokens in and up to 1,500 out.',
+      'About 3,674 tokens in and up to 16,000 out.',
     );
   });
 

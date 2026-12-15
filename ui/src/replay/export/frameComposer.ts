@@ -214,8 +214,54 @@ function drawHud(ctx: CanvasRenderingContext2D, layout: FrameLayout, hud: FrameH
   ctx.fillStyle = 'rgba(255,255,255,0.06)';
   ctx.fillRect(0, band - 1, width, 1);
   const px = 13 * scale;
-  const cy = band / 2;
+  // Keep a stable row layout for the whole video, even as phase names and life totals change.
+  const stacked = layout.sceneWidth < 1000;
+  const cy = stacked ? 10 * scale : band / 2;
+  const seatY = stacked ? 30 * scale : cy;
   ctx.textBaseline = 'middle';
+  // Draw the seats first so we know exactly how much room remains for the phase.
+  ctx.textAlign = 'right';
+  let rx = width - 14 * scale;
+  const seats: Array<[FrameSeat, string]> = [
+    [hud.opponent, colors.opponent],
+    [hud.you, colors.player],
+  ];
+  seats.forEach(([seat, accent], i) => {
+    if (layout.sceneWidth >= 460) {
+      const counts = layout.sceneWidth < 640 ? `H ${seat.hand} · L ${seat.library}` : `Hand ${seat.hand} · Library ${seat.library}`;
+      ctx.font = `500 ${px * 0.85}px ${FONT}`;
+      ctx.fillStyle = COLORS.muted;
+      ctx.fillText(counts, rx, seatY);
+      rx -= ctx.measureText(counts).width + 10 * scale;
+    }
+    if (seat.change) {
+      const changePx = px * 0.9;
+      ctx.font = `800 ${changePx}px ${FONT}`;
+      const w = ctx.measureText(seat.change.text).width + changePx * 1.2;
+      drawPill(ctx, rx - w / 2, seatY, seat.change.text, changePx, 800, seat.change.loss ? '#c4221c' : '#24843e', 'rgba(255,255,255,0.25)', '#ffffff', 999);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      rx -= w + 6 * scale;
+    }
+    ctx.font = `800 ${px * 1.35}px ${FONT}`;
+    ctx.fillStyle = COLORS.text;
+    const life = String(seat.life);
+    ctx.fillText(life, rx, seatY);
+    rx -= ctx.measureText(life).width + 8 * scale;
+    ctx.font = `700 ${px}px ${FONT}`;
+    ctx.fillStyle = accent;
+    const name = ellipsize(ctx, seat.name, layout.sceneWidth * 0.18 * scale);
+    ctx.fillText(name, rx, seatY);
+    const nameWidth = ctx.measureText(name).width;
+    if (seat.active) {
+      ctx.fillRect(rx - nameWidth, seatY + px * 0.85, nameWidth, Math.max(1, 2 * scale));
+    }
+    rx -= nameWidth + (i === 0 ? 22 * scale : 0);
+    if (i === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(rx + 10 * scale, seatY - px, 1, px * 2);
+    }
+  });
   // Left: turn, whose turn, phase, clock.
   let x = 14 * scale;
   ctx.textAlign = 'left';
@@ -224,59 +270,25 @@ function drawHud(ctx: CanvasRenderingContext2D, layout: FrameLayout, hud: FrameH
   ctx.fillText(hud.turn, x, cy);
   x += ctx.measureText(hud.turn).width + 12 * scale;
   ctx.font = `600 ${px}px ${FONT}`;
-  if (hud.whose) {
+  if (hud.whose && layout.sceneWidth >= 420) {
     ctx.fillStyle = hud.whoseIsPlayer ? colors.player : colors.opponent;
     ctx.fillText(hud.whose, x, cy);
     x += ctx.measureText(hud.whose).width + 12 * scale;
   }
-  ctx.fillStyle = COLORS.text;
-  if (hud.phase) {
-    ctx.fillText(hud.phase, x, cy);
-    x += ctx.measureText(hud.phase).width + 12 * scale;
+  ctx.font = `500 ${px}px ${FONT}`;
+  const clock = layout.sceneWidth < 520 ? hud.clock : `${hud.clock} elapsed`;
+  const clockWidth = ctx.measureText(clock).width;
+  const available = (stacked ? width : rx) - x - clockWidth - 26 * scale;
+  if (hud.phase && available >= 36 * scale) {
+    ctx.font = `600 ${px}px ${FONT}`;
+    ctx.fillStyle = COLORS.text;
+    const phase = ellipsize(ctx, hud.phase, available);
+    ctx.fillText(phase, x, cy);
+    x += ctx.measureText(phase).width + 12 * scale;
   }
   ctx.font = `500 ${px}px ${FONT}`;
   ctx.fillStyle = COLORS.muted;
-  ctx.fillText(`${hud.clock} elapsed`, x, cy);
-  // Right: the two seats, the active one underlined.
-  ctx.textAlign = 'right';
-  let rx = width - 14 * scale;
-  const seats: Array<[FrameSeat, string]> = [
-    [hud.opponent, colors.opponent],
-    [hud.you, colors.player],
-  ];
-  seats.forEach(([seat, accent], i) => {
-    const counts = `Hand ${seat.hand} · Library ${seat.library}`;
-    ctx.font = `500 ${px * 0.85}px ${FONT}`;
-    ctx.fillStyle = COLORS.muted;
-    ctx.fillText(counts, rx, cy);
-    rx -= ctx.measureText(counts).width + 10 * scale;
-    if (seat.change) {
-      const changePx = px * 0.9;
-      ctx.font = `800 ${changePx}px ${FONT}`;
-      const w = ctx.measureText(seat.change.text).width + changePx * 1.2;
-      drawPill(ctx, rx - w / 2, cy, seat.change.text, changePx, 800, seat.change.loss ? '#c4221c' : '#24843e', 'rgba(255,255,255,0.25)', '#ffffff', 999);
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      rx -= w + 6 * scale;
-    }
-    ctx.font = `800 ${px * 1.35}px ${FONT}`;
-    ctx.fillStyle = COLORS.text;
-    const life = String(seat.life);
-    ctx.fillText(life, rx, cy);
-    rx -= ctx.measureText(life).width + 8 * scale;
-    ctx.font = `700 ${px}px ${FONT}`;
-    ctx.fillStyle = accent;
-    ctx.fillText(seat.name, rx, cy);
-    const nameWidth = ctx.measureText(seat.name).width;
-    if (seat.active) {
-      ctx.fillRect(rx - nameWidth, cy + px * 0.85, nameWidth, Math.max(1, 2 * scale));
-    }
-    rx -= nameWidth + (i === 0 ? 22 * scale : 0);
-    if (i === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      ctx.fillRect(rx + 10 * scale, cy - px, 1, px * 2);
-    }
-  });
+  ctx.fillText(clock, x, cy);
 }
 
 /** A chosen basic land type's chip (labels.ts LandTypeTone): fill, border, text, as in replay.css. */

@@ -16,7 +16,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.replay-scrub-labels span {
+.replay-scrub-labels > span {
   position: absolute;
   top: 0;
   white-space: nowrap;
@@ -79,6 +79,16 @@
   background: var(--replay, #2bb3a3);
   box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
   pointer-events: none;
+}
+
+/* Keep keyboard focus on the playhead, clear of the turn labels and controls. */
+.replay-scrub-track:focus-visible {
+  outline: none;
+}
+
+.replay-scrub-track:focus-visible:not([data-pointer-focus]) .replay-scrub-head {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
 }
 
 .replay-controls-row {
@@ -222,9 +232,48 @@
 }
 
 .replay-pin:hover .replay-pin-tip,
-.replay-pin:focus-visible .replay-pin-tip {
+.replay-pin:focus-visible .replay-pin-tip,
+.replay-coach-tick:hover .replay-pin-tip,
+.replay-coach-tick:focus-visible .replay-pin-tip {
   display: block;
 }
+
+/* Reviewed turn labels sit above the track. Gold bookmark pins stay below it. */
+.replay-with-coach { height: 20px; }
+.replay-with-coach > span { top: 3px; }
+.replay-with-coach ~ .replay-scrub-pins { top: 20px; }
+.replay-coach-tick {
+  position: absolute;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--ai);
+  background: color-mix(in srgb, var(--ai) 12%, transparent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.replay-coach-tick:hover, .replay-coach-tick:focus-visible {
+  outline: 1px solid var(--ai);
+}
+.replay-coach-tick .replay-pin-tip {
+  border-color: var(--ai);
+  max-width: 300px;
+}
+.replay-coach-tick .replay-pin-tip b { color: var(--ai); }
+.replay-coach-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 5px;
+}
+.replay-coach-summary strong { display: block; }
 
 .replay-bm {
   display: flex;
@@ -488,13 +537,22 @@
   right: 0;
   z-index: 60;
   display: grid;
-  gap: 12px;
-  width: 300px;
+  gap: 8px;
+  width: 408px;
+  max-height: calc(100dvh - 150px);
+  overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow);
+}
+
+/* The replay header wraps on compact desktops. Leave room below it. */
+@media (max-width: 1200px) {
+  .replay-popover {
+    max-height: calc(100dvh - 172px);
+  }
 }
 
 .replay-popover fieldset {
@@ -504,7 +562,7 @@
 }
 
 .replay-popover legend {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 700;
@@ -517,6 +575,26 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.replay-swatches > div {
+  justify-content: space-between;
+}
+
+.replay-restore-look {
+  justify-self: start;
+  background: none;
+  border: 0;
+  color: var(--replay);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+
+.replay-restore-look:hover {
+  text-decoration: underline;
 }
 
 .replay-swatch {
@@ -533,7 +611,9 @@
 }
 
 .replay-segmented button {
-  flex: 1;
+  flex: 1 1 auto;
+  padding-inline: 6px;
+  white-space: nowrap;
   height: 28px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -576,3 +656,93 @@
   font-size: 0.72rem;
   line-height: 1.45;
 }
+
+/* The preview stays within the timeline even at the first and last event. */
+.replay-scrub-preview {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  z-index: 70;
+  width: max-content;
+  max-width: min(280px, 100%);
+  pointer-events: none;
+}
+
+.replay-scrub-preview > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--replay) 65%, var(--border));
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.replay-scrub-preview b {
+  display: block;
+  color: var(--replay);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Action search keeps its controls in view while matching rows scroll. */
+.replay-next-combat {
+  margin-left: auto;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--replay);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.replay-next-combat:hover:not(:disabled) { background: var(--panel-strong); }
+.replay-next-combat:disabled { color: var(--subtle); cursor: default; }
+
+.replay-action-search {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 10px 6px;
+  padding: 2px 4px 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-action-search:focus-within { border-color: var(--replay); }
+.replay-action-search input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  padding: 0 5px;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.replay-action-search input::-webkit-search-cancel-button { display: none; }
+.replay-action-search button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.replay-action-search button:disabled { cursor: default; opacity: 0.4; }
+.replay-action-search button:hover:not(:disabled),
+.replay-action-search button:focus-visible { color: var(--text); background: var(--panel-strong); }

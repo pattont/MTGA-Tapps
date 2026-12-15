@@ -4,7 +4,7 @@ import { Panel, deckColors } from '../components/Panel';
 import { Rail, deckTone } from '../components/Rail';
 import { Flyout } from '../components/Flyout';
 import { rankText } from '../components/TodayRecord';
-import { App, hoverCardTop, hoverSide, measureContentHeight, rootLook, tintAlpha } from '../App';
+import { App, hoverSide, measureContentHeight, rootLook, tintAlpha } from '../App';
 import { __setShell, defaultSettings } from '../tauri';
 import { brawlState, drawQuality, inGamePayload, idlePayload, offlinePayload, todayRecord } from './fixtures';
 
@@ -375,11 +375,6 @@ describe('App helpers', () => {
     expect(hoverSide('right')).toBe('left');
     expect(hoverSide('left')).toBe('right');
     expect(hoverSide('float')).toBe('left');
-    // Level with the row, kept whole inside the window (card image 270 wide at
-    // 488:680 = 376, plus the odds block = 488).
-    expect(hoverCardTop(100, 118, 600)).toBe(100);
-    expect(hoverCardTop(540, 558, 600)).toBe(600 - 488 - 2);
-    expect(hoverCardTop(0, 18, 600)).toBe(2);
   });
 
   it('measures the natural panel height from chrome plus the full list', () => {

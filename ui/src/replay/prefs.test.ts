@@ -8,12 +8,23 @@ afterEach(() => {
 
 describe('replay prefs', () => {
   it('defines the contract palettes with hex colors', () => {
-    expect(Object.keys(FELT_COLORS)).toEqual(['green', 'blue', 'burgundy', 'charcoal', 'camel', 'purple']);
-    expect(Object.keys(SLEEVE_COLORS)).toEqual(['navy', 'crimson', 'forest', 'charcoal', 'violet', 'gold']);
+    expect(Object.keys(FELT_COLORS)).toEqual(['green', 'blue', 'burgundy', 'charcoal', 'camel', 'purple', 'teal', 'midnight', 'espresso', 'sage']);
+    expect(Object.keys(SLEEVE_COLORS)).toEqual(['navy', 'crimson', 'forest', 'charcoal', 'violet', 'gold', 'ivory', 'copper', 'aqua', 'orchid']);
     for (const color of [...Object.values(FELT_COLORS), ...Object.values(SLEEVE_COLORS)]) {
       expect(color.hex).toMatch(/^#[0-9a-f]{6}$/);
       expect(color.accent).toMatch(/^#[0-9a-f]{6}$/);
     }
+  });
+
+  it('keeps the original colors across saves from older preferences', () => {
+    const colors = { felt: 'burgundy', playerSleeve: 'forest', opponentSleeve: 'violet' };
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(colors));
+    expect(loadPrefs()).toMatchObject({ ...colors, tableStyle: 'textured', originalColors: colors });
+    savePrefs({ felt: 'sage', playerSleeve: 'aqua' });
+    savePrefs({ tableStyle: 'smooth', opponentSleeve: 'orchid' });
+    expect(loadPrefs()).toMatchObject({
+      originalColors: colors, tableStyle: 'smooth', felt: 'sage', playerSleeve: 'aqua', opponentSleeve: 'orchid',
+    });
   });
 
   it('returns defaults when nothing is stored', () => {
@@ -36,7 +47,7 @@ describe('replay prefs', () => {
   it('replaces unknown or malformed stored values with defaults', () => {
     localStorage.setItem(
       PREFS_STORAGE_KEY,
-      JSON.stringify({ felt: 'neon', playerSleeve: 'gold', speed: 3, hindsight: 'yes', camera: 'topdown' }),
+      JSON.stringify({ felt: 'neon', tableStyle: 'fancy', tableBorder: 'invalid', originalColors: { felt: 'bad' }, playerSleeve: 'gold', speed: 3, hindsight: 'yes', camera: 'topdown' }),
     );
     expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, playerSleeve: 'gold', camera: 'topdown' });
     localStorage.setItem(PREFS_STORAGE_KEY, '{not json');

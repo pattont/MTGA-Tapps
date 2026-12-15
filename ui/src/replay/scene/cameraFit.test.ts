@@ -14,6 +14,8 @@ import {
   OPPONENT_HAND_STRETCH,
   ROW_Y,
   TABLE_DEPTH,
+  THIN_RAIL_WIDTH,
+  feltDepth,
 } from '../layout';
 import {
   DEFAULT_MARGINS,
@@ -47,7 +49,7 @@ const TABLE: TableSize = { width: DEFAULT_TABLE_WIDTH, depth: TABLE_DEPTH };
 /** Corners of the framed region: rails and the hand aprons, at the felt and at the floating hands' height. */
 function corners(table: TableSize) {
   const { halfWidth: w, near, far } = framedExtent(table);
-  expect(near).toBeCloseTo(framedHalfDepth(table.depth, table.handScale), 9);
+  expect(near).toBeCloseTo(framedHalfDepth(table.depth, table.handScale, table.railWidth), 9);
   return [0, HAND_Z].flatMap((z) => [
     [-w, -near, z],
     [w, -near, z],
@@ -83,6 +85,26 @@ function cardPixels(camera: PerspectiveCamera, viewWidth: number, y: number): nu
 }
 
 describe('camera fit', () => {
+  it.each(['table', 'topdown'] as const)('reclaims the side rails for the felt in %s', (preset) => {
+    const view = { width: 1366, height: 768 };
+    const wide = fitTableForView(view, DEFAULT_MARGINS, preset);
+    const thin = fitTableForView(view, DEFAULT_MARGINS, preset, undefined, 1, THIN_RAIL_WIDTH);
+    const gain = 2 * (RAIL_WIDTH - THIN_RAIL_WIDTH);
+    expect(Math.abs(thin.width - wide.width - gain)).toBeLessThan(TABLE_WIDTH_STEP);
+    const before = framedExtent({ ...wide, depth: TABLE_DEPTH });
+    const after = framedExtent({ ...thin, depth: feltDepth(THIN_RAIL_WIDTH), railWidth: THIN_RAIL_WIDTH });
+    expect(after.halfWidth).toBeCloseTo(thin.width / 2 + THIN_RAIL_WIDTH);
+    expect(after.near).toBeCloseTo(before.near);
+    expect(after.far).toBeCloseTo(before.far);
+    const bare = fitTableForView(view, DEFAULT_MARGINS, preset, undefined, 1, 0);
+    expect(bare.width).toBeGreaterThan(thin.width);
+    const noRail = framedExtent({ ...bare, depth: feltDepth(0), railWidth: 0 });
+    expect(noRail.halfWidth).toBe(bare.width / 2);
+    expect(noRail.near).toBeCloseTo(before.near);
+    expect(noRail.far).toBeCloseTo(before.far);
+    expect(fitTableForView(view, DEFAULT_MARGINS, preset)).toEqual(wide);
+  });
+
   it('blends from the tilted table preset to a narrow top-down view', () => {
     expect(blendPose(0).fov).toBeCloseTo(TABLE_FOV_DEG);
     expect(TABLE_TILT_DEG).toBe(30);

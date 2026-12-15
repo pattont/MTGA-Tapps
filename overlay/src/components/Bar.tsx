@@ -334,17 +334,20 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
     );
   }
 
+  // Keep deck access through results and sideboarding. Home can still
+  // have a daily record, but only the drag handle and gear belong there.
+  const inMatch = payload?.state?.game_active || payload?.state?.game_over || payload?.sideboard_plan;
   const name = opponentName(opponent);
   const colors = colorLetters(opponent?.colors);
   return (
     <div ref={shellRef} class={`bar-shell${shellLook}`}>
       <div class="bar" role="toolbar" aria-label="Tapps Tracker">
         {logo}
-        {order.filter(offered).map((id) => {
+        {inMatch && order.filter(offered).map((id) => {
           if (id === 'deck') {
             const label = info.deckOpen ? 'Hide the deck panel' : 'Show the deck panel';
             return (
-              <button key={id} type="button" class={`bar-btn${info.deckOpen ? ' on' : ''}`} data-item={id} aria-pressed={info.deckOpen} aria-label={label} title={label} onClick={() => onToggle('deck')}>
+              <button key={id} type="button" class="bar-btn" data-item={id} aria-pressed={info.deckOpen} aria-label={label} title={label} onClick={() => onToggle('deck')}>
                 <Eye off={!info.deckOpen} />
                 <span>Deck</span>
               </button>
@@ -356,7 +359,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
               <button
                 key={id}
                 type="button"
-                class={`bar-btn opp${info.opponentOpen ? ' on' : ''}${pulse ? ' pulse' : ''}`}
+                class={`bar-btn opp${pulse ? ' pulse' : ''}`}
                 data-item={id}
                 aria-pressed={info.opponentOpen}
                 aria-label={label}

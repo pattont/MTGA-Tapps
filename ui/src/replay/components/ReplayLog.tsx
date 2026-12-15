@@ -4,7 +4,7 @@
  * memoized so a tick re-renders only the previously and newly active rows;
  * card names share one delegated hover preview.
  */
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import { formatCardName } from '../../format';
 import { cardRouteHash } from '../../routes';
@@ -12,6 +12,8 @@ import { activeItemIndex, buildLogItems, formatClock } from '../logText';
 import type { LogEventRow, LogItem, LogTurnHeader } from '../logText';
 import type { HoverStore } from '../scene/hoverStore';
 import type { CardKey, ReplayStream } from '../types';
+import { matchingRows, searchActions } from '../replayActions';
+import { ActionSearch } from './ActionSearch';
 
 export const MANUAL_SCROLL_HOLD_MS = 2000;
 /** Height of the sticky turn header (rows scroll under it). */
@@ -122,10 +124,15 @@ interface ReplayLogProps {
   /** Back link at the current position, applied when a card link is clicked. */
   returnHashNow?: () => string;
   onSeek: (seq: number) => void;
+  onMatch: (seq: number) => void;
 }
 
-export function ReplayLog({ stream, seq, hover, cardReturnHash, returnHashNow, onSeek }: ReplayLogProps) {
-  const items = useMemo<LogItem[]>(() => buildLogItems(stream), [stream]);
+export function ReplayLog({ stream, seq, hover, cardReturnHash, returnHashNow, onSeek, onMatch }: ReplayLogProps) {
+  const [query, setQuery] = useState('');
+  const all = useMemo(() => buildLogItems(stream), [stream]);
+  const items = useMemo(() => searchActions(stream, all, query), [stream, all, query]);
+  const searching = Boolean(query.trim());
+  const matches = useMemo(() => (searching ? matchingRows(items) : []), [searching, items]);
   const groups = useMemo(() => groupItems(items), [items]);
   const keyByName = useMemo(() => {
     const map = new Map<string, CardKey>();
@@ -136,6 +143,7 @@ export function ReplayLog({ stream, seq, hover, cardReturnHash, returnHashNow, o
   // The active row is the newest event row at or before the playhead.
   let activeRow = -1;
   for (let i = activeIndex; i >= 0; i -= 1) {
+    if (searching && items[i].seq !== seq) break;
     if (items[i].type === 'event') {
       activeRow = i;
       break;
@@ -146,19 +154,27 @@ export function ReplayLog({ stream, seq, hover, cardReturnHash, returnHashNow, o
   const markManual = useCallback(() => {
     lastManual.current = performance.now();
   }, []);
+  const jump = useCallback(
+    (target: number) => {
+      lastManual.current = -Infinity;
+      onMatch(target);
+    },
+    [onMatch],
+  );
 
   useEffect(() => {
-    if (activeRow < 0 || performance.now() - lastManual.current < MANUAL_SCROLL_HOLD_MS) return;
     const host = scroller.current;
-    const node = host?.querySelector<HTMLElement>('[data-active="true"]');
-    if (!host || !node) return;
+    if (!host) return;
+    if (activeRow < 0 || performance.now() - lastManual.current < MANUAL_SCROLL_HOLD_MS) return;
+    const node = host.querySelector<HTMLElement>('[data-active="true"]');
+    if (!node) return;
     // Only scroll when the row is out of view: scrollIntoView forces a full layout pass.
     const view = host.getBoundingClientRect();
     const row = node.getBoundingClientRect();
     if (row.top < view.top + STICKY_HEADER_PX || row.bottom > view.bottom) {
       node.scrollIntoView?.({ block: 'nearest' });
     }
-  }, [activeRow]);
+  }, [activeRow, items]);
 
   const showPreview = (event: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
     const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-card-name]');
@@ -181,41 +197,52 @@ export function ReplayLog({ stream, seq, hover, cardReturnHash, returnHashNow, o
     if (anchor && !(next && anchor.contains(next))) hover.clear(`log:${anchor.dataset.cardName ?? ''}`);
   };
 
-  if (!items.length) {
-    return <p className="empty-state">No actions were logged for this game.</p>;
-  }
   return (
-    <div
-      className="replay-log"
-      ref={scroller}
-      onWheel={markManual}
-      onTouchStart={markManual}
-      onPointerDown={markManual}
-      onMouseOver={showPreview}
-      onMouseOut={hidePreview}
-      onFocus={showPreview}
-      onBlur={hidePreview}
-      onClickCapture={(event) => {
-        const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-card-name]');
-        if (anchor && returnHashNow) {
-          anchor.setAttribute('href', cardRouteHash(anchor.dataset.cardName ?? '', returnHashNow()));
-        }
-        hover.set(null);
-      }}
-    >
-      <ol className="replay-log-list" aria-label="Actions">
-        {groups.map((group) => (
-          <LogGroup
-            key={group.key}
-            items={group.items}
-            firstIndex={group.firstIndex}
-            activeIndex={activeRow >= group.firstIndex && activeRow < group.firstIndex + group.items.length ? activeRow : -1}
-            playerSeat={stream.player_seat}
-            cardReturnHash={cardReturnHash}
-            onSeek={onSeek}
-          />
-        ))}
-      </ol>
-    </div>
+    <>
+      <ActionSearch
+        query={query}
+        onChange={(value) => {
+          setQuery(value);
+          lastManual.current = -Infinity;
+          if (scroller.current) scroller.current.scrollTop = 0;
+        }}
+        matches={matches}
+        seq={seq}
+        onSeek={jump}
+      />
+      <div
+        className="replay-log"
+        ref={scroller}
+        onWheel={markManual}
+        onTouchStart={markManual}
+        onPointerDown={markManual}
+        onMouseOver={showPreview}
+        onMouseOut={hidePreview}
+        onFocus={showPreview}
+        onBlur={hidePreview}
+        onClickCapture={(event) => {
+          const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-card-name]');
+          if (anchor && returnHashNow) {
+            anchor.setAttribute('href', cardRouteHash(anchor.dataset.cardName ?? '', returnHashNow()));
+          }
+          hover.set(null);
+        }}
+      >
+        {!items.length && <p className="empty-state">{searching ? 'No matching actions.' : 'No actions were logged for this game.'}</p>}
+        <ol className="replay-log-list" aria-label="Actions">
+          {groups.map((group) => (
+            <LogGroup
+              key={group.key}
+              items={group.items}
+              firstIndex={group.firstIndex}
+              activeIndex={activeRow >= group.firstIndex && activeRow < group.firstIndex + group.items.length ? activeRow : -1}
+              playerSeat={stream.player_seat}
+              cardReturnHash={cardReturnHash}
+              onSeek={searching ? jump : onSeek}
+            />
+          ))}
+        </ol>
+      </div>
+    </>
   );
 }

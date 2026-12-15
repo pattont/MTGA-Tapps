@@ -8,6 +8,7 @@
  */
 import {
   CanvasTexture,
+  Color,
   MeshBasicMaterial,
   MeshStandardMaterial,
   NoColorSpace,
@@ -27,9 +28,9 @@ import {
   resolvedImageCache,
   scryfallRateLimiter,
 } from '../images';
-import { createFeltCanvas, createSleeveCanvas } from '../materials';
+import { createCarbonCanvas, createFeltCanvas, createRailCanvas, createSleeveCanvas } from '../materials';
 import { FELT_COLORS, SLEEVE_COLORS } from '../prefs';
-import type { FeltColor, SleeveColor } from '../prefs';
+import type { FeltColor, SleeveColor, TableBorder, TableStyle } from '../prefs';
 import type { CardKey, ReplayCard } from '../types';
 import {
   createCardAlphaCanvas,
@@ -403,9 +404,9 @@ export class TextureStore {
     return this.cached(`unknown:${color}`, () => new CanvasTexture(createUnknownCanvas(palette.hex, palette.accent)));
   }
 
-  felt(color: FeltColor): Texture {
-    return this.cached(`felt:${color}`, () => {
-      const texture = new CanvasTexture(createFeltCanvas(FELT_COLORS[color].hex));
+  private felt(hex: string): Texture {
+    return this.cached(`felt:${hex}`, () => {
+      const texture = new CanvasTexture(createFeltCanvas(hex));
       texture.wrapS = RepeatWrapping;
       texture.wrapT = RepeatWrapping;
       // Sharp at the tilted camera: mipmaps plus anisotropy (set with the cards').
@@ -414,6 +415,30 @@ export class TextureStore {
       texture.repeat.set(4, 2.5);
       return texture;
     });
+  }
+
+  borderMaterial(finish: TableBorder): MeshStandardMaterial | null {
+    if (finish === 'none') return null;
+    const id = `border:${finish}`;
+    let material = this.plainMaterials.get(id) as MeshStandardMaterial | undefined;
+    if (!material) {
+      if (finish === 'wood') {
+        material = new MeshStandardMaterial({
+          map: this.cached('rail', () => new CanvasTexture(createRailCanvas())),
+          roughness: 0.64,
+        });
+      } else if (finish === 'black') {
+        material = new MeshStandardMaterial({ color: '#090a0b', roughness: 0.92 });
+      } else {
+        material = new MeshStandardMaterial({
+          map: this.cached('carbon', () => new CanvasTexture(createCarbonCanvas())),
+          roughness: 0.55,
+          metalness: 0.22,
+        });
+      }
+      this.plainMaterials.set(id, material);
+    }
+    return material;
   }
 
   /** Linear-space helper masks (alpha, shadow, rings). */
@@ -447,11 +472,19 @@ export class TextureStore {
   }
 
   /** Felt cloth material for one color (lit, so the table shows the light falloff). */
-  feltMaterial(color: FeltColor): MeshStandardMaterial {
-    const id = `felt:${color}`;
+  feltMaterial(color: FeltColor, style: TableStyle): MeshStandardMaterial {
+    const id = `felt:${style}:${color}`;
     let material = this.plainMaterials.get(id) as MeshStandardMaterial | undefined;
     if (!material) {
-      material = new MeshStandardMaterial({ map: this.felt(color), roughness: 0.95, metalness: 0 });
+      const hex = FELT_COLORS[color].hex;
+      material = new MeshStandardMaterial({ color: hex, roughness: 0.95, metalness: 0 });
+      if (style === 'textured') {
+        // Tint one neutral tile for all ten colors. Compensate for its base
+        // brightness in linear space so switching to Smooth keeps the hue.
+        const neutral = '#c0c0c0';
+        material.color.multiplyScalar(1 / new Color(neutral).r);
+        material.map = this.felt(neutral);
+      }
       this.plainMaterials.set(id, material);
     }
     return material;

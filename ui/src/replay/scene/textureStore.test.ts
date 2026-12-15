@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { card } from '../fixtures/streamBuilder';
 import { ImageLookupError, ImageQueue, resolvedImageCache, scryfallRateLimiter } from '../images';
+import { createSceneKit } from './kit';
 import { TextureStore, UNKNOWN_CARD, VISIBLE_PRIORITY } from './textureStore';
 
 const cards = {
@@ -115,6 +116,40 @@ describe('TextureStore', () => {
     expect(store.face('a2')).not.toBe(placeholder);
     store.dispose();
     vi.useRealTimers();
+  });
+
+  it('caches the carbon weave and matte black separately and releases them with the scene', () => {
+    const store = new TextureStore(cards);
+    expect(store.borderMaterial('none')).toBeNull();
+    expect(store.borderMaterial('wood')?.map).toBeTruthy();
+    const carbon = store.borderMaterial('carbon')!;
+    const black = store.borderMaterial('black')!;
+    expect(store.borderMaterial('carbon')).toBe(carbon);
+    expect(carbon.map).toBeTruthy();
+    expect(black.map).toBeNull();
+    const releaseWeave = vi.spyOn(carbon.map!, 'dispose');
+    const releaseBlack = vi.spyOn(black, 'dispose');
+    store.dispose();
+    expect(releaseWeave).toHaveBeenCalledOnce();
+    expect(releaseBlack).toHaveBeenCalledOnce();
+  });
+
+  it('shares the felt grain, skips it on smooth tables and keeps full-resolution sleeves', () => {
+    const store = new TextureStore(cards);
+    const textured = store.feltMaterial('teal', 'textured');
+    expect(textured.map).toBeTruthy();
+    expect(store.feltMaterial('espresso', 'textured').map).toBe(textured.map);
+    expect(store.feltMaterial('teal', 'smooth').map).toBeNull();
+    const size = { width: 512, height: 716 };
+    const back = store.sleeve('copper');
+    expect(back.image).toMatchObject(size);
+    expect(store.unknown('ivory').image).toMatchObject(size);
+    expect(store.pileTopMaterial('copper').map).toBe(back);
+    const kit = createSceneKit(store);
+    expect(kit.shadowMaterial.map).toBe(store.helper('shadow'));
+    expect(kit.hoverShadowMaterial.map).toBe(store.helper('hoverShadow'));
+    kit.dispose();
+    store.dispose();
   });
 
   it('survives a StrictMode release/retain and disposes after the last release', async () => {

@@ -40,14 +40,14 @@ def game(tmp_path, monkeypatch):
     return db_path, load_replay_fixture(db_path, RECORDED)
 
 
-def _build_prompt(db_path, game_id, question=None, budget=12000, level=None):
+def _build_prompt(db_path, game_id, question=None, budget=16000, level=None):
     return ai_prompts.build_game_prompt(
         db_path,
         game_id,
         question,
         budget_tokens=budget,
         chars_per_token=3.8,
-        max_tokens=1500,
+        max_tokens=16000,
         level=level,
     )
 
@@ -99,18 +99,16 @@ def test_level_six_over_budget_does_not_fit(game):
     assert "no draws by turn" in prompt.cut_text
 
 
-def test_budgets():
-    assert ai_prompts.budget_for("game", local=False, context_tokens=4096, chars_per_token=3.8) == (
-        12000,
-        1500,
+@pytest.mark.parametrize("kind,local_reply", [("game", 1000), ("sideboard", 800), ("losses", 1000)])
+def test_budgets(kind, local_reply):
+    assert ai_prompts.budget_for(kind, local=False, context_tokens=4096, chars_per_token=3.8) == (
+        16000,
+        16000,
     )
-    assert ai_prompts.budget_for("game", local=True, context_tokens=4096, chars_per_token=3.8) == (
-        2696,
-        1000,
-    )
-    assert ai_prompts.budget_for("game", local=True, context_tokens=8192, chars_per_token=3.8)[
-        0
-    ] == (8192 - 1400)
+    for context in (4096, 8192):
+        assert ai_prompts.budget_for(
+            kind, local=True, context_tokens=context, chars_per_token=3.8
+        ) == (context - 1400, local_reply)
 
 
 def test_no_display_name_is_ever_inserted(game):
@@ -420,14 +418,14 @@ def _sideboard_db(tmp_path, monkeypatch, matches=None, opponent_name=OPPONENT_NA
     return db_path
 
 
-def _sideboard_prompt(db_path, budget=6000, level=None, target="Lifegain"):
+def _sideboard_prompt(db_path, budget=16000, level=None, target="Lifegain"):
     return ai_prompts.build_sideboard_prompt(
         db_path,
         SIDEBOARD_DECK,
         target,
         budget_tokens=budget,
         chars_per_token=3.8,
-        max_tokens=800,
+        max_tokens=16000,
         level=level,
     )
 
@@ -437,7 +435,7 @@ def test_the_sideboard_prompt_holds_both_lists_and_their_cards(tmp_path, monkeyp
     prompt = _sideboard_prompt(db_path)
     user = prompt.user
     assert prompt.system == ai_prompts.SYSTEM_SIDEBOARD and prompt.fits
-    assert prompt.cut_level == 0 and prompt.max_tokens == 800
+    assert prompt.cut_level == 0 and prompt.max_tokens == 16000
     # Every main-deck and sideboard line with its count.
     assert "YOUR MAIN DECK (30)\n4 Llanowar Elves; 2 Cut Down; 2 Requiting Hex; 22 Forest" in user
     assert "YOUR SIDEBOARD (5)\n3 Duress; 2 Pick Your Poison" in user
@@ -527,13 +525,13 @@ def test_a_name_left_in_the_sideboard_free_text_stops_it(tmp_path, monkeypatch):
         )
     deck = f"{OPPONENT_NAME} Crusher"
     prompt = ai_prompts.build_sideboard_prompt(
-        db_path, deck, "Lifegain", budget_tokens=6000, chars_per_token=3.8, max_tokens=800
+        db_path, deck, "Lifegain", budget_tokens=16000, chars_per_token=3.8, max_tokens=16000
     )
     assert "Your deck: Opponent Crusher" in prompt.user
     monkeypatch.setattr(name_scrub, "scrub", lambda text, **_names: text)
     with pytest.raises(name_scrub.NameLeft):
         ai_prompts.build_sideboard_prompt(
-            db_path, deck, "Lifegain", budget_tokens=6000, chars_per_token=3.8, max_tokens=800
+            db_path, deck, "Lifegain", budget_tokens=16000, chars_per_token=3.8, max_tokens=16000
         )
 
 
@@ -637,7 +635,7 @@ def _losses_db(tmp_path, monkeypatch, losses=12, wins=4, opponent_name=OPPONENT_
     return db_path
 
 
-def _losses_prompt(db_path, n=10, opponent=None, budget=6000, level=None, deck=LOSSES_DECK):
+def _losses_prompt(db_path, n=10, opponent=None, budget=16000, level=None, deck=LOSSES_DECK):
     return ai_prompts.build_losses_prompt(
         db_path,
         deck,
@@ -645,7 +643,7 @@ def _losses_prompt(db_path, n=10, opponent=None, budget=6000, level=None, deck=L
         n,
         budget_tokens=budget,
         chars_per_token=3.8,
-        max_tokens=1000,
+        max_tokens=16000,
         level=level,
     )
 
@@ -666,7 +664,7 @@ def test_the_losses_prompt_letters_the_newest_losses(tmp_path, monkeypatch):
     prompt = _losses_prompt(db_path)
     user = prompt.user
     assert prompt.system == ai_prompts.SYSTEM_LOSSES and prompt.fits and prompt.cut_level == 0
-    assert prompt.max_tokens == 1000
+    assert prompt.max_tokens == 16000
     blocks = [block for block in user.split("\n\n") if block.startswith("Game ")]
     assert [block.split(" ", 2)[1] for block in blocks] == list("ABCDEFGHIJ")
     newest = _newest_losses(db_path, 10)
@@ -975,3 +973,74 @@ def test_the_losses_prompt_has_no_curve_without_a_list_or_costs(tmp_path, monkey
     user = _losses_prompt(db_path).user
     assert "Mana curve" not in user
     assert "Your record with it: 4-12 in 16 games.\nThe 10 most recent losses" in user
+
+
+@pytest.mark.parametrize("raw", ["Explorer_Ladder", "Pioneer_Ladder"])
+def test_pioneer_game_prompt(game, raw):
+    db_path, game_id = game
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE matches SET format=?, best_of=1", (raw,))
+    assert "Format: Pioneer Best-of-1 (Ranked)" in _build_prompt(db_path, game_id).user
+
+
+def test_pioneer_in_sideboard_and_losses_prompts(tmp_path, monkeypatch):
+    for kind, build_db, build_prompt in (
+        ("sideboard", _sideboard_db, _sideboard_prompt),
+        ("losses", _losses_db, _losses_prompt),
+    ):
+        folder = tmp_path / kind
+        folder.mkdir()
+        db = build_db(folder, monkeypatch)
+        with sqlite3.connect(db) as conn:
+            conn.execute("UPDATE matches SET format='Explorer_Ladder'")
+        prompt = build_prompt(db).user
+        assert "Pioneer" in prompt and "Explorer" not in prompt
+
+
+@pytest.mark.parametrize("size", [100, 250])
+def test_fifty_turn_game_with_a_large_deck(game, size):
+    """Keep a busy log intact when possible, and keep the deck and final turn after cuts."""
+    from mtga_tracker import dashboard
+
+    db, game_id = game
+    detail = dashboard.game_detail(db, game_id)
+    brawl = size == 100
+    detail["game"].update(total_turns=50, format_label="Brawl" if brawl else "Historic")
+    detail["player"].update(deck_size=size, commanders=["Test Commander"] if brawl else [])
+    main = 99 if brawl else 250
+    rows = [("deck", f"Distinct Card {i}", 1) for i in range(1, main + 1)]
+    # Repeat turns 5–8 from the fixture, preserving the opening and alternating seats.
+    original = detail["timeline"]
+    detail["timeline"] = [
+        dict(row, turn_number=turn)
+        for turn in range(1, 51)
+        for row in original
+        if row["turn_number"] == (turn if turn <= 4 else 5 + (turn - 5) % 4)
+    ]
+    budget, cap = ai_prompts.budget_for(
+        "game", local=False, context_tokens=4096, chars_per_token=3.8
+    )
+
+    def build(chars_per_token):
+        return ai_prompts.game_prompt_from_detail(
+            detail,
+            rows,
+            None,
+            budget_tokens=ai_prompts.hosted_user_budget("game", budget, chars_per_token),
+            chars_per_token=chars_per_token,
+            max_tokens=cap,
+        )
+
+    full = build(3.8)
+    assert 12000 < ai_prompts.tokens_for(full.input_chars, 3.8) <= 16000
+    assert full.fits and full.cut_level == 0
+    compact = build(2.1)
+    assert compact.fits and compact.cut_level > 0
+    assert ai_prompts.tokens_for(compact.input_chars, 2.1) <= budget
+    for prompt in (full, compact):
+        assert f"Main ({main}):" in prompt.user
+        main_line = next(line for line in prompt.user.splitlines() if line.startswith("Main ("))
+        assert main_line.split(": ", 1)[1].split("; ") == [f"1 {name}" for _, name, _ in rows]
+        assert ("Commander: Test Commander" in prompt.user) == brawl
+        assert prompt.scope["total_turns"] == 50
+        assert "T1 Opp" in prompt.user and "T50 You" in prompt.user

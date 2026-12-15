@@ -572,7 +572,13 @@ class OverlayManager:
     #: Flags the running overlay understands from a second launch (its
     #: single-instance guard hands the arguments over and the second copy
     #: exits): open the ⚙ flyout, show, hide.
-    REQUESTS = {"open-settings": "--open-settings", "show": "--show", "hide": "--hide"}
+    REQUESTS = {
+        "open-settings": "--open-settings",
+        "show": "--show",
+        "hide": "--hide",
+        "preview": "--preview",
+        "end-preview": "--end-preview",
+    }
 
     def send(self, request: str) -> bool:
         """Ask the running overlay to do something (from the tracker's menu)."""

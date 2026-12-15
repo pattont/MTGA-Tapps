@@ -15,7 +15,7 @@ const SHARE = {
 describe('gameRecap', () => {
   it('reads the kept hand, the life by turn, the timeline, their cards and the note', () => {
     const recap = gameRecap(recapDetail(), SHARE);
-    expect(recap.hand).toEqual({ kept: ['Forest', 'Llanowar Elves', 'Swamp', 'Cut Down', 'Forest', 'Mosswood Dreadknight'], label: 'Kept 6 after one mulligan' });
+    expect(recap.hand).toEqual({ kept: recapDetail().opening_hand, label: 'Kept 6 after one mulligan' });
     expect(recap.images).toEqual({ Forest: 'https://cards.scryfall.io/forest.jpg' });
     expect(recap.life).toEqual([
       { turn: 0, you: 20, opp: 20 },

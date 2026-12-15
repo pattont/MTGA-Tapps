@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { HOVER_CARD_WIDTH, RAIL_BOOST, cardImageUrl, rootLook } from './App';
+import { CardTooltip } from './components/CardTooltip';
+import { previewGame } from './preview';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { RAIL_BOOST, rootLook } from './App';
 import { OpponentPanel } from './components/OpponentPanel';
 import { OpponentRail } from './components/OpponentRail';
 import { opponentOf } from './opponentModel';
@@ -10,9 +12,6 @@ import type { LayoutInfo, OpponentCard, OverlayPayload, Settings } from './types
 import { FRESH_MS, useFreshPlays } from './useFreshPlays';
 
 export { FRESH_MS };
-
-/** Height of the opponent hover card: the card image plus its two lines. */
-const HOVER_CARD_HEIGHT = Math.round((HOVER_CARD_WIDTH * 680) / 488) + 58;
 
 /** The panel's natural height: every block at its own height and the card
     list unscrolled. The panel itself fills the window, so (unlike the deck
@@ -52,7 +51,8 @@ interface HoverCard {
 export function OpponentApp() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [layout, setLayout] = useState<LayoutInfo>({ layout: 'rail', pinned: true, panelOpen: false, visible: true, dock: 'right' });
-  const [payload, setPayload] = useState<OverlayPayload | null>(null);
+  const [livePayload, setPayload] = useState<OverlayPayload | null>(null);
+  const payload = layout.preview ? previewGame : livePayload;
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [hover, setHover] = useState<HoverCard | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -150,12 +150,6 @@ export function OpponentApp() {
     });
   }, []);
 
-  const hoverStyle = useMemo(() => {
-    if (!hover) return undefined;
-    const viewport = typeof window !== 'undefined' ? window.innerHeight : 600;
-    return { top: `${Math.max(2, Math.min(hover.top, viewport - HOVER_CARD_HEIGHT - 2))}px` };
-  }, [hover]);
-
   if (!settings) return <div ref={rootRef} class="root" />;
 
   const dock = layout.dock === 'left' ? 'left' : 'right';
@@ -192,14 +186,12 @@ export function OpponentApp() {
           />
           <div class={`gutter side-${side}`}>
             {hover ? (
-              <div class="hover" style={hoverStyle} role="tooltip">
-                <img class="card-img" src={cardImageUrl(hover.card.name)} alt="" draggable={false} onError={(event) => ((event.currentTarget as HTMLImageElement).style.display = 'none')} />
-                <b>{hover.card.name}</b>
+              <CardTooltip name={hover.card.name} rowTop={hover.top}>
                 <div class="r">
                   <span>{hover.card.type}</span>
                   <span>{hover.card.count > 1 ? `Played ×${hover.card.count}` : 'Played'}</span>
                 </div>
-              </div>
+              </CardTooltip>
             ) : null}
           </div>
         </>

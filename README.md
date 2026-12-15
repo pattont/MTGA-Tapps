@@ -202,6 +202,11 @@ A small always-on-top window docked beside Arena, on from the first launch.
 Turn it off (or back on) from **Settings → In-game overlay** or the
 menu-bar icon.
 
+With the overlay running, choose **Preview overlay** in **Settings → In-game overlay**
+to try the panels and styles with sample cards, even without Arena. You can drag
+the overlay and customize it. Stop the preview from Settings, or let it end after
+a minute or when you return to Arena. Sample cards never enter your game history.
+
 ### The rail
 
 <table>
@@ -219,7 +224,7 @@ The arrow opens the panel; the ⚙ opens the settings beside the rail.
 
 <img src="docs/images/overlay-bar.png" alt="The overlay's bar: Deck and Opponent buttons, land odds, library and today's record" width="480">
 
-**Settings → In-game overlay → When minimized** swaps the rails for one small bar.
+**Settings → In-game overlay → Minimized appearance** swaps the rails for one small bar.
 It starts in the bottom-left corner and snaps flush to the top, bottom, left or
 right edge of the screen when you drop it near one; anywhere else it floats. Its **Deck** and **Opponent** buttons show
 and hide the two panels, and the Opponent button carries their colours and deck
@@ -264,7 +269,7 @@ shows them, without the sideboard, flood meter or today's record.
 <img src="docs/images/opponent-overlay-panel.png" alt="The overlay's opponent panel: their deck, your record against it and the cards they have played" width="302">
 
 A second panel sits on the other edge of the screen, up only during games.
-**Settings → In-game overlay → Panels** picks what the overlay shows: **Both**
+**Settings → In-game overlay → Which panels do you want?** picks what the overlay shows: **Both**
 panels (the default), **My deck** alone, or **Opponent** alone, for players who
 find their own deck list too busy. Open, it shows the opponent's deck (their
 commander in Brawl, a guess from your own past games when Deck AI has named
@@ -411,8 +416,30 @@ moment in the replay.
 
 ![Replay list with game results and Recorded badges](docs/images/replay-list.png)
 
-Scrub by turn, step through actions, inspect cards on the table, and choose
-table and sleeve colors in Replay Options. **Bookmark** (or the **B** key)
+Hover over the timeline to preview a turn, time and action. Click to jump
+there, or drag the playhead. Search **Actions** for a card name or a step
+such as combat. **Enter** pauses at the next match, **Shift+Enter** goes
+back one match and **Esc** clears the search.
+
+Use **Next combat** in Actions or press **C** to pause at the next attack.
+The shortcut works with Actions collapsed. If an older game only recorded
+a block or combat damage, Replay jumps to that event.
+
+Blue sparkles above the timeline mark turns from your latest saved **AI
+Coach** review. Hover or focus a marker for a preview of the advice. Click
+it to pause at the start of that turn. Replay Options can hide these markers.
+Opening a replay never starts an AI request.
+
+Step through actions, inspect cards on the table, and choose table and
+sleeve colors in Replay Options. **Textured** gives the felt a finer grain and
+**Smooth** removes the grain. Both use sharper sleeves, tighter shadows and
+a thin wood border by default. Under **Border**, choose **Wood**, **Black**,
+**Carbon fiber** or **None**. None extends the felt to the edges of the table.
+**Restore original colors** restores your previous felt and sleeve colors
+while keeping your current table style and border. These choices carry over
+to exported videos.
+
+**Bookmark** (or the **B** key)
 marks the moment on screen with an optional short note: each bookmark is a gold
 pin on the bar under the table that jumps there when clicked, and the game
 page and the Review page list a game's bookmarks with a link back to each. **Recorded** games use structured
@@ -422,9 +449,17 @@ browser; some games without enough saved events have no replay.
 
 ![Recorded replay on the table with action log and playback controls](docs/images/replay-player.png)
 
-**Export video** renders an MP4 locally in the browser. Choose the range,
-speed, pacing, size and quality, and include the action log beside the table
-if you want it. The game is not uploaded.
+**Export video** renders an MP4 locally in the browser. Export the whole
+game, start from the current moment or choose **Custom clip**. To make a
+clip, pick the start and end events from the lists or move the playhead
+and click **Set here** for each. Both events are included. The estimated
+length includes a three-second hold on the last event. If the clip exceeds
+20 minutes, shorten it or increase the speed.
+
+Choose the pacing, size and quality, and include the action log beside the
+table if you want it. Playback controls lock during rendering. Finishing or
+cancelling returns you to the same spot and resumes playback if it was
+playing. The game stays on your computer.
 
 ![Replay video export options](docs/images/replay-export.png)
 

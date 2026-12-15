@@ -25,6 +25,7 @@ levels, 0 to 6); at level 6 over budget ``fits`` is False and the request is
 refused as too long.
 """
 
+import math
 import re
 import sqlite3
 from collections import OrderedDict
@@ -45,12 +46,9 @@ LOCAL_REPLY_RESERVE = 1000
 #: About the system message's size in tokens, kept out of a local budget.
 LOCAL_SYSTEM_RESERVE = 400
 
-#: (cloud input budget, cloud reply cap, local reply cap) by kind.
-_BUDGETS = {
-    "game": (12000, 1500, 1000),
-    "losses": (6000, 1000, 1000),
-    "sideboard": (6000, 800, 800),
-}
+#: Independent input and output limits for every hosted Coach feature.
+HOSTED_COACH_TOKENS = 16_000
+_LOCAL_REPLY_TOKENS = {"game": 1000, "losses": 1000, "sideboard": 800}
 
 SYSTEM_GAME = """You review one game of Magic: The Gathering Arena for the player who played it ("You"). The opponent is "Opponent".
 You get the game's record as the tracker saw it: decklists, hands, draws, a turn-by-turn log, life totals and card rules text.
@@ -131,13 +129,19 @@ def budget_for(
     kind's fixed budget; a local one its context less the reply and the
     system message."""
     del chars_per_token  # the budget is in tokens; the caller measures with it
-    cloud_input, cloud_reply, local_reply = _BUDGETS[kind]
+    local_reply = _LOCAL_REPLY_TOKENS[kind]
     if not local:
-        return cloud_input, cloud_reply
+        return HOSTED_COACH_TOKENS, HOSTED_COACH_TOKENS
     return (
         max(0, int(context_tokens) - LOCAL_REPLY_RESERVE - LOCAL_SYSTEM_RESERVE),
         local_reply,
     )
+
+
+def hosted_user_budget(kind: str, budget: int, chars_per_token: float) -> int:
+    """Builders measure the user message alone. Reserve the system message first."""
+    system = {"game": SYSTEM_GAME, "losses": SYSTEM_LOSSES, "sideboard": SYSTEM_SIDEBOARD}[kind]
+    return max(0, budget - math.ceil(len(system) / max(0.5, chars_per_token or 3.8)))
 
 
 def tokens_for(chars: int, chars_per_token: float) -> int:
@@ -1010,7 +1014,9 @@ __all__ = [
     "SYSTEM_SIDEBOARD",
     "Prompt",
     "NameLeft",
+    "HOSTED_COACH_TOKENS",
     "budget_for",
+    "hosted_user_budget",
     "build_game_prompt",
     "build_losses_prompt",
     "build_sideboard_prompt",

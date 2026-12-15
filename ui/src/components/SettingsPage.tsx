@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bot, CalendarClock, Gamepad2, Radio, Tag } from 'lucide-react';
+import { Bot, CalendarClock, Eye, Gamepad2, Radio, Square, Tag } from 'lucide-react';
 import { STREAM_KIT_ROUTE_HASH } from '../routes';
+import { fetchOverlay } from '../stream/api';
+import { usePoll } from '../stream/usePoll';
 import { BackupCard } from './BackupCard';
 import { DeckRenameRules } from './DeckRenameRules';
 import { RESET_ROUTE } from './ResetPage';
@@ -13,6 +15,7 @@ import {
   saveDeckNamesEnabled,
   saveStartupSettings,
   startCollectionExport,
+  previewOverlay,
   setOverlayEnabled,
   setOverlayMinimized,
   setOverlayPanels,
@@ -747,7 +750,7 @@ export function SettingsPage({
               <StatusBadge tone="off">Not in this build</StatusBadge>
             )
           }
-          description="Your library and draw odds, and what your opponent has played, in small panels beside Arena. It reads only this tracker, never the game."
+          description="Show deck information over Arena using data from Tapps Tracker."
         >
           {settingsBody(overlay, (loaded) => (
             <OverlayDetails
@@ -1227,12 +1230,95 @@ function UpdatesForm({
   );
 }
 
-/** Settings → In-game overlay → Panels: there is no "neither", that is the switch in the title. */
 const OVERLAY_PANEL_CHOICES: Array<{ value: OverlayPanels; label: string; note: string }> = [
-  { value: 'both', label: 'Both', note: 'Your deck on one edge, your opponent on the other' },
-  { value: 'deck', label: 'My deck', note: 'Your library, draw odds and land drops' },
-  { value: 'opponent', label: 'Opponent', note: 'Their cards and likely deck, nothing of yours' },
+  { value: 'both', label: 'Both panels', note: 'See your remaining cards and draw odds alongside the cards your opponent has played.' },
+  { value: 'deck', label: 'My deck only', note: 'See which cards are left and your chances of drawing each card or a land.' },
+  { value: 'opponent', label: 'Opponent only', note: 'See their cards, their likely deck and your record against it.' },
 ];
+
+function PanelDiagram({ panels }: { panels: OverlayPanels }) {
+  return (
+    <svg className="overlay-panel-diagram" aria-hidden="true" viewBox="0 0 88 54" fill="none">
+      <rect x="1" y="1" width="86" height="52" rx="6" fill="var(--panel)" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M24 27h40M36 1l2 6h12l2-6M36 53l2-6h12l2 6" stroke="currentColor" opacity=".48" />
+      {[16, 31].map((y) => <g key={y} opacity=".5">{[31, 41, 51].map((x) => <rect key={x} x={x} y={y} width="6" height="8" rx="1" fill="currentColor" />)}</g>)}
+      {[5, 67].map((x, index) => (
+        <g key={x} transform={`translate(${x},7)`} opacity={panels === (index ? 'deck' : 'opponent') ? 0 : 1}>
+          <rect width="16" height="40" rx="2" fill="var(--accent)" />
+          <path d="M3 5h10M3 11h7m2 0h1M3 16h7m2 0h1M3 21h7m2 0h1M3 26h7m2 0h1M3 31h7m2 0h1M3 36h7m2 0h1" stroke="var(--panel)" strokeWidth="1.5" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function OverlayPreview({ busy }: { busy: boolean }) {
+  const [active, setActive] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const previewing = useRef(false);
+  const etag = useRef<string | null>(null);
+  // The shell also detects games independently while this tab is hidden.
+  usePoll(async (signal) => {
+    const result = await fetchOverlay(etag.current, signal);
+    if (result && !signal.aborted) {
+      etag.current = result.etag;
+      const { tracker, state } = result.payload;
+      if (tracker.state === 'live' || state?.game_active) {
+        previewing.current = false;
+        setActive(false);
+        setError('');
+      }
+    }
+    return 2000;
+  }, active);
+  useEffect(() => () => {
+    if (previewing.current) void previewOverlay(false).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    // The native shell also expires the preview if this tab disappears.
+    const timer = window.setTimeout(() => {
+      previewing.current = false;
+      setActive(false);
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+
+  async function toggle() {
+    setPending(true);
+    setError('');
+    try {
+      await previewOverlay(!active);
+      etag.current = null;
+      previewing.current = !active;
+      setActive(!active);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : 'Could not change the preview.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <span className="overlay-preview">
+      <span id="overlay-preview-hint">
+        {error || (active ? 'Ends after a minute, when a game starts or when you return to Arena.' : 'Try a sample game without opening Arena.')}
+      </span>
+      <button
+        className="deck-export-button"
+        type="button"
+        aria-describedby="overlay-preview-hint"
+        data-active={active}
+        disabled={pending || busy}
+        onClick={() => void toggle()}
+      >
+        {active ? <Square aria-hidden="true" size={15} fill="currentColor" /> : <Eye aria-hidden="true" size={16} />}
+        {active ? 'Stop preview' : 'Preview overlay'}
+      </button>
+    </span>
+  );
+}
 
 function OverlayDetails({
   overlay,
@@ -1258,7 +1344,7 @@ function OverlayDetails({
   const state = !overlay.available
     ? { tone: 'off', text: 'Release builds ship the overlay. From a checkout, run scripts/build_overlay.sh first.' }
     : overlay.running
-      ? { tone: 'on', text: 'Running now. It shows itself when Arena is up.' }
+      ? { tone: 'on', text: 'Overlay is running. It appears automatically when you open Arena.' }
       : overlay.enabled
         ? { tone: 'stopped', text: 'Not running right now. It starts with the tracker next time.' }
         : { tone: 'off', text: 'Nothing runs. Turn it on to launch it now and with the tracker from then on.' };
@@ -1267,7 +1353,8 @@ function OverlayDetails({
     <div className={overlay.available ? 'feature-body overlay-body-split' : 'feature-body'}>
       <p className={`feature-status feature-status-${state.tone}`} role="status">
         <span aria-hidden="true" className="feature-dot" />
-        {state.text}
+        <span>{state.text}</span>
+        {overlay.available && overlay.running && <OverlayPreview busy={busy} />}
         {overlay.available && overlay.enabled && !overlay.running ? (
           <button className="deck-export-button" disabled={busy} type="button" onClick={onStart}>
             Start now
@@ -1276,11 +1363,13 @@ function OverlayDetails({
       </p>
       {overlay.available ? (
         <fieldset className="collection-export-formats overlay-panels" disabled={busy}>
-          <legend className="collection-export-legend">Panels</legend>
+          <legend className="collection-export-legend">Which panels do you want?</legend>
+          <p className="overlay-choice-help">Pick the panels you can open during a game. Change them anytime.</p>
           <div className="collection-export-choices overlay-panel-choices">
             {OVERLAY_PANEL_CHOICES.map((choice) => (
               <label key={choice.value} className="collection-export-choice">
                 <input type="radio" name="overlay-panels" value={choice.value} checked={panels === choice.value} onChange={() => onPanels(choice.value)} />
+                <PanelDiagram panels={choice.value} />
                 <span className="collection-export-choice-text">
                   <span className="collection-export-choice-label">{choice.label}</span>
                   <span className="collection-export-choice-note">{choice.note}</span>

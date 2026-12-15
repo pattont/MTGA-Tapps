@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSampleStream } from '../fixtures/sampleStream';
+import { formatClock } from '../logText';
 import { PlaybackClock } from '../player';
 import { PREFS_STORAGE_KEY } from '../prefs';
 import ReplayPage from './ReplayPage';
@@ -72,6 +74,128 @@ describe('ReplayPage', () => {
     expect(counter()).toBe(at(0));
     expect(screen.getByText('Recorded')).toHaveAttribute('title', expect.stringContaining('full detail'));
     expect(document.title).toBe('Tapps Tracker – Replay');
+  });
+
+  it('jumps to the next attack from Actions or C, pauses and stops at the last combat', async () => {
+    await renderPage();
+    const button = screen.getByRole('button', { name: 'Next combat' });
+    const attack = rel(stream.events.findIndex(event => event.kind === 'attack'));
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search actions' }), { key: 'c' });
+    expect(counter()).toBe(at(0));
+    fireEvent.click(screen.getByRole('button', { name: /Play/ }));
+    fireEvent.click(button);
+    expect(counter()).toBe(attack);
+    expect(screen.getByRole('button', { name: /Play/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'c' });
+    expect(counter()).toBe(attack);
+    fireEvent.keyDown(window, { key: 'Home' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide actions' }));
+    fireEvent.keyDown(window, { key: 'C' });
+    expect(counter()).toBe(attack);
+  });
+
+  it('shows the newest saved Coach moments by turn and allows hiding just the markers', async () => {
+    const moments = [{ turn: 4, title: 'First choice' }, { turn: 4, title: 'Second choice' }, { turn: 100, title: 'Outside' }];
+    const reviews = [{ reply: { moments } }, { reply: { moments: [{ turn: 1, title: 'Old advice' }] } }];
+    const requests = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') throw new Error('Replay must never request a review');
+      if (url === '/api/ai-review/status') return Response.json({ enabled: true, features: { game: true } });
+      if (url === '/api/ai-review?kind=game&game_id=game-1') return Response.json({ ready: true, reviews });
+      if (url.startsWith('/api/replay?id=')) return Response.json(stream);
+      return new Response('', { status: 404 });
+    });
+    vi.stubGlobal('fetch', requests);
+    await renderPage();
+    const marker = await screen.findByRole('button', { name: /AI Coach, turn 4, First choice · Second choice/ });
+    expect(screen.getAllByRole('button', { name: /AI Coach, turn/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /Play/ }));
+    fireEvent.click(marker);
+    expect(counter()).toBe(rel(stream.events.findIndex(e => e.kind === 'turn' && e.turn === 4)));
+    expect(screen.getByRole('button', { name: /Play/ })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Replay Options' }));
+    const toggle = screen.getByRole('checkbox', { name: /Show AI Coach/ });
+    fireEvent.click(toggle);
+    expect(marker).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY)!)).toMatchObject({ coachMarkers: false });
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: /AI Coach, turn 4/ })).toBeInTheDocument();
+    expect(requests.mock.calls.filter(([url]) => url.startsWith('/api/ai-review')).map(([url]) => url)).toEqual([
+      '/api/ai-review/status', '/api/ai-review?kind=game&game_id=game-1',
+    ]);
+    expect(requests.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('skips the saved review read and controls when Game review is off', async () => {
+    const requests = vi.fn(async (url: string) => {
+      if (url === '/api/ai-review/status') return Response.json({ enabled: true, features: { game: false } });
+      return Response.json(stream);
+    });
+    vi.stubGlobal('fetch', requests);
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Replay Options' }));
+    expect(screen.queryByText(/Show AI Coach/)).not.toBeInTheDocument();
+    expect(requests.mock.calls.filter(([url]) => url.startsWith('/api/ai-review')).map(([url]) => url)).toEqual(['/api/ai-review/status']);
+  });
+
+  it('finds spells by name and silent combat steps, pausing and wrapping in either direction', async () => {
+    await renderPage();
+    const search = screen.getByRole('searchbox', { name: 'Search actions' });
+    const change = (value: string) => fireEvent.change(search, { target: { value } });
+    change('  llanowar ELVES ');
+    expect(counter()).toBe(at(0));
+    fireEvent.click(screen.getByRole('button', { name: /Play/ }));
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(counter()).toBe(rel(stream.events.findIndex(e => e.kind === 'stack_push' && e.card === 'a1002')));
+    expect(screen.getByRole('button', { name: /Play/ })).toBeInTheDocument();
+    change('combat');
+    expect(screen.getByText(/Combat · Declare attack/)).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: 'Enter', shiftKey: true });
+    expect(screen.getByText('3/3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next match' }));
+    expect(screen.getByText('1/3')).toBeInTheDocument();
+    expect(counter()).toBe(rel(stream.events.findIndex(e => e.kind === 'phase' && e.phase === 'Phase_Combat')));
+    change('no matches here');
+    expect(screen.getByText('No matching actions.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next match' })).toBeDisabled();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(screen.getByText('Opponent passes')).toBeInTheDocument();
+  });
+
+  it('lets the player set clip bounds from the timeline, then locks playback until Cancel', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Export video' }));
+    fireEvent.change(screen.getByLabelText('Range'), { target: { value: 'clip' } });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.click(screen.getByRole('button', { name: 'Set clip end here' }));
+    expect(screen.getByLabelText('End')).toHaveValue(String(START + 1));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByRole('progressbar')).toHaveFocus();
+    for (const area of ['.replay-header', '.replay-controls', '.replay-log-panel', '.replay-canvas-wrap']) {
+      expect(document.querySelector(area)).toHaveAttribute('inert');
+    }
+    fireEvent.keyDown(window, { key: 'End' });
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(counter()).toBe(at(0));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(counter()).toBe(at(1));
+    expect(document.querySelector('.replay-controls')).not.toHaveAttribute('inert');
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(counter()).toBe(last);
+  });
+
+  it('releases playback when a browser can encode video but cannot draw the table', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Export video' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByText(/Video export needs a working WebGL table/)).toBeInTheDocument();
+    expect(document.querySelector('.replay-controls')).not.toHaveAttribute('inert');
   });
 
   it('restores the document title on unmount', async () => {
@@ -176,6 +300,31 @@ describe('ReplayPage', () => {
     expect(screen.getByRole('button', { name: /Play/ })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('uses the final timestamp even with an opening deal', async () => {
+    await renderPage();
+    fireEvent.keyDown(window, { key: 'End' });
+    const end = formatClock(stream.events[total - 1].t);
+    expect(screen.getByText(`${end} / ${end}`)).toBeInTheDocument();
+  });
+
+  it('keeps the current position when Go to turn is blank', async () => {
+    await renderPage();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.submit(screen.getByPlaceholderText('Go to turn…').closest('form')!);
+    expect(counter()).toBe(at(1));
+  });
+
+  it('lets Space toggle a focused option without starting playback', async () => {
+    await renderPage();
+    fireEvent.keyDown(window, { key: 't' });
+    const mirror = screen.getByRole('checkbox', { name: /Mirror opponent/ });
+    const checked = (mirror as HTMLInputElement).checked;
+    mirror.focus();
+    await userEvent.keyboard(' ');
+    expect((mirror as HTMLInputElement).checked).toBe(!checked);
+    expect(screen.getByRole('button', { name: /Play/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('shows the ending screen at the last event and clears it when scrubbing back', async () => {
     await renderPage();
     expect(screen.queryByRole('dialog', { name: 'Game result' })).toBeNull();
@@ -244,6 +393,46 @@ describe('ReplayPage', () => {
       vi.advanceTimersByTime(1);
     });
     expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores only the original colors and leaves the border and table style alone', async () => {
+    const colors = { felt: 'blue', playerSleeve: 'gold', opponentSleeve: 'forest' };
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ ...colors, speed: 2 }));
+    await renderPage();
+    fireEvent.keyDown(window, { key: 't' });
+    const options = within(screen.getByRole('dialog', { name: 'Replay Options' }));
+    const button = (name: string) => options.getByRole('button', { name });
+    expect(button('Textured')).toHaveAttribute('aria-pressed', 'true');
+    for (const name of ['Felt: Deep Teal', 'Your sleeves: Ivory', 'Opponent sleeves: Copper', 'Top-down', 'None']) {
+      fireEvent.click(button(name));
+    }
+    expect(button('Felt: Deep Teal')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Smooth'));
+    expect(button('Smooth')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Restore original colors'));
+    expect(button('None')).toHaveAttribute('aria-pressed', 'true');
+    expect(JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}')).toMatchObject({
+      ...colors, tableStyle: 'smooth', tableBorder: 'none', camera: 'topdown', speed: 2,
+    });
+  });
+
+  it('falls back from retired styles and remembers a borderless table', async () => {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ tableStyle: 'classic', tableBorder: 'wide', felt: 'sage' }));
+    await renderPage();
+    fireEvent.keyDown(window, { key: 't' });
+    const options = within(screen.getByRole('dialog', { name: 'Replay Options' }));
+    const button = (name: string) => options.getByRole('button', { name });
+    expect(button('Wood')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Carbon fiber'));
+    expect(JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}').tableBorder).toBe('carbon');
+    expect(options.queryByRole('button', { name: /Classic|Wide wood/ })).not.toBeInTheDocument();
+    expect(button('Textured')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('None'));
+    fireEvent.click(button('Smooth'));
+    expect(button('None')).toHaveAttribute('aria-pressed', 'true');
+    expect(JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}')).toMatchObject({
+      tableStyle: 'smooth', tableBorder: 'none', felt: 'sage',
+    });
   });
 
   it('persists Replay Options choices', async () => {

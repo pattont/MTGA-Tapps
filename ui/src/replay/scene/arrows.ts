@@ -11,7 +11,6 @@ import { shownExits } from '../effects';
 import type { EffectSource, ObjectMarks } from '../effects';
 import type { BoardState } from '../reducer';
 import { seatNumber } from './labels';
-import { RAIL_WIDTH } from './cameraFit';
 
 /** Where an arrow starts or ends. */
 export type ArrowEnd =
@@ -190,7 +189,7 @@ export function seatAnchor(
   playerSeat: number,
   out: { x: number; y: number; z: number } = { x: 0, y: 0, z: 0 },
 ): { x: number; y: number; z: number } {
-  const y = layout.table.depth / 2 + RAIL_WIDTH / 2;
+  const y = layout.table.depth / 2 + layout.table.railWidth / 2;
   out.x = 0;
   out.y = seat === playerSeat ? -y : y;
   out.z = 0.06;

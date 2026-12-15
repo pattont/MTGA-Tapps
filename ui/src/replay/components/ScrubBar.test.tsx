@@ -22,6 +22,41 @@ function setup() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('ScrubBar', () => {
+  it('previews the exact moment a click would seek without moving or pausing playback', () => {
+    const { clock, track } = setup();
+    const preview = () => track.querySelector('.replay-scrub-preview');
+    fireEvent.pointerMove(track, { clientX: 0 });
+    expect(preview()).toHaveTextContent(/Turn 1 · 0:\d\d.*Opponent/);
+    const index = stream.events.findIndex(e => e.kind === 'note' && e.log?.text === 'Opponent passes');
+    const clientX = 200 * (index - first) / (total - 1);
+    fireEvent.pointerMove(track, { clientX });
+    expect(preview()).toHaveTextContent('Opponent passes');
+    expect(clock.seek).not.toHaveBeenCalled();
+    expect(clock.pause).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(track);
+    expect(preview()).toBeNull();
+    fireEvent.pointerMove(track, { clientX });
+    fireEvent.pointerDown(track, { button: 0, clientX, pointerId: 1 });
+    expect(preview()).toBeNull();
+    expect(clock.seek).toHaveBeenCalledWith(stream.events[index].seq);
+  });
+
+  it('keeps pointer focus quiet until keyboard navigation or focus leaves the bar', () => {
+    const { track } = setup();
+    const clickTrack = () => {
+      fireEvent.pointerDown(track, { button: 0, clientX: 20, pointerId: 1 });
+      fireEvent.pointerUp(track, { clientX: 20, pointerId: 1 });
+    };
+    clickTrack();
+    expect(track).toHaveFocus();
+    expect(track).toHaveAttribute('data-pointer-focus');
+    fireEvent.keyDown(track, { key: 'ArrowRight' });
+    expect(track).not.toHaveAttribute('data-pointer-focus');
+    clickTrack();
+    fireEvent.blur(track);
+    expect(track).not.toHaveAttribute('data-pointer-focus');
+  });
+
   it('never lets the browser start a selection or a drag-and-drop from the bar', () => {
     const { track } = setup();
     expect(fireEvent.pointerDown(track, { button: 0, clientX: 20, pointerId: 1 })).toBe(false);

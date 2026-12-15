@@ -7,6 +7,8 @@
 import { colorComboLabel } from '../../colorCombos';
 import { commanderText } from '../../commanderNames';
 import { gameFileBase, safeFileBase, type FileNameFacts } from '../../share/fileName';
+import { openingEndIndex } from '../scrub';
+import type { Clip } from './videoRange';
 import { holdMs } from '../player';
 import type { Pacing, PlaybackSpeed } from '../player';
 import type { ReplayEvent, ReplayStream } from '../types';
@@ -25,6 +27,8 @@ export interface VideoPlanOptions {
   fromIndex?: number;
   toIndex?: number;
   tailSeconds?: number;
+  /** Keep a selected clip start visible even when the next event has the same timestamp. */
+  showFirstFrame?: boolean;
 }
 
 export interface VideoPlan {
@@ -59,6 +63,7 @@ export function buildVideoPlan(events: readonly ReplayEvent[], opts: VideoPlanOp
       const exact = (holdMs(gap, opts.pacing, opts.speed) / 1000) * fps + carry;
       count = Math.floor(exact);
       carry = exact - count;
+      if (opts.showFirstFrame && i === fromIndex && count === 0) count = 1;
     }
     for (let k = 0; k < count; k += 1) {
       if (frames.length >= MAX_EXPORT_FRAMES) {
@@ -97,9 +102,13 @@ export function streamFileFacts(stream: Pick<ReplayStream, 'seats' | 'player_sea
  * `<your deck>-vs-<their deck or colours>-<date>.mp4`.
  */
 export function exportFileName(
-  stream: Pick<ReplayStream, 'seats' | 'player_seat' | 'game'>,
-  options: { hideOpponentName?: boolean; fileBase?: string | null } = {},
+  stream: ReplayStream,
+  options: { hideOpponentName?: boolean; fileBase?: string | null; clip?: Clip | null } = {},
 ): string {
   const base = safeFileBase(options.fileBase) ?? gameFileBase(streamFileFacts(stream), options.hideOpponentName ?? false);
+  if (options.clip) {
+    const first = openingEndIndex(stream.events);
+    return `${base}-clip-${options.clip.fromIndex - first + 1}-${options.clip.toIndex - first + 1}.mp4`;
+  }
   return `${base}.mp4`;
 }

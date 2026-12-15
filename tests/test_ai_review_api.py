@@ -207,7 +207,7 @@ def test_no_provider_answers_409(game, provider):
 
 def test_too_long_answers_422(game, provider, monkeypatch):
     db_path, game_id = game
-    monkeypatch.setitem(ai_prompts._BUDGETS, "game", (10, 1500, 1000))
+    monkeypatch.setattr(ai_prompts, "HOSTED_COACH_TOKENS", 10)
     status, payload = _post(db_path, "/api/ai-review/start", {"kind": "game", "game_id": game_id})
     assert status == 422 and payload["error_code"] == "too_long"
     status, payload = _post(
@@ -285,7 +285,7 @@ def test_a_reply_is_stored_with_its_usage(game, provider):
     [sent] = provider.requests
     assert sent["body"]["stream"] is True
     assert sent["body"]["messages"][0]["role"] == "system"
-    assert sent["body"]["max_completion_tokens"] == 1500
+    assert sent["body"]["max_completion_tokens"] == 16000
     assert PLAYER_NAME not in json.dumps(sent["body"])
     assert OPPONENT_NAME not in json.dumps(sent["body"])
     status, listed = _get(db_path, f"/api/ai-review?kind=game&game_id={game_id}")
@@ -458,7 +458,7 @@ def test_a_sideboard_estimate_carries_its_evidence(matchup, monkeypatch):
     monkeypatch.setattr(socket, "create_connection", refuse)
     estimate = ai_review_api.estimate_payload(matchup, SB_BODY)
     assert estimate["kind"] == "sideboard" and estimate["fits"] is True
-    assert estimate["max_tokens"] == 800
+    assert estimate["max_tokens"] == estimate["budget_tokens"] == 16000
     assert estimate["evidence"] == {"bo3_matches": 2, "post_games": 2, "games": 5, "cards_seen": 3}
     assert estimate["plan_group"] == "Lifegain"
     status, preview = ai_review_api.handle_post(
@@ -507,7 +507,7 @@ def test_a_suggested_plan_is_stored_and_listed_by_deck_and_group(matchup, provid
     assert "decklist" not in scope and "opponent_cards" not in scope
     assert _usage_rows(matchup) == [("sideboard", "openai", "gpt-test-mini", 1, 2900, 700)]
     [sent] = provider.requests
-    assert sent["body"]["max_completion_tokens"] == 800
+    assert sent["body"]["max_completion_tokens"] == 16000
     assert PLAYER_NAME not in json.dumps(sent["body"])
     assert OPPONENT_NAME not in json.dumps(sent["body"])
     # Listed by deck and group (the group without regard to case), and nowhere else.
@@ -642,7 +642,7 @@ def test_a_losses_estimate_says_what_it_reads(losses, monkeypatch):
     monkeypatch.setattr(socket, "create_connection", refuse)
     estimate = ai_review_api.estimate_payload(losses, LOSSES_BODY)
     assert estimate["kind"] == "losses" and estimate["fits"] is True
-    assert estimate["max_tokens"] == 1000 and estimate["budget_tokens"] == 6000
+    assert estimate["max_tokens"] == estimate["budget_tokens"] == 16000
     assert estimate["losses"] == {
         "n": 5,
         "losses_sent": 5,
@@ -679,7 +679,7 @@ def test_a_losses_review_is_stored_and_listed_by_deck_and_opponent(losses, provi
     assert len(scope["game_ids"]) == 5 and scope["losses_total"] == 12
     assert _usage_rows(losses) == [("losses", "openai", "gpt-test-mini", 1, 2900, 700)]
     [sent] = provider.requests
-    assert sent["body"]["max_completion_tokens"] == 1000
+    assert sent["body"]["max_completion_tokens"] == 16000
     assert PLAYER_NAME not in json.dumps(sent["body"])
     assert OPPONENT_NAME not in json.dumps(sent["body"])
     # Listed for every opponent, with the losses it read; not for one opponent deck.
@@ -711,3 +711,212 @@ def test_the_matchup_variant_sends_the_opponent_and_is_saved_under_it(losses, pr
     assert [row["id"] for row in listed["reviews"]] == [review["id"]]
     _status, every = _get(losses, LOSSES_LIST)
     assert every["reviews"] == []
+
+
+# Issue 70. Exercise the real prompt, provider adapter, usage log and review store.
+@pytest.mark.parametrize(
+    "fixture,model,payload,answer",
+    [
+        ("game", "claude-opus-5-5", None, REPLY),
+        ("matchup", "claude-sonnet-5-5", SB_BODY, SB_REPLY),
+        ("losses", "claude-haiku-5-5", LOSSES_BODY, LOSSES_REPLY),
+    ],
+)
+@pytest.mark.parametrize("outcome", ["thinking", "partial", "complete"])
+def test_claude_coach_reply(request, monkeypatch, fixture, model, payload, answer, outcome):
+    from mtga_tracker import ai_prices
+
+    if fixture == "game":
+        db, game_id = request.getfixturevalue(fixture)
+        payload = {"kind": "game", "game_id": game_id}
+    else:
+        db = request.getfixturevalue(fixture)
+    _settings(
+        {"DECK_LLM_PROVIDER": "claude", "DECK_LLM_CLAUDE_MODEL": model, "CLAUDE_API_KEY": FAKE_KEY}
+    )
+    calls = []
+    complete = outcome == "complete"
+
+    def respond(url, body, headers, timeout, cancel):
+        calls.append(body)
+        blocks = [{"type": "thinking", "thinking": "private"}]
+        if complete:
+            blocks.append({"type": "text", "text": json.dumps(answer)})
+        elif outcome == "partial":
+            blocks.append({"type": "text", "text": '{"answer": "unfinished'})
+        return {
+            "content": blocks,
+            "stop_reason": "end_turn" if complete else "max_tokens",
+            "usage": {
+                "input_tokens": 5392,
+                "output_tokens": 4592 if complete else body["max_tokens"],
+            },
+        }
+
+    monkeypatch.setattr(deck_llm, "_post", respond)
+    price = ai_prices.ModelPrice(1, 5, None, None, None, None, None, "models.dev", "")
+    monkeypatch.setattr(ai_prices, "price_for", lambda *args: price)
+    estimate = ai_review_api.estimate_payload(db, payload)
+    job = _wait(ai_review_api.start_job(db, payload))
+    (call,) = calls
+    with sqlite3.connect(db) as conn:
+        rows = conn.execute("SELECT status, reply_json FROM ai_reviews").fetchall()
+        usage = conn.execute("SELECT output_tokens, ok, cost_usd FROM ai_usage").fetchall()
+    if complete:
+        assert job["state"] == "done"
+        assert len(rows) == 1 and rows[0][0] == "structured" and "private" not in rows[0][1]
+    else:
+        assert job["state"] == "error" and job["error_code"] == "output_limit"
+        assert "max_tokens" in job["error"] and "charge" in job["error_hint"]
+        assert rows == []
+    assert call["max_tokens"] == estimate["max_tokens"] == 16000
+    assert call["output_config"] == {"effort": "low"}
+    tokens = 4592 if complete else 16000
+    assert usage == [(tokens, int(complete), pytest.approx((5392 + tokens * 5) / 1e6))]
+    assert estimate["cost"]["at_most_usd"] == pytest.approx(
+        (estimate["input_tokens"] + 16000 * 5) / 1e6
+    )
+    assert estimate["cost"]["about_usd"] > (estimate["input_tokens"] + 4000 * 5) / 1e6
+
+
+@pytest.mark.parametrize("provider_key", [p.key for p in deck_llm.PROVIDERS])
+@pytest.mark.parametrize(
+    "fixture,response",
+    [
+        ("game", "limit"),
+        ("game", "partial"),
+        ("game", "refused"),
+        ("game", "complete"),
+        ("matchup", "complete"),
+        ("losses", "complete"),
+    ],
+)
+def test_coach_provider_contract(request, monkeypatch, provider_key, fixture, response):
+    """Each adapter must preserve usage, avoid saving prefixes and respect its retry policy."""
+    import io
+
+    if fixture == "game":
+        db, game_id = request.getfixturevalue(fixture)
+        payload, answer = {"kind": "game", "game_id": game_id}, REPLY
+    else:
+        db = request.getfixturevalue(fixture)
+        payload, answer = (
+            (SB_BODY, SB_REPLY) if fixture == "matchup" else (LOSSES_BODY, LOSSES_REPLY)
+        )
+    info = deck_llm.get_provider_info(provider_key)
+    model = info.default_model or "local-test"
+    _settings(
+        {
+            "DECK_LLM_PROVIDER": provider_key,
+            info.model_setting: model,
+            info.api_key_setting: FAKE_KEY,
+        }
+    )
+    estimate = ai_review_api.estimate_payload(db, payload)
+    caps = []
+    text = {"complete": json.dumps(answer), "partial": '{"verdict":"cut off'}.get(response, "")
+    index = {"complete": 0, "refused": 1}.get(response, 2)
+
+    def fake_open(req, timeout, cancel):
+        body = json.loads(req.data)
+        if provider_key == "gemini":
+            assert f"/models/{model}:" in req.full_url
+        else:
+            assert body["model"] == model
+        if provider_key == "claude":
+            caps.append(body["max_tokens"])
+            reply = {
+                "content": [
+                    {"type": "thinking", "thinking": "private"},
+                    {"type": "text", "text": text},
+                ],
+                "stop_reason": ("end_turn", "refusal", "max_tokens")[index],
+                "usage": {"input_tokens": 150, "output_tokens": 400},
+            }
+        elif provider_key == "gemini":
+            caps.append(body["generationConfig"]["maxOutputTokens"])
+            reply = {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [{"thought": True, "text": "private"}, {"text": text}]
+                        },
+                        "finishReason": ("STOP", "SAFETY", "MAX_TOKENS")[index],
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 150,
+                    "thoughtsTokenCount": 100,
+                    "candidatesTokenCount": 300,
+                },
+            }
+        else:
+            assert body["stream"]
+            caps.append(body["max_tokens" if info.local else "max_completion_tokens"])
+            usage = {
+                "prompt_tokens": 150,
+                "completion_tokens": 400,
+                "total_tokens": 550,
+                "completion_tokens_details": {"reasoning_tokens": 100},
+            }
+            if provider_key == "grok":
+                usage["completion_tokens"] = 300
+            choice = {
+                "delta": {"content": text, "reasoning_content": "private"},
+                "finish_reason": ("stop", "content_filter", "length")[index],
+            }
+            if provider_key == "openai" and response == "refused":
+                # A streamed refusal can end with an ordinary stop.
+                choice["delta"]["refusal"] = "Declined"
+                choice["finish_reason"] = "stop"
+            chunks = [{"choices": [choice]}, {"choices": [], "usage": usage}]
+            stream = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+            return io.BytesIO((stream + "data: [DONE]\n\n").encode())
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(deck_llm, "_open", fake_open)
+    job = _wait(ai_review_api.start_job(db, payload))
+    assert caps[0] == estimate["max_tokens"]
+    if info.local:
+        expected = [800 if fixture == "matchup" else 1000]
+        room = estimate["context_tokens"] - estimate["input_tokens"]
+        if response == "limit" and room > expected[0]:
+            expected.append(min(room, 4000))
+    else:
+        assert estimate["budget_tokens"] == 16000
+        expected = [16000]
+    assert caps == expected
+    ok = response == "complete"
+    if ok:
+        assert job["state"] == "done" and job["review"]["status"] == "structured"
+    else:
+        assert job["state"] == "error"
+        assert job["error_code"] == ("refused" if response == "refused" else "output_limit")
+        assert ("charge" in job["error_hint"]) == (not info.local)
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT count(*) FROM ai_reviews").fetchone() == (int(ok),)
+        assert conn.execute("SELECT ok, input_tokens, output_tokens FROM ai_usage").fetchall() == [
+            (int(ok), 150 * len(expected), 400 * len(expected))
+        ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<think>unfinished",
+        "<think>done</think>",
+        '{"verdict":"unfinished',
+        '```json\n{"moments":[{"turn":1}',
+    ],
+)
+def test_local_model_unfinished_even_with_normal_stop(game, monkeypatch, text):
+    db, game_id = game
+    _settings({"DECK_LLM_PROVIDER": "ollama", "DECK_LLM_OLLAMA_MODEL": "test"})
+    reply = {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}
+    monkeypatch.setattr(deck_llm, "_post_stream", lambda *args: reply)
+    job = _wait(ai_review_api.start_job(db, {"kind": "game", "game_id": game_id}))
+    assert job["state"] == "error" and job["error_code"] == "incomplete"
+    assert "charge" not in job["error_hint"]
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT ok FROM ai_usage").fetchall() == [(0,)]
+        assert conn.execute("SELECT count(*) FROM ai_reviews").fetchone() == (0,)

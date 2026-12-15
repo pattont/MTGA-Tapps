@@ -100,9 +100,11 @@ function stubSettings({
       { id: 'llama3.1:8b', label: 'llama3.1:8b' },
     ],
     overlay: { enabled: false, available: true, running: false, binary: '/tmp/overlay', log: '/tmp/overlay.log', error: null } as Record<string, unknown>,
+    liveGame: false,
   };
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url);
+    if (path === '/api/overlay') return json({ tracker: { state: state.liveGame ? 'live' : 'idle' }, state: null });
     if (init?.method === 'POST' && path === '/api/settings/buy-on-paper') {
       state.buyOnPaper = { ...state.buyOnPaper, ...JSON.parse(String(init.body)) };
       return json({ buy_on_paper: state.buyOnPaper });
@@ -352,12 +354,45 @@ describe('Settings page layout', () => {
     expect(await screen.findByText('Up to date', { selector: '.settings-badge' })).toBeInTheDocument();
   });
 
+  it('starts and stops a sample preview without changing panel settings', async () => {
+    const api = stubSettings();
+    Object.assign(api.state.overlay, { enabled: true, running: true, panels: 'both' });
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
+    expect(card.querySelectorAll('.overlay-panel-diagram')).toHaveLength(3);
+    const preview = within(card).getByRole('button', { name: 'Preview overlay' });
+    expect(preview).toHaveAccessibleDescription(/sample game without opening Arena/);
+    await user.click(preview);
+    await waitFor(() => expect(api.state.overlay.request).toBe('preview'));
+    await user.click(within(card).getByRole('radio', { name: /^My deck only/ }));
+    await waitFor(() => expect(api.state.overlay.panels).toBe('deck'));
+    expect(preview).toHaveAccessibleDescription(/after a minute/);
+    expect(preview).toHaveAttribute('data-active', 'true');
+    await user.click(within(card).getByRole('button', { name: 'Stop preview' }));
+    await waitFor(() => expect(api.state.overlay.request).toBe('end-preview'));
+    expect(preview).toHaveAttribute('data-active', 'false');
+    expect(api.state.overlay.panels).toBe('deck');
+  });
+
+  it('clears the stop button when a game is detected before the deck is available', async () => {
+    const api = stubSettings();
+    Object.assign(api.state.overlay, { enabled: true, running: true });
+    api.state.liveGame = true;
+    render(<SettingsPage />);
+    const preview = await screen.findByRole('button', { name: 'Preview overlay' });
+    await userEvent.setup().click(preview);
+    await waitFor(() => expect(api.fetchMock).toHaveBeenCalledWith('/api/overlay', expect.anything()));
+    await waitFor(() => expect(preview).toHaveAccessibleName('Preview overlay'));
+    expect(preview).toHaveAttribute('data-active', 'false');
+  });
+
   it('chooses which overlay panels show: both, my deck, or the opponent alone', async () => {
     const api = stubSettings();
     const user = userEvent.setup();
     render(<SettingsPage />);
     const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
-    const panels = within(card).getByRole('group', { name: 'Panels' });
+    const panels = within(card).getByRole('group', { name: 'Which panels do you want?' });
     // A tracker from before the choice reports none: both panels.
     expect(within(panels).getByRole('radio', { name: /^Both/ })).toBeChecked();
     expect(within(card).getByText('Deck panel')).toBeInTheDocument();
@@ -379,7 +414,7 @@ describe('Settings page layout', () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
     const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
-    const chooser = within(card).getByRole('group', { name: 'When minimized' });
+    const chooser = within(card).getByRole('group', { name: 'Minimized appearance' });
     const rail = within(chooser).getByRole('radio', { name: /^Rail/ });
     const bar = within(chooser).getByRole('radio', { name: /^Bar/ });
     // A tracker from before the choice reports none: the rail.
@@ -389,7 +424,7 @@ describe('Settings page layout', () => {
     const pictures = Array.from(chooser.querySelectorAll('img')).map((image) => image.getAttribute('src'));
     expect(pictures).toEqual(['/overlay/minimized-rail.png', '/overlay/minimized-bar.png', '/overlay/minimized-minimal.png']);
     // It comes after Panels in the card.
-    const panels = within(card).getByRole('group', { name: 'Panels' });
+    const panels = within(card).getByRole('group', { name: 'Which panels do you want?' });
     expect(panels.compareDocumentPosition(chooser) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await user.click(bar);
@@ -417,7 +452,7 @@ describe('Settings page layout', () => {
     api.state.overlay.minimized = 'bar';
     const first = render(<SettingsPage />);
     const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
-    const chooser = within(card).getByRole('group', { name: 'When minimized' });
+    const chooser = within(card).getByRole('group', { name: 'Minimized appearance' });
     expect(within(chooser).getByRole('radio', { name: /^Bar/ })).toBeChecked();
     // With choices to show, the card is two halves: Panels and the hotkeys, then the pictures.
     expect(card.querySelector('.feature-body')).toHaveClass('overlay-body-split');
@@ -427,7 +462,7 @@ describe('Settings page layout', () => {
     render(<SettingsPage />);
     const bare = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
     await within(bare).findByText(/Release builds ship the overlay/);
-    expect(within(bare).queryByRole('group', { name: 'When minimized' })).toBeNull();
+    expect(within(bare).queryByRole('group', { name: 'Minimized appearance' })).toBeNull();
     expect(bare.querySelector('.feature-body')).not.toHaveClass('overlay-body-split');
   });
 

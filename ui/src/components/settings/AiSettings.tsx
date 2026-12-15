@@ -1157,11 +1157,11 @@ function ModelPriceTable({
         {fromXai ? `; xAI's own model list for Grok` : ''}), looked up when you pick a model
         {when ? `; last looked up ${when}` : ''}.
         {typical
-          ? ` A typical review is about ${typical.input_tokens.toLocaleString()} tokens in and ${typical.expected_output.toLocaleString()} out.`
+          ? ` A typical review uses about ${typical.input_tokens.toLocaleString()} input tokens and ${typical.expected_output.toLocaleString()} visible answer tokens.`
           : ''}
         {chosenPrice?.calibrated ? ` For ${chosen} it is measured from your own game reviews.` : ''}
         {chosenPrice?.counts_reasoning
-          ? ` ${chosen} also thinks before answering, which ${name} bills as output, so a review can cost more.`
+          ? ` The estimate for ${chosen} includes thinking tokens, which ${name} bills as output.`
           : ''}
         {freeTier ? ` ${FREE_TIER_TEXT}.` : ''} Your provider&apos;s bill is what counts.
       </p>

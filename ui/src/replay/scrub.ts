@@ -35,26 +35,20 @@ export function scrubSegments(stream: ReplayStream): ScrubSegment[] {
   const total = events.length;
   if (!total) return [];
   const first = openingEndIndex(events);
-  const span = Math.max(1, total - first);
+  const count = total - first;
   if (!stream.turns.length) {
     return [{ key: 'pregame', turn: null, seat: null, start: 0, end: 1, firstSeq: events[first].seq }];
   }
-  const starts = stream.turns.map((turn) => Math.max(first, indexAtSeq(events, turn.first_seq)));
-  const segments: ScrubSegment[] = stream.turns.map((turn, i) => ({
+  // indexAtFraction rounds to the nearest event. Change colors at that same midpoint.
+  const starts = stream.turns.map((turn) => fractionOfIndex(indexAtSeq(events, turn.first_seq) - first - 0.5, count));
+  return stream.turns.map((turn, i) => ({
     key: `turn:${turn.turn}:${i}`,
     turn: turn.turn,
     seat: turn.seat,
-    start: 0,
-    end: 0,
+    start: starts[i],
+    end: starts[i + 1] ?? 1,
     firstSeq: turn.first_seq,
   }));
-  segments.forEach((segment, i) => {
-    const from = starts[i] - first;
-    const to = (i + 1 < segments.length ? starts[i + 1] : total) - first;
-    segment.start = from / span;
-    segment.end = to / span;
-  });
-  return segments;
 }
 
 /** Keys of turn segments whose tick label fits at least `minPx` after the previous shown one. */

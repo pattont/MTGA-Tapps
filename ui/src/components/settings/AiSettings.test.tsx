@@ -53,7 +53,7 @@ function aiSettings(overrides: Partial<AiSettings> = {}): AiSettings {
       source: 'models.dev',
       error: null,
       running: false,
-      typical: { input_tokens: 3000, expected_output: 800, reasoning_allowance: 600, max_tokens: 1500 },
+      typical: { input_tokens: 3000, expected_output: 800, reasoning_allowance: 600, max_tokens: 16000 },
       models: {
         openai: {
           'gpt-6-luna': price(0.1, 0.5, {
@@ -287,7 +287,7 @@ describe('Settings → AI', () => {
     ]);
     expect(within(row('gpt-6-luna')).getByText('default')).toBeInTheDocument();
     expect(within(row('gpt-6-luna')).getByText('$0.10 / $0.50')).toBeInTheDocument();
-    expect(within(row('gpt-6-luna')).getByText('about 0.1¢, at most 0.3¢')).toBeInTheDocument();
+    expect(within(row('gpt-6-luna')).getByText('about 0.1¢, at most 0.4¢')).toBeInTheDocument();
     expect(within(row('gpt-5-mini')).getByText('about 0.4¢')).toBeInTheDocument();
     // No price found: tokens only, and the provider's own pricing page.
     expect(within(row('gpt-6-luna-preview')).getByText('no price found')).toBeInTheDocument();

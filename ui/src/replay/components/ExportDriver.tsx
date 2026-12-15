@@ -4,8 +4,7 @@
  * before the frame), drives one fixed-step animation frame through R3F's
  * `advance`, renders the table, redraws the DOM overlays with Canvas 2D on
  * top of it (frameComposer) and hands the frame to the MP4 encoder. Runs as
- * fast as the machine allows, never in real time, and restores the clock
- * when it is done or cancelled.
+ * fast as the machine allows, never in real time, on the export's own clock.
  */
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useRef } from 'react';
@@ -18,6 +17,7 @@ import { createMp4Encoder, estimateBytes } from '../export/mp4Encoder';
 import type { VideoFormat, VideoQuality } from '../export/mp4Encoder';
 import { exportFileName } from '../export/videoPlan';
 import type { VideoPlan } from '../export/videoPlan';
+import { clipLog, type Clip } from '../export/videoRange';
 import { buildLogItems } from '../logText';
 import type { LogItem } from '../logText';
 import type { PlaybackClock } from '../player';
@@ -28,6 +28,7 @@ import type { ScreenPoint } from '../scene/projection';
 export interface ExportJob {
   id: number;
   plan: VideoPlan;
+  clip: Clip | null;
   /** Video width to aim for (the stage, plus the log column, is scaled up to it, at most 3×). */
   targetWidth: number;
   /** Draw the actions log beside the table (else the current action is a caption). */
@@ -75,7 +76,7 @@ export interface ExportDriverProps extends ExportHandle, Omit<FrameSource, 'stre
 const ART_TIMEOUT_MS = 30_000;
 /** Frames between progress reports and a yield to the browser. */
 const REPORT_EVERY = 5;
-/** Longest wait for the canvas to commit a new board before the frame is drawn anyway. */
+/** Longest wait for the canvas to commit a new board before the export stops. */
 const COMMIT_TIMEOUT_MS = 2_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -115,7 +116,7 @@ export function ExportDriver(props: ExportDriverProps) {
     const run = async () => {
       if (!total) throw new Error('Nothing to export.');
       const layout = frameLayout(size.width, size.height, job.targetWidth, job.includeLog);
-      logItems.current = job.includeLog ? buildLogItems(stream) : null;
+      logItems.current = job.includeLog ? (job.clip ? clipLog(stream, job.clip) : buildLogItems(stream)) : null;
       const canvas = document.createElement('canvas');
       canvas.width = layout.width;
       canvas.height = layout.height;
@@ -141,27 +142,30 @@ export function ExportDriver(props: ExportDriverProps) {
       // closing hold repeats the board from before the game ended.
       const boardCommitted = async () => {
         const deadline = performance.now() + COMMIT_TIMEOUT_MS;
-        while (latest.current.state.seq !== clock.snapshot.seq && performance.now() < deadline) await sleep(0);
+        while (!cancelled && latest.current.state.seq !== clock.snapshot.seq) {
+          if (performance.now() >= deadline) throw new Error('The table took too long to draw a frame. Try exporting again.');
+          await sleep(0);
+        }
       };
 
       const encoder = await createMp4Encoder({ width: layout.width, height: layout.height, fps: plan.fps, quality: job.quality, format: job.format });
-      const startSeq = clock.seq;
-      const wasPlaying = clock.isPlaying;
-      clock.pause();
+      if (cancelled) {
+        encoder.cancel();
+        return;
+      }
       registry.fixedStep = 1 / plan.fps;
       try {
-        flushSync(() => clock.seek(stream.events[plan.fromIndex].seq));
         await boardCommitted();
         let renderedIndex = -1;
         for (let f = 0; f < total; f += 1) {
+          const target = plan.frames[f];
+          if (!cancelled && clock.snapshot.index < target) {
+            while (clock.snapshot.index < target) flushSync(() => clock.step(1));
+            await boardCommitted();
+          }
           if (cancelled) {
             encoder.cancel();
             return;
-          }
-          const target = plan.frames[f];
-          if (clock.snapshot.index < target) {
-            while (clock.snapshot.index < target) flushSync(() => clock.step(1));
-            await boardCommitted();
           }
           // A hold with nothing in motion repeats the last frame: no render, no compose.
           const still = renderedIndex === clock.snapshot.index && !registry.busy;
@@ -178,24 +182,31 @@ export function ExportDriver(props: ExportDriverProps) {
             await sleep(0);
           }
         }
+        if (cancelled) {
+          encoder.cancel();
+          return;
+        }
         onProgress({ phase: 'encoding', done: total, total, bytes: encoder.bytes });
         const blob = await encoder.finish();
         if (cancelled) return;
         onDone({
           blob,
-          fileName: exportFileName(stream, { hideOpponentName: job.hideOpponentName, fileBase: job.fileBase }),
+          fileName: exportFileName(stream, { hideOpponentName: job.hideOpponentName, fileBase: job.fileBase, clip: job.clip }),
           seconds: plan.seconds,
           codec: encoder.codec,
           width: layout.width,
           height: layout.height,
           estimateBytes: estimateBytes(layout.width, layout.height, plan.fps, job.quality, plan.seconds),
         });
+      } catch (error) {
+        encoder.cancel();
+        throw error;
       } finally {
-        registry.fixedStep = null;
-        capture.current = null;
-        flushSync(() => clock.seek(startSeq));
-        if (wasPlaying) clock.play();
-        invalidate();
+        if (!cancelled) {
+          registry.fixedStep = null;
+          capture.current = null;
+          invalidate();
+        }
       }
     };
 
@@ -205,6 +216,9 @@ export function ExportDriver(props: ExportDriverProps) {
     });
     return () => {
       cancelled = true;
+      registry.fixedStep = null;
+      capture.current = null;
+      invalidate();
     };
     // The job id is the whole identity of a run; everything else is read live through `latest`.
     // eslint-disable-next-line react-hooks/exhaustive-deps

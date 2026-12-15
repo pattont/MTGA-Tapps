@@ -51,7 +51,7 @@ interface Server {
   notes: Record<string, unknown>[];
 }
 
-function stub(start: ReviewData): Server {
+function stub(start: ReviewData, detail = recapDetail): Server {
   let data = start;
   const held: Array<() => void> = [];
   const server: Server = {
@@ -76,7 +76,7 @@ function stub(start: ReviewData): Server {
         const answer = server.gameAnswers.length > 1 ? server.gameAnswers.shift() : server.gameAnswers[0];
         if (answer === 'hold') await new Promise<void>((go) => held.push(go));
         if (answer === 'fail') return json({ error: 'database is locked' }, 500);
-        return json(recapDetail(id));
+        return json(detail(id));
       }
       if (path === '/api/ai-review/status') return server.ai ? json(server.ai.status) : json({ error: 'not found' }, 404);
       if (path.startsWith('/api/ai-review?')) return json({ ready: true, reviews: server.ai?.reviews ?? [], images: {} });
@@ -130,8 +130,8 @@ const AI_ESTIMATE = {
   cut_level: 0,
   cut_text: null,
   fits: true,
-  budget_tokens: 12000,
-  max_tokens: 1500,
+  budget_tokens: 16000,
+  max_tokens: 16000,
   folded_turns: [],
   provider: 'openai',
   provider_label: 'OpenAI',
@@ -261,8 +261,10 @@ describe('Game details', () => {
     // The opponent's name in a line, and the player's in the ending, are out.
     expect(turns[1]).toHaveTextContent("Opponent's");
     expect(turns[2]).toHaveTextContent('You conceded');
-    // Its filter bar is there, in the Live Scoreboard's compact form.
-    expect(within(dialog).getByRole('group', { name: 'Timeline filters' })).toBeInTheDocument();
+    const filters = within(within(dialog).getByRole('group', { name: 'Timeline filters' }));
+    expect(filters.getByPlaceholderText('Search Card or Text')).toBeInTheDocument();
+    expect(filters.getByRole('button', { name: 'Everyone', pressed: true })).toBeInTheDocument();
+    expect(filters.getAllByRole('combobox')).toHaveLength(1);
     // Nothing in it leaves the page: card names are hover previews, replay links open a new tab.
     expect(dialog.querySelectorAll('.review-gd-timeline a[href^="#/card"]')).toHaveLength(0);
     const rowLinks = [...dialog.querySelectorAll('.review-gd-timeline a[href]')];
@@ -285,6 +287,43 @@ describe('Game details', () => {
     expect(dialog.textContent).not.toContain(OPPONENT_NAME);
     // The page behind keeps its list.
     expect(card('Mono-Red Aggro')).toBeInTheDocument();
+  });
+
+  it('shows mulligans above the kept cards and switches to just the type counts for a first keep', async () => {
+    stub(reviewData(TWO()), (id) => {
+      const detail = recapDetail(id);
+      const extra = { display_name: 'Shock', type_category: 'Instant', hand_position: 7, copy_number: 1 };
+      const seven = [...detail.opening_hand, extra];
+      if (id === 'a2') {
+        return { ...detail, player: { ...detail.player, mulligans: 0 }, opening_hand: seven };
+      }
+      return {
+        ...detail,
+        mulligan_hands: [
+          { hand_number: 1, cards: seven.map((card) => ({ ...card, bottomed: false })) },
+          { hand_number: 2, cards: seven.map((card) => ({ ...card, bottomed: card === extra })) },
+        ],
+      };
+    });
+    const user = userEvent.setup();
+    render(<ReviewPage route={ROUTE} />);
+    await screen.findByText('Azorius Lifegain');
+    await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: 'Game details' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const opening = await dialog.findByRole('region', { name: 'Opening hand' });
+    expect(opening).toHaveTextContent(/Hand 1 — first seven.*Mulliganed away.*Hand 2 — after mulligan 1.*Kept · bottomed 1 card/);
+    expect(opening.querySelector('.mulligan-card-bottomed')).toHaveTextContent(/Shock.*bottomed/u);
+    expect(within(opening).queryByRole('link')).toBeNull();
+    const summary = within(opening).getByRole('list', { name: 'Kept hand by type' });
+    expect(within(summary).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '6 cards', '3 Lands', '3 Creatures',
+    ]);
+    expect(within(opening).getByRole('list', { name: 'Kept hand' }).children).toHaveLength(6);
+    await user.click(dialog.getByRole('button', { name: 'Next loss' }));
+    const next = await dialog.findByRole('list', { name: 'Opening hand by type' });
+    expect(next).toHaveTextContent(/7 cards.*3 Lands.*3 Creatures.*1 Instant/);
+    expect(dialog.queryByText('Mulliganed away')).toBeNull();
+    expect(dialog.queryByText('Kept 7')).toBeNull();
   });
 
   it('says so when the game cannot be read, and Try again reads it', async () => {

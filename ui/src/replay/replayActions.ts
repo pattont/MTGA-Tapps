@@ -1,0 +1,106 @@
+/** Short descriptions for the scrub preview, clip picker and searchable replay steps. */
+import { eventActor, phaseLabel, stripClock, type LogEventRow, type LogItem } from './logText';
+import { openingEndIndex } from './scrub';
+import type { ReplayEvent, ReplayStream } from './types';
+
+export function actionText(event: ReplayEvent, stream: ReplayStream): string {
+  if (event.kind === 'turn') return event.active_seat === stream.player_seat ? 'Your turn' : 'Opponent’s turn';
+  const line = stripClock(event.log?.text ?? '').trim();
+  if (line) return line;
+  switch (event.kind) {
+    case 'phase':
+      return [phaseLabel(event.phase), phaseLabel(event.step)].filter(Boolean).join(' · ') || 'Phase change';
+    case 'move': {
+      // Never resolve a hidden card through a later reveal or the hindsight index.
+      const name =
+        event.card && event.to !== 'library' && !(event.to === 'hand' && event.owner !== stream.player_seat)
+          ? stream.cards[event.card]?.name
+          : null;
+      const action = event.reason === 'unknown' || event.reason === 'sba' ? `Moved to ${event.to}` : phaseLabel(event.reason);
+      return [action, name].filter(Boolean).join(' · ');
+    }
+    case 'stack_push':
+      return event.card ? stream.cards[event.card]?.name || 'Added to stack' : 'Ability added to stack';
+    case 'life':
+      return `${event.seat === stream.player_seat ? 'Your' : 'Opponent’s'} life ${event.life}`;
+    case 'damage':
+      return `${event.amount} ${event.combat ? 'combat ' : ''}damage`;
+    case 'attack':
+      return 'Declare attackers';
+    case 'block':
+      return 'Declare blockers';
+    case 'sick':
+      return 'Summoning sickness';
+    case 'unsick':
+      return 'Summoning sickness ends';
+    case 'pt':
+      return 'Power or toughness changes';
+    case 'identity':
+      return 'Card changes face or identity';
+    case 'game_end':
+      return 'Game ends';
+    default:
+      return phaseLabel(event.kind) ?? 'Game action';
+  }
+}
+
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").toLowerCase().trim();
+}
+
+/** Include silent phase and combat steps in searches and clips without cluttering the normal log. */
+export function stepRow(event: ReplayEvent, stream: ReplayStream): LogEventRow {
+  return {
+    type: 'event',
+    key: `step:${event.seq}`,
+    seq: event.seq,
+    t: event.t,
+    actor: eventActor(event, stream.player_seat),
+    parts: [{ kind: 'text', text: actionText(event, stream) }],
+  };
+}
+
+export function actionRows(stream: ReplayStream, items: LogItem[], fromIndex: number, toIndex: number, query = ''): LogItem[] {
+  const term = normalize(query);
+  const bySeq = new Map(items.map((item) => [item.seq, item]));
+  const rows: LogItem[] = [];
+  let header: LogItem | undefined;
+  for (let i = fromIndex; i <= toIndex; i++) {
+    const event = stream.events[i];
+    let item = bySeq.get(event.seq);
+    if (!item) {
+      if (!['phase', 'attack', 'block', 'damage', 'stack_push'].includes(event.kind)) continue;
+      item = stepRow(event, stream);
+    }
+    if (!term) {
+      rows.push(item);
+      continue;
+    }
+    if (item.type === 'turn') {
+      header = item;
+      continue;
+    }
+    const text = item.parts.map((part) => part.text).join('');
+    const spell = event.kind === 'stack_push' && event.card ? stream.cards[event.card]?.name : null;
+    if (
+      !normalize(text).includes(term) &&
+      !(spell && normalize(spell).includes(term)) &&
+      !item.parts.some((part) => part.kind === 'card' && normalize(part.name).includes(term))
+    ) {
+      continue;
+    }
+    if (header) rows.push(header);
+    header = undefined;
+    rows.push(item);
+  }
+  return rows;
+}
+
+export function searchActions(stream: ReplayStream, items: LogItem[], query: string): LogItem[] {
+  if (!query.trim()) return items;
+  return actionRows(stream, items, openingEndIndex(stream.events), stream.events.length - 1, query);
+}
+
+export function matchingRows(items: LogItem[]): LogEventRow[] {
+  return items.filter((item): item is LogEventRow => item.type === 'event');
+}

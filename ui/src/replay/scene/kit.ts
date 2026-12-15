@@ -11,7 +11,6 @@ import {
   DoubleSide,
   MeshBasicMaterial,
   MeshLambertMaterial,
-  MeshStandardMaterial,
   PlaneGeometry,
 } from 'three';
 import type { Material } from 'three';
@@ -57,7 +56,6 @@ export interface SceneKit {
   slotMaterial: MeshBasicMaterial;
   blankMaterial: MeshBasicMaterial;
   edgeMaterial: MeshLambertMaterial;
-  railMaterial: MeshStandardMaterial;
   setDamageOpacity(opacity: number): void;
   dispose(): void;
 }
@@ -123,7 +121,6 @@ export function createSceneKit(store: TextureStore): SceneKit {
     alphaTest: 0.5,
   });
   const edgeMaterial = new MeshLambertMaterial({ color: new Color('#cfc8b8') });
-  const railMaterial = new MeshStandardMaterial({ color: new Color('#2a1c12'), roughness: 0.5, metalness: 0.12 });
 
   const materials: Material[] = [
     ...Object.values(ringMaterials),
@@ -136,7 +133,6 @@ export function createSceneKit(store: TextureStore): SceneKit {
     hoverShadowMaterial,
     blankMaterial,
     edgeMaterial,
-    railMaterial,
     vignetteMaterial,
   ];
   return {
@@ -158,7 +154,6 @@ export function createSceneKit(store: TextureStore): SceneKit {
     slotMaterial,
     blankMaterial,
     edgeMaterial,
-    railMaterial,
     setDamageOpacity(opacity: number) {
       ringMaterials.damaged.opacity = opacity;
     },

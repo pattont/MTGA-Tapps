@@ -347,3 +347,9 @@ def test_a_pattern_kind_outside_the_list_has_none_and_limits_hold():
 def test_a_losses_reply_with_nothing_usable_is_plain():
     parsed = parse_reply('{"patterns": []}', "losses", letters=LETTERS)
     assert parsed.status == "plain"
+
+
+def test_unfinished_object_is_never_plain_but_mana_symbols_are():
+    assert _parse('Here is my review:\n```json\n{"moments":[{"turn":1}') is None
+    assert _parse('{"verdict": "Lost on turn') is None
+    assert _parse("{2}{R} would have been enough.").status == "plain"

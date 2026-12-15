@@ -10,6 +10,7 @@ from .deck_manager import arena_time
 from .format_normalizer import (
     format_label,
     friendly_midweek_label,
+    is_pioneer_queue,
     normalize_match_format,
     normalize_match_text,
 )
@@ -181,6 +182,8 @@ class TrackerOpeningDeckMixin:
         text = self._normalize_match_text(event_name)
         if not text:
             return False
+        if is_pioneer_queue(event_name):
+            return True
         if text.startswith("mwm") or text.startswith("midweekmagic"):
             return True
         if text.startswith(
@@ -209,8 +212,6 @@ class TrackerOpeningDeckMixin:
             "bestof3",
             "historic",
             "historicplay",
-            "explorer",
-            "explorerplay",
             "timeless",
             "timelessplay",
             "alchemy",
@@ -232,6 +233,8 @@ class TrackerOpeningDeckMixin:
                 continue
             if "brawl" in text:
                 return False
+            if normalize_match_format(raw).family == "explorer":
+                return True
             if text.startswith("mwm") or text.startswith("midweekmagic"):
                 return True
             if text.startswith(("cubedraft", "tradcubedraft", "traditionalcubedraft")):
@@ -247,8 +250,6 @@ class TrackerOpeningDeckMixin:
                 "ladder",
                 "historic",
                 "historicplay",
-                "explorer",
-                "explorerplay",
                 "timeless",
                 "timelessplay",
                 "alchemy",
@@ -256,7 +257,7 @@ class TrackerOpeningDeckMixin:
                 return True
             if any(
                 marker in text
-                for marker in ("standard", "historic", "explorer", "timeless", "alchemy")
+                for marker in ("standard", "historic", "timeless", "alchemy")
             ):
                 return True
         return False

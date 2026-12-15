@@ -46,7 +46,7 @@ from .ai_prompts import (
     mana_curve_line,
     tokens_for,
 )
-from .format_normalizer import deck_pool
+from .format_normalizer import PIONEER_LABEL, deck_pool
 
 #: The deepest cut; past it the request is "too long for this model".
 MAX_CUT_LEVEL = 4
@@ -62,7 +62,7 @@ _UNKNOWN_CARD = re.compile(r"card #\d+\b", re.IGNORECASE)
 _SUFFIX = re.compile(r"\s+\([^()]*\)$")
 _POOL_WORDS = {
     "standard": "Standard",
-    "explorer": "Explorer",
+    "explorer": PIONEER_LABEL,
     "historic": "Historic",
     "timeless": "Timeless",
     "alchemy": "Alchemy",

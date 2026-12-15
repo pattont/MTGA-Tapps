@@ -28,6 +28,12 @@ in [the plans index](plans/INDEX.md).
   with a change, before asking, when a takeaway is added, and as the page is left), with a
   quiet "Saved" under it; there is no Save button. With AI or Game review off the
   section is **Notes & Reasons** with Your take alone.
+  Replay shows the newest saved review's key moments as blue markers above
+  the timeline while Game review is on. Hover or focus for a preview of
+  the advice, and click to jump to the start of the turn. Moments on the
+  same turn share a marker. Replay Options remembers whether to show them
+  in this browser. They stay out of exported videos. Replay reads the saved
+  answer locally and never asks a provider for a review.
 - **AI sideboard plan.** On an opponent deck's page, **Sideboard guide** tab: **✦ Suggest a
   plan** (no plan yet) or **✦ Suggest changes** (a plan exists) asks for cards in and out
   for one of your decks against that opponent deck. Nothing becomes your plan until you
@@ -381,23 +387,34 @@ prompt from the database and reads only cached prices (no network):
   (the long-context prices when the prompt reaches the model's first context tier).
   Expected output is the model's median reply for that kind, else 800 tokens for a game
   review, 600 for a losses review and 500 for a sideboard plan. For a model that may bill
-  hidden reasoning, the median reasoning (else 600 tokens) is added.
-- **At most**, only for such a model: input × 2 × input price + (the reply cap + 4,000) ×
-  output price, the most a request and its one token-starvation retry can bill.
+  hidden reasoning, the median reasoning (else 600 tokens) is added. Claude
+  models with adaptive thinking on by default use the estimate below instead.
+- **At most** estimates the cost for a reasoning model whose cap includes thinking.
+  OpenAI, Gemini and Claude use one estimated input and the full 16,000-token
+  reply cap. Grok shows only **About**
+  because billed reasoning can fall outside its reply cap. These figures depend
+  on the estimated input size and cached prices. The provider measures actual usage.
 
 A model "may bill hidden reasoning" when a price list says it can reason, or when the app
 asks it for low reasoning effort (OpenAI reasoning-class models, Grok models other
-than the `-non-reasoning` ones, and Gemini models other than the `-lite` ones). Never
-Claude: the app never turns its thinking on.
+than the `-non-reasoning` ones, and Gemini models other than the `-lite` ones).
+For Claude, Tapps follows Anthropic’s [thinking defaults](https://platform.claude.com/docs/en/build-with-claude/thinking).
+Claude 5 and Mythos Preview get [low effort](https://platform.claude.com/docs/en/build-with-claude/effort).
+Their first estimates allow 3,800 extra tokens, based on the 4,592 total output
+tokens in [issue 70](https://github.com/pattont/MTGA-Tapps/issues/70) and our
+800-token game answer estimate. This is a starting estimate for all three
+requests. Once five successful requests of that kind have output counts, their
+median already includes thinking. Older opt-in models keep thinking off.
 
 Shown as "under 0.1¢", "about 0.4¢", "about 2¢" or "about $1.25", ", at most …" for a
 reasoning model, "Free, runs on this computer" for a local one, and with Google "(free if
 your Google key has no billing)" as a note, never a price. With no price found the line
 gives the size in tokens and a link to the provider's prices.
 
-The Settings price table prices "a typical game review" the same way: 3,000 tokens in, 800
-out, 600 reasoning and a 1,500 reply cap, or the model's own medians once it has five
-reported game reviews (marked as measured from your own reviews).
+The Settings price table uses the same 16,000-token reply cap. A typical game review
+starts at 3,000 tokens in and 800 visible tokens out, plus the model's reasoning
+allowance. The table uses the model's own medians once it has five reported game
+reviews and marks those estimates as measured from your reviews.
 
 ### Calibration
 
@@ -425,14 +442,23 @@ tokens in, 1,684 out)", or "(estimated)".
 - **Only from a click**, while that feature is on and a provider is set up. Nothing is
   queued, repeated or retried on its own, and there is no automatic retry after a
   failure: **Try again** is another click.
-- **One request per click**, with two exceptions for OpenAI, Grok, local servers and
-  Gemini: an empty reply cut off because hidden reasoning used the whole reply cap is
-  retried once with 4,000 output tokens; and a hosted model that refuses the low
-  reasoning-effort parameter (Gemini: the low thinking level, asked of every model but
-  the `-lite` ones) with HTTP 400 gets the request once more without it. Claude answers
-  in one request. No HTTP error is retried for a review. (Deck AI, which runs with nobody
-  there to click again, asks once more two seconds after an HTTP 503.) The counts of every
-  request of a click are added into one usage row.
+- **Hosted reviews** get one generation per click. A reply that reaches the
+  token limit ends the job, even when all the output went into thinking.
+  OpenAI, Grok and Gemini can resend once without the low effort setting
+  if the model rejects it with HTTP 400. Only automatic Deck AI retries a 503.
+- **Local reviews** can retry an empty reply cut off at the token limit once,
+  with up to 4,000 output tokens. For Ollama and LM Studio the retry must fit
+  the estimated space left in the configured context and allow more tokens
+  than the first attempt.
+- **Usage.**
+  The counts from one click are added into one usage row. For Grok, Tapps adds
+  reasoning separately only when the reported total confirms it was excluded
+  from the completion count.
+- **Unfinished answers.** A token limit or refusal discards even a partial answer.
+  Tapps also checks for a thinking block without an answer and broken JSON at
+  the start of a line, even if the server reports a normal stop. The usage
+  log keeps any reported counts. A hosted model can charge for these tokens.
+  No partial answer triggers another request.
 - **One job at a time.** `POST /api/ai-review/start` builds the prompt on the request's
   thread (a local read, so `too_long`, `name_left`, `no_decklist` and `too_few_losses`
   answer at once), then one background thread sends it. A second start while one runs
@@ -491,9 +517,17 @@ the request list says it starts once the tracker has opened the database.
 
 | Request | Hosted input budget | Local input budget | Reply cap (hosted / local) |
 | --- | --- | --- | --- |
-| Game review | 12,000 tokens | context − 1,400 | 1,500 / 1,000 |
-| Sideboard plan | 6,000 tokens | context − 1,400 | 800 / 800 |
-| Losses review | 6,000 tokens | context − 1,400 | 1,000 / 1,000 |
+| Game review | 16,000 tokens | context − 1,400 | 16,000 / 1,000 |
+| Sideboard plan | 16,000 tokens | context − 1,400 | 16,000 / 800 |
+| Losses review | 16,000 tokens | context − 1,400 | 16,000 / 1,000 |
+
+Every hosted review has two independent limits. The estimated input includes the
+system instructions. Tapps reserves their size before trimming the game, matchup
+or losses. The requested output cap is 16,000 tokens, including thinking where
+the provider counts it toward the cap. A model can have a smaller limit of its own.
+Longer prompts and replies can cost more. A hosted reply cut off at the limit
+saves no answer and triggers no retry. The usage log keeps the reported counts.
+Automatic Deck AI keeps its initial 1,024-token cap.
 
 The local budget keeps 1,000 tokens for the reply and 400 for the system message, so the
 default 4,096 context leaves 2,696 tokens for the record. The budget is measured on the
@@ -563,11 +597,10 @@ characters.
   dropped ("Game C" reads as C); a kind other than play, deck, matchup or luck becomes
   empty (the card shows no kind tag). At most 5 patterns and 3 next steps.
 
-What a check drops is listed with the answer ("Left out of this answer: …"). A reply with
-JSON that has nothing usable left, or that is text without JSON, is saved as **plain**:
-shown as written, marked Plain text, with "turn N" linked in a game review. An empty
-reply, or one that is only unfinished thinking, saves nothing ("The model's reply had no
-answer in it").
+The answer lists what the checks dropped. Tapps saves complete prose and valid
+JSON with no usable fields as **plain** text, with "turn N" linked in a game review.
+Empty answers, thinking alone, broken JSON objects, refusals and replies cut off
+by the token limit leave no saved review. The usage log keeps the reported counts.
 
 The pages never let the model write facts: a game review's log lines under each moment are
 the game's own printed rows; a sideboard plan's confidence line ("Low confidence: 1 match
@@ -625,7 +658,8 @@ out; neither opponent field means every opponent).
 | 503 | `db_busy` | The database stayed busy for a write (remove). |
 
 A job that fails reports one of `auth`, `rate_limited`, `http`, `timeout`, `network`,
-`no_provider`, `disabled`, `empty`, `cancelled`, `NOT_READY`, `db_busy` or `error` in its
+`no_provider`, `disabled`, `output_limit`, `refused`, `incomplete`, `empty`, `cancelled`,
+`NOT_READY`, `db_busy` or `error` in its
 `error_code`, with the headline in `error` and the next step in `error_hint`.
 
 Related routes: `GET /api/ai-usage?month=YYYY-MM` (the month's requests, read-only; 400
@@ -824,12 +858,70 @@ Then adjust, each with its own commit and its tests:
 4. the local cut levels (the 1,000-token reply reserve and 400-token system reserve, and
    each kind's levels).
 
-## Never checked with a real provider
+## Hosted provider checks
 
-- No AI Coach request (game review, sideboard plan or losses review) has been sent
-  to a real provider with a real key. Every path ran against fakes: per-provider response
-  shapes in the tests and an OpenAI-shaped server on 127.0.0.1.
-- So unchecked are: the real usage counts for each provider (OpenAI's reasoning tokens,
+- Run the offline Python suite. For each provider fix, check the same failure on
+  every adapter. Cover a normal answer, thinking with no text, a partial reply,
+  refusal, usage and the number of attempts. Compare the cap and price estimate
+  with the actual request. Use sanitized fixtures and fake keys.
+- When changing a provider, a default model or a shared prompt, check the current
+  provider documentation and test each affected default model. With explicit
+  approval for the cost, test a game review, a sideboard plan and a losses review
+  for each provider. Never put keys, game logs or thinking blocks in release notes
+  or fixtures.
+- From a development checkout, run
+  `venv/bin/python scripts/check_ai_coach.py --provider claude --kind all`
+  for offline estimates. Choose `openai`, `grok`, `gemini`, `claude`, `ollama` or
+  `lmstudio`. Use `--kind game`, `sideboard` or `losses` for a single job.
+  The script reads that provider’s configured key and model without changing
+  settings. It uses anonymized test fixtures and a new temporary database per job.
+- Only `--send` contacts the provider and can incur charges. The script stops on
+  the first failed or unstructured answer. Keep the printed estimates and results
+  for comparison, including the date, model, stop reason, attempts and usage.
+  The temporary database is discarded, so these charges will only appear on the
+  provider’s bill, outside the tracker’s usage history.
+- Keep these live checks out of unattended tests. Record skipped checks explicitly.
+  The offline tests cannot establish how many tokens a hosted model will use.
+
+### Live checks on 2026-12-15
+
+These checks used the earlier limits shown in the Cap column. The current
+16,000-token limits have been checked offline against simulated providers.
+
+All 12 AI Coach jobs finished in one request each and saved a structured
+answer in their temporary databases. Each provider reported usage. The table
+shows the requested output cap, reported input and output tokens, the initial
+estimate and the cost calculated from reported usage at cached rates. The
+estimates totaled $0.1951 and the calculated costs totaled $0.0959. The
+provider invoices may differ.
+
+| Model | Review | Cap | Input | Output | Stop | Estimate | Usage cost |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `claude-sonnet-5-5` | game | 8000 | 5079 | 857 | `end_turn` | $0.0516640 | $0.0187280 |
+| `claude-sonnet-5-5` | sideboard | 8000 | 1285 | 466 | `end_turn` | $0.0445200 | $0.0072300 |
+| `claude-sonnet-5-5` | losses | 8000 | 2501 | 815 | `end_turn` | $0.0467800 | $0.0131520 |
+| `gpt-6-luna` | game | 1500 | 3263 | 439 | `stop` | $0.0009832 | $0.0005458 |
+| `gpt-6-luna` | sideboard | 800 | 879 | 552 | `stop` | $0.0006260 | $0.0003639 |
+| `gpt-6-luna` | losses | 1000 | 1808 | 548 | `stop` | $0.0007390 | $0.0004548 |
+| `grok-4.7` | game | 1500 | 4466 | 2083 | `stop` | $0.0140640 | $0.0214300 |
+| `grok-4.7` | sideboard | 800 | 2103 | 1097 | `stop` | $0.0081200 | $0.0107880 |
+| `grok-4.7` | losses | 1000 | 3041 | 1237 | `stop` | $0.0099800 | $0.0135040 |
+| `gemini-flash-latest` | game | 1500 | 3423 | 512 | `STOP` | $0.0073740 | $0.0044872 |
+| `gemini-flash-latest` | sideboard | 800 | 906 | 352 | `STOP` | $0.0046950 | $0.0019995 |
+| `gemini-flash-latest` | losses | 1000 | 1985 | 456 | `STOP` | $0.0055425 | $0.0031988 |
+
+Grok 4.7 exceeded the requested cap in all three output counts. The game
+review alone reported 2,083 tokens on a 1,500-token request. Tapps now omits
+Grok's upper estimate in both Settings and the Coach. These fixtures test
+request handling, usage and saving. They cannot establish the quality of
+the advice or predict completion on longer games. Other model variants,
+local servers, errors and retries were outside this live run.
+
+### Original test coverage
+
+- The initial automated coverage used per-provider response shapes and an
+  OpenAI-shaped server on 127.0.0.1.
+- The automated suite cannot verify the real usage counts for each provider (OpenAI's reasoning tokens,
   Gemini's thinking tokens, Anthropic's counts), streaming with `include_usage` on OpenAI
   and xAI, the system message in Anthropic's `system` and Gemini's `systemInstruction`
   fields, cancel against a real connection, the HTTP error wordings (401, 404, 429, 5xx),
@@ -841,4 +933,4 @@ Then adjust, each with its own commit and its tests:
   LiteLLM fallback and xAI's price fields have only been read from recorded slices in the
   tests.
 - Windows has not been checked for any of it, and no local model has been run (see
-  above). Deck AI's own requests with real providers are unchanged from before.
+  above).

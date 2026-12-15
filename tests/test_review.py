@@ -788,7 +788,7 @@ def test_reasons_join_the_tags_in_the_game_review_prompt(tmp_path, monkeypatch):
 
     def prompt():
         return ai_prompts.build_game_prompt(
-            db_path, game_id, None, budget_tokens=12000, chars_per_token=3.8, max_tokens=1500
+            db_path, game_id, None, budget_tokens=16000, chars_per_token=3.8, max_tokens=16000
         ).user
 
     with sqlite3.connect(db_path) as conn:

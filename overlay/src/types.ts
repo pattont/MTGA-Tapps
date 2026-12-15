@@ -236,7 +236,7 @@ export interface Settings {
   /** Owned by the shell (the opponent panel's arrow, chevron, pin, hotkey). */
   opponentOpen: boolean;
   opponentPinned: boolean;
-  /** Rails or the bar. Chosen in the tracker's Settings → In-game overlay → When minimized, never here. */
+  /** Rails or the bar. Chosen in the tracker's Settings → In-game overlay → Minimized appearance, never here. */
   minimized: Minimized;
   /** The bar's shown items, left to right (`barModel.ts`); a pill not listed is hidden. Written by the bar's Customize. */
   barOrder: string[];
@@ -270,6 +270,7 @@ export interface LayoutInfo {
   /** The player turned the panel on (arrow / hotkey) and has not closed it. */
   panelOpen: boolean;
   visible: boolean;
+  preview?: boolean;
   dock: Dock;
 }
 
@@ -283,6 +284,7 @@ export interface BarEdges {
 /** What the shell tells the bar's page (lib.rs `BarInfo`). */
 export interface BarInfo {
   visible: boolean;
+  preview?: boolean;
   /** Customize's second row goes above the bar's own row (no room below it on the screen). */
   trayAbove: boolean;
   /** The screen edges the bar is attached to (flush against): it squares those corners. */
