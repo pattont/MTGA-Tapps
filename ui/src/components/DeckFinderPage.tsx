@@ -1,3 +1,5 @@
+import { useCrafting } from '../crafting/useCrafting';
+import { CraftingEstimate } from '../crafting/CraftingEstimate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Copy, Dices, ExternalLink, FolderOpen, Info, Layers, Plus, RefreshCw, Search } from 'lucide-react';
 import { fetchDeckLibrary, type DeckCollection, type NativeDeckJob, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob, type NativeDeckStatus } from '../deckManagerApi';
@@ -127,6 +129,7 @@ interface FetchArgs {
 }
 
 export function DeckFinderPage() {
+  const crafting = useCrafting();
   const [providers, setProviders] = useState<DeckFinderProvider[] | null>(null);
   const [providersError, setProvidersError] = useState<string | null>(null);
   const [provider, setProvider] = useState<DeckFinderProvider | null>(null);
@@ -906,6 +909,7 @@ export function DeckFinderPage() {
                   </ul>
                   {collections.length && ![{ name: 'Unsorted' }, ...collections].some((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase())) ? <p className="deck-manager-description">No collections match “{collectionQuery}”.</p> : null}
                 </DeckModal> : null}
+                {parsedDeck && <CraftingEstimate deck={parsedDeck} state={crafting} />}
                 {selectedDeck.deck_text ? (
                   parsedDeck ? <DeckFinderDeckList deck={parsedDeck} facts={openFacts?.card_info} /> : (
                     <pre className="deckfinder-decklist">{formatArenaImportText(selectedDeck.deck_text)}</pre>
