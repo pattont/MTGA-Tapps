@@ -90,3 +90,6 @@ _to_delete/
 
 # Database copies in subfolders of data/ (backups made by hand)
 data/**/*.sqlite3
+
+# Local parallel parser validation only
+/.parser-shadow/

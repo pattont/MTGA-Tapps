@@ -9,9 +9,8 @@ Requires full logs of saved modes. Prints counts only. Exits nonzero for gaps.
 import argparse
 import json
 import os
-import re
 import sqlite3
-from collections import Counter, defaultdict
+from collections import Counter
 from contextlib import closing, redirect_stdout
 from itertools import zip_longest
 from pathlib import Path
@@ -22,61 +21,21 @@ from mtga_tracker.dashboard import game_detail
 from mtga_tracker.live_api import _feed_page
 
 
+if __package__:
+    from .parser_validation.evidence import Evidence
+else:
+    from parser_validation.evidence import Evidence
+
+
 def arena(log):
     """Independent of the tracker's parser, seat selection and winner logic."""
-    games = defaultdict(Counter)
-    key = None
-    previous = ""
-    submission = None
-    seen = set()
-    with log.open(errors="replace") as handle:
+    evidence = Evidence()
+    with log.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
-            if "finalMatchResult" in line and "matchGameRoomStateChangedEvent" in line:
-                body = json.loads(line[line.index("{") :])
-                room = body["matchGameRoomStateChangedEvent"]["gameRoomInfo"]
-                result = room["finalMatchResult"]
-                user = re.search(r"Match to ([^:\s]+):", previous + line)
-                players = room["gameRoomConfig"]["reservedPlayers"]
-                local = next(p for p in players if p["userId"] == user[1])
-                entries = [r for r in result["resultList"] if r["scope"] == "MatchScope_Game"]
-                for number, item in enumerate(entries, 1):
-                    counts = games[result["matchId"], number]
-                    counts["seat"] = local["systemSeatId"]
-                    winner = item.get("winningTeamId")
-                    counts["win" if winner == local["teamId"] else "loss" if winner else "draw"] = 1
-            previous = line
-            if "greToClientEvent" not in line or "{" not in line:
-                continue
-            data = json.loads(line[line.index("{") :])
-            for message in data.get("greToClientEvent", {}).get("greToClientMessages", []):
-                deck = (message.get("connectResp") or {}).get("deckMessage") or (
-                    message.get("submitDeckReq") or {}
-                ).get("deck")
-                if deck and deck.get("deckCards"):
-                    submission = Counter(deck["deckCards"])
-                state = message.get("gameStateMessage") or {}
-                info = state.get("gameInfo") or {}
-                if info.get("matchID"):
-                    key = info["matchID"], info.get("gameNumber", 1)
-                    if submission and "deck" not in games[key]:
-                        games[key]["deck"] = submission
-                        submission = None
-                if not key:
-                    continue
-                counts = games[key]
-                turn = (state.get("turnInfo") or {}).get("turnNumber") or counts["turns"]
-                counts["turns"] = max(counts["turns"], turn)
-                for obj in state.get("gameObjects", []):
-                    if obj.get("blockState") in ("BlockState_Declared", "BlockState_Blocking"):
-                        for target in obj.get("blockInfo", {}).get("attackerIds", []):
-                            pair = key, turn, obj["instanceId"], target
-                            if pair not in seen:
-                                counts["pairs"] += 1
-                                seen.add(pair)
-                for ann in state.get("annotations", []):
-                    if "AnnotationType_Scry" in ann.get("type", []):
-                        counts["scries"] += 1
-    return games
+            evidence.line(line)
+    if evidence.errors:
+        raise ValueError(f"Unreadable Arena records: {evidence.errors}")
+    return evidence.games
 
 
 def check(log, database):

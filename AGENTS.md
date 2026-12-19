@@ -3247,6 +3247,9 @@ venv/bin/python -m mtga_tracker.db_audit --repair
 venv/bin/python -m mtga_tracker.draw_quality --card "Llanowar Elves"
 venv/bin/python -m mtga_tracker.payload_dump "<game_id>"
 venv/bin/python scripts/check_gameplay_capture.py "<archived Player.log>"
+# Development only. Keep the normal tracker running, use a separate database.
+venv/bin/python scripts/parser_shadow.py --open
+venv/bin/python -m pytest tests/test_parser_shadow.py -q
 
 # Large-history checks (docs/PERFORMANCE.md); outputs hold real names, keep out of git
 venv/bin/python scripts/build_scaled_db.py --factor 10 --out <copy.sqlite3>   # reads the source read-only
@@ -3321,6 +3324,16 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
   estimates all three jobs on disposable test data. Only `--send` sends requests
   and can incur charges. See the hosted provider checks in `docs/AI_COACH.md`.
   See `docs/RELEASING.md`.
+
+### Parallel parser validation
+
+`scripts/parser_shadow.py` and `scripts/parser_validation/` are source-only.
+See `docs/PARSER_VALIDATION.md`. Keep the primary SQLite handle read-only,
+the candidate store and diagnostics isolated under `.parser-shadow/`, the
+normal single-instance guard unchanged and the test listener loopback only.
+Only test bookmarks may be written over HTTP. Disable AI, updates, native
+jobs and desktop UI. The separate raw reader also powers the archive checker.
+Do not commit local reports, logs, settings or test game history.
 
 ## Local Paths
 

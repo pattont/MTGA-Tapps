@@ -109,6 +109,42 @@ build on macOS and Windows during play. Confirm a normal game, Bo3 sideboarding,
 a concession, a backgrounded tab spanning a whole game, bookmarks and replay
 against the saved timeline. Check log rotation after an Arena restart.
 
+### Live comparison tool
+
+Built the [parallel validation launcher and dashboard](../PARSER_VALIDATION.md).
+The current tracker keeps ownership of its database, overlay and notifications.
+A separate development process follows the same log, stores its own history,
+and runs a third, small reader for independent Arena facts. It joins complete
+games on the raw match ID and game number. Differences are saved locally,
+including changes to individual actions. Recheck late writes after 15 seconds
+and run the read-only consistency audit against the test database between games.
+
+Additional findings from the live-style rehearsal on December 19, 2026
+
+- Arena repeated the same Mountain transfer in two diffs. A provisional
+  Emptiness cast also got a fresh ID while mana was paid. The independent
+  counter now recognizes both cases and keeps distinct source copies.
+- Simulated writes and rotation with two recent log copies and the original
+  nine saved games in a temporary database. All nine paired. Two matched,
+  six improved, one required review and zero were marked as possible
+  regressions. The reviewed game removed the two erroneous Emptiness
+  lines from the original review. Keep them flagged for human inspection.
+- Verified the nine reports after reopening, the test audit with zero
+  findings, an empty live start with both real and test readers online,
+  duplicate launch refusal, and clean shutdown. A background rehearsal
+  inherited an ignored interrupt. Explicit signal handling fixed that.
+- Chromium opened the comparison, both metric views, action differences,
+  test timeline and Live Feed. Checked widths of 1390, 1024, 768 and 390 px.
+  Nine new tests cover isolation, skipped or missing games, delayed saves,
+  evidence and the restricted server. The full suite passed 3,038 Python
+  tests with the same skip and deselection, 21 menu tests and 2,245 frontend
+  tests. TypeScript, lint and production build passed.
+- Still to do before release, play 50–100 genuine games across the queues,
+  devices and interruptions in the release checks above. Investigate every
+  unexplained loss of data, wrong result, private identity, audit finding
+  or regression. Review readability side by side. The rehearsal used
+  copied games and does not count toward that target.
+
 ## Original review
 
 ## Player.log to Live Feed and Game Detail
