@@ -2,24 +2,108 @@
 
 ## Unreleased
 
+### Feedback
+
+- Choose **Feedback** beside Settings or **Send feedback** in the desktop menu. Open a public GitHub bug report with the tracker version, operating system and page already filled in, or email questions and ideas. You can copy the email address and star the project on GitHub. No logs or game data are attached.
+
+### Dashboard performance
+
+- The Overview loads less JavaScript up front and skips downloading and redrawing unchanged results on refresh.
+- Review, All Games and deck reports open faster on long histories with missing decklists. Game Detail and the Live Feed look up card links from the events on screen.
+
+### Live bookmarks, post-game review and Personal Meta
+
+- **Post-game review** opens a Victory or Defeat window after each recorded win or loss. See your full Arena deck name, the opponent's deck and both decks' mana symbols. Correct the opponent's deck type and colors for this constructed match, pick reasons and add a note. Save any of these together or skip the prompt. Turn it off in **Settings → Review**. It works with the overlay off.
+- The review window centers over Arena and hides when you return to the menu or start another game. Use **Resume game review** in the tracker menu to finish a draft. The yellow pencil edits the opponent's deck. **Opponent Early Concede** is now available as a win reason.
+- **Bookmark a live play** with the overlay button, Alt+Shift+B (Option+Shift+B on Mac) or **Bookmark now** beside the Live Feed filters on the Live Scoreboard. Open the bookmark count to see saved moments. The confirmation offers **Undo** for two seconds. Remove a bookmark later from the scoreboard, Review → Game details, Game Detail or Replay. Live bookmarks stay **To review** until you mark them reviewed.
+- **Matchups → Personal Meta** compares your record, win rate and share of games against each archetype with the previous period. Expand a row to see your decks’ records alongside opponent decks grouped by queue.
+- **Unnamed decks** open a list of games with the colors and cards you saw. Name a match directly from Decks or Personal Meta.
+- **Matchup details** show a separate record and color symbols for each variant. Select a variant to see its games.
+
 ### Decks, games and backups
 
+- **Deck Manager** and **Deck Finder** reuse local card data and one verified Arena refresh after creating a deck. The dashboard receives completion as soon as a waiting request wakes, skips unchanged deck tiles and pauses checks in hidden tabs.
+- **Back up changes** saves new and changed Arena decks and skips matching exact copies. **Find duplicates** can spot identical lists under different names, similar lists and repeated names. **Compare revisions** shows how one saved deck changed over time.
+- Trying to add a saved deck already in Arena keeps the existing backup intact. If the deck changes during final verification, Deck Manager asks you to reconcile it.
+
+- **Search settings** in the top bar finds controls by name or keyword. Choose a result to expand its section and highlight the setting.
+- **Deck Manager → Clean up** lists inactive decks by last play date or name. Both the list and confirmation show **Local** or **Arena**. Uncheck any you want to keep before confirming. Arena shows how many slots you’ll free and keeps local backups by default. You can turn backups off and confirm permanent deletion from Arena. Saved Locally moves selected decks to recoverable Trash.
+- **Deck Manager** fits more decks per row and shows Played first. Brawl tiles use commander artwork with a hover preview. Open a deck to see the full commander card beside the list.
+- **Deck Info** now uses notes alone. Hover over a deck to read them or find them with search. Existing tags remain in storage. Deck Manager asks before you leave unsaved notes behind, including when you press Escape or change revisions. Save and continue, discard the changes, or keep editing.
+- **Deck Manager** help now explains how to keep decks beyond Arena’s slot limit and bring them back. After a rescan, filter by **Changed in Arena** to find decks with a newer edit than their saved backup.
+- Backing up an Arena deck again or moving it to a collection now brings a previously trashed copy back to **Saved Locally**. Reopening a deck waits for the latest revision before offering Copy or Restore.
+- **Deck Overview** replaces Combat Profile. The win rate trend and matchups are near the top of the deck page, and the deck list follows Combat & Resources. The sidebar highlights the current section even when the deck loads after the sidebar.
+- In **AI Coach on your losses**, each Next steps number lines up with the first line of its advice. Game cards stay readable when you highlight a pattern, and the summary uses the available width.
 - Dashboard tables use consistent header and row spacing. All three **Habits & Schedule** tables now have the same inset from the panel edges. The two **Land Availability** tables stay aligned even when you select **Custom sources**.
+- Section headings and descriptions align with their tables. The Replay list starts at the same height as All Games and All Decks, with more space around its filters and teal highlights for hover and keyboard focus.
+- **Constructed Ranked** on the Overview uses more compact stat cards with equal spacing below the lifetime and season rows.
 - Damage averages and deck profiles use only games with reliable damage records. The dashboard and Deck Report show a dash for missing damage. Older games still count toward your record, life totals and combat activity.
 - **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
 - Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.
+- Game notes, Timeline and Live Feed filters use the same thin gold border as the top search field. Hovering over a reason shows the same gold edge as selecting it, including in **Review → Game details** and the post-game window.
+- **Review** filters, tabs, hover highlights and selected games now match the purple sidebar tile. The “Your tags are now reasons” notice uses the same purple and centers its text vertically beside the close button. Picked reasons stay gold.
 - Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.
 - **Deck Finder** opens the newest dated deck first. Undated lists such as Untapped keep their ranking. Moxfield’s All creators list includes recent decks from every configured profile before applying the result limit.
 - **Deck Finder** puts the creator’s name in the heading once. All seven sites show larger deck titles with room for format and notes underneath. Dates stay on the right, and event and archetype lists use the full width until you open a deck. TCGplayer highlights only the selected section.
-- **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.
+- **Check crafting cost** in Deck Finder lets you start a collection scan and keep browsing with progress and elapsed time visible. Afterward, **Wild Cards** shows the last scan and how many wildcards you need and have by rarity. Expand it to rescan or see missing cards. Hide the calculator in Settings → Features → Deck Finder Creators. The switch saves immediately in this browser.
+- **Deck Finder** and **Export collection** in Settings now scan Arena faster. Settings warns you when the export leaves out entries the tracker couldn’t identify.
 - **All Games** and **All Decks** show more rows on screen with a shorter header. Advanced search lines up with the filters on both sides.
 - **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
 - **Decklist Changes** shows records, win rates and card changes in one table. Use **Compare Versions** to compare each list with the previous one or with a version you choose.
-- **Constructed Ranked** previews and downloads a season recap as a PNG.
 - **Land Availability** on each deck page shows recorded results alongside the odds of drawing enough lands on the play and draw. Compare up to two more or fewer lands, or choose Custom sources for a specific color.
 - **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.
 
 ### In-game overlay
+
+- The bookmark icon is larger on both rails, Bar and Minimal. The bars also have a larger click target.
+
+- Turn off **Show bookmark icon** in the overlay settings to hide the button
+  across all styles. The bookmark shortcut and Undo still work.
+
+- Minimal now uses the same text size for deck names, draw status, rank,
+  percentages and card counts.
+
+- In Best-of-3, open Game 1 or Game 2 to review what your opponent played
+  or revealed earlier in the match. In Stream Kit’s **What they’re on**,
+  use OBS Interact to choose which game viewers see. Tabs appear only when
+  an earlier game has cards to show. Each view has its own history switch.
+- The opponent panel and Stream Kit show the card count and total mana
+  value together under Graveyard.
+- The opponent rail spaces its rows evenly. Hovering a card in a short
+  opponent list now shows a larger image without the extra frame.
+
+- The opponent panel keeps card names colored by type and drops the category
+  headings. Hovering shows just the card image.
+- The opponent rail starts with Library, Lands, Hand and Graveyard. Bar and
+  Minimal start with Deck, Opponent, Turn and Land. Settings shows the new
+  layouts and explains how to customize each rail.
+
+- Expanding the deck rail keeps your current rank visible in ranked games,
+  even before your first result of the day.
+- The open opponent panel shows library count and starting size, hand size,
+  graveyard count and total graveyard mana value above the card list.
+  In Stream Kit’s **What they’re on**, you can show or hide each of those
+  stats and lands played independently.
+- The opponent rail offers lands played, cards left in the library, hand size,
+  graveyard size and total mana value in the graveyard. Opponent only starts
+  on the right and remembers its side separately.
+- Minimal uses icons and values in play. Customize keeps text labels.
+- New overlays show the flood meter above the full daily record. Rail and Bar
+  start at 84% opacity and open panels at 83%. The overlay follows the
+  tracker's address automatically, including when reconnecting.
+
+- **Customize rails** lets you drag, hide and reorder stats separately for each
+  rail. The opponent rail shows colors and lands played by default.
+  Removed the Seen count from the overlay and its customization options.
+- **Background opacity** groups the minimized and open panel sliders. 0% clears
+  the background and 100% makes it solid. Saved intermediate settings keep
+  their old appearance. High contrast locks both at 100%. The Stream Kit overlay
+  also uses literal percentages and defaults to 72%.
+- Bar and Minimal snap flush within 40 px of the top or bottom. Turn follows
+  Opponent by default. Minimal uses icons for land odds and library size.
+
+- In Customize, Overlay settings and Done now match the height of the pills on
+  Bar and Minimal. Scores and labels stay inside their borders.
 
 - Bar and Minimal now share a 52 px height and 22 px button text at 100% scale. Both grow to fit
   the opponent’s deck name. Bar separates buttons and stats with thin vertical
@@ -29,9 +113,10 @@
 - Fixed hover cards getting cut off in short opponent and deck panels.
   The whole card and its details now fit in preview and during games.
 
-- **Preview overlay** at the right of the overlay status in Settings shows a sample game for one minute, even with
-  Arena closed. The Stop preview button turns red while the sample is on.
-  Preview ends automatically when the tracker detects a game. New diagrams
+- **Preview overlay** at the right of the overlay status in Settings shows a sample game without a time limit, even with
+  Arena closed. Click **Customize** to change settings live. Edits save as you go.
+  Preview stays on over the Arena lobby and ends when a game starts, you leave
+  Settings or you click the red **Stop preview** button. New diagrams
   show which panels each option opens.
 
 - **A bar in place of the rails.** Settings → In-game overlay has a new **Minimized appearance**
@@ -43,15 +128,15 @@
   Drop it near the top, bottom, left or right and it snaps flush to that edge, the way
   the rail sits in its edge; anywhere else it floats.
 - **A minimal bar.** Minimal shows one line of white text on a
-  half-dark strip (its own Bar opacity, 50% to start), with the same buttons and the same Customize.
+  half-dark strip (its own Minimal opacity, 50% to start), with the same buttons and the same Customize.
 - During loading and on Arena Home, Bar and Minimal show only the logo and gear.
   The controls return automatically when a game starts.
 - Fixed a macOS crash when switching back to Rail from the dashboard or turning
   off the opponent panel.
 - **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
   order, or onto Hidden to take them off. You can show land odds, library, today's
-  record, the turn, flood or screw, your record against their deck, cards seen and your
-  rank. The rail stays as it was.
+  record, the turn, flood or screw, opponent lands played and your
+  rank.
 - **A simpler deck list.** The overlay's ⚙ settings have Deck list: Full or Deck tracker.
   Deck tracker shows the deck panel the way the Stream Kit's deck tracker does: copies
   left, name, cost and next-draw odds, and nothing else.
@@ -92,6 +177,26 @@
 
 ### Replay
 
+- **Notes** or **N** pauses the replay so you can pick reasons and write a note
+  for the whole game. Save updates Review and Game Detail. The Notes button
+  stays the same after saving. Bookmark and its navigation buttons sit at the
+  far right of the playback bar.
+- Bookmark pins sit below the timeline so you can drag the playhead from a
+  bookmarked moment. Click the gold pin to jump back to it.
+- **Bookmark** now waits for Save or Enter before adding a pin. Escape works
+  without clicking the note first. Cancel or click away to discard a draft.
+  Keyboard focus uses a gold border inside the bookmark button.
+- Creatures that enter with counters now show the power and toughness Arena
+  recorded on entry, including in older replays with that data. Counter badges
+  sit below the card name. Attackers glow in place so the opposing row stays clear.
+- New recordings track creature abilities as Arena reports them, including
+  temporary hexproof and indestructible. Flying, reach, double strike and
+  other abilities appear as colored icons at the bottom left, even on tapped
+  cards. Hover to see every tracked ability. A thin purple edge matches the **Zzz** badge for
+  summoning sickness. These indicators also appear in exported videos.
+  Older games use printed abilities, recorded keyword counters and estimated
+  abilities from attached Auras and Equipment. For example, Sheltered by
+  Ghosts adds lifelink and ward to the creature. Hover to see the source.
 - Replay Options adds Deep Teal, Midnight Blue, Espresso and Sage felt, plus
   Ivory, Copper, Aqua and Orchid sleeves. The new **Textured** and **Smooth**
   styles have higher-resolution sleeves, tighter shadows and a thin wood
@@ -107,8 +212,13 @@
 - Search the Actions log for a card, spell or combat step. Enter and Shift+Enter
   pause the replay at the next or previous match.
 - Hover over the timeline to see the turn, time and action before jumping.
-- Choose **Custom clip** in Export video to save an MP4 between two events.
-  Pick each event from a list or move the playhead and click **Set here**.
+- **Clip** lets you highlight a range on the timeline, adjust the handles or
+  press **I** and **O** to mark the start and end. **Clip this turn** selects
+  a whole turn. Preview the selection before exporting it as an MP4.
+  The teal **Clip** button matches **Bookmark** in height and fills in while
+  you edit a clip. Bookmarks remain independent.
+- **Export video** pauses playback when opened. **Custom clip** keeps your
+  selection across dialog closes and retries while the replay is open.
 - Fixed overlapping player stats and elapsed time in videos exported from smaller windows.
 - Playback controls and shortcuts stay inactive while a video renders. Cancel
   remains available. The replay returns to your position when the export ends.
@@ -175,6 +285,16 @@
   original queue IDs and match lengths.
 
 ### AI Coach
+
+- **Deck AI cost preview.** Enter your API key and pick a model to see the
+  estimated cost of automatic deck naming for one game and 100 games.
+  Deck AI stays off by default. AI Coach runs only when you ask.
+  The Grok instructions explain how to check API funding separately from chat access.
+- **Optional monthly AI spending limit.** Settings → AI offers $10 as a starting
+  amount. Choose your own amount and save to enable it. At the limit, hosted
+  Coach and automatic Deck AI pause until next month or until you raise or remove
+  the limit. Local models keep working. Only priced requests in this tracker count.
+  The last request can take you over the limit.
 
 - **More room for long games and large decks.** Hosted game reviews, sideboard
   plans and losses reviews now allow 16,000 estimated input tokens and request
@@ -1053,6 +1173,12 @@ machines with no sync client, are the next steps
 
 ### In-game overlay
 
+- The opponent panel keeps card names colored by type and drops the category
+  headings. Hovering shows just the card image.
+- The opponent rail starts with Library, Lands, Hand and Graveyard. Bar and
+  Minimal start with Deck, Opponent, Turn and Land. Settings shows the new
+  layouts and explains how to customize each rail.
+
 A small always-on-top window beside Arena that shows the library the tracker
 knows and the odds of what you draw next. It is on from the first launch,
 docked to the left edge; turn it off from **Settings → In-game overlay** or
@@ -1733,6 +1859,11 @@ Rolls up everything since 0.5.5 (including the 0.5.6 beta's date repair).
   final GameOver state after the summary reset.
 
 ## Unreleased
+
+### Dashboard performance
+
+- The Overview loads less JavaScript up front and skips downloading and redrawing unchanged results on refresh.
+- Review, All Games and deck reports open faster on long histories with missing decklists. Game Detail and the Live Feed look up card links from the events on screen.
 
 ### Fable optimizations branch
 

@@ -6,7 +6,7 @@
 
 import { DRAW_STATUS_LABEL, floodGauge, type DrawStatus } from './floodMeter';
 import { deckTone, landDanger, showsLibrary } from './model';
-import { nonlandSeen, opponentOf, opponentRecord } from './opponentModel';
+import { opponentOf } from './opponentModel';
 import { showsPlan } from './sideboardPlan';
 import type { BarEdges, Minimized, OverlayPayload } from './types';
 
@@ -32,7 +32,7 @@ export function edgeClasses(edges: BarEdges | null | undefined): string {
 export const BAR_BUTTONS = ['deck', 'opponent'] as const;
 /** Every pill, in the order the Hidden row lists them. A new pill goes at
     the end: it is in no saved order, so it starts hidden for everyone. */
-export const BAR_PILLS = ['land', 'library', 'today', 'turn', 'flood', 'versus', 'seen', 'rank'] as const;
+export const BAR_PILLS = ['land', 'library', 'today', 'turn', 'flood', 'oppLands', 'rank'] as const;
 
 export type BarButtonId = (typeof BAR_BUTTONS)[number];
 export type BarPillId = (typeof BAR_PILLS)[number];
@@ -41,7 +41,8 @@ export type BarItemId = BarButtonId | BarPillId;
 const KNOWN = new Set<string>([...BAR_BUTTONS, ...BAR_PILLS]);
 
 /** Mirrors `settings::default_bar_order` in settings.rs. */
-export const DEFAULT_BAR_ORDER: BarItemId[] = ['deck', 'opponent', 'land', 'library', 'today'];
+export const DEFAULT_BAR_ORDER: BarItemId[] = ['deck', 'opponent', 'turn', 'land'];
+export const DEFAULT_OPP_RAIL: OppRailId[] = ['oppLibrary', 'oppLands', 'oppHand', 'oppGrave'];
 
 /** Each item's small label on the bar, and what it is in words (tooltips, screen readers). */
 export const BAR_LABELS: Record<BarItemId, { label: string; name: string }> = {
@@ -52,23 +53,19 @@ export const BAR_LABELS: Record<BarItemId, { label: string; name: string }> = {
   today: { label: 'Today', name: "Today's record" },
   turn: { label: 'Turn', name: 'Turn' },
   flood: { label: 'Draws', name: 'Flood or mana screw' },
-  versus: { label: 'Vs deck', name: 'Your record against their deck' },
-  seen: { label: 'Seen', name: "Opponent's cards seen" },
+  oppLands: { label: 'Opp lands', name: 'Lands played by your opponent' },
   rank: { label: 'Rank', name: 'Your rank' },
 };
 
-/** The word before a pill's figure on the minimal bar's one line; none
-    where the figure says what it is (a rank). */
-export const MINIMAL_LABELS: Record<BarPillId, string | null> = {
-  land: 'Land',
-  library: 'Lib',
-  today: 'Today',
-  turn: 'Turn',
-  flood: 'Draws',
-  versus: 'Vs',
-  seen: 'Seen',
-  rank: null,
+export const OPP_RAIL = {
+  oppLands: { label: 'Lands played', short: 'Lands', name: BAR_LABELS.oppLands.name },
+  oppLibrary: { label: 'Library', short: 'Deck', name: 'Cards left in their library / starting deck size' },
+  oppHand: { label: 'Hand', short: 'Hand', name: 'Cards in their hand' },
+  oppGrave: { label: 'Graveyard', short: 'Grave', name: 'Cards in their graveyard' },
+  oppMana: { label: 'Grave mana', short: 'Mana', name: 'Total mana value of cards in their graveyard' },
 };
+export type OppRailId = keyof typeof OPP_RAIL;
+export type RailId = BarPillId | OppRailId;
 
 export function isHideable(id: BarItemId): boolean {
   return !(BAR_BUTTONS as readonly string[]).includes(id);
@@ -155,8 +152,7 @@ export type PillValue =
   | { id: 'today'; wins: number; losses: number; draws: number }
   | { id: 'turn'; turn: number }
   | { id: 'flood'; status: DrawStatus; label: string }
-  | { id: 'versus'; wins: number; losses: number }
-  | { id: 'seen'; count: number }
+  | { id: 'oppLands'; count: number }
   | { id: 'rank'; text: string; step: string | null };
 
 /**
@@ -194,13 +190,9 @@ export function pillValue(id: BarPillId, payload: OverlayPayload | null | undefi
       }
       return { id, text: `${rank.rank_class} ${rank.rank_level}`, step: `${rank.rank_step}/${rank.rank_steps}` };
     }
-    case 'seen': {
+    case 'oppLands': {
       const opponent = opponentOf(payload);
-      return opponent ? { id, count: nonlandSeen(opponent.seen) } : null;
-    }
-    case 'versus': {
-      const record = opponentRecord(opponentOf(payload));
-      return record ? { id, wins: record.wins, losses: record.losses } : null;
+      return opponent ? { id, count: opponent.lands } : null;
     }
   }
 }

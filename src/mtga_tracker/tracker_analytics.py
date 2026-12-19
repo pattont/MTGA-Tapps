@@ -281,6 +281,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             "session_id": self.session_id,
             "updated_at": (now or self._now()).isoformat(),
             "in_game": 1 if in_game else 0,
+            "bookmarkable": int(bool(game_id) and not self._is_untracked_match()),
             "player_colors": (
                 self._live_colors_with_commanders(self.player_cards, g.player_commanders)
                 if in_game
@@ -672,17 +673,15 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 ended["game_over"] = True
                 return json.dumps(ended)
             return json.dumps(idle_overlay_state(game_active=False))
-        if getattr(g, "mid_game_attach", False):
-            return json.dumps(
-                idle_overlay_state(
-                    game_active=True,
-                    mid_game_attach=True,
-                    deck_name=g.player_deck_name,
-                )
-            )
-        deck = self._overlay_deck_names()
+        from .overlay_zones import with_opponent_zones
+
+        mid_game = getattr(g, "mid_game_attach", False)
+        deck = None if mid_game else self._overlay_deck_names()
         if not deck:
-            return json.dumps(idle_overlay_state(game_active=True, deck_name=g.player_deck_name))
+            idle = idle_overlay_state(
+                game_active=True, mid_game_attach=mid_game, deck_name=g.player_deck_name
+            )
+            return json.dumps(with_opponent_zones(self, idle))
         # Departures start from the kept opening hand; everything after it
         # is counted by _observe_library_zone_transfer. Once Arena has shown
         # the whole library (a search) they start from that instead: every
@@ -720,7 +719,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             # being dealt, which is not a loss.
             count_unseen=bool(g.opening_hand_capture_closed and (g.turn_number or 0) >= 1),
         )
-        self._last_in_game_overlay_state = state
+        self._last_in_game_overlay_state = with_opponent_zones(self, state)
         return json.dumps(state, separators=(",", ":"))
 
     def _overlay_left_results_screen(self) -> None:
@@ -1401,7 +1400,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         try:
             with conn:
                 # Covers printed and silent (visible = 0) replay rows alike.
-                for table_name in ("game_events", "game_turns"):
+                for table_name in ("game_events", "game_turns", "replay_bookmarks"):
                     conn.execute(f"DELETE FROM {table_name} WHERE game_id = ?", (game_id,))
         except sqlite3.Error:
             # Cleanup is best-effort; the audit's orphan sweep also covers it.
@@ -2044,28 +2043,33 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         raw_format = getattr(self.game_state, "format_str", None)
 
         def _worker() -> None:
-            requests: list = []
-            try:
-                # Colors tell the model which colors it may name, and the
-                # format's deck types what it may call the deck; both looked
-                # up here, off the tracking thread (Arena's DB may be queried,
-                # the deck-names file read).
-                archetype = identify_deck(
-                    card_names,
-                    self._card_colors_by_name(events),
-                    _deck_ai_types(raw_format),
-                    on_usage=requests.append,
-                )
-            except Exception:
-                archetype = None
-            try:
-                if archetype:
-                    _store_archetype(archetype)
-            finally:
-                # The usage log comes after the name, on this same thread, so
-                # a slow or failing write never costs or delays the name.
-                for completion in requests:
-                    _log_deck_ai_usage(db_path, completion)
+            from . import ai_usage, deck_llm
+
+            with deck_llm.request_slot(deck_llm._get_provider()) as local:
+                if ai_usage.spending_pause(db_path, local=local):
+                    return
+                requests: list = []
+                try:
+                    # Colors tell the model which colors it may name, and the
+                    # format's deck types what it may call the deck; both looked
+                    # up here, off the tracking thread (Arena's DB may be queried,
+                    # the deck-names file read).
+                    archetype = identify_deck(
+                        card_names,
+                        self._card_colors_by_name(events),
+                        _deck_ai_types(raw_format),
+                        on_usage=requests.append,
+                    )
+                except Exception:
+                    archetype = None
+                try:
+                    if archetype:
+                        _store_archetype(archetype)
+                finally:
+                    # The usage log comes after the name, on this same thread, so
+                    # a slow or failing write never costs or delays the name.
+                    for completion in requests:
+                        _log_deck_ai_usage(db_path, completion)
 
         def _store_archetype(archetype: str) -> None:
             cache[game_id] = archetype

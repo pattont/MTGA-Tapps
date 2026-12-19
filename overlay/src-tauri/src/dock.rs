@@ -47,10 +47,10 @@ pub enum Layout {
 
 /// Fixed rail footprint and the panel's width; the panel's height follows its
 /// content and is capped to the work area by `fit_height`.
-/// The page lays the rail out at 48×215 and draws it 1.2× larger than the
+/// The page lays the rail out at 48×254 and draws it 1.2× larger than the
 /// panel at the same Scale setting (App.tsx RAIL_BOOST); the window is that.
 pub const RAIL_WIDTH: i32 = 58;
-pub const RAIL_HEIGHT: i32 = 258;
+pub const RAIL_HEIGHT: i32 = 305;
 /// 297 px of content plus 4 px of plain ground on the screen-edge side, so
 /// the text never sits hard against the bezel (the page adds that padding).
 pub const PANEL_WIDTH: i32 = 301;
@@ -64,10 +64,10 @@ pub const PANEL_GUTTER: i32 = 282;
 /// rail as beside the panel; the window has to lend it 1.2× the pixels.
 pub const RAIL_GUTTER: i32 = PANEL_GUTTER * 6 / 5;
 pub const PANEL_MIN_HEIGHT: i32 = 160;
-/// The opponent panel's rail: as wide as the deck rail, shorter (no logo,
-/// no gear). Drawn at RAIL_BOOST like the deck rail: its content is 163 px
-/// laid out (overlay/scripts/screenshots.mjs logs it), 196 px drawn.
-pub const OPPONENT_RAIL_HEIGHT: i32 = 196;
+/// The opponent panel's rail: as wide as the deck rail (no logo,
+/// no gear). Drawn at RAIL_BOOST like the deck rail: its content is 257 px
+/// laid out (overlay/scripts/screenshots.mjs logs it), 309 px drawn.
+pub const OPPONENT_RAIL_HEIGHT: i32 = 309;
 
 /// Vertical gap kept from the work area's top and bottom when clamping.
 const EDGE_MARGIN: i32 = 8;
@@ -93,7 +93,7 @@ pub fn size_for(layout: Layout, content_height: i32, work_area: &Rect, max_heigh
     }
 }
 
-/// The opponent window's size: its own (shorter) rail, or a panel exactly
+/// The opponent window's size: its own rail, or a panel exactly
 /// like the deck panel's. It never shows the settings flyout.
 pub fn opponent_size_for(layout: Layout, content_height: i32, work_area: &Rect, max_height: u32, scale_pct: u32) -> Size {
     match layout {
@@ -101,8 +101,20 @@ pub fn opponent_size_for(layout: Layout, content_height: i32, work_area: &Rect, 
             let scaled = |v: i32| (v as i64 * scale_pct.clamp(50, 200) as i64 / 100) as i32;
             Size { width: scaled(RAIL_WIDTH), height: scaled(OPPONENT_RAIL_HEIGHT) }
         }
-        Layout::Panel => size_for(Layout::Panel, content_height, work_area, max_height, scale_pct, false),
+        // Give a 270 px card its full height even beside a short list.
+        // Only the actual list takes clicks (see watch_pane).
+        Layout::Panel => size_for(Layout::Panel, content_height.max(382), work_area, max_height, scale_pct, false),
     }
+}
+
+/// The bookmark button takes 30 px including its gap. Each rail cell adds 25 px and a separator with two 6 px gaps.
+/// The library meter adds 8 px. Scale once after the 1.2x rail boost.
+pub fn rail_height(opponent: bool, order: &[String], show_bookmark: bool, scale: u32, area: &Rect) -> i32 {
+    let base = if opponent { 75 } else { 102 };
+    let bookmark = if show_bookmark { 30 } else { 0 };
+    let meter = if order.iter().any(|id| id == "library") { 8 } else { 0 };
+    let height = base + bookmark + 38 * order.len() as i32 + meter;
+    ((height * 6 * scale.clamp(50, 200) as i32 + 499) / 500).min(area.height - 2 * EDGE_MARGIN)
 }
 
 /// The opponent panel docks on the edge opposite the deck panel, so the two
@@ -207,6 +219,8 @@ pub fn docked_position(
 /// was dropped, and within this distance of a screen edge it attaches to
 /// that edge, flush, the way a rail lives in its edge.
 pub const BAR_SNAP: i32 = 16;
+// macOS may stop native titleless drags at the menu bar (30 px down).
+const BAR_VERTICAL_SNAP: i32 = 40;
 /// Before the page has measured anything. Kept under the shortest bar (the
 /// minimal style at Scale 50), so the window is never taller than its content.
 pub const BAR_MIN_WIDTH: i32 = 20;
@@ -286,10 +300,10 @@ pub fn bar_frame(saved: Option<BarAnchor>, row: Size, window: Size, work_area: &
 
     let hi_y = (bottom - row.height).max(top);
     let mut row_y = anchor.y.clamp(top, hi_y);
-    if anchor.bottom || (hi_y - row_y <= BAR_SNAP && row_y - top > BAR_SNAP) {
+    if anchor.bottom || (hi_y - row_y <= BAR_VERTICAL_SNAP && row_y - top > BAR_VERTICAL_SNAP) {
         row_y = hi_y;
         edges.bottom = true;
-    } else if row_y - top <= BAR_SNAP {
+    } else if row_y - top <= BAR_VERTICAL_SNAP {
         row_y = top;
         edges.top = true;
     }
@@ -391,6 +405,17 @@ mod tests {
     }
 
     #[test]
+    fn rail_height_tracks_the_visible_cells() {
+        let settings = crate::settings::Settings::default();
+        assert_eq!(rail_height(false, &settings.rail_order, true, 100, &WORK), RAIL_HEIGHT);
+        assert_eq!(rail_height(true, &settings.opponent_rail_order, true, 100, &WORK), OPPONENT_RAIL_HEIGHT);
+        assert_eq!(rail_height(false, &settings.rail_order, false, 100, &WORK), 269);
+        assert_eq!(rail_height(true, &settings.opponent_rail_order, false, 100, &WORK), 273);
+        assert_eq!(rail_height(false, &[], true, 100, &WORK), 159);
+        assert_eq!(rail_height(true, &["oppLibrary".into()], true, 100, &WORK), 172);
+    }
+
+    #[test]
     fn rail_and_panel_sizes() {
         assert_eq!(size_for(Layout::Rail, 9999, &WORK, 4000, 100, false), Size { width: RAIL_WIDTH, height: RAIL_HEIGHT });
         assert_eq!(size_for(Layout::Rail, 9999, &WORK, 4000, 150, false), Size { width: RAIL_WIDTH * 3 / 2, height: RAIL_HEIGHT * 3 / 2 });
@@ -455,6 +480,9 @@ mod tests {
         // Its rail is its own height; its panel is the deck panel's.
         assert_eq!(opponent_size_for(Layout::Rail, 9999, &WORK, 4000, 100), Size { width: RAIL_WIDTH, height: OPPONENT_RAIL_HEIGHT });
         assert_eq!(opponent_size_for(Layout::Rail, 9999, &WORK, 4000, 150).height, OPPONENT_RAIL_HEIGHT * 3 / 2);
+        assert_eq!(opponent_size_for(Layout::Panel, 200, &WORK, 800, 100).height, 382);
+        assert_eq!(opponent_size_for(Layout::Panel, 200, &WORK, 800, 150).height, 573);
+        assert_eq!(opponent_size_for(Layout::Panel, 200, &WORK, 300, 100).height, 300);
         assert_eq!(opponent_size_for(Layout::Panel, 500, &WORK, 800, 100), size_for(Layout::Panel, 500, &WORK, 800, 100, false));
     }
 
@@ -492,19 +520,19 @@ mod tests {
         assert_eq!((dropped.x, dropped.y, dropped.row_x, dropped.row_y), (700, 300, 700, 300));
         assert_eq!(dropped.edges, FREE);
         // Just outside the snap distance on every side: still floating.
-        let near = bar_frame(at(BAR_SNAP + 1, 25 + BAR_SNAP + 1), ROW, ROW, &WORK);
-        assert_eq!((near.x, near.y), (BAR_SNAP + 1, 25 + BAR_SNAP + 1));
+        let near = bar_frame(at(BAR_SNAP + 1, 25 + BAR_VERTICAL_SNAP + 1), ROW, ROW, &WORK);
+        assert_eq!((near.x, near.y), (BAR_SNAP + 1, 25 + BAR_VERTICAL_SNAP + 1));
         assert_eq!(near.edges, FREE);
-        let far = bar_frame(at(1920 - 420 - BAR_SNAP - 1, 25 + 1055 - 38 - BAR_SNAP - 1), ROW, ROW, &WORK);
+        let far = bar_frame(at(1920 - 420 - BAR_SNAP - 1, 25 + 1055 - 38 - BAR_VERTICAL_SNAP - 1), ROW, ROW, &WORK);
         assert_eq!(far.edges, FREE);
     }
 
     #[test]
     fn near_the_top_or_bottom_edge_the_bar_snaps_flush_to_it() {
-        let top = bar_frame(at(700, 25 + BAR_SNAP), ROW, ROW, &WORK);
+        let top = bar_frame(at(700, 25 + BAR_VERTICAL_SNAP), ROW, ROW, &WORK);
         assert_eq!((top.x, top.y), (700, 25));
         assert_eq!(top.edges, BarEdges { top: true, ..FREE });
-        let bottom = bar_frame(at(700, 25 + 1055 - 38 - BAR_SNAP), ROW, ROW, &WORK);
+        let bottom = bar_frame(at(700, 25 + 1055 - 38 - BAR_VERTICAL_SNAP), ROW, ROW, &WORK);
         assert_eq!((bottom.x, bottom.y), (700, 25 + 1055 - 38));
         assert_eq!(bottom.edges, BarEdges { bottom: true, ..FREE });
     }

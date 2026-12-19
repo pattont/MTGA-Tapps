@@ -150,6 +150,7 @@ class TrackerEventsMixin(
         """Process and display important game events."""
         replay_state = self._replay_state()
         replay_state.hand_arrivals = set()
+        replay_state.battlefield_arrivals.clear()
         self._capture_arena_game_info(data)
         game_objects = data.get("gameObjects", [])
         game_objects_by_id = {
@@ -168,6 +169,9 @@ class TrackerEventsMixin(
         self._observe_player_poison(raw_players if isinstance(raw_players, list) else [])
         self._observe_player_mulligans(raw_players if isinstance(raw_players, list) else [])
         self._observe_library_sizes(data)
+        from .overlay_zones import observe_zones
+
+        observe_zones(self, zones_by_id.values(), game_objects_by_id)
 
         # Newer MTGA logs often represent attackers via gameObjects.attackState
         # instead of AnnotationType_AttackerDeclared.

@@ -9,22 +9,36 @@ feature is usually a check on Windows 11 and in an installed build.
 
 | Detailed plan | Remaining work |
 | --- | --- |
-| [Deck and history features](DECK_AND_HISTORY.md) | First versions built. Remaining work includes affordability filters, card queries, more detailed version comparisons, season highlights, source detection and backup notifications. |
+| [Portable replays and coach feedback](PORTABLE_REPLAYS.md) | Proposed. Open one interactive game without adding it to history, return notes and bookmarks in a reviewed copy, then evaluate saving feedback on the original game. |
+| [Deck and history features](DECK_AND_HISTORY.md) | First versions built, including Personal Meta. Remaining work includes affordability filters, card queries, more detailed version comparisons, source detection and backup notifications. |
 | [Linux support](linux_implementation.md) | Discovery, controller, overlay, packaging and desktop validation. |
 | [Install discovery](MTGA_INSTALL_DISCOVERY.md) | Editable overrides and evidence-driven platform fallbacks; [current behavior](../MTGA_INSTALL_DISCOVERY.md) is documented separately. |
 | [Windows code signing](CODE_SIGNING.md) | Apply to SignPath Foundation's free open-source signing (application text and eligibility check in the plan; README's Code signing policy is published). After approval: sign the tracker and overlay executables and the setup in `release.yml`, and confirm on Windows that Inno's unpacked setup `.tmp` is signed and passes Smart App Control. |
-| [Opponent deck names and matchups](opponent_deck_research.md) | Built and in daily use on macOS ([current behavior](../DECK_NAMES.md)); the file is published daily to the public `MTGA-Tapps-DeckNames` repository and each release bundles that day's copy. Left: a check on Windows 11, and timing the Overview with rename rules on a scaled copy. |
-| [Opponent panel](OPPONENT_PANEL.md) | Built and in daily use on macOS. Left: a check on Windows 11 with the second window's memory and CPU measured. Later: earlier games of a Bo3 and cards shown but not played. |
-| [Streaming](STREAMING.md) | Phase 1, the Stream Kit (OBS browser-source widgets served by the dashboard), is built; it needs a live check in OBS during real games. Six more widgets (scorebug, game result, the opponent's cards, a flood/screw meter, an intermission card, deck stats) are built and need the same live check, with an event-run tracker, session goals and Brawl commanders logged for later. Planned after it: a local Twitch chat bot with a static shareable deck page, vertical clip export from replays, and a Twitch panel extension only if streamers ask for one. |
-| [Scaling to large histories](SCALING_LARGE_HISTORIES.md) | Built, needs a live check on Windows (Steps 0 to 3 passed one on macOS): past 32,766 games the Overview and All Games failed on Windows (now fixed); filtered views cost what they show; each finished game's draw quality, colours and land counts are stored once (`game_derived`) and filled for older games by a background pass; the card page finds rows by name and search answers from a per-name summary. On a 38,000-game copy the Overview went from 9.1 s to 0.62 s (its statements run side by side in a long history; a trend range no longer rebuilds it, and it is built at launch), All Games from 5.1 s to 0.7 s, a deck page from 4.8 s to 0.4 s, a card page from 2.0 s to 0.3 s, with identical payloads. On macOS the app was being napped (every page about five times slower inside the app than measured); it now opts out (confirmed after a restart: 128 ms in the app against 123 ms in a terminal). A 37,000-game backup merge went from 8 minutes to 34 s. Slow pages asked for lately are rebuilt in the background when a game ends and sent at once past their TTL, so on that copy the Overview opens in 14 ms after a game instead of 5 s. Left: the Windows check and a run of the last step (Step 8) in the real app. Decided to leave: All Games' 22 MB and the event log's growth. |
-| [Sideboard guide](sideboard_guide_design.md) | Built and in daily use on macOS ([current behavior](../SIDEBOARD_GUIDE.md)). Left: a check on Windows 11 of the tab and of the overlay between Bo3 games. |
+| [Streaming](STREAMING.md) | Validate widgets in OBS, then evaluate two-PC streaming, chat, clips and a viewer extension. |
 | [AI Coach: local models](SECOND_OPINION_LOCAL_MODELS.md) | Built ([current behavior](../AI_COACH.md)); hosted providers are in daily use on macOS. Left: run the guide's local-model checklist with Ollama and LM Studio on macOS and Windows, then adjust the default context, the timeouts, the reply caps and the local cut levels. |
-| [Review page](REVIEW_PAGE.md) | Built and in daily use on macOS, replay bookmarks included ([current behavior](../REVIEW.md)); the plan stays as the `/api/review` payload contract. Every reason is now editable in Settings and the old tags became reasons (migration 51). Left: a check on Windows 11, and one launch of the tracker on a real database to run that migration. |
-| [Drafts](DRAFTS.md) | Planned, nothing built: a Drafts section with every limited run (each pack shown and card taken, or the Sealed pool), the deck built from it and its games; the games stay in every other page. Capture beside the Deck Manager's deck capture, a catch-up from Arena's two log files at launch, tables for runs, packs, picks, pools and match links (migration 50), `GET /api/drafts` and `GET /api/draft`, and the `#/drafts` page. First needed: real draft logs, since none exists on the development Mac and the line shapes are unverified (Stage 0), and an approved mock before any page code. |
-| [17Lands collaboration](17lands.md) | Notes only, nobody contacted: what their public pages say about a Mac client, reading their numbers and uploading to them, what is not verified, and what to ask. Depends on Drafts. |
-| [Draft data in and out](DRAFT_DATA.md) | Planned, nothing built, nothing agreed with 17Lands. In: card ratings on the Drafts page from a small file the Mac Studio builds daily from 17Lands' public data sets (CC BY 4.0, credit shown), so no player's app contacts 17Lands. Out: an off-by-default switch that runs 17Lands' own open-source uploader with the player's token. First needed: the maintainer writes to 17Lands (five questions in the plan); Out waits on their yes, the ratings builder can start now, and the page parts wait on [Drafts](DRAFTS.md). |
+| [Drafts](DRAFTS.md) | Planned. Public examples support starting log capture and overlay fixtures now. Validate timing and completeness by format with current Arena logs. Approve a mock before building the page. |
+| [Limited build checklist](DRAFT_BUILD.md) | Start with an offline replay through the file reader. Includes split writes, 24 historical games, recovery, overlay and format validation. |
+| [17Lands collaboration](17lands.md) | Contacted, awaiting reply. Reviewed both clients, log examples, full MSH Premier files, card mapping and upload privacy. |
+| [Draft data in and out](DRAFT_DATA.md) | Public-file ratings and offline contribution tests can start independently. Automated curated ratings access and live contributions each await agreement. |
 | [Raw log archive](RAW_LOG_ARCHIVE.md) | Keep each game's original Player.log entries, compressed and bounded (about 200 KB a game), so a future fix can re-derive a game exactly and a reported game can become a fixture. Retention default, opt-in vs default-on and the fate of `console_logs` are open. |
 | [Flood impact](FLOOD_IMPACT.md) | Estimate whether extra lands hurt a game from what the player did (lands tapped, lands stuck in hand) and the deck's own history, never from printed card costs. Needs a hand review of real games first; may not ship if it doesn't hold up. |
+
+## Validation and follow-ups for shipped features
+
+- [Dashboard performance](../PERFORMANCE.md) — Verify background backfill, search
+  indexes, startup warm-up and refresh after a game on an installed build with
+  a long history, particularly on Windows with its lower SQLite variable limit.
+- [Opponent deck names](../DECK_NAMES.md) — Check matching and renames on Windows.
+  Consider showing the evidence for a match, recognizing sideboarding and
+  skipping an optional Deck AI request when a list already identifies the deck.
+- [Opponent panel](../../overlay/README.md) — Measure CPU and memory with
+  both windows on Windows 11. Check the public-card and previous-game views.
+  Verify current tournament and platform guidance before expanding the information shown.
+- [Sideboard guide](../SIDEBOARD_GUIDE.md) — Check the tab and the between-game
+  overlay on Windows. Consider moving saved plans when a rename changes groups
+  and listing all plans for a deck.
+- [Review](../REVIEW.md) — Exercise the reason and bookmark upgrades on an
+  older database copy and verify the desktop prompt and replay links on Windows.
 
 ## Smaller follow-ups
 

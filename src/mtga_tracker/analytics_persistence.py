@@ -27,6 +27,7 @@ def persist_managed_deck(
     from .deck_manager import content_hash, deck_detail, encoded, now
 
     stamp = observed_at or now()
+    reuse_backup = False
     if deck_id is None and account_key and arena_deck_id:
         binding = conn.execute(
             "SELECT deck_id FROM managed_deck_bindings WHERE account_key = ? AND arena_deck_id = ?",
@@ -34,6 +35,7 @@ def persist_managed_deck(
         ).fetchone()
         if binding:
             deck_id = binding[0]
+            reuse_backup = True
         else:
             # Adopt the entry the log capture already made for this Arena deck,
             # unless it was put in Trash, so one Arena deck keeps one saved entry.
@@ -77,6 +79,14 @@ def persist_managed_deck(
                     "UPDATE managed_decks SET name = ?, format_name = ?, current_revision_id = ?, updated_at = ? WHERE id = ?",
                     (deck["name"], deck.get("format_name", ""), revision_id, stamp, deck_id),
                 )
+                # A fresh Arena backup belongs in Saved Locally, even if the old
+                # copy was trashed. A move to Trash puts it there only after
+                # verified removal. Passive log captures never follow this path.
+                if reuse_backup:
+                    conn.execute(
+                        "UPDATE managed_decks SET trashed_at=NULL WHERE id=? AND trashed_at IS NOT NULL",
+                        (deck_id,),
+                    )
         else:
             conn.execute(
                 "INSERT INTO managed_decks(id, account_key, name, format_name, current_revision_id, created_at, updated_at, collection_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

@@ -1,0 +1,47 @@
+.card-search-results.settings-results {
+  max-height: min(400px, 55dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-results [role="option"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.settings-results [role="option"] + [role="option"] {
+  border-top: 1px solid var(--border);
+}
+
+.settings-results svg {
+  grid-area: 1 / 2 / 3;
+  color: var(--muted);
+}
+
+.settings-results .card-search-result-stats {
+  grid-column: 1;
+}
+
+.settings-results [role="option"]:hover {
+  background: var(--panel-strong);
+}
+
+.settings-results [aria-selected="true"] {
+  background: var(--nav-active-bg);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.settings-results [aria-selected="true"] svg {
+  color: var(--accent-strong);
+}
+
+:is(section[id^="settings-"], [data-setting])[tabindex="-1"]:focus {
+  scroll-margin-block: 16px;
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

@@ -1,9 +1,12 @@
 # MTGA Tracker Queries
 
-Run any query with:
+From the repository root, open a current tracker database read-only.
+This example uses the source database. Substitute the path from Settings
+for an installed app. The queries cover stored games across all dates
+and do not apply dashboard filters.
 
 ```sh
-sqlite3 data/mtga_tracker.sqlite3 < data/_queries/GamesPerDeck.sql
+sqlite3 -readonly data/mtga_tracker.sqlite3 < data/_queries/GamesPerDeck.sql
 ```
 
 Useful starting points:
@@ -14,7 +17,7 @@ Useful starting points:
 - `WinRateByDeckPlayDraw.sql`: deck-level win/loss/draw split by whether you went first.
 - `OnPlayVsOnDrawWinRate.sql`: overall win rate on the play vs. on the draw.
 - `PlayDrawPercentage.sql`: total games plus percentage on the play vs. on the draw.
-- `RecentGames.sql`: latest games with deck, outcome, duration, mulligans, and life totals.
+- `RecentGames.sql`: latest games with game ID, deck, outcome, duration, mulligans, and life totals.
 - `SessionPlayTime.sql`: tracker sessions using active game play time, not idle process uptime.
 - `OpeningHandCardStats.sql`: opening-hand card frequency and win rate by deck.
 - `OpeningHandCardFrequency.sql`: opening-hand card frequency including duplicate copies seen.
@@ -25,9 +28,9 @@ Useful starting points:
 - `CardPlayedFrequency.sql`: played-card frequency and win rate when played.
 - `MulliganStatsByDeck.sql`: win rate grouped by deck and mulligan count.
 - `MulliganWinRate.sql`: overall win rate by mulligan count.
-- `DeckCombatDamageStats.sql`: aggregate combat, damage, draw, discard, and mill stats by deck.
+- `DeckCombatDamageStats.sql`: damage totals and averages with the reliable game count per deck. Life and card stats use all games.
 - `DeckWinRateByWeek.sql`: weekly win-rate trend per deck.
-- `OpponentDecksFaced.sql`: opponent deck archetypes/names faced, with your record against each.
-- `GameTimeline.sql`: event timeline for one game after replacing `PASTE_GAME_ID_HERE`.
+- `OpponentDecksFaced.sql`: shown opponent deck names including corrections and rename rules, with your record against each.
+- `GameTimeline.sql`: printed events for one game. Replace `PASTE_GAME_ID_HERE` with a `game_id` from `RecentGames.sql`.
 - `UnknownDeckGames.sql`: games still missing a deck name, useful for backfill/debugging.
 - `DbConsistencyFindings.sql`: quick SQL-only view of suspicious DB rows.

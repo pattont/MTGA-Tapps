@@ -9,7 +9,7 @@ Each helper is called by the tracker mixin that already handles the payload
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .replay_capture import (
     ReplayCaptureMixin,
@@ -36,6 +36,33 @@ _REPLAY_ANNOTATIONS = frozenset(
 )
 
 
+def _creature_abilities(obj: Dict[str, Any]) -> Optional[Tuple[int, ...]]:
+    """Arena omits the empty repeated field on a full creature snapshot.
+
+    An absent creature or a partial update says nothing about ability loss.
+    Unique ability instance ids can change even when the keywords don't.
+    """
+    types = obj.get("cardTypes")
+    if not isinstance(types, list) or "CardType_Creature" not in types:
+        return None
+    if obj.get("isFacedown") or obj.get("visibility") == "Visibility_Private":
+        return None
+    if "uniqueAbilities" in obj:
+        entries = obj["uniqueAbilities"]
+        if not isinstance(entries, list) or not all(isinstance(a, dict) for a in entries):
+            return None
+        ids = [a.get("grpId") for a in entries]
+    elif "abilities" in obj:
+        ids = obj["abilities"]
+    elif "power" in obj and "toughness" in obj:
+        return ()
+    else:
+        return None
+    if not isinstance(ids, list) or not all(type(i) is int and i > 0 for i in ids):
+        return None
+    return tuple(sorted(set(ids)))
+
+
 class ReplayEventsMixin(ReplayCaptureMixin):
     """Silent-row producers and combat fact builders."""
 
@@ -49,7 +76,7 @@ class ReplayEventsMixin(ReplayCaptureMixin):
         self._replay_state().observed.append((instance_id, obj))
 
     def _replay_diff_object(self, state, instance_id: int, obj: Dict[str, Any]) -> None:
-        """Tap and P/T changes of one observed gameObject."""
+        """Diff tap, sickness, creature abilities and P/T after resolving root ids."""
         zone_id = obj.get("zoneId")
         battlefield = self.game_state.battlefield_zone_id or 28
         root = self._replay_root(instance_id)
@@ -61,8 +88,27 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 state.tapped.discard(root)
                 state.pt.pop(root, None)
                 state.sick.discard(root)
+                state.abilities.pop(root, None)
             return
         seat = self._normalize_seat_id(obj.get("controllerSeatId") or obj.get("ownerSeatId"))
+        ids = _creature_abilities(obj)
+        if ids is not None and ids != state.abilities.get(root) and self._replay_capturing():
+            state.abilities[root] = ids
+            # The entry is still buffered in this GRE message. Enrich it in
+            # place so resolving a creature doesn't add a playback step.
+            arrival = state.battlefield_arrivals.get(root)
+            if arrival is not None:
+                arrival["ability_ids"] = ids
+            else:
+                self._record_silent_event(
+                    ReplayFact(
+                        "abilities",
+                        object_id=root,
+                        seat_id=seat,
+                        controller_seat=seat,
+                        payload={"ability_ids": ids},
+                    )
+                )
         tapped = bool(obj.get("isTapped"))
         if tapped != (root in state.tapped):
             if tapped:
@@ -389,6 +435,8 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 )
             )
             state.zone_of[root] = zone_to
+            if zone_to == "battlefield":
+                state.battlefield_arrivals[root] = payload
 
     @replay_safe()
     def _replay_token_ceased(
@@ -418,6 +466,8 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 )
             )
             state.zone_of[root] = "limbo"
+            state.abilities.pop(root, None)
+            state.battlefield_arrivals.pop(root, None)
             state.tapped.discard(root)
             state.pt.pop(root, None)
 

@@ -18,9 +18,10 @@ continued over several physical lines. A line is not necessarily an event.
 `event_router.py` classifies them and maintains parser-health counters.
 `log_parser.py` emits the ordered game-state/client messages.
 
-Timestamps are locale-formatted. `log_timestamp.py` learns month/day order
-from unambiguous dates, with a system-locale fallback; stored timestamps are
-ISO. Never assume a fixed US date order. The tracker polls the file and
+Arena writes local dates in different orders. For an ambiguous date,
+`log_timestamp.py` checks the entry’s epoch timestamp in milliseconds, the
+order learned from earlier entries, then which reading falls within the
+last two weeks. The system locale is the last fallback. Storage uses ISO. Never assume a fixed US date order. The tracker polls the file and
 retains an offset. The current reader resets on a smaller file; file
 replacement that has already grown beyond that offset is not independently
 detected by inode today.
@@ -32,6 +33,11 @@ and differential game state, queued state messages, and UI messages.
 Client-to-GRE actions are normalized by `client_actions.py`. Room and queue
 metadata supply match grouping, format, seats, submitted decks and names;
 GRE messages supply gameplay state and annotations.
+
+A summarized GRE message omits object and annotation details. Library and
+opponent zone counts can go stale until the next listing. Never derive hidden
+card names from a count. The tracker counts a borrowed cast for the caster's
+activity and keeps it out of the caster's deck evidence.
 
 Important object fields:
 
@@ -70,8 +76,8 @@ is seat 1. Resolve opponent identity and the winner relative to that seat.
 
 Queue information is normalized by `format_normalizer.py`. Re-resolve it
 for every game. Match-room `eventId`, EventLanding context, and
-the outgoing `EventSetDeckV3` event name is authoritative even when the identifier is
-new to this tracker version; keep the raw identifier and humanize it for
+the outgoing `EventSetDeckV3` event name identify the queue. Even for a new
+identifier, keep the raw value and humanize it for
 display. Incoming `EventSetDeckV2`, `DeckUpsert` event names, and deck format
 attributes can describe an edited deck and remain hints. They must not override an authoritative queue.
 Brawl's join event (`EventName: Brawl_Ladder`) therefore remains stronger
@@ -94,7 +100,8 @@ evidence, positive-life endings remain Unknown.
 
 A copied dashboard timeline contains rendered actions, not the raw terminal
 payloads. Its last cast cannot establish the winner. Diagnose disputed outcomes
-using Arena's original `Player.log` or the tracker's archived payloads.
+using Arena's original `Player.log` or `Player-prev.log`. Archived room results can
+help confirm a match outcome, but the archive omits the GRE game states.
 
 ## Scry and card metadata
 
@@ -118,8 +125,9 @@ for log-header paths, overrides and missing-card behavior.
 Completed tracked games produce structured tables for participants, turns,
 events, hands, draws, decklists and stats. Raw payloads are privacy-scrubbed
 by `log_sanitize.py`, compressed with `payload_codec.py`, and retained as a
-30-day diagnostic archive. Read them through `payload_dump`, not raw SQL
-text assumptions. Unhandled-annotation diagnostics belong in the text log.
+30-day diagnostic archive. Use `payload_dump` to decode them. The archive
+omits GRE gameplay messages. To investigate those, use the original Arena log
+with a scratch database or a sanitized fixture. Unhandled-annotation diagnostics belong in the text log.
 Collection memory export is a separate explicit action and does not feed
 normal gameplay parsing.
 

@@ -1,86 +1,38 @@
-# Deck and history features
+# Deck and history follow-ups
 
-Branch `features/deck-and-history`. These six independent slices can ship separately.
-The numbers follow the original feature list. Personal Meta is undecided. Linux
-validation and Drafts remain separate projects.
-
-## First versions on this branch
+The [README](../../README.md) covers the current features. Linux support
+and Drafts have their own plans.
 
 | Feature | Available now | Next work |
 | --- | --- | --- |
+| 1 | [Matchups → Personal Meta](../../README.md#personal-meta) compares field share and win rates across equal periods and lets players name unidentified matches. | Check the filters and comparisons against more play histories. |
 | 2 | Deck Finder deducts owned cards from a local scan and shows costs against recorded wildcard balances. | Flag old balances, add filters and combined costs. |
 | 4 | Bookmarkable searches combine player, deck or commander text with result, seat, turn range, mulligans and draw status. | Card and opener queries, review reasons, named searches and a Review shortcut. |
 | 5 | Use Compare Versions in Decklist Changes to see net card changes and compare records. | Split outcomes by mana, mulligans and opponent mix. |
-| 6 | Actual Arena season data was available. Constructed Ranked exports a PNG of the match record, best streak and rank progression. | Deck and comeback highlights. No calendar fallback needed for recorded seasons. |
 | 7 | Calculate source odds on the play and draw, including two fewer or more sources. | Detect sources and suggest targets from costs. |
 | 9 | Daily or weekly desktop backups, archive verification, retention and Settings status. | Notifications and recovery exercises on both installed platforms. |
 
+The [post-game review prompt](../REVIEW.md#post-game-review) is implemented separately
+in the desktop app and works with the overlay off.
+
 ## Other ideas for later
 
-Personal Meta (#1) remains undecided. The other unstarted ideas from the
-same discussion are a Mulligan Trainer (#3) with real or generated hands,
+Other unstarted ideas include a Mulligan Trainer (#3) with real or generated hands,
 Replay Practice (#8) using bookmarks with hindsight off, and an Economy
 Tracker (#10) pending a log coverage check. Smaller candidates include
-Bo3 opponent memory and public-card reconstruction, post-game overlay
-actions, pinned decks, automatic replay highlights, sideboard plan adherence,
-personal records and offline card images. None is part of this branch.
+pinned decks, automatic replay highlights, sideboard plan adherence,
+personal records and offline card images.
 
-## 2. Deck crafting calculator
+## Implementation notes
 
-Deck Finder shows the wildcard cost and balance by rarity in a compact
-row. Expand it to scan the Arena collection or inspect missing cards and
-both dates. Deduct owned copies across printings and piles. Include the
-commander and sideboard and count a companion once. Until the first
-scan, show the full list cost without claiming shortages. Scans require
-a click and never craft cards. Check reprints, basic lands, double faces,
-unknowns, missing or zero balances and failed refreshes.
-Next add affordability filters for lists already loaded, Deck Manager support
-and a combined shopping list using maximum copies across decks.
-
-## 4. Advanced game search
-
-Extend All Games with composable filters on known game facts. Preserve the
-existing filters, match grouping and report selection. Check unknown values,
-inclusive boundaries, resets and searches that only match one game of a match.
-Next add card and opener queries, review reasons, saved searches and a Review
-shortcut. Use bounded set-based reads for history and verify on a scaled copy.
-
-## 5. Compare versions
-
-Compare each registered version with its predecessor or a chosen baseline.
-Show net card changes, game counts, records and win-rate differences in
-percentage points. Count post-board games with the registered version.
-Next compare mana and mulligan rates and the opponents faced.
-Check non-adjacent versions, reversions, draws and small samples.
-
-## 6. Season recap
-
-Give players a local recap with a shareable picture, a period, record, deck
-highlights and streaks. Exclude player names. Start with a clearly labelled
-calendar month where actual Arena season boundaries are unavailable. Test
-local midnight, draws, ties, empty months and long deck names. Follow with
-rank changes from actual season snapshots, comeback highlights and more cards.
-
-## 7. Mana base analyzer
-
-Start with the deck page and a what-if calculator for a chosen number of mana
-sources and a target turn, on the play or draw. Show assumptions and exact
-probabilities. Test guaranteed, impossible and small known cases. Follow with
-printed cost targets and source detection, then conditional lands, tapped lands,
-modal cards and mana creatures. Keep source odds distinct from castability.
-
-## 9. Automatic backups
-
-Opt in from Settings with an existing backup destination, daily or weekly
-scheduling, bounded retention and visible success or failure. Use online SQLite
-snapshots of the launcher's selected database, exclude keys, verify before
-pruning, and preserve manual and safety backups. Avoid live games and restores.
-Test missed runs, errors, retries, retention isolation and disabled settings.
-Follow with notifications and a restore drill on disposable data.
-
-## Delivery checks
-
-Keep each first slice usable independently. Document shipped behavior in the
-README, changelog and agent guide. Run the Python suite, Vitest, TypeScript,
-lint and production build. Keep generated assets out of commits. Test with
-fixtures and isolated databases without touching Arena or the running tracker.
+- For combined crafting costs, use the highest copy count across the chosen
+  decks. Count a companion once and deduct owned copies across printings.
+  Never start a collection scan when browsing.
+- For card and opening hand searches, read game IDs in bounded batches.
+  Verify the same filters apply to the report and the grouped match list.
+- For comparisons, count post-board games with their registered version.
+  Test non-adjacent baselines, reversions, draws and small samples.
+- Source detection needs to account for conditional, tapped and modal lands
+  and mana creatures. Keep source odds distinct from castability.
+- Test scheduled backup recovery on disposable data, including missed runs,
+  retries and retention in a directory with manual and safety backups.

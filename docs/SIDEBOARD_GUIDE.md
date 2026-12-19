@@ -1,8 +1,7 @@
 # Sideboard guide
 
 What the matchup page's **Sideboard guide** tab and the overlay's between-games plan
-do, and how they are stored and read. The design and its decisions are in
-[the plan](plans/sideboard_guide_design.md).
+do, and how they are stored and read. See [opponent deck names](DECK_NAMES.md) for group matching.
 
 ## What you see
 
@@ -106,8 +105,7 @@ shows the same view.
 
 - **Finished match.** A Bo3 match counts when it is over by `match_results`' one rule:
   its stored result, else two game wins. A conceded game does not end a Best-of-3:
-  Arena plays game 2 after an opponent concedes game 1 (in the owner's history 7 of the
-  8 times a Bo3 game was followed by another, it followed a concession). A conceded
+  Arena can start game 2 after an opponent concedes game 1. A conceded
   match does, and Arena says so once per match (a `MatchGameRoomStateChangedEvent` in
   state `MatchCompleted` with `finalMatchResult`, whose `MatchScope_Match` entry names
   the winning team). The tracker stores it on the match row (`matches.match_result`,
@@ -132,6 +130,11 @@ shows the same view.
 - **Group.** `deck_names.group_of` over the shown name, as the Matchups grid groups.
 
 ## Storage
+
+The plan applies across date filters. The evidence follows the selected
+period. If an opponent rename changes its archetype group, the saved plan
+remains under the original group. The new group needs its own plan.
+
 
 Migration 43 (and the schema baseline) add two tables, written only by the dashboard:
 

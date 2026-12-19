@@ -16,7 +16,7 @@ export async function serveDist(port) {
     res.writeHead(200, { 'content-type': types[extname(p)] ?? 'application/octet-stream' });
     res.end(readFileSync(p));
   });
-  await new Promise((r) => server.listen(port, r));
+  await new Promise((r) => server.listen(port, "127.0.0.1", r));
   return server;
 }
 
@@ -38,7 +38,7 @@ const sideboard = [
   { name: "Urabrask's Forge", type_category: 'Artifact', mana_cost: '{2}{R}', mana_value: 3, count: 2, land: false },
   { name: 'Torch the Tower', type_category: 'Instant', mana_cost: '{R}', mana_value: 1, count: 2, land: false },
 ];
-const inGame = { game_active:true, mid_game_attach:false, deck_name:'Mono-Red Aggro', format_label:'Standard Best-of-1 (Ranked)', match_type:'Ladder', opponent_name:'sansastark', turn_number:5, on_play:true, player_commanders:[], opponent_commanders:[], deck_size:60, library_size:lib, unaccounted:0, lands_left:11, lands_total:20, land_odds:{1:26.8,2:47.3,3:62.1}, cards, sideboard, updated_at:'x' };
+const inGame = { game_active:true, opponent_zones:{library:48,size:60,hand:4,graveyard:3,graveyard_mv:5}, mid_game_attach:false, deck_name:'Mono-Red Aggro', format_label:'Standard Best-of-1 (Ranked)', match_type:'Ladder', opponent_name:'sansastark', turn_number:5, on_play:true, player_commanders:[], opponent_commanders:[], deck_size:60, library_size:lib, unaccounted:0, lands_left:11, lands_total:20, land_odds:{1:26.8,2:47.3,3:62.1}, cards, sideboard, updated_at:'x' };
 const blib = 84;
 const bnames = ['Sol Ring','Arcane Signet','Swords to Plowshares','Counterspell','Teferi, Hero of Dominaria','Wrath of God','Mulldrifter','Path to Exile','Esper Sentinel','Thalia, Guardian of Thraben','Consecrated Sphinx','Dovin\'s Veto'];
 const bcards = bnames.map((n,i)=>card(n, i%2?'Instant':'Creature', i%3?'{1}{W}':'{U}{U}', 1, i<3?0:1, blib));
@@ -65,7 +65,7 @@ const plan = { source:'plan', deck:'Mono-Red Aggro', opponent:'Azorius Control',
   note:'Forge comes in on the draw only. Keep Strike for their flyers.', total:60, match_date:null, match_record:null };
 const planLast = { ...plan, source:'last_match', next_game:3, games:[{number:1,outcome:'win'},{number:2,outcome:'loss'}], chooser:'you', note:null, total:null, match_date:'2026-11-08T20:00:00', match_record:{wins:1,losses:1} };
 export const payloads = {
-  game: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: inGame, head_to_head:{wins:1,losses:2}, today, opponent, draw_quality: drawQuality },
+  game: { live_bookmark:{game_id:'fixture-game',turn:5}, tracker:{state:'live',updated_at:'x',session_id:'s'}, state: inGame, head_to_head:{wins:1,losses:2}, today, opponent, draw_quality: drawQuality },
   screw: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: inGame, head_to_head:{wins:1,losses:2}, today, draw_quality: { ...drawQuality, lands_seen:1, is_flood:false, is_screw:true } },
   oppColors: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: inGame, head_to_head:null, opponent: opponentColors },
   oppEmpty: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: { ...inGame, turn_number:1 }, head_to_head:null, opponent: opponentEmpty },

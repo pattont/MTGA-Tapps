@@ -61,6 +61,10 @@ function stub(bookmarks: ReplayBookmark[], { ready = true, replay = 'recorded' a
       if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body)) as { id?: number; note?: string; row_id?: number | null };
         posts.push({ path, body });
+        if (path === '/api/replay-bookmarks/review') {
+          list = list.map((mark) => mark.id === body.id ? { ...mark, pending: false } : mark);
+          return json({ bookmark: list.find((mark) => mark.id === body.id) });
+        }
         if (path === '/api/replay-bookmarks/remove') {
           const found = list.find((mark) => mark.id === body.id)!;
           list = list.filter((mark) => mark.id !== body.id);
@@ -151,6 +155,18 @@ describe('Game Detail: Bookmarks', () => {
       vi.advanceTimersByTime(BOOKMARK_UNDO_MS + 50);
     });
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('marks a pending bookmark reviewed without removing the replay pin', async () => {
+    const posts = stub([{ ...MARKS[0], pending: true }]);
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g1" focusId="game-notes" />);
+    const block = await screen.findByRole('region', { name: /Bookmarks in this game/ });
+    await user.click(within(block).getByRole('button', { name: 'Mark reviewed' }));
+    await waitFor(() => expect(within(block).queryByRole('button', { name: 'Mark reviewed' })).toBeNull());
+    expect(within(block).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(block).getByRole('link', { name: /Open in replay/ })).toBeInTheDocument();
+    expect(posts).toEqual([{ path: '/api/replay-bookmarks/review', body: { id: 1 } }]);
   });
 
   it('says how to make one when the game has a replay and none', async () => {

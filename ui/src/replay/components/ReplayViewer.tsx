@@ -14,6 +14,7 @@ import { savePrefs } from '../prefs';
 import { usePrefs, useReplayPlayback } from '../hooks/useReplayPlayback';
 import { useReplayKeyboard } from '../hooks/useReplayKeyboard';
 import { useReplayBookmarks } from '../hooks/useReplayBookmarks';
+import { useReplayClip } from '../hooks/useReplayClip';
 import { useReplayCoach } from '../hooks/useReplayCoach';
 import { useTexturePriorities, useTextureStore } from '../hooks/useTextures';
 import { useNarrowViewport } from '../hooks/useViewport';
@@ -23,6 +24,7 @@ import type { PlaybackSpeed } from '../player';
 import type { CardKey, ReplayStream } from '../types';
 import { CardPreview } from './CardPreview';
 import { ReplayControls } from './ReplayControls';
+import { ReplayGameNotes } from './ReplayGameNotes';
 import { GameEndOverlay } from './GameEndOverlay';
 import { FidelityBadge, ReplayHud } from './ReplayHud';
 import { ReplayLog } from './ReplayLog';
@@ -66,6 +68,8 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
     stream, prefs, at, Boolean(exportSpeed) && !narrow, tableFit,
   );
   const exporting = video.state.status === 'running';
+  const editor = useReplayClip(stream, clock);
+  const canClip = !narrow && stream.events.length > 0 && video.state.status === 'idle';
   // Narrow layouts unmount the canvas. Never leave a job locked without a renderer.
   const { cancel } = video;
   useEffect(() => {
@@ -99,7 +103,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
     observer.observe(tableNode);
     return () => observer.disconnect();
   }, [tableNode]);
-  useTexturePriorities(store, timeline, layout, snapshot.turn ?? 0);
+  useTexturePriorities(store, timeline, layout, snapshot.turn ?? 0, exporting);
   const [hover] = useState(() => new HoverStore());
   const [zoom] = useState(() => new ViewZoom());
   const [tableOpen, setTableOpen] = useState(false);
@@ -107,6 +111,13 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
   const closeTable = useCallback(() => setTableOpen(false), []);
   // Bookmarks: never below 900 px (no table) and never while a video export is open.
   const bookmarks = useReplayBookmarks(stream, gameId, clock, !narrow && video.state.status === 'idle');
+  const [notesOpen, setNotesOpen] = useState(false);
+  const canOpenNotes = !narrow && video.state.status === 'idle';
+  function openNotes() {
+    clock.pause();
+    closeTable();
+    setNotesOpen(true);
+  }
   const pauseAndSeek = useCallback((seq: number) => {
     clock.pause();
     clock.seek(seq);
@@ -117,15 +128,18 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
   const nextCombat = nextCombatSeq === undefined ? undefined : () => pauseAndSeek(nextCombatSeq);
 
   useReplayKeyboard(clock, {
+    markClip: canClip ? editor.mark : undefined,
+    exitClip: canClip && editor.editing && !tableOpen && !bookmarks.editor ? editor.exit : undefined,
     nextCombat,
     bookmark: bookmarks.enabled ? bookmarks.bookmarkNow : undefined,
+    notes: canOpenNotes && !bookmarks.editor ? openNotes : undefined,
     focusGoToTurn: () => goToTurnRef.current?.focus(),
     toggleTable: () => setTableOpen((open) => !open),
     zoom: (direction) => {
       if (direction === 'reset') zoom.reset();
       else zoom.zoomBy(direction === 'in' ? KEY_ZOOM_STEP : 1 / KEY_ZOOM_STEP);
     },
-  }, !exporting);
+  }, !exporting && !notesOpen);
 
   // Shareable position: rewrite `?at=` while paused (never during playback, never a new entry).
   const written = useRef(snapshot.seq);
@@ -189,7 +203,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
               type="button"
               className="replay-btn replay-export-btn"
               onClick={video.open}
-              disabled={video.state.status === 'running'}
+              disabled={video.state.status !== 'idle'}
               title="Render this replay to an MP4 video"
             >
               <span className="replay-btn-icon" aria-hidden="true">
@@ -243,11 +257,13 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
               ) : null}
               <VideoExportPanel
                 controller={video}
+                initialClip={editor.clip}
+                onClipChange={editor.setClip}
                 stream={stream}
                 prefs={prefs}
                 currentIndex={snapshot.index}
                 stageSize={stageSize}
-                initialSpeed={exportSpeed}
+                initialSpeed={editor.clip ? undefined : exportSpeed}
                 initialHideName={exportHide}
                 fileBase={exportName}
               />
@@ -298,12 +314,18 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
         </aside>
       </div>
       <ReplayControls
+        editor={canClip ? editor : undefined}
+        onExport={video.open}
         locked={exporting}
         stream={stream}
         clock={clock}
         snapshot={snapshot}
         goToTurnRef={goToTurnRef}
         bookmarks={bookmarks}
+        notes={(canOpenNotes || notesOpen) && (
+          <ReplayGameNotes key={gameId} gameId={gameId} open={notesOpen}
+            onOpen={openNotes} onClose={() => setNotesOpen(false)} />
+        )}
         moments={prefs.coachMarkers ? moments : undefined}
       />
       <CardPreview hover={hover} store={store} />

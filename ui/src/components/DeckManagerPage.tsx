@@ -1,21 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CircleHelp, Pencil, Archive, ArrowDownToLine, ArrowUpFromLine, Copy, FolderInput, FolderOpen, GitCompareArrows, Plus, RefreshCw, Search, Square, Star, Trash2, X } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { BrushCleaning, ChevronDown, CircleHelp, Pencil, Archive, ArrowDownToLine, ArrowUpFromLine, Copy, FolderInput, FolderOpen, GitCompareArrows, Plus, RefreshCw, Search, Square, Star, Trash2, X } from 'lucide-react';
 import {
-  saveDeckCollection, removeDeckCollection, moveDecksToCollection, type DeckCollection, type NativeDeckJob,
+  saveDeckCollection, removeDeckCollection, moveDecksToCollection, type DeckCollection, type NativeDeckJob, type CleanupDeck,
   captureArenaDecks, exportManagedDeck, fetchDeckLibrary, fetchManagedDeck,
   importManagedDeck, updateManagedDeck, deleteManagedDeck, removeManagedDecks, type DeckLibrary, type ManagedDeckDetail,
-  fetchArenaDeck, type ArenaDeck, type ArenaDeckCards, fetchNativeDeckStatus, startNativeDeckJob, fetchNativeDeckJob, cancelNativeDeckJob, addDeckToArena, type NativeDeckStatus, type NativeDeckAction, type ManagedDeck, type ManagedCard, type DeckRecord,
+  fetchArenaDeck, type ArenaDeck, type ArenaDeckCards, startNativeDeckJob, cancelNativeDeckJob, addDeckToArena, type NativeDeckStatus, type NativeDeckAction, type ManagedDeck, type ManagedCard, type DeckRecord,
 } from '../deckManagerApi';
+import { watchNativeJob, watchNativeStatus } from '../nativeDeckPolling';
+import { DeckDuplicates } from './DeckDuplicates';
 import { DeckRecordBadge } from './DeckRecordBadge';
 import { usePageVisible } from '../usePageVisible';
 import { formatDateTime } from '../format';
 import { DeckVisual } from './DeckVisual';
 import { useBatchedCardImage } from '../useBatchedCardImage';
 import { DeckTransferProgress } from './DeckTransferProgress';
+import { DeckCleanup } from './DeckCleanup';
+import { DeckManagerHelp } from './DeckManagerHelp';
 import { DeckModal } from './DeckModal';
-import { DeckDetail } from './DeckDetail';
+import { DeckDetail, type DeckEditGuard } from './DeckDetail';
 import { ArenaDeckDetail } from './ArenaDeckDetail';
 import { DeckCompare, type CompareSide } from './DeckCompare';
+import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 import { ColorSelect } from './ColorSelect';
 import { countColorOptions, hasColors } from '../colorOptions';
@@ -29,9 +34,9 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Deck Manager could not complete this action.';
 }
 
-type ModalView = 'help' | 'deck' | 'arena-deck' | 'compare' | 'import' | 'revision' | 'delete' | 'trash' | 'store' | 'arena-trash' | 'move-collection' | 'bulk-trash' | 'bulk-delete' | 'collection' | 'remove-collection' | 'stop-job';
+type ModalView = 'duplicates' | 'cleanup' | 'help' | 'deck' | 'arena-deck' | 'compare' | 'import' | 'revision' | 'delete' | 'trash' | 'store' | 'arena-trash' | 'move-collection' | 'bulk-trash' | 'bulk-delete' | 'collection' | 'remove-collection' | 'stop-job';
 
-const STOPPABLE: NativeDeckAction[] = ['backup', 'store', 'restore'];
+const STOPPABLE: NativeDeckAction[] = ['backup', 'backup_changed', 'store', 'delete_arena', 'restore'];
 const NEW_COLLECTION = '__new__';
 const DEFAULT_IMPORT_NAME = 'DeckManager Import Deck';
 
@@ -64,7 +69,8 @@ const sortLabels: Record<SortKey, string> = {
 const arenaSortLabels: Partial<Record<SortKey, string>> = {
   'modified-desc': 'Modified: newest first', 'modified-asc': 'Modified: oldest first', 'played-desc': 'Played: most recent',
 };
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+const names = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byName = (a: { name: string }, b: { name: string }) => names.compare(a.name, b.name);
 
 type Sortable = { name: string; updated_at?: string; arena_modified?: string | null; arena_played?: string | null };
 const sortDates: Partial<Record<SortKey, (deck: Sortable) => string | null | undefined>> = {
@@ -80,7 +86,7 @@ function storedSort(key: string, fallback: SortKey): SortKey {
 
 function sortDecks<T extends Sortable>(decks: T[], sort: SortKey): T[] {
   const date = sortDates[sort];
-  return [...decks].sort((a, b) => {
+  return decks.sort((a, b) => {
     if (sort === 'name-desc') return byName(b, a);
     if (date) {
       const [first, second] = [date(a) || '', date(b) || ''];
@@ -96,13 +102,13 @@ function sortDecks<T extends Sortable>(decks: T[], sort: SortKey): T[] {
 const statusLabels = {
   arena: 'In Arena', collection: 'Not in Arena',
   native: 'Exact copy', list: 'Deck list',
-  backed: 'Backed up', unbacked: 'Not backed up',
+  backed: 'Backed up', changed: 'Changed in Arena', unbacked: 'Not backed up',
 };
 type DeckStatus = keyof typeof statusLabels;
-/** What each kind of saved copy holds, shown when hovering its pill. */
+/** Details for the Arena status filters. */
 const statusHints: Partial<Record<DeckStatus, string>> = {
-  native: 'Exact copy: read straight from Arena, with card styles, deck art and format. Goes back into Arena exactly as it was.',
-  list: 'Deck list: the cards only, from Deck Finder, a pasted list or an edit. Goes back into Arena as a new deck, without card styles or deck art.',
+  changed: 'Arena reports a newer edit than the saved copy. Back up again to save the latest version.',
+  backed: 'An exact copy is saved locally. Rescan Arena to check for newer edits.',
 };
 /** Filter-only statuses: green "In Arena" is enough, so "Not in Arena" gets no pill. */
 const shownPills = (statuses: DeckStatus[]) => statuses.filter((status) => status !== 'collection');
@@ -127,12 +133,23 @@ function deckArt(art?: TileArt | null) {
     image_url: primary ?? nameUrl, image_fallback_url: primary ? nameUrl : null };
 }
 
+function TileIdentity({ deck }: { deck: ManagedDeck | ArenaDeck }) {
+  return <span className="deck-manager-identity">
+    <ColorPips colors={deck.colors} size={14} />
+    {deck.commanders?.length ? <span className="deck-manager-commanders" title="">
+      {deck.commanders.map((name, i) => <span key={name}>{i ? ' / ' : ''}
+        {name.startsWith('Card #') ? name : <CardLink cardName={name} previewOnly />}
+      </span>)}
+    </span> : null}
+  </span>;
+}
+
 /**
  * A tile's picture. Without a local `art_url`, the page's tiles ask Scryfall
  * for their art together (one request for a page of tiles, by printing where
  * known), and a tile the batch cannot answer falls back to the addresses above.
  */
-function DeckArt({ deckName, art }: { deckName: string; art?: TileArt | null }) {
+const DeckArt = memo(function DeckArt({ deckName, art }: { deckName: string; art?: TileArt | null }) {
   const visual = deckArt(art);
   const url = useBatchedCardImage(
     { name: visual.card_name, print: art?.art_print, size: 'art_crop', single: false },
@@ -142,25 +159,22 @@ function DeckArt({ deckName, art }: { deckName: string; art?: TileArt | null }) 
     : url ? { ...visual, image_url: url, image_fallback_url: visual.image_url }
     : { ...visual, image_url: null, image_fallback_url: null };
   return <DeckVisual deckName={deckName} visual={shown} />;
-}
+});
 
-/** The How Deck Manager works dialog. */
-const HELP = (
-  <ul className="deck-manager-help-list">
-    <li><strong>Deck Manager doesn’t stay connected to Arena.</strong> It reads Arena only when you load Arena decks or click Rescan Arena (beside the Arena status at the top right), or start a backup or transfer, and then lets go. The Arena status shows when it last read Arena.</li>
-    <li><strong>Keep Arena open on the Decks screen, outside a match,</strong> whenever you load, back up or transfer decks. During a game Deck Manager leaves Arena alone.</li>
-    <li><strong>Click Rescan Arena after any change made in Arena</strong> (adding, editing or deleting a deck). The Arena list is what Arena reported at the last scan.</li>
-    <li><strong>Back up all Arena decks first.</strong> A backup is an <em>exact copy</em>: cards, card styles, deck art and format, so the deck goes back into Arena exactly as it was.</li>
-    <li>A <em>deck list</em> is just the cards: a deck from Deck Finder, a pasted list or an edit. It goes into Arena as a new deck, without card styles or deck art. Back a deck up from the Arena tab to make it an exact copy.</li>
-    <li>Moving a deck to your collection frees an Arena slot. Restoring or adding a deck uses one.</li>
-    <li>Do one thing at a time, and don’t edit decks in Arena while a backup or transfer runs.</li>
-    <li>If a transfer is interrupted, click <strong>Reconcile transfers</strong> before anything else. It only reads Arena and never repeats a change.</li>
-  </ul>
-);
+// Selecting tiles or receiving transfer progress leaves the deck data unchanged.
+const TileText = memo(function TileText({ deck, saved }: { deck: ArenaDeck | ManagedDeck; saved?: boolean }) {
+  return <span className="deck-manager-tile-text">
+    <strong>{deck.name}</strong>
+    <small>{deckFormatLabel(deck.format_name) || (saved ? 'Format not specified' : 'Any format')} · {deck.main_count} cards</small>
+    <TileIdentity deck={deck} />
+    {'updated_at' in deck && <small>Updated: <time dateTime={deck.updated_at} title={formatDateTime(deck.updated_at)}>{new Date(deck.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time></small>}
+  </span>;
+});
 
 export function DeckManagerPage() {
   const [library, setLibrary] = useState<DeckLibrary | null>(null);
   const [detail, setDetail] = useState<ManagedDeckDetail | null>(null);
+  const deckEdits = useRef<DeckEditGuard>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [revision, setRevision] = useState<string | undefined>();
   const [modal, setModal] = useState<ModalView | null>(null);
@@ -209,32 +223,43 @@ export function DeckManagerPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [modalOpener, setModalOpener] = useState<HTMLElement | null>(null);
 
-  const arenaIds = new Set(native?.decks.map((deck) => deck.id) ?? []);
+  const arenaIds = useMemo(() => new Map(native?.decks.map(deck => [deck.id, deck])), [native?.decks]);
+  const savedIds = useMemo(() => new Map(library?.decks.map(deck => [deck.id, deck])), [library?.decks]);
+  const checkedIds = useMemo(() => new Set(checked), [checked]);
   const inArena = (deck: { native_arena_ids?: string[] }) => (deck.native_arena_ids ?? []).some((id) => arenaIds.has(id));
   // Where the deck is (only once Arena has been read) and what kind of copy it is.
   const savedStatuses = (deck: ManagedDeck): DeckStatus[] => [
     ...(!deck.trashed_at && native?.connected ? [inArena(deck) ? 'arena' as const : 'collection' as const] : []),
     deck.native_restorable ? 'native' : 'list',
   ];
-  const arenaBackups = new Map<string, ManagedDeck>();
-  const arenaArtwork = new Map<string, ManagedDeck>();
-  for (const deck of library?.decks ?? []) {
-    for (const id of deck.native_arena_ids ?? []) {
-      arenaArtwork.set(id, deck);
-      if (!deck.trashed_at && deck.native_restorable) arenaBackups.set(id, deck);
+  const { arenaBackups, arenaArtwork } = useMemo(() => {
+    const arenaBackups = new Map<string, ManagedDeck>();
+    const arenaArtwork = new Map<string, ManagedDeck>();
+    for (const deck of library?.decks ?? []) {
+      for (const id of deck.native_arena_ids ?? []) {
+        arenaArtwork.set(id, deck);
+        if (!deck.trashed_at && deck.native_restorable) arenaBackups.set(id, deck);
+      }
     }
-  }
-  const arenaBackup = (id: string) => arenaBackups.get(id);
-  /** The saved entry whose cards stand in for an Arena deck: a full backup first, then any other saved copy. */
+    return { arenaBackups, arenaArtwork };
+  }, [library]);
+  /** Prefer an active exact backup when showing the local copy beside Arena's list. */
   const arenaCopy = (id: string) => arenaBackups.get(id) ?? arenaArtwork.get(id);
   /** Arena's own tile card; a saved copy's first card only when Arena named none. */
   const arenaTileArt = (id: string) => {
-    const deck = native?.decks.find((item) => item.id === id);
+    const deck = arenaIds.get(id);
     return deck?.art_card || deck?.art_card_id ? deck : arenaArtwork.get(id);
   };
-  // Every deck on the Arena tab is in Arena, so only its backup state gets a pill.
-  const arenaStatuses = (id: string): DeckStatus[] => [arenaBackup(id) ? 'backed' : 'unbacked'];
-  const filterStatuses: DeckStatus[] = view === 'arena' ? ['backed', 'unbacked'] : view === 'saved' && native?.connected ? ['arena', 'collection', 'native', 'list'] : ['native', 'list'];
+  // Compare Arena's own edit times. Local notes and collection moves also change updated_at.
+  function arenaStatuses(deck: ArenaDeck): DeckStatus[] {
+    const backup = arenaBackups.get(deck.id);
+    if (!backup) return ['unbacked'];
+    if (deck.arena_modified && backup.arena_modified && deck.arena_modified > backup.arena_modified) {
+      return ['changed'];
+    }
+    return ['backed'];
+  }
+  const filterStatuses: DeckStatus[] = view === 'arena' ? ['backed', 'changed', 'unbacked'] : view === 'saved' && native?.connected ? ['arena', 'collection', 'native', 'list'] : ['native', 'list'];
   // A filter that no longer applies (Arena not read yet) shows everything.
   const activeStatus = statusFilter !== 'all' && filterStatuses.includes(statusFilter) ? statusFilter : 'all';
   // Arena's own edit and play dates; Saved Locally also has its local update time.
@@ -249,26 +274,37 @@ export function DeckManagerPage() {
     : (library?.decks ?? []).filter((deck) => Boolean(deck.trashed_at) === (view === 'trash')).map((deck) => deck.colors));
   const activeColor = colorOptions.some((option) => option.value === colorFilter) ? colorFilter : '';
   const filtering = Boolean(query.trim()) || activeStatus !== 'all' || shownCollection !== 'all' || activeColor !== '';
-  const visible = sortDecks((library?.decks ?? []).filter((deck) =>
+  const search = query.trim().toLowerCase();
+  function matchesSearch(deck: ManagedDeck | ArenaDeck, notes: string, collection?: string) {
+    if (!search) return true;
+    return [deck.name, deck.format_name, deckFormatLabel(deck.format_name), ...(deck.commanders ?? []), notes, collection]
+      .some(value => value?.toLowerCase().includes(search));
+  }
+  const visible = view === 'arena' ? [] : sortDecks((library?.decks ?? []).filter((deck) =>
     Boolean(deck.trashed_at) === (view === 'trash')
     && (activeStatus === 'all' || savedStatuses(deck).includes(activeStatus))
     && (shownCollection === 'all' || (deck.collection_id ?? '') === shownCollection)
     && hasColors(deck.colors, activeColor)
-    // Saved decks also match their collection's name.
-    && `${deck.name} ${deck.format_name} ${deckFormatLabel(deck.format_name)} ${deck.tags.join(' ')} ${view === 'saved' ? collectionNames.get(deck.collection_id ?? '') ?? '' : ''}`
-      .toLowerCase().includes(query.toLowerCase())), activeSort);
+    && matchesSearch(deck, deck.notes, view === 'saved' ? collectionNames.get(deck.collection_id ?? '') : undefined)), activeSort);
   const shownId = selected;
-  const selectedDeck = library?.decks.find((deck) => deck.id === selected);
+  const selectedDeck = selected ? savedIds.get(selected) : undefined;
   const activeDetail = detail?.id === shownId && (!revision || detail.revision_id === revision) ? detail : null;
   const editingRevision = modal === 'revision';
   const pageVisible = usePageVisible();
-  const arenaDecks = sortDecks((native?.decks ?? []).filter((deck) => `${deck.name} ${deck.format_name} ${deckFormatLabel(deck.format_name)}`.toLowerCase().includes(query.toLowerCase())
-    && (activeStatus === 'all' || arenaStatuses(deck.id).includes(activeStatus))
+  const arenaDecks = view !== 'arena' ? [] : sortDecks((native?.decks ?? []).filter((deck) =>
+    matchesSearch(deck, arenaCopy(deck.id)?.notes ?? '')
+    && (activeStatus === 'all' || arenaStatuses(deck).includes(activeStatus))
     && hasColors(deck.colors, activeColor)), activeSort);
   // Arena's favorites get their own section above the rest, each in the chosen order.
   const arenaFavorites = arenaDecks.filter((deck) => deck.is_favorite);
   const arenaOthers = arenaDecks.filter((deck) => !deck.is_favorite);
-  const checkedDecks = (library?.decks ?? []).filter((deck) => checked.includes(deck.id));
+  const checkedDecks = checked.length ? (library?.decks ?? []).filter((deck) => checkedIds.has(deck.id)) : [];
+  const byCollection = new Map<string, ManagedDeck[]>();
+  if (view === 'saved') for (const deck of visible) {
+    const group = deck.collection_id ?? '';
+    if (!byCollection.has(group)) byCollection.set(group, []);
+    byCollection.get(group)!.push(deck);
+  }
   const collectionGroups = [...(library?.collections ?? []), { id: '', name: 'Unsorted' }];
   const canRestoreSelection = checkedDecks.length > 0 && checkedDecks.length === checked.length
     && checkedDecks.every((deck) => deck.native_restorable && !deck.trashed_at && !inArena(deck));
@@ -284,66 +320,55 @@ export function DeckManagerPage() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!pageVisible) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function readStatus() {
-      try {
-        const loaded = await fetchNativeDeckStatus(controller.signal);
-        if (controller.signal.aborted) return;
-        setNative(loaded);
-        if (loaded.active_job) setNativeJob(loaded.active_job);
-      } catch (err: unknown) { if (!controller.signal.aborted) setError(errorMessage(err)); }
-      if (!controller.signal.aborted) timer = setTimeout(() => void readStatus(), 5000);
-    }
-    void readStatus();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [refresh, pageVisible]);
+    if (!pageVisible || nativeJob) return;
+    return watchNativeStatus(false, 5000, loaded => {
+      setNative(loaded);
+      if (loaded.active_job) setNativeJob(loaded.active_job);
+    }, err => setError(errorMessage(err)));
+  }, [refresh, pageVisible, nativeJob]);
 
   useEffect(() => {
-    if (!nativeJob) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const job = await fetchNativeDeckJob(nativeJob!, controller.signal);
-        if (controller.signal.aborted) return;
-        setNativeProgress(job.detail); setTransferProgress(job.progress);
-        if (job.action) setNativeJobAction(job.action);
-        if (job.cancel) setStopRequested(true);
-        if (job.state === 'running') { timer = setTimeout(() => void poll(), 700); return; }
-        setNativeJob(null); setNativeProgress(''); setNativeJobAction(null); setStopRequested(false);
-        if (job.state === 'error') { setError(job.detail); setChecked([]); setModal((value) => value === 'store' || value === 'stop-job' ? null : value); }
-        else {
-          setChecked([]);
-          const finished = job.result?.action ?? 'connect';
-          // A backup started from an Arena deck or Compare stays open to show the cards it read.
-          if (finished === 'backup' || finished === 'favorite') setModal((value) => value === 'arena-deck' || value === 'compare' ? value : null);
-          else { setModal(null); setSelected(null); setRevision(undefined); }
-          const count = job.result?.count ?? 0;
-          const decks = `${count} deck${count === 1 ? '' : 's'}`;
-          const stopped: Partial<Record<NativeDeckAction, string>> = {
-            backup: `Backup stopped. ${decks} backed up before stopping; the rest were not backed up.`,
-            store: `Stopped. Moved ${decks} to ${storedTo.current} and removed them from Arena; the remaining selected decks are still in Arena.`,
-            restore: `Stopped. Restored ${decks} to Arena; the remaining selected decks were not restored.`,
-          };
-          const messages: Record<NativeDeckAction, string> = {
-            connect: ARENA_LOADED_NOTICE, backup: `Backed up ${count} deck${count === 1 ? '' : 's'} to your collection.`,
-            store: `Moved ${count} deck${count === 1 ? '' : 's'} to ${storedTo.current} and removed ${count === 1 ? 'it' : 'them'} from Arena. If Arena still shows ${count === 1 ? 'it' : 'them'}, leave Arena’s Decks screen and open it again.`,
-            restore: `Restored ${count} deck${count === 1 ? '' : 's'} directly to Arena.`, reconcile: 'Interrupted transfers reconciled. No Arena writes were repeated.',
-            add: 'Deck added directly to Arena.',
-            favorite: job.result?.favorite === false ? 'Removed from your Arena favorites.' : 'Added to your Arena favorites.',
-          };
-          setNotice((job.result?.cancelled && stopped[finished]) || messages[finished]);
+    if (!nativeJob || !pageVisible) return;
+    return watchNativeJob(nativeJob, job => {
+      setNativeProgress(job.detail); setTransferProgress(job.progress);
+      if (job.action) setNativeJobAction(job.action);
+      if (job.cancel) setStopRequested(true);
+      if (job.state === 'running') return;
+      setNativeJob(null); setNativeProgress(''); setNativeJobAction(null); setStopRequested(false);
+      if (job.state === 'error') { setError(job.detail); setChecked([]); setModal((value) => value === 'store' || value === 'stop-job' ? null : value); }
+      else {
+        setChecked([]);
+        const finished = job.result?.action ?? 'connect';
+        // A job picked up from another tab must not dismiss unsaved local edits.
+        if (!deckEdits.current?.dirty) {
+          if (finished === 'backup' || finished === 'backup_changed' || finished === 'favorite') setModal((value) => value === 'arena-deck' || value === 'compare' || value === 'help' ? value : null);
+          else { setModal((value) => value === 'help' ? value : null); setSelected(null); setRevision(undefined); }
         }
-        setRefresh((value) => value + 1);
-      } catch (err: unknown) {
-        if (!controller.signal.aborted) { setError(errorMessage(err)); setNativeJob(null); setNativeProgress(''); setRefresh((value) => value + 1); }
+        const count = job.result?.count ?? 0;
+        const decks = `${count} deck${count === 1 ? '' : 's'}`;
+        const stopped: Partial<Record<NativeDeckAction, string>> = {
+          backup_changed: `Backup stopped. ${decks} backed up before stopping.`,
+          backup: `Backup stopped. ${decks} backed up before stopping; the rest were not backed up.`,
+          delete_arena: `Stopped. Deleted ${decks} from Arena without saving new backups. The remaining decks are still in Arena.`,
+          store: `Stopped. Moved ${decks} to ${storedTo.current} and removed them from Arena; the remaining selected decks are still in Arena.`,
+          restore: `Stopped. Restored ${decks} to Arena; the remaining selected decks were not restored.`,
+        };
+        const messages: Record<NativeDeckAction, string> = {
+          backup_changed: count ? `Backed up ${decks}. Unchanged backups were skipped.` : 'All Arena decks already have matching backups.',
+          connect: ARENA_LOADED_NOTICE, backup: `Backed up ${count} deck${count === 1 ? '' : 's'} to your collection.`,
+          delete_arena: `Deleted ${decks} from Arena. No new local backups were saved.`,
+          store: `Moved ${count} deck${count === 1 ? '' : 's'} to ${storedTo.current} and removed ${count === 1 ? 'it' : 'them'} from Arena. If Arena still shows ${count === 1 ? 'it' : 'them'}, leave Arena’s Decks screen and open it again.`,
+          restore: `Restored ${count} deck${count === 1 ? '' : 's'} directly to Arena.`, reconcile: 'Interrupted transfers reconciled. No Arena writes were repeated.',
+          add: 'Deck added directly to Arena.',
+          favorite: job.result?.favorite === false ? 'Removed from your Arena favorites.' : 'Added to your Arena favorites.',
+        };
+        setNotice((job.result?.cancelled && stopped[finished]) || messages[finished]);
       }
-    }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [nativeJob]);
+      setRefresh((value) => value + 1);
+    }, err => {
+      setError(errorMessage(err)); setNativeJob(null); setNativeProgress(''); setRefresh(value => value + 1);
+    });
+  }, [nativeJob, pageVisible]);
 
   useEffect(() => {
     if (!shownId) return;
@@ -381,14 +406,18 @@ export function DeckManagerPage() {
     const decks = ids.map((id) => ({ id, ...(kind === 'restore' && activeDetail?.id === id ? { revision: activeDetail.revision_id } : {}) }));
     const job = await (trash ? startNativeDeckJob(kind, decks, collectionId, { trash })
       : collectionId === undefined ? startNativeDeckJob(kind, decks) : startNativeDeckJob(kind, decks, collectionId));
-    setNativeJob(job.job_id); setNativeJobAction(kind); setNativeProgress('Contacting Arena…'); setTransferProgress(undefined);
+    trackJob(kind, job.job_id);
+  }
+
+  function trackJob(kind: NativeDeckAction, id: string) {
+    setNativeJob(id); setNativeJobAction(kind); setNativeProgress('Contacting Arena…'); setTransferProgress(undefined);
   }
 
   /** Star or unstar one Arena deck, as Arena's own star button does. */
   async function toggleFavorite(deck: ArenaDeck) {
     if (native?.in_game) throw new Error('Finish your game first. Deck Manager can work with Arena again when it ends.');
     const job = await startNativeDeckJob('favorite', [{ id: deck.id, favorite: !deck.is_favorite }]);
-    setNativeJob(job.job_id); setNativeJobAction('favorite'); setNativeProgress('Contacting Arena…'); setTransferProgress(undefined);
+    trackJob('favorite', job.job_id);
   }
 
   function expand(id: string) { setExpanded((value) => value.includes(id) ? value : [...value, id]); }
@@ -429,20 +458,20 @@ export function DeckManagerPage() {
 
   const clearFilters = <button type="button" className="deck-manager-link-button" onClick={() => { setQuery(''); setCollectionFilter('all'); setColorFilter(''); filterByStatus('all'); }}>Clear filters</button>;
 
-  /**
-   * A tile's footer: its tracked-game record on the left, status pills on the
-   * right (they wrap below when space runs out). Empty space opens the deck.
-   */
   function tileFooter(statuses: DeckStatus[], record: DeckRecord | null | undefined, open: () => void) {
-    return <div className="deck-manager-tile-footer" onClick={(event) => { if (!(event.target as Element).closest('button')) open(); }}>
-      <DeckRecordBadge record={record} />
+    return <>
       {statusPills(statuses)}
-    </div>;
+      <div className="deck-manager-tile-footer" onClick={open}>
+        <DeckRecordBadge record={record} />
+      </div>
+    </>;
   }
 
-  function statusPills(statuses: DeckStatus[]) {
+  function statusPills(statuses: DeckStatus[], interactive = true) {
     return <div className="deck-manager-status-pills">{shownPills(statuses).map((status) =>
-      <button type="button" key={status} className={`deck-manager-status-pill deck-manager-status-${status}`} disabled={busy}
+      !interactive || status === 'native' || status === 'list'
+        ? <span key={status} className={`deck-manager-status-pill deck-manager-status-${status}`}>{statusLabels[status]}</span>
+        : <button type="button" key={status} className={`deck-manager-status-pill deck-manager-status-${status}`} disabled={busy}
         aria-label={`Filter by ${statusLabels[status]}`} title={`${statusHints[status] ? `${statusHints[status]}\n` : ''}Click to show ${statusLabels[status].toLowerCase()} decks.`}
         onClick={() => filterByStatus(status)}>{statusLabels[status]}</button>)}</div>;
   }
@@ -458,9 +487,28 @@ export function DeckManagerPage() {
     setModal(null); setSelected(null); setRevision(undefined); setArenaSelected(null); setError('');
   }
 
+  function leaveDeck(proceed: () => void) {
+    if (deckEdits.current) deckEdits.current.beforeLeaving(proceed);
+    else proceed();
+  }
+
+  async function saveDeckInfo(notes: string) {
+    if (!activeDetail) throw new Error('Open the deck again to save changes.');
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await updateManagedDeck(activeDetail.id, { notes });
+      // The write is final even if the library refresh is slow or fails.
+      setDetail({ ...activeDetail, notes });
+      setRefresh((value) => value + 1);
+      setNotice('Notes saved.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const opener = () => setModalOpener(document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
-  /** Arena decks open like saved ones; their cards come from the saved copy. */
+  /** Arena decks open like saved ones, with cards from the last roster read. */
   function openArenaDeck(id: string) {
     opener();
     setArenaSelected(id); setSelected(null); setRevision(undefined);
@@ -511,7 +559,7 @@ export function DeckManagerPage() {
 
   function choose(id: string) {
     setModalOpener(document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    setSelected(id); setRevision(undefined); setModal('deck'); setError(''); setNotice('');
+    setDetail(null); setSelected(id); setRevision(undefined); setModal('deck'); setError(''); setNotice('');
   }
 
   function openImport() {
@@ -532,7 +580,7 @@ export function DeckManagerPage() {
     }
     const saved = await importManagedDeck(text, name, format, editingRevision ? selected ?? undefined : undefined, editingRevision ? undefined : importCollection || null);
     setRevision(undefined); setText(''); setName(''); setFormat('');
-    if (editingRevision) { setSelected(saved.id); setModal('deck'); }
+    if (editingRevision) { setDetail(null); setSelected(saved.id); setModal('deck'); }
     else { setSelected(null); setModal(null); setView('saved'); setQuery(''); }
     setRefresh((value) => value + 1);
     setNotice(editingRevision ? 'Saved a new revision. Earlier lists are retained.' : 'Deck saved to your collection.');
@@ -567,10 +615,10 @@ export function DeckManagerPage() {
   function arenaTile(deck: ArenaDeck) {
     return (
       <div key={deck.id} className="deck-manager-tile-wrapper">
-        <label className="deck-manager-tile-select" title={`Select ${deck.name}`} onClick={(event) => event.stopPropagation()}><input className="deck-manager-tile-check" type="checkbox" aria-label={`Select ${deck.name}`} checked={checked.includes(deck.id)} disabled={busy} onChange={() => toggleChecked(deck.id)} /></label>
-        <button type="button" className={`deck-manager-tile deck-manager-arena-tile${deck.is_favorite ? ' deck-manager-tile-favorite' : ''}`} onClick={() => openArenaDeck(deck.id)} aria-haspopup="dialog" title={deck.is_favorite ? `${deck.name} (favorite in Arena)` : deck.name}>
+        <label className="deck-manager-tile-select" title={`Select ${deck.name}`} onClick={(event) => event.stopPropagation()}><input className="deck-manager-tile-check" type="checkbox" aria-label={`Select ${deck.name}`} checked={checkedIds.has(deck.id)} disabled={busy} onChange={() => toggleChecked(deck.id)} /></label>
+        <button type="button" className={`deck-manager-tile deck-manager-arena-tile${deck.is_favorite ? ' deck-manager-tile-favorite' : ''}`} onClick={() => openArenaDeck(deck.id)} aria-haspopup="dialog" title={arenaCopy(deck.id)?.notes.trim() || deck.name}>
           <span className="deck-manager-tile-art"><DeckArt deckName={deck.name} art={arenaTileArt(deck.id)} /></span>
-          <span className="deck-manager-tile-text"><strong>{deck.name}</strong><small>{deckFormatLabel(deck.format_name) || 'Any format'} · {deck.main_count} cards</small><ColorPips colors={deck.colors} size={14} /></span>
+          <TileText deck={deck} />
         </button>
         <button type="button" className={`deck-manager-tile-favorite-toggle${deck.is_favorite ? ' is-favorite' : ''}`} aria-pressed={Boolean(deck.is_favorite)}
           aria-label={deck.is_favorite ? `Remove ${deck.name} from Arena favorites` : `Add ${deck.name} to Arena favorites`}
@@ -578,7 +626,7 @@ export function DeckManagerPage() {
           disabled={busy || Boolean(arenaMoveBlocked)} onClick={() => void action(() => toggleFavorite(deck))}>
           <Star size={18} aria-hidden="true" />
         </button>
-        {tileFooter(arenaStatuses(deck.id), library?.records?.[deck.id], () => openArenaDeck(deck.id))}
+        {tileFooter(arenaStatuses(deck), library?.records?.[deck.id], () => openArenaDeck(deck.id))}
       </div>
     );
   }
@@ -600,16 +648,11 @@ export function DeckManagerPage() {
     return (
           <div className="deck-manager-tile-wrapper" key={deck.id}>
           <label className="deck-manager-tile-select" title={`Select ${deck.name}`} onClick={(event) => event.stopPropagation()}>
-            <input className="deck-manager-tile-check" type="checkbox" aria-label={`Select ${deck.name}`} checked={checked.includes(deck.id)} disabled={busy} onChange={() => toggleChecked(deck.id)} />
+            <input className="deck-manager-tile-check" type="checkbox" aria-label={`Select ${deck.name}`} checked={checkedIds.has(deck.id)} disabled={busy} onChange={() => toggleChecked(deck.id)} />
           </label>
-          <button key={deck.id} className="deck-manager-tile" onClick={() => choose(deck.id)} aria-haspopup="dialog" title={deck.name}>
+          <button key={deck.id} className="deck-manager-tile" onClick={() => choose(deck.id)} aria-haspopup="dialog" title={deck.notes.trim() || deck.name}>
             <span className="deck-manager-tile-art"><DeckArt deckName={deck.name} art={deck} /></span>
-            <span className="deck-manager-tile-text">
-              <strong>{deck.name}</strong>
-              <small>{deckFormatLabel(deck.format_name) || 'Format not specified'} · {deck.main_count} cards</small>
-              <ColorPips colors={deck.colors} size={14} />
-              <small>Updated: <time dateTime={deck.updated_at} title={formatDateTime(deck.updated_at)}>{new Date(deck.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time></small>
-            </span>
+            <TileText deck={deck} saved />
           </button>
           {tileFooter(savedStatuses(deck), deck.record, () => choose(deck.id))}
           </div>
@@ -630,7 +673,7 @@ export function DeckManagerPage() {
 
   function compareSide(id: string): CompareSide {
     if (comparing?.view === 'arena') {
-      const deck = native?.decks.find((item) => item.id === id);
+      const deck = arenaIds.get(id);
       return {
         key: id, name: deck?.name ?? 'Arena deck', colors: deck?.colors,
         summary: `${deckFormatLabel(deck?.format_name) || 'Any format'} · ${deck?.main_count ?? 0} cards`,
@@ -640,7 +683,7 @@ export function DeckManagerPage() {
         note: native?.refreshed_at ? `In Arena · read ${new Date(native.refreshed_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : 'In Arena',
       };
     }
-    const deck = library?.decks.find((item) => item.id === id);
+    const deck = savedIds.get(id);
     return {
       key: id, name: deck?.name ?? 'Saved deck', colors: deck?.colors,
       summary: `${deckFormatLabel(deck?.format_name) || 'Any format'} · ${deck?.main_count ?? 0} cards`,
@@ -650,19 +693,38 @@ export function DeckManagerPage() {
       note: deck ? `Updated ${new Date(deck.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : undefined,
     };
   }
-  const arenaDeck = arenaSelected ? native?.decks.find((deck) => deck.id === arenaSelected) : undefined;
+  const arenaDeck = arenaSelected ? arenaIds.get(arenaSelected) : undefined;
 
   const deckCount = (count: number) => `${count} deck${count === 1 ? '' : 's'}`;
+  async function cleanUp(decks: CleanupDeck[], backup: boolean) {
+    if (view === 'arena') {
+      if (arenaMoveBlocked) throw new Error(arenaMoveBlocked);
+      const kind = backup ? 'store' : 'delete_arena';
+      const job = await startNativeDeckJob(kind, decks.map(({ id, cleanup_key }) => ({ id, cleanup_key })));
+      storedTo.current = 'Saved Locally';
+      trackJob(kind, job.job_id);
+    } else {
+      const keys = Object.fromEntries(decks.map(d => [d.id, d.cleanup_key]));
+      const result = await removeManagedDecks(decks.map(d => d.id), 'trash', keys);
+      setNotice(`${deckCount(result.count)} moved to Trash. You can restore them from the Trash tab.`);
+      setRefresh(value => value + 1);
+    }
+    closeModal();
+  }
+
+  const backingUp = nativeJobAction === 'backup' || nativeJobAction === 'backup_changed';
   function modalTitle() {
+    if (modal === 'duplicates') return 'Find duplicates';
     if (modal === 'arena-deck') return arenaDeck?.name ?? 'Arena deck';
     if (modal === 'compare') return 'Compare decks';
     if (modal === 'help') return 'How Deck Manager works';
     if (modal === 'move-collection') return `Move ${deckCount(checkedDecks.length)} to a collection`;
     if (modal === 'arena-trash') return `Move ${deckCount(checked.length)} to Trash?`;
     if (modal === 'import' && importToArena) return 'Add a deck to Arena';
-    return modal === 'stop-job' ? nativeJobAction === 'backup' ? 'Stop backing up Arena decks?' : 'Stop the transfer?' : modal === 'collection' ? editingCollection ? 'Rename collection' : 'New collection' : modal === 'remove-collection' ? `Remove ${editingCollection?.name} collection?` : modal === 'bulk-trash' ? `Move ${checkedDecks.length} decks to Trash?` : modal === 'bulk-delete' ? `Permanently delete ${checkedDecks.length} decks?` : modal === 'store' ? `Move ${checked.length} deck${checked.length === 1 ? '' : 's'} out of Arena?` : modal === 'trash' ? `Move ${activeDetail?.name ?? selectedDeck?.name ?? 'saved deck'} to Trash?` : modal === 'delete' ? `Delete ${activeDetail?.name ?? selectedDeck?.name ?? 'saved deck'}?` : modal === 'deck' ? activeDetail?.name ?? selectedDeck?.name ?? 'Saved deck' : editingRevision ? 'Save a new revision' : 'Add a deck';
+    return modal === 'stop-job' ? nativeJobAction === 'delete_arena' ? 'Stop deleting Arena decks?' : backingUp ? 'Stop backing up Arena decks?' : 'Stop the transfer?' : modal === 'collection' ? editingCollection ? 'Rename collection' : 'New collection' : modal === 'remove-collection' ? `Remove ${editingCollection?.name} collection?` : modal === 'bulk-trash' ? `Move ${checkedDecks.length} decks to Trash?` : modal === 'bulk-delete' ? `Permanently delete ${checkedDecks.length} decks?` : modal === 'store' ? `Move ${checked.length} deck${checked.length === 1 ? '' : 's'} out of Arena?` : modal === 'trash' ? `Move ${activeDetail?.name ?? selectedDeck?.name ?? 'saved deck'} to Trash?` : modal === 'delete' ? `Delete ${activeDetail?.name ?? selectedDeck?.name ?? 'saved deck'}?` : modal === 'deck' ? activeDetail?.name ?? selectedDeck?.name ?? 'Saved deck' : editingRevision ? 'Save a new revision' : 'Add a deck';
   }
 
+  const informationalModal = modal === 'help' || modal === 'duplicates' || modal === 'stop-job';
   const feedback = <>
     {error ? <p role="alert" className="deck-manager-error">{error}</p> : null}
     {notice ? <p role="status" className="deck-manager-notice">{notice}</p> : null}
@@ -680,7 +742,7 @@ export function DeckManagerPage() {
           <button aria-pressed={view === 'trash'} disabled={busy} onClick={() => changeView('trash')}><Trash2 size={16} /> Trash</button>
         </div>
         <div className="deck-manager-toolbar deck-manager-collection-actions">
-          {nativeJob && nativeJobAction && STOPPABLE.includes(nativeJobAction) ? <button className="deck-manager-delete" disabled={stopRequested} onClick={() => { setModalOpener(document.activeElement instanceof HTMLElement ? document.activeElement : null); setModal('stop-job'); }}><Square size={16} />{stopRequested ? 'Stopping…' : nativeJobAction === 'backup' ? 'Stop backup' : 'Stop transfer'}</button> : null}
+          {nativeJob && nativeJobAction && STOPPABLE.includes(nativeJobAction) ? <button className="deck-manager-delete" disabled={stopRequested} onClick={() => { setModalOpener(document.activeElement instanceof HTMLElement ? document.activeElement : null); setModal('stop-job'); }}><Square size={16} />{stopRequested ? 'Stopping…' : backingUp ? 'Stop backup' : 'Stop transfer'}</button> : null}
           <ArenaStatusChip native={native} running={Boolean(nativeProgress)} />
           {native?.available ? native.connected
             ? <button className="deck-manager-rescan" disabled={busy || native.in_game} title={native.in_game ? 'Available after your game ends.' : 'Reads your decks from Arena again, to pick up changes made in Arena. Arena must be on its Decks screen, outside a match.'} onClick={() => void action(() => nativeAction('connect', []))}><RefreshCw size={16} />{loadLabel(native)}</button>
@@ -689,22 +751,34 @@ export function DeckManagerPage() {
           {native?.available
             ? native.connected ? <button aria-label="Back up all Arena decks" disabled={busy || Boolean(arenaReadBlocked)} title={arenaReadBlocked || 'Saves exact copies of every Arena deck to your collection. Arena is only read.'} onClick={backUpAll}><Archive size={16} /> Back up all</button> : null
             : <button disabled={busy} title="Back up decklists available in Arena’s log" onClick={captureLists}><RefreshCw size={16} /> Capture Arena lists</button>}
+          {native?.available && native.connected && (
+            <button disabled={busy || Boolean(arenaReadBlocked)} title={arenaReadBlocked || 'Check all Arena decks and back up only new or changed copies.'}
+              onClick={() => void action(() => nativeAction('backup_changed', []))}><Archive size={16} /> Back up changes</button>
+          )}
+          {!checked.length && (view === 'saved' || (view === 'arena' && native?.connected)) && <>
+            <button disabled={busy} onClick={() => { opener(); setModal('duplicates'); }}><GitCompareArrows size={16} /> Find duplicates</button>
+            <button className="deck-cleanup-open" aria-label="Clean up" disabled={busy || (view === 'arena' && !!arenaMoveBlocked)}
+              title={view === 'arena' ? arenaMoveBlocked || 'Review inactive decks to free Arena slots' : 'Review inactive saved decks to move to Trash'}
+              onClick={() => { opener(); setError(''); setNotice(''); setModal('cleanup'); }}>
+              <BrushCleaning size={16} /><span>Clean up</span>
+            </button>
+          </>}
           <button className="deck-manager-icon-button" aria-label="How Deck Manager works" title="How Deck Manager works" onClick={openHelp}><CircleHelp size={16} /></button>
         </div>
       </div>
       <DeckManagerStatus native={native} jobAction={nativeJobAction} jobDetail={nativeProgress} progress={transferProgress}
-        error={error} notice={notice} showMessages={!modal} busy={busy}
+        error={error} notice={notice} showMessages={!modal || modal === 'help'} busy={busy}
         onReconcile={() => void action(() => nativeAction('reconcile', []))} onDismiss={() => { setError(''); setNotice(''); }} />
       <div className={`deck-manager-toolbar deck-manager-bar${checked.length ? ' deck-manager-bar-selecting' : ''}`} role="toolbar" aria-label={checked.length ? 'Selected decks' : 'Find and add decks'}>
         {checked.length ? <>
           <button type="button" className="deck-manager-icon-button deck-manager-clear" aria-label="Select none" title="Select none" disabled={busy} onClick={() => setChecked([])}><X size={16} /></button>
           <strong className="deck-manager-selected-count">{checked.length} selected</strong>
-          {selectable.some((id) => !checked.includes(id)) ? <button type="button" className="deck-manager-select-button" disabled={busy} onClick={() => setChecked(selectable)}>Select all</button> : null}
+          {selectable.some((id) => !checkedIds.has(id)) ? <button type="button" className="deck-manager-select-button" disabled={busy} onClick={() => setChecked(selectable)}>Select all</button> : null}
           <span className="deck-manager-action-divider" aria-hidden="true" />
           <div className="deck-manager-bar-actions">
             {view === 'saved' ? <>
               <button disabled={busy || !checkedDecks.length} onClick={openMoveCollection}><FolderInput size={16} /> Move to collection</button>
-              {native?.available ? <button className="deck-manager-copy" aria-label="Restore selected to Arena" title={!canRestoreSelection ? 'Select native backups that are not already in Arena to restore.' : undefined} disabled={busy || !canRestoreSelection || !native.connected || !native.deck_screen_open || native.limit_reached !== false || pendingTransfer} onClick={() => void action(() => nativeAction('restore'))}><ArrowUpFromLine size={16} /> Restore to Arena</button> : null}
+              {native?.available ? <button className="deck-manager-copy" aria-label="Restore selected to Arena" title={!canRestoreSelection ? 'Select native backups that are not already in Arena to restore.' : undefined} disabled={busy || native.in_game || !canRestoreSelection || !native.connected || !native.deck_screen_open || native.limit_reached !== false || pendingTransfer} onClick={() => void action(() => nativeAction('restore'))}><ArrowUpFromLine size={16} /> Restore to Arena</button> : null}
               {compareButton}
               <button className="deck-manager-delete" aria-label="Move selected to trash" disabled={busy || !checkedDecks.length} onClick={confirmRemoval}><Trash2 size={16} /> Move to trash</button>
             </> : view === 'arena' ? <>
@@ -717,7 +791,7 @@ export function DeckManagerPage() {
         </> : <>
           <label className="deck-manager-search-field">
             <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Search saved decks" placeholder={view === 'saved' ? 'Search deck names, tags, collections…' : view === 'arena' ? 'Search deck names or formats' : 'Search deck names, formats or tags'} value={query} disabled={busy} onChange={(e) => { setQuery(e.target.value); setChecked([]); expandAll(); }} />
+            <input type="search" aria-label="Search saved decks" placeholder={view === 'saved' ? 'Names, notes, collections…' : 'Names, notes, formats…'} value={query} disabled={busy} onChange={(e) => { setQuery(e.target.value); setChecked([]); expandAll(); }} />
           </label>
         <select className="deck-manager-status-filter deck-manager-sort" aria-label="Sort decks" value={activeSort} disabled={busy} onChange={(e) => {
           const next = e.target.value as SortKey;
@@ -732,7 +806,7 @@ export function DeckManagerPage() {
         ) : null}
         <select className="deck-manager-status-filter" aria-label="Filter decks by status" value={activeStatus} disabled={busy} onChange={(e) => filterByStatus(e.target.value as DeckStatus | 'all')}>
           <option value="all">All statuses</option>
-          {[{ label: 'Location', statuses: ['arena', 'collection'] }, { label: view === 'arena' ? 'Backup' : 'Saved as', statuses: ['native', 'list', 'backed', 'unbacked'] }].map((group) => {
+          {[{ label: 'Location', statuses: ['arena', 'collection'] }, { label: view === 'arena' ? 'Backup' : 'Saved as', statuses: ['native', 'list', 'backed', 'changed', 'unbacked'] }].map((group) => {
             const options = filterStatuses.filter((status) => group.statuses.includes(status));
             return options.length ? <optgroup key={group.label} label={group.label}>{options.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</optgroup> : null;
           })}
@@ -761,7 +835,7 @@ export function DeckManagerPage() {
           arenaSection('favorites', 'Favorites', arenaFavorites),
           arenaOthers.length ? arenaSection('others', 'My Decks', arenaOthers) : null,
         ] : arenaDecks.map(arenaTile)) : (view === 'trash' ? visible.map(savedTile) : collectionGroups.map((group) => {
-          const decks = visible.filter((deck) => (deck.collection_id ?? '') === group.id);
+          const decks = byCollection.get(group.id) ?? [];
           const closed = !expanded.includes(group.id);
           // One page-level message covers "nothing matches"; empty Unsorted adds nothing.
           if (!decks.length && (filtering || !group.id)) return null;
@@ -777,14 +851,25 @@ export function DeckManagerPage() {
           </section>;
         }))}
       </div>
-      {view === 'arena' && !arenaDecks.length ? <p className="empty-state">{!native?.connected ? `Arena decks aren’t loaded yet. Click ${loadLabel(native)} at the top right.` : filtering ? <>No Arena decks match your search or filters. {clearFilters}</> : 'Arena reported no decks.'}</p> : null}
+      {view === 'arena' && !arenaDecks.length ? <p className="empty-state">{
+        !native ? 'Checking Arena…'
+        : !native.available ? 'Direct Arena transfers are unavailable here. Use Capture Arena lists to save decks from the log, then open Saved Locally.'
+        : !native.connected ? `Arena decks aren’t loaded yet. Click ${loadLabel(native)} at the top right.` : filtering ? <>No Arena decks match your search or filters. {clearFilters}</> : 'Arena reported no decks.'}</p> : null}
       {view !== 'arena' && (!library ? <p className="empty-state" role="status">Loading your collection…</p> : !visible.length ? (
         <p className="empty-state">{filtering ? <>No {view === 'trash' ? 'decks in Trash' : 'saved decks'} match your search or filters. {clearFilters}</> : view === 'trash' ? 'No decks in trash.' : 'Add your first deck, or back up your Arena decks.'}</p>
       ) : null)}
 
-      {modal ? (
-        <DeckModal key={modal} title={modalTitle()} busy={modal === 'stop-job' ? false : busy} onClose={modal === 'trash' ? cancelTrash : modal === 'stop-job' ? () => setModal(null) : closeModal} returnFocus={modalOpener}
-          wide={modal === 'deck' || modal === 'arena-deck' || modal === 'compare'}
+      {modal === 'cleanup' ? (
+        <DeckCleanup scope={view === 'arena' ? 'arena' : 'saved'} ids={selectable} filtered={filtering}
+          returnFocus={modalOpener} feedback={feedback} slots={{ used: native?.decks.length ?? 0, limit: native?.limit ?? null }}
+          busy={busy} blocked={view === 'arena' ? arenaMoveBlocked : ''} onClose={closeModal}
+          onConfirm={(decks, backup) => void action(() => cleanUp(decks, backup))} />
+      ) : modal ? (
+        <DeckModal key={modal} title={modalTitle()} busy={!informationalModal && busy}
+          onClose={modal === 'trash' ? cancelTrash : informationalModal ? () => setModal(null) : () => leaveDeck(closeModal)}
+          returnFocus={modalOpener}
+          className={modal === 'help' ? 'deck-manager-help-modal' : undefined}
+          wide={modal === 'duplicates' || modal === 'deck' || modal === 'arena-deck' || modal === 'compare'}
           headerActions={modal === 'arena-deck' && openArenaCards?.deck ? <>
             <button disabled={busy} title="Copy this list in MTG Arena import format" onClick={() => void action(async () => {
               await navigator.clipboard.writeText(arenaListText(openArenaCards.deck!.cards)); setNotice('Deck list copied.');
@@ -794,14 +879,15 @@ export function DeckManagerPage() {
             <button disabled={busy} title="Copy this list in MTG Arena import format" onClick={() => void action(() => exportDeck(false))}><Copy size={16} /> Copy deck list</button>
             <BuyPaperButton className="deck-manager-buy-paper" disabled={!activeDetail.deck.cards.length} onOpen={setBuyingOpener} />
             {native?.available && !activeDetail.trashed_at && !inArena(activeDetail) ? activeDetail.native_restorable
-              ? <button className="deck-manager-copy" disabled={busy || !native.connected || !native.deck_screen_open || native.limit_reached !== false || Boolean(native.pending_transfers?.length)} onClick={() => void action(() => nativeAction('restore', [activeDetail.id]))}><ArrowUpFromLine size={16} /> Restore to Arena</button>
-              : <button className="deck-manager-copy" disabled={busy || native.in_game || native.limit_reached === true || Boolean(native.pending_transfers?.length)} title="Adds this list with Arena’s importer. Arena must be on Decks outside a match." onClick={() => void action(() => addSavedToArena(activeDetail))}><ArrowUpFromLine size={16} /> Add to Arena</button>
+              ? <button className="deck-manager-copy" disabled={busy || native.in_game || !native.connected || !native.deck_screen_open || native.limit_reached !== false || Boolean(native.pending_transfers?.length)} onClick={() => leaveDeck(() => void action(() => nativeAction('restore', [activeDetail.id])))}><ArrowUpFromLine size={16} /> Restore to Arena</button>
+              : <button className="deck-manager-copy" disabled={busy || native.in_game || native.limit_reached === true || Boolean(native.pending_transfers?.length)} title="Adds this list with Arena’s importer. Arena must be on Decks outside a match." onClick={() => leaveDeck(() => void action(() => addSavedToArena(activeDetail)))}><ArrowUpFromLine size={16} /> Add to Arena</button>
               : null}
           </> : null}>
-          {feedback}
-          {modal === 'help' ? HELP : modal === 'arena-deck' ? arenaDeck ? (
+          {modal !== 'help' && feedback}
+          {modal === 'duplicates' ? <DeckDuplicates scope={view === 'arena' ? 'arena' : 'saved'} />
+            : modal === 'help' ? <DeckManagerHelp transfers={native?.available ?? library?.capabilities.arena_transfers ?? false} /> : modal === 'arena-deck' ? arenaDeck ? (
             <ArenaDeckDetail deck={arenaDeck} record={library?.records?.[arenaDeck.id] ?? null} copy={arenaCopy(arenaDeck.id)} cards={openArenaCards?.deck ?? null} error={openArenaCards?.error ?? ''} busy={busy}
-              statusPills={<div className="deck-manager-status-pills">{shownPills(arenaStatuses(arenaDeck.id)).map((status) => <span key={status} title={statusHints[status]} className={`deck-manager-status-pill deck-manager-status-${status}`}>{statusLabels[status]}</span>)}</div>}
+              statusPills={statusPills(arenaStatuses(arenaDeck), false)}
               arenaBlocked={arenaMoveBlocked}
               onBackup={() => void action(() => nativeAction('backup', [arenaDeck.id]))}
               onMove={() => confirmArenaMove(arenaDeck.id, 'store')}
@@ -817,12 +903,13 @@ export function DeckManagerPage() {
             <div className="deck-manager-toolbar"><button type="button" disabled={busy} onClick={closeModal}>Cancel</button><button type="submit" className="deck-manager-add" disabled={busy || !checkedDecks.length || (destination === NEW_COLLECTION && !moveNewName.trim())}><FolderInput size={16} />{busy ? 'Moving…' : `Move ${deckCount(checkedDecks.length)}`}</button></div>
           </form> : modal === 'arena-trash' ? <div className="deck-manager-delete-confirmation">
             <p>These decks will be <strong>deleted from Arena</strong> to free deck slots. Each one is backed up and checked first, and the backup goes to Trash. From Trash you can restore a deck to your collection and then to Arena, or delete it for good. Your cards stay in your Arena collection.</p>
-            <ul className="deck-manager-confirmation-list" aria-label="Decks to move to Trash">{(native?.decks ?? []).filter((d) => checked.includes(d.id)).map((d) => <li key={d.id}>{d.name}</li>)}</ul>
+            <ul className="deck-manager-confirmation-list" aria-label="Decks to move to Trash">{(native?.decks ?? []).filter((d) => checkedIds.has(d.id)).map((d) => <li key={d.id}>{d.name}</li>)}</ul>
             <p className="deck-manager-store-note">Arena may keep showing these decks until you leave its Decks screen and open it again.</p>
             <div className="deck-manager-toolbar"><button disabled={busy} onClick={closeModal}>Cancel</button><button className="deck-manager-delete" disabled={busy || Boolean(nativeJob) || !checked.length} onClick={() => void action(async () => { storedTo.current = 'Trash'; await nativeAction('store', checked, undefined, true); })}><Trash2 size={16} />{busy || nativeJob ? 'Moving…' : 'Move to trash'}</button></div>
           </div> : modal === 'stop-job' ? <div className="deck-manager-delete-confirmation">
-            <p>{nativeJobAction === 'backup'
+            <p>{backingUp
               ? 'The backup stops after the deck it is reading now. Decks already read are verified and saved to your collection; the remaining Arena decks are not backed up. You can back them up later.'
+              : nativeJobAction === 'delete_arena' ? 'Deletion finishes for the current deck. The remaining decks stay in Arena.'
               : 'The deck being transferred now finishes and is verified first. The remaining selected decks stay where they are, and you can transfer them later.'}</p>
             <div className="deck-manager-toolbar"><button onClick={() => setModal(null)}>Keep going</button><button className="deck-manager-delete" disabled={stopRequested || !nativeJob} onClick={() => void action(stopJob)}><Square size={16} /> Stop after this deck</button></div>
           </div> : modal === 'collection' ? <form className="deck-manager-import" onSubmit={(event) => { event.preventDefault(); void action(async () => {
@@ -850,7 +937,7 @@ export function DeckManagerPage() {
             </div>
           </div> : modal === 'store' ? <div className="deck-manager-delete-confirmation">
             <p>These decks will be <strong>deleted from Arena</strong> to free deck slots. Each one is saved to Deck Manager and checked first, so you can restore it to Arena later. Your cards stay in your Arena collection.</p>
-            <ul className="deck-manager-confirmation-list">{(native?.decks ?? []).filter((d) => checked.includes(d.id)).map((d) => <li key={d.id}>{d.name}</li>)}</ul>
+            <ul className="deck-manager-confirmation-list">{(native?.decks ?? []).filter((d) => checkedIds.has(d.id)).map((d) => <li key={d.id}>{d.name}</li>)}</ul>
             <label className="deck-manager-store-target">Save to collection<select value={storeTarget} disabled={busy || Boolean(nativeJob)} onChange={(event) => setStoreTarget(event.target.value)}>{collectionOptions()}<option value={NEW_COLLECTION}>New collection…</option></select></label>
             {storeTarget === NEW_COLLECTION ? <label className="deck-manager-store-target">New collection name<input value={storeNewName} maxLength={80} autoFocus disabled={busy || Boolean(nativeJob)} onChange={(event) => setStoreNewName(event.target.value)} /></label> : null}
             <p className="deck-manager-store-note">Arena may keep showing these decks until you leave its Decks screen and open it again.</p>
@@ -883,11 +970,11 @@ export function DeckManagerPage() {
               </div>
             </div>
           ) : modal === 'deck' ? activeDetail ? (
-            <DeckDetail key={`${activeDetail.id}:${activeDetail.revision_id}`} detail={activeDetail} record={library?.decks.find((deck) => deck.id === activeDetail.id)?.record ?? null} busy={busy} collections={library?.collections ?? []}
-              statusPills={<div className="deck-manager-status-pills">{shownPills(savedStatuses(activeDetail)).map((status) => <span key={status} title={statusHints[status]} className={`deck-manager-status-pill deck-manager-status-${status}`}>{statusLabels[status]}</span>)}</div>}
+            <DeckDetail ref={deckEdits} key={activeDetail.id} detail={activeDetail} record={savedIds.get(activeDetail.id)?.record ?? null} busy={busy} collections={library?.collections ?? []}
+              statusPills={statusPills(savedStatuses(activeDetail), false)}
               onCollection={(target) => void action(async () => { await moveDecksToCollection([activeDetail.id], target); setRefresh((value) => value + 1); setNotice('Deck moved to collection.'); })}
               onRevision={setRevision}
-              onSaveMetadata={(nextNotes, nextTags) => void action(async () => { await updateManagedDeck(activeDetail.id, { notes: nextNotes, tags: nextTags }); setRefresh((value) => value + 1); setNotice('Notes and tags saved.'); })}
+              onSaveMetadata={saveDeckInfo}
               onEditRevision={() => void action(async () => {
                 const exported = await exportManagedDeck(activeDetail.id, activeDetail.revision_id, 'arena');
                 setText(exported.text); setName(activeDetail.name); setFormat(activeDetail.format_name); setModal('revision');

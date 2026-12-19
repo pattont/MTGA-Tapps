@@ -396,3 +396,49 @@ def test_a_search_result_cannot_change_the_summary_it_came_from(tmp_path):
     first[0]["games_seen"] = -1
 
     assert dashboard.search_cards(db_path, "opt")[0]["games_seen"] == 3
+
+
+def test_timeline_uses_index_for_exact_clean_names_and_keeps_first_type(monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE game_card_summary(display_name TEXT, type_category TEXT)")
+    conn.executemany(
+        "INSERT INTO game_card_summary VALUES (?, ?)",
+        [
+            ("Opt (Instant)", "Instant"),
+            ("Optimistic Scavenger", "Creature"),
+            ("Opt", "Other"),
+            ("\tLegacy (Creature 1/1)", "Creature"),
+            ("100%_sure", "Artifact"),
+            ("Other Card", "Sorcery"),
+        ],
+    )
+    rows = [{"text": "[Opt] [opt] [100%_sure] [Legacy (Creature)] [missing]"}]
+
+    def segments():
+        cards = dashboard._timeline_cards(conn, rows)
+        return dashboard._timeline_text_segments(rows[0]["text"], cards)
+
+    original = segments()
+    conn.execute(
+        "CREATE INDEX idx_card_summary_name_nocase ON game_card_summary(display_name COLLATE NOCASE)"
+    )
+    monkeypatch.setattr(dashboard, "_SQL_IN_CHUNK", 3)
+    statements = []
+    conn.set_trace_callback(statements.append)
+    assert segments() == original
+    conn.set_trace_callback(None)
+    assert [s["card_type"] for s in original if s["kind"] == "card"] == [
+        "Instant",
+        "Artifact",
+        "Creature",
+    ]
+    reads = [sql for sql in statements if "WITH prefixes" in sql]
+    assert len(reads) > 1
+    plan = list(conn.execute("EXPLAIN QUERY PLAN " + reads[0]))
+    assert any("SEARCH" in row[3] and "idx_card_summary_name_nocase" in row[3] for row in plan)
+
+    # A later observation fills in an old unknown type.
+    conn.execute("INSERT INTO game_card_summary VALUES ('Later', NULL)")
+    conn.execute("INSERT INTO game_card_summary VALUES ('Later', 'Land')")
+    assert dashboard._timeline_cards(conn, [{"text": "[Later]"}])["Later"] == "Land"
+    conn.close()

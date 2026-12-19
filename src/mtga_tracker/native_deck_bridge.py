@@ -51,6 +51,9 @@ class ArenaBridge:
         already holds instead of asking its server first; checks around writes
         keep the server refresh."""
         report = self.exports.roster(self.account_id, bool(refresh))
+        return self._checked_roster(report, refresh)
+
+    def _checked_roster(self, report, refresh):
         if report.get("account_id") != self.account_id or (
             refresh and report.get("roster_refreshed") is not True
         ):
@@ -80,8 +83,9 @@ class ArenaBridge:
     def create_prepared(self, arena_id):
         self.wrote = True
         result = self.exports.createprepared(self.account_id, arena_id)
+        report = self._checked_roster(result["report"], True)
         self.created = arena_id
-        return result
+        return result["deck"], report
 
     def prepare_import(self, text, name, arena_id):
         return self.exports.prepareimport(self.account_id, text, name, arena_id)

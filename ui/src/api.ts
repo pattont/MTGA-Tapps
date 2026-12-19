@@ -1,3 +1,4 @@
+import type { ReplayBookmark } from './bookmarks';
 import type { ReasonOption } from './review/reviewApi';
 import type { ReplayAvailability, ReplayStream } from './replay/types';
 import type { UpdateSettings } from './updateStatus';
@@ -326,6 +327,8 @@ export interface MatchupOwnDeck {
 
 /** A name the answer covers; colours, source and type are absent from an older tracker. */
 export interface MatchupName {
+  wins?: number;
+  losses?: number;
   name: string;
   games: number;
   colors?: string | null;
@@ -1867,17 +1870,22 @@ export async function fetchDashboardSnapshot(
   filters: SnapshotFilters = {},
   signal?: AbortSignal,
   trendRange?: string,
-): Promise<DashboardSnapshot> {
+  previous?: { snapshot: DashboardSnapshot; etag: string | null },
+): Promise<{ snapshot: DashboardSnapshot; etag: string | null }> {
   const params = new URLSearchParams(snapshotQueryString(filters).slice(1));
   if (trendRange) {
     const [unit, value] = trendRange.split(':');
     params.set(unit === 'games' ? 'trend_games' : 'trend_days', value);
   }
-  const response = await fetch(`/api/snapshot${params.size ? `?${params}` : ''}`, { signal });
+  const response = await fetch(`/api/snapshot${params.size ? `?${params}` : ''}`, {
+    signal,
+    headers: previous?.etag ? { 'If-None-Match': previous.etag } : undefined,
+  });
+  if (response.status === 304 && previous?.etag) return previous;
   if (!response.ok) {
     throw new Error(`Dashboard API returned ${response.status}`);
   }
-  return response.json() as Promise<DashboardSnapshot>;
+  return { snapshot: await response.json(), etag: response.headers?.get('ETag') ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -2057,11 +2065,11 @@ export interface DeckFinderCardInfo {
   card_info: Record<string, CardFacts>;
 }
 
-export async function fetchDeckFinderCardInfo(deckText: string, signal?: AbortSignal): Promise<DeckFinderCardInfo> {
+export async function fetchDeckFinderCardInfo(deckText: string, signal?: AbortSignal, crafting = true): Promise<DeckFinderCardInfo> {
   const response = await fetch('/api/deckfinder/card-info', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deck_text: deckText }),
+    body: JSON.stringify({ deck_text: deckText, crafting }),
     signal,
   });
   return deckFinderJson<DeckFinderCardInfo>(response);
@@ -2101,6 +2109,8 @@ export interface LiveTrackerInfo {
 }
 
 export interface LiveNow {
+  live_bookmark?: boolean;
+  bookmarks?: ReplayBookmark[];
   in_game: boolean;
   /** Between games: these fields are the frozen final snapshot of the last game. */
   last_game_frozen?: boolean;
@@ -2148,6 +2158,15 @@ export interface LiveNow {
   match_score?: { wins: number; losses: number; draws: number } | null;
   /** The opponent's played cards this game, first seen first. */
   opponent_seen?: LiveSeenCard[];
+  opponent_history?: { game: number; cards: LiveSeenCard[] }[];
+  opponent_revealed?: LiveSeenCard[];
+  opponent_zones?: {
+    library?: number;
+    size?: number;
+    hand?: number;
+    graveyard?: number;
+    graveyard_mv?: number;
+  };
   /** The player's draw quality so far, by Game Detail's math. */
   draw_quality?: LiveDrawQuality | null;
   archetype_guess?: {
@@ -2335,6 +2354,9 @@ export interface AiModelPrice {
   looked_up: string;
   /** What a typical game review would cost with it (see `AiPrices.typical`). */
   typical_usd?: number | null;
+  /** Automatic identification, independent of the much larger game review. */
+  deck_name_usd?: number;
+  deck_name_calibrated?: boolean;
   /** A reasoning model's ceiling for that review. */
   typical_at_most_usd?: number | null;
   counts_reasoning?: boolean;
@@ -2386,6 +2408,8 @@ export interface AiUsageRow {
 
 /** Settings → AI (settings.json "ai", plus the provider's state). */
 export interface AiSettings {
+  /** null leaves spending unrestricted. Zero pauses all hosted requests. */
+  monthly_limit_cents?: number | null;
   /** The master switch: off sends nothing to any AI provider. */
   enabled: boolean;
   game_review: boolean;
@@ -2617,6 +2641,7 @@ export interface AiReviewStatus {
 
 /** POST /api/ai-review/estimate: what a request would send and cost (no network). */
 export interface AiReviewEstimate {
+  spending_pause?: string | null;
   input_tokens: number;
   input_chars: number;
   cut_level: number;
@@ -2751,6 +2776,7 @@ export interface TrackerSettings {
   deck_names?: DeckNamesSettings;
   /** Missing from trackers older than the Direct Challenge switch. */
   tracking?: TrackingSettings;
+  post_game_review?: boolean;
 }
 
 /** Settings → Saved game modes: which optional modes are saved to your history. */
@@ -3064,11 +3090,12 @@ export async function fetchDeckAiModels(provider: string, apiKey: string, baseUr
   return body.models ?? [];
 }
 
-export async function previewOverlay(start: boolean): Promise<void> {
+export async function requestOverlay(request: 'preview' | 'end-preview' | 'open-settings'): Promise<void> {
   const response = await fetch('/api/settings/overlay', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ request: start ? 'preview' : 'end-preview' }),
+    body: JSON.stringify({ request }),
+    keepalive: request === 'end-preview',
   });
   await deckFinderJson(response);
 }
@@ -3127,6 +3154,16 @@ export async function saveStartupSettings(
   });
   const body = await deckFinderJson<{ startup: StartupSettings }>(response);
   return body.startup;
+}
+
+export async function savePostGameReview(enabled: boolean): Promise<boolean> {
+  const response = await fetch('/api/settings/post-game-review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  const body = await deckFinderJson<{ post_game_review: boolean }>(response);
+  return body.post_game_review;
 }
 
 export async function saveTrackingSettings(changes: Partial<TrackingSettings>): Promise<TrackingSettings> {

@@ -936,3 +936,29 @@ def test_cached_archetype_guess_matches_the_uncached_one(tmp_path):
             "losses": 0,
         }
     live_api.reset_poll_connections()
+
+
+def test_opponent_zone_counts_are_live_even_without_own_list(monkeypatch):
+    from mtga_tracker.overlay_zones import observe_zones
+
+    tracker = make_tracker()
+    g = tracker.game_state
+    g.in_match = True
+    g.player_seat_id, g.opponent_seat_id = 2, 1
+    g.observed_starting_deck_total_by_seat[1] = 61
+    monkeypatch.setattr(tracker, "_live_card_cost", lambda name: ("{2}", 2))
+    tracker._observe_library_sizes(
+        {"zones": [{"type": "ZoneType_Library", "ownerSeatId": 1, "objectInstanceIds": [1, 2]}]}
+    )
+    grave = {"type": "ZoneType_Graveyard", "ownerSeatId": 1, "objectInstanceIds": [5, 6]}
+    hand = {"type": "ZoneType_Hand", "ownerSeatId": 1, "objectInstanceIds": [7]}
+    observe_zones(tracker, [grave, hand], {5: {"grpId": 900}, 6: {"grpId": 901}})
+    assert _overlay(tracker)["opponent_zones"] == {
+        "library": 2, "size": 61, "hand": 1, "graveyard": 2, "graveyard_mv": 4
+    }
+    observe_zones(tracker, [grave], {})
+    assert _overlay(tracker)["opponent_zones"]["graveyard_mv"] is None
+    observe_zones(tracker, [dict(grave, objectInstanceIds=[])], {})
+    assert _overlay(tracker)["opponent_zones"]["graveyard_mv"] == 0
+    tracker._note_summarized_message()
+    assert "opponent_zones" not in _overlay(tracker)

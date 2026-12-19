@@ -149,6 +149,11 @@ describe('StreamKitSettings', () => {
     fireEvent.change(within(opponent).getByLabelText('Lands'), { target: { value: 'all' } });
     expect(link('What they’re on').value).toBe(`${ORIGIN}/stream.html?widget=opponent&lands=all&hide=art`);
 
+    for (const label of ['Lands played', 'Library count', 'Hand size', 'Graveyard count', 'Graveyard mana value', 'Previous games (Bo3)']) {
+      fireEvent.click(within(opponent).getByLabelText(label));
+    }
+    expect(new URL(link('What they’re on').value).searchParams.get('hide')).toBe('art,landPlays,library,hand,graveyard,graveyardMV,history');
+
     const intermission = screen.getByRole('article', { name: 'Intermission' });
     fireEvent.change(within(intermission).getByLabelText('Title'), { target: { value: 'Back soon!' } });
     fireEvent.click(within(intermission).getByLabelText('Rank climb'));

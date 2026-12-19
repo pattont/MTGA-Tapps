@@ -1,11 +1,13 @@
 /** Tiny external store for the hovered card, so pointer moves re-render only the preview. */
 import type { CardKey, Zone } from '../types';
+import type { Ability } from './abilities';
 
 /** A card tucked under the hovered permanent, listed in its preview. */
 export interface HoverUnder {
   card: CardKey | null;
   name: string;
   zone: Zone;
+  grants?: string[];
 }
 
 export interface HoverInfo {
@@ -16,6 +18,7 @@ export interface HoverInfo {
   under?: readonly HoverUnder[];
   /** A short status line under the image (a summoning-sick creature's), when set. */
   note?: string;
+  abilities?: Ability[];
   /** Viewport coordinates of the pointer or the anchor's edge. */
   x: number;
   y: number;
@@ -39,7 +42,12 @@ export class HoverStore {
   set(info: HoverInfo | null): void {
     const prev = this.current;
     if (prev === info) return;
-    if (prev && info && prev.key === info.key && prev.x === info.x && prev.y === info.y) return;
+    if (prev && info && prev.key === info.key && prev.x === info.x && prev.y === info.y &&
+        prev.card === info.card && prev.note === info.note && prev.abilities?.join() === info.abilities?.join() &&
+        prev.under?.length === info.under?.length && (prev.under ?? []).every((item, i) => {
+          const next = info.under?.[i];
+          return item.card === next?.card && item.zone === next.zone && item.grants === next.grants;
+        })) return;
     this.current = info;
     for (const listener of [...this.listeners]) listener();
   }
@@ -120,7 +128,8 @@ export function previewPosition(info: HoverInfo, viewport: { width: number; heig
   const pictureWidth = shown <= 2 ? hostWidth - 10 : Math.round((hostWidth - 10) * PICTURE_SCALE);
   const picturesWidth = pictureColumns ? pictureColumns * pictureWidth + (pictureColumns - 1) * PICTURE_GAP : 0;
   const width = hostWidth + (pictureColumns ? PICTURE_GAP + picturesWidth : 0);
-  const hostHeight = (hostWidth - 10) * IMAGE_RATIO + 10 + (info.note ? NOTE_PX : 0) + underListHeight(under.length);
+  const abilityHeight = info.abilities?.length ? 6 + Math.ceil(info.abilities.length / 2) * 22 : 0;
+  const hostHeight = (hostWidth - 10) * IMAGE_RATIO + 10 + (info.note ? NOTE_PX : 0) + abilityHeight + underListHeight(under.length);
   const picturesHeight = pictureColumns
     ? pictureRows * pictureWidth * IMAGE_RATIO + (pictureRows - 1) * PICTURE_GAP + 10 + (pictures.length > shown ? PICTURE_MORE_PX : 0)
     : 0;

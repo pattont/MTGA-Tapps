@@ -5,6 +5,35 @@ ones worth a second look first. Open it from **Review** at the bottom of the
 sidebar (the violet tile above Replay), or at `#/review`. The page's sidebar
 holds only **Back to dashboard**; the Review tile stays lit while you are on it.
 
+## Post-game review
+
+After each recorded win or loss, the Tapps Tracker desktop app opens a
+**Victory** or **Defeat** window. It shows your deck, turn count and play or
+draw when known. In Best-of-3 you get a prompt for each game, with its game
+number. Draws, unknown results and games the tracker skips get no prompt.
+The window centers over Arena. If the tracker can't locate Arena, it uses
+the display with your pointer.
+
+**You** shows the full Arena deck name and mana symbols from the decklist
+you played. **Opponent** shows their deck and its colors when known. For a
+constructed match, click the yellow pencil to adjust their colors and choose a deck
+type or type your own. The preview updates as you edit. The × beside the deck drops
+only the deck edit. In Best-of-3 the correction applies to the whole match.
+You can restore the automatic name in Game Detail.
+
+Choose any number of reasons under **What decided it?** or write a note.
+**Save** records your changes together. You can also save just the deck
+correction, which leaves the game's review status unchanged. **Skip**, the
+top-right × and Escape close the window without saving. Returning to the Arena
+menu or starting a new game hides the window. If you made changes, choose
+**Resume game review** in the tracker menu to finish the newest draft.
+Save drafts before quitting the tracker.
+
+**Settings → Review → Post-game review** turns the prompt on or off for
+future games. It starts on and works without the in-game overlay or an open
+browser. **Review settings** in the window takes you to the switch and the
+reason editor. Changes to the list apply the next time the prompt opens.
+
 ## What the page shows
 
 - **Losses | Wins.** A switch at the top, beside the filters, turns the page to
@@ -122,18 +151,44 @@ never owed, so the wins side counts nothing as left to review.
 
 A loss (or a win) is reviewed when it has a reason, is marked **Nothing to
 learn**, has a note (from the game page or this page), or has a
-bookmark in its replay (below). A bookmark marks it as a note does: the
-strip's gold mark, "Reason, note or bookmark".
- Picking a
-reason takes Nothing to learn off; marking Nothing to learn leaves the reasons
-alone. A draw takes no reason.
+bookmark saved during replay or explicitly marked reviewed. Saving a
+moment during play leaves it pending. Each pending bookmark keeps its own
+status even if a reason, note or another bookmark marks the game reviewed.
+Picking a reason clears Nothing to learn. Marking Nothing to learn leaves
+the reasons alone. A draw takes no reason.
+
+## Game notes in Replay
+
+Choose **Notes** or press **N** to pause and review the whole game. Pick
+reasons, write a note, or do both. **Save** updates the same note and reasons
+you see here and in Game Detail. **Cancel** or **Escape** discards your edits.
+Use **Bookmark** at the right end of the bar for a comment about a particular play.
 
 ## Bookmarks
 
-In a replay, **Bookmark** beside the playback buttons (or the **B** key)
-bookmarks the moment on screen at once and pauses. A note field opens over the
-bar: type a short note (at most 200 characters) and press Enter, or Esc to keep
-the bookmark without one. B is ignored while you type in a field or while the
+**During a game**, press **Alt+Shift+B** (**Option+Shift+B** on Mac) with
+the overlay visible, use its bookmark icon, or choose **Bookmark now** beside
+the Live Feed filters on the Live Scoreboard. Open the count next to the
+button to see saved moments, newest first. The tracker marks the latest
+recorded action even when you filter the feed. A second
+press on the same action keeps one bookmark. The confirmation offers **Undo**
+for two seconds and waits while you hover over it. If a pinned panel passes
+clicks through, use the shortcut and remove mistakes on the scoreboard.
+Games the tracker joined late or does not save have no live bookmarks.
+
+**After the game**, an otherwise unreviewed loss with a pending bookmark
+appears in **To review** and a win in **Worth a look**, even for a quick
+game. Open **Game details → Your bookmarks** to jump to the moment,
+**Mark reviewed** or **Remove** it. Game Detail and the replay list offer
+the same actions. Removing a mark offers Undo and restores its prior status
+if undone. On the Live Scoreboard, open **Last game bookmarks** in the
+Live Feed to replay or remove a mark until the next game starts.
+
+In a replay, **Bookmark** at the right end of the playback bar (or the **B** key)
+pauses playback and opens a draft for that moment. Add an optional note
+(at most 200 characters), then press Enter or click **Save**. Press Esc,
+click **Cancel** or click outside to discard the draft. B is ignored while
+you type in a field or while the
 video export is open, and pressing it on a moment already bookmarked opens that
 bookmark's note. Each bookmark is a gold pin hanging from the bar under the
 table: point at it (or reach it with Tab) for its turn, time and note, and
@@ -151,9 +206,8 @@ a replay and none says "Bookmark moments while watching the replay." in its
 place. On this page a card says how many bookmarks its game has (a gold
 pill), and **Game details** lists them above the timeline, each opening the
 replay at its moment in a new tab. Notes show as you wrote them, like your
-game notes. Wins and losses alike. Like everything replay-related, the
-bookmark controls and the Open in replay links are hidden below 900 px; the
-lists still show.
+game notes. Below 900 px the lists and their review and removal controls
+stay available. Replay links are hidden.
 
 A bookmark names its moment by the event row the replay built it from and how
 many steps after that row's first event it is (the replay contract,
@@ -167,7 +221,7 @@ On a loss: Attacks and blocks, Bad keep, Bad matchup, Card and life management,
 Flood, Mana management, Mana screw, Misclick, Misplay, Missed lethal, Play
 sequencing, Reading the opponent, Rushing, Sideboarding (best-of-three games
 only), Tilted, Unlucky, and Use of removal. On a win: Attacks and blocks, Card and
-life management, Good matchup, Got lucky, Great win, Mana management, Opponent
+life management, Good matchup, Got lucky, Great win, Mana management, Opponent Early Concede, Opponent
 mana trouble, Opponent misplayed, Play sequencing, Played well, Reading the
 opponent, Sideboarding (best-of-three only), and Use of removal. The six that
 name a part of the game rather than a mistake are on both lists; what you pick
@@ -219,7 +273,7 @@ ones; the reasons you added are not touched.
 
 ### Tags became reasons
 
-Until this version the game page had a **Tags** line beside the reasons. Tags
+Older versions had a **Tags** line beside the reasons. Tags
 were never counted, and the reasons do what they were for, so the line is gone
 and the update turned every tag you wrote into a reason, once:
 
@@ -241,6 +295,8 @@ text of your old tags is still in the database, untouched.
 
 ## Where it is stored
 
+See the [Review API](REVIEW_API.md) for the response fields and local edits.
+
 In the tracker's own database, on this computer: `game_reasons` (the reasons
 picked on each game), `game_review_state` (Nothing to learn) and
 `review_reasons` (your own reasons, each with a Shown switch per side),
@@ -255,7 +311,9 @@ not opened since, the page still shows your losses and the tracker's half, and
 says to restart the tracker before reasons can be picked.
 
 Bookmarks are in `replay_bookmarks` (migration 48), one row each: the game,
-the moment, its turn and time, the note and when it was made. Without the table
+the moment, its turn and time, the note and when it was made. Migration 53
+adds pending status and the time you marked a live bookmark reviewed.
+Reviewed this week uses that time for live bookmarks. Without the table
 (a database the tracker has not opened since) the replay shows no Bookmark
 button and the pages list none.
 
@@ -268,4 +326,6 @@ is not added twice). **Reset tracker data** deletes the reasons, the Nothing to
 learn marks and the bookmarks with the games, and keeps your list of reasons
 (the ones you added and your changes to the built-in ones). Picked reasons
 also appear with a game's note in the deck report, the game's PDF and what the
-AI Coach reads. Nothing on this page is sent anywhere.
+AI Coach reads. Saving reasons and notes keeps them in the local database.
+Asking the [AI Coach](AI_COACH.md) for a review sends the previewed prompt
+to your chosen provider.

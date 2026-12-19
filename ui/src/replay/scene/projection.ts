@@ -7,6 +7,7 @@ import { sceneArrowShape } from './arrows';
 import type { ArrowEnd, SceneArrow } from './arrows';
 import type { SceneLabel } from './labels';
 import type { MotionRegistry } from './motionRegistry';
+import { iconWidth } from './abilities';
 
 const scratch = new Vector3();
 
@@ -33,6 +34,31 @@ export function projectToScreen(
   out.y = ((1 - scratch.y) / 2) * height;
   out.visible = scratch.z > -1 && scratch.z < 1;
   out.depth = scratch.z;
+  return out;
+}
+
+/** Anchor the icons to the visible corner. Only stack them above the stats
+ * when the projected card is too narrow to fit both on the bottom edge. */
+export function projectLabel(
+  label: SceneLabel, camera: Camera, x: number, y: number, z: number,
+  width: number, height: number, out: ScreenPoint,
+): ScreenPoint {
+  if (!label.abilities) {
+    projectToScreen(camera, x, y, z, width, height, out);
+    // Leave only the rim of the stat pill overhanging the card, at any zoom.
+    if (label.tone === 'stat' || label.tone === 'loyalty') out.y -= 9;
+    return out;
+  }
+  const center = projectToScreen(camera, x - label.x, y, z, width, height, out).x;
+  projectToScreen(camera, x, y, z, width, height, out);
+  const count = Math.min(4, label.abilities.length);
+  const halfWidth = center - out.x;
+  // Prefer a slight overhang to covering a tapped card's vertical title.
+  const room = halfWidth - (iconWidth(count) * count + 4) - (label.statHalfWidth ?? 0) - 2;
+  const fits = room >= -4;
+  const sideways = Math.abs(label.x) > Math.abs(label.y);
+  out.x += fits ? Math.min(2, room) : sideways ? halfWidth * 0.2 : 2;
+  out.y -= fits ? 11 : 32;
   return out;
 }
 
@@ -191,7 +217,7 @@ export function positionLabels(
       y = y * stretchOf(label.obj) + pose.y;
       z += pose.z;
     }
-    const p = projectToScreen(camera, x, y, z, size.width, size.height, scratchPoint);
+    const p = projectLabel(label, camera, x, y, z, size.width, size.height, scratchPoint);
     const px = Math.round(p.x);
     const py = Math.round(p.y);
     if (px !== entry.x || py !== entry.y || label.align !== entry.align) {

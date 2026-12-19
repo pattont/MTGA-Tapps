@@ -181,6 +181,7 @@ class GameState:
         self.library_departures: Dict[str, int] = {}
         self.library_returns: Dict[str, int] = {}
         self.library_seen_annotations: set = set()
+        self.overlay_zones: Dict[int, Dict[str, Any]] = {}
         self.library_size_by_seat: Dict[int, int] = {}
         #: Seats whose library size may be out of date: Arena summarized a
         #: message (no zones logged) since it last listed that library.

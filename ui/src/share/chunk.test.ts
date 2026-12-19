@@ -84,3 +84,15 @@ describe('the game report PDF chunk', () => {
     expect(reach('./ShareDialog.tsx').modules.has('../ai/aiApi.ts')).toBe(true);
   });
 });
+
+it('keeps secondary pages out of the initial dashboard imports', () => {
+  const { modules } = reach('../App.tsx');
+  expect(modules).toContain('../components/AppShell.tsx');
+  for (const page of [
+    'DeckManagerPage', 'DeckFinderPage', 'SettingsPage', 'StreamKitSettings',
+    'LiveLogPage', 'MatchupPage', 'DeckDetailPage', 'GameDetailPage',
+  ]) {
+    expect(modules).not.toContain(`../components/${page}.tsx`);
+  }
+  expect(modules).not.toContain('../review/ReviewPage.tsx');
+});

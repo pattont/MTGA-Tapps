@@ -9,6 +9,7 @@ import { bookmarkWhenText } from '../../bookmarks';
 import type { AiReviewMoment } from '../../api';
 import { coachMarkers, MARKER_WIDTH } from '../coachMarkers';
 import { CoachTick } from './CoachTick';
+import type { Clip } from '../export/videoRange';
 import type { PinPlacement } from '../bookmarks';
 import type { PlaybackClock, PlaybackSnapshot } from '../player';
 import { actionText } from '../replayActions';
@@ -20,10 +21,24 @@ interface ScrubBarProps {
   stream: ReplayStream;
   clock: PlaybackClock;
   snapshot: PlaybackSnapshot;
-  /** The game's bookmarks as gold pins over the bar; a click jumps there. */
+  /** The game's bookmarks as gold pins below the bar; a click jumps there. */
   pins?: readonly PinPlacement[];
   onPin?: (pin: PinPlacement) => void;
   moments?: AiReviewMoment[];
+  clip?: Clip | null;
+  onClip?: (range: Clip) => void;
+}
+
+interface Drag {
+  pointerId: number;
+  resume: boolean;
+  frame: number;
+  startX: number;
+  anchor: number;
+  index: number;
+  edge?: keyof Clip;
+  selecting: boolean;
+  offset: number;
 }
 
 /** A bookmark ribbon, drawn in currentColor. */
@@ -35,13 +50,13 @@ function PinGlyph() {
   );
 }
 
-export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }: ScrubBarProps) {
+export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments, clip, onClip }: ScrubBarProps) {
   const segments = useMemo(() => scrubSegments(stream), [stream]);
   // The bar covers the navigable range: from the first turn header to the end.
   const first = useMemo(() => openingEndIndex(stream.events), [stream]);
   const total = stream.events.length - first;
   const track = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ resume: boolean; frame: number; fraction: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
   const [width, setWidth] = useState(800);
   const [pointerFocus, setPointerFocus] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
@@ -64,17 +79,36 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }:
     };
   }, []);
 
-  const seekFraction = (fraction: number) => {
-    const event = stream.events[first + indexAtFraction(fraction, total)];
-    if (event) clock.seek(event.seq);
-  };
   const fractionAt = (clientX: number) => {
     const rect = track.current?.getBoundingClientRect();
     return rect && rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
   };
 
-  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+  const indexAt = (x: number) => first + indexAtFraction(fractionAt(x), total);
+  const trim = (edge: keyof Clip, next: number) => {
+    if (!clip) return;
+    const index = edge === 'fromIndex'
+      ? Math.max(first, Math.min(next, clip.toIndex))
+      : Math.min(stream.events.length - 1, Math.max(next, clip.fromIndex));
+    onClip?.({ ...clip, [edge]: index });
+    clock.seek(stream.events[index].seq);
+    setPreviewIndex(index);
+  };
+  const updateDrag = (state: Drag) => {
+    if (state.edge) return trim(state.edge, state.index);
+    const { anchor, index } = state;
+    if (clip && state.selecting) {
+      onClip?.({ fromIndex: Math.min(anchor, index), toIndex: Math.max(anchor, index) });
+      setPreviewIndex(index);
+    }
+    if (stream.events[index]) clock.seek(stream.events[index].seq);
+  };
+  const moveDrag = (state: Drag, x: number) => {
+    if (Math.abs(x - state.startX) > 3) state.selecting = true;
+    state.index = indexAt(x - state.offset);
+  };
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>, edge?: keyof Clip) => {
+    if (event.button !== 0 || drag.current) return;
     // No text selection and no native drag-and-drop: either would let the
     // browser lift the bar off its track as a drag image and cancel this drag.
     event.preventDefault();
@@ -82,37 +116,45 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }:
     setPointerFocus(true);
     setPreviewIndex(null);
     event.currentTarget.focus({ preventScroll: true });
-    drag.current = { resume: snapshot.playing, frame: 0, fraction: fractionAt(event.clientX) };
+    // Keep the grab point fixed so grabbing the outer edge never jumps an event.
+    const rect = track.current?.getBoundingClientRect();
+    const anchor = edge && clip ? clip[edge] : indexAt(event.clientX);
+    const offset = edge && rect ? event.clientX - rect.left - fractionOfIndex(anchor - first, total) * rect.width : 0;
+    drag.current = {
+      pointerId: event.pointerId, resume: snapshot.playing && !clip, frame: 0, startX: event.clientX,
+      edge, anchor, index: anchor, selecting: false, offset,
+    };
     clock.pause();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    seekFraction(drag.current.fraction);
+    updateDrag(drag.current);
   };
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>, edge?: keyof Clip) => {
     const state = drag.current;
     if (!state) {
-      if (event.pointerType !== 'touch') setPreviewIndex(first + indexAtFraction(fractionAt(event.clientX), total));
+      if (event.pointerType !== 'touch') setPreviewIndex(edge && clip ? clip[edge] : indexAt(event.clientX));
       return;
     }
-    state.fraction = fractionAt(event.clientX);
+    if (state.pointerId !== event.pointerId) return;
+    moveDrag(state, event.clientX);
     if (state.frame) return;
     state.frame = requestAnimationFrame(() => {
       state.frame = 0;
-      seekFraction(state.fraction);
+      updateDrag(state);
     });
   };
-  const endDrag = (event: PointerEvent<HTMLDivElement>, fraction: number | null) => {
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     const state = drag.current;
-    if (!state) return;
+    if (!state || state.pointerId !== event.pointerId) return;
     if (state.frame) cancelAnimationFrame(state.frame);
     drag.current = null;
-    seekFraction(fraction ?? state.fraction);
+    // A cancelled drag has no valid pointer coordinates. Keep its last move.
+    if (event.type === 'pointerup') moveDrag(state, event.clientX);
+    updateDrag(state);
+    setPreviewIndex(null);
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (state.resume && !clock.snapshot.atEnd) clock.play();
   };
-  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => endDrag(event, fractionAt(event.clientX));
-  // A cancelled drag (the browser took the pointer) stays where it was last
-  // dragged to: a cancel event's coordinates are not a place on the bar.
-  const onPointerCancel = (event: PointerEvent<HTMLDivElement>) => endDrag(event, null);
+  const dragEvents = { onPointerUp: endDrag, onPointerCancel: endDrag, onLostPointerCapture: endDrag };
   const onDragStart = (event: DragEvent<HTMLDivElement>) => event.preventDefault();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     setPreviewIndex(null);
@@ -137,8 +179,45 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }:
   const position = fractionOfIndex(snapshot.index - first, total) * 100;
   const previewPosition = previewIndex === null ? 0 : fractionOfIndex(previewIndex - first, total) * 100;
   const current = stream.events[snapshot.index];
+  const percent = (index: number) => fractionOfIndex(index - first, total) * 100;
+  const handle = (edge: keyof Clip) => {
+    if (!clip) return null;
+    const start = edge === 'fromIndex';
+    const index = clip[edge];
+    const event = stream.events[index];
+    const min = start ? first : clip.fromIndex;
+    const max = start ? clip.toIndex : stream.events.length - 1;
+    return (
+      <div
+        className={`replay-trim-handle replay-trim-${start ? 'start' : 'end'}`}
+        style={{ left: `${percent(index)}%` }}
+        role="slider"
+        tabIndex={0}
+        aria-label={start ? 'Clip start' : 'Clip end'}
+        aria-valuemin={min - first + 1}
+        aria-valuemax={max - first + 1}
+        aria-valuenow={index - first + 1}
+        aria-valuetext={`Event ${index - first + 1}, ${formatClock(event.t)}, ${actionText(event, stream)}`}
+        onPointerDown={(e) => onPointerDown(e, edge)}
+        onPointerMove={(e) => onPointerMove(e, edge)}
+        {...dragEvents}
+        onPointerEnter={() => setPreviewIndex(index)}
+        onPointerLeave={() => setPreviewIndex(null)}
+        onFocus={() => setPreviewIndex(index)}
+        onBlur={() => setPreviewIndex(null)}
+        onKeyDown={(e) => {
+          const keys: Record<string, number> = {
+            ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, Home: min, End: max,
+          };
+          if (typeof keys[e.key] !== 'number') return;
+          e.preventDefault();
+          trim(edge, keys[e.key]);
+        }}
+      />
+    );
+  };
   return (
-    <div className={pins.length ? 'replay-scrub replay-scrub-has-pins' : 'replay-scrub'}>
+    <div data-trimming={clip ? true : undefined} className="replay-scrub">
       <div className={markers.length ? 'replay-scrub-labels replay-with-coach' : 'replay-scrub-labels'}>
         {turnSegments.map((segment) => {
           const x = segment.start * width;
@@ -166,11 +245,9 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }:
         aria-valuetext={`Event ${snapshot.index - first + 1} of ${total}${snapshot.turn ? `, turn ${snapshot.turn}` : ''}`}
         onPointerDown={onPointerDown}
         onPointerEnter={onPointerMove}
-        onPointerLeave={() => setPreviewIndex(null)}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerCancel}
-        onLostPointerCapture={onPointerCancel}
+        onPointerLeave={() => setPreviewIndex(null)}
+        {...dragEvents}
         onDragStart={onDragStart}
         onKeyDown={onKeyDown}
         onBlur={() => setPointerFocus(false)}
@@ -184,6 +261,13 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }:
             style={{ left: `${segment.start * 100}%`, width: `${(segment.end - segment.start) * 100}%` }}
           />
         ))}
+        {clip && (
+          <>
+            <span className="replay-trim-shade" style={{ left: 0, right: `${100 - percent(clip.fromIndex)}%` }} />
+            <span className="replay-trim-shade" style={{ right: 0, left: `${percent(clip.toIndex)}%` }} />
+            <span className="replay-trim-range" style={{ left: `${percent(clip.fromIndex)}%`, right: `${100 - percent(clip.toIndex)}%` }} />
+          </>
+        )}
         <span className="replay-scrub-head" style={{ left: `${position}%` }} />
         {preview && previewIndex !== null && (
           <span
@@ -192,12 +276,13 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments }:
             style={{ left: `${previewPosition}%`, transform: `translateX(-${previewPosition}%)` }}
           >
             <span>
-              <b>{preview.turn ? `Turn ${preview.turn}` : 'Pre-game'} · {formatClock(preview.t)}</b>
+              <b>{preview.turn ? `Turn ${preview.turn}` : 'Pre-game'} · {formatClock(preview.t)}{clip && ` · #${previewIndex - first + 1}`}</b>
               {actionText(preview, stream)}
             </span>
           </span>
         )}
       </div>
+      {clip && <div className="replay-trim-handles">{handle('fromIndex')}{handle('toIndex')}</div>}
       {pins.length ? (
         // Beside the slider, not in it: each pin is a button of its own.
         <div className="replay-scrub-pins replay-wide-only">

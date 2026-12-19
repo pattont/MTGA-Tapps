@@ -1,17 +1,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchDeckLibrary, fetchManagedDeck, importManagedDeck, updateManagedDeck, exportManagedDeck, deleteManagedDeck, removeManagedDecks,
+  fetchDuplicates, fetchCleanupDecks, fetchDeckLibrary, fetchManagedDeck, importManagedDeck, updateManagedDeck, exportManagedDeck, deleteManagedDeck, removeManagedDecks,
   saveDeckCollection, removeDeckCollection, moveDecksToCollection, fetchNativeDeckStatus, startNativeDeckJob, fetchNativeDeckJob, cancelNativeDeckJob, addDeckToArena, fetchArenaDeck,
   type ManagedDeck, type ManagedDeckDetail,
 } from '../deckManagerApi';
 import { DeckManagerPage } from './DeckManagerPage';
 import { resetCardImageBatch } from '../cardImageBatch';
-import { clearRememberedImages } from '../cardImageStore';
+import { clearRememberedImages, rememberCard, nameKey } from '../cardImageStore';
 import { resetScryfallQueue } from '../scryfallQueue';
 
 vi.mock('../deckManagerApi', () => ({
-  saveDeckCollection: vi.fn(), removeDeckCollection: vi.fn(), moveDecksToCollection: vi.fn(), fetchDeckLibrary: vi.fn(), fetchManagedDeck: vi.fn(), importManagedDeck: vi.fn(),
+  fetchDuplicates: vi.fn(), fetchCleanupDecks: vi.fn(), saveDeckCollection: vi.fn(), removeDeckCollection: vi.fn(), moveDecksToCollection: vi.fn(), fetchDeckLibrary: vi.fn(), fetchManagedDeck: vi.fn(), importManagedDeck: vi.fn(),
   updateManagedDeck: vi.fn(), exportManagedDeck: vi.fn(), captureArenaDecks: vi.fn(), deleteManagedDeck: vi.fn(), removeManagedDecks: vi.fn(),
   fetchNativeDeckStatus: vi.fn(), startNativeDeckJob: vi.fn(), fetchNativeDeckJob: vi.fn(), cancelNativeDeckJob: vi.fn(), addDeckToArena: vi.fn(), fetchArenaDeck: vi.fn(),
 }));
@@ -405,6 +405,22 @@ it('clears a color pick with the other filters when nothing matches', async () =
   expect(screen.getByRole('button', { name: 'Deck colors: All colors' })).toBeInTheDocument();
 });
 
+it('never offers an earlier revision as the latest while reopening a deck', async () => {
+  vi.mocked(fetchManagedDeck)
+    .mockResolvedValueOnce(detail)
+    .mockResolvedValueOnce({ ...detail, revision_id: 'old' })
+    .mockReturnValueOnce(new Promise(() => {}));
+  render(<DeckManagerPage />);
+  const tile = await screen.findByRole('button', { name: new RegExp(saved.name) });
+  fireEvent.click(tile);
+  fireEvent.change(await screen.findByLabelText('Saved revision'), { target: { value: 'old' } });
+  await screen.findByText(/Viewing an earlier revision/);
+  fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+  fireEvent.click(tile);
+  expect(screen.getByText('Loading deck…')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy deck list' })).not.toBeInTheDocument();
+});
+
 it('edits a revision in a dialog bound to the opened deck', async () => {
   render(<DeckManagerPage />);
   const tile = await screen.findByRole('button', { name: new RegExp(saved.name) });
@@ -426,7 +442,7 @@ const connected = { available: true, connected: true, busy: false, deck_screen_o
   decks: [{ id: 'arena-a', name: 'Arena fixture A', format_name: 'Standard', main_count: 60 },
     { id: 'arena-b', name: 'Arena fixture B', format_name: 'Brawl', main_count: 100 }], pending_transfers: [] };
 
-it('shows each deck\'s record table (Ranked, Casual, Play / Draw, Played) on its tile and in its dialog', async () => {
+it('shows each deck\'s record table (Played, Ranked, Casual, Play / Draw) on its tile and in its dialog', async () => {
   vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [{ ...saved, record: { wins: 16, losses: 9,
     ranked: { wins: 15, losses: 9 }, unranked: { wins: 1, losses: 0 }, play: { wins: 10, losses: 4 }, draw: { wins: 6, losses: 5 } } }], capabilities,
     records: { 'arena-a': { wins: 2, losses: 3, ranked: { wins: 0, losses: 0 }, unranked: { wins: 2, losses: 3 }, play: { wins: 0, losses: 0 }, draw: { wins: 2, losses: 3 } } } });
@@ -434,12 +450,12 @@ it('shows each deck\'s record table (Ranked, Casual, Play / Draw, Played) on its
   vi.mocked(fetchArenaDeck).mockReturnValue(new Promise(() => {}));
   render(<DeckManagerPage />);
   const savedRecord = await screen.findByTitle(/^Ranked: 15 wins, 9 losses\sCasual \(unranked queues and events\): 1 win, 0 losses\sOn the play: 10 wins, 4 losses\sOn the draw: 6 wins, 5 losses\s25 games played/);
-  expect(savedRecord).toHaveTextContent('Ranked15–963%Casual1–0100%Play / Draw71%/55%Played25');
+  expect(savedRecord).toHaveTextContent('Played25Ranked15–963%Casual1–0100%Play / Draw71%/55%');
   expect(within(savedRecord).getByText('63%')).toHaveClass('is-winning');
   fireEvent.click(screen.getByRole('button', { name: 'Arena (2)' }));
   // Only the queue it was played in; a side with no games shows a dash.
   const arenaRecord = await screen.findByTitle(/^Casual \(unranked queues and events\): 2 wins, 3 losses\sOn the play: no games/);
-  expect(arenaRecord).toHaveTextContent('Casual2–340%Play / Draw–/40%Played5');
+  expect(arenaRecord).toHaveTextContent('Played5Casual2–340%Play / Draw–/40%');
   expect(within(arenaRecord).getAllByText('40%')[0]).toHaveClass('is-losing');
   // A deck never played says so, quietly.
   expect(screen.getByText('No games logged')).toHaveClass('deck-record-empty');
@@ -537,6 +553,18 @@ it('restores the selected native revision directly without copying', async () =>
   expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
 });
 
+it('disables both restore controls during a game even when the last scan showed Decks', async () => {
+  vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, in_game: true });
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [{ ...saved, native_restorable: true }], capabilities });
+  vi.mocked(fetchManagedDeck).mockResolvedValue({ ...detail, native_restorable: true });
+  render(<DeckManagerPage />);
+  await screen.findByText('In a game');
+  fireEvent.click(await screen.findByLabelText(`Select ${saved.name}`));
+  expect(screen.getByRole('button', { name: 'Restore selected to Arena' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(saved.name) }));
+  expect(await screen.findByRole('button', { name: 'Restore to Arena' })).toBeDisabled();
+});
+
 it('disables native restore when slots are full and offers reconciliation for interruptions', async () => {
   vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, limit_reached: true,
     pending_transfers: [{ id: 'pending', action: 'restore', phase: 'uncertain', deck_id: saved.id }] });
@@ -608,19 +636,38 @@ it('uses the saved artwork for matching Arena tiles and filters their backup sta
   expect(screen.getByRole('checkbox', { name: 'Select Arena fixture B' })).toBeInTheDocument();
 });
 
+it('filters newer Arena edits by the backed-up Arena date, independently of local notes and play dates', async () => {
+  const then = '2026-10-01T00:00:00+00:00';
+  const now = '2026-10-03T00:00:00+00:00';
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ capabilities, decks: connected.decks.map(({ id }) => ({
+    ...saved, id: 'saved-' + id, native_restorable: true, native_arena_ids: [id], arena_modified: then,
+  })) });
+  vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, decks: [
+    { ...connected.decks[0], arena_modified: now },
+    { ...connected.decks[1], arena_modified: then, arena_played: now },
+  ] });
+  render(<DeckManagerPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
+  expect(screen.getByRole('button', { name: 'Filter by Backed up' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Filter by Changed in Arena' }));
+  expect(screen.getByLabelText('Filter decks by status')).toHaveValue('changed');
+  expect(screen.getByLabelText('Select Arena fixture A')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Select Arena fixture B')).not.toBeInTheDocument();
+});
+
 it('shows only the badges that tell decks apart', async () => {
   vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [saved, { ...saved, id: 'gone', name: 'Trashed deck', native_restorable: true, trashed_at: '2026-10-06' }], capabilities });
   render(<DeckManagerPage />);
   // Arena not read yet: no presence badge, just the kind of copy.
-  expect(await screen.findByRole('button', { name: 'Filter by Deck list' })).toBeInTheDocument();
+  expect(await screen.findByText('Deck list', { selector: 'span.deck-manager-status-list' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Filter by (In Arena|Not in Arena|Arena not checked)/ })).not.toBeInTheDocument();
   expect(within(screen.getByRole('combobox', { name: 'Filter decks by status' })).queryByRole('option', { name: 'In Arena' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /^Trash/ }));
-  expect(await screen.findByRole('button', { name: 'Filter by Exact copy' })).toBeInTheDocument();
+  expect(await screen.findByText('Exact copy', { selector: 'span.deck-manager-status-native' })).toBeInTheDocument();
   expect(screen.queryByText('In Trash')).not.toBeInTheDocument();
 });
 
-it('filters saved presence and backup type through pills and clears hidden selection', async () => {
+it('filters saved presence through pills and clears hidden selection', async () => {
   const second = { ...saved, id: 'second', name: 'Collection deck', native_restorable: true };
   vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [{ ...saved, native_arena_ids: ['arena-a'] }, second], capabilities });
   vi.mocked(fetchNativeDeckStatus).mockResolvedValue(connected);
@@ -628,7 +675,7 @@ it('filters saved presence and backup type through pills and clears hidden selec
   fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${second.name}` }));
   // Only decks in Arena get a presence pill; "Not in Arena" stays a filter option.
   expect(screen.queryByRole('button', { name: 'Filter by Not in Arena' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Filter by Exact copy' })).toHaveAttribute('title', expect.stringContaining('exactly as it was'));
+  expect(screen.queryByRole('button', { name: /Filter by (Exact copy|Deck list)/ })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Filter by In Arena' }));
   expect(screen.queryByRole('checkbox', { name: `Select ${second.name}` })).not.toBeInTheDocument();
   // The selection was cleared, so the bar shows search and filters again.
@@ -866,43 +913,147 @@ it('hides Restore to Arena for a deck Arena already has, but still copies its li
   await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Deck\n4 Forest (DMU) 281'));
 });
 
-it('keeps notes and tags tucked away and saves only after a change', async () => {
+it('saves only changed notes and leaves legacy tags untouched', async () => {
   render(<DeckManagerPage />);
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(saved.name) }));
   const dialog = await screen.findByRole('dialog', { name: saved.name });
   expect(within(dialog).getByRole('region', { name: 'Deck (4)' })).toHaveTextContent('Forest');
   expect(within(dialog).getByText('Deck Info')).toBeInTheDocument();
-  const save = within(dialog).getByRole('button', { name: 'Save notes & tags' });
+  const save = within(dialog).getByRole('button', { name: 'Save notes' });
   expect(save).toBeDisabled();
-  const tags = within(dialog).getByLabelText('Tags');
-  // A comma finishes a tag; the text after it stays in the box.
-  fireEvent.change(tags, { target: { value: 'ramp, green' } });
-  expect(within(dialog).getByRole('button', { name: 'Remove tag ramp' })).toBeInTheDocument();
-  expect(tags).toHaveValue('green');
+  expect(within(dialog).queryByLabelText('Tags')).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText('Notes'), { target: { value: 'Keep this' } });
   expect(save).toBeEnabled();
-  // Unfinished text is saved too.
   fireEvent.click(save);
-  await waitFor(() => expect(updateManagedDeck).toHaveBeenCalledWith('deck-a', { notes: '', tags: ['ramp', 'green'] }));
+  await waitFor(() => expect(updateManagedDeck).toHaveBeenCalledWith('deck-a', { notes: 'Keep this' }));
 });
 
-it('edits tags as chips: Enter adds, duplicates are ignored, Backspace and the x remove', async () => {
-  vi.mocked(fetchManagedDeck).mockResolvedValue({ ...detail, tags: ['aggro'] });
+describe('unsaved deck info', () => {
+  const warning = () => screen.getByRole('dialog', { name: 'Save changes to notes?' });
+  const escape = (dialog: HTMLElement) => fireEvent(dialog, new Event('cancel', { bubbles: false, cancelable: true }));
+
+  async function openDeck() {
+    render(<DeckManagerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(saved.name) }));
+    fireEvent.click(await screen.findByText('Deck Info'));
+    return screen.getByRole('dialog', { name: saved.name });
+  }
+
+  it('keeps a typed note through Escape on both dialogs and discards only on request', async () => {
+    const deck = await openDeck();
+    const note = screen.getByLabelText('Notes');
+    fireEvent.change(note, { target: { value: 'unfinished' } });
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+    escape(deck);
+    expect(warning()).toHaveTextContent(saved.name);
+    escape(warning());
+    expect(screen.getByRole('dialog')).toBe(deck);
+    expect(note).toHaveValue('unfinished');
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    fireEvent.click(within(warning()).getByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(updateManagedDeck).not.toHaveBeenCalled();
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(true);
+  });
+
+  it('waits for a successful save before switching to the chosen revision and keeps edits on failure', async () => {
+    await openDeck();
+    const revision = screen.getByLabelText('Saved revision');
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Try more lands' } });
+    fireEvent.change(revision, { target: { value: 'old' } });
+    expect(revision).toHaveValue('new');
+    expect(fetchManagedDeck).toHaveBeenCalledTimes(1);
+    vi.mocked(updateManagedDeck).mockRejectedValueOnce(new Error('Library is busy'));
+    fireEvent.click(within(warning()).getByRole('button', { name: 'Save and continue' }));
+    expect(await within(warning()).findByRole('alert')).toHaveTextContent('Library is busy');
+    expect(screen.getByLabelText('Notes')).toHaveValue('Try more lands');
+    expect(fetchManagedDeck).toHaveBeenCalledTimes(1);
+    vi.mocked(fetchManagedDeck).mockResolvedValue({ ...detail, revision_id: 'old', notes: 'Try more lands' });
+    fireEvent.click(within(warning()).getByRole('button', { name: 'Save and continue' }));
+    await screen.findByText(/Viewing an earlier revision/);
+    expect(updateManagedDeck).toHaveBeenLastCalledWith(saved.id, { notes: 'Try more lands' });
+    expect(fetchManagedDeck).toHaveBeenLastCalledWith(saved.id, 'old', expect.any(AbortSignal));
+    expect(screen.getByLabelText('Saved revision')).toHaveValue('old');
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('guards changed notes, lets the user keep editing, and still asks before moving to Trash', async () => {
+    vi.mocked(fetchManagedDeck).mockResolvedValue({ ...detail, tags: ['aggro'] });
+    await openDeck();
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Try Bo3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit as new revision' }));
+    fireEvent.click(within(warning()).getByRole('button', { name: 'Keep editing' }));
+    expect(exportManagedDeck).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
+    fireEvent.click(within(warning()).getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByRole('dialog', { name: `Move ${saved.name} to Trash?` })).toBeInTheDocument();
+    expect(updateManagedDeck).not.toHaveBeenCalled();
+  });
+
+  it('closes after saving from the prompt and protects the draft during the write', async () => {
+    const deck = await openDeck();
+    let finish!: (value: { ok: boolean }) => void;
+    vi.mocked(updateManagedDeck).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Bring back' } });
+    escape(deck);
+    fireEvent.click(within(warning()).getByRole('button', { name: 'Save and continue' }));
+    expect(within(warning()).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    escape(warning());
+    expect(warning()).toBeInTheDocument();
+    await act(async () => finish({ ok: true }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(updateManagedDeck).toHaveBeenCalledExactlyOnceWith(saved.id, { notes: 'Bring back' });
+  });
+});
+
+it('searches and previews notes, with the deck name as a fallback', async () => {
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [saved, {
+    ...saved, id: 'b', name: 'Control', notes: 'Try a sweeper', tags: ['HiddenTag'],
+  }], capabilities });
   render(<DeckManagerPage />);
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(saved.name) }));
-  const dialog = await screen.findByRole('dialog', { name: saved.name });
-  const tags = within(dialog).getByLabelText('Tags');
-  const chips = () => within(dialog).queryAllByRole('button', { name: /^Remove tag/ }).map((b) => b.getAttribute('aria-label'));
-  expect(chips()).toEqual(['Remove tag aggro']);
-  fireEvent.change(tags, { target: { value: 'Bo3' } });
-  fireEvent.keyDown(tags, { key: 'Enter' });
-  fireEvent.change(tags, { target: { value: 'AGGRO,' } });
-  expect(chips()).toEqual(['Remove tag aggro', 'Remove tag Bo3']);
-  fireEvent.keyDown(tags, { key: 'Backspace' });
-  expect(chips()).toEqual(['Remove tag aggro']);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Remove tag aggro' }));
-  expect(chips()).toEqual([]);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
-  expect(chips()).toEqual(['Remove tag aggro']);
+  expect(await screen.findByTitle('Try a sweeper')).toHaveTextContent('Control');
+  expect(screen.getByTitle(saved.name)).toBeInTheDocument();
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'SWEEPER' } });
+  expect(screen.queryByTitle(saved.name)).toBeNull();
+  expect(screen.getByTitle('Try a sweeper')).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: 'HiddenTag' } });
+  expect(screen.queryByTitle('Try a sweeper')).toBeNull();
+});
+
+it('searches the Arena roster by either partner and the notes on its linked backup', async () => {
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [{
+    ...saved, native_arena_ids: ['arena-b'], notes: 'League finals',
+  }], capabilities });
+  vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, decks: [
+    connected.decks[0], { ...connected.decks[1], commanders: ['Partner A', 'Partner B'] },
+  ] });
+  render(<DeckManagerPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
+  const tile = await screen.findByTitle('League finals');
+  expect(within(tile).getByText('Partner A')).toHaveClass('card-preview-trigger');
+  expect(within(tile).getByText('Partner B')).toHaveClass('card-preview-trigger');
+  for (const value of ['partner b', 'finals']) {
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+    expect(screen.queryByLabelText('Select Arena fixture A')).toBeNull();
+    expect(screen.getByLabelText('Select Arena fixture B')).toBeInTheDocument();
+  }
+});
+
+it('previews the commander on the tile and puts the full card before the main deck', async () => {
+  const normal = 'https://cards.scryfall.io/normal/front/a/b/atraxa.jpg';
+  rememberCard(nameKey('Atraxa'), { normal });
+  vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [{
+    ...saved, format_name: 'HistoricBrawl', commanders: ['Atraxa'], art_card: 'Atraxa',
+  }], capabilities });
+  render(<DeckManagerPage />);
+  expect(await screen.findByText('Atraxa', { selector: '.card-preview-trigger' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(saved.name) }));
+  const commander = await screen.findByRole('region', { name: 'Commander (1)' });
+  expect(within(commander).getByRole('img', { name: 'Atraxa' })).toHaveAttribute('src', normal);
+  expect(commander.compareDocumentPosition(screen.getByRole('region', { name: 'Deck (4)' })))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 it('groups the main deck by type with mana costs, cheapest first and lands last', async () => {
@@ -1016,6 +1167,20 @@ describe('Arena status', () => {
     expect(screen.queryByText('Moved 1 deck to Unsorted.')).not.toBeInTheDocument();
   });
 
+  it('explains the local library and manual import when direct transfers are unavailable', async () => {
+    render(<DeckManagerPage />);
+    await screen.findByText('Arena not connected');
+    fireEvent.click(screen.getByRole('button', { name: 'Arena' }));
+    expect(screen.getByText(/Use Capture Arena lists/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'How Deck Manager works' }));
+    const help = screen.getByRole('dialog', { name: 'How Deck Manager works' });
+    expect(help).toHaveTextContent('Keep more decks than Arena has slots for');
+    expect(help).toHaveTextContent('Capture Arena lists');
+    expect(help).toHaveTextContent('Copy deck list');
+    expect(help).not.toHaveTextContent('Load Arena decks');
+    expect(startNativeDeckJob).not.toHaveBeenCalled();
+  });
+
   it('keeps Back up all beside Rescan Arena and the help behind the ? button, with no ⋯ menu', async () => {
     vi.mocked(fetchNativeDeckStatus).mockResolvedValue(connected);
     vi.mocked(startNativeDeckJob).mockResolvedValue({ job_id: 'backup-job' });
@@ -1024,11 +1189,20 @@ describe('Arena status', () => {
     await screen.findByText(/^Arena 2\/100/);
     expect(screen.queryByRole('button', { name: 'More Deck Manager actions' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'How Deck Manager works' }));
-    expect(screen.getByRole('dialog', { name: 'How Deck Manager works' })).toHaveTextContent('Back up all Arena decks first.');
+    const help = screen.getByRole('dialog', { name: 'How Deck Manager works' });
+    expect(help).toHaveTextContent('Deck Manager is your deck library on this computer');
+    expect(help).toHaveTextContent('Edit as new revision');
+    expect(help).toHaveTextContent('Back up all');
+    expect(help).toHaveTextContent('Move to collection');
+    expect(help).toHaveTextContent('Reconcile transfers');
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     // On the Saved tab too, not only Arena.
     fireEvent.click(screen.getByRole('button', { name: 'Back up all Arena decks' }));
     await waitFor(() => expect(startNativeDeckJob).toHaveBeenCalledExactlyOnceWith('backup', []));
+    fireEvent.click(screen.getByRole('button', { name: 'How Deck Manager works' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(cancelNativeDeckJob).not.toHaveBeenCalled();
   });
 });
 
@@ -1161,7 +1335,7 @@ describe('selection, Compare and Arena deck actions', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search saved decks' }), { target: { value: 'contr' } });
     expect(screen.getByRole('checkbox', { name: `Select ${saved.name}` })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: `Select ${other.name}` })).not.toBeInTheDocument();
-    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', 'Search deck names, tags, collections…');
+    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', 'Names, notes, collections…');
   });
 
   it('adds a pasted list straight to Arena from the Arena tab', async () => {
@@ -1196,4 +1370,186 @@ describe('selection, Compare and Arena deck actions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add to Arena' }));
     await waitFor(() => expect(addDeckToArena).toHaveBeenCalledExactlyOnceWith(list, expected, '', undefined, undefined, { renameIfTaken: true }));
   });
+});
+
+describe('Clean up', () => {
+  const inactive = { played: '2025-01-02', source: 'Tracked game', modified: '2025-01-03',
+    collection: null, idle_days: 320, cleanup_key: 'snapshot-a' };
+
+  it('previews a full Arena roster, preserves exclusions and only moves confirmed decks to Saved Locally', async () => {
+    vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, limit: 2, limit_reached: true });
+    vi.mocked(fetchCleanupDecks).mockResolvedValue({ decks: [
+      { ...connected.decks[0], ...inactive },
+      { ...connected.decks[1], ...inactive, played: '2025-07-02', idle_days: 120, cleanup_key: 'snapshot-b' },
+    ] });
+    vi.mocked(startNativeDeckJob).mockResolvedValue({ job_id: 'job' });
+    vi.mocked(fetchNativeDeckJob).mockReturnValue(new Promise(() => {}));
+    render(<DeckManagerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    let dialog = within(screen.getByRole('dialog', { name: 'Clean up Arena decks' }));
+    expect(await dialog.findByText('Arena fixture A')).toBeInTheDocument();
+    expect(dialog.queryByText('Arena fixture B')).toBeNull();
+    expect(dialog.getByText(/Tracked game/)).toBeInTheDocument();
+    expect(dialog.getByText(/2\/2 → 1\/2/)).toBeInTheDocument();
+    const age = dialog.getByRole('combobox', { name: /Inactive/ });
+    expect(age).toHaveValue('180');
+    fireEvent.change(age, { target: { value: '90' } });
+    fireEvent.click(dialog.getByRole('checkbox', { name: /Arena fixture A/ }));
+    const all = dialog.getByRole('checkbox', { name: 'Select all listed decks' });
+    expect(all).toBePartiallyChecked();
+    expect(dialog.getByText('Arena', { selector: '.deck-cleanup-scope' })).toBeInTheDocument();
+    const sort = dialog.getByLabelText('Sort cleanup decks');
+    for (const [value, first] of [['newest', 'B'], ['name-asc', 'A'], ['name-desc', 'B'], ['oldest', 'A']]) {
+      fireEvent.change(sort, { target: { value } });
+      expect(dialog.getAllByRole('checkbox', { name: /Arena fixture/ })[0]).toHaveAccessibleName(new RegExp('Arena fixture ' + first));
+      expect(dialog.getByRole('checkbox', { name: /Arena fixture A/ })).not.toBeChecked();
+    }
+    fireEvent.click(dialog.getByText('Delete Selected'));
+    dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByText('Arena fixture A')).toBeNull();
+    expect(dialog.getByText('Arena fixture B')).toBeInTheDocument();
+    fireEvent.click(dialog.getByText('Back'));
+    dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('checkbox', { name: /Arena fixture A/ })).not.toBeChecked();
+    fireEvent.click(dialog.getByText('Delete Selected'));
+    dialog = within(screen.getByRole('dialog'));
+    expect(startNativeDeckJob).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByText('Move out of Arena'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(startNativeDeckJob).toHaveBeenCalledExactlyOnceWith('store', [{ id: 'arena-b', cleanup_key: 'snapshot-b' }]);
+    expect(removeManagedDecks).not.toHaveBeenCalled();
+  });
+
+  it('respects saved filters and only sends reviewed local copies to Trash', async () => {
+    const second = { ...saved, id: 'b', name: 'Another deck' };
+    vi.mocked(fetchDeckLibrary).mockResolvedValue({ decks: [saved, second], capabilities });
+    vi.mocked(fetchCleanupDecks).mockResolvedValue({ decks: [
+      { ...saved, ...inactive, collection: 'League' }, { ...second, ...inactive },
+    ] });
+    render(<DeckManagerPage />);
+    await screen.findByRole('checkbox', { name: 'Select Another deck' });
+    fireEvent.change(screen.getByLabelText('Search saved decks'), { target: { value: 'Any format' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    let dialog = within(screen.getByRole('dialog', { name: 'Clean up saved decks' }));
+    expect(await dialog.findByText(/Standard · League/)).toBeInTheDocument();
+    expect(dialog.queryByText('Another deck')).toBeNull();
+    const all = dialog.getByRole('checkbox', { name: 'Select all listed decks' });
+    fireEvent.click(all);
+    expect(dialog.getByText('Local')).toBeInTheDocument();
+    expect(dialog.getByText('Trash Selected')).toBeDisabled();
+    fireEvent.click(all);
+    fireEvent.click(dialog.getByText('Trash Selected'));
+    dialog = within(screen.getByRole('dialog', { name: 'Move 1 deck to Trash?' }));
+    expect(dialog.getByText('Local')).toBeInTheDocument();
+    expect(removeManagedDecks).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByText('Move to Trash'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(removeManagedDecks).toHaveBeenCalledExactlyOnceWith([saved.id], 'trash', { [saved.id]: 'snapshot-a' });
+    expect(startNativeDeckJob).not.toHaveBeenCalled();
+  });
+
+  it('keeps cleanup out of Trash and blocks Arena cleanup in a game', async () => {
+    vi.mocked(fetchNativeDeckStatus).mockResolvedValue({ ...connected, in_game: true });
+    render(<DeckManagerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
+    expect(screen.getByRole('button', { name: 'Clean up' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    expect(screen.queryByRole('button', { name: 'Clean up' })).toBeNull();
+    expect(fetchCleanupDecks).not.toHaveBeenCalled();
+  });
+});
+
+it('requires a separate review to delete from Arena without a backup and resets that choice on reopen', async () => {
+  vi.mocked(fetchNativeDeckStatus).mockResolvedValue(connected);
+  vi.mocked(fetchCleanupDecks).mockResolvedValue({ decks: [{ ...connected.decks[0], played: '2025-01-02',
+    source: 'Arena', modified: null, collection: null, idle_days: 440, cleanup_key: 'a' }] });
+  vi.mocked(startNativeDeckJob).mockResolvedValue({ job_id: 'delete-job' });
+  vi.mocked(fetchNativeDeckJob).mockResolvedValue({ state: 'done', detail: '', result: { count: 1, action: 'delete_arena' } });
+  render(<DeckManagerPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Arena (2)' }));
+  for (const cancel of [true, false]) {
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    let dialog = within(screen.getByRole('dialog'));
+    const backup = await dialog.findByRole('checkbox', { name: /Keep a local backup/ });
+    expect(backup).toBeChecked();
+    fireEvent.click(backup);
+    expect(dialog.queryByRole('button', { name: 'Delete without backup' })).toBeNull();
+    fireEvent.click(dialog.getByText('Delete Selected'));
+    dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Delete 1 deck from Arena without a backup/)).toBeInTheDocument();
+    expect(dialog.getByText('Arena fixture A')).toBeInTheDocument();
+    expect(dialog.getByText(/Existing backups/)).toBeInTheDocument();
+    expect(startNativeDeckJob).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: cancel ? 'Close dialog' : 'Delete without backup' }));
+  }
+  expect(await screen.findByText(/Deleted 1 deck from Arena. No new local backups/)).toBeInTheDocument();
+  expect(startNativeDeckJob).toHaveBeenCalledExactlyOnceWith('delete_arena', [{ id: 'arena-a', cleanup_key: 'a' }]);
+  expect(removeManagedDecks).not.toHaveBeenCalled();
+});
+
+it('compares the current revision with its predecessor without fetching the current deck twice', async () => {
+  render(<DeckManagerPage />);
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(saved.name) }));
+  const compare = await screen.findByRole('button', { name: 'Compare revisions' });
+  vi.mocked(fetchManagedDeck).mockResolvedValueOnce({ ...detail, revision_id: 'old',
+    deck: { ...detail.deck, cards: [detail.deck.cards[0]] } });
+  fireEvent.click(compare);
+  expect(screen.getByLabelText('Compare with')).toHaveValue('old');
+  expect(await screen.findByLabelText('Only in Revision 2')).toHaveTextContent('Atraxa');
+  expect(fetchManagedDeck).toHaveBeenCalledTimes(2);
+  expect(fetchManagedDeck).toHaveBeenLastCalledWith(saved.id, 'old', expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: 'Show deck list' }));
+  expect(screen.queryByLabelText('Compare with')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Saved revision')).toHaveValue('new');
+});
+
+it('finds renamed lists on demand and compares the exact revisions from the scan', async () => {
+  vi.mocked(fetchDuplicates).mockResolvedValue({ checked: 2, pairs: [{
+    left: { id: saved.id, name: saved.name, version: 'a1' },
+    right: { id: 'deck-b', name: 'Also green', version: 'b1' }, kind: 'exact', percent: 100,
+  }] });
+  render(<DeckManagerPage />);
+  const open = await screen.findByRole('button', { name: 'Find duplicates' });
+  expect(fetchDuplicates).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  await screen.findByRole('button', { name: 'Same cards (1)' });
+  expect(fetchDuplicates).toHaveBeenCalledWith('saved', expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  expect(await screen.findByText('Same cards')).toBeInTheDocument();
+  expect(fetchManagedDeck).toHaveBeenCalledWith('deck-a', 'a1', expect.any(AbortSignal));
+  expect(fetchManagedDeck).toHaveBeenCalledWith('deck-b', 'b1', expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: 'Back to results' }));
+  expect(fetchDuplicates).toHaveBeenCalledTimes(1);
+  expect(startNativeDeckJob).not.toHaveBeenCalled();
+  expect(removeManagedDecks).not.toHaveBeenCalled();
+});
+
+it('asks for new and changed backups and explains when none are needed', async () => {
+  vi.mocked(fetchNativeDeckStatus).mockResolvedValue(connected);
+  vi.mocked(startNativeDeckJob).mockResolvedValue({ job_id: 'changes' });
+  vi.mocked(fetchNativeDeckJob).mockResolvedValue({ state: 'done', detail: 'Completed.', result: { action: 'backup_changed', count: 0 } });
+  render(<DeckManagerPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Back up changes' }));
+  expect(await screen.findByText(/already have matching backups/)).toBeInTheDocument();
+  expect(startNativeDeckJob).toHaveBeenCalledExactlyOnceWith('backup_changed', []);
+});
+
+it('aborts a waiting job read while hidden and resumes the existing job on return', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    vi.mocked(fetchNativeDeckStatus).mockResolvedValue(connected);
+    vi.mocked(startNativeDeckJob).mockResolvedValue({ job_id: 'changes' });
+    vi.mocked(fetchNativeDeckJob).mockImplementation(() => new Promise(() => {}));
+    render(<DeckManagerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Back up changes' }));
+    await waitFor(() => expect(fetchNativeDeckJob).toHaveBeenCalledTimes(1));
+    visibility.mockReturnValue('hidden');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(vi.mocked(fetchNativeDeckJob).mock.calls[0][1]?.aborted).toBe(true);
+    visibility.mockReturnValue('visible');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(fetchNativeDeckJob).toHaveBeenCalledTimes(2);
+    expect(startNativeDeckJob).toHaveBeenCalledTimes(1);
+  } finally { visibility.mockRestore(); }
 });

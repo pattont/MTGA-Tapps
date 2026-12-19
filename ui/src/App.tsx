@@ -1,8 +1,7 @@
-import { SeasonRecap } from './components/SeasonRecap';
 import './historyTools.css';
 import { ChartNoAxesCombined, Flame, HeartCrack, Swords, TrendingDown, Trophy } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pageTitle } from './branding';
 import {
   fetchDashboardSnapshot,
@@ -20,7 +19,6 @@ import {
   type SnapshotFilters,
 } from './api';
 import { ON_THE_DRAW, ON_THE_PLAY, withPlayDrawShare, type PlayDrawShareRow } from './playDrawShare';
-import { lazy, Suspense } from 'react';
 import { ReplayListPage } from './components/ReplayListPage';
 import {
   columnSortLabel,
@@ -41,27 +39,18 @@ import { CommanderLine } from './components/CommanderLine';
 import { ColorSelect } from './components/ColorSelect';
 import { countColorOptions, hasColors } from './colorOptions';
 import { makeCommanderColumns } from './commanderColumns';
-import { DeckDetailPage } from './components/DeckDetailPage';
 import { ArtLayer } from './components/ArtLayer';
 import { BrawlSummary } from './components/BrawlSummary';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
 import { OpponentsSection } from './components/OpponentsSection';
-import { GameDetailPage } from './components/GameDetailPage';
 import { ChallengesPage } from './components/ChallengesPage';
 import { GamesPage } from './components/GamesPage';
 import { AllDecksPage } from './components/AllDecksPage';
-import { DeckFinderPage } from './components/DeckFinderPage';
-import { DeckManagerPage } from './components/DeckManagerPage';
-import { LiveLogPage } from './components/LiveLogPage';
-import { SettingsPage } from './components/SettingsPage';
-import { StreamKitSettings } from './components/StreamKitSettings';
 import { MetricCard } from './components/MetricCard';
 import { WildcardStrip } from './components/WildcardStrip';
 import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
-import { MatchupPage } from './components/MatchupPage';
-import { ReviewPage } from './review/ReviewPage';
 import { OpponentDetailPage } from './components/OpponentDetailPage';
 import { OpponentsPage } from './components/OpponentsPage';
 import { OpponentLink } from './components/OpponentLink';
@@ -114,10 +103,38 @@ import { scrollToReturnPlace, takeReturnPlace } from './returnSection';
 import { importOrReload, reloadIfBuildChanged } from './staleBuild';
 import './styles.css';
 
+import { getInitialTheme, hasStoredTheme, persistTheme, systemTheme, type ThemeName } from './theme';
+
 const loadReplayPage = () => import('./replay/components/ReplayPage');
 // Opening it from a page left open across an update reloads the page; warming it up never does.
 const ReplayPage = lazy(() => importOrReload(loadReplayPage));
-import { getInitialTheme, hasStoredTheme, persistTheme, systemTheme, type ThemeName } from './theme';
+const DeckManagerPage = lazy(() =>
+  importOrReload(() => import('./components/DeckManagerPage')).then((m) => ({ default: m.DeckManagerPage })),
+);
+const DeckFinderPage = lazy(() =>
+  importOrReload(() => import('./components/DeckFinderPage')).then((m) => ({ default: m.DeckFinderPage })),
+);
+const SettingsPage = lazy(() =>
+  importOrReload(() => import('./components/SettingsPage')).then((m) => ({ default: m.SettingsPage })),
+);
+const StreamKitSettings = lazy(() =>
+  importOrReload(() => import('./components/StreamKitSettings')).then((m) => ({ default: m.StreamKitSettings })),
+);
+const ReviewPage = lazy(() =>
+  importOrReload(() => import('./review/ReviewPage')).then((m) => ({ default: m.ReviewPage })),
+);
+const LiveLogPage = lazy(() =>
+  importOrReload(() => import('./components/LiveLogPage')).then((m) => ({ default: m.LiveLogPage })),
+);
+const MatchupPage = lazy(() =>
+  importOrReload(() => import('./components/MatchupPage')).then((m) => ({ default: m.MatchupPage })),
+);
+const DeckDetailPage = lazy(() =>
+  importOrReload(() => import('./components/DeckDetailPage')).then((m) => ({ default: m.DeckDetailPage })),
+);
+const GameDetailPage = lazy(() =>
+  importOrReload(() => import('./components/GameDetailPage')).then((m) => ({ default: m.GameDetailPage })),
+);
 
 type LoadState =
   | { status: 'loading' }
@@ -578,6 +595,7 @@ const dayColumns: Column<DayRow>[] = [
 export default function App() {
   const [theme, setTheme] = useState<ThemeName>(() => readInitialTheme());
   const themeChosenRef = useRef<boolean>(readHasStoredTheme());
+  const [nameRevision, setNameRevision] = useState(0);
   const [filters, setFilters] = useState<SnapshotFilters>(() => parseDashboardRouteFilters(window.location.hash) ?? {});
   const [trendRange, setTrendRange] = useState('days:30');
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
@@ -592,6 +610,7 @@ export default function App() {
   const deckFinderRoute = useMemo(() => parseDeckFinderRoute(routeHash), [routeHash]);
   const deckManagerRoute = useMemo(() => parseDeckManagerRoute(routeHash), [routeHash]);
   const settingsRoute = useMemo(() => parseSettingsRoute(routeHash), [routeHash]);
+  const [settingsSearchHost, setSettingsSearchHost] = useState<HTMLDivElement | null>(null);
   const streamKitRoute = useMemo(() => parseStreamKitRoute(routeHash), [routeHash]);
   const liveRoute = useMemo(() => parseLiveRoute(routeHash), [routeHash]);
   const replayRoute = useMemo(() => parseReplayRoute(routeHash), [routeHash]);
@@ -600,7 +619,11 @@ export default function App() {
   const onReplayList = Boolean(replayRoute && !replayRoute.gameId);
   useEffect(() => {
     if (!onReplayList) return;
-    const timer = window.setTimeout(() => { void loadReplayPage().catch(() => {}); }, 300);
+    const timer = window.setTimeout(() => {
+      void loadReplayPage().catch(() => {});
+      // Warm the local Arena keyword index once per dashboard process.
+      void fetch('/api/replay/warm').catch(() => {});
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [onReplayList]);
   const gamesRoute = useMemo(() => parseGamesRoute(routeHash), [routeHash]);
@@ -784,6 +807,8 @@ export default function App() {
       return;
     }
     let ignore = false;
+    // A different view (including its trend range) starts with a full read.
+    let previous: Awaited<ReturnType<typeof fetchDashboardSnapshot>> | undefined;
     let requestSequence = 0;
     let activeController: AbortController | null = null;
 
@@ -794,9 +819,10 @@ export default function App() {
       const controller = new AbortController();
       activeController = controller;
       try {
-        const snapshot = await fetchDashboardSnapshot(filters, controller.signal, trendRange);
+        const result = await fetchDashboardSnapshot(filters, controller.signal, trendRange, previous);
         if (!ignore && sequence === requestSequence) {
-          setLoadState({ status: 'loaded', snapshot, lastUpdated: new Date().toISOString() });
+          previous = result;
+          setLoadState({ status: 'loaded', snapshot: result.snapshot, lastUpdated: new Date().toISOString() });
         }
       } catch (error: unknown) {
         if (!ignore && sequence === requestSequence && !isAbortError(error)) {
@@ -820,10 +846,30 @@ export default function App() {
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, decksRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
+  }, [nameRevision, filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, decksRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
 
   const playerName =
     loadState.status === 'loaded' ? loadState.snapshot.summary.player_name : undefined;
+  // Feedback can include the page, never a personalized heading or route parameters.
+  const pageName = replayRoute ? 'Replay'
+    : opponentsRoute ? 'Opponents'
+    : challengesRoute ? 'Challenges'
+    : reviewRoute ? 'Review'
+    : gamesRoute ? 'All Games'
+    : decksRoute ? 'All Decks'
+    : auditRoute ? 'Database Health'
+    : resetRoute ? 'Reset Tracker Data'
+    : deckManagerRoute ? 'Deck Manager'
+    : deckFinderRoute ? 'Deck Finder'
+    : settingsRoute ? 'Settings'
+    : streamKitRoute ? 'Stream Kit'
+    : liveRoute ? 'Live Scoreboard'
+    : cardName ? 'Card Details'
+    : gameRoute ? 'Game Detail'
+    : deckName ? 'Deck Details'
+    : opponentRoute ? 'Opponent Information'
+    : matchupRoute ? 'Matchup'
+    : 'Overview';
   const dashboardTitle = playerName
     ? `${playerName}${playerName.endsWith('s') ? "'" : "'s"} Performance Overview`
     : DASHBOARD_TITLE;
@@ -838,7 +884,7 @@ export default function App() {
     setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
   }
 
-  function updateFilters(nextFilters: SnapshotFilters) {
+  const updateFilters = useCallback((nextFilters: SnapshotFilters) => {
     setFilters(nextFilters);
     // Keep the dashboard URL shareable/bookmarkable without triggering a
     // scroll jump or an extra hashchange round-trip.
@@ -850,12 +896,14 @@ export default function App() {
         // history API unavailable: fall back to plain state updates.
       }
     }
-  }
+  }, [deckRoute, gameRoute, cardRoute, opponentRoute, matchupRoute]);
+  const refreshNames = useCallback(() => setNameRevision((n) => n + 1), []);
 
   return (
     <RouteFiltersContext.Provider value={activeRouteFilters}>
       <AppShell
         theme={theme}
+        search={settingsRoute ? <div className="card-search" ref={setSettingsSearchHost} /> : undefined}
         onToggleTheme={toggleTheme}
         navItems={
           replayRoute
@@ -896,135 +944,142 @@ export default function App() {
                     ? matchupNavItems
                     : undefined
         }
-        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : reviewRoute ? 'Review' : gamesRoute ? 'All Games' : decksRoute ? 'All Decks' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
+        pageName={pageName}
+        heading={pageName === 'Overview' ? dashboardTitle : cardName ? formatCardName(cardName) : pageName}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={
           liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' :
-            gamesRoute || decksRoute ? 'list-page-main' : undefined
+            replayRoute ? 'replay-list-main' : gamesRoute || decksRoute ? 'list-page-main' : undefined
         }
       >
-        {replayRoute ? (
-          replayRoute.gameId ? (
-            <Suspense fallback={<div className="replay-loading">Loading replay…</div>}>
-              <ReplayPage
-                key={replayRoute.gameId}
-                at={replayRoute.at}
-                row={replayRoute.row}
-                step={replayRoute.step}
-                turn={replayRoute.turn}
-                gameId={replayRoute.gameId}
-                returnHash={replayRoute.returnHash}
-                exportSpeed={replayRoute.exportSpeed}
-                exportHide={replayRoute.exportHide === true}
-                exportName={replayRoute.exportName ?? null}
-              />
-            </Suspense>
+        <Suspense fallback={<p className="state-panel" role="status">Loading…</p>}>
+          {replayRoute ? (
+            replayRoute.gameId ? (
+              <Suspense fallback={<div className="replay-loading">Loading replay…</div>}>
+                <ReplayPage
+                  key={replayRoute.gameId}
+                  at={replayRoute.at}
+                  row={replayRoute.row}
+                  step={replayRoute.step}
+                  turn={replayRoute.turn}
+                  gameId={replayRoute.gameId}
+                  returnHash={replayRoute.returnHash}
+                  exportSpeed={replayRoute.exportSpeed}
+                  exportHide={replayRoute.exportHide === true}
+                  exportName={replayRoute.exportName ?? null}
+                />
+              </Suspense>
+            ) : (
+              <ReplayListPage />
+            )
+          ) : opponentsRoute ? (
+            <OpponentsPage />
+          ) : challengesRoute ? (
+            <ChallengesPage />
+          ) : reviewRoute ? (
+            <ReviewPage key={reviewRouteHash(reviewRoute)} route={reviewRoute} />
+          ) : gamesRoute ? (
+            <GamesPage
+              filters={gamesRoute.filters}
+              onFiltersChange={(nextFilters) => {
+                window.location.hash = gamesRouteHash(nextFilters);
+              }}
+            />
+          ) : decksRoute ? (
+            <AllDecksPage
+              filters={decksRoute.filters}
+              onFiltersChange={(nextFilters) => {
+                window.location.hash = decksRouteHash(nextFilters);
+              }}
+            />
+          ) : auditRoute ? (
+            <AuditPage />
+          ) : resetRoute ? (
+            <ResetPage />
+          ) : deckManagerRoute ? (
+            <DeckManagerPage />
+          ) : deckFinderRoute ? (
+            <DeckFinderPage />
+          ) : settingsRoute ? (
+            <SettingsPage theme={theme} onThemeChange={chooseTheme} searchHost={settingsSearchHost} />
+          ) : streamKitRoute ? (
+            <StreamKitSettings />
+          ) : liveRoute ? (
+            <LiveLogPage />
+          ) : cardRoute ? (
+            <CardDetailPage
+              key={`${cardRoute.name}-${cardRoute.returnHash}`}
+              backHref={cardRoute.returnHash}
+              cardName={cardRoute.name}
+              filters={cardRoute.filters}
+            />
+          ) : gameRoute ? (
+            <GameDetailPage
+              key={gameRoute.id}
+              backHref={gameRoute.returnHash}
+              focusId={gameRoute.focusId}
+              gameId={gameRoute.id}
+              openShare={gameRoute.share === true}
+            />
+          ) : deckName ? (
+            <DeckDetailPage
+              key={`${deckName}-${deckBackHref}`}
+              backHref={deckBackHref}
+              deckName={deckName}
+              filters={deckRouteFilters}
+              onFiltersChange={(nextFilters) => {
+                window.location.hash = deckRouteHashWithFilters(deckName, nextFilters);
+              }}
+            />
+          ) : opponentRoute ? (
+            <OpponentDetailPage key={opponentRoute.name} filters={opponentRoute.filters} opponentName={opponentRoute.name} />
+          ) : matchupRoute ? (
+            <MatchupPage key={matchupRouteHash(matchupRoute.name, { group: matchupRoute.group, filters: matchupRoute.filters })} route={matchupRoute} />
           ) : (
-            <ReplayListPage />
-          )
-        ) : opponentsRoute ? (
-          <OpponentsPage />
-        ) : challengesRoute ? (
-          <ChallengesPage />
-        ) : reviewRoute ? (
-          <ReviewPage key={reviewRouteHash(reviewRoute)} route={reviewRoute} />
-        ) : gamesRoute ? (
-          <GamesPage
-            filters={gamesRoute.filters}
-            onFiltersChange={(nextFilters) => {
-              window.location.hash = gamesRouteHash(nextFilters);
-            }}
-          />
-        ) : decksRoute ? (
-          <AllDecksPage
-            filters={decksRoute.filters}
-            onFiltersChange={(nextFilters) => {
-              window.location.hash = decksRouteHash(nextFilters);
-            }}
-          />
-        ) : auditRoute ? (
-          <AuditPage />
-        ) : resetRoute ? (
-          <ResetPage />
-        ) : deckManagerRoute ? (
-          <DeckManagerPage />
-        ) : deckFinderRoute ? (
-          <DeckFinderPage />
-        ) : settingsRoute ? (
-          <SettingsPage theme={theme} onThemeChange={chooseTheme} />
-        ) : streamKitRoute ? (
-          <StreamKitSettings />
-        ) : liveRoute ? (
-          <LiveLogPage />
-        ) : cardRoute ? (
-          <CardDetailPage
-            key={`${cardRoute.name}-${cardRoute.returnHash}`}
-            backHref={cardRoute.returnHash}
-            cardName={cardRoute.name}
-            filters={cardRoute.filters}
-          />
-        ) : gameRoute ? (
-          <GameDetailPage
-            key={gameRoute.id}
-            backHref={gameRoute.returnHash}
-            focusId={gameRoute.focusId}
-            gameId={gameRoute.id}
-            openShare={gameRoute.share === true}
-          />
-        ) : deckName ? (
-          <DeckDetailPage
-            key={`${deckName}-${deckBackHref}`}
-            backHref={deckBackHref}
-            deckName={deckName}
-            filters={deckRouteFilters}
-            onFiltersChange={(nextFilters) => {
-              window.location.hash = deckRouteHashWithFilters(deckName, nextFilters);
-            }}
-          />
-        ) : opponentRoute ? (
-          <OpponentDetailPage key={opponentRoute.name} filters={opponentRoute.filters} opponentName={opponentRoute.name} />
-        ) : matchupRoute ? (
-          <MatchupPage key={matchupRouteHash(matchupRoute.name, { group: matchupRoute.group, filters: matchupRoute.filters })} route={matchupRoute} />
-        ) : (
-          <>
-            {loadState.status === 'loading' ? <p className="state-panel">Loading dashboard snapshot...</p> : null}
-            {loadState.status === 'error' ? (
-              <div className="state-panel error-state" role="alert">
-                {loadState.message}
-              </div>
-            ) : null}
-            {loadState.status === 'loaded' ? (
-              <Dashboard
-                filters={filters}
-                lastUpdated={loadState.lastUpdated}
-                onFiltersChange={updateFilters}
-                refreshError={loadState.refreshError}
-                snapshot={loadState.snapshot}
-                trendRange={trendRange}
-                onTrendRangeChange={setTrendRange}
-              />
-            ) : null}
-          </>
-        )}
+            <>
+              {loadState.status === 'loading' ? <p className="state-panel">Loading dashboard snapshot...</p> : null}
+              {loadState.status === 'error' ? (
+                <div className="state-panel error-state" role="alert">
+                  {loadState.message}
+                </div>
+              ) : null}
+              {loadState.status === 'loaded' ? (
+                <>
+                  <div className={loadState.refreshError ? 'refresh-status refresh-status-error' : 'refresh-status'} role="status">
+                    {loadState.refreshError
+                      ? `Latest refresh failed: ${loadState.refreshError}. Showing last dashboard snapshot.`
+                      : `Updated ${formatDateTime(loadState.lastUpdated)}`}
+                  </div>
+                  <Dashboard
+                    filters={filters}
+                    onFiltersChange={updateFilters}
+                    onNameChanged={refreshNames}
+                    snapshot={loadState.snapshot}
+                    trendRange={trendRange}
+                    onTrendRangeChange={setTrendRange}
+                  />
+                </>
+              ) : null}
+            </>
+          )}
+        </Suspense>
       </AppShell>
     </RouteFiltersContext.Provider>
   );
 }
 
-function Dashboard({
+const Dashboard = memo(function Dashboard({
   filters,
-  lastUpdated,
   onFiltersChange,
-  refreshError,
+  onNameChanged,
   snapshot,
   trendRange,
   onTrendRangeChange,
 }: {
   filters: SnapshotFilters;
-  lastUpdated: string;
   onFiltersChange: (filters: SnapshotFilters) => void;
-  refreshError?: string;
+  onNameChanged: () => void;
   snapshot: DashboardSnapshot;
   trendRange: string;
   onTrendRangeChange: (range: string) => void;
@@ -1092,12 +1147,6 @@ function Dashboard({
 
   return (
     <>
-      <div className={refreshError ? 'refresh-status refresh-status-error' : 'refresh-status'} role="status">
-        {refreshError
-          ? `Latest refresh failed: ${refreshError}. Showing last dashboard snapshot.`
-          : `Updated ${formatDateTime(lastUpdated)}`}
-      </div>
-
       {snapshot.summary.games === 0 ? (
         <SetupCard />
       ) : (
@@ -1350,9 +1399,6 @@ function Dashboard({
         <div className="trend-wrap">
           <RankProgressChart rows={snapshot.rank_progress ?? []} />
         </div>
-        {snapshot.ranked_season_summary && (
-          <SeasonRecap key={snapshot.ranked_season_summary.season_ordinal} season={snapshot.ranked_season_summary.season_ordinal} />
-        )}
         {snapshot.ranked_season_summary ? (
           <section className="metric-grid ranked-metric-grid" aria-label="Season ranked record">
             {rankedMetricCards(snapshot.ranked_season_summary, 'Season Matches')}
@@ -1464,6 +1510,7 @@ function Dashboard({
       </Section>
 
       <OpponentsSection
+        onNameChanged={onNameChanged}
         matchups={snapshot.matchups}
         matchupDecks={snapshot.matchup_decks}
         opponentColors={snapshot.opponent_colors}
@@ -1682,4 +1729,4 @@ function Dashboard({
       )}
     </>
   );
-}
+});

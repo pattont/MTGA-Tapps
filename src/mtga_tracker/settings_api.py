@@ -6,6 +6,7 @@ deckfinder_config.json) are readable/writable from the web Settings page.
 
 Endpoints (all under /api/settings):
 - GET  /api/settings           -> tracker, startup, Deck AI/Finder, platform, overlay
+- POST /api/settings/post-game-review -> {enabled} show the desktop game review prompt
 - POST /api/settings/startup   -> save login and automatic-browser preferences
 - POST /api/settings/updates   -> save update preferences (partial booleans:
                                   check, auto_download, auto_install)
@@ -34,6 +35,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+from . import settings
 
 
 def _ai_providers():
@@ -212,9 +215,11 @@ def _ai_prices_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
         return {"looked_up": None, "source": None, "error": None, "running": False, "models": {}}
     typical = ai_prices.TYPICAL_GAME_REVIEW
     measured: Dict[Any, Dict[str, Optional[float]]] = {}
+    deck_names: Dict[Any, Dict[str, Optional[float]]] = {}
     if db_path is not None:
         try:
             measured = ai_usage.calibrations(Path(db_path), "game")
+            deck_names = ai_usage.calibrations(Path(db_path), "deck_name")
         except Exception:  # pragma: no cover - no history means the measured sizes
             measured = {}
     for provider, entries in status["models"].items():
@@ -236,6 +241,14 @@ def _ai_prices_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
             entry["typical_usd"] = cost.about_usd
             entry["typical_at_most_usd"] = cost.at_most_usd
             entry["counts_reasoning"] = ai_prices.counts_reasoning(provider, model, price)
+            history = deck_names.get((provider, model)) or {}
+            entry["deck_name_usd"] = ai_prices.deck_name_cost(
+                price, entry["counts_reasoning"], history
+            )
+            entry["deck_name_calibrated"] = (
+                history.get("median_input") is not None
+                and history.get("median_billed_output") is not None
+            )
     status["typical"] = dict(typical)
     return status
 
@@ -253,16 +266,16 @@ def _start_price_lookup(
         pass
 
 
-def _save_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _save_ai(payload: Dict[str, Any], db_path: Optional[Path] = None) -> Dict[str, Any]:
     from . import ai_settings, deck_llm
 
     ai_settings.save(payload, deck_llm.settings_path())
     if payload.get("enabled") is True:
         _start_price_lookup("ai on")
-    return _ai_payload()
+    return _ai_payload(db_path)
 
 
-def _lookup_model_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _lookup_model_prices(payload: Dict[str, Any], db_path: Optional[Path] = None) -> Dict[str, Any]:
     """A model picked in Settings: look its price up (in the background) and
     answer with the prices as they are now; the page asks again while
     ``running``."""
@@ -272,7 +285,7 @@ def _lookup_model_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
     model = str(payload.get("model") or "").strip()
     if provider in ai_prices.CLOUD_PROVIDERS and model and len(model) <= 200:
         _start_price_lookup("model", {provider: {model}}, asked=True)
-    return _ai_prices_payload()
+    return _ai_prices_payload(db_path)
 
 
 def _tilde(value: Any) -> Optional[str]:
@@ -506,7 +519,7 @@ def _restore_defaults(payload: Dict[str, Any], db_path: Optional[Path] = None) -
 
     Startup, update preferences, saved game modes, the
     overlay, Buy on Paper, deck naming updates, the Deck AI switch, the
-    AI review switches and local-model limits, and the built-in review
+    AI review switches and local-model limits, Post-game review and the built-in review
     reasons (their names, shown on their sides, deleted ones back) go back
     to their defaults.
     What is the user's own (Settings → AI's switch, Deck AI keys, provider and
@@ -595,6 +608,10 @@ def _restore_defaults(payload: Dict[str, Any], db_path: Optional[Path] = None) -
         ("Deck AI", deck_ai),
         # The review switches and local limits; never the AI switch itself.
         ("AI", lambda: ai_settings.restore_defaults(deck_llm.settings_path())),
+        (
+            "Post-game review",
+            lambda: settings.save_post_game_review(settings.DEFAULT_POST_GAME_REVIEW),
+        ),
         ("Review reasons", review_reasons),
     )
     errors = []
@@ -632,6 +649,7 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
             "buy_on_paper": paper_prices.status(),
             "deck_names": deck_names_file.status(),
             "tracking": _tracking_payload(),
+            "post_game_review": settings.post_game_review_enabled(),
         }
     except Exception as exc:  # pragma: no cover - defensive surface
         return 500, {"error": f"{type(exc).__name__}: {exc}"}
@@ -644,15 +662,17 @@ def handle_post(
         if path == "/api/settings/deck-ai":
             return 200, {"deck_ai": _save_deck_ai(payload)}
         if path == "/api/settings/ai":
-            return 200, {"ai": _save_ai(payload)}
+            return 200, {"ai": _save_ai(payload, db_path)}
         if path == "/api/settings/ai/prices":
-            return 200, {"prices": _lookup_model_prices(payload)}
+            return 200, {"prices": _lookup_model_prices(payload, db_path)}
         if path == "/api/settings/deck-ai/models":
             return 200, _list_deck_ai_models(payload)
         if path == "/api/settings/deck-finder":
             from .deckfinder_api import write_creator_config
 
             return 200, {"deck_finder": write_creator_config(payload)}
+        if path == "/api/settings/post-game-review":
+            return 200, {"post_game_review": settings.save_post_game_review(payload.get("enabled"))}
         if path == "/api/settings/startup":
             return 200, {"startup": _save_startup(payload)}
         if path == "/api/settings/tracking":

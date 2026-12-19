@@ -1,5 +1,4 @@
-"""Replay bookmarks: the moments of a game the player marked while watching
-its replay, each with an optional short note.
+"""Moments marked during a live game or its replay, each with an optional note.
 
 One table, ``replay_bookmarks``, added by migration 48 and the schema
 baseline. A bookmark names its moment by an anchor:
@@ -26,8 +25,9 @@ found leaves ``event_id`` NULL: the bookmark still lists with its turn and
 note and opens the replay at that turn's start. Readers report a bookmark
 whose row is gone the same way (``row_id: null``).
 
-Rows of a deleted game are left and never read: readers join through
-``games``. A reset deletes them (``RESET_TABLES``). The dashboard never
+Live bookmarks (migration 53) point at committed events before the game
+itself is saved. They only count towards review after an explicit review.
+A reset deletes them (``RESET_TABLES``). The dashboard never
 migrates: without the table reads answer ``ready: false`` and every write
 409. Writes hold ``game_derived.WRITE_LOCK`` with ``BEGIN IMMEDIATE`` (503
 when busy).
@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -68,7 +69,9 @@ SCHEMA_STATEMENTS = (
         turn INTEGER,
         elapsed_seconds REAL,
         note TEXT,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        pending INTEGER NOT NULL DEFAULT 0,
+        reviewed_at TEXT
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_replay_bookmarks_game ON replay_bookmarks(game_id)",
@@ -78,7 +81,9 @@ GET_PATH = "/api/replay-bookmarks"
 ADD_PATH = "/api/replay-bookmarks"
 NOTE_PATH = "/api/replay-bookmarks/note"
 REMOVE_PATH = "/api/replay-bookmarks/remove"
-POST_PATHS = (ADD_PATH, NOTE_PATH, REMOVE_PATH)
+LIVE_PATH = GET_PATH + "/live"
+REVIEW_PATH = GET_PATH + "/review"
+POST_PATHS = (ADD_PATH, NOTE_PATH, REMOVE_PATH, LIVE_PATH, REVIEW_PATH)
 
 
 class BookmarkRefused(Exception):
@@ -110,6 +115,14 @@ def table_ready(conn: sqlite3.Connection, schema: str = "main") -> bool:
         return False
 
 
+def pending_ready(conn: sqlite3.Connection, schema: str = "main") -> bool:
+    return any(r[1] == "pending" for r in conn.execute(f"PRAGMA {schema}.table_info({TABLE})"))
+
+
+def reviewed_sql(conn: sqlite3.Connection, prefix: str = "") -> str:
+    return f"{prefix}pending = 0" if pending_ready(conn) else "1"
+
+
 def _in_chunks(values: Iterable[Any]) -> Iterable[Tuple[str, List[Any]]]:
     from . import dashboard
 
@@ -126,8 +139,9 @@ _ORDER = "COALESCE(b.turn, 0), COALESCE(b.elapsed_seconds, 0), b.event_id, b.ste
 
 
 def _row(row: Tuple[Any, ...]) -> Dict[str, Any]:
-    bookmark_id, game_id, row_id, step, turn, elapsed, note, created_at = row
+    bookmark_id, game_id, row_id, step, turn, elapsed, note, created_at, pending = row
     return {
+        **({"pending": True} if pending else {}),
         "id": int(bookmark_id),
         "game_id": str(game_id),
         # The row the moment came from; null once it is gone (the replay then
@@ -142,13 +156,13 @@ def _row(row: Tuple[Any, ...]) -> Dict[str, Any]:
 
 
 def _select(conn: sqlite3.Connection, where: str, params: List[Any]) -> List[Dict[str, Any]]:
+    pending = "b.pending" if pending_ready(conn) else "0"
     return [
         _row(row)
         for row in conn.execute(
             f"""
-            SELECT {_COLUMNS}
+            SELECT {_COLUMNS}, {pending}
             FROM {TABLE} b
-            CROSS JOIN games g ON g.id = b.game_id
             LEFT JOIN game_events e ON e.id = b.event_id AND e.game_id = b.game_id
             WHERE {where}
             ORDER BY {_ORDER}
@@ -166,28 +180,37 @@ def bookmarks_for_game(conn: sqlite3.Connection, game_id: str) -> List[Dict[str,
     return _select(conn, "b.game_id = ?", [str(game_id)])
 
 
-def counts_by_game(conn: sqlite3.Connection, game_ids: Iterable[Any]) -> Dict[str, int]:
-    """game id -> how many bookmarks it has (games without any left out);
-    empty without the table."""
+def counts_by_game(
+    conn: sqlite3.Connection, game_ids: Iterable[Any]
+) -> Tuple[Dict[str, int], Dict[str, int]]:
+    """Total and still-pending counts in one pass over the requested games."""
     ids = [str(game_id) for game_id in game_ids]
     if not ids or not table_ready(conn):
-        return {}
+        return {}, {}
     found: Dict[str, int] = {}
+    pending: Dict[str, int] = {}
+    expression = "SUM(pending)" if pending_ready(conn) else "0"
     for marks, chunk in _in_chunks(ids):
-        for game_id, count in conn.execute(
-            f"SELECT game_id, COUNT(*) FROM {TABLE} WHERE game_id IN ({marks}) GROUP BY game_id",
+        for game_id, count, waiting in conn.execute(
+            f"SELECT game_id, COUNT(*), {expression} FROM {TABLE} "
+            f"WHERE game_id IN ({marks}) GROUP BY game_id",
             chunk,
         ):
             found[str(game_id)] = int(count)
-    return found
+            if waiting:
+                pending[str(game_id)] = int(waiting)
+    return found, pending
 
 
 def has_bookmark(conn: sqlite3.Connection, game_id: str) -> bool:
-    """Whether a game has at least one bookmark (False without the table)."""
+    """Whether a bookmark counts as reviewing this game."""
     if not table_ready(conn):
         return False
     return (
-        conn.execute(f"SELECT 1 FROM {TABLE} WHERE game_id = ? LIMIT 1", (game_id,)).fetchone()
+        conn.execute(
+            f"SELECT 1 FROM {TABLE} WHERE game_id = ? AND {reviewed_sql(conn)} LIMIT 1",
+            (game_id,),
+        ).fetchone()
         is not None
     )
 
@@ -195,10 +218,12 @@ def has_bookmark(conn: sqlite3.Connection, game_id: str) -> bool:
 #: The dashboard fingerprint's term: every bookmark's id and game, in id
 #: order, so adding or removing one (even one id taking another's place) moves
 #: it. Notes are not in it: no cached page shows them.
-FINGERPRINT_SQL = (
-    f"SELECT GROUP_CONCAT(id || char(30) || game_id, char(31)) "
-    f"FROM (SELECT id, game_id FROM {TABLE} ORDER BY id)"
-)
+def fingerprint_sql(conn: sqlite3.Connection) -> str:
+    state = " || char(30) || pending" if pending_ready(conn) else ""
+    return (
+        f"SELECT GROUP_CONCAT(id || char(30) || game_id{state}, char(31)) "
+        f"FROM (SELECT * FROM {TABLE} ORDER BY id)"
+    )
 
 
 # --- cleaning ------------------------------------------------------------------
@@ -297,6 +322,108 @@ def _one(conn: sqlite3.Connection, bookmark_id: int) -> Dict[str, Any]:
     return found[0]
 
 
+def active_game(status: Optional[Dict[str, Any]], state: str) -> Optional[str]:
+    """Only a current tracker can vouch for the game's eligibility."""
+    if status and state == "live" and status.get("bookmarkable") == 1:
+        return status.get("game_id")
+    return None
+
+
+def _is_live(conn: sqlite3.Connection, game_id: str) -> bool:
+    from . import live_api
+
+    status = live_api._live_status(conn)
+    return active_game(status, live_api._tracker_state(status, datetime.now())) == game_id
+
+
+def _saved(conn: sqlite3.Connection, game_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM games WHERE id = ?", (game_id,)).fetchone() is not None
+
+
+def _insert(
+    conn: sqlite3.Connection,
+    game_id: str,
+    row_id: Optional[int],
+    step: int,
+    turn: Optional[int],
+    elapsed: Optional[float],
+    note: Optional[str],
+    pending: bool,
+) -> Dict[str, Any]:
+    if pending and not pending_ready(conn):
+        raise BookmarkRefused(409, NOT_READY)
+    if row_id is not None:
+        same = conn.execute(
+            f"SELECT id FROM {TABLE} WHERE game_id = ? AND event_id = ? AND step = ?",
+            (game_id, row_id, step),
+        ).fetchone()
+        if same is not None:
+            return {"bookmark": _one(conn, int(same[0])), "created": False}
+    count = conn.execute(f"SELECT COUNT(*) FROM {TABLE} WHERE game_id = ?", (game_id,))
+    if int(count.fetchone()[0]) >= MAX_PER_GAME:
+        raise BookmarkRefused(400, f"A game can hold at most {MAX_PER_GAME} bookmarks.")
+    # INTEGER PRIMARY KEY reuses a deleted maximum id. A late Undo in another
+    # window must never delete the next mark. Stay inside JS safe integers.
+    # Microseconds preserve insertion order for same-second backup merges.
+    latest = conn.execute(f"SELECT COALESCE(MAX(id), 0) FROM {TABLE}").fetchone()[0]
+    bookmark_id = max(time.time_ns() // 1000, latest + 1)
+    extra = ", pending" if pending else ""
+    value = ", 1" if pending else ""
+    conn.execute(
+        f"INSERT INTO {TABLE} (id, game_id, event_id, step, turn, elapsed_seconds, note, "
+        f"created_at{extra}) VALUES (?, ?, ?, ?, ?, ?, ?, ?{value})",
+        (bookmark_id, game_id, row_id, step, turn, elapsed, note, _now()),
+    )
+    return {"bookmark": _one(conn, bookmark_id), "created": True}
+
+
+def add_live(db_path: Path, payload: Any) -> Dict[str, Any]:
+    """Capture the latest committed event, including silent replay steps.
+
+    Check the game and choose the row in the same transaction. The client
+    only names the game it sees, never a stale feed cursor or client clock.
+    """
+    if not isinstance(payload, dict):
+        raise BookmarkRefused(400, "Body must be a JSON object.")
+    game_id = _game_id(payload.get("game_id"))
+
+    def mark(conn: sqlite3.Connection) -> Dict[str, Any]:
+        if not _is_live(conn, game_id) or _saved(conn, game_id):
+            raise BookmarkRefused(409, "This game is no longer available to bookmark.")
+        # Order by insertion, even if Arena stamped several steps together.
+        # +id keeps SQLite on the game_id index even when there are no events.
+        event = conn.execute(
+            "SELECT id, turn_number, elapsed_seconds FROM game_events "
+            "WHERE game_id = ? ORDER BY +id DESC LIMIT 1",
+            (game_id,),
+        ).fetchone()
+        if not event:
+            raise BookmarkRefused(409, "Waiting for the first recorded action.")
+        row_id, turn, elapsed = event
+        return _insert(conn, game_id, row_id, 0, turn, elapsed, None, True)
+
+    return _write(db_path, mark)
+
+
+def mark_reviewed(db_path: Path, payload: Any) -> Dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise BookmarkRefused(400, "Body must be a JSON object.")
+    bookmark_id = _bookmark_id(payload.get("id"))
+
+    def change(conn: sqlite3.Connection) -> Dict[str, Any]:
+        current = _one(conn, bookmark_id)
+        if not _saved(conn, current["game_id"]):
+            raise BookmarkRefused(409, "Review this bookmark after the game ends.")
+        if current.get("pending"):
+            conn.execute(
+                f"UPDATE {TABLE} SET pending = 0, reviewed_at = ? WHERE id = ?",
+                (_now(), bookmark_id),
+            )
+        return {"bookmark": _one(conn, bookmark_id)}
+
+    return _write(db_path, change)
+
+
 def add_bookmark(db_path: Path, payload: Any) -> Dict[str, Any]:
     """``POST /api/replay-bookmarks`` ``{game_id, row_id?, step?, turn?, t?,
     note?}``: bookmark one moment. ``row_id`` must be an event row of the game.
@@ -310,9 +437,15 @@ def add_bookmark(db_path: Path, payload: Any) -> Dict[str, Any]:
     turn = _integer(payload.get("turn"), "turn", 0, MAX_TURN)
     elapsed = _seconds(payload.get("t"))
     note = clean_note(payload.get("note"))
+    pending = payload.get("pending", False)
+    if not isinstance(pending, bool):
+        raise BookmarkRefused(400, "pending must be true or false.")
 
     def add(conn: sqlite3.Connection) -> Dict[str, Any]:
-        if conn.execute("SELECT 1 FROM games WHERE id = ?", (game_id,)).fetchone() is None:
+        # Undo from the scoreboard can precede the game's final save.
+        if not _saved(conn, game_id) and not (
+            pending and row_id is not None and _is_live(conn, game_id)
+        ):
             raise BookmarkRefused(404, f"No recorded game for id: {game_id}")
         if row_id is not None:
             if (
@@ -322,21 +455,7 @@ def add_bookmark(db_path: Path, payload: Any) -> Dict[str, Any]:
                 is None
             ):
                 raise BookmarkRefused(400, "row_id is not an event of this game.")
-            same = conn.execute(
-                f"SELECT id FROM {TABLE} WHERE game_id = ? AND event_id = ? AND step = ?",
-                (game_id, row_id, step),
-            ).fetchone()
-            if same is not None:
-                return {"bookmark": _one(conn, int(same[0])), "created": False}
-        count = conn.execute(f"SELECT COUNT(*) FROM {TABLE} WHERE game_id = ?", (game_id,))
-        if int(count.fetchone()[0]) >= MAX_PER_GAME:
-            raise BookmarkRefused(400, f"A game can hold at most {MAX_PER_GAME} bookmarks.")
-        cursor = conn.execute(
-            f"INSERT INTO {TABLE} (game_id, event_id, step, turn, elapsed_seconds, note, "
-            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (game_id, row_id, step, turn, elapsed, note, _now()),
-        )
-        return {"bookmark": _one(conn, int(cursor.lastrowid)), "created": True}
+        return _insert(conn, game_id, row_id, step, turn, elapsed, note, pending)
 
     return _write(db_path, add)
 
@@ -405,12 +524,18 @@ def merge_bookmarks(conn: sqlite3.Connection, schema: str) -> int:
     both databases have the table. Returns how many were added."""
     if not table_ready(conn) or not table_ready(conn, schema):
         return 0
+    source_state = (
+        "b.pending, b.reviewed_at"
+        if pending_ready(conn, schema)
+        else "0 AS pending, NULL AS reviewed_at"
+    )
+    target_ready = pending_ready(conn)
     conn.execute("DROP TABLE IF EXISTS temp.bookmark_merge")
     conn.execute(
         f"""
         CREATE TEMP TABLE bookmark_merge AS
         SELECT b.id, b.game_id, b.event_id, b.step, b.turn, b.elapsed_seconds, b.note,
-               b.created_at
+               b.created_at, {source_state}
         FROM {schema}.{TABLE} b
         WHERE b.game_id IN (SELECT id FROM main.games)
         """
@@ -424,7 +549,8 @@ def merge_bookmarks(conn: sqlite3.Connection, schema: str) -> int:
             f"""
             WITH theirs(id, {columns}, place) AS ({theirs}),
                  ours(id, {columns}, place) AS ({ours})
-            SELECT b.game_id, o.id, b.step, b.turn, b.elapsed_seconds, b.note, b.created_at
+            SELECT b.game_id, o.id, b.step, b.turn, b.elapsed_seconds, b.note, b.created_at,
+                   b.pending, b.reviewed_at
             FROM temp.bookmark_merge b
             LEFT JOIN theirs t ON t.id = b.event_id AND t.k0 = b.game_id
             LEFT JOIN ours o ON {key_match} AND o.place = t.place
@@ -432,7 +558,7 @@ def merge_bookmarks(conn: sqlite3.Connection, schema: str) -> int:
             """
         ).fetchall()
         added = 0
-        for game_id, event_id, step, turn, elapsed, note, created_at in rows:
+        for game_id, event_id, step, turn, elapsed, note, created_at, pending, reviewed_at in rows:
             if event_id is not None:
                 same = conn.execute(
                     f"SELECT 1 FROM main.{TABLE} WHERE game_id = ? AND event_id = ? AND step = ?",
@@ -451,11 +577,16 @@ def merge_bookmarks(conn: sqlite3.Connection, schema: str) -> int:
             ).fetchone()[0]
             if int(count) >= MAX_PER_GAME:
                 continue
-            conn.execute(
+            inserted = conn.execute(
                 f"INSERT INTO main.{TABLE} (game_id, event_id, step, turn, elapsed_seconds, "
                 "note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (game_id, event_id, int(step or 0), turn, elapsed, note, created_at),
             )
+            if target_ready and (pending or reviewed_at):
+                conn.execute(
+                    f"UPDATE main.{TABLE} SET pending = ?, reviewed_at = ? WHERE id = ?",
+                    (pending, reviewed_at, inserted.lastrowid),
+                )
             added += 1
         return added
     finally:
@@ -485,7 +616,7 @@ def handle_get(
     conn = sqlite3.connect(db_uri, uri=True)
     try:
         conn.execute("PRAGMA query_only = ON")
-        if conn.execute("SELECT 1 FROM games WHERE id = ?", (game_id,)).fetchone() is None:
+        if not _saved(conn, game_id) and not _is_live(conn, game_id):
             return 404, {"error": f"No recorded game for id: {game_id}"}
         ready = table_ready(conn)
         return 200, {
@@ -500,7 +631,13 @@ def handle_get(
 
 def handle_post(path: str, payload: Any, db_path: Path) -> Optional[Tuple[int, Dict[str, Any]]]:
     """A bookmark write as (status, body); None for another path."""
-    handlers = {ADD_PATH: add_bookmark, NOTE_PATH: set_note, REMOVE_PATH: remove_bookmark}
+    handlers = {
+        ADD_PATH: add_bookmark,
+        NOTE_PATH: set_note,
+        REMOVE_PATH: remove_bookmark,
+        LIVE_PATH: add_live,
+        REVIEW_PATH: mark_reviewed,
+    }
     handler = handlers.get(path)
     if handler is None:
         return None

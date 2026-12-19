@@ -20,6 +20,30 @@ const options = (hide: boolean): ExportOptions => ({
 describe('useVideoExport', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('retries an incompatible variable-rate stream once with a fresh clock and the original clip', () => {
+    const timeline = buildTimeline(makeSampleStream());
+    const clock = new PlaybackClock(timeline);
+    const { result } = renderHook(() => useVideoExport(timeline, clock));
+    const range = { fromIndex: clock.snapshot.index + 1, toIndex: clock.snapshot.index + 5 };
+    act(() => result.current.start({ ...options(true), variable: true, range }));
+    const original = result.current.handle!;
+    original.clock.step(1);
+    act(() => original.onTimingFallback());
+    const retry = result.current.handle!;
+    expect(retry.job).toMatchObject({ variable: false, retried: true, hideOpponentName: true, clip: range });
+    expect(retry.job.plan).toBe(original.job.plan);
+    expect(retry.clock.snapshot.index).toBe(range.fromIndex);
+    act(() => {
+      original.onError('stale');
+      original.onTimingFallback();
+      retry.onTimingFallback();
+    });
+    expect(result.current.handle).toBe(retry);
+    act(() => result.current.cancel());
+    act(() => original.onTimingFallback());
+    expect(result.current.state.status).toBe('idle');
+  });
+
   it('keeps the viewing clock separate, restores play state and ignores late callbacks after cancellation', () => {
     const stream = makeSampleStream();
     const timeline = buildTimeline(stream);

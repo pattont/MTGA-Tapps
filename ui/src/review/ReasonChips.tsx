@@ -154,7 +154,7 @@ export function OwnReasonPicker({
               onMouseEnter={() => setActive(index)}
             >
               <b>{choice.kind === 'new' ? `Add "${choice.label}" as a new reason` : choice.label}</b>
-              <span>{choice.detail}</span>
+              <span>{choice.kind === 'new' && wins ? 'a new reason, offered on every win' : choice.detail}</span>
             </li>
           ))}
         </ul>

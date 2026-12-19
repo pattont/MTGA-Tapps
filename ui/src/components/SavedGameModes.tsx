@@ -39,7 +39,8 @@ export function SavedGameModes({
         {modes.map((mode) => {
           const checked = settings[mode.key] === true;
           return (
-            <li key={mode.key} className={checked ? 'saved-mode saved-mode-on' : 'saved-mode'}>
+            <li key={mode.key} className={checked ? 'saved-mode saved-mode-on' : 'saved-mode'}
+              data-setting={mode.label} data-keywords={mode.note}>
               <span className="saved-mode-text">
                 <span className="saved-mode-name">{mode.label}</span>
                 <span className="saved-mode-note">{mode.note}</span>

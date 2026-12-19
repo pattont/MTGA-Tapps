@@ -42,14 +42,38 @@ export class MotionRegistry {
   /** Seconds per frame while a video export drives the frames; null follows wall time. */
   fixedStep: number | null = null;
   private fixedPending = false;
+  private fadeFrame = 0;
+  private fadeFrames = 0;
+
+  /** The first exported frame of the hit is fully bright. Include the final faded frame too. */
+  startDamageFade(durationMs: number, fps: number): void {
+    this.fadeFrame = durationMs ? -1 : 0;
+    this.fadeFrames = Math.round((durationMs * fps) / 1000);
+  }
+
+  get damageProgress(): number {
+    return this.fadeFrames ? Math.max(0, this.fadeFrame) / this.fadeFrames : 1;
+  }
+
 
   /** Lets exactly one fixed step through on the next frame (the export calls it per frame). */
   tick(): void {
     this.fixedPending = true;
+    if (this.fadeFrame < this.fadeFrames) this.fadeFrame += 1;
   }
 
   setSnap(snap: boolean): void {
     this.snap = snap;
+    // Starting an export or seeking can retain meshes whose target did not
+    // change. Finish their previous motion even if React reuses those meshes.
+    if (!snap || !this.moving) return;
+    for (const entry of this.entries.values()) {
+      if (entry.settled) continue;
+      copyPose(entry.target, entry.pose);
+      entry.settled = true;
+      this.apply(entry);
+    }
+    this.moving = 0;
   }
 
   /**
@@ -75,7 +99,7 @@ export class MotionRegistry {
   }
 
   get busy(): boolean {
-    return this.moving > 0;
+    return this.moving > 0 || (this.fixedStep !== null && this.fadeFrame < this.fadeFrames);
   }
 
   /** Current (displayed) pose of a mesh, without the arc lift. */

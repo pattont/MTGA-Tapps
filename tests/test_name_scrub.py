@@ -75,3 +75,11 @@ def test_several_names_for_one_side_and_shown_opponents():
 
 def test_name_left_is_a_value_error():
     assert issubclass(NameLeft, ValueError)
+
+
+def test_ascii_shortcut_respects_word_spacing_and_unicode_equivalents(monkeypatch):
+    assert scrub("BOB   Smith won", opponent_names=["Bob Smith"], player_names=[]) == "Opponent won"
+    assert scrub("STRASSE won", opponent_names=["Straße"], player_names=[]) == "Opponent won"
+    assert scrub("İris won", opponent_names=["Iris"], player_names=[]) == "Opponent won"
+    monkeypatch.setattr("mtga_tracker.name_scrub._matcher", lambda _: pytest.fail("unused regex"))
+    assert scrub("Mono Red", opponent_names=["Bob Smith"], player_names=["Joe"]) == "Mono Red"

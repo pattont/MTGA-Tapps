@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Object3D, OrthographicCamera } from 'three';
 import { CARD_HEIGHT, CARD_WIDTH } from '../layout';
 import type { Layout } from '../layout';
-import { handOccluders, isCovered, positionLabels, projectToScreen } from './projection';
+import { handOccluders, isCovered, positionLabels, projectLabel, projectToScreen } from './projection';
 import type { SceneLabel } from './labels';
 
 function camera() {
@@ -24,6 +24,20 @@ describe('label projection', () => {
     expect(out.y).toBeCloseTo(0);
   });
 
+  it('keeps icons just inside the left corner and clears the stats at small sizes', () => {
+    const label: SceneLabel = {
+      id: 'icons', obj: 'a', tone: 'abilities', text: 'flying, vigilance', abilities: ['flying', 'vigilance'],
+      x: -0.5, y: -0.7, z: 0, align: 'start', statHalfWidth: 24,
+    };
+    const at = (width: number) => projectLabel(label, camera(), label.x, 0, 0, width, 500, { x: 0, y: 0, visible: false });
+    expect(at(2400)).toMatchObject({ x: 1127, y: 239 });
+    expect(at(960)).toMatchObject({ x: 452, y: 218 });
+    label.y = -0.35;
+    label.abilities = ['flying'];
+    label.statHalfWidth = 20.5;
+    expect(at(1216)).toMatchObject({ x: 566.5, y: 239 });
+  });
+
   it('positions label elements and follows animated meshes', () => {
     const root = document.createElement('div');
     root.append(document.createElement('span'), document.createElement('span'), document.createElement('span'));
@@ -37,7 +51,7 @@ describe('label projection', () => {
     const [a, b, c] = Array.from(root.children) as HTMLElement[];
     expect(a.style.transform).toBe('translate(0px, 250px) translateX(-50%)');
     expect(a.style.opacity).toBe('1');
-    expect(b.style.transform).toBe('translate(600px, 250px) translateY(-50%)');
+    expect(b.style.transform).toBe('translate(600px, 241px) translateY(-50%)');
     expect(c.style.opacity).toBe('0');
   });
 

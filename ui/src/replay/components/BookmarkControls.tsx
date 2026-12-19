@@ -17,23 +17,22 @@ interface BookmarkControlsProps {
   index: number;
 }
 
-/** A one-line note box: Enter saves, Esc leaves (what Esc means is the caller's). */
+/** A one-line note box shared by the draft and the bookmark list. */
 function NoteInput({
   label,
   initial,
   onSave,
   onEscape,
-  saveLabel = 'Save',
 }: {
   label: string;
   initial: string;
   onSave: (text: string) => void;
   onEscape: () => void;
-  saveLabel?: string;
 }) {
   const [text, setText] = useState(initial);
   const id = useId();
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       onSave(text);
@@ -60,8 +59,9 @@ function NoteInput({
         onKeyDown={onKeyDown}
       />
       <button className="replay-btn replay-bm-save" type="button" onClick={() => onSave(text)}>
-        {saveLabel}
+        Save
       </button>
+      <button className="replay-btn" type="button" onClick={onEscape}>Cancel</button>
       <span aria-hidden="true" className="replay-bm-count">
         {text.length} / {BOOKMARK_NOTE_MAX}
       </span>
@@ -75,12 +75,14 @@ function BookmarkRow({
   onJump,
   onEdit,
   onRemove,
+  onReview,
 }: {
   pin: PinPlacement;
   current: boolean;
   onJump: () => void;
   onEdit: () => void;
   onRemove: () => void;
+  onReview: () => void;
 }) {
   const { bookmark } = pin;
   const when = bookmarkWhenText(bookmark);
@@ -88,7 +90,7 @@ function BookmarkRow({
     <li className={`replay-bm-row${current ? ' replay-bm-row-current' : ''}`}>
       <button className="replay-bm-jump" type="button" onClick={onJump} aria-current={current ? 'true' : undefined}>
         <span className="replay-bm-when">{when}</span>
-        <span className={bookmark.note ? 'replay-bm-note' : 'replay-bm-note replay-bm-none'}>{bookmark.note ?? 'No note'}</span>
+        <span className={bookmark.note ? 'replay-bm-note' : 'replay-bm-note replay-bm-none'}>{bookmark.note ?? 'No note'}{bookmark.pending ? ' · To review' : ''}</span>
       </button>
       <button aria-label={`Change the note of the bookmark at ${when}`} className="replay-bm-icon" title="Change the note" type="button" onClick={onEdit}>
         <Pencil aria-hidden="true" />
@@ -96,39 +98,50 @@ function BookmarkRow({
       <button aria-label={`Remove the bookmark at ${when}`} className="replay-bm-icon" title="Remove" type="button" onClick={onRemove}>
         <X aria-hidden="true" />
       </button>
+      {bookmark.pending ? <button className="replay-btn replay-bm-undo replay-bm-review" type="button" onClick={onReview}>Mark reviewed</button> : null}
     </li>
   );
 }
 
 export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
-  const { marks, pins, enabled, editor } = bookmarks;
+  const { marks, pins, enabled, editor, closeEditor } = bookmarks;
   const [listOpen, setListOpen] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
   const listButtonRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const previous = neighbourPin(pins, index, -1);
   const next = neighbourPin(pins, index, 1);
 
-  // A click outside, or Esc, closes the list.
+  // Escape also works after focus leaves the input. A pointer dismissal
+  // leaves focus with the clicked control, including the bookmark list.
   useEffect(() => {
-    if (!listOpen) return undefined;
+    if (!listOpen && !editor) return undefined;
     const onPointer = (event: PointerEvent) => {
-      if (!groupRef.current?.contains(event.target as Node)) setListOpen(false);
+      const target = event.target as Node;
+      if (editor && !fieldRef.current?.contains(target) && !addRef.current?.contains(target)) closeEditor();
+      if (!groupRef.current?.contains(target)) setListOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      setListOpen(false);
-      listButtonRef.current?.focus();
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      if (editor) {
+        closeEditor();
+        addRef.current?.focus({ preventScroll: true });
+      } else {
+        setListOpen(false);
+        listButtonRef.current?.focus({ preventScroll: true });
+      }
     };
     document.addEventListener('pointerdown', onPointer);
-    document.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
-      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey);
     };
-  }, [listOpen]);
+  }, [listOpen, editor, closeEditor]);
 
   if (!marks.ready) return null;
 
@@ -146,13 +159,16 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
         ref={addRef}
         aria-keyshortcuts="B"
         aria-label="Bookmark this moment"
+        aria-expanded={Boolean(editor)}
+        aria-haspopup="dialog"
         className="replay-btn replay-bm-add"
         disabled={!enabled}
         title={enabled ? 'Bookmark this moment (B)' : disabledTitle}
         type="button"
         onClick={() => {
           setListOpen(false);
-          bookmarks.bookmarkNow();
+          if (editor) closeEditor();
+          else bookmarks.bookmarkNow();
         }}
       >
         <Bookmark aria-hidden="true" className="replay-bm-glyph" />
@@ -213,11 +229,11 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
       ) : null}
 
       {editor ? (
-        <div aria-label="Bookmark note" className="replay-bm-pop replay-bm-field" role="dialog">
+        <div ref={fieldRef} aria-label="Bookmark note" className="replay-bm-pop replay-bm-field" role="dialog">
           <p className="replay-bm-pop-title">
             <Bookmark aria-hidden="true" className="replay-bm-glyph replay-bm-filled" />
-            {editor.isNew ? 'Bookmarked' : 'Bookmark'}
-            <span>{bookmarkWhenText(editor)}</span>
+            {editor.bookmark ? 'Edit bookmark' : 'New bookmark'}
+            <span>{bookmarkWhenText(editor.anchor)}</span>
           </p>
           <NoteInput
             initial={editor.bookmark?.note ?? ''}
@@ -225,9 +241,7 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
             onEscape={() => closeField(false)}
             onSave={(text) => closeField(true, text)}
           />
-          <p className="replay-bm-hint">
-            {editor.isNew ? 'Enter saves the note. Esc keeps the bookmark without one.' : 'Enter saves. Esc leaves the note as it was.'}
-          </p>
+          <p className="replay-bm-hint">Enter saves. Esc cancels.</p>
         </div>
       ) : null}
 
@@ -259,6 +273,7 @@ export function BookmarkControls({ bookmarks, index }: BookmarkControlsProps) {
                   pin={pin}
                   onEdit={() => setEditing(pin.bookmark.id)}
                   onJump={() => bookmarks.seekTo(pin)}
+                  onReview={() => void marks.review(pin.bookmark)}
                   onRemove={() => void marks.remove(pin.bookmark).catch(() => undefined)}
                 />
               ),

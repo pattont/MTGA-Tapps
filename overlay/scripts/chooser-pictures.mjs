@@ -49,8 +49,8 @@ async function compose(name, inner) {
 }
 
 // The rail: flush against the left edge of the screen, the frame's own left edge.
-const rail = await capture('/', { width: 58, height: 258 }, null, null);
-const railScale = 1.92;
+const rail = await capture('/', { width: 58, height: 305 }, null, null);
+const railScale = 1.72;
 await compose(
   'minimized-rail',
   `${cardShape(300, 70, -3)}${cardShape(470, 56, 1)}${cardShape(640, 70, 4)}${cardShape(385, 330, -2)}${cardShape(560, 330, 2)}

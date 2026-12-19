@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { useBatchedCardImage } from '../useBatchedCardImage';
 import type { CardFacts, ManagedCard } from '../deckManagerApi';
 import { byManaValue, groupByType } from '../deckCardGroups';
 import { CardLink } from './CardLink';
@@ -21,11 +23,24 @@ function CardRow({ card, facts }: { card: ManagedCard; facts?: CardFacts }) {
   );
 }
 
+function CommanderPicture({ card }: { card: ManagedCard }) {
+  const [failed, setFailed] = useState('');
+  const src = useBatchedCardImage({
+    name: card.name.startsWith('Card #') ? undefined : card.name,
+    print: card.set_code && card.collector_number ? `${card.set_code}/${card.collector_number}` : undefined,
+    size: 'normal',
+  });
+  return src && src !== failed
+    ? <img className="deck-commander-picture" src={src} alt={card.name} onError={() => setFailed(src)} />
+    : null;
+}
+
 function CardSection({ title, cards, facts, grouped }: { title: string; cards: ManagedCard[]; facts: Record<string, CardFacts>; grouped?: boolean }) {
   const groups = grouped ? groupByType(cards, facts) : null;
   return (
     <section className="deck-detail-section" aria-label={`${title} (${count(cards)})`}>
       <h4>{title}<span>{count(cards)}</span></h4>
+      {title === 'Commander' && cards.map(card => <CommanderPicture key={card.name} card={card} />)}
       {groups ? (
         <div className="deck-card-groups">
           {groups.map(({ group, cards: members, count: total }) => (
@@ -56,10 +71,15 @@ export function DeckCardLists({ cards, facts = {} }: { cards: ManagedCard[]; fac
   const main = cards.filter((card) => card.section === 'Deck');
   const side = SIDE_SECTIONS.map((section) => ({ section, cards: cards.filter((card) => card.section === section) }))
     .filter((group) => group.cards.length);
+  const commander = side[0]?.section === 'Commander';
+  const aside = side.length ? <div className="deck-detail-side">{side.map((group) =>
+    <CardSection key={group.section} title={group.section} cards={group.cards} facts={facts} />
+  )}</div> : null;
   return (
-    <div className={`deck-detail-lists${side.length ? '' : ' deck-detail-lists-single'}`}>
+    <div className={`deck-detail-lists${commander ? ' deck-detail-commander' : aside ? '' : ' deck-detail-lists-single'}`}>
+      {commander && aside}
       <CardSection title="Deck" cards={main} facts={facts} grouped />
-      {side.length ? <div className="deck-detail-side">{side.map((group) => <CardSection key={group.section} title={group.section} cards={group.cards} facts={facts} />)}</div> : null}
+      {!commander && aside}
     </div>
   );
 }

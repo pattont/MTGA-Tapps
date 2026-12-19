@@ -17,14 +17,16 @@ Repo layout:
 - `overlay/`: the in-game overlay, a Tauri v2 app — Rust shell in `overlay/src-tauri/`
   (window, docking, hotkeys, Arena probe; no tray — the tracker menu drives it via a
   second launch with `--open-settings`/`--show`/`--hide`) and a Preact page in `overlay/src/`.
-  It talks to the tracker only through `GET /api/overlay`; the Python side that launches
+  It polls `GET /api/overlay`. The Rust shell's `live_bookmark_write` sends
+  local JSON POSTs to `/api/replay-bookmarks/live` and `/remove` only (loopback,
+  no proxies or redirects). The Python side that launches
   it is `src/mtga_tracker/overlay_launcher.py`. See `overlay/README.md`.
   The payload's `today` (`live_api._overlay_today`: the Stream Kit record's totals
   for the games started since local midnight plus a play/draw split from
   `participants.went_first`, memoised per day and totals) feeds the panel footer
   (`TodayRecord.tsx`, ⚙ "Today's record"), styled by the overlay setting
   `sessionRecord` (the name it had as the session record, kept so `overlay.json` needs
-  no migration; `off`/`scoreboard`/`split`, default `scoreboard`, mirrored in
+  no migration; `off`/`scoreboard`/`split`, default `split`, mirrored in
   `settings.rs`). `scoreboard` ("One line") keeps digits
   sized to the rows. `split` ("Full") is the Stream Kit Record widget at the panel's
   width: the record over a rank chip and a Deck chip, Play and Draw columns on the
@@ -60,7 +62,7 @@ Repo layout:
   throttled. Its page draws nothing, the shell keeps it a rail that lets every
   click through (`dock::hidden_click_through`) except while the flyout is open in
   it, its toggle hotkey is not registered, and the opponent panel shows a ⚙
-  (`open_settings`). The Dock setting then places the opponent panel and the deck
+  (`open_settings`). The Dock setting then uses `opponentOnlyDock` (right by default) and the deck
   window takes the other edge (`dock::pane_docks`), so the page reads its edge from
   `layout.dock`, not `settings.dock`. Shared state
   (visibility, monitor, Arena) lives in `Runtime`; each window's layout, size,
@@ -119,16 +121,67 @@ Repo layout:
   `startup.rs` `StartupGate` (`lib.rs` `STARTUP`) keeps such a request and `setup` applies
   it at its end; calling `handle_request` before that panics, and release builds abort on
   a panic, so the overlay quit (a style picked in Settings seconds after launch did this).
-  The opponent rail's window height is `dock::OPPONENT_RAIL_HEIGHT`
-  (its 163 px content × `RAIL_BOOST`; `scripts/screenshots.mjs` logs it).
+  Customize rails in the flyout uses RailEditor.tsx. Drag, click or use the arrow
+  keys for independent `railOrder` and `opponentRailOrder` lists in overlay.json.
+  RailCells.tsx uses the bar's readings for My deck. OpponentRail.tsx has its
+  own choices (`OPP_RAIL`), land plays, library remaining / observed starting
+  size, hand count, graveyard count and total graveyard mana value.
+  `overlay_zones.py` adds `state.opponent_zones` to the existing overlay JSON.
+  Hand identities never enter it. A summarized message invalidates zone counts
+  until relisted. Missing card metadata leaves graveyard mana value unknown.
+  OpponentPanel keeps the four zone figures above the scrolling list independently
+  of rail choices. In Rail mode Panel shows today.rank below the header when
+  the Full Today footer is absent, including the compact Deck tracker.
+  The Stream Kit opponent widget reads the same public counts from
+  /api/live now.opponent_zones and now.opponent_lands. WIDGET_PARTS.opponent
+  controls landPlays, library, hand, graveyard and graveyardMV separately from
+  the played lands list. Unknown readings use a dash, never a guessed zero.
+  The launcher supplies `--api` on startup and handoff. The flyout cannot
+  override the tracker's URL. New defaults are 84% Rail/Bar, 83% panels,
+  50% Minimal, Flood above Full Today. Keep `dock::rail_height` in sync with CSS
+  (38 px per stat plus 8 for the library meter before the rail boost). The default
+  opponent rail is 257 px before the boost. Both rails reserve 30 px for
+  the bookmark button only when showBookmarkIcon is on (default).
+  Its SVG is 22 px in the rail and 26 px in the bars (34 × 42 px target). The flyout
+  checkbox controls the button across both panels, rails and bar styles.
+  Keep the shortcut listener, confirmation and Undo active with the icon hidden. `liveBookmark.tsx` uses the payload's optional
+  `live_bookmark` (game_id and turn) for the button and Alt+Shift+B
+  (Option+Shift+B on macOS, editable per platform). A press targets one
+  visible window, the Bar for both bar styles, else Deck or Opponent when
+  Deck is off. Preview never creates marks. Keep Undo inside the window
+  for two seconds, paused on hover or focus. Preserve pinned click-through
+  and hold auto-folding while the player reaches for Undo. Settings version 3 replaces the
+  previous default orders once. My deck starts with Turn, Land, Library.
+  Opponent starts with Library, Lands, Hand, Graveyard. Bar and Minimal share
+  Deck, Opponent, Turn, Land. OpponentPanel keeps type sorting and colors,
+  omits the group headings and uses CardTooltip without children for image-only
+  previews. Stream Kit retains its own headings. A short screen scrolls the rail.
+  The opponent window reserves up to 382 scaled px for a borderless card
+  preview on short lists. Keep the visible panel content-sized and pass clicks
+  below it through in watch_pane.
+  opponent_history.py reads earlier saved games of the same Bo3 match by game
+  number from opponent game_card_summary rows and explicit public reveal lines.
+  /api/overlay opponent and /api/live now carry optional opponent_history
+  (game, cards, count zero means revealed only) and opponent_revealed for
+  the frozen game's reveals. Only plays increment counts. Never infer hidden
+  cards. OpponentPanel switches lists with Current/Latest and Game 1/2 tabs
+  while zone stats stay live. The overlay setting opponentHistory and Stream
+  Kit WIDGET_PARTS.opponent history default on independently. Both views
+  show game buttons only with earlier cards. The widget uses OBS Interact
+  to switch the single scrolling list, resetting on game changes. Both views
+  group card count and total mana value under Graveyard. Keep the Stream Kit
+  toggles independent even when only one graveyard figure is visible.
   Settings → In-game overlay → Preview overlay uses the existing POST
   /api/settings/overlay request channel (preview / end-preview). The running shell
   saves temporary visibility and layout in Runtime.preview and sends preview via
   LayoutInfo and BarInfo. Each page uses src/preview.ts locally. Never send the sample
   through share_payload or the tracker. The deck page keeps polling during preview.
   A real live tracker or active game (including a 304 confirming the last body)
-  calls end_preview. Stop, Arena focus and the 60-second deadline also restore
-  visibility and layouts. Settings polls /api/overlay while the preview tab is
+  calls end_preview. There is no timer and Arena focus alone keeps preview running.
+  Customize beside Stop preview opens the live settings flyout via open-settings.
+  Stop preview and leaving Settings (including pagehide) restore visibility and
+  layouts. Close the flyout and customization tray when preview ends so they do
+  not cover a live game. Settings polls /api/overlay while the preview tab is
   visible to reset the red Stop preview button on game detection. Panel toggles during preview do not overwrite
   open preferences. Style changes, customization and position edits still persist.
   The minimized style belongs to the tracker like the panels: Settings → In-game
@@ -155,7 +208,7 @@ Repo layout:
   `BarApp.tsx` / `components/Bar.tsx`, its rules `barModel.ts`: the logo (drag handle,
   offline badge), then `barOrder` (`deck` and `opponent` are the panel buttons,
   `toggle_pane`, absent for a panel that is off, the opponent's disabled outside a
-  game; pills `land`, `library`, `today`, `turn`, `flood`, `versus`, `seen`, `rank`),
+  game; pills `land`, `library`, `today`, `turn`, `flood`, `oppLands`, `rank`),
   then a gear. A pill with nothing to show is not drawn; one not in `barOrder` is
   hidden, so a pill added later starts hidden (add it at the end of `BAR_PILLS`). The
   gear opens Customize: pointer-event drags (never HTML5 drag and drop, which Tauri
@@ -164,22 +217,29 @@ Repo layout:
   `set_bar_order` saves and emits `overlay-settings` to every window. The Hidden row
   opens below the bar when it fits and above otherwise (`dock::bar_frame`,
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
-  match-score pill: the payload has none. The rail style is not configurable.
-  Bar and Minimal are 52 px tall at 100% scale. Both styles show open state with the
+  match-score pill: the payload has none. Turn follows Opponent by default. The opponent rail flashes its Opp label on new cards.
+  Bar and Minimal are 52 px tall at 100% scale. In Customize both rows use
+  42 px pills and action buttons. Bar uses smaller stacked labels and figures
+  inside the pills. Check both styles with `node scripts/screenshots.mjs customize`.
+  Both styles show open state with the
   eye alone. Bar separates adjacent buttons and stats with the same hairline
   in any saved order. Newly seen cards pulse only the name on Bar.
   The opponent name grows with its text, limited by the monitor
   width at the selected scale (`--bar-limit`), never the current window.
   `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
-  as one plain line of white text with 19 px labels and 22 px figures, on a
-  black strip with a slider of its own (`minimalOpacity`, serde default 0.5, no
-  `SETTINGS_VERSION` bump: the flyout's Bar opacity edits it while Minimal is chosen and
-  `railOpacity` otherwise; `BarApp` passes it to `rootLook` as the minimized opacity).
+  as one line of icons and 22 px text (including draw status, rank, percent
+  signs and library totals, via `--minimal-text-size`) on a
+  black strip with a slider of its own (`minimalOpacity`, default 0.5).
+  Rail and Bar share `railOpacity`. Open panels share `opacity`. All use literal
+  alpha like the Stream Kit overlay. Settings version 2 migrates earlier intermediate
+  values to their old rendered alpha, makes 100% solid, and adds Turn only to the
+  old default bar order. High contrast temporarily forces both sliders to 100%.
+  Minimal uses a mountain for land odds and stacked cards for the library.
   "Bar style" is `bar` or `minimal`
   everywhere (`Minimized::is_bar` in settings.rs, `barModel.isBarStyle` on the page:
   never compare with `bar` alone). The page draws it from `settings.minimized`
-  (`.bar-shell.minimal` in styles.css: a terse word and the figure for each pill,
-  `barModel.MINIMAL_LABELS`; the opponent's colours as letters; `Icons.CardMarkMono`
+  (`.bar-shell.minimal` in styles.css: labels only in Customize,
+  opponent color letters until a deck name is known; `Icons.CardMarkMono`
   for the logo; a white flash for newly seen cards; nothing in those rules may carry a colour,
   and the `!important` ones are what keep toned figures white). Switching between
   `bar` and `minimal` keeps the window; the page measures itself again.
@@ -189,8 +249,8 @@ Repo layout:
   receive payloads. Switching to Rail ends Customize. Outside a game both bar
   styles keep just the logo and gear unless Customize is open. Keep controls
   for game_active, game_over (results) and sideboard_plan.
-  The bar attaches to screen edges: within `dock::BAR_SNAP` (16 px) of the top,
-  bottom, left or right of the work area its own row snaps flush (`dock::bar_frame`,
+  The bar attaches to screen edges: within 40 px of the top or bottom
+  (`dock::BAR_VERTICAL_SNAP`, allowing for the macOS menu bar) or 16 px of the left or right of the work area its own row snaps flush (`dock::bar_frame`,
   at every placement: a drop, a saved spot, the default), and the page squares the
   corners on those sides (`BarInfo.attached`, `.at-top` / `.at-bottom` / `.at-left` /
   `.at-right`). The right and bottom edges are saved as such (`positions.barRight` /
@@ -239,8 +299,15 @@ Repo layout:
   inventory, scan platform and the saved collection's counts for only the
   names in this deck. The collapsed Wild Cards row shows the collection's
   last scan time, Need (missing copies) and Have (wildcard balance) per rarity.
-  Without a snapshot, show the full deck Cost and no shortages. The balance
+  Without a snapshot, offer Check crafting cost on supported platforms. The balance
   timestamp in Details comes from inventory, independently of the scan.
+  `ScanStatus` stays above results across deck and site changes. `useCollectionScan`
+  keeps the running job id and start time in sessionStorage (`tapps.deckFinder.scan`)
+  to resume polling on return. Settings → Features → Deck Finder Creators
+  has the Wildcard calculator switch at bottom left, with Save Creators on
+  the right. The switch saves immediately for this browser
+  (`tapps.deckFinder.crafting`, on by default), independently of creator edits.
+  When hidden, send `crafting: false` on card-info to skip `crafting.inputs`.
   Read again when the tab becomes visible and after a successful scan.
   Never scan when browsing or expanding the row.
   A single creator gets the heading "<name> Decks" and Refresh, with the name
@@ -260,6 +327,16 @@ Repo layout:
 - All Games reads `gameSearch.ts` through `rowsInView` before grouping, including
   other periods in Games Report. The search is in the hash only. Keep its
   free text out of the report, which can hide names.
+- Dashboard text fields and native selects match the top card search on focus
+  (1px `--accent` over the existing border in `ui/src/styles.css`). Keep game notes,
+  Timeline and Live Feed filters, and Settings review reasons on this rule.
+  Filter hovers use `--control-hover-border`, the same 1px gold by default.
+  Reason chips always use the theme's gold `--reason-border` on hover, focus
+  and selection, even inside Review and Replay dialogs. Reuse `ReasonChips`
+  and keep the desktop post-game choices in sync. Nothing to learn stays red.
+  On `.review-page` use the sidebar tile's `--review` violet for hovers,
+  filter focus, navigation, the tags notice and selected games. Keep notes,
+  picked reasons and Share gold, Replay teal, and the result switch's win and loss colors.
 - Dashboard tables share the base table styles in `ui/src/styles.css`. Headers
   start at 36px and body and total rows at 40px. Let artwork, controls and
   wrapping grow a row. Keep both Land Availability tables aligned when
@@ -279,8 +356,8 @@ Repo layout:
   in the header defaults to each row's previous version in play order. Picking
   a fixed baseline updates the net card changes (`versionDiff.ts`) and win-rate
   differences in percentage points before the table sorts the rows.
-- `seasonRecap.ts` and RankProgressChart share `rankRows.ts`.
-  A preview fetches the selected season without other filters.
+- Overview’s Constructed Ranked season dropdown updates the rank chart
+  and season stats together. RankProgressChart uses `rankRows.ts`.
 - GET `/api/mana-odds` takes size, sources, need and turn. It calls
   `draw_quality.hypergeom_tail_at_least` with a random seven plus normal draw
   steps. The deck page's Land Availability (`LandAvailability.tsx`) pairs
@@ -324,6 +401,34 @@ Primary code paths:
 - `src/mtga_tracker/menu_app.py`: PyQt6 menu-bar/tray controller. Its "Live Scoreboard"
   item opens the dashboard's `#/live`; the old Qt log window is a debug fallback. GUI-only;
   guarded by the `gui` extra and skipped in headless test runs.
+- `src/mtga_tracker/post_game_dialog.py` and `post_game_review.py` implement the
+  desktop Post-game review prompt. Only the menu app supplies the launcher's
+  `review_callback` (a queued Qt signal). `tracker_summary` sends the game id
+  after a successful win/loss save, including each Bo3 game. Home, EventLanding,
+  Decks and a new game send None to close an untouched prompt or hide an
+  unfinished draft. Resume game review in the tray reopens the newest draft.
+  Ignore backfill scene changes. A return in the same log batch as the result
+  suppresses the deferred prompt only. `arena_window.py` centers the frameless
+  tool window on Arena using Core Graphics across macOS Spaces or Win32
+  window bounds adjusted for Qt screen scaling. Fall back to the pointer's
+  display when Arena can't be located. Never poll history or
+  open a browser automatically. Read the selected DB and the existing review
+  reasons in the GUI. Save changes together through `review_store._write` and
+  `change_reason`, preserving legacy tags and other picks, refusing conflicting
+  notes and clearing the dashboard cache. Skip writes nothing.
+  The You and Opponent rows show the full recorded Arena deck name and the
+  opponent's shown name, with mana symbols for each. Read the player's colors
+  from the game's submitted list and the opponent's from the shown name or
+  public cards. The gold pencil opens the constructed opponent editor. Save applies
+  only an explicit edit via `deck_name_edits.change_game_name` in that same
+  transaction, refusing a conflicting manual correction. A later Bo3 game
+  inherits the match's manual name in `deck_names_games.name_game` even
+  without a deck file. Never create a global rename from the prompt.
+  Settings → Review → Post-game review (`settings.json` `review.post_game`,
+  default on, restored by Restore defaults) uses GET `/api/settings`
+  `post_game_review` and local JSON POST `/api/settings/post-game-review`
+  `{enabled}`, independently of overlay settings. Test the window with
+  `QT_QPA_PLATFORM=offscreen venv/bin/python -m pytest tests/test_menu_app.py -q`.
 - `src/mtga_tracker/paths.py`: cross-platform discovery of `Player.log`, the data dir, and
   Arena's raw card DB (macOS, Windows Steam libraries via `libraryfolders.vdf`, Epic,
   `MTGA_DATA_DIR` override). All path logic belongs here — do not inline OS checks elsewhere.
@@ -417,7 +522,15 @@ Primary code paths:
   it moves only at local midnight; `_clock_valid_until` works out the midnight that drops
   the day of the window's oldest game, the old body is sent until then, and from then on
   the request waits for the rebuild. Add any new clock read to a page the
-  same way, or the cache will send it stale. When a game is saved the tracker calls
+  same way, or the cache will send it stale.
+  The Overview sends an ETag over the assembled snapshot and trend.
+  `App.tsx` keeps the last successful response per effect and reuses the
+  snapshot object on 304. Keep the refresh status outside the memoized
+  Dashboard. The main secondary pages load through `importOrReload` inside
+  AppShell. Keep the Vite dashboard group out of `stream.html`. Verify
+  both production entry points after changing shared imports.
+  See `docs/PERFORMANCE.md` for measurements and checks.
+  When a game is saved the tracker calls
   `dashboard.note_game_finished` (`_tell_dashboard_game_finished`, returns at once): the
   slow pages of `_WARM_PATHS` asked for in the last four hours, at most four
   (`_warm_views`), are rebuilt on a daemon thread once the fingerprint has stopped moving
@@ -513,8 +626,10 @@ Primary code paths:
   Everything but the tracker block and the event feed is memoised per database on
   `PRAGMA data_version` (read on the poll connection before the live row, so a body is
   never older than its key), the live/idle/offline state and the local date, with a 30 s
-  rebuild as a safety net; the feed's linkable card names are memoised on
-  `game_card_summary`'s row count, max rowid and filled types. `/api/overlay`'s memo key
+  rebuild as a safety net. Game Detail and Live Feed resolve bracketed names
+  through `dashboard._timeline_cards` using bounded ranges on the summary name
+  index. Without it or with missing types, use the original scan. Live Feed
+  memoises that fallback on row count, max rowid and filled types. `/api/overlay`'s memo key
   deliberately leaves out `live_status.updated_at` (the heartbeat) and includes the
   day and its totals and the opponent panel's live fields; neither payload carries a timestamp the clients read.
   Both memo keys also carry the deck-names file's `built` (`deck_names_file.version()`)
@@ -613,8 +728,32 @@ Primary code paths:
   (left out when None) is `dashboard._interaction_deck_profile` over the same games, the
   deck page's Combat & Resources with its `damage_basis` / `damage_games`, for one deck or
   every deck. Card names only: neither can hold a player's name.
+- `src/mtga_tracker/personal_meta.py` and `ui/src/components/PersonalMeta.tsx`
+  serve Matchups → Personal Meta on the Overview and constructed deck pages.
+  Load the tab on demand. Cached GET `/api/personal-meta` takes deck, raw_format
+  (exact queue), days, since, until, format (constructed deck pool excluding
+  Brawl), queue (all/ranked/casual), rank (Ranked only, Bronze through Mythic
+  or unknown) and best_of (1/3). Use the latest constructed snapshot at or
+  before game start in the same tracker session. Include local today in the
+  key. Compare adjacent equal calendar periods, default 30 days. Group shown
+  names with `deck_names.group_of` using one source and spelling across both
+  periods. Count all games for shares and only wins and losses for win rates.
+  Both changes are percentage points. Under five decisions in either period,
+  mute and bracket the win rate change. Best deck needs five decisions.
+  Search by group or variant without changing totals. Keep tab filters by
+  page scope in sessionStorage. Matchup links carry dates, deck and a single
+  raw queue when available. Expanded rows pair the current deck records
+  with opponent variants grouped by queue, stacking below 860 px. Mark
+  previous-only links separately. Show a gold focus ring on keyboard
+  navigation and a gold chevron when open.
+  GET `/api/personal-meta/unnamed` takes the same filters for one period
+  (no dates means all time). Use `shown_name_sql IS NULL`, observed colours
+  and up to six public cards from the opponent's summary in id chunks.
+  `UnnamedGames.tsx` opens from Decks or either comparison period. It uses
+  `DeckNameEditor` and the existing one-match `POST /api/game/deck-name`,
+  then rereads the dialog and its parent. No schema change.
 - `src/mtga_tracker/review.py` / `review_store.py`: the Review page's data and storage
-  (payload contract: `docs/plans/REVIEW_PAGE.md`; reference: `docs/REVIEW.md`). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
+  (payload contract: `docs/REVIEW_API.md`; reference: `docs/REVIEW.md`). `GET /api/review?days=|since=&until=&deck=&format=` (`review.handle_get`,
   through `cached_response` with today's date in the key; read-only; no period = all
   time; a period with no losses answers zeros) gives every loss in view as the deck
   report's loss row (`coach_report._loss_rows`, names hidden, `with_reasons=False`) plus
@@ -622,11 +761,12 @@ Primary code paths:
   1), `after_two_losses`, `has_second_opinion` (only while Game review is on), `replay`
   (`dashboard._replay_availability`, as All Games rows carry it), `bookmarks` (its replay
   bookmark count, only once the `replay_bookmarks` table exists, so a database without it
-  answers byte for byte as before; one bookmark makes the loss `note`, reviewed) and `note`
+  answers byte for byte as before; a nonpending bookmark counts as `note`),
+  optional `pending_bookmarks` (when positive) and `note`
   as stored; the counts, `strip`, `you_said` (per reason: the period, the period before,
   by week), `tracker_saw` (after two losses in a row in a sitting, conceded by turn 6,
-  after a mulligan, mana screw / flood / land streak by the pages' Draw Status from
-  `_draw_summary_batch`, play and draw loss rates, `lost_to_most`), `older_tags` (always
+  after a mulligan, mana screw / flood / land streak by the pages' Draw Status
+  using the listed games' existing flags and `_draw_summary_batch` for comparison games, play and draw loss rates, `lost_to_most`), `older_tags` (always
   `[]` now: every tag became a reason, see `review_tags.py` below), `tags_converted`
   (`{shown, hidden}`, the own reasons made from tags and not renamed since; left out at
   zero) and `notes_without_reason`, and `filter_options` (`dashboard._filter_option_lists`, the
@@ -655,7 +795,7 @@ Primary code paths:
   Missed lethal, Play sequencing, Reading the opponent, Rushing, Sideboarding, Tilted,
   Unlucky, Use of removal; an own reason a starter names is no longer offered beside it,
   `own_reasons`) and `WIN_STARTER_REASONS` (Attacks and blocks, Card and life management, Good
-  matchup, Got lucky, Great win, Mana management, Opponent mana trouble, Opponent
+  matchup, Got lucky, Great win, Mana management, Opponent Early Concede, Opponent mana trouble, Opponent
   misplayed, Play sequencing, Played well, Reading the opponent, Sideboarding, Use of
   removal: the six that name a part of the game are on both sides, and a side's picks
   count only on that side), each alphabetical
@@ -853,7 +993,7 @@ Primary code paths:
   marked, on the game page, the Review cards and Game details; "+ Your own reason" is a
   dashed chip, `.review-chip-add`);
   none on a draw). Picking games for a report: every card has a checkbox, top left
-  (`.review-card-check` in a 44 px `.review-card-select` target; a ticked card gets the gold
+  (`.review-card-check` in a 44 px `.review-card-select` target; a ticked card gets the violet
   `review-card-selected` edge), kept by `reviewSelection.ts` (pure rules and
   `useReviewSelection`: ordered game ids in sessionStorage `tapps.review.selection`, at most
   `MAX_SELECTED` 100, so it survives the Losses | Wins switch, filters and periods and a
@@ -871,11 +1011,11 @@ Primary code paths:
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). `.review-gd-body`
   is `position: relative` so visually hidden content stays in the scroller. Left to the
   dialog they made it scrollable under its hidden overflow, and a `scrollIntoView` inside
-  it moved the header away. Gold is
-  what the player picked (and the game page's gold Share look), `--ai` only the AI
+  it moved the header away. Gold highlights
+  picked reasons, notes, bookmarks and Share, `--ai` only the AI
   Coach badge, `--replay` only the replay link.
 - `src/mtga_tracker/replay_bookmarks.py`: replay bookmarks, the moments the player marks
-  in a replay with an optional note (table `replay_bookmarks`, migration 48; reference
+  during play or in a replay with an optional note (table `replay_bookmarks`, migration 48; reference
   `docs/REVIEW.md` Bookmarks, anchor `docs/REPLAY_FORMAT.md` Bookmarks). The anchor is
   `event_id` (the `game_events.id` of the nearest stream event at or before the moment
   that has a `row_id`) plus `step` (events after that row's first event), with `turn` and
@@ -886,16 +1026,30 @@ Primary code paths:
   again by game, event type and subtype, text, visibility, turn and its place among
   identical rows (one window-function statement per side), skips a moment already here
   (same row and step, or with no row the same turn and creation time) and keeps
-  `MAX_PER_GAME` (50). `GET /api/replay-bookmarks?game_id=` (`{ready, game_id,
+  `MAX_PER_GAME` (50). Migration 53 adds live capture. Before the game row
+  exists, POST `/api/replay-bookmarks/live` with `{game_id}` checks the online
+  live row, bookmarkable flag and game id in the same transaction as choosing
+  the latest committed game event (silent rows included, step zero). Save
+  pending. POST `/api/replay-bookmarks/review` with `{id}` after game save
+  clears pending and timestamps the review. Preserve pending through Undo
+  and backup merge. `LiveBookmarks.tsx` uses `/api/live` now.live_bookmark and
+  now.bookmarks (omitted with events=0) for Bookmark now, a two-second Undo
+  and removal on the current and frozen last game. Keep the controls in
+  TimelineList's sticky filterActions beside Live Feed search, including
+  before the first event. The count opens a scrollable list outside the
+  feed scroller. Keep Undo available when the list closes. Dashboard writes signal
+  other readers through `bookmarksApi.ts`. Review, Game Detail and Replay
+  offer Mark reviewed and Remove with Undo.
+  `GET /api/replay-bookmarks?game_id=` (`{ready, game_id,
   bookmarks, max}`, read-only, outside the response cache; 400 without an id, 404 for
   an unknown game); `POST /api/replay-bookmarks` `{game_id, row_id?, step?, turn?, t?,
-  note?}` (the same moment twice answers the bookmark it has, `created: false`; `row_id`
+  note?, pending?}` (the same moment twice answers the bookmark it has, `created: false`; `row_id`
   must be an event of the game), `/note` `{id, note}` and `/remove` `{id}` (answers the
   bookmark, which Undo adds again): local-origin JSON of at most 64 KB (403 / 400), a note
   of at most 200 printable characters (trimmed, whitespace collapsed, empty is none), 404
   for an unknown game or id, 409 without the table, `WRITE_LOCK` + `BEGIN IMMEDIATE`
   (503), and each clears the response cache (`/api/review` carries counts). The
-  dashboard fingerprint folds in each bookmark's id and game (not notes) only when the
+  dashboard fingerprint folds in each bookmark's id, game and pending state only when the
   table exists. `counts_by_game` reads through `_in_chunks`. UI: `ui/src/bookmarks.ts`
   (pure: types, `cleanBookmarkNote`, words, `bookmarkReplayHash`), `bookmarksApi.ts`,
   `useGameBookmarks.ts` (one game's list, kept current by its writes; Remove offers Undo
@@ -906,11 +1060,15 @@ Primary code paths:
   timeline (read only when the row carries `bookmarks`; Open in replay in a new tab), and
   in the replay `replay/bookmarks.ts` (pure: `anchorAt`, `pinPlacements`,
   `neighbourPin`), `replay/hooks/useReplayBookmarks.ts` and
-  `replay/components/BookmarkControls.tsx` (Bookmark beside the transport, B through
+  `replay/components/BookmarkControls.tsx` (Bookmark at the far right after the counters, B through
   `useReplayKeyboard`'s `bookmark` action, never while typing or while the video export
-  is open; the note field and the list open above the bar; pins in `ScrubBar` hang from
-  the bar as buttons with a hover/focus note). Every bookmark control and Open in replay
-  link is `replay-wide-only`; the lists are not. Gold is the player's mark, teal stays
+  is open. Opening the note field pauses and captures the anchor without a write.
+  Enter or Save writes the bookmark with its optional note. Escape anywhere,
+  Cancel, toggling Bookmark or clicking away discards the draft. The note field
+  and list open above the bar. Pins in `ScrubBar` are buttons with a hover/focus
+  note in a separate row below the track, clear of the playhead and clip handles).
+  Replay transport controls and Open in replay links are `replay-wide-only`.
+  Keep bookmark lists, removal and review actions available at every width. Gold is the player's mark, teal stays
   for the replay links.
 - `src/mtga_tracker/game_delete.py`: deleting games and decks, the one place a game
   leaves the database. `delete_games(conn, ids, *, tombstone=True,
@@ -957,7 +1115,11 @@ Primary code paths:
   Games Report button left of Delete (`SelectionBar`'s `actions` slot, shown with a game
   ticked): it opens `SelectedGamesReportDialog` over every loaded row the selection holds,
   the set Delete would send, and the ticks stay when it closes. Both pages use
-  `list-page-main` for compact spacing. A titleless collapsible `Section` puts
+  `list-page-main` for compact spacing. Replay (`replay-list-main`) shares their
+  page position and keeps its own intro, filter and toolbar spacing. Scope
+  teal hover, focus and selection colors to `.replay-list-page`. Wins and
+  Losses keep their result colors when selected.
+  A titleless collapsible `Section` puts
   the description beside the collapse button. All Games places Advanced search
   under the dates with the same 16px inset as the filters. Both pages start with
   the filters (`FilterBar`, hidden in edit mode: the searchable deck picker,
@@ -1013,11 +1175,21 @@ Primary code paths:
   `feature_enabled(kind)` (`"game"`/`"sideboard"`/`"losses"`: the master and its own
   key). The provider, keys, models and Deck AI's own switch stay in `"deck_ai"`: nothing
   migrates, and a missing section means AI on. Restore defaults' "AI" step
-  (`restore_defaults`) never touches `enabled`. `GET /api/settings` carries `ai`: the
-  section plus `provider_ready` / `provider_missing` (`deck_llm.diagnose()`), this month's
-  `usage_month` (`ai_usage.month_summary` without rows) and `prices`
-  (`ai_prices.status()`, each entry with `typical_usd` / `typical_at_most_usd` for a
-  typical game review, `TYPICAL_GAME_REVIEW`). While AI is off `POST
+  (`restore_defaults`) preserves `enabled` and `monthly_limit_cents` (integer
+  0–99,999,999 across hosted keys, null by default for no limit, zero pauses hosted use).
+  `AiSpendingLimit.tsx` offers $10 on opt-in. Save sends whole cents, Remove sends null.
+  `GET /api/settings` carries `ai`, the section plus `provider_ready` / `provider_missing`
+  (`deck_llm.diagnose()`), this month's `usage_month` (`ai_usage.month_summary` without
+  rows) and `prices` (`ai_prices.status()`, each entry with `typical_usd` /
+  `typical_at_most_usd` for a typical game review, `TYPICAL_GAME_REVIEW`).
+  `deck_name_usd` is the separate per-game Deck AI estimate (`ai_prices.deck_name_cost`,
+  600 input and 12 output plus 600 if reasoning, replaced by the model's median input
+  and billed output after five successful reported deck names, `deck_name_calibrated`).
+  The provider form previews the selected model when a hosted key is entered. The
+  Deck AI switch card shows the saved model's rate. Both show one and 100 games.
+  Saving a key preserves the Deck AI switch (off by default). Price refreshes pass
+  the dashboard database to retain both calibrations. When requests overlap, the
+  price worker checks any additional models in `_PENDING` after its current lookup. While AI is off `POST
   /api/settings/deck-ai/models` answers 400 (a model list is a request to the provider).
   The page: `components/settings/AiSettings.tsx` (`AiSettingsGroup`: the master card
   "AI in Tapps Tracker" with the month's total and See requests,
@@ -1118,7 +1290,8 @@ Primary code paths:
   `rows`; `ready: false` without the tables), served read-only at `GET
   /api/ai-usage?month=`. `calibration(db, provider, model, kind)`: characters per token,
   median visible reply and median reasoning from reported rows, None under 5;
-  `calibrations(db, kind)` is the same for every model at once, plus `median_input`.
+  `calibrations(db, kind)` is the same for every model at once, plus `median_input`
+  and, for Deck AI, `median_billed_output` including reasoning.
 - `src/mtga_tracker/ai_reviews.py`: saved AI Coach answers (`ai_reviews`).
   `save_review`, `remove` (one id, a kind, or all; the usage log keeps its rows) and
   `merge_reviews` (a backup merge adds answers it lacks by `(kind, game_id, own_deck,
@@ -1420,8 +1593,9 @@ Primary code paths:
   loss whose row carries `opponent_commanders` names the commander there instead,
   `chipOpponent`, its deck name only in the tooltip), the short
   version with the confidence, the pattern cards (kind tag, game letters, explanation,
-  Try:) whose hover or focus lights their cards and dims the rest (`patternGames`,
-  `cardTone`; the first pattern with games lit at first), the luck card with next steps
+  Try:) whose hover or focus lights their cards and gives the rest muted text (`patternGames`,
+  `cardTone`, the first pattern with games lit at first), the luck card with Next steps
+  (each number centers on the first line even for a wrapped step)
   and a lands-seen-against-expected chart per letter, and what it cannot see with what the
   checks left out.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
@@ -1705,7 +1879,7 @@ Primary code paths:
   Tracker mixins attach a `ReplayFact` to the lines they already print and write silent
   (`visible = 0`) `game_events` rows for facts the console never prints (taps, counters,
   tokens, blocks, attachments, hidden-card moves, phases). Rows from one message go in one
-  transaction; silent rows store `game_id` only. `games.replay_version = 1` marks a recorded
+  transaction; silent rows store `game_id` only. `games.replay_version >= 1` marks a recorded
   game. Console text and the printed row set must stay byte-identical
   (`tests/fixtures/replay_capture_baseline.json` guards this). Every hook called from a
   mixin is wrapped in `@replay_safe()` (a failure logs one diagnostics line and drops the
@@ -1724,14 +1898,32 @@ Primary code paths:
   removed permanents stay dimmed in their slot meanwhile (not a card
   sacrificed for its own ability, such as a fetch land: it leaves at once),
   and moves carry `by` (Arena's affector root) for recorded games.
-  Flying creatures (card `keywords` `flying`, Arena ability id 8, matched by
-  Abilities.Id since it has BaseId 0; tokens by grpId) hover `FLYING_LIFT`
-  above the felt with a further, darker shadow.
+  From `replay_version` 3, the capture reads battlefield creature abilities from
+  the current gameObject (`uniqueAbilities[].grpId` or legacy `abilities[]`).
+  The entry move payload carries `ability_ids` when observed in that message.
+  Subsequent changes are silent `abilities` rows. The builder maps the ids via
+  `REPLAY_KEYWORD_ABILITY_IDS` and Ward variants from the local DB. Per-object
+  `abilities` replaces the full displayed set until exit, even when empty.
+  Without a snapshot use printed keywords (tokens by grpId), counters and
+  estimated grants from face-up battlefield attachments. Arena's local
+  `Abilities.ReferencedAbilityIds` and the full English text of a static
+  effect must agree (`CardDatabase._attachment_keywords`). The stream card's
+  `attachment_keywords` apply only to the wearer. Layout passes them through
+  `UnderCard.grants` while attached, never for cards held in exile. The hover
+  marks them estimated. Never add an attachment bonus to recorded P/T.
+  Keep the ability icons (`scene/abilities.ts`, bundled Mana glyphs), hover,
+  video export, token stacking and flying height (`FLYING_LIFT`) in sync.
+  Battlefield `move` and face-up `identity` events carry the object's current
+  power and toughness when both are recorded. They already include counters.
+  Keep them separate from printed stats and clear them on exit. Attackers
+  stay in their row with combat arrows and a glow. `projectLabel` places
+  colored icons at the visible lower left, raising them clear of the centered
+  stats on narrow cards in both the replay and video export.
   Summoning sickness is Arena's `hasSummoningSickness` object flag (creatures
   only; already off for printed or granted haste), captured as silent
   `sick`/`unsick` rows from `replay_version` 2; older games are estimated by
   `replay_sickness.py` and say so in `limitations`. A sick battlefield card
-  gets a purple `Zzz` badge centered just above its top edge (clear of the
+  gets a thin purple edge, a `Zzz` badge centered just above its top edge (clear of the
   name) and a hover note. Tokens never take the
   `set|collector` image cache (Arena's token number names another card in the
   set); they carry `token_print` (`t<set>/<number>`, Scryfall's token set).
@@ -1784,7 +1976,14 @@ Primary code paths:
   includes silent phase and combat steps in search and clip logs. A search jump
   pauses playback. `export/videoRange.ts` gives the estimate and encoder the same
   plan. Custom clip bounds include both events and use stream indices internally,
-  with playable event numbers on screen and in the file name. During rendering
+  with playable event numbers on screen and in the file name. `useReplayClip`
+  keeps the last valid selection in the loaded viewer across export closes and
+  retries. Clip opens on that range or the current turn. Drag on `ScrubBar`
+  in either direction to select, click to seek, or trim with its two separate
+  sliders. I/O mark the playhead, Esc exits editing, Clear drops the draft.
+  Clip this turn stops before the next header. Bookmark pins and Coach markers
+  only navigate. `PlaybackClock.preview` pauses on the inclusive last event.
+  Export pauses on open and remembers uninterrupted play for resume. During rendering
   `useVideoExport` pauses the viewer and supplies a separate clock on the same
   timeline. Keep the URL unchanged, controls inert, shortcuts off and Cancel
   available until completion, cancellation or error returns the viewer to its
@@ -1810,6 +2009,11 @@ Primary code paths:
   Restore original colors applies the pre-update colors (`originalColors`,
   captured before the first save), preserving all other settings.
   Keep the sleeve, unknown card and library textures in sync across styles.
+  Replay's Notes button or N pauses playback for the whole game's note
+  and review reasons (`components/ReplayGameNotes.tsx`). Read Game Detail on open,
+  stage edits locally including custom reasons, and write only changes through
+  the existing annotation and review APIs on Save. No turn, bookmark or clip
+  state belongs in the draft. Cancel and Escape discard it.
   The Replay page — pure reducer/layout/playback-clock/image-queue/prefs
   modules with tests, bookmarks (see `replay_bookmarks.py` above; the deep link's
   `?step=&turn=` in `routes.ts`), `export/` (pure video plan, Canvas 2D frame composer, WebCodecs +
@@ -2401,6 +2605,13 @@ Primary code paths:
   open, so they get no entry of their own. A section entry scrolls to its
   section; only on the Overview does the click also write `#<section>` into the address
   (on a `#/...` page that would replace the page's own address).
+- `ui/src/components/FeedbackButton.tsx` opens the Feedback dialog from the top bar
+  beside Settings and from the desktop menu (`/?feedback=1`, removed on open).
+  The public GitHub draft uses the real `/api/version` version and platform key
+  when available, plus App's static page name. Never include a personalized
+  heading, URL, game data or logs. Questions and ideas use a mailto link to
+  feedback@tappstracker.com with a copy option. Star on GitHub opens the
+  repository. Nothing is posted or starred automatically.
 - `ui/src/supportLink.ts`: the Buy Me a Coffee username for the pink (`--coffee`) sidebar
   tile below Deck Manager (expanded and collapsed). Empty hides the tile; it opens
   `buymeacoffee.com/<username>` in a new tab and is covered by `ui/src/SupportLink.test.tsx`.
@@ -2415,6 +2626,12 @@ Primary code paths:
   startup behavior, the saved game modes, overlay control, platform capabilities, and resolved tracker paths. The menu
   "Tracker Settings" action opens this dashboard page. `settings_dialog.py` retains
   the PyQt Deck AI settings implementation.
+  On Settings only, `SettingsPage` renders `settings/SettingsSearch.tsx` in the
+  top bar through a portal. It searches the mounted card headings and group
+  names locally. Mark specific destinations with `data-setting` and optional
+  `data-keywords` using static labels only. Never index user values or send
+  the query to the server. Selection expands the card and focuses the result
+  without changing a setting or discarding drafts.
   `ui/src/components/SettingsPage.tsx` layout: a full-width Tracker card (MetricCard
   tiles for games captured, last game, version and Deck AI from `_tracker_info`, then
   the paths, with small Database health | Reset tracker data links on the Log DB row (`#/audit` and
@@ -2424,7 +2641,7 @@ Primary code paths:
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
   two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, creators),
   AI (`components/settings/AiSettings.tsx`, see `ai_settings.py` below),
-  Review (the full-width Review reasons card, `settings-review-reasons`, `components/settings/ReviewReasons.tsx`, pure rules in `ui/src/review/reasonSettings.ts`: the Review page's Losses | Wins switch (`&side=win` in the address opens on wins), an All / Hidden / From your tags / Look alike filter shown only when one of the last three holds any, then the side's reasons under Built-in and Yours headings, each group two lists side by side read downwards (`inColumns`), a row its name, a tag beside it (From your tags, Best-of-3 games, Tracker suggests it), its games on that side with a bar against the side's most used, a Shown switch for that side alone, Rename (a box under the row; a name another reason has asks "Flood already exists. Move SUPERFLOOD's 1 loss to Flood?" before merging), Merge (a select of the side's other reasons, "Move its games to", a look-alike first, then the same question; it sends `rename_to` the target with `merge: true`) and Delete (a confirmation from `GET ?label=`: the games it comes off, how many go back to To review, that the tracker stops suggesting it; then Undo for `UNDO_VISIBLE_MS` 10 s); a reason of yours that looks like another of the side says so on a line under its row, "Similar to Flood" with Merge into Flood (`reasonSettings.similarTo`, worked out in the browser from the list: its name holds the other's, from 4 letters, or the two are a letter apart, two from 9 letters; only an own reason is pointed at another, a built-in target first, and of two of yours the one on fewer games; never merged without the confirmation); a long name wraps, never an ellipsis; deleted built-in reasons offered back under the list, an Add box, and what a change did (Undo, a status, an error) in a strip that sticks to the window's foot because the card is tall; every write sends `list: true` and the card takes the answer's list; read-only with a note until the tracker has run migration 51; Beside the card's collapse button a (?) (`ReviewReasonsHelp.tsx`, `Section`'s `headingAction`, the collapse button's look) opens "How review reasons work" in a `DeckModal` 920 px wide: what a reason is, a labelled row per control (Losses | Wins, Built-in and Yours, Shown, Rename, Merge, Delete, Add a reason), then "If you used the old Tags line" with four steps; it must not scroll at 1366x768 and no row may wrap to one word (measure after changing its words).),
+  Review (Post-game review followed by the full-width Review reasons card, `settings-review-reasons`, `components/settings/ReviewReasons.tsx`, pure rules in `ui/src/review/reasonSettings.ts`: the Review page's Losses | Wins switch (`&side=win` in the address opens on wins), an All / Hidden / From your tags / Look alike filter shown only when one of the last three holds any, then the side's reasons under Built-in and Yours headings, each group two lists side by side read downwards (`inColumns`), a row its name, a tag beside it (From your tags, Best-of-3 games, Tracker suggests it), its games on that side with a bar against the side's most used, a Shown switch for that side alone, Rename (a box under the row; a name another reason has asks "Flood already exists. Move SUPERFLOOD's 1 loss to Flood?" before merging), Merge (a select of the side's other reasons, "Move its games to", a look-alike first, then the same question; it sends `rename_to` the target with `merge: true`) and Delete (a confirmation from `GET ?label=`: the games it comes off, how many go back to To review, that the tracker stops suggesting it; then Undo for `UNDO_VISIBLE_MS` 10 s); a reason of yours that looks like another of the side says so on a line under its row, "Similar to Flood" with Merge into Flood (`reasonSettings.similarTo`, worked out in the browser from the list: its name holds the other's, from 4 letters, or the two are a letter apart, two from 9 letters; only an own reason is pointed at another, a built-in target first, and of two of yours the one on fewer games; never merged without the confirmation); a long name wraps, never an ellipsis; deleted built-in reasons offered back under the list, an Add box, and what a change did (Undo, a status, an error) in a strip that sticks to the window's foot because the card is tall; every write sends `list: true` and the card takes the answer's list; read-only with a note until the tracker has run migration 51; Beside the card's collapse button a (?) (`ReviewReasonsHelp.tsx`, `Section`'s `headingAction`, the collapse button's look) opens "How review reasons work" in a `DeckModal` 920 px wide: what a reason is, a labelled row per control (Losses | Wins, Built-in and Yours, Shown, Rename, Merge, Delete, Add a reason), then "If you used the old Tags line" with four steps; it must not scroll at 1366x768 and no row may wrap to one word (measure after changing its words).),
   Streaming (a Stream Kit card that only links to `#/stream-kit`) and
   Your data (Backup beside Export at 60/40, `columns="split"`, stacking under 1240px), then
   Defaults: Restore defaults (`RestoreDefaults.tsx`, a confirmation listing what goes back and
@@ -2432,7 +2649,7 @@ Primary code paths:
   (`settings_api._restore_defaults`, local origin and JSON only). It puts startup,
   update preferences, saved game modes, the overlay, Buy on Paper, Deck naming, the
   Deck AI switch, the AI section's review switches and local-model limits (step "AI",
-  `ai_settings.restore_defaults`) and the built-in review reasons (step "Review reasons",
+  `ai_settings.restore_defaults`), Post-game review and the built-in review reasons (step "Review reasons",
   `review_edits.restore_builtin_defaults` on the dashboard's database) back to their defaults, step by step (a failing step is listed in
   `errors`, the rest still run), and keeps Settings → AI's switch (a consent choice), Deck AI keys/provider/models/local server addresses, Deck Finder creators, the backup folder,
   Stream Kit choices and the review reasons the player added. Change a default and keep the dialog's lists in step. The page then reads
@@ -2475,17 +2692,40 @@ Primary code paths:
   new imports open native dialogs. CardLink previews portal into their containing
   dialog so the browser’s top layer does not obscure them.
   Saved/Arena tiles are cards (`deck-manager-tile-wrapper` draws the border) with the
-  deck button on top and a footer row (record table left, status pills right,
-  wrapping; empty footer space opens the deck), 76px artwork, and a grid of
-  `auto-fill, minmax(480px, 1fr)` columns so the record fits beside the pills. Arena reuses matching
-  library artwork or its roster printing ID, with the existing Scryfall loader.
-  Bottom-right colored status/backup pills filter through clicks or the status
-  selector; changing a filter clears selection. Pills only tell decks apart: a saved
+  deck button beside a status column under the checkbox. The record has the
+  full bottom row. Grid columns have a 342px minimum or the available width,
+  with 76px artwork (60px on compact tiles). Arena presence and backup status
+  buttons filter on click. Changing a filter clears selection. Pills only tell decks apart: a saved
   deck shows green In Arena (Not in Arena is a filter option, no pill) and its kind,
   **Exact copy** (`native_restorable`) or **Deck list** (text, Deck Finder and
-  log-captured lists alike), explained in a tooltip (`statusHints`); Trash shows no
+  log-captured lists alike). Both kinds are passive labels. Filter by kind
+  using the status dropdown. Trash shows no
   In Trash pill and Arena tiles no In Arena pill. Before Arena is read, saved decks
   show no presence pill or filter: never infer Not in Arena from a missing read.
+  On the Arena tab, an exact backup shows Changed in Arena when both
+  `arena_modified` values are known and the roster's is newer. Otherwise
+  it shows Backed up. Use the saved revision's `saved_at` in the Arena dialog,
+  since `updated_at` includes notes and collection changes.
+  The ? dialog (`DeckManagerHelp.tsx`) explains the local library first, then
+  freeing a slot or, without direct transfers, log capture and manual import.
+  It stays dismissible during a job. Clear the previous detail on reopening a
+  saved deck or saving a revision so an old list cannot be copied or restored
+  while the new read is pending.
+  Clean up beside ? (`DeckCleanup.tsx`, Saved Locally and loaded Arena with
+  no tile selected) respects the tab filters. GET `/api/deck-manager/cleanup?scope=arena|saved`
+  reads the cached private `_roster` and local database only. `deck_cleanup.preview`
+  compares the latest Arena and tracked play days by deck id with the latest
+  known change (including local changes on Saved). Skip unknown plays, known
+  favorites and pending saved backups. Offer 30/90/180/365 local calendar days,
+  default 180. Sort by last played (oldest first initially) or name in either
+  direction, keeping exclusions by ID. Trash Selected (Local) and Delete Selected
+  (Arena) open a separate confirmation with the same scope label and only the
+  checked decks. Recheck the
+  per-deck keys in the local Trash transaction or against the fresh Arena roster
+  before the first transfer, then compare each archive to its reviewed snapshot.
+  Arena cleanup defaults to `store` without a collection override. Turning off
+  backups requires a distinct `delete_arena` job with `DELETE_WITHOUT_BACKUP`
+  confirmation and cleanup keys. This choice resets each time the dialog opens.
   Moving a deck to Trash opens a recoverable-action confirmation; native Restore
   to Arena (or Add to Arena for text-only revisions) appears as a yellow button
   in the deck dialog header beside Copy deck list and Close, hidden when Arena has the deck.
@@ -2495,15 +2735,20 @@ Primary code paths:
   dialog (`ArenaDeckDetail.tsx`) with the deck's cards from the last roster read:
   `_public_roster` keeps each deck's piles under the private `_cards` key (left out
   of the status poll) and `GET /api/deck-manager/native/deck?id=` names them from
-  that cache without contacting Arena. The tile card is the summary's `DeckTileId`
+  that cache without contacting Arena. Both lists carry `commanders` when
+  present, in pile order. Use the first as tile art and show hover previews
+  beside the colors. `DeckCardLists` puts full commander pictures before the
+  main deck using `useBatchedCardImage`, keeping names available offline.
+  Without a commander the Arena tile card is the summary's `DeckTileId`
   (a GrpId); `DeckArtId` is an *art* id, mapped through
   `CardDatabase.grp_ids_by_art_id` and never used as a card id.
   The top is two rows: tabs with a compact Arena status chip (`ArenaStatusChip`,
   full text in its tooltip; hidden before the first read, when a green
   `deck-manager-load-arena` Load Arena decks button stands alone), a labeled Rescan Arena button
-  (`deck-manager-rescan`, re-reads the roster), Back up all (once Arena is read, on
-  every tab; Capture Arena lists instead when native reads are unavailable) and a
-  ? help button. There is no overflow menu. Then one bar. With nothing ticked
+  (`deck-manager-rescan`, re-reads the roster), Back up all and Back up changes
+  (once Arena is read, on every tab, or Capture Arena lists when native reads are
+  unavailable), Find duplicates and Clean up on Saved and loaded Arena with no
+  selection, and a ? help button. There is no overflow menu. Then one bar. With nothing ticked
   the bar holds, in this order, search (it stops growing at 340px), sort, the deck color
   picker (`ColorSelect`: exact combinations counted from the tab's decks by
   `colorOptions.ts`, filtered in the browser, kept between tabs and read as All colors on
@@ -2519,9 +2764,18 @@ Primary code paths:
   Deck". Arena's Move to
   trash is a `store` job with `trash: true`: `deck_transfers.transfer` trashes the
   saved entry only after the journal records a verified removal.
-  Compare (`DeckCompare.tsx`, pure diff in `ui/src/deckCompare.ts`) needs exactly
-  two selected decks: saved latest revisions on Saved Locally, the last roster read
-  on Arena. A blank-name Arena import sends `rename_if_taken`, and `add_import`
+  Compare (`DeckCompare.tsx`, pure diff in `ui/src/deckCompare.ts`) takes two
+  selected decks from one tab, pinning the revision or Arena read time.
+  Compare revisions in DeckDetail reuses the open list and reads only the other
+  revision, initially the preceding one when available. Keep the notes draft.
+  Find duplicates (`DeckDuplicates.tsx`, GET `/api/deck-manager/duplicates?scope=saved|arena`,
+  `deck_duplicates.py`) runs on demand over the whole tab, ignoring filters.
+  Use current nontrashed revisions or the cached roster. Skip partial lists and
+  unresolved cards. Compare quantities by section and name regardless of printing.
+  Group exact copies even under different deck names. Also show same-name conflicts
+  and the closest earlier list in name order at 90% or more of the larger main
+  deck, counting commanders and companions. No automatic merging or deletion.
+  A blank-name Arena import sends `rename_if_taken`, and `add_import`
   numbers the name past the roster's names (`unique_name`). Saved Locally has a
   collection filter, and its search matches collection names. Arena's deck
   `LastUpdated`/`LastPlayed` attributes (JSON-quoted text, any fraction length,
@@ -2541,10 +2795,10 @@ Primary code paths:
   `DeckModal` closes only with its close button or Esc, never from a click outside it.
   Tile color pips sit under the format line; an Arena tile's star sits left of its
   checkbox. A tile's bottom left shows its record from tracked games
-  (`DeckRecordBadge`: a small table with thin column lines: Ranked and Casual
+  (`DeckRecordBadge`: a small table with Played first, then Ranked and Casual
   (every unranked queue and event) wins–losses and win rate, each only when played;
   Play / Draw win rates from `participants.went_first` (heading in the app's teal
-  `--on-play` / purple `--on-draw`); games Played; a faint "No games logged" when
+  `--on-play` / purple `--on-draw`); a faint "No games logged" when
   never played. The same table (`.deck-record`) shows under the dates in both deck
   dialogs (`deck-record-dialog`) and under each deck in Compare (`CompareSide.record`). Ranked = a queue whose `normalize_match_format` label says
   "(Ranked)", like the deck page's splits. "Casual", not Arena's "Play" queue
@@ -2570,9 +2824,16 @@ Primary code paths:
   `CardDatabase.list_type_indexes` (by id, then by name for pasted lists), which
   places multi-type cards (`Types` "1,2" = Creature, land creatures = Land); the
   analytics `get_card_type_category` keeps its single-code answer. A two-faced
-  card shows its front face's cost (Arena joins a Room's costs). Tags are edited
-  as chips (`TagInput.tsx`): a comma or Enter adds one, and Save includes text not
-  yet added. Local bulk removal supports all saved deck types,
+  card shows its front face's cost (Arena joins a Room's costs). Deck Info
+  edits notes only. Omit tags on save to preserve legacy tags in storage.
+  Search includes commander names and notes (also from a linked Arena backup).
+  The tile tooltip shows the notes or the deck name when empty.
+  `DeckDetail.tsx` keeps a draft and prompts before closing, changing
+  revisions or taking an action that leaves the deck. Route header actions
+  that leave through `leaveDeck` (`DeckEditGuard.beforeLeaving`). Escape on
+  the warning keeps editing. Save and continue waits for a successful write.
+  Only a dirty draft registers a browser `beforeunload` warning.
+  Local bulk removal supports all saved deck types,
   including decks still in Arena. Both bulk Trash and permanent-delete dialogs list
   every selected deck; `/api/deck-manager/remove-selected` validates explicit
   confirmation and applies the entire selection in one transaction. Permanent
@@ -2629,11 +2890,23 @@ Primary code paths:
   Saved decks belong to one named collection or Unsorted. Store jobs take one optional
   top-level `collection_id` (null = Unsorted) that also reassigns an earlier backup. Collection removal moves
   all members (including Trash) to Unsorted; it never deletes decks/revisions.
+  An explicit Arena backup or move that reuses a bound entry returns it from
+  Trash in the same transaction as the backup. Move to trash puts it back in
+  Trash only after verified Arena removal. Log captures never untrash decks.
   `deck_collections.py` owns atomic moves and collection merge mapping; backup merge
   combines equal collection names and gameplay reset preserves memberships.
   Deck Finder passes the saved entry ID to native add so its full native revision
   upgrades the same entry, retaining notes, collection and earlier text revisions.
-  Jobs expose verified step counts for progress bars; connecting stays indeterminate.
+  Back up changes (`backup_changed`, no selections) uses a fresh roster. Skip only
+  active, account-bound current native revisions whose validated snapshot matches
+  exactly, including skins and dates. Use the existing backup batches and cancellation.
+  Jobs expose verified step counts for progress bars. Connecting stays indeterminate.
+  `nativeDeckPolling.ts` keeps one request in flight per visible watcher. While a job
+  runs pause status and ask `/native/job?wait=1&id=...` to wait for completion or 1.5 s.
+  At most four requests wait across tabs. Responses without `waited` use a 700 ms
+  fallback. Keep handlers free of DB handles and Arena calls while waiting.
+  Status `since=<refreshed_at>` suppresses unchanged tiles. Deck Finder asks for
+  `summary=1`. A response with `roster_omitted` keeps existing tiles.
   Deck Manager's status banner shows the bar without the job's detail line (its
   title already names the job; `DeckTransferProgress showDetail={false}`); Deck
   Finder keeps the line. Each job prints cumulative timings to stderr, with the
@@ -2647,6 +2920,13 @@ Primary code paths:
   Arena session can be signed in. It falls back to the server refresh when that
   copy is empty or any deck's cards aren't loaded (`contents_loaded`). Every other
   job starts from a server-refreshed roster, and checks after writes keep it.
+  `deck_native_cards.py` shares a single card reader keyed by file path, mtime and
+  size. Resolve interchangeable names only if counts disagree. Build public
+  rosters outside the job lock, once per report. `createPrepared` returns the
+  refreshed report with the full deck. Check the account, freshness and other
+  deck ids, then verify by fetching the new deck independently. Refuse a bound
+  deck already in Arena before promoting an import draft. A final import archive
+  differing from the verified deck leaves the transfer uncertain for reconciliation.
   After a job that sent a create/delete, closing the attachment calls `refreshscreen`:
   it starts Arena's own `DeckManagerController.Coroutine_LoadDecks(_selectedBucket,
   deckId)` on the open Decks screen, selecting the last created deck (`Guid?` is a
@@ -2658,6 +2938,11 @@ Primary code paths:
   Not-on-Decks failures use the bridge's single `DECKS_SCREEN` message; the job API
   strips Frida's `Error:` prefix and script stack before showing adapter reasons.
   Migration 34 adds `managed_deck_transfers` with one pending intent per account.
+  Migration 52 adds nullable `recovery_archive_json` for Arena cleanup without a
+  retained backup. That removal uses a store intent with empty deck_id/revision_id
+  and a committed, read-back archive in the journal alone. Leave all library
+  entries, revisions and bindings alone. Clear the temporary archive atomically
+  at complete or cancelled, including on reconciliation. Keep it while uncertain.
   Commit/read back exact native archives before any removal; write intents commit
   before single native calls. Interrupted outcomes stop; reconciliation is read-only,
   never a create/delete retry. Pending journals protect their local backups from
@@ -2843,7 +3128,12 @@ Primary code paths:
   Scan collection button starts `POST /api/collection/scan {confirm: true}`
   (format `scan`, always fresh, no export file) and polls the same GET as
   exports. Only one job runs at a time. No fresh scan while in a game,
-  restoring a backup or transferring decks. Tests stub the scanner.
+  restoring a backup or transferring decks. Tests use stubs or synthetic memory.
+  Both jobs use `collection_blocks.py` for anchor searches and a sparse pass
+  over possible id/count pairs. Preserve stride, offset and discovery order
+  for score ties. Progress counts region bytes per pass. Both jobs report
+  duration. Count omitted ids against the aggregated entries' `arena_ids`
+  (including folded ids) for the partial estimate and export warning.
   On macOS the scan runs elevated through osascript: source runs use
   `python -m mtga_tracker.collection_export`, frozen builds run the tracker executable
   with `--collection-scan` (`app.main` routes it before the single-instance guard),
@@ -2918,7 +3208,7 @@ Primary code paths:
   last pgrep/tasklist scan for 30 s, so the tray's 3 s poll does not spawn a process each time.
 - `src/mtga_tracker/deck_downloader_launcher.py`: launches the bundled Deck Finder in a sized
   terminal window via `POST /api/deck-downloader/launch`; frozen builds invoke the same
-  tracker executable with `--deck-finder`. The menu item opens dashboard `#/deckfinder`.
+  tracker executable with `--deck-finder`. The menu item opens dashboard `#/deck-finder`.
 - `src/mtga_deck_downloader/`: the bundled Deck Finder (vendored copy of MTGA-DeckDownloader).
   Treat it as a companion tool: keep its internals as-is except where integration requires.
   Its creator config is `deckfinder_config.json` at the repo top level; its tests live in
@@ -2953,7 +3243,7 @@ venv/bin/python -m mtga_tracker.db_audit --repair
 venv/bin/python -m mtga_tracker.draw_quality --card "Llanowar Elves"
 venv/bin/python -m mtga_tracker.payload_dump "<game_id>"
 
-# Large-history checks (docs/plans/SCALING_LARGE_HISTORIES.md); outputs hold real names, keep out of git
+# Large-history checks (docs/PERFORMANCE.md); outputs hold real names, keep out of git
 venv/bin/python scripts/build_scaled_db.py --factor 10 --out <copy.sqlite3>   # reads the source read-only
 venv/bin/python scripts/dashboard_payloads.py dump --db <copy.sqlite3> --out <dir> [--src <other checkout>/src]
 venv/bin/python scripts/dashboard_payloads.py diff <dir-before> <dir-after>    # must print "0 differ"
@@ -2982,7 +3272,7 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
   GUID — it is what makes newer setups upgrade in place.
 - The release workflow's `manifest` job (tags only, after both builds) writes `latest.json`,
   signs it with the `UPDATE_SIGNING_KEY` secret (Ed25519; the matching public key is
-  embedded in `updater.py`, add a second key before rotating), writes `SHA256SUMS`, and
+  embedded in `updater_manifest.py`, add a second key before rotating), writes `SHA256SUMS`, and
   attaches them to the same draft; the macOS leg also publishes `MTGA-Tracker-<ver>-macos.zip`
   made with `ditto` (plain `zip`/`zipfile` drop symlinks and break the signature). Tags
   containing `-` are prereleases and never become `releases/latest`. Publishing the draft
@@ -3212,7 +3502,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the ids stay `opponents` / `deck-opponents`). The rows: `dashboard._matchup_rows`, in
   the Overview snapshot and the deck payload as `matchups` (UI helpers `ui/src/matchups.ts`):
   one row per (own deck, shown opponent deck by `shown_name_sql`), `opponent_deck` null =
-  "Not named" (sorts last in every view and never opens). Brawl and formats with no
+  "Not named" (last in Decks, opens UnnamedGames). Brawl and formats with no
   `deck_pool` are left out. The Bo3 split (`g1_*`, `later_*`) counts only best-of-three
   matches by the stored `games.game_number` (1 = game 1, above 1 = later), never by
   position in view. Win rates under `LOW_SAMPLE` (5) decided games are faint, in brackets.
@@ -3237,12 +3527,12 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `opponent_color_decks`) and once by shown name and source (`matchup_decks`); while
   `game_derived` rows are still being filled, the games without one are computed in both.
   Overview: one section `#opponents`, titled Matchups, directly after Decks with one nav
-  entry (`nav.ts`; there is no `#matchups` id), `components/OpponentsSection.tsx`. On top the
+  entry (`nav.ts`; there is no `#matchups` id), `components/OpponentsSection.tsx`. The Decks tab shows the
   Most faced, Best matchup and Toughest matchup tiles (`matchupHighlights`, over rows that
   open; Best and Toughest need `HIGHLIGHT_MIN_GAMES` (8) decided games, `DECK_HIGHLIGHT_MIN_GAMES`
   (5) on a deck page, and Toughest is left
-  out when its win rate equals Best's; a tile opens its deck). Then a Decks / Colors /
-  People switch kept in localStorage `tapps.overview.opponentsView` (default Decks). Decks
+  out when its win rate equals Best's; a tile opens its deck). The Decks / Colors /
+  People / Personal Meta switch is kept in localStorage `tapps.overview.opponentsView` (default Decks). Decks
   and Colors are `components/OpponentGrid.tsx`: a row per opponent deck (colour pips, the
   name's source tag from `SOURCE_LABELS`: Meta list / Archetype / Deck type / Deck AI /
   Yours / Renamed) or
@@ -3255,12 +3545,12 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the label column is sticky, 12 rows a page with full pagination, and under the table a
   count line (named rows · games; "Not named" adds games, not rows), a 0–100% legend and a
   note on the tint. Decks groups names by archetype (`groupOpponentNames`, one row per
-  `group`: labelled by its name when it holds one, by the group otherwise; pips of the
-  most-faced name; a tag only when its names share a source) unless the "Group:
+  `group`: labelled by its name when it holds one, by the group otherwise; pips only for
+  shared colours; a tag only when its names share a source) unless the "Group:
   Archetype | Exact name" switch beside the search box (`GroupingSwitch`, localStorage
   `tapps.overview.opponentsGrouping`, default Archetype, shared with the deck page) says
   Exact name; the switch is hidden and names stay exact when the payload has no `group`
-  (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks only. People is the Most-faced
+  (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks and Personal Meta. People is the Most-faced
   opponents table (`top_opponents`: the 50 most faced opponents in view, `dashboard._TOP_OPPONENTS_LIMIT`;
   15 a page with full pagination, `PEOPLE_PAGE_SIZE`, and "The 50 most faced of N opponents" under it) and its All opponents link. An opponent deck (its label, a cell or a
   tile) is a real `<a href>` to its own page, `#/matchup/<name>` (`routes.matchupRouteHash` /
@@ -3331,13 +3621,14 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (partners joined " & ", `commanderNames.commandersFromJoined`): yours vs theirs, each a
   `CardLink` with the hover preview; the opponent page's `games` have a builder of their
   own and do not carry them), `names` (`[{name, games, colors,
-  source, type}]`, most games first) and `decks` (`[{deck_name, games, wins, losses,
+  source, type}]`, most games first, plus wins and losses per variant for multiple names) and `decks` (`[{deck_name, games, wins, losses,
   win_rate}]`, your decks against it by `_matchup_rows`' own-deck name, most games first).
   The header card holds the name, then On the play / On the draw (`HeaderStat`, teal
   `--on-play` / purple `--on-draw` labels, "No games" when empty) and, behind a thin rule,
   the overall rate, record and bar; under an 820 px container the two stats drop under
   the name, under 480 px everything stacks. "Names in this group" follows when `names`
-  holds more than one, then the record cards (`RecordStrip`), a 2×2 block of one layout
+  holds more than one. Each variant links to its exact name with the current
+  filters and shows its colours, games, record and rate. Then come the record cards (`RecordStrip`), a 2×2 block of one layout
   (`CardSummary`: label, rate, "W–L in N games", the `win-rate-track` bar; a bracketed
   rate at the normal colour, smaller; `games` 0 shows a dash over "No games" and no bar):
   Ranked | Casual (`CASUAL_LABEL`, the word Deck Manager's record table and the Stream
@@ -3383,7 +3674,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   `deck-losses-review`, follows it with no nav entry), the same `OpponentsSection` in
   its single-deck mode (`deck` prop): the same tiles, view switch, search, grouping switch,
   notes and grid, over this deck's `matchups` / `matchup_decks` / `opponent_colors`.
-  Views: Decks, Colors, and Commanders only when `faced_commanders` has rows (the table
+  Views: Decks, Colors, Personal Meta with constructed games, and Commanders only when `faced_commanders` has rows (the table
   that sat under Vs Opponent Colors); no People. Decks is `buildSingleDeckGrid`: a Record
   column (the deck's total) and, when the rows hold Bo3 games, Bo3 game 1 / Bo3 games 2–3
   columns (`BO3_GAME_1`, `BO3_LATER_GAMES`, sorted by win rate: `rateColumns`); Colors is
@@ -3477,13 +3768,17 @@ Preserve these behaviors unless the user explicitly changes requirements:
   average, lands of all cards, copies with no known cost counted apart, and the colored symbols
   the costs ask for with shares adding to 100; commander in, sideboard out, a two-faced card by
   its front face). Its readers: the deck page's Mana Curve section (`components/ManaCurveSection.tsx`,
-  `deck-mana-curve`, before Deck List & Card Performance, its own nav entry, styles in
+  `deck-mana-curve`, between Decklist Changes and Land Statistics, its own nav entry, styles in
   `manaCurve.css`; the newest registered list from `deck_export` with the commander added back
   and the page's mana map; each column a button whose hover or focus lists its cards, each with its printed cost (`CurveCardLine.cost`, the front face's), its count on top of its bar, over a count axis with grid lines from `curveAxis(max)`: whole-number ticks, at most five steps), the Deck
   Report's deck list page (`deckPages.deckListModel`: the curve, "Average cost", "Colors your
   spells ask for") and the game report's page-1 "Curve:" line under your deck's name
   (`share/pdf/model.ts` `myCurve`, only with `deck_cards` and costs). The AI Coach's line is the
   Python twin, `ai_prompts.mana_curve_line`: change the bucket rule in both.
+- Keep `DeckDetailPage` and the flat `deckNavItems` list in the same order. Deck Overview
+  (`deck-combat`), Win Rate Trend, Formats and Matchups with the optional losses review
+  come first. Then Combat & Resources, Deck List & Card Performance, Decklist Changes,
+  Mana Curve, Land Statistics, Mulligans, Draw Quality, Turn Timing and Recent Games.
 - The product's display name is **Tapps Tracker** (`ui/src/branding.ts`, `PRODUCT_NAME`);
   the sidebar brand uses the dashboard heading typography, links to the very top of Overview,
   and displays local vector W/U/B/R/G mana symbols rather than upscaled raster icons. Browser
@@ -3544,9 +3839,12 @@ Preserve these behaviors unless the user explicitly changes requirements:
   renamed, hidden per side, deleted or added in Settings; a hidden reason stays on its
   games and is counted, a deleted one comes off its games, and a backup merge brings back
   neither an old name nor a deleted reason. A loss or a win is reviewed when it has a reason, the flag, a
-  note (or a tag not converted yet), or a replay bookmark (state `note`, as a note gives). Wins are never owed: the Wins side counts nothing as left to review and
-  only hands over the wins worth a look. No display name of either player is in
-  `/api/review`.
+  note (or a tag not converted yet), or a nonpending bookmark (state `note`).
+  A live bookmark alone leaves the game unreviewed. A pending mark on
+  an otherwise unreviewed game puts even a quick loss in To review or a
+  quick win in Worth a look. Reviewed this week uses the time the player
+  marked a live bookmark reviewed. Wins are never owed: the Wins side counts nothing as left to review and
+  only hands over the wins worth a look. `/api/review` omits player identity fields. Editable notes can contain typed names.
 - AI calls happen only while Settings → AI is on, and are of two kinds; nothing else calls an
   AI provider.
   **Automatic (Deck AI):** at most ONE identification job per game, only after the game
@@ -3571,6 +3869,13 @@ Preserve these behaviors unless the user explicitly changes requirements:
   size and estimated cost are shown before the click, and the reported usage is logged after.
   A suggested sideboard plan never becomes the player's plan on its own:
   only their click saves it, through `POST /api/sideboard-plans`.
+- The optional monthly limit uses `ai_usage.spending_pause` and the same local calendar
+  month as Settings. Without a limit, skip the check. With one, at or above the limit
+  or without a readable usage log, pause hosted
+  Coach and automatic Deck AI. Local models and saved answers stay available.
+  Estimates carry `spending_pause`, start checks again, and both workers check
+  under `deck_llm.request_slot` through the usage write. Only workers take the lock.
+  A final request can exceed the limit. Unpriced requests have no recorded cost.
 - The AI Coach's answers and usage: a reply is checked before it is saved (turns, cards,
   the decklist, the losses' letters; `ai_replies.py`) and what the check drops is listed
   with it; a page never shows a fact the model wrote where the database has it (a moment's
@@ -3592,6 +3897,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   | Master on, feature off | that feature's section or button gone | no option for that kind | no switch (Game review off) | its own switch | that kind's routes 403 (remove by id or all, and cancel, still answer) |
   | Feature on, no provider | the section explains the feature and links to Settings → AI (the plan's button is that link) | offered when saved answers exist | offered when the game has one | "No API key" tag when on | lists and estimate 200 (`provider_ready: false`); start 409 `no_provider` |
   | Feature on, provider ready | the cost line and the button | offered when saved answers exist | offered when the game has one | its own switch | start 202, or 409 `busy` / 422 refusals |
+  | Hosted spending paused | disabled buttons and Settings link | saved answers available | saved answers available | no request | estimate 200, start 409 `spending_paused` |
 
   The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard,
   and the losses section only with 3 or more losses in scope.
@@ -3890,10 +4196,12 @@ Important tables:
   counted: readers join through `games`. The dashboard never creates them.
 - `replay_bookmarks`: the player's replay bookmarks (migration 48, also in the baseline;
   see `replay_bookmarks.py` above): `id`, `game_id` (indexed), `event_id` + `step` (the
-  anchor), `turn`, `elapsed_seconds`, `note` (NULL for none), `created_at`. In
+  anchor), `turn`, `elapsed_seconds`, `note` (NULL for none), `created_at`.
+  Migration 53 adds `pending` (default 0) and nullable `reviewed_at`. In
   `RESET_TABLES` (they mark moments of games a reset deletes; the Reset page's deleted
   list says so) and `MERGE_SKIP_TABLES` (merged by `merge_bookmarks`). A game delete
-  removes them; any an older build left are never read: readers join through `games`.
+  removes them. Only the current eligible game can be requested before
+  a game row exists. Ghost cleanup drops its bookmarks with its events.
   The dashboard never creates it.
 - `deleted_games`: tombstones of games the player deleted (migration 49, also in the
   baseline; see `game_delete.py` above): `game_id` primary key, `match_id`, `session_id`,
@@ -3948,7 +4256,7 @@ Important tables:
   distinguishes exact `live` rows, exact `recovered_previous_turn_logs` rows restored from
   durable console headers, and `estimated_header_events` historical backfills.
 - `game_events`: the per-game event log. Printed rows (`visible = 1`) are the console
-  lines; recorded games (`games.replay_version = 1`) also carry structured replay fields
+  lines; recorded games (`games.replay_version >= 1`) also carry structured replay fields
   (`event_subtype` kind, `object_id`/`target_object_id` root instance ids, `arena_id`,
   `controller_seat`, zones, `amount`, `payload_json`) and silent replay-only rows
   (`visible = 0`, `game_id` only). Migration 32 makes the session index partial over
@@ -3964,7 +4272,9 @@ Important tables:
   with every console line plus a ~5s idle heartbeat; drives the Live Scoreboard. Stopping the
   tracker calls `mark_live_status_stopped` (rewinds `updated_at`, `in_game=0`) so the
   dashboard flips to off at once; `last_game_json` freezes the final in-game snapshot so the
-  previous game's scoreboard survives reloads until the next game starts. `overlay_json`
+  previous game's scoreboard survives reloads until the next game starts.
+  `bookmarkable` (migration 53) is set only during a tracked game with a game id.
+  `overlay_json`
   persists the library state served by `/api/overlay`; it stays current in untracked modes too.
   The old Qt log
   window is a buried debug fallback (`MTGA_TRACKER_QT_LOG=1`).
@@ -4008,7 +4318,7 @@ Important tables:
   `/api/game/reasons` and `/api/review/reasons` (the Review page's reasons and flags and
   the edits to the reason list; the same guard, 409 without the tables or, for an edit,
   before migration 51),
-  `/api/replay-bookmarks`, `/api/replay-bookmarks/note` and `/api/replay-bookmarks/remove`
+  `/api/replay-bookmarks` and its `/live`, `/review`, `/note` and `/remove` routes
   (replay bookmarks; the same guard, 409 without the table),
   `/api/games/delete`, `/api/decks/delete` and their `/preview` routes (deleting games
   and decks, `game_delete.py`; local-origin JSON of at most 1 MB, 409 without the

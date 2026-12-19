@@ -50,6 +50,7 @@ from PyQt6.QtWidgets import (
 
 from .app import CallbackTextStream, UnifiedLauncher, _update_flags
 from .overlay_launcher import get_manager as get_overlay_manager
+from .post_game_dialog import PostGamePrompts
 from .updater import UpdateBlocked, UpdateError
 from .updater import get_manager as get_update_manager
 from .paths import DATA_DIR, raise_open_file_limit
@@ -152,6 +153,7 @@ def _set_tray_tooltip(tray: QSystemTrayIcon) -> None:
 
 
 class AppSignals(QObject):
+    review_game = pyqtSignal(object)
     log_text = pyqtSignal(str)
     status_changed = pyqtSignal(str)
     overlay_changed = pyqtSignal(dict)
@@ -309,9 +311,14 @@ class MenuBarController(QObject):
             log_path=args.log_path,
             output_stream=self.log_stream,
             status_callback=self.signals.status_changed.emit,
+            review_callback=self.signals.review_game.emit,
             use_colors=True,
             update_flags=_update_flags(args),
         )
+        self.review_prompts = PostGamePrompts(
+            self.launcher.db_path, self.app_icon, self.open_dashboard
+        )
+        self.signals.review_game.connect(self.review_prompts.game_changed)
         self._shutting_down = False
         self._update_state: Optional[str] = None
         self._last_update_status: dict = {}
@@ -348,6 +355,7 @@ class MenuBarController(QObject):
         self.show_log_action = QAction("Live Scoreboard", self)
         self.show_log_action.triggered.connect(self.open_live_log)
         self.menu.addAction(self.show_log_action)
+        self.menu.addAction(self.review_prompts.resume_action)
 
         self.replays_action = QAction("Replays", self)
         self.replays_action.triggered.connect(self.open_replays)
@@ -399,6 +407,9 @@ class MenuBarController(QObject):
         self.settings_action = QAction("Tracker Settings", self)
         self.settings_action.triggered.connect(self.open_settings)
         self.menu.addAction(self.settings_action)
+        self.feedback_action = QAction("Send feedback…", self)
+        self.feedback_action.triggered.connect(lambda: self.open_dashboard("/?feedback=1"))
+        self.menu.addAction(self.feedback_action)
 
         self.menu.addSeparator()
         self.quit_action = QAction("Quit Tapps Tracker", self)

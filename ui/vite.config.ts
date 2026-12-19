@@ -37,7 +37,23 @@ export function manaFontWoff2(): Plugin {
 export default defineConfig({
   plugins: [manaFontWoff2(), react()],
   build: {
-    rollupOptions: {
+    rolldownOptions: {
+      output: {
+        // Bundle the Overview's static imports together instead of making a
+        // request per helper shared with a lazy page. Give React and the OBS
+        // entry first pick so widgets never pull in the dashboard or its CSS.
+        codeSplitting: {
+          groups: [
+            { name: 'runtime', test: /node_modules\/(react|react-dom|scheduler)\//, priority: 3 },
+            { name: 'widget', test: /\/src\/stream\/StreamApp\.tsx$/, priority: 2, entriesAware: true },
+            { name: 'dashboard', test: /\/src\/App\.tsx$/, priority: 1 },
+          ],
+        },
+        // Entries-aware names otherwise include every page using the helper.
+        chunkFileNames: (chunk) => chunk.name.startsWith('widget~')
+          ? 'assets/widget-[hash].js'
+          : 'assets/[name]-[hash].js',
+      },
       // stream.html is the Stream Kit: OBS browser-source widgets, a separate
       // page with no app shell and a transparent background.
       input: {

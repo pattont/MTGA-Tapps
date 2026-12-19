@@ -1853,6 +1853,74 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   font-weight: 700;
 }
 
+.op-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1px;
+  overflow: hidden;
+  flex: none;
+  justify-content: space-evenly;
+  margin-top: 0.55em;
+  padding: 0.4em 0;
+  border-block: 1px solid rgb(255 255 255 / 16%);
+  font-variant-numeric: tabular-nums;
+}
+
+.op-stats > div {
+  position: relative;
+  flex: 1 0 auto;
+  padding-inline: 0.22em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* A divider occupies the gap. At the start of a wrapped row it clips away. */
+.op-stats > div + div::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -1px;
+  border-left: 1px solid rgb(255 255 255 / 16%);
+}
+
+.op-stats span {
+  display: block;
+  color: var(--sk-muted);
+  font-size: 0.66em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.op-stats small {
+  color: var(--sk-muted);
+  font-size: 0.75em;
+}
+
+.op-games {
+  display: flex;
+  flex: none;
+  gap: 0.3em;
+  margin-top: 0.5em;
+}
+.op-games button {
+  flex: 1;
+  padding: 0.38em 0;
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--sk-muted);
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 0.35em;
+  background: rgb(255 255 255 / 4%);
+  cursor: pointer;
+}
+.op-games button:hover { color: var(--sk-text); }
+.op-games button[aria-pressed="true"] {
+  color: var(--sk-gold);
+  border-color: currentColor;
+}
+.op-stats [data-stat="graveyard"] small { font-size: 0.69em; }
+
 .op-list-frame {
   display: flex;
   flex: 1 1 auto;
@@ -1882,6 +1950,12 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+.op-history .op-group-label {
+  color: var(--sk-text);
+  background: rgb(255 255 255 / 9%);
+  padding: 0.4em 0.55em;
 }
 
 .op-group ul {

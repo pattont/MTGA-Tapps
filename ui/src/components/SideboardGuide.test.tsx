@@ -82,6 +82,7 @@ function savedPlan(overrides: Partial<SideboardPlan> = {}): SideboardPlan {
 }
 
 interface AiServer {
+  pause?: string;
   status: AiReviewStatus;
   reviews: AiSideboardReview[];
   /** What the next list read gives (after a job finished). */
@@ -214,7 +215,7 @@ function aiRoute(url: URL, init?: RequestInit): Response {
     if (!ai.status.features.sideboard) return json({ error: 'off' }, 403);
     return json({ ready: true, reviews: ai.reviews, images: {} });
   }
-  if (url.pathname === '/api/ai-review/estimate') return json(ESTIMATE);
+  if (url.pathname === '/api/ai-review/estimate') return json({ ...ESTIMATE, spending_pause: ai.pause });
   if (url.pathname === '/api/ai-review/start') {
     ai.started.push(body);
     return json({ id: 'job-1', kind: 'sideboard', state: 'running', step: 'sending', elapsed: 0, tokens_sent: 2500, chars_received: 0, provider: 'openai', provider_label: 'OpenAI', model: 'gpt-6-luna', local: false, error: null, error_code: null, error_hint: null, review: null, game_id: null }, 202);
@@ -404,6 +405,13 @@ describe('SideboardGuide', () => {
   });
 
   describe('the AI suggestion', () => {
+    it('pauses suggestions at the monthly limit', async () => {
+      server.ai = { status: aiStatus(), reviews: [], started: [], pause: 'Hosted AI paused.' };
+      open();
+      expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '✦ Suggest a plan' })).toBeDisabled();
+    });
+
     it('offers it with its cost before the click, and starts it for this deck and opponent', async () => {
       server.ai = { status: aiStatus(), reviews: [], after: [suggestion()], started: [] };
       open();

@@ -1,9 +1,15 @@
+import type { ComponentChildren } from 'preact';
 import cardMark from '../icons/card-mark.svg';
-import { deckTone, landDanger, showsLibrary } from '../model';
+import { deckTone } from '../model';
 import type { Link, OverlayPayload } from '../types';
 import { Chevron, Gear } from './Icons';
 
+import { RailCells } from './RailCells';
+import type { BarPillId } from '../barModel';
+
 interface Props {
+  bookmark?: ComponentChildren;
+  order?: BarPillId[];
   payload: OverlayPayload | null;
   link: Link;
   dock: 'left' | 'right' | 'float';
@@ -15,14 +21,9 @@ interface Props {
 
 export { deckTone };
 
-/** The 44px rail: icon (drag handle), then Turn / Land / Deck as label-over-value
- *  cells at one size, the open-panel arrow, and the gear. */
-export function Rail({ payload, link, dock, landsInPlay, onOpenPanel, onOpenSettings, onDragStart }: Props) {
-  const state = payload?.state ?? null;
-  const active = showsLibrary(state);
+/** The logo, panel arrow and gear stay accessible even with all stats hidden. */
+export function Rail({ order = ['turn', 'land', 'library'], payload, link, dock, landsInPlay, onOpenPanel, onOpenSettings, onDragStart, bookmark }: Props) {
   const offline = link !== 'online' || payload?.tracker.state === 'offline';
-  const danger = state && active ? landDanger(state, landsInPlay) : false;
-  const tone = active && state ? deckTone(state.library_size, state.deck_size) : 'ok';
   return (
     <div class="rail" role="group" aria-label="Tapps Tracker">
       {/* The tracker link has no indicator while it works. When it does not,
@@ -35,43 +36,9 @@ export function Rail({ payload, link, dock, landsInPlay, onOpenPanel, onOpenSett
           </i>
         ) : null}
       </span>
+      <RailCells order={order} payload={payload} landsInPlay={landsInPlay} />
       <div class="sep" />
-      <div class="cell">
-        <span class="k">Turn</span>
-        <span class="v">{active && state?.turn_number ? state.turn_number : '—'}</span>
-      </div>
-      <div class="sep" />
-      <div class="cell" aria-label="Chance of a land on the next draw">
-        <span class="k">Land</span>
-        <span class={`v land${danger ? ' danger' : ''}`}>
-          {active && state ? (
-            <>
-              {Math.round(state.land_odds['1'])}
-              <span class="of">%</span>
-            </>
-          ) : (
-            '—'
-          )}
-        </span>
-      </div>
-      <div class="sep" />
-      <div class="cell" aria-label="Library">
-        <span class="k">Deck</span>
-        <span class={`v lib${active && state && state.deck_size >= 100 ? ' wide' : ''}`}>
-          {active && state ? (
-            <>
-              <b>{state.library_size}</b>
-              <span class="of">/{state.deck_size}</span>
-            </>
-          ) : (
-            '—'
-          )}
-        </span>
-        <span class={`bar ${tone}`}>
-          <i style={{ width: active && state && state.deck_size > 0 ? `${(100 * state.library_size) / state.deck_size}%` : '0%' }} />
-        </span>
-      </div>
-      <div class="sep" />
+      {bookmark}
       {/* Points the way the panel opens: toward the board, away from the docked edge. */}
       <button type="button" class="open" onClick={onOpenPanel} title="Open the deck panel" aria-label="Open the deck panel">
         <Chevron dir={dock === 'left' ? 'right' : 'left'} />

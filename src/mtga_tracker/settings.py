@@ -53,6 +53,7 @@ MIN_LIVE_LOG_WIDTH = 820
 MIN_LIVE_LOG_HEIGHT = 560
 MAX_LIVE_LOG_WIDTH = 4096
 MAX_LIVE_LOG_HEIGHT = 2160
+DEFAULT_POST_GAME_REVIEW = True
 DEFAULT_START_AT_LOGIN = False
 DEFAULT_OPEN_DASHBOARD_ON_LAUNCH = True
 DEFAULT_UPDATE_CHECK = True
@@ -307,6 +308,19 @@ def tracked_modes(path: Optional[Path] = None) -> Dict[str, bool]:
         value = section.get(key)
         modes[key] = value if isinstance(value, bool) else default
     return modes
+
+
+def post_game_review_enabled() -> bool:
+    return _boolean(
+        read_settings_section("review").get("post_game"), default=DEFAULT_POST_GAME_REVIEW
+    )
+
+
+def save_post_game_review(enabled: Any) -> bool:
+    if not isinstance(enabled, bool):
+        raise ValueError("'enabled' must be a boolean")
+    merge_settings_section("review", {"post_game": enabled})
+    return enabled
 
 
 def save_tracked_modes(changes: Any, path: Optional[Path] = None) -> Dict[str, bool]:

@@ -435,6 +435,7 @@ class AnalyticsStore:
                 session_id TEXT,
                 updated_at TEXT NOT NULL,
                 in_game INTEGER NOT NULL DEFAULT 0,
+                bookmarkable INTEGER,
                 match_id TEXT,
                 game_id TEXT,
                 format TEXT,
@@ -844,6 +845,8 @@ class AnalyticsStore:
             (49, AnalyticsStore._migrate_v49_deleted_games),
             # 50 is held for the Drafts tables (docs/plans/DRAFTS.md).
             (51, AnalyticsStore._migrate_v51_review_reason_edits),
+            (52, AnalyticsStore._migrate_v52_deck_cleanup),
+            (53, AnalyticsStore._migrate_v53_live_bookmarks),
         )
 
     @staticmethod
@@ -1418,6 +1421,22 @@ class AnalyticsStore:
                 created_at TEXT NOT NULL
             )
             """
+        )
+
+    @staticmethod
+    def _migrate_v53_live_bookmarks(conn: sqlite3.Connection) -> None:
+        """Older bookmarks already count as reviewed, older trackers never opt in."""
+        AnalyticsStore.ensure_table_column(conn, "live_status", "bookmarkable", "INTEGER")
+        AnalyticsStore.ensure_table_column(
+            conn, "replay_bookmarks", "pending", "INTEGER NOT NULL DEFAULT 0"
+        )
+        AnalyticsStore.ensure_table_column(conn, "replay_bookmarks", "reviewed_at", "TEXT")
+
+    @staticmethod
+    def _migrate_v52_deck_cleanup(conn: sqlite3.Connection) -> None:
+        """Temporary recovery data while an Arena deletion is unverified."""
+        AnalyticsStore.ensure_table_column(
+            conn, "managed_deck_transfers", "recovery_archive_json", "TEXT"
         )
 
     @staticmethod
@@ -3468,6 +3487,7 @@ class AnalyticsStore:
         "session_id",
         "updated_at",
         "in_game",
+        "bookmarkable",
         "match_id",
         "game_id",
         "format",

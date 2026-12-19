@@ -233,7 +233,7 @@ function RecapBody({
         </section>
       ) : null}
 
-      {marks.ready && marks.bookmarks.length ? (
+      {marks.ready && (marks.bookmarks.length > 0 || marks.removed || marks.error) ? (
         <section className="review-gd-section" aria-labelledby="review-gd-bookmarks">
           <h4 id="review-gd-bookmarks">Your bookmarks</h4>
           {/* The player's own notes, shown as the page shows their note. Open in replay opens a new tab. */}
@@ -243,7 +243,11 @@ function RecapBody({
             newTab
             replayAvailable={replayState(loss.replay) !== 'unavailable'}
             returnHash={returnHash}
+            onReview={(bookmark) => void marks.review(bookmark)}
+            onRemove={(bookmark) => void marks.remove(bookmark).catch(() => undefined)}
           />
+          {marks.removed ? <p role="status">Bookmark removed. <button className="bookmark-undo" type="button" onClick={() => void marks.undo()}>Undo</button></p> : null}
+          {marks.error ? <p role="alert">{marks.error}</p> : null}
         </section>
       ) : null}
 

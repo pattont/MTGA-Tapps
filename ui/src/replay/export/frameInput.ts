@@ -18,7 +18,7 @@ import { sceneArrows, seatAnchor, sleeveNeon } from '../scene/arrows';
 import type { ArrowEnd } from '../scene/arrows';
 import { sceneLabels, seatNumber } from '../scene/labels';
 import type { MotionRegistry } from '../scene/motionRegistry';
-import { handOccluders, isCovered, projectToScreen } from '../scene/projection';
+import { handOccluders, isCovered, projectLabel, projectToScreen } from '../scene/projection';
 import type { ScreenPoint } from '../scene/projection';
 import { STACK_KIND_LABELS, effectExits, foldResolved, stackView } from '../scene/stackView';
 import type { TextureStore } from '../scene/textureStore';
@@ -74,9 +74,9 @@ export function buildFrameInput(
       y = y * registry.stretchOf(label.obj) + pose.y;
       z += pose.z;
     }
-    const p = projectToScreen(camera, x, y, z, w, h, point);
+    const p = projectLabel(label, camera, x, y, z, w, h, point);
     if (!p.visible || isCovered(p.x, p.y, p.depth ?? 0, label.obj, occluders)) continue;
-    labels.push({ x: p.x, y: p.y, text: label.text, tone: label.tone, emphasis: label.emphasis });
+    labels.push({ x: p.x, y: p.y, text: label.text, tone: label.tone, emphasis: label.emphasis, abilities: label.abilities });
   }
 
   const stackItem = (item: ReturnType<typeof stackView>[number]): FrameStackItem => ({

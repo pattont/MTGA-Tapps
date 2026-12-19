@@ -1,4 +1,4 @@
-"""Replay capture: structured ``game_events`` rows (replay_version = 1).
+"""Replay capture: structured ``game_events`` rows (replay_version >= 1).
 
 Minimal GameStateMessage payloads in the style of
 tests/test_tracker_combat_winner.py, plus one scripted synthetic game that is
@@ -968,6 +968,43 @@ def obj(iid: int, grp: int, owner: int, zone: int, **extra):
         out["toughness"] = {"value": PT[grp][1]}
     out.update(extra)
     return out
+
+
+def test_battlefield_ability_changes_follow_root_and_expire(tmp_path):
+    tracker = started_tracker(tmp_path)
+
+    def creature(*ids):
+        abilities = [{"id": 500 + i, "grpId": k} for i, k in enumerate(ids)]
+        return obj(230, 1004, P, BF, uniqueAbilities=abilities)
+
+    tracker._handle_event(
+        message(oic(220, 230), zt(230, HAND[P], BF, "Put"), objects=[creature(3, 15)])
+    )
+    for current in [
+        creature(15, 3, 3),
+        creature(3, 15, 104),
+        creature(3, 10, 15, 104),
+        {"instanceId": 230, "zoneId": BF, "cardTypes": ["CardType_Creature"]},
+        creature(None),
+        obj(230, 1004, P, BF, abilities=[3, 15]),
+        obj(230, 1004, P, BF),
+    ]:
+        tracker._handle_event(message(objects=[current]))
+    tracker._handle_event(
+        message(zt(230, BF, GY[P], "Destroy"), objects=[obj(230, 1004, P, GY[P])])
+    )
+    tracker._handle_event(message(zt(230, GY[P], BF, "Put"), objects=[creature()]))
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    entries = [r for r in rows if r["zone_to"] == "battlefield"]
+    assert [r["payload"]["ability_ids"] for r in entries] == [[3, 15], []]
+    changes = [r for r in rows if r["event_subtype"] == "abilities"]
+    assert all(r["object_id"] == 220 and r["visible"] == 0 for r in changes)
+    assert [r["payload"]["ability_ids"] for r in changes] == [
+        [3, 15, 104],
+        [3, 10, 15, 104],
+        [3, 15],
+        [],
+    ]
 
 
 def test_countered_spell_records_stack_countered_then_graveyard_move(tmp_path):

@@ -26,6 +26,8 @@ DEFAULTS: Dict[str, Any] = {
     "losses_review": True,
     "local_context_tokens": 4096,
     "local_timeout_seconds": 600,
+    # Shared by all hosted keys. A key change must never reset a chosen budget.
+    "monthly_limit_cents": None,
 }
 # No price switch: the master switch stops the price lookup (ai_prices).
 FEATURE_KEYS = {"game": "game_review", "sideboard": "sideboard_plan", "losses": "losses_review"}
@@ -37,6 +39,8 @@ _CHOICES = {"local_context_tokens": CONTEXT_CHOICES, "local_timeout_seconds": TI
 
 
 def _valid(key: str, value: Any) -> bool:
+    if key == "monthly_limit_cents":
+        return value is None or (type(value) is int and 0 <= value <= 99_999_999)
     if key in _BOOLEAN_KEYS:
         return isinstance(value, bool)
     if key in _CHOICES:
@@ -66,6 +70,8 @@ def save(changes: Dict[str, Any], path: Optional[Path] = None) -> Dict[str, Any]
         if key not in DEFAULTS:
             raise ValueError(f"Unknown AI setting {key!r}")
         if not _valid(key, value):
+            if key == "monthly_limit_cents":
+                raise ValueError("Enter the monthly limit in whole cents from 0 to 99,999,999")
             if key in _CHOICES:
                 choices = ", ".join(str(choice) for choice in _CHOICES[key])
                 raise ValueError(f"{key!r} must be one of {choices}")
@@ -90,10 +96,12 @@ def feature_enabled(kind: str, path: Optional[Path] = None) -> bool:
 
 def restore_defaults(path: Optional[Path] = None) -> None:
     """Restore defaults' "AI" step: the review switches back on and the local
-    limits back to 4,096 tokens and 600 s. The master switch is a consent
-    choice and is not changed; nor are the key, provider or models."""
+    limits back to 4,096 tokens and 600 s. Keep the master switch, spending
+    limit, key, provider and models."""
     from .settings import merge_settings_section
 
     merge_settings_section(
-        SECTION, {key: value for key, value in DEFAULTS.items() if key != "enabled"}, path
+        SECTION,
+        {k: v for k, v in DEFAULTS.items() if k not in ("enabled", "monthly_limit_cents")},
+        path,
     )

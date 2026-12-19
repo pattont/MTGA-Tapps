@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from PyQt6.QtGui import QImage
 
 from mtga_tracker import menu_app
@@ -218,7 +219,8 @@ def test_newest_finished_game_id_tolerates_a_database_without_games(tmp_path):
     assert menu_app.newest_finished_game_id(db_path) is None
 
 
-def test_tray_update_item_mirrors_the_updater(monkeypatch, tmp_path):
+@pytest.fixture
+def tray_controller(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     from PyQt6.QtWidgets import QApplication
@@ -236,7 +238,18 @@ def test_tray_update_item_mirrors_the_updater(monkeypatch, tmp_path):
         updated_from=None,
         update_failed=None,
     )
-    controller = menu_app.MenuBarController(application, args)
+    return menu_app.MenuBarController(application, args)
+
+
+def test_tray_feedback_opens_dashboard_dialog(tray_controller, monkeypatch):
+    opened = []
+    monkeypatch.setattr(tray_controller, "open_dashboard", opened.append)
+    tray_controller.feedback_action.trigger()
+    assert opened == ["/?feedback=1"]
+
+
+def test_tray_update_item_mirrors_the_updater(tray_controller, monkeypatch):
+    controller = tray_controller
     messages = []
     monkeypatch.setattr(controller.tray, "showMessage", lambda *a: messages.append(a[1]))
     action = controller.update_action
@@ -336,3 +349,174 @@ def test_ctrl_c_handler_is_skipped_in_frozen_builds(monkeypatch):
     monkeypatch.setattr(menu_app.sys, "frozen", True, raising=False)
     assert menu_app._install_ctrl_c_quit(application) is None
     assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def test_desktop_game_review_queued_from_tracker_and_saved_once(monkeypatch, tmp_path):
+    from threading import Thread
+
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import QApplication, QPushButton, QScrollArea
+
+    from mtga_tracker import post_game_review, settings
+    from tests.test_review import _db, _g
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    db = _db(tmp_path, [_g(key, "2026-12-01T10:00:00") for key in "abcd"])
+    signals = menu_app.AppSignals()
+    opened = []
+    prompts = menu_app.PostGamePrompts(db, QIcon(), opened.append)
+    signals.review_game.connect(prompts.game_changed)
+    worker = Thread(target=signals.review_game.emit, args=("a",))
+    worker.start()
+    worker.join()
+    assert prompts.current is None
+    app.processEvents()
+    dialog = prompts.current
+    assert dialog.isVisible() and not dialog.isModal()
+    assert dialog.windowFlags() & Qt.WindowType.FramelessWindowHint
+    assert dialog.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    assert dialog.findChild(QScrollArea).horizontalScrollBar().maximum() == 0
+    assert not dialog.save_button.isEnabled()
+    dialog.chips["Bad keep"].click()
+    dialog.note.setPlainText("Should have mulliganed.")
+    dialog.findChild(QPushButton, "settings").click()
+    assert opened == ["/#/settings?section=settings-post-game-review"]
+    assert dialog.isVisible() and not dialog.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+    dialog.save_button.click()
+    assert not dialog.isVisible()
+    saved = post_game_review.load(db, "a")
+    assert saved.picked == {"Bad keep"} and saved.note == "Should have mulliganed."
+    prompts.game_changed("a")
+    assert not prompts.current.isVisible()
+
+    settings.save_post_game_review(False)
+    prompts.game_changed("b")
+    assert prompts.current is None
+    settings.save_post_game_review(True)
+    prompts.game_changed("c")
+    untouched = prompts.current
+    prompts.game_changed(None)
+    assert not untouched.isVisible()
+    prompts.game_changed("d")
+    draft = prompts.current
+    draft.note.setPlainText("Draft")
+    prompts.game_changed(None)
+    assert not draft.isVisible() and prompts.resume_action.isVisible()
+    prompts.resume_action.trigger()
+    assert draft.isVisible() and draft.note.toPlainText() == "Draft"
+    assert not prompts.resume_action.isVisible()
+    draft.findChild(QPushButton, "close").click()
+    assert not draft.isVisible()
+    assert not prompts.drafts
+    assert not post_game_review.load(db, "d").note
+
+
+def test_post_game_deck_editor_saves_only_explicit_corrections(monkeypatch, tmp_path):
+    import sqlite3
+
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import QApplication, QLabel
+
+    from mtga_tracker import post_game_review
+    from tests.test_review import _db, _g
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    deck = "Golgari Midrange (My version)"
+    db = _db(tmp_path, [_g(key, "2026-12-01T10:00:00", deck=deck) for key in "abc"])
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO cards (id, name, first_seen_at, color_identity) "
+            "VALUES (1, 'Overgrown Tomb', '2026-12-01', 'BG')"
+        )
+        conn.execute(
+            "INSERT INTO game_deck_cards (game_id, participant_id, card_id, arena_id, "
+            "display_name, type_category, deck_zone, quantity) "
+            "VALUES ('a', 'p-a', 1, 1, 'Overgrown Tomb', 'Land', 'deck', 4)"
+        )
+    prompts = menu_app.PostGamePrompts(db, QIcon(), lambda _: None)
+    prompts.game_changed("a")
+    app.processEvents()
+    dialog = prompts.current
+    editor = dialog.opponent
+
+    def visible_colors(dialog, name):
+        return [
+            pip.accessibleName() for pip in dialog.findChildren(QLabel, name) if pip.isVisible()
+        ]
+
+    assert dialog.findChild(QLabel, "deckName").text() == deck
+    assert dialog.findChild(QLabel, "you").height() == dialog.findChild(QLabel, "them").height()
+    assert editor.change.accessibleName() == "Edit opponent deck" and not editor.change.text()
+    assert not editor.change.icon().isNull()
+    assert visible_colors(dialog, "deckColor") == ["Black", "Green"]
+    assert visible_colors(dialog, "opponentColor") == ["White", "Blue"]
+    assert editor.preview.text() == "Azorius Lifegain"
+    editor.change.click()
+    assert editor.kind.selectedText() == "Lifegain"
+    assert not dialog.save_button.isEnabled()
+    editor.kind.setText("Control")
+    assert dialog.save_button.isEnabled()
+    editor.change.click()
+    assert not dialog.save_button.isEnabled()
+    dialog.note.setPlainText("Kept a slow hand")
+    dialog.save_button.click()
+    assert post_game_review.load(db, "a").opponent.user_name is None
+
+    prompts.game_changed("b")
+    dialog = prompts.current
+    assert not visible_colors(dialog, "deckColor")
+    dialog.opponent.change.click()
+    dialog.opponent.kind.setText("Tempo")
+    dialog.reject()
+    assert post_game_review.load(db, "b").opponent.user_name is None
+
+    prompts.game_changed("c")
+    dialog = prompts.current
+    editor = dialog.opponent
+    editor.change.click()
+    editor.colors["W"].click()
+    editor.kind.setText("Tempo")
+    assert editor.preview.text() == "Mono-Blue Tempo"
+    assert visible_colors(dialog, "opponentColor") == ["Blue"]
+    assert dialog.save_button.isEnabled()
+    dialog.save_button.click()
+    assert not dialog.isVisible()
+    assert post_game_review.load(db, "c").opponent.user_name == "Mono-Blue Tempo"
+
+
+def test_game_review_uses_arena_display_and_keeps_dialog_inside_it(monkeypatch):
+    from types import SimpleNamespace
+    from PyQt6.QtCore import QPoint, QRect, QSize
+    from mtga_tracker import arena_window
+
+    def screen(rect, scale):
+        return SimpleNamespace(
+            geometry=lambda: rect, availableGeometry=lambda: rect, devicePixelRatio=lambda: scale
+        )
+
+    primary = screen(QRect(0, 0, 1920, 1080), 1)
+    retina = screen(QRect(-1440, -200, 1440, 900), 2)
+    gui = SimpleNamespace(platformName=lambda: "cocoa", screens=lambda: [primary, retina])
+    monkeypatch.setattr(arena_window, "QGuiApplication", gui)
+    window = QRect(-1400, -120, 1000, 700)
+    monkeypatch.setattr(arena_window, "_mac_bounds", lambda: window)
+    area, center = arena_window.placement()
+    assert area == retina.geometry() and center == window.center()
+    size = QSize(564, 560)
+    assert QRect(arena_window.centered(area, center, size), size).center() == center
+    assert arena_window.centered(area, area.topLeft(), size) == area.topLeft()
+    assert (
+        QRect(arena_window.centered(area, area.bottomRight(), size), size).bottomRight()
+        == area.bottomRight()
+    )
+    window = retina.geometry()
+    assert arena_window.placement() == (window, window.center())
+    # Windows preserves the monitor's native origin but scales its local coordinates.
+    secondary = screen(QRect(1920, 0, 1280, 720), 1.5)
+    gui.platformName = lambda: "windows"
+    gui.screens = lambda: [primary, secondary]
+    monkeypatch.setattr(arena_window, "_windows_bounds", lambda: QRect(2070, 30, 1500, 900))
+    assert arena_window.placement() == (secondary.geometry(), QPoint(2519, 319))

@@ -117,8 +117,8 @@ function applyMove(draft: BoardDraft, event: MoveEvent): void {
     zone: event.to,
     tapped: stays ? prev.tapped : false,
     counters: stays ? prev.counters : {},
-    power: stays ? prev.power : null,
-    toughness: stays ? prev.toughness : null,
+    power: event.to === 'battlefield' ? (event.power ?? (stays ? prev.power : null)) : null,
+    toughness: event.to === 'battlefield' ? (event.toughness ?? (stays ? prev.toughness : null)) : null,
     attachedTo: stays ? prev.attachedTo : null,
     exiledWith: event.to === 'exile' ? (event.with ?? null) : null,
     fromHand: event.to === 'exile' && event.from === 'hand',
@@ -127,6 +127,7 @@ function applyMove(draft: BoardDraft, event: MoveEvent): void {
     inferred: event.inferred || (event.reason !== 'token_create' && (prev?.inferred ?? false)),
     revealedAt: prev?.revealedAt ?? (card ? event.seq : null),
     ...(chosen ? { chosen } : {}),
+    abilities: event.to === 'battlefield' ? (event.abilities ?? (stays ? prev.abilities : undefined)) : undefined,
     ...(stays && prev.sick ? { sick: true } : {}),
   };
   draft.set(next);
@@ -295,6 +296,9 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
       }
       break;
     }
+    case 'abilities':
+      if (draft.get(event.obj)?.zone === 'battlefield') draft.update(event.obj, { abilities: event.abilities });
+      break;
     case 'counter': {
       const current = draft.get(event.obj);
       if (!current) break;
@@ -315,6 +319,8 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
       draft.update(event.obj, {
         card: event.card,
         faceDown: event.face_down,
+        power: event.power ?? null,
+        toughness: event.toughness ?? null,
         revealedAt: draft.get(event.obj)?.revealedAt ?? event.seq,
       });
       break;

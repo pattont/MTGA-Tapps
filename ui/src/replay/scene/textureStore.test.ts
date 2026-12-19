@@ -32,6 +32,25 @@ describe('TextureStore', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it('waits only for the selected clip faces, and can cancel before another load finishes', async () => {
+    const { pending, loadImage } = deferred();
+    const store = new TextureStore(cards, { loadImage, maxConcurrent: 2, queue: new ImageQueue({ resolve: async (u) => u }) });
+    store.request(new Map([['a1', 1]]));
+    const abort = new AbortController();
+    const done = vi.fn();
+    const waiting = store.prepareExport(new Set(['a2', UNKNOWN_CARD]), abort.signal).then(done);
+    await flush();
+    expect(done).not.toHaveBeenCalled();
+    pending.get(cards.a2.image_url!)!(document.createElement('canvas'));
+    await waiting;
+    expect(store.inFlight).toBe(1);
+    const cancelled = store.prepareExport(new Set(['a1']), abort.signal);
+    abort.abort();
+    await cancelled;
+    expect(store.inFlight).toBe(1);
+    store.dispose();
+  });
+
   it('loads visible cards first and caps concurrent image loads', async () => {
     const { pending, loadImage } = deferred();
     const store = new TextureStore(cards, { loadImage, maxConcurrent: 2, queue: new ImageQueue({ resolve: async (u) => u }) });

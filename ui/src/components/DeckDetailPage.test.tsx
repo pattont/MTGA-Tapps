@@ -91,6 +91,19 @@ describe('DeckDetailPage matchups', () => {
     return rendered;
   }
 
+  it('keeps the deck sections and sidebar in the same order', async () => {
+    await renderPage();
+    const order = [
+      'deck-combat', 'deck-trend', 'deck-formats', 'deck-opponents',
+      'deck-interaction', 'deck-cards', 'deck-versions', 'deck-mana-curve',
+      'deck-lands', 'deck-mulligans', 'deck-draw-quality',
+      'deck-turn-timing', 'deck-games',
+    ];
+    expect(screen.getByRole('heading', { name: 'Deck Overview' })).toBeInTheDocument();
+    expect([...document.querySelectorAll('section.dashboard-section')].map(section => section.id)).toEqual(order);
+    expect(deckNavItems.filter(item => !item.route).map(item => item.id)).toEqual(order);
+  });
+
   it('has one Matchups section, and no Vs Opponent Colors section', async () => {
     await renderPage();
     const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
@@ -274,7 +287,7 @@ describe('DeckDetailPage mana curve', () => {
     window.history.replaceState(null, '', '#');
   });
 
-  it('sits before the deck list, from the newest list and the payload’s costs, the sideboard left out', async () => {
+  it('uses the newest main deck and the payload’s costs, leaving the sideboard out', async () => {
     fetchDetail.mockResolvedValue({
       ...DETAIL,
       deck_export: {
@@ -299,10 +312,6 @@ describe('DeckDetailPage mana curve', () => {
       await Promise.resolve();
     });
     await screen.findByRole('heading', { name: 'Mana Curve' });
-    const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
-    expect(sections[sections.indexOf('deck-cards') - 1]).toBe('deck-mana-curve');
-    const ids = deckNavItems.map((item) => item.id);
-    expect(ids[ids.indexOf('deck-cards') - 1]).toBe('deck-mana-curve');
     const items = within(screen.getByRole('list', { name: 'Mana curve' })).getAllByRole('listitem');
     expect(items[1]).toHaveTextContent('1 mana: 2 cards (0 creatures, 2 other)');
     expect(items[2]).toHaveTextContent('2 mana: 4 cards (4 creatures, 0 other)');

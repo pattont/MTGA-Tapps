@@ -79,7 +79,6 @@ impl Pane {
 /// Preview owns only temporary presentation state. Preferences and live data stay separate.
 #[derive(Debug, Clone, Copy)]
 struct Preview {
-    until: std::time::Instant,
     deck: Layout,
     opponent: Layout,
     hidden: bool,
@@ -146,13 +145,11 @@ impl Runtime {
 
     fn set_preview(&mut self, start: bool, settings: &Settings) {
         if start {
-            let until = std::time::Instant::now() + Duration::from_secs(60);
-            if let Some(preview) = self.preview.as_mut() {
-                preview.until = until;
+            if self.preview.is_some() {
                 return;
             }
             self.preview = Some(Preview {
-                until, deck: self.deck.layout, opponent: self.opponent.layout, hidden: self.hidden_by_user,
+                deck: self.deck.layout, opponent: self.opponent.layout, hidden: self.hidden_by_user,
             });
             self.hidden_by_user = false;
             self.deck.layout = Layout::Rail;
@@ -162,10 +159,6 @@ impl Runtime {
             self.deck.layout = if settings.deck_panel { saved.deck } else { Layout::Rail };
             self.opponent.layout = if settings.opponent_panel && self.opponent_live { saved.opponent } else { Layout::Rail };
         }
-    }
-
-    fn preview_finished(&self, frontmost: bool, now: std::time::Instant) -> bool {
-        self.preview.is_some_and(|sample| frontmost || now >= sample.until)
     }
 
     /// Shown or hidden, per window. The opponent window also needs its
@@ -225,6 +218,7 @@ struct PaneRuntime {
     /// folded away under the cursor (game end, return timer): the cursor has
     /// to leave the rail once first, or it would spring back open.
     rail_hover_armed: bool,
+    bookmark_interaction: bool,
 }
 
 impl Default for PaneRuntime {
@@ -240,6 +234,7 @@ impl Default for PaneRuntime {
             cursor_on_overlay: false,
             click_through: None,
             rail_hover_armed: true,
+            bookmark_interaction: false,
         }
     }
 }
@@ -287,7 +282,10 @@ struct PanePrefs {
 fn pane_prefs(settings: &Settings, pane: Pane) -> PanePrefs {
     // With the deck panel off the Dock setting places the opponent panel
     // and the deck window takes the other edge (`dock::pane_docks`).
-    let (deck_dock, opponent_dock) = dock::pane_docks(settings.dock, settings.deck_panel);
+    let (deck_dock, opponent_dock) = dock::pane_docks(
+        if settings.deck_panel { settings.dock } else { settings.opponent_only_dock },
+        settings.deck_panel,
+    );
     match pane {
         Pane::Deck => PanePrefs {
             open: settings.panel_open,
@@ -342,11 +340,17 @@ fn set_pane_pinned(settings: &mut Settings, pane: Pane, pinned: bool) {
 /// settings flyout beside its rail).
 fn pane_size(settings: &Settings, runtime: &Runtime, pane: Pane, area: &Rect) -> dock::Size {
     let own = runtime.pane(pane);
-    match pane {
+    let mut size = match pane {
         Pane::Deck => dock::size_for(own.layout, own.content_height, area, settings.panel_max_height, settings.scale, own.flyout_open),
         Pane::Opponent => dock::opponent_size_for(own.layout, own.content_height, area, settings.panel_max_height, settings.scale),
         Pane::Bar => bar_sizes(settings, runtime, area).1,
+    };
+    if pane != Pane::Bar && own.layout == Layout::Rail {
+        let order = if pane == Pane::Deck { &settings.rail_order } else { &settings.opponent_rail_order };
+        let height = dock::rail_height(pane == Pane::Opponent, order, settings.show_bookmark_icon, settings.scale, area);
+        size.height = if own.flyout_open { size.height.max(height) } else { height };
     }
+    size
 }
 
 /// The bar's own row and its whole window, at the Scale setting.
@@ -906,7 +910,7 @@ fn save_settings(app: &AppHandle) {
 fn register_hotkeys(app: &AppHandle) {
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
-    let (toggle, visibility, opponent) = {
+    let (toggle, visibility, opponent, bookmark) = {
         let state = app.state::<AppState>();
         let settings = state.settings.lock().unwrap();
         let keys = settings.hotkeys();
@@ -914,6 +918,7 @@ fn register_hotkeys(app: &AppHandle) {
             settings.deck_panel.then(|| keys.toggle.clone()),
             keys.visibility.clone(),
             settings.opponent_panel.then(|| keys.opponent.clone()),
+            keys.bookmark.clone(),
         )
     };
     if let Some(toggle_key) = toggle.clone() {
@@ -936,6 +941,27 @@ fn register_hotkeys(app: &AppHandle) {
         diag::log(format!("hotkey {visibility_key} unavailable: {err}"));
     } else {
         diag::log(format!("hotkey {visibility_key} registered (visibility)"));
+    }
+    if Some(&bookmark) != toggle.as_ref() && bookmark != visibility && Some(&bookmark) != opponent.as_ref() {
+        let pressed = std::sync::atomic::AtomicBool::new(false);
+        if let Err(err) = shortcuts.on_shortcut(bookmark.as_str(), move |app, _, event| {
+            use std::sync::atomic::Ordering;
+            if event.state() != ShortcutState::Pressed {
+                pressed.store(false, Ordering::Relaxed);
+                return;
+            }
+            if pressed.swap(true, Ordering::Relaxed) { return; }
+            let state = app.state::<AppState>();
+            let settings = state.settings.lock().unwrap();
+            let runtime = state.runtime.lock().unwrap();
+            let pane = if settings.minimized.is_bar() { Pane::Bar }
+                else if settings.deck_panel { Pane::Deck } else { Pane::Opponent };
+            if runtime.preview.is_none() && runtime.visible(pane, &settings) && (runtime.last_arena.frontmost || runtime.last_arena.overlay_frontmost) {
+                let _ = app.emit_to(EventTarget::webview_window(pane.label()), "overlay-bookmark", ());
+            }
+        }) {
+            diag::log(format!("hotkey {bookmark} unavailable: {err}"));
+        }
     }
     if let Some(opponent) = opponent {
         if Some(&opponent) == toggle.as_ref() || opponent == visibility {
@@ -1213,6 +1239,15 @@ fn handle_request(app: &AppHandle, args: &[String]) {
     if let Some(pid) = parent::pid_from_args(args) {
         parent::watch(pid);
     }
+    if let Some(url) = api_url_from_args(args.iter().cloned()) {
+        let next = {
+            let state = app.state::<AppState>();
+            let mut settings = state.settings.lock().unwrap();
+            settings.api_url = url;
+            settings.clone()
+        };
+        let _ = app.emit_to(EventTarget::webview_window(Pane::Deck.label()), "overlay-settings", next);
+    }
     if let Some((deck, opponent)) = panels_from_args(args.iter().cloned()) {
         set_panels(app, deck, opponent);
     }
@@ -1229,7 +1264,7 @@ fn handle_request(app: &AppHandle, args: &[String]) {
                     let mut runtime = state.runtime.lock().unwrap();
                     runtime.hidden_by_user = false;
                     // Reachable without Arena: shown until the flyout closes.
-                    runtime.force_show = true;
+                    runtime.force_show = runtime.preview.is_none();
                 }
                 refresh_visibility(app);
                 emit_layout(app);
@@ -1298,11 +1333,9 @@ fn start_arena_poll(app: AppHandle) {
                     false
                 }
             };
-            let finished = app.state::<AppState>().runtime.lock().unwrap()
-                .preview_finished(status.frontmost, std::time::Instant::now());
-            if finished {
-                set_preview(&app, false);
-            } else if flip {
+            // Arena can be in front while the player customizes over the lobby.
+            // The deck poller ends preview on a real game, even in the background.
+            if flip {
                 refresh_visibility(&app);
                 emit_layout(&app);
             } else if changed && status.running && status.frontmost {
@@ -1655,7 +1688,7 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
         *track = HoverTrack::default();
         return;
     };
-    let (layout, pinned, panel_on, visible, flyout, sideboard, dock, scale, return_after) = {
+    let (layout, pinned, panel_on, visible, flyout, sideboard, dock, scale, return_after, content_height, bookmark_interaction) = {
         let state = app.state::<AppState>();
         let settings = state.settings.lock().unwrap();
         let runtime = state.runtime.lock().unwrap();
@@ -1673,6 +1706,8 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
             prefs.dock,
             settings.scale,
             Duration::from_secs(u64::from(settings.return_after_seconds.max(1))),
+            own.content_height,
+            own.bookmark_interaction,
         )
     };
     if !visible {
@@ -1684,16 +1719,15 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
     let point = cursor_in_window(&window);
     // The page hit-tests the panel's rows itself; tell it where the cursor
     // is whenever that changes (and once when it leaves).
-    let page_point = if layout == Layout::Panel {
-        point.map(|(x, y)| CursorPoint { x: x.round() as i32, y: y.round() as i32 })
-    } else {
-        None
-    };
+    let page_point = point.map(|(x, y)| CursorPoint { x: x.round() as i32, y: y.round() as i32 });
     if track.last_point != Some(page_point) {
         track.last_point = Some(page_point);
         let _ = app.emit_to(EventTarget::webview_window(pane.label()), "overlay-cursor", page_point);
     }
-    let inside = cursor_over_overlay(&window, point, layout, dock, scale, flyout || sideboard);
+    // A short opponent list leaves transparent room below it for the hover image.
+    let below_list = pane == Pane::Opponent && layout == Layout::Panel
+        && point.is_some_and(|(_, y)| y >= content_height as f64 * scale as f64 / 100.0);
+    let inside = !below_list && cursor_over_overlay(&window, point, layout, dock, scale, flyout || sideboard);
     if inside {
         track.outside_since = None;
         track.inside_since.get_or_insert(now);
@@ -1714,6 +1748,13 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
     // Off the panel the window hands the mouse to Arena; back on it (or
     // once a drag has settled) it takes it again.
     apply_click_through(app, pane);
+    if bookmark_interaction {
+        // Leave the confirmation and Undo under the cursor until they
+        // disappear. Do not accumulate a delayed unfold/fold timer.
+        track.inside_since = None;
+        track.outside_since = None;
+        return;
+    }
     match layout {
         // Hover only means something once the player has turned the panel
         // on and left it unpinned: then the rail is the folded panel and
@@ -1736,6 +1777,49 @@ fn watch_pane(app: &AppHandle, pane: Pane, track: &mut HoverTrack) {
     }
 }
 
+/// Hold the rail/panel in place while reaching for a bookmark or Undo.
+#[tauri::command]
+fn set_bookmark_interaction(app: AppHandle, window: WebviewWindow, active: bool) {
+    let state = app.state::<AppState>();
+    state.runtime.lock().unwrap().pane_mut(Pane::of(&window)).bookmark_interaction = active;
+    // macOS already uses non-activating NSPanels. On Windows prevent a
+    // bookmark click from activating the window, then restore normal focus
+    // handling (the settings flyout needs keyboard input).
+    #[cfg(target_os = "windows")]
+    let _ = window.set_focusable(!active);
+}
+
+/// Bookmark writes go through the local tracker, outside the webview's
+/// cross-origin read-only poll channel.
+#[tauri::command]
+async fn live_bookmark_write(app: AppHandle, game_id: Option<String>, remove_id: Option<u64>) -> Result<serde_json::Value, String> {
+    let (base, preview) = {
+        let state = app.state::<AppState>();
+        let base = state.settings.lock().unwrap().api_url.clone();
+        let preview = state.runtime.lock().unwrap().preview.is_some();
+        (base, preview)
+    };
+    let url = reqwest::Url::parse(&base).map_err(|_| "Invalid tracker address")?;
+    if url.scheme() != "http" || !matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")) {
+        return Err("Tracker address must be local".into());
+    }
+    let (path, body) = match (game_id, remove_id) {
+        (Some(id), None) if !preview => ("/api/replay-bookmarks/live", serde_json::json!({"game_id": id})),
+        (None, Some(id)) => ("/api/replay-bookmarks/remove", serde_json::json!({"id": id})),
+        _ => return Err("Bookmark is unavailable".into()),
+    };
+    let client = reqwest::Client::builder().no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(5))
+        .build().map_err(|e| e.to_string())?;
+    let response = client.post(url.join(path).map_err(|e| e.to_string())?)
+        .json(&body).send().await.map_err(|_| "Tracker unavailable")?;
+    if !response.status().is_success() {
+        return Err("Bookmark request was refused".into());
+    }
+    response.json().await.map_err(|_| "Invalid tracker response".into())
+}
+
 /// The page's console for things worth keeping (errors, link changes).
 #[tauri::command]
 fn page_log(window: WebviewWindow, message: String) {
@@ -1752,8 +1836,7 @@ fn page_log(window: WebviewWindow, message: String) {
 
 /// `--api URL` on the command line overrides the saved API URL (the
 /// menu-bar app passes the dashboard's actual port).
-fn api_url_from_args() -> Option<String> {
-    let mut args = std::env::args().skip(1);
+fn api_url_from_args(mut args: impl Iterator<Item = String>) -> Option<String> {
     while let Some(arg) = args.next() {
         if arg == "--api" {
             return args.next();
@@ -1802,6 +1885,8 @@ pub fn run() {
             set_bar_size,
             set_bar_order,
             toggle_pane,
+            live_bookmark_write,
+            set_bookmark_interaction,
             page_log,
         ])
         .setup(|app| {
@@ -1820,7 +1905,7 @@ pub fn run() {
                 std::env::args().skip(1).collect::<Vec<_>>()
             ));
             let mut settings = Settings::load(&settings_path);
-            if let Some(url) = api_url_from_args() {
+            if let Some(url) = api_url_from_args(std::env::args().skip(1)) {
                 settings.api_url = url;
             }
             if let Some((deck, opponent)) = panels_from_args(std::env::args().skip(1)) {
@@ -1995,6 +2080,24 @@ fn finish_bar_drag(app: &AppHandle, window: &WebviewWindow, dropped: (i32, i32))
 mod tests {
     use super::*;
 
+    #[test]
+    fn opponent_only_docks_right_independently_of_deck() {
+        let mut settings = Settings { deck_panel: false, ..Settings::default() };
+        assert_eq!(pane_prefs(&settings, Pane::Opponent).dock, Dock::Right);
+        settings.opponent_only_dock = Dock::Left;
+        assert_eq!(pane_prefs(&settings, Pane::Opponent).dock, Dock::Left);
+        settings.deck_panel = true;
+        assert_eq!(pane_prefs(&settings, Pane::Opponent).dock, Dock::Right);
+    }
+
+    #[test]
+    fn tracker_address_on_launch_and_handoff() {
+        let url = "http://127.0.0.1:9200";
+        assert_eq!(api_url_from_args(args(&["--panels", "both", "--api", url])).as_deref(), Some(url));
+        assert_eq!(api_url_from_args(args(&["--api=http://127.0.0.1:9200"])).as_deref(), Some(url));
+        assert_eq!(api_url_from_args(args(&["--show"])), None);
+    }
+
     fn args(list: &[&str]) -> impl Iterator<Item = String> {
         list.iter().map(|a| a.to_string()).collect::<Vec<_>>().into_iter()
     }
@@ -2014,10 +2117,10 @@ mod tests {
         assert!(!runtime.visible(Pane::Opponent, &settings));
         assert!(!runtime.visible(Pane::Bar, &settings));
         runtime.set_preview(true, &settings);
-        let now = std::time::Instant::now();
-        assert!(!runtime.preview_finished(false, now));
-        assert!(runtime.preview_finished(true, now));
-        assert!(runtime.preview_finished(false, now + Duration::from_secs(61)));
+        runtime.hidden_for_arena = true;
+        assert!(runtime.visible(Pane::Deck, &settings));
+        runtime.hidden_for_arena = false;
+        assert!(runtime.preview.is_some());
         runtime.set_preview(false, &settings);
         assert!(runtime.hidden_by_user);
         assert!(!runtime.visible(Pane::Deck, &settings));

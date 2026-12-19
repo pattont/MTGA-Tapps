@@ -175,13 +175,13 @@ describe('Flyout: Deck list', () => {
 
   it('words the rail\'s rows for the bar when that is the minimized style', () => {
     const { rerender } = render(<Flyout settings={defaultSettings()} platform="macos" onChange={noop} onClose={noop} onQuit={noop} />);
-    expect(screen.getByText('Rail opacity')).toBeTruthy();
+    expect(screen.getByText('Rail')).toBeTruthy();
     expect(screen.getByText('Toggle rail / panel')).toBeTruthy();
     expect(screen.getByText('Unpinned: return to rail after')).toBeTruthy();
     rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'bar' }} platform="macos" onChange={noop} onClose={noop} onQuit={noop} />);
-    expect(screen.getByText('Bar opacity')).toBeTruthy();
+    expect(screen.getByText('Bar')).toBeTruthy();
     expect(screen.getByText('Toggle deck panel')).toBeTruthy();
     expect(screen.getByText('Unpinned: fold away after')).toBeTruthy();
-    expect(screen.queryByText('Rail opacity')).toBeNull();
+    expect(screen.queryByText('Rail')).toBeNull();
   });
 });

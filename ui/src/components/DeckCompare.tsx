@@ -16,34 +16,43 @@ export interface CompareSide {
   art: ReactNode;
   /** Where the cards come from; null when there is nothing to read yet. */
   source: CompareSource | null;
+  loaded?: { cards: ManagedCard[]; facts?: Record<string, CardFacts> };
   note?: string;
   /** Tracked-game record; null when never played. */
   record?: DeckRecord | null;
 }
 
 /**
- * A saved deck's latest revision, or an Arena deck as of the last read.
+ * A saved deck revision, or an Arena deck as of the last read.
  * `version` (a revision or read time) refetches when the list changes.
  */
 export interface CompareSource { kind: 'saved' | 'arena'; id: string; version?: string }
 
 type Loaded = { key: string; cards?: ManagedCard[]; facts?: Record<string, CardFacts>; error?: string };
 
-function useDeckCards(kind?: CompareSource['kind'], id?: string, version?: string): Loaded | null {
+function useDeckCards(side: CompareSide): Loaded | null {
+  const { kind, id, version } = side.source ?? {};
+  const provided = side.loaded;
   const key = `${kind}:${id}:${version ?? ''}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   useEffect(() => {
-    if (!kind || !id) return;
+    if (provided || !kind || !id) return;
     const controller = new AbortController();
     const load = kind === 'saved'
-      ? fetchManagedDeck(id, undefined, controller.signal).then((deck) => ({ cards: deck.deck.cards, facts: deck.card_info }))
-      : fetchArenaDeck(id, controller.signal).then((deck) => ({ cards: deck.cards, facts: deck.card_info }));
+      ? fetchManagedDeck(id, version, controller.signal).then((deck) => ({ cards: deck.deck.cards, facts: deck.card_info }))
+      : fetchArenaDeck(id, controller.signal).then((deck) => {
+        if (version && deck.refreshed_at && deck.refreshed_at !== version) {
+          throw new Error('The Arena list changed. Reopen the comparison to check it again.');
+        }
+        return { cards: deck.cards, facts: deck.card_info };
+      });
     load.then((deck) => { if (!controller.signal.aborted) setLoaded({ key, ...deck }); })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setLoaded({ key, error: err instanceof Error ? err.message : 'This deck could not be loaded.' });
       });
     return () => controller.abort();
-  }, [kind, id, key]);
+  }, [kind, id, key, version, provided]);
+  if (provided) return { key, ...provided };
   return loaded?.key === key ? loaded : null;
 }
 
@@ -92,8 +101,8 @@ function DiffColumn({ tone, deckName, otherName, cards, facts }: {
 /** Body of the Compare dialog: two decks side by side, what differs, then what they share. */
 export function DeckCompare({ sides, waiting }: { sides: [CompareSide, CompareSide]; waiting?: string }) {
   const [flipped, setFlipped] = useState(false);
-  const first = useDeckCards(sides[0].source?.kind, sides[0].source?.id, sides[0].source?.version);
-  const second = useDeckCards(sides[1].source?.kind, sides[1].source?.id, sides[1].source?.version);
+  const first = useDeckCards(sides[0]);
+  const second = useDeckCards(sides[1]);
   const [sideA, sideB] = flipped ? [sides[1], sides[0]] : sides;
   const [a, b] = flipped ? [second, first] : [first, second];
   const facts = { ...a?.facts, ...b?.facts };

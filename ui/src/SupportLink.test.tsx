@@ -9,15 +9,16 @@ vi.mock('./supportLink', () => ({ buyMeACoffeeUrl: vi.fn() }));
 
 afterEach(() => { window.location.hash = ''; vi.unstubAllGlobals(); });
 
-function renderDeckManager() {
+async function renderDeckManager() {
   window.location.hash = '#/deck-manager';
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tracker: { state: 'idle' } }) }));
   render(<App />);
+  await screen.findByText('Saved deck library');
 }
 
-it('shows the Buy me a coffee tile right below Deck Manager once a username is set', () => {
+it('shows the Buy me a coffee tile right below Deck Manager once a username is set', async () => {
   vi.mocked(buyMeACoffeeUrl).mockReturnValue('https://buymeacoffee.com/tapps');
-  renderDeckManager();
+  await renderDeckManager();
   const tile = screen.getByRole('link', { name: 'Buy me a coffee' });
   expect(tile).toHaveClass('sidebar-coffee');
   expect(tile).toHaveAttribute('href', 'https://buymeacoffee.com/tapps');
@@ -27,8 +28,8 @@ it('shows the Buy me a coffee tile right below Deck Manager once a username is s
   expect(manager.nextElementSibling).toBe(tile);
 });
 
-it('hides the tile while no username is set', () => {
+it('hides the tile while no username is set', async () => {
   vi.mocked(buyMeACoffeeUrl).mockReturnValue(null);
-  renderDeckManager();
+  await renderDeckManager();
   expect(screen.queryByRole('link', { name: 'Buy me a coffee' })).not.toBeInTheDocument();
 });

@@ -40,11 +40,13 @@ from . import (
     deck_names_games,
     match_results,
     own_deck_names,
+    replay_bookmarks,
     sideboard_plans,
 )
 from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool, normalize_match_format
+from .opponent_history import opponent_history
 
 #: live_status.updated_at older than this means the tracker is not running
 #: (its idle heartbeat writes every ~5 seconds).
@@ -1149,10 +1151,9 @@ def _events_payload(
         return [], since
 
     # Same card-link segmentation as the game page's timeline.
-    from .dashboard import _timeline_text_segments
+    from .dashboard import _timeline_cards, _timeline_text_segments
 
-    linkable_cards = _linkable_cards(conn, cache_scope)
-
+    linkable_cards = _timeline_cards(conn, rows, cache_scope)
     events = []
     for row in rows:
         events.append(
@@ -1266,6 +1267,13 @@ def build_live_payload(
             events, seq = _events_payload(conn, feed_game_id, since, db_uri)
         else:
             events, seq = [], since
+            # Scoreboard-only Stream Kit clients never need private bookmark
+            # notes. Keep the shared memo intact for the player's next poll.
+            if body.get("now"):
+                public = dict(body["now"])
+                public.pop("bookmarks", None)
+                public.pop("live_bookmark", None)
+                body = {**body, "now": public}
     return {
         "tracker": {
             "state": state,
@@ -1327,13 +1335,31 @@ def _live_body(
         # The player's rename rules apply to the live names too (kept in
         # memory: no query per poll).
         rules = deck_name_edits.cached_renames(conn, db_uri) if status.get("in_game") else {}
+        # The opponent widget reads only public counts from the same live or
+        # frozen snapshot as its card list. Never copy the player's library.
+        zones = (_json_value(source.get("overlay_json"), dict) or {}).get("opponent_zones")
+        public_counts = {
+            key: zones[key]
+            for key in ("library", "size", "hand", "graveyard", "graveyard_mv")
+            if isinstance(zones, dict) and type(zones.get(key)) in (int, float)
+        }
         now_payload = {
+            **opponent_history(conn, source, frozen=frozen is not None),
+            **({"opponent_zones": public_counts} if public_counts else {}),
             "player_colors": colors["player"],
             "opponent_colors": colors["opponent"],
             "in_game": bool(status.get("in_game")),
             "last_game_frozen": frozen is not None,
             "match_id": source.get("match_id"),
             "game_id": feed_game_id,
+            "live_bookmark": bool(
+                replay_bookmarks.active_game(status, _tracker_state(status, now))
+            ),
+            "bookmarks": (
+                replay_bookmarks.bookmarks_for_game(conn, feed_game_id)
+                if feed_game_id and (frozen or status.get("bookmarkable"))
+                else []
+            ),
             "format": source.get("format"),
             "match_type": source.get("match_type"),
             "game_number": source.get("game_number"),
@@ -1594,6 +1620,8 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
     day = now.strftime("%Y-%m-%d")
     key = (
         status.get("overlay_json") if status else None,
+        status.get("bookmarkable") if status else None,
+        status.get("turn_number") if status else None,
         status.get("opponent_name") if status else None,
         status.get("game_id") if status else None,
         status.get("session_id") if status else None,
@@ -1604,6 +1632,8 @@ def overlay_response(db_path: Path) -> Tuple[bytes, str]:
         status.get("deck_name") if status else None,
         status.get("last_game_json") if status else None,
         _latest_rank_snapshot(db_uri),
+        status.get("match_id") if status else None,
+        status.get("game_number") if status else None,
         status.get("opponent_seen") if status else None,
         status.get("opponent_cards") if status else None,
         status.get("opponent_colors") if status else None,
@@ -1807,6 +1837,7 @@ def _overlay_opponent(
         "deck": deck,
         "record": record,
         "seen": _json_value(source.get("opponent_seen"), list) or [],
+        **opponent_history(conn, source, frozen=not in_game),
     }
 
 
@@ -2083,6 +2114,7 @@ def build_overlay_payload(
             conn, db_path, status, session_id, opponent, db_uri
         )
     tracker_state = _tracker_state(status, now)
+    active_id = replay_bookmarks.active_game(status, tracker_state)
     if tracker_state == "offline":
         # A stale row must not keep a finished game's library on screen.
         state = None
@@ -2096,6 +2128,11 @@ def build_overlay_payload(
             "session_id": status.get("session_id") if status else None,
         },
         "state": state,
+        **(
+            {"live_bookmark": {"game_id": active_id, "turn": status.get("turn_number")}}
+            if status and active_id
+            else {}
+        ),
         "head_to_head": head_to_head,
         "today": today,
         "opponent": opponent,

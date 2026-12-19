@@ -100,7 +100,23 @@ describe('Replay bookmarks', () => {
     vi.useRealTimers();
   });
 
-  it('B bookmarks the moment at once, pauses, and Enter saves the note', async () => {
+  it('jumps to a pin while clipping without changing either boundary or writing bookmarks', async () => {
+    const server = stubServer([mark(1, stream.events.length - 1, 'Last action')]);
+    await renderPage();
+    const pin = await screen.findByRole('button', { name: /Bookmark, .*Last action/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Clip' }));
+    const bounds = () => ['Clip start', 'Clip end'].map(name => screen.getByRole('slider', { name }).getAttribute('aria-valuenow'));
+    const before = bounds();
+    fireEvent.click(pin);
+    expect(counter()).toBe(rel(stream.events.length - 1));
+    expect(bounds()).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Clip this turn' }));
+    expect(bounds()[1]).toBe(String(nav));
+    expect(bounds()[0]).not.toBe(before[0]);
+    expect(server.posts).toHaveLength(0);
+  });
+
+  it('B pauses and Enter saves the original moment and its note in one request', async () => {
     const server = stubServer();
     await renderPage();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
@@ -109,39 +125,64 @@ describe('Replay bookmarks', () => {
     fireEvent.keyDown(window, { key: 'b' });
     expect(screen.getByRole('button', { name: /^Play/ })).toHaveAttribute('aria-pressed', 'false');
     const field = await screen.findByRole('dialog', { name: 'Bookmark note' });
-    await waitFor(() => expect(server.posts).toHaveLength(1));
-    const index = START + 2;
-    expect(server.posts[0].body).toEqual({
-      game_id: 'game-1',
-      row_id: stream.events[index].row_id,
-      step: 0,
-      turn: stream.events[index].turn,
-      t: stream.events[index].t,
-    });
+    expect(server.posts).toHaveLength(0);
     const input = within(field).getByRole('textbox', { name: 'Note for this bookmark' });
     expect(input).toHaveFocus();
     // Typing in the note never drives the replay.
     fireEvent.keyDown(input, { key: 'b' });
     fireEvent.change(input, { target: { value: '  Should have held   the removal ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(server.posts).toHaveLength(2));
-    expect(server.posts[1]).toEqual({ path: '/api/replay-bookmarks/note', body: { id: 100, note: 'Should have held the removal' } });
+    await waitFor(() => expect(server.posts).toHaveLength(1));
+    const index = START + 2;
+    expect(server.posts[0].path).toBe('/api/replay-bookmarks');
+    expect(server.posts[0].body).toEqual({
+      game_id: 'game-1',
+      row_id: stream.events[index].row_id,
+      step: 0,
+      turn: stream.events[index].turn,
+      t: stream.events[index].t,
+      note: 'Should have held the removal',
+    });
     expect(screen.queryByRole('dialog', { name: 'Bookmark note' })).toBeNull();
     // Its pin is on the bar, with the note.
     expect(await screen.findByRole('button', { name: /^Bookmark, Turn \d+ · \d+:\d\d: Should have held the removal$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '1 bookmark' })).toBeInTheDocument();
   });
 
-  it('the button does the same, and Esc keeps the bookmark without a note', async () => {
+  it('Escape cancels a new bookmark even outside the input and leaves clip mode alone', async () => {
     const server = stubServer();
     await renderPage();
-    // The controls draw once the game's bookmarks are read, which can come after the scrub bar.
-    fireEvent.click(await screen.findByRole('button', { name: 'Bookmark this moment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clip' }));
+    const button = await screen.findByRole('button', { name: 'Bookmark this moment' });
+    fireEvent.click(button);
     const input = await screen.findByRole('textbox', { name: 'Note for this bookmark' });
-    await waitFor(() => expect(server.posts).toHaveLength(1));
+    expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: 'not kept' } });
-    fireEvent.keyDown(input, { key: 'Escape' });
+    button.focus();
+    fireEvent.keyDown(button, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Bookmark note' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '1 bookmark' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Clip start' })).toBeInTheDocument();
+    expect(server.posts).toHaveLength(0);
+  });
+
+  it('Cancel, a second click or clicking away discards the draft. Save allows a blank note', async () => {
+    const server = stubServer();
+    await renderPage();
+    const button = await screen.findByRole('button', { name: 'Bookmark this moment' });
+    for (const cancel of [
+      () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+      () => fireEvent.click(button),
+      () => fireEvent.pointerDown(document.body),
+    ]) {
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      cancel();
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(server.posts).toHaveLength(0);
+    }
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByRole('button', { name: '1 bookmark' });
     expect(server.posts).toHaveLength(1);
     expect(server.list()[0].note).toBeNull();
@@ -154,7 +195,15 @@ describe('Replay bookmarks', () => {
     fireEvent.keyDown(window, { key: 'B' });
     const input = await screen.findByRole('textbox', { name: 'Note for this bookmark' });
     expect(input).toHaveValue('Kept a one-lander');
+    fireEvent.change(input, { target: { value: 'discarded' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
     expect(server.posts).toHaveLength(0);
+    expect(server.list()[0].note).toBe('Kept a one-lander');
+    fireEvent.keyDown(window, { key: 'b' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note for this bookmark' }), { target: { value: 'Updated' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(server.posts).toEqual([{ path: '/api/replay-bookmarks/note', body: { id: 7, note: 'Updated' } }]);
+    await screen.findByRole('button', { name: /^Bookmark, .*: Updated$/ });
   });
 
   it('pins jump to their moment, and previous / next step between them', async () => {

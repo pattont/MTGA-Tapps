@@ -21,6 +21,9 @@ import { markReturnOnMatchupClick } from '../returnSection';
 import { gamesRouteHash } from '../routes';
 import { ColorPips } from './ColorPips';
 import { GroupingSwitch, OpponentGrid } from './OpponentGrid';
+import { metaScope } from '../personalMeta';
+import { PersonalMeta } from './PersonalMeta';
+import { UnnamedGames } from './UnnamedGames';
 import { Section } from './Section';
 
 export interface OpponentsSectionProps {
@@ -32,6 +35,7 @@ export interface OpponentsSectionProps {
   people?: ReactNode;
   /** The page's filters, carried in each opponent deck's address. */
   filters: SnapshotFilters;
+  onNameChanged?: () => void;
   /**
    * One deck's section (the deck page): its rows only, a Record column and
    * the Bo3 halves in place of your decks, this deck in every link, a view
@@ -44,7 +48,7 @@ export interface OpponentsSectionProps {
   colorsSummary?: ReactNode;
 }
 
-type OpponentsView = 'decks' | 'colors' | 'people' | 'commanders';
+type OpponentsView = 'decks' | 'colors' | 'people' | 'commanders' | 'meta';
 
 const VIEW_STORAGE_KEY = 'tapps.overview.opponentsView';
 /** The deck page's view, one choice for every deck, apart from the Overview's. */
@@ -55,11 +59,13 @@ const VIEWS: { id: OpponentsView; label: string }[] = [
   { id: 'decks', label: 'Decks' },
   { id: 'colors', label: 'Colors' },
   { id: 'people', label: 'People' },
+  { id: 'meta', label: 'Personal Meta' },
 ];
 const DECK_VIEWS: { id: OpponentsView; label: string }[] = [
   { id: 'decks', label: 'Decks' },
   { id: 'colors', label: 'Colors' },
   { id: 'commanders', label: 'Commanders' },
+  { id: 'meta', label: 'Personal Meta' },
 ];
 /** The deck page's section id; the old sections' ids still land on it. */
 const DECK_OPPONENTS_ID = 'deck-opponents';
@@ -198,6 +204,7 @@ export function OpponentsSection({
   opponentColorDecks,
   people,
   filters,
+  onNameChanged,
   deck,
   commanders,
   colorsSummary,
@@ -208,6 +215,7 @@ export function OpponentsSection({
   const searchKey = single ? `tapps.deck.opponentsSearch:${deck}` : SEARCH_STORAGE_KEY;
   const memoryPrefix = single ? `deck:${deck}` : 'overview';
   const sectionId = single ? DECK_OPPONENTS_ID : 'opponents';
+  const [unnamed, setUnnamed] = useState<{ query: string; opener: HTMLButtonElement } | null>(null);
   const [chosenView, setView] = useState<OpponentsView>(() => readView(viewKey, views));
   const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
   const [search, setSearch] = useState(() => readSearch(searchKey));
@@ -245,10 +253,15 @@ export function OpponentsSection({
     decks: deckModel.rows.length > 0,
     colors: colorModel.rows.length > 0,
     people: true,
+    meta: deckModel.rows.length > 0,
     commanders: Boolean(commanders),
   };
   const view =
     single && !hasRows[chosenView] ? (views.find((item) => hasRows[item.id])?.id ?? chosenView) : chosenView;
+
+  function showUnnamed(opener: HTMLButtonElement, query = metaScope(linkFilters).toString()) {
+    setUnnamed({ query, opener });
+  }
 
   function changeView(next: OpponentsView) {
     setView(next);
@@ -275,11 +288,7 @@ export function OpponentsSection({
     <Section
       id={sectionId}
       title="Matchups"
-      description={
-        single
-          ? 'What this deck plays against and how it does: by opponent deck, by color and, in Brawl, by commander. Constructed games only for decks; click a deck to open it.'
-          : 'What you play against and how you do against it: by deck, by color and by player. Constructed games only for decks; click a deck to open it.'
-      }
+      description="Explore your results by opponent. Decks and Personal Meta cover constructed games outside Brawl."
     >
       {/* The deck page's old sections' ids, so their saved anchors still land here. */}
       {single ? DECK_OLD_IDS.map((id) => <span key={id} id={id} className="section-anchor" aria-hidden="true" />) : null}
@@ -288,22 +297,15 @@ export function OpponentsSection({
         className={single ? 'opponents-section-views opponents-section-single' : 'opponents-section-views'}
         onClick={(event) => markReturnOnMatchupClick(event, sectionId)}
       >
-        {tiles.length > 0 ? (
-          <div className="opponents-section-tiles">
-            {tiles.map((tile) => (
-              <HighlightTile key={tile.label} label={tile.label} row={tile.row} toned={tile.toned} href={rowHref(tile.row)} />
-            ))}
-          </div>
-        ) : null}
         <div className="opponents-section-toolbar">
           <div className="opponents-section-switch" role="group" aria-label="Matchups view">
-            {views.map((item) => (
+            {views.filter((item) => item.id !== 'meta' || !single || hasRows.meta).map((item) => (
               <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => changeView(item.id)}>
                 {item.label}
               </button>
             ))}
           </div>
-          {view === 'decks' && deckModel.rows.length > 0 ? (
+          {view === 'meta' || (view === 'decks' && deckModel.rows.length > 0) ? (
             <input
               type="search"
               aria-label="Search opponent decks"
@@ -316,6 +318,16 @@ export function OpponentsSection({
             <GroupingSwitch value={grouping} onChange={changeGrouping} />
           ) : null}
         </div>
+        {view === 'decks' && tiles.length > 0 ? (
+          <div className="opponents-section-tiles">
+            {tiles.map((tile) => (
+              <HighlightTile key={tile.label} label={tile.label} row={tile.row} toned={tile.toned} href={rowHref(tile.row)} />
+            ))}
+          </div>
+        ) : null}
+        {view === 'meta' ? (
+          <PersonalMeta key={metaScope(linkFilters).toString()} filters={linkFilters} refresh={matchups} search={query} onUnnamed={showUnnamed} />
+        ) : null}
         {view === 'colors' ? <p className="opponents-section-note">{COLORS_NOTE}</p> : null}
         {view === 'colors' && single ? colorsSummary : null}
         {view === 'decks' ? (
@@ -327,6 +339,7 @@ export function OpponentsSection({
             rows={deckRows}
             paginationKey={`${grouping}\u0000${query}`}
             rowHref={rowHref}
+            onUnnamed={showUnnamed}
             memoryKey={`${memoryPrefix}.decks`}
             emptyText={deckModel.rows.length === 0 ? 'No constructed games in view.' : 'No opponent decks match.'}
             rowNoun={DECK_ROW_NOUN}
@@ -353,6 +366,10 @@ export function OpponentsSection({
         {view === 'people' ? <div className="opponents-section-people">{people}</div> : null}
         {view === 'commanders' ? <div className="opponents-section-people">{commanders}</div> : null}
       </div>
+      {unnamed && (
+        <UnnamedGames query={unnamed.query} returnFocus={unnamed.opener}
+          onClose={() => setUnnamed(null)} onChanged={() => onNameChanged?.()} />
+      )}
     </Section>
   );
 }

@@ -11,7 +11,11 @@ from mtga_tracker import native_deck_bridge as nb
 def fake_exports(calls, refresh=lambda account: True):
     return SimpleNamespace(
         open=lambda: {"account_id": "account"},
-        createprepared=lambda account, arena_id: calls.append("create") or {},
+        createprepared=lambda account, arena_id: calls.append("create")
+        or {
+            "deck": {"arena_id": arena_id},
+            "report": {"account_id": account, "roster_refreshed": True},
+        },
         remove=lambda account, snapshot: calls.append("remove") or True,
         roster=lambda account, refresh: calls.append("roster")
         or {"account_id": account, "roster_refreshed": True},
@@ -27,10 +31,23 @@ def test_decks_screen_is_redrawn_only_after_an_arena_write():
     bridge.roster()
     assert bridge.refresh_screen() is False
     assert not [call for call in calls if call[0] == "refreshscreen"]
-    bridge.create_prepared("new-deck")
+    deck, report = bridge.create_prepared("new-deck")
+    assert deck["arena_id"] == "new-deck" and report["roster_refreshed"]
     assert bridge.refresh_screen() is True
     # The redraw selects the deck this job created.
     assert calls[-1] == ("refreshscreen", "new-deck")
+
+
+@pytest.mark.parametrize("account, fresh", [("other", True), ("account", False)])
+def test_creation_rejects_a_foreign_or_stale_roster(account, fresh):
+    exports = fake_exports([])
+    exports.createprepared = lambda *args: {
+        "deck": {},
+        "report": {"account_id": account, "roster_refreshed": fresh},
+    }
+    bridge = nb.ArenaBridge(exports)
+    with pytest.raises(nb.DeckManagerError, match="account changed or roster refresh failed"):
+        bridge.create_prepared("new-deck")
 
 
 def test_a_failed_decks_redraw_never_fails_the_transfer():

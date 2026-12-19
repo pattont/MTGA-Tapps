@@ -109,11 +109,13 @@ export interface ReplayCard {
    * Replay-relevant keywords from Arena's card DB: `flashback`, `escape`,
    * `disturb`, `harmonize` (cast from the graveyard), `plot`,
    * `cast_from_exile` / `cast_while_exiled` (its own text lets it be cast from
-   * exile; the latter only once it exiled itself from the hand), and `flying`
-   * (the creature hovers on the battlefield). Absent in
+   * exile; the latter only once it exiled itself from the hand), and printed
+   * battlefield abilities (scene/abilities.ts). Absent in
    * streams built before they existed.
    */
   keywords?: string[];
+  /** Unconditional Aura/Equipment grants to a creature wearing this card. */
+  attachment_keywords?: string[];
   /** The back face of a double-faced card: Scryfall's image is the back image. */
   back_face?: boolean;
   /**
@@ -193,6 +195,11 @@ export interface MoveEvent extends ReplayEventBase {
   by?: ObjId | null;
   /** Onto the battlefield: the basic land type it chose as it entered ("Mountain", Multiversal Passage). */
   chosen?: string | null;
+  /** Current totals on battlefield entry, including any counters. */
+  power?: number;
+  toughness?: number;
+  /** Current creature keywords. Missing means unknown, [] means none. */
+  abilities?: string[];
 }
 export interface TapEvent extends ReplayEventBase {
   kind: 'tap';
@@ -211,6 +218,13 @@ export interface SickEvent extends ReplayEventBase {
 export interface UnsickEvent extends ReplayEventBase {
   kind: 'unsick';
   objs: ObjId[];
+}
+export interface AbilitiesEvent extends ReplayEventBase {
+  kind: 'abilities';
+  obj: ObjId;
+  card: CardKey | null;
+  previous: string[] | null;
+  abilities: string[];
 }
 export interface CounterEvent extends ReplayEventBase {
   kind: 'counter';
@@ -235,6 +249,8 @@ export interface IdentityEvent extends ReplayEventBase {
   obj: ObjId;
   card: CardKey;
   face_down: boolean;
+  power?: number;
+  toughness?: number;
 }
 export interface StackPushEvent extends ReplayEventBase {
   kind: 'stack_push';
@@ -324,6 +340,7 @@ export type ReplayEvent =
   | UntapEvent
   | SickEvent
   | UnsickEvent
+  | AbilitiesEvent
   | CounterEvent
   | PtEvent
   | AttachEvent
@@ -355,6 +372,7 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'untap',
   'sick',
   'unsick',
+  'abilities',
   'counter',
   'pt',
   'attach',

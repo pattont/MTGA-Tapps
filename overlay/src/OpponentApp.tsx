@@ -1,3 +1,4 @@
+import { LiveBookmark, useLiveBookmark } from './liveBookmark';
 import { CardTooltip } from './components/CardTooltip';
 import { previewGame } from './preview';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
@@ -134,13 +135,21 @@ export function OpponentApp() {
       }
     };
     const observer = new ResizeObserver(report);
-    for (const selector of ['.panel', '.list-body', '.opp-band']) {
+    for (const selector of ['.panel', '.list-body', '.opp-band', '.opp-games']) {
       const el = root.querySelector<HTMLElement>(selector);
       if (el) observer.observe(el);
     }
+    // Switching games replaces the scroll container so each list opens at the top.
+    const lists = new MutationObserver(() => {
+      const body = root.querySelector('.list-body');
+      if (body) observer.observe(body);
+      report();
+    });
+    const panel = root.querySelector('.panel');
+    if (panel) lists.observe(panel, { childList: true });
     report();
-    return () => observer.disconnect();
-  }, [layout.layout, payload, settings?.lands, settings?.density, settings?.scale]);
+    return () => { lists.disconnect(); observer.disconnect(); };
+  }, [layout.layout, payload, settings?.lands, settings?.density, settings?.scale, settings?.opponentHistory]);
 
   const onHover = useCallback((card: OpponentCard | null, box: { top: number; bottom: number } | null) => {
     setHover((current) => {
@@ -150,6 +159,7 @@ export function OpponentApp() {
     });
   }, []);
 
+  const bookmark = useLiveBookmark(payload, !layout.preview && layout.visible && settings?.opponentPanel === true, cursor);
   if (!settings) return <div ref={rootRef} class="root" />;
 
   const dock = layout.dock === 'left' ? 'left' : 'right';
@@ -171,6 +181,7 @@ export function OpponentApp() {
       {isPanel ? (
         <>
           <OpponentPanel
+            bookmark={<LiveBookmark control={bookmark} showIcon={settings.showBookmarkIcon} />}
             payload={payload}
             opponent={opponent}
             settings={settings}
@@ -185,19 +196,12 @@ export function OpponentApp() {
             cursor={cursor}
           />
           <div class={`gutter side-${side}`}>
-            {hover ? (
-              <CardTooltip name={hover.card.name} rowTop={hover.top}>
-                <div class="r">
-                  <span>{hover.card.type}</span>
-                  <span>{hover.card.count > 1 ? `Played ×${hover.card.count}` : 'Played'}</span>
-                </div>
-              </CardTooltip>
-            ) : null}
+            {hover ? <CardTooltip name={hover.card.name} rowTop={hover.top} /> : null}
           </div>
         </>
       ) : barStyle ? null : (
         <div class="rail-host">
-          <OpponentRail opponent={opponent} dock={dock} pulse={pulse} onOpenPanel={() => void openPanel()} onDragStart={dragStart} />
+          <OpponentRail bookmark={<LiveBookmark control={bookmark} showIcon={settings.showBookmarkIcon} compact />} payload={payload} order={settings.opponentRailOrder} opponent={opponent} dock={dock} pulse={pulse} onOpenPanel={() => void openPanel()} onDragStart={dragStart} />
         </div>
       )}
     </div>

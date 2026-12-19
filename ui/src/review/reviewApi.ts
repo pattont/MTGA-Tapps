@@ -1,7 +1,7 @@
 /**
  * The Review page's data (`GET /api/review`) and its writes: reasons and the
  * nothing-to-learn flag per game, the player's own reasons, and a note saved
- * on its own. The contract is docs/plans/REVIEW_PAGE.md.
+ * on its own. The contract is docs/REVIEW_API.md.
  */
 import type { FilterOptions, ReplayAvailability } from '../api';
 
@@ -80,6 +80,7 @@ export interface ReviewLoss {
   worth_a_look?: WorthKey[];
   /** Its replay bookmarks (absent before the tracker has added the table). A bookmark reviews a game as a note does. */
   bookmarks?: number;
+  pending_bookmarks?: number;
   /**
    * A Brawl game: your commander card names and the opponent's (partners as two
    * names). Both present together, only on a game with a commander on either

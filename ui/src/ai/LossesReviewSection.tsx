@@ -6,6 +6,7 @@ import { Section } from '../components/Section';
 import { formatDate, formatDateTime } from '../format';
 import { gameRouteHash } from '../routes';
 import type { LossesTarget } from './aiApi';
+import { SpendingPause } from './CostLine';
 import { JobProgress } from './JobProgress';
 import {
   DEFAULT_LOSSES,
@@ -265,7 +266,7 @@ function Controls({
   saved: boolean;
 }) {
   if (ai.job) return null;
-  const tooLong = ai.estimate !== null && !ai.estimate.fits;
+  const blocked = ai.estimate !== null && (!ai.estimate.fits || Boolean(ai.estimate.spending_pause));
   return (
     <div className="lr-controls">
       <label className="lr-select">
@@ -294,7 +295,7 @@ function Controls({
       {ai.providerReady ? (
         <button
           className={saved ? 'so-button so-button-ai so-button-small' : 'so-button so-button-ai'}
-          disabled={ai.starting || tooLong}
+          disabled={ai.starting || blocked}
           type="button"
           onClick={ai.start}
         >
@@ -317,6 +318,7 @@ function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
   }
   if (ai.estimateError) return <>{ai.estimateError}</>;
   if (!ai.estimate) return <span aria-busy="true">Working out the size and cost…</span>;
+  if (ai.estimate.spending_pause) return <SpendingPause message={ai.estimate.spending_pause} />;
   if (saved && ai.estimate.fits) {
     return (
       <>

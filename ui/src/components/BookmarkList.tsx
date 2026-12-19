@@ -7,8 +7,8 @@ import type { GameBookmarks } from '../useGameBookmarks';
  * A game's replay bookmarks as a list: the turn, the time, the note, and Open
  * in replay at that moment (teal, a replay affordance, hidden below 900 px
  * like every replay link; the list itself still shows). Gold is the player's
- * mark. The game page adds Remove; the Review page's Game details opens the
- * replay in a new tab.
+ * mark. Live Scoreboard, Game Detail and Review support Remove. Review
+ * opens the replay in a new tab.
  */
 export function BookmarkList({
   gameId,
@@ -17,12 +17,14 @@ export function BookmarkList({
   replayAvailable,
   newTab = false,
   onRemove,
+  onReview,
 }: {
   gameId: string;
   bookmarks: readonly ReplayBookmark[];
   returnHash: string;
   replayAvailable: boolean;
   newTab?: boolean;
+  onReview?: (bookmark: ReplayBookmark) => void;
   onRemove?: (bookmark: ReplayBookmark) => void;
 }) {
   return (
@@ -40,7 +42,7 @@ export function BookmarkList({
             <div className="bookmark-body">
               <p className={bookmark.note ? 'bookmark-note' : 'bookmark-note bookmark-no-note'}>
                 <span className="visually-hidden">{`Bookmark at ${where}${time ? `, ${time}` : ''}: `}</span>
-                {bookmark.note ?? 'No note'}
+                {bookmark.note ?? (bookmark.pending ? 'Marked during play' : 'No note')}
               </p>
               <p className="bookmark-meta">
                 {time ? <span aria-hidden="true">{time}</span> : null}
@@ -55,6 +57,11 @@ export function BookmarkList({
                     Open in replay
                     {newTab ? <span className="visually-hidden"> (opens a new tab)</span> : null}
                   </a>
+                ) : null}
+                {bookmark.row_id === null && bookmark.turn ? <span>Start of turn</span> : null}
+                {bookmark.pending ? <span>To review</span> : null}
+                {bookmark.pending && onReview ? (
+                  <button className="bookmark-undo" type="button" onClick={() => onReview(bookmark)}>Mark reviewed</button>
                 ) : null}
                 {onRemove ? (
                   <button
@@ -129,6 +136,7 @@ export function GameBookmarks({
     );
   }
   const count = marks.bookmarks.length;
+  const pending = marks.bookmarks.filter((bookmark) => bookmark.pending).length;
   return (
     <>
       <button
@@ -140,7 +148,7 @@ export function GameBookmarks({
         onClick={() => setOpen((value) => !value)}
       >
         <Bookmark aria-hidden="true" />
-        Bookmarks ({count})
+        Bookmarks ({count}){pending ? ` · ${pending} to review` : ''}
         <ChevronDown aria-hidden="true" className="game-bookmarks-chevron" />
       </button>
       {open ? (
@@ -150,6 +158,7 @@ export function GameBookmarks({
             gameId={gameId}
             replayAvailable={replayAvailable}
             returnHash={returnHash}
+            onReview={(bookmark) => void marks.review(bookmark)}
             onRemove={(bookmark) => void marks.remove(bookmark).catch(() => undefined)}
           />
           {status}

@@ -1,5 +1,14 @@
 import type { AiReviewEstimate } from '../api';
+import { SETTINGS_AI_HASH } from './ProviderMissing';
 import { costDetail, costMoney } from './secondOpinion';
+
+export function SpendingPause({ message }: { message: string }) {
+  return (
+    <span role="status">
+      {message} <a href={SETTINGS_AI_HASH}>Manage AI spending</a>
+    </span>
+  );
+}
 
 /**
  * What a request will send and cost, before the click: "About 0.1¢, at most
@@ -29,6 +38,7 @@ export function CostLine({
       </p>
     );
   }
+  if (estimate.spending_pause) return <SpendingPause message={estimate.spending_pause} />;
   const pricing = !estimate.local && !estimate.cost.priced && estimate.cost.pricing_url;
   return (
     <p className="so-cost-line" role="status">

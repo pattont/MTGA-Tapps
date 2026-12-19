@@ -8,6 +8,12 @@
  * unchanged.
  */
 
+/** On large displays retain two source pixels per output pixel along each axis.
+ * The live buffer stays unchanged for smaller windows and when leaving export. */
+export function exportPixelRatio(live: number, scale: number): number {
+  return Math.min(live, Math.max(1, scale * 2));
+}
+
 /** Ratio the table aims for on any screen. */
 export const SUPERSAMPLE_RATIO = 2;
 /** Most drawing-buffer pixels supersampling may use: one 5120×2880 frame. */

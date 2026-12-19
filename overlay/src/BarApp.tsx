@@ -1,3 +1,4 @@
+import { LiveBookmark, useLiveBookmark } from './liveBookmark';
 import { previewGame } from './preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { rootLook } from './App';
@@ -38,6 +39,13 @@ export function BarApp() {
   const payload = info.preview ? previewGame : livePayload;
   const [customizing, setCustomizing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  // Keep saved edits, but clear the preview controls before live play.
+  const wasPreview = useRef(false);
+  useEffect(() => {
+    if (wasPreview.current && !info.preview) setCustomizing(false);
+    wasPreview.current = Boolean(info.preview);
+  }, [info.preview]);
 
   // --- shell wiring -------------------------------------------------------
   useEffect(() => {
@@ -139,6 +147,7 @@ export function BarApp() {
   const offline = payload === null || payload.tracker.state === 'offline';
   const { pulse } = useFreshPlays(offline ? null : opponentOf(payload));
 
+  const bookmark = useLiveBookmark(payload, !info.preview && info.visible);
   if (!settings) return <div ref={rootRef} class="root" />;
 
   const screenWidth = window.screen.availWidth;
@@ -150,6 +159,7 @@ export function BarApp() {
   return (
     <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--bar-limit': barLimit, '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
       <Bar
+            bookmark={payload?.live_bookmark || bookmark.notice ? <LiveBookmark control={bookmark} showIcon={settings.showBookmarkIcon} /> : undefined}
         payload={payload}
         offline={offline}
         settings={settings}

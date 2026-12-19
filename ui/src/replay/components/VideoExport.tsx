@@ -78,6 +78,8 @@ function useQualityLocked(width: number, height: number, fps: number, format: Vi
 }
 
 function OptionsForm({
+  initialClip,
+  onClipChange,
   stream,
   prefs,
   currentIndex,
@@ -96,12 +98,19 @@ function OptionsForm({
   initialHideName?: boolean;
   fileBase?: string | null;
   onStart: (options: ExportOptions) => void;
+  initialClip?: Clip | null;
+  onClipChange?: (clip: Clip) => void;
   onClose: () => void;
 }) {
   const [speed, setSpeed] = useState<PlaybackSpeed>(initialSpeed ?? prefs.speed);
   const [pacing, setPacing] = useState<Pacing>(prefs.pacing);
-  const [mode, setMode] = useState<'game' | 'here' | 'clip'>('game');
-  const [clip, setClip] = useState<Clip | null>(null);
+  const [mode, setMode] = useState<'game' | 'here' | 'clip'>(initialClip ? 'clip' : 'game');
+  // Allow temporarily reversed endpoints in the form without losing the last valid selection.
+  const [clip, setDraft] = useState<Clip | null>(initialClip ?? null);
+  const setClip = (next: Clip) => {
+    setDraft(next);
+    if (next.fromIndex <= next.toIndex) onClipChange?.(next);
+  };
   const range = mode === 'clip' && clip ? clip : mode === 'here' ? 'here' : 'game';
   const changeRange = (value: string) => {
     if (value === 'clip' && !clip) {
@@ -110,6 +119,7 @@ function OptionsForm({
     setMode(value === 'clip' || value === 'here' ? value : 'game');
   };
   const [targetWidth, setTargetWidth] = useState(DEFAULT_TARGET_WIDTH);
+  const [variable, setVariable] = useState(false);
   const [includeLog, setIncludeLog] = useState(true);
   const [hideOpponentName, setHideOpponentName] = useState(initialHideName);
   const [quality, setQuality] = useState<VideoQuality>('balanced');
@@ -203,6 +213,10 @@ function OptionsForm({
             <input type="checkbox" checked={hideOpponentName} onChange={(event) => setHideOpponentName(event.target.checked)} />
             <span>Hide opponent&apos;s name</span>
           </label>
+          <label className="replay-export-check">
+            <input type="checkbox" checked={variable} onChange={(event) => setVariable(event.target.checked)} />
+            <span>Faster export</span>
+          </label>
         </div>
       </div>
       {rangeError ? (
@@ -211,9 +225,14 @@ function OptionsForm({
         </p>
       ) : (
         <p className="replay-export-estimate" aria-live="polite">
-          About {formatClock(plan.seconds)} of video at 30 fps, {estimate.layout.width}×{estimate.layout.height}
+          About {formatClock(plan.seconds)} of video at {variable ? 'up to 30 fps' : '30 fps'}, {estimate.layout.width}×{estimate.layout.height}
           {qualityLocked ? '' : `, at most about ${formatBytes(estimate.bytes)}`}
           {plan.truncated ? ' (capped at 20 minutes; raise the speed for the whole game)' : ''}.
+        </p>
+      )}
+      {variable && (
+        <p className="replay-export-note">
+          Variable frame rate holds still images longer and keeps motion at 30 fps. Leave this off for editors that need constant 30 fps.
         </p>
       )}
       <div className="replay-export-footer">
@@ -240,7 +259,7 @@ function OptionsForm({
             disabled={Boolean(rangeError) || !plan.frames.length}
             type="button"
             className="replay-btn replay-btn-primary"
-            onClick={() => onStart({ speed, pacing, range, targetWidth, includeLog, quality, format, hideOpponentName, fileBase })}
+            onClick={() => onStart({ speed, pacing, range, targetWidth, includeLog, quality, format, variable, stageSize, hideOpponentName, fileBase })}
           >
             Export
           </button>
@@ -262,7 +281,7 @@ function sizeSoFar(progress: ExportProgress): string {
 
 const PHASE_TEXT: Record<ExportProgress['phase'], string> = {
   art: 'Loading card art…',
-  frames: 'Rendering frames',
+  frames: 'Rendering video',
   encoding: 'Finishing the file…',
 };
 
@@ -273,6 +292,8 @@ function DoneSizeNote({ result }: { result: ExportResult }) {
 }
 
 export function VideoExportPanel({
+  initialClip,
+  onClipChange,
   controller,
   stream,
   prefs,
@@ -283,6 +304,8 @@ export function VideoExportPanel({
   fileBase,
 }: {
   controller: VideoExportController;
+  initialClip?: Clip | null;
+  onClipChange?: (clip: Clip) => void;
   stream: ReplayStream;
   prefs: ReplayPrefs;
   currentIndex: number;
@@ -316,6 +339,8 @@ export function VideoExportPanel({
         {state.status === 'dialog' ? (
           supported ? (
             <OptionsForm
+              initialClip={initialClip}
+              onClipChange={onClipChange}
               stream={stream}
               prefs={prefs}
               currentIndex={currentIndex}
@@ -355,7 +380,10 @@ export function VideoExportPanel({
               value={state.progress?.phase === 'art' ? undefined : (state.progress?.done ?? 0)}
               aria-label="Export progress"
             />
-            <p className="replay-export-note">Rendering video. You’ll return to your replay position when it finishes.</p>
+            <p className="replay-export-note">
+              {state.job.retried && 'Your encoder changed the timing. Retrying at constant 30 fps. '}
+              You’ll return to your replay position when the export finishes.
+            </p>
             <div className="replay-export-actions">
               <button type="button" className="replay-btn" onClick={cancel}>
                 Cancel
@@ -367,7 +395,7 @@ export function VideoExportPanel({
           <>
             <p className="replay-export-lead">
               Saved <strong>{state.result.fileName}</strong> · {formatClock(state.result.seconds)} · {state.result.width}×
-              {state.result.height} · {codecName(state.result.codec)} · {formatBytes(state.result.blob.size)}
+              {state.result.height} · {codecName(state.result.codec)} · {state.result.variable ? 'Variable fps' : '30 fps'} · {formatBytes(state.result.blob.size)}
             </p>
             <DoneSizeNote result={state.result} />
             <div className="replay-export-actions">
@@ -384,6 +412,9 @@ export function VideoExportPanel({
           <>
             <p className="replay-export-lead replay-export-error">Export failed: {state.message}</p>
             <div className="replay-export-actions">
+              <button type="button" className="replay-btn replay-btn-primary" onClick={controller.open}>
+                Try again
+              </button>
               <button type="button" className="replay-btn" onClick={close}>
                 Close
               </button>

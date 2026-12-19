@@ -116,6 +116,10 @@
   white-space: nowrap;
 }
 
+.overlay-preview .customize-preview {
+  min-width: 0;
+}
+
 .overlay-preview button[data-active='true'] {
   border-color: var(--danger);
   color: var(--danger);

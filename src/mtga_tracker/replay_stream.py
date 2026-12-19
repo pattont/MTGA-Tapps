@@ -76,6 +76,7 @@ EVENT_FIELDS: Dict[str, Tuple[str, ...]] = {
     "untap": ("objs",),
     "sick": ("objs",),
     "unsick": ("objs",),
+    "abilities": ("obj", "card", "previous", "abilities"),
     "counter": ("obj", "type", "delta", "total"),
     "pt": ("obj", "power", "toughness"),
     "attach": ("obj", "to"),
@@ -536,7 +537,12 @@ def validate_stream(stream: Dict[str, Any]) -> List[str]:
             problems.append(f"seq {seq}: t decreased")
         last_t = max(last_t, float(event.get("t") or 0.0))
         card = event.get("card")
-        if card is not None and kind in ("move", "identity", "stack_push", "reveal"):
+        if "abilities" in event and (
+            not isinstance(event["abilities"], list)
+            or not all(isinstance(name, str) for name in event["abilities"])
+        ):
+            problems.append(f"seq {seq}: invalid abilities")
+        if card is not None and kind in ("move", "identity", "stack_push", "reveal", "abilities"):
             if card not in cards:
                 problems.append(f"seq {seq}: card {card} missing from cards")
         if kind == "move":
@@ -579,7 +585,7 @@ def validate_stream(stream: Dict[str, Any]) -> List[str]:
         elif kind in ("tap", "untap", "sick", "unsick", "attack"):
             for obj in event.get("objs") or []:
                 known(obj, kind, seq)
-        elif kind in ("counter", "pt", "identity", "reveal", "attach"):
+        elif kind in ("counter", "pt", "identity", "reveal", "attach", "abilities"):
             known(event.get("obj"), kind, seq)
         elif kind == "block":
             for pair in event.get("pairs") or []:

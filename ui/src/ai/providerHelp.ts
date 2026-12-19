@@ -194,16 +194,16 @@ export const PROVIDER_HELP: Record<string, ProviderHelp> = {
       },
       PASTE_STEP,
     ],
-    billing: 'You pay xAI for what each request uses, out of credits you load first.',
+    billing: 'Even with a paid Grok plan, create an API key and check funding in the xAI Console.',
     included: {
-      label: 'Lists API access as included',
-      plans: 'Every paid Grok plan, from Plus up',
-      note: 'xAI does not say how much: its pricing page has what your plan covers.',
+      label: 'API billing',
+      plans: 'Check your xAI Console balance',
+      note: 'Chat access alone does not fund the API key that Tapps uses.',
     },
-    notIncluded: 'The free Grok plan',
+    notIncluded: 'Free Grok chat',
     freeTier: NO_FREE_TIER,
     usage: { label: "xAI's console", url: 'https://console.x.ai/' },
-    subscriptionLink: { label: "xAI's plans", url: 'https://grok.com/pricing' },
+    subscriptionLink: { label: "xAI's API setup guide", url: 'https://docs.x.ai/developers/quickstart' },
   },
 };
 

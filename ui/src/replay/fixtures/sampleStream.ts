@@ -117,6 +117,7 @@ export function makeSampleStream(): ReplayStream {
   b.add('attack', { seat: PLAYER, objs: ['215'], target_seat: OPPONENT, target_obj: null }, { text: 'attack' });
   b.add('block', { seat: OPPONENT, pairs: [{ blocker: '104', attacker: '215' }] });
   b.add('identity', { obj: '215', card: 'a1011', face_down: false });
+  b.add('abilities', { obj: '215', card: 'a1011', previous: [], abilities: ['flying'] });
   b.add('damage', { source: '215', target_obj: '104', target_seat: null, amount: 3, combat: true });
   b.add('damage', { source: '104', target_obj: '215', target_seat: null, amount: 2, combat: true });
   b.move('104', 'a1006', 'battlefield', 'graveyard', OPPONENT, 'sba');

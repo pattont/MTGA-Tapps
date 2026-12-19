@@ -148,7 +148,7 @@ export function lossesCostText(estimate: AiReviewEstimate): { money: string; det
   if (estimate.local) {
     detail = ` Sends ${what}, about ${size} tokens, to ${where} on this computer; may take a few minutes.`;
   } else if (!estimate.cost.priced) {
-    detail = ` Sends ${what} to ${where}, billed to your key; no price found for this model in the public price lists.`;
+    detail = ` Sends ${what} to ${where}, billed to your key; no price found for this model. Unpriced requests won’t count toward an optional spending limit.`;
   } else {
     detail = ` Sends ${what}, about ${size} tokens, to ${where}, billed to your key.`;
   }
@@ -161,7 +161,7 @@ export function lookAgainText(estimate: AiReviewEstimate): string {
   const where = `${estimate.provider_label ?? 'your AI provider'}${estimate.model ? `, ${estimate.model}` : ''}`;
   const cost = estimate.cost;
   if (estimate.local || cost.local) return `${LOCAL_COST_TEXT.toLowerCase()} (about ${size} tokens to ${where})`;
-  if (!cost.priced || cost.about_usd == null) return `about ${size} tokens to ${where}; no price found for this model`;
+  if (!cost.priced || cost.about_usd == null) return `about ${size} tokens to ${where}; no price found for this model. Unpriced requests won’t count toward an optional spending limit`;
   return `${formatCost(cost.about_usd, { atMost: cost.at_most_usd, freeTier: cost.free_tier })} (about ${size} tokens to ${where})`;
 }
 

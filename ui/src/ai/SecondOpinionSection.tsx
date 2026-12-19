@@ -307,13 +307,13 @@ export function SecondOpinionSection({
     </div>
   ) : null;
 
-  const tooLong = estimate !== null && !estimate.fits;
+  const blocked = estimate !== null && (!estimate.fits || Boolean(estimate.spending_pause));
   const longNote = note.note.trim().length > QUESTION_MAX;
   const askRow = providerReady ? (
     <div className="coach-ask">
       {estimate ? <CutNotice estimate={estimate} /> : null}
       <div className="coach-ask-row">
-        <button className="so-button so-button-ai" disabled={starting || tooLong} type="button" onClick={() => void start()}>
+        <button className="so-button so-button-ai" disabled={starting || blocked} type="button" onClick={() => void start()}>
           {starting ? 'Starting…' : failure ? 'Try again' : saved.length ? 'Ask again' : '✦ Ask the AI Coach'}
         </button>
         <CostLine error={estimateError} estimate={estimate} onShowSent={() => void showSent(document.activeElement as HTMLElement | null)} />

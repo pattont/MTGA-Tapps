@@ -1,0 +1,130 @@
+.feedback-launcher { display: flex; }
+.deck-manager-modal.feedback-dialog {
+  width: min(560px, calc(100% - 28px));
+  padding: clamp(16px, 4vw, 24px);
+}
+
+.feedback-dialog .deck-manager-modal-heading { margin-bottom: 16px; }
+.feedback-dialog :is(a, button):focus-visible { outline: 2px solid var(--reason-border); outline-offset: 3px; }
+.feedback-options { display: grid; gap: 12px; }
+.feedback-option {
+  --tone: var(--reason-text);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--tone) 24%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 4%, var(--surface));
+}
+.feedback-bug { --tone: var(--draw); }
+.feedback-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+}
+.feedback-option a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.feedback-option a svg { color: var(--tone); flex-shrink: 0; }
+/* The whole choice opens the draft, except the selectable email and Copy. */
+.feedback-option a::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.feedback-option:has(a:hover, a:focus-visible) {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 9%, var(--surface));
+}
+.feedback-option p, .feedback-privacy {
+  margin: 5px 0 0;
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 0.9rem;
+  text-wrap: pretty;
+}
+.feedback-details, .feedback-address {
+  margin-top: 12px;
+  font-size: 0.82rem;
+  color: var(--tone);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.feedback-address {
+  position: relative;
+  display: flex;
+  width: fit-content;
+  gap: 6px 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.feedback-address > span { user-select: all; }
+.feedback-address button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 0.76rem;
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+}
+.feedback-address button:hover { border-color: var(--tone); }
+.feedback-privacy { display: flex; gap: 7px; align-items: flex-start; font-size: 0.8rem; }
+.feedback-privacy svg { flex-shrink: 0; margin-top: 1px; }
+.feedback-star {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 0.93rem;
+}
+.feedback-star p { margin: 4px 0 0; font-size: 0.84rem; color: var(--muted); }
+.feedback-star a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--reason-border) 10%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--reason-border) 60%, var(--border));
+  color: var(--reason-text);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.feedback-star a:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--reason-border) 18%, var(--panel));
+  border-color: var(--reason-border);
+}
+.feedback-star a:is(:hover, :focus-visible) svg:first-child { fill: currentColor; }
+@media (max-width: 480px) {
+  .feedback-star a { width: 100%; }
+  .feedback-option { padding: 13px; gap: 10px; }
+  .feedback-icon { width: 32px; height: 32px; border-radius: 8px; }
+  .feedback-icon svg { width: 19px; }
+  .feedback-option > div { display: contents; }
+  .feedback-option a { align-self: center; }
+  .feedback-option p, .feedback-address, .feedback-details { grid-column: 1 / -1; margin: 0; }
+}
+@media (max-height: 660px) {
+  .feedback-dialog .deck-manager-modal-heading { margin-bottom: 10px; }
+  .feedback-options { gap: 8px; }
+  .feedback-star { padding-top: 10px; gap: 8px; }
+}

@@ -71,6 +71,12 @@ export const WIDGET_PARTS: Record<WidgetId, ReadonlyArray<readonly [string, stri
   opponent: [
     ['record', 'Your record vs their deck'],
     ['art', 'Card art'],
+    ['landPlays', 'Lands played'],
+    ['library', 'Library count'],
+    ['hand', 'Hand size'],
+    ['graveyard', 'Graveyard count'],
+    ['graveyardMV', 'Graveyard mana value'],
+    ['history', 'Previous games (Bo3)'],
   ],
   lands: [
     ['odds', 'Next draw odds'],
@@ -236,7 +242,7 @@ export const WIDGETS: WidgetInfo[] = [
   {
     id: 'opponent',
     title: 'What they’re on',
-    description: 'The opponent’s likely deck and your record against it, then every card they’ve played this game, grouped by type.',
+    description: 'See their likely deck and plays. In Bo3, right-click the OBS browser source and choose Interact to switch games for viewers.',
     width: 360,
     height: 560,
     options: ['lands', 'opponent', 'idle', 'hide'],
@@ -300,7 +306,7 @@ export const DEFAULT_OPTIONS: StreamOptions = {
   opponent: true,
   who: 'both',
   seconds: 8,
-  opacity: 60,
+  opacity: 72,
   sideboard: 'right',
   names: 'type',
   count: 10,

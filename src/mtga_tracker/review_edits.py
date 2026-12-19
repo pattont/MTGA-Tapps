@@ -221,7 +221,8 @@ def _back_to_review(conn: sqlite3.Connection, label: str) -> int:
     from . import replay_bookmarks
 
     bookmarks = (
-        f"AND NOT EXISTS (SELECT 1 FROM {replay_bookmarks.TABLE} b WHERE b.game_id = r.game_id)"
+        f"AND NOT EXISTS (SELECT 1 FROM {replay_bookmarks.TABLE} b WHERE b.game_id = r.game_id "
+        f"AND {replay_bookmarks.reviewed_sql(conn, 'b.')})"
         if replay_bookmarks.table_ready(conn)
         else ""
     )

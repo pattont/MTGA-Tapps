@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { previewGame } from '../preview';
 import { Flyout, restoredDefaults } from '../components/Flyout';
 import { OpponentPanel, headLine } from '../components/OpponentPanel';
-import { OpponentRail, recordCell } from '../components/OpponentRail';
+import { OpponentRail } from '../components/OpponentRail';
 import { OpponentApp, opponentPanelHeight } from '../OpponentApp';
-import { bandText, colorLetters, deckLine, freshPlays, groupSeen, landsText, nonlandSeen, opponentOf, railTitle } from '../opponentModel';
+import { bandText, colorLetters, deckLine, freshPlays, groupSeen, landsText, opponentOf, railTitle } from '../opponentModel';
 import { __setShell, defaultSettings } from '../tauri';
 import { idlePayload, offlinePayload, opponentBlock, opponentPayload } from './fixtures';
 
@@ -19,7 +20,6 @@ describe('opponent model', () => {
     expect(groups[1].cards.map((c) => c.name)).toEqual(['Cut Down', 'Go for the Throat']);
     expect(lands.map((c) => c.name)).toEqual(['Swamp', 'Blood Crypt', 'Mountain']);
     expect(landsText(lands)).toBe('Swamp ×2 · Blood Crypt · Mountain');
-    expect(nonlandSeen(opponentBlock().seen)).toBe(4);
   });
 
   it('words the deck line by where the name came from, a guess always as one', () => {
@@ -62,38 +62,34 @@ describe('opponent model', () => {
 });
 
 describe('OpponentRail', () => {
-  it('shows the colours, cards seen and your record, and names the deck in its tooltip', () => {
-    const { container } = render(<OpponentRail opponent={opponentBlock()} dock="right" pulse={false} onOpenPanel={noop} onDragStart={noop} />);
+  it('shows public counts and distinguishes unknown mana value from zero', () => {
+    const payload = opponentPayload();
+    payload.state!.opponent_zones = { library: 43, size: 61, hand: 0, graveyard: 4, graveyard_mv: null };
+    const { container } = render(<OpponentRail payload={payload} order={['oppLibrary', 'oppHand', 'oppGrave', 'oppMana']}
+      opponent={opponentBlock()} dock="right" pulse={false} onOpenPanel={noop} onDragStart={noop} />);
+    expect(Array.from(container.querySelectorAll('.cell .v'), el => el.textContent)).toEqual(['43/61', '0', '4', '—']);
+  });
+  it('shows the colours and lands played, and names the deck in its tooltip', () => {
+    const { container } = render(<OpponentRail payload={opponentPayload()} opponent={opponentBlock()} dock="right" pulse={false} onOpenPanel={noop} onDragStart={noop} />);
     expect(Array.from(container.querySelectorAll('.opp-pips img')).map((img) => img.getAttribute('alt'))).toEqual(['B', 'R']);
-    expect(screen.getByLabelText('4 nonland cards seen').textContent).toContain('4');
-    expect(container.querySelector('.opp-vs')?.textContent).toBe('3–1');
+    expect(screen.queryByText('Seen')).toBeNull();
+    expect(screen.getByText('Lands').nextElementSibling?.textContent).toBe(String(opponentBlock().lands));
     expect(container.querySelector('.opp-rail')?.getAttribute('title')).toMatch(/^Rakdos Midrange/);
     expect(container.querySelector('.cell.pulse')).toBeNull();
   });
 
-  it('pulses the Seen cell, and shows an empty ring and dashes before anything is known', () => {
-    const pulsing = render(<OpponentRail opponent={opponentBlock()} dock="right" pulse onOpenPanel={noop} onDragStart={noop} />);
+  it('pulses the opponent label, and shows an empty ring and dashes before anything is known', () => {
+    const pulsing = render(<OpponentRail payload={opponentPayload()} opponent={opponentBlock()} dock="right" pulse onOpenPanel={noop} onDragStart={noop} />);
     expect(pulsing.container.querySelector('.cell.pulse')).toBeTruthy();
     cleanup();
-    const { container } = render(<OpponentRail opponent={{ ...opponentBlock(), colors: '', record: null, seen: [] }} dock="left" pulse={false} onOpenPanel={noop} onDragStart={noop} />);
+    const { container } = render(<OpponentRail payload={null} opponent={null} dock="left" pulse={false} onOpenPanel={noop} onDragStart={noop} />);
     expect(container.querySelector('.opp-ring')).toBeTruthy();
-    expect(container.querySelector('.opp-vs')?.textContent).toBe('—');
-  });
-
-  it('keeps the record inside the hairlines: a notch smaller at three digits, a win rate from four', () => {
-    expect(recordCell({ wins: 3, losses: 1 })).toEqual({ kind: 'record', wide: false, rate: 0 });
-    expect(recordCell({ wins: 12, losses: 1 })).toEqual({ kind: 'record', wide: true, rate: 0 });
-    expect(recordCell({ wins: 12, losses: 10 })).toEqual({ kind: 'rate', wide: false, rate: 55 });
-    expect(recordCell(null).kind).toBe('none');
-    const { container } = render(<OpponentRail opponent={{ ...opponentBlock(), record: { wins: 108, losses: 99 } }} dock="right" pulse={false} onOpenPanel={noop} onDragStart={noop} />);
-    const cell = container.querySelector('.opp-vs')!;
-    expect(cell.textContent).toBe('52%');
-    expect(cell.getAttribute('title')).toBe('108–99');
+    expect(screen.getByText('Lands').nextElementSibling?.textContent).toBe('—');
   });
 
   it('opens the panel from its arrow', () => {
     const open = vi.fn();
-    render(<OpponentRail opponent={opponentBlock()} dock="right" pulse={false} onOpenPanel={open} onDragStart={noop} />);
+    render(<OpponentRail payload={opponentPayload()} opponent={opponentBlock()} dock="right" pulse={false} onOpenPanel={open} onDragStart={noop} />);
     fireEvent.click(screen.getByRole('button', { name: /open the opponent panel/i }));
     expect(open).toHaveBeenCalled();
   });
@@ -118,18 +114,51 @@ function panelProps(overrides: Partial<Parameters<typeof OpponentPanel>[0]> = {}
 }
 
 describe('OpponentPanel', () => {
-  it('is laid out like the deck panel: deck name in the header, the band with three boxes, rows by type, lands folded', () => {
+  it('switches between earlier games without mixing counts or marking reveals as plays', () => {
+    const props = panelProps({ payload: previewGame, opponent: previewGame.opponent });
+    const { container, rerender } = render(<OpponentPanel {...props} />);
+    const list = () => container.querySelector('.list')!.textContent;
+    expect(list()).toContain('Bloodtithe Harvester');
+    fireEvent.click(screen.getByText('Game 1'));
+    expect(list()).toContain('Duress×2');
+    expect(screen.getByRole('button', { name: 'Lands, 3 played' })).toBeTruthy();
+    expect(container.querySelector('[data-key="Abrade"] .right')?.textContent).toBe('Shown');
+    expect(list()).not.toContain('Bloodtithe');
+    fireEvent.click(screen.getByText('Game 2'));
+    expect(container.querySelector('[data-key="Go for the Throat"] .cnt')?.textContent).toBe('×1');
+    expect(list()).not.toContain('Abrade');
+    fireEvent.click(screen.getByText('Current'));
+    expect(container.querySelector('[data-key="Go for the Throat"] .cnt')?.textContent).toBe('×2');
+    fireEvent.click(screen.getByText('Game 1'));
+    rerender(<OpponentPanel {...props} settings={{ ...defaultSettings(), opponentHistory: false }} />);
+    expect(screen.queryByText('Game 1')).toBeNull();
+    expect(list()).toContain('Bloodtithe Harvester');
+  });
+
+  it('shows reveal-only cards on the results screen with history on', () => {
+    const opponent = { ...opponentBlock(), opponent_revealed: [{ name: 'Shock', type: 'Instant', mana_cost: '{R}', mana_value: 1, count: 0 }] };
+    const { rerender } = render(<OpponentPanel {...panelProps({ opponent })} />);
+    expect(screen.getByText('Shock')).toBeTruthy();
+    rerender(<OpponentPanel {...panelProps({ opponent, settings: { ...defaultSettings(), opponentHistory: false } })} />);
+    expect(screen.queryByText('Shock')).toBeNull();
+  });
+
+  it('shows counts above the list and distinguishes zero from unknown', () => {
+    const props = panelProps();
+    props.payload!.state!.opponent_zones = { library: 43, size: 61, hand: 0, graveyard: 4, graveyard_mv: null };
+    const { container } = render(<OpponentPanel {...props} />);
+    expect(container.querySelector('.opp-zones')?.textContent).toBe('Library43/61Hand0Graveyard4 cards · — mana value');
+    expect(container.querySelector('.opp-zones + .list')).toBeTruthy();
+  });
+
+  it('is laid out like the deck panel: deck name in the header, the band with two boxes, rows by type, lands folded', () => {
     const { container } = render(<OpponentPanel {...panelProps()} />);
     expect(container.querySelector('.head .deck b')?.textContent).toBe('Rakdos Midrange');
     expect(screen.getByText('Std. BO1 Ranked · vs sansastark (1–2)')).toBeTruthy();
-    // The deck panel's land-drop band, reused: label, note and three boxes.
+    // The deck panel's land-drop band, reused: label, note and two boxes.
     expect(container.querySelector('.lands.opp-band .t')?.textContent).toBe('Likely deck3 cards match history');
-    expect(Array.from(container.querySelectorAll('.opp-band .odd')).map((box) => box.textContent)).toEqual(['SEEN4', 'LANDS4', 'YOU3–1']);
-    expect(Array.from(container.querySelectorAll('.list .grp')).map((g) => g.textContent)).toEqual([
-      'Creatures (1)',
-      'Instants & sorceries (3)',
-      'Artifacts & enchantments (1)',
-    ]);
+    expect(Array.from(container.querySelectorAll('.opp-band .odd')).map((box) => box.textContent)).toEqual(['LANDS4', 'YOU3–1']);
+    expect(container.querySelector('.list .grp')).toBeNull();
     // The deck panel's row: name over cost, the count in the number column.
     const row = container.querySelector('.row[data-key="Go for the Throat"]')!;
     expect(row.querySelector('.body .nm')?.textContent).toBe('Go for the Throat');

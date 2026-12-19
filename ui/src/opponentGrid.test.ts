@@ -543,8 +543,8 @@ describe('buildDeckGrid grouping', () => {
       'Boros Mouse': { games: 7, wins: 4, losses: 3 },
       'Dimir Tempo': { games: 2, wins: 0, losses: 2 },
     });
-    // The pips are the most-faced name's; every name shares the source.
-    expect(lifegain.colors).toBe('W');
+    // These variants share a source but have different colors.
+    expect(lifegain.colors).toBe('');
     expect(lifegain.source).toBe('rule');
     expect(lifegain.opensFocus).toBe(true);
     expect(model.totalGames).toBe(19);

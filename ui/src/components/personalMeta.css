@@ -1,0 +1,141 @@
+.personal-meta {
+  padding: 0 16px 12px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-section .personal-meta .filter-bar { margin: 8px 0 12px; }
+.personal-meta select { max-width: 100%; min-width: 0; }
+.meta-periods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 475px), 1fr));
+  gap: 10px;
+}
+.meta-periods > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 12px;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+.meta-period-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--muted);
+}
+.matchups-inspect {
+  border: none;
+  padding: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-strong);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.meta-periods .matchups-inspect { margin-left: auto; }
+.meta-up { color: var(--success); }
+.meta-down { color: var(--danger); }
+.meta-muted, .meta-secondary, .meta-note, .meta-share small { color: var(--muted); }
+.meta-secondary { display: block; font-size: 0.75rem; margin-top: 3px; }
+.meta-name { min-width: 135px; max-width: clamp(325px, 34cqi, 600px); white-space: normal; overflow-wrap: anywhere; }
+.meta-name > a {
+  font-weight: 600;
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+.meta-name > a:hover { text-decoration: underline; }
+.personal-meta .table-wrap { padding-inline: 0; }
+.personal-meta .table-wrap > table > tbody > tr:not(.table-detail-row) > td:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.meta-track { height: 5px; background: var(--border); border-radius: 3px; min-width: 70px; margin-top: 6px; }
+.meta-track i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.meta-share { min-width: 80px; }
+.personal-meta .row-expander {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+.personal-meta .row-expander:focus:not(:focus-visible) { outline: none; }
+.personal-meta .row-expander:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+.personal-meta .row-expander[aria-expanded="true"] { color: var(--accent-strong); }
+.personal-meta .table-row-expanded > td,
+.personal-meta .table-detail-row > td:first-child {
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+.personal-meta .table-detail-row > td:first-child {
+  padding: 0 16px 12px calc(var(--table-gutter) + 24px);
+  box-shadow: none;
+}
+.meta-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.meta-detail a {
+  color: var(--accent-strong);
+  font-weight: 500;
+  text-decoration: none;
+}
+.meta-detail a:hover, .meta-detail a:focus-visible { text-decoration: underline; }
+.meta-decks { min-width: 0; }
+.meta-decks tr:nth-child(n) { height: 34px; background: transparent; }
+.meta-decks tbody tr:hover { background: var(--row-hover-bg); }
+/* The shared detail cell has a 40px indent. Keep it out of the nested table. */
+.meta-detail .meta-decks :is(th, td) { padding: 4px 0; }
+.meta-decks :is(th, td):not(:first-child) {
+  width: 1%;
+  padding-left: clamp(16px, 2cqi, 36px);
+  white-space: nowrap;
+  text-align: right;
+}
+.meta-matchups {
+  border-left: 1px solid var(--border);
+  padding-left: 20px;
+  font-size: 0.82rem;
+}
+.meta-matchups-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--border);
+}
+.meta-matchups-head h4 {
+  margin: 0;
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: var(--table-heading);
+}
+.meta-queue { margin-top: 10px; }
+.meta-queue .meta-muted { font-size: 0.76rem; }
+.meta-variants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 18px;
+  margin-top: 6px;
+}
+@container table-fit (max-width: 860px) {
+  .meta-detail { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .meta-matchups { padding: 0; border: 0; }
+}
+@container table-fit (min-width: 1421px) {
+  .personal-meta .table-wrap > table > thead th.num { width: 10%; }
+}
+.meta-note, .meta-empty { margin: 10px 0; font-size: 0.82rem; line-height: 1.5; }

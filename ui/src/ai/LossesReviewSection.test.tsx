@@ -143,6 +143,7 @@ function job(overrides: Partial<AiReviewJob> = {}): AiReviewJob {
 }
 
 interface Stub {
+  pause?: string;
   status?: AiReviewStatus;
   reviews?: AiLossesReview[];
   lossCount?: number;
@@ -167,7 +168,7 @@ function stub(options: Stub = {}) {
           loss_games: options.games ?? GAMES,
         });
       }
-      if (path === '/api/ai-review/estimate') return json(estimate());
+      if (path === '/api/ai-review/estimate') return json({ ...estimate(), spending_pause: options.pause });
       if (path === '/api/ai-review/start') return json(job(), { status: 202 });
       if (path.startsWith('/api/ai-review/job')) return json(job());
       return json({});
@@ -263,6 +264,14 @@ describe('AI Coach on your losses', () => {
     expect(chip).toHaveAttribute('title', expect.stringContaining('(commander), deck Abzan Counters'));
     // A card without commanders still names the deck.
     expect(document.querySelector('.lr-chip[data-letter="B"] .lr-chip-opp')).toHaveTextContent('Boros Tokens');
+  });
+
+  it('keeps the saved answer when more reviews are paused', async () => {
+    stub({ reviews: [saved()], pause: 'Hosted AI paused.' });
+    await renderSection();
+    expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toBeInTheDocument();
+    expect(screen.getByText('Control decks outlast you.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look again' })).toBeDisabled();
   });
 
   it('the matchup variant sends its opponent deck', async () => {

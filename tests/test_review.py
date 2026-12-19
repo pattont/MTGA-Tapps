@@ -561,7 +561,18 @@ def test_the_tracker_saw(tmp_path, monkeypatch):
             out[pid] = DrawSummary(10, 4, 40.0, 3, 1, flood, screw, streak)
         return out, {}
 
-    monkeypatch.setattr(dashboard, "_draw_summary_batch", summaries)
+    def quality(conn, participants):
+        return {
+            pid: {"total_cards_seen": 10, **summary._asdict()}
+            for pid, summary in summaries(conn, participants)[0].items()
+        }
+
+    def comparison_only(conn, participants):
+        assert not any(pid in statuses for pid, _ in participants)
+        return summaries(conn, participants)
+
+    monkeypatch.setattr(dashboard, "_draw_quality_batch", quality)
+    monkeypatch.setattr(dashboard, "_draw_summary_batch", comparison_only)
     payload = review.review_payload(db_path, days=7)
     saw = payload["tracker_saw"]
     assert saw["after_two_losses"]["count"] == 1

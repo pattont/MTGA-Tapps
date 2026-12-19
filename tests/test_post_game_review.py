@@ -1,0 +1,220 @@
+import sqlite3
+from datetime import datetime, timedelta
+
+import pytest
+
+from mtga_tracker import (
+    dashboard,
+    deck_name_edits,
+    deck_names_games,
+    post_game_review,
+    review_edits,
+    review_store,
+    settings,
+)
+from tests.test_review import _db, _g
+from tests.test_sideboard_plans import _request
+from tests.test_tracker_combat_winner import make_tracker
+
+TIME = "2026-12-01T18:00:00"
+
+
+@pytest.mark.parametrize("outcome", ["win", "loss", "draw", "unknown"])
+def test_prompt_only_after_a_decided_game_commits(tmp_path, monkeypatch, outcome):
+    tracker = make_tracker()
+    tracker._console_db_path = tmp_path / "game.sqlite3"
+    game = tracker.game_state
+    game.game_start_time = datetime.fromisoformat(TIME)
+    game.game_end_time = game.game_start_time + timedelta(minutes=2)
+    game.player_seat_id, game.opponent_seat_id = 1, 2
+    game.turns_taken_by_seat = {1: {1}, 2: {2}}
+    monkeypatch.setattr(tracker, "_resolve_game_outcome", lambda: (outcome, "Finished"))
+    calls = []
+    tracker.review_callback = calls.append
+    tracker._print_game_summary()
+    if outcome in ("win", "loss"):
+        assert len(calls) == 1
+        assert post_game_review.load(tracker._console_db_path, calls[0]).outcome == outcome
+    else:
+        assert calls == []
+    tracker._reset_new_game_tracking(opening_mulligan_prompt_seen=True)
+    assert calls[-1] is None
+
+
+def test_unsaved_result_has_no_prompt(tmp_path, monkeypatch):
+    tracker = make_tracker()
+    tracker._console_db_path = tmp_path / "skip.sqlite3"
+    monkeypatch.setattr(tracker, "_resolve_game_outcome", lambda: ("win", "Finished"))
+    monkeypatch.setattr(tracker, "_persist_game_analytics", lambda *args: False)
+    calls = []
+    tracker.review_callback = calls.append
+    tracker._print_game_summary()
+    assert not calls
+
+
+@pytest.mark.parametrize("target", ["Home", "EventLanding", "Decks"])
+def test_return_to_menu_dismisses_even_before_deferred_summary(tmp_path, monkeypatch, target):
+    tracker = make_tracker()
+    tracker._console_db_path = tmp_path / "game.sqlite3"
+    tracker.game_state.match_complete = True
+    tracker.game_state.game_start_time = datetime.fromisoformat(TIME)
+    tracker.game_state.game_end_time = tracker.game_state.game_start_time + timedelta(minutes=2)
+    tracker.game_state.player_seat_id, tracker.game_state.opponent_seat_id = 1, 2
+    tracker.game_state.turns_taken_by_seat = {1: {1}, 2: {2}}
+    calls = []
+    tracker.review_callback = calls.append
+    line = 'Client.SceneChange {"fromSceneName":"None","toSceneName":"' + target + '"}'
+    tracker._parse_match_metadata(line, from_backfill=True)
+    assert calls == []
+    tracker._parse_match_metadata(line)
+    assert calls == [None]
+    monkeypatch.setattr(tracker, "_resolve_game_outcome", lambda: ("win", "Finished"))
+    tracker._print_game_summary()
+    assert calls == [None]
+    tracker._reset_new_game_tracking(opening_mulligan_prompt_seen=True)
+    assert not tracker._left_review_screen
+
+
+def test_opponent_early_concede_is_an_optional_win_reason(tmp_path):
+    db = _db(tmp_path, [_g("a", TIME), _g("b", TIME, "win")])
+    label = "Opponent Early Concede"
+    win = post_game_review.load(db, "b")
+    assert label in win.options and label not in win.picked
+    assert label not in post_game_review.load(db, "a").options
+    post_game_review.save(db, win, frozenset([label]), "")
+    assert review_store.game_fields(db, "b", None, "win")["reasons"] == [label]
+
+
+def test_prompt_uses_review_options_and_saves_to_the_right_game(tmp_path):
+    db = _db(
+        tmp_path, [_g("a", TIME), _g("b", TIME, "win", best_of=3, number=2), _g("c", TIME, "draw")]
+    )
+    review_edits.save_own_reason(db, {"side": "win", "label": "Good read"})
+    review_edits.save_own_reason(db, {"side": "win", "label": "Got lucky", "hidden": True})
+    assert post_game_review.load(db, "c") is None
+    assert post_game_review.load(db, "missing") is None
+    loss = post_game_review.load(db, "a")
+    assert "Sideboarding" not in loss.options and "Good read" not in loss.options
+    assert "Bad keep" in loss.options
+    win = post_game_review.load(db, "b")
+    assert win.game_number == 2
+    assert "Got lucky" not in win.options and "Bad keep" not in win.options
+    assert "Good read" in win.options and "Sideboarding" in win.options
+    review_store.set_game_review(db, {"game_id": "b", "nothing_to_learn": True})
+    post_game_review.save(
+        db, win, frozenset(["Sideboarding", "Good read"]), "  Took out removal.  "
+    )
+    fields = review_store.game_fields(db, "b", None, "win")
+    assert set(fields["reasons"]) == {"Sideboarding", "Good read"}
+    assert not fields["nothing_to_learn"]
+    assert dashboard.game_annotation(db, "b")["note"] == "Took out removal."
+    assert post_game_review.load(db, "a") == loss
+
+
+def test_conflicting_note_rolls_back_reasons_and_keeps_dashboard_edits(tmp_path):
+    db = _db(tmp_path, [_g("a", TIME)])
+    game = post_game_review.load(db, "a")
+    dashboard.save_game_annotation(db, "a", "Edited elsewhere", ["Legacy"])
+    with pytest.raises(ValueError, match="changed elsewhere"):
+        post_game_review.save(db, game, frozenset(["Flood"]), "Draft", ("WU", "Flash"))
+    updated = post_game_review.load(db, "a")
+    assert updated.opponent == game.opponent
+    assert not updated.picked and updated.note == "Edited elsewhere"
+    review_store.set_game_review(db, {"game_id": "a", "reason": "Bad keep", "on": True})
+    post_game_review.save(db, updated, frozenset(["Flood"]), "New note")
+    assert post_game_review.load(db, "a").picked == {"Flood", "Bad keep"}
+    assert dashboard.game_annotation(db, "a")["tags"] == ["Legacy"]
+
+
+def test_deck_only_correction_uses_shown_name_and_changes_one_match(tmp_path):
+    db = _db(
+        tmp_path,
+        [
+            _g("a", TIME, match="m", best_of=3),
+            _g("b", TIME, "win", match="m", best_of=3, number=2),
+            _g("c", TIME),
+        ],
+    )
+    deck_name_edits.create_rename(db, "Azorius Lifegain", "WU", "Control")
+    game = post_game_review.load(db, "b")
+    assert game.opponent.label == "Azorius Control"
+    assert (game.opponent.colors, game.opponent.type_text) == ("WU", "Control")
+    post_game_review.save(db, game, game.picked, game.note, ("UR", "  My   Spells "))
+    for game_id in ("a", "b"):
+        result = post_game_review.load(db, game_id)
+        assert result.opponent.user_name == "Izzet My Spells"
+        assert not result.note and not result.picked
+    assert post_game_review.load(db, "c").opponent == game.opponent
+    assert "My Spells" in post_game_review.type_suggestions(db, "standard")
+
+
+def test_deck_edit_protects_a_newer_manual_correction_but_allows_a_note(tmp_path):
+    db = _db(tmp_path, [_g("a", TIME)])
+    game = post_game_review.load(db, "a")
+    deck_name_edits.set_game_name(db, "a", "U", "Tempo")
+    with pytest.raises(ValueError, match="deck changed elsewhere"):
+        post_game_review.save(db, game, game.picked, "Draft", ("WU", "Flash"))
+    assert not post_game_review.load(db, "a").note
+    post_game_review.save(db, game, game.picked, "Keep this note")
+    saved = post_game_review.load(db, "a")
+    assert saved.opponent.user_name == "Mono-Blue Tempo"
+    assert saved.note == "Keep this note"
+
+
+def test_manual_name_reaches_next_game_even_without_a_deck_file(tmp_path):
+    db = _db(tmp_path, [_g("a", TIME, match="m", best_of=3)])
+    game = post_game_review.load(db, "a")
+    post_game_review.save(db, game, game.picked, "", ("BG", "Roots"))
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO games (id, session_id, match_id, game_number, started_at) "
+            "VALUES ('b', 's', 'm', 2, ?)",
+            (TIME,),
+        )
+        conn.execute(
+            "INSERT INTO participants (id, game_id, seat_id, role) VALUES ('o-b', 'b', 2, 'opponent')"
+        )
+        deck_names_games.name_game(conn, "b", None)
+        assert conn.execute(
+            "SELECT deck_match, deck_match_source FROM participants WHERE id = 'o-b'"
+        ).fetchone() == ("Golgari Roots", "user")
+
+
+def test_unnamed_opponent_can_be_named_and_invalid_type_rolls_back(tmp_path):
+    db = _db(tmp_path, [_g("a", TIME, opp=None)])
+    game = post_game_review.load(db, "a")
+    assert game.opponent.type_text == ""
+    with pytest.raises(deck_name_edits.EditRefused, match="Type a deck type"):
+        post_game_review.save(db, game, game.picked, "Draft", ("G", " "))
+    assert post_game_review.load(db, "a") == game
+    post_game_review.save(db, game, frozenset({"Bad keep"}), "Mulligan", ("G", "Ramp"))
+    result = post_game_review.load(db, "a")
+    assert result.opponent.user_name == "Mono-Green Ramp"
+    assert result.note == "Mulligan" and result.picked == {"Bad keep"}
+
+
+@pytest.mark.parametrize("fmt", ["Play_Brawl_Historic", "PremierDraft_DSK", "Unknown"])
+def test_prompt_keeps_review_without_editor_outside_constructed(tmp_path, fmt):
+    db = _db(tmp_path, [_g("a", TIME, fmt=fmt)])
+    game = post_game_review.load(db, "a")
+    assert game.opponent.pool is None
+    with pytest.raises(ValueError, match="cannot be edited"):
+        post_game_review.save(db, game, game.picked, "", ("WU", "Flash"))
+    post_game_review.save(db, game, game.picked, "Draft")
+    assert post_game_review.load(db, "a").note == "Draft"
+
+
+def test_switch_is_local_persistent_and_independent_of_overlay(tmp_path):
+    db = _db(tmp_path, [])
+    url = "/api/settings/post-game-review"
+    settings.merge_settings_section("overlay", {"enabled": False})
+    assert settings.post_game_review_enabled()
+    assert _request(db, "POST", url, {"enabled": 1})[0] == 400
+    assert (
+        _request(db, "POST", url, {"enabled": False}, {"Origin": "https://example.org"})[0] == 403
+    )
+    assert _request(db, "POST", url, {"enabled": False}) == (200, {"post_game_review": False})
+    assert not settings.post_game_review_enabled()
+    assert _request(db, "GET", "/api/settings")[1]["post_game_review"] is False
+    assert _request(db, "POST", url, {"enabled": True})[0] == 200
+    assert settings.read_settings_section("overlay") == {"enabled": False}

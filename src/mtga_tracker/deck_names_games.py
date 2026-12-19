@@ -441,12 +441,28 @@ def has_data(deck_file: DeckFile, pool: str) -> bool:
 def name_game(
     conn: sqlite3.Connection, game_id: Any, deck_file: Optional[DeckFile]
 ) -> Optional[Match]:
-    """``name_match`` for the match the game belongs to."""
-    if deck_file is None:
-        return None
-    row = conn.execute("SELECT match_id FROM games WHERE id = ?", (game_id,)).fetchone()
+    """Keep an earlier manual correction, otherwise name the match normally."""
+    row = conn.execute(
+        "SELECT match_id, game_number FROM games WHERE id = ?", (game_id,)
+    ).fetchone()
     if row is None:
         return None
+    # The player can now name the deck between games. Carry that choice
+    # forward even when the local deck file has no data for this format.
+    if (row[1] or 1) > 1 and columns_ready(conn):
+        manual = conn.execute(
+            "SELECT p.deck_match FROM games g JOIN participants p ON p.game_id = g.id "
+            "WHERE g.match_id = ? AND p.role = 'opponent' AND p.deck_match_source = ? "
+            "AND TRIM(p.deck_match) != '' ORDER BY g.game_number LIMIT 1",
+            (row[0], USER_SOURCE),
+        ).fetchone()
+        if manual:
+            conn.execute(
+                "UPDATE participants SET deck_match = ?, deck_match_source = ?, "
+                "deck_match_period = NULL WHERE game_id = ? AND role = 'opponent'",
+                (manual[0], USER_SOURCE, game_id),
+            )
+            return Match(manual[0], USER_SOURCE, None)
     return name_match(conn, row[0], deck_file)
 
 

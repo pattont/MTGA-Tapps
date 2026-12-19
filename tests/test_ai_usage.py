@@ -327,6 +327,33 @@ def test_the_settings_price_table_uses_a_models_own_game_reviews(tmp_path, monke
     assert typical["typical_usd"] == pytest.approx((3000 * 0.1 + 1400 * 0.5) / 1e6)
 
 
+def test_deck_price_is_independent_and_keeps_history_when_prices_refresh(tmp_path, monkeypatch):
+    from dataclasses import asdict
+
+    from mtga_tracker import ai_prices, settings_api
+
+    path = _store(tmp_path)
+    monkeypatch.setattr(
+        ai_prices, "status", lambda: {"models": {"openai": {"gpt-6-luna": asdict(PRICE)}}}
+    )
+    for _ in range(5):
+        _log(path, _completion(), kind="game")
+    for _ in range(4):
+        _log(path, _completion(input_tokens=420, output_tokens=16, reasoning_tokens=10))
+    before = settings_api._ai_prices_payload(path)["models"]["openai"]["gpt-6-luna"]
+    assert before["calibrated"] and not before["deck_name_calibrated"]
+    assert before["deck_name_usd"] == pytest.approx((600 * 0.1 + 612 * 0.5) / 1e6)
+    assert ai_prices.deck_name_cost(PRICE, False) == pytest.approx((600 * 0.1 + 12 * 0.5) / 1e6)
+
+    _log(path, _completion(input_tokens=600, output_tokens=750, reasoning_tokens=None))
+    status, body = settings_api.handle_post("/api/settings/ai/prices", {"provider": "openai"}, path)
+    assert status == 200
+    after = body["prices"]["models"]["openai"]["gpt-6-luna"]
+    assert after["deck_name_calibrated"] and after["calibrated"]
+    assert after["deck_name_usd"] == pytest.approx((420 * 0.1 + 16 * 0.5) / 1e6)
+    assert after["typical_usd"] == before["typical_usd"]
+
+
 def test_settings_carry_the_saved_answer_counts(tmp_path):
     from mtga_tracker import settings_api
 

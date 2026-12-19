@@ -69,18 +69,18 @@ export const resetNavItems: AppNavItem[] = [
 
 export const deckNavItems: AppNavItem[] = [
   { id: 'back-to-dashboard', label: '← Back to dashboard', route: '#overview' },
-  { id: 'deck-combat', label: 'Combat Profile' },
-  { id: 'deck-turn-timing', label: 'Turn Timing' },
-  { id: 'deck-draw-quality', label: 'Draw Quality' },
-  { id: 'deck-interaction', label: 'Combat & Resources' },
+  { id: 'deck-combat', label: 'Deck Overview' },
+  { id: 'deck-trend', label: 'Win Rate Trend' },
   { id: 'deck-formats', label: 'Formats' },
   { id: 'deck-opponents', label: 'Matchups' },
-  { id: 'deck-trend', label: 'Win Rate Trend' },
-  { id: 'deck-mana-curve', label: 'Mana Curve' },
+  { id: 'deck-interaction', label: 'Combat & Resources' },
   { id: 'deck-cards', label: 'Deck List & Card Performance' },
-  { id: 'deck-mulligans', label: 'Mulligans' },
-  { id: 'deck-lands', label: 'Land Statistics' },
   { id: 'deck-versions', label: 'Decklist Changes' },
+  { id: 'deck-mana-curve', label: 'Mana Curve' },
+  { id: 'deck-lands', label: 'Land Statistics' },
+  { id: 'deck-mulligans', label: 'Mulligans' },
+  { id: 'deck-draw-quality', label: 'Draw Quality' },
+  { id: 'deck-turn-timing', label: 'Turn Timing' },
   { id: 'deck-games', label: 'Recent Games' },
 ];
 

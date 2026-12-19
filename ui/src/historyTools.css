@@ -29,6 +29,38 @@
 .history-tool .history-search input[type="number"] { width: 78px; }
 .history-search-actions { display: flex; align-items: center; gap: 8px; }
 
+/* Keep the active job visible across deck and site changes. */
+.collection-scan-status {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 12px 0;
+  padding: 9px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 9px;
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.collection-scan-status strong, .scan-elapsed { color: var(--text); }
+.collection-scan-status progress {
+  flex: 1 1 120px;
+  max-width: 320px;
+  height: 7px;
+  accent-color: var(--accent-strong);
+}
+.collection-scan-status [role="alert"] { flex: 1 1 240px; color: var(--danger); }
+.collection-scan-status button { margin-left: auto; padding: 4px; display: flex; }
+.crafting-start { margin: 8px 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.crafting-start .quick-filter { display: inline-flex; align-items: center; gap: 6px; }
+.crafting-start .wildcard-icon { width: 18px; height: 18px; }
+.crafting-start [aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.crafting-start p { margin: 10px 0 0; color: var(--text); }
 .crafting {
   container-type: inline-size;
   margin: 8px 0 12px;

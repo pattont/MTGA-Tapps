@@ -692,6 +692,8 @@ class TrackerLifecycleMixin:
 
     def _reset_new_game_tracking(self, *, opening_mulligan_prompt_seen: bool) -> None:
         """Initialize tracking fields for a newly detected game."""
+        self._notify_desktop_review(None)
+        self._left_review_screen = False
         if not getattr(self, "_pending_bo3_continuation", None):
             self._start_new_session_after_break()
         self.game_state.format_str = "Unknown"

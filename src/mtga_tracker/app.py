@@ -66,6 +66,7 @@ class UnifiedLauncher:
         log_path: Optional[Path] = None,
         output_stream: Optional[TextIO] = None,
         status_callback: Optional[StatusCallback] = None,
+        review_callback: Optional[Callable[[Optional[str]], None]] = None,
         use_colors: Optional[bool] = None,
         update_flags: Optional[dict] = None,
     ):
@@ -75,6 +76,7 @@ class UnifiedLauncher:
         self.log_path = Path(log_path).expanduser() if log_path else None
         self.output_stream = output_stream or sys.stdout
         self.status_callback = status_callback or (lambda _status: None)
+        self.review_callback = review_callback
         self.use_colors = use_colors
         self.dashboard_server = None
         self.dashboard_thread: Optional[threading.Thread] = None
@@ -172,6 +174,7 @@ class UnifiedLauncher:
         # game is saved; resolved lazily because the port is known only once
         # the dashboard server is listening.
         tracker.dashboard_url_provider = lambda: self.dashboard_url
+        tracker.review_callback = self.review_callback
         if self.use_colors is not None:
             tracker.use_colors = self.use_colors
         elif self.output_stream is not sys.stdout:

@@ -10,13 +10,16 @@ const server = await serveDist(5199);
 mkdirSync(new URL('../shots/', import.meta.url), { recursive: true });
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
 // `node scripts/screenshots.mjs unseen` renders only the shots whose name has that text.
-const only = process.argv[2];
+const only = process.argv.slice(2);
 // `settings` starts the page from other settings (the browser stub reads window.__TAPPS_SETTINGS__),
 // `bar` the bar from another state (window.__TAPPS_BAR__: Customize's row above it, a panel open).
 async function shot(name, fixture, size, steps, path = '/', settings = null, bar = null) {
-  if (only && !name.includes(only)) return;
+  if (only.length && !only.some((part) => name.includes(part))) return;
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
+  if (name.includes('bookmark')) await page.addInitScript(() => {
+    window.__TAPPS_BOOKMARK_RESULT__ = {created:true, bookmark:{id:42,turn:5}};
+  });
   if (settings) await page.addInitScript((value) => { window.__TAPPS_SETTINGS__ = value; }, settings);
   if (bar) await page.addInitScript((value) => { window.__TAPPS_BAR__ = value; }, bar);
   page.on('pageerror', (e) => console.log('PAGE ERROR', name, e.message));
@@ -27,6 +30,40 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
   await page.waitForTimeout(400);
   if (steps) await steps(page);
   await page.waitForTimeout(250);
+  if (settings?.showBookmarkIcon === false && await page.locator('.live-bookmark-button').count()) {
+    throw new Error(`${name}: bookmark button still present`);
+  }
+  if (name.startsWith('rail-') || name.startsWith('opp-rail')) {
+    const rail = await page.locator('.rail').evaluate(el => [el.scrollHeight, el.clientHeight]);
+    if (rail[0] > rail[1] + 1) throw new Error(`${name}: rail overflows ${rail}`);
+  }
+  if (name === 'minimal-all-pills' || name === 'minimal-long-name') {
+    const sizes = await page.locator('.minimal .bar-name, .minimal .bar-pill .v, .minimal .bar-pill .v *')
+      .evaluateAll(nodes => nodes.map(el => getComputedStyle(el).fontSize));
+    if (!sizes.length || sizes.some(size => size !== '22px')) {
+      throw new Error(`${name}: inconsistent Minimal text sizes: ${sizes.join(', ')}`);
+    }
+  }
+  if (name.includes('customize')) {
+    const fits = await page.locator('.bar-shell.customizing').evaluate((shell) => {
+      const controls = [...shell.querySelectorAll('.bar-edit, .bar-tray-btn')];
+      const bounds = shell.getBoundingClientRect();
+      return bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
+        && controls.every((control) => {
+          const box = control.getBoundingClientRect();
+          return box.height === controls[0].getBoundingClientRect().height
+            && [...control.querySelectorAll('.k, .v, .bar-edit-name')].every((part) => {
+              const rect = part.getBoundingClientRect();
+              return rect.top >= box.top + 4 && rect.bottom <= box.bottom - 4;
+            });
+        });
+    });
+    if (!fits) throw new Error(`${name}: clipped or uneven Customize controls`);
+  }
+  if (name === 'panel-op100' || name === 'rail-flyout-contrast') {
+    const color = await page.locator('.rail, .panel').first().evaluate(el => getComputedStyle(el).backgroundColor);
+    if (color !== 'rgb(24, 28, 34)') throw new Error(`${name}: expected solid background, got ${color}`);
+  }
   if (name.includes('hover')) {
     const fits = await page.locator('.hover').evaluate((tip) => {
       const box = tip.getBoundingClientRect();
@@ -36,6 +73,9 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
         && tip.lastElementChild.getBoundingClientRect().bottom <= box.bottom;
     });
     if (!fits) throw new Error(`${name}: clipped hover card`);
+    if (name.startsWith('opp-') && !(await page.locator('.hover > img:only-child').count())) {
+      throw new Error(`${name}: expected just the card image`);
+    }
   }
   if (['bar-game', 'bar-open', 'bar-reordered', 'bar-nobg'].includes(name)) {
     const flat = await page.locator('.bar').evaluate((row) => {
@@ -77,16 +117,48 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
 }
 const board = async (page) => { await page.addStyleTag({ content: 'body{background:radial-gradient(900px 500px at 60% 40%, #4d6a8a 0%, #2d4a6a 45%, #6b3a2a 100%) !important}' }); };
 const openPanel = async (page) => { await page.click('button[aria-label="Open the deck panel"]'); await page.mouse.move(400, 400); await page.waitForTimeout(100); };
-await shot('rail-game', 'game', { width: 58, height: 258 });
-await shot('rail-offline', 'offline', { width: 58, height: 258 });
-await shot('rail-warn', 'game', { width: 58, height: 258 }, async (page) => { await page.evaluate(() => { const b = document.querySelector('.rail .bar'); b.className = 'bar warn'; b.firstElementChild.style.width = '45%'; document.querySelector('.rail .v.lib b').textContent = '27'; }); });
-await shot('rail-low', 'game', { width: 58, height: 258 }, async (page) => { await page.evaluate(() => { const b = document.querySelector('.rail .bar'); b.className = 'bar low'; b.firstElementChild.style.width = '18%'; document.querySelector('.rail .v.lib b').textContent = '11'; }); });
+await shot('rail-game', 'game', { width: 58, height: 305 });
+const markMoment = async page => {
+  await page.getByRole('button', { name: 'Bookmark this moment' }).click();
+  await page.getByRole('status', { name: 'Turn 5 bookmarked' }).waitFor();
+  const undo = await page.getByRole('button', { name: 'Undo' }).boundingBox();
+  const toast = await page.locator('.live-bookmark-toast').boundingBox();
+  if (!undo || !toast || undo.x < 0 || undo.y < 0 || undo.x + undo.width > toast.x + toast.width ||
+    undo.y + undo.height > toast.y + toast.height) throw new Error('Bookmark Undo is clipped');
+};
+await shot('rail-bookmark', 'game', { width: 58, height: 305 }, markMoment);
+await shot('panel-bookmark', 'game', { width: 583, height: 800 }, async page => {
+  await openPanel(page);
+  await markMoment(page);
+});
+await shot('rail-offline', 'offline', { width: 58, height: 305 });
+await shot('rail-warn', 'game', { width: 58, height: 305 }, async (page) => { await page.evaluate(() => { const b = document.querySelector('.rail .bar'); b.className = 'bar warn'; b.firstElementChild.style.width = '45%'; document.querySelector('.rail .v.lib b').textContent = '27'; }); });
+await shot('rail-low', 'game', { width: 58, height: 305 }, async (page) => { await page.evaluate(() => { const b = document.querySelector('.rail .bar'); b.className = 'bar low'; b.firstElementChild.style.width = '18%'; document.querySelector('.rail .v.lib b').textContent = '11'; }); });
+await shot('panel-rail-rank', 'game', { width: 583, height: 740 }, openPanel, '/', { sessionRecord: 'off' });
 await shot('panel-game', 'game', { width: 583, height: 560 }, openPanel);
 await shot('panel-hover', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.hover('.list-body .row:nth-of-type(4)'); });
 await shot('panel-sideboard', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('.land-row'); await page.click('.side-row'); await page.mouse.move(10, 10); });
 await shot('panel-left-hover', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.click('[aria-label="Dock"] button:has-text("Left")'); await page.click('button[aria-label="Close settings"]'); await page.hover('.list-body .row:nth-of-type(4)'); });
 await shot('panel-flyout', 'game', { width: 583, height: 700 }, async (page) => { await openPanel(page); await page.click('button[aria-label="Settings"]'); });
 // Settings beside the rail: the window lends the rail a gutter (58 + 338 wide).
+await shot('rail-editor-opponent', 'game', { width: 396, height: 1000 }, async (page) => {
+  await page.click('.rail .gear');
+  await page.click('.rail-editor summary');
+  await page.click('.rail-editor .seg button:last-child');
+});
+await shot('rail-editor', 'game', { width: 396, height: 1000 }, async (page) => {
+  await page.click('.rail .gear');
+  await page.click('.rail-editor summary');
+  const turn = page.locator('[data-stat="turn"]');
+  await turn.dragTo(page.locator('[data-stat="library"]'));
+  if (await page.locator('.rail .cell .k').first().textContent() !== 'Land') throw new Error('Rail drag failed');
+  await page.click('[data-stat="today"]');
+  await page.click('[data-stat="rank"]');
+  await page.click('[data-stat="flood"]');
+});
+await shot('rail-flyout-contrast', 'game', { width: 396, height: 800 }, async (page) => {
+  await page.click('.rail .gear');
+}, '/', { highContrast: true, opacity: 0 });
 await shot('rail-flyout', 'game', { width: 396, height: 700 }, async (page) => { await page.click('.rail button[aria-label="Overlay settings"]'); });
 await shot('rail-flyout-left', 'game', { width: 396, height: 700 }, async (page) => { await page.click('.rail button[aria-label="Overlay settings"]'); await page.click('[aria-label="Dock"] button:has-text("Left")'); });
 await shot('panel-brawl', 'brawl', { width: 583, height: 560 }, openPanel);
@@ -98,12 +170,12 @@ await shot('panel-idle', 'idle', { width: 583, height: 200 }, openPanel);
 await shot('panel-plan', 'plan', { width: 583, height: 520 }, async (page) => { await board(page); await openPanel(page); });
 await shot('panel-plan-last', 'planLast', { width: 583, height: 480 }, async (page) => { await board(page); await openPanel(page); });
 await shot('panel-offline', 'offline', { width: 583, height: 200 }, openPanel);
-await shot('rail-nobg', 'game', { width: 58, height: 258 }, board);
+await shot('rail-nobg', 'game', { width: 58, height: 305 }, board);
 // The rail's own opacity slider: 0 leaves the rail bare while the panel keeps its default tint.
-await shot('rail-op0', 'game', { width: 58, height: 258 }, async (page) => { await board(page); await page.evaluate(() => { const root = document.querySelector('.root'); root.classList.remove('has-bg'); root.classList.add('no-bg'); root.style.setProperty('--rail-alpha', '0'); }); });
+await shot('rail-op0', 'game', { width: 58, height: 305 }, async (page) => { await board(page); await page.evaluate(() => { const root = document.querySelector('.root'); root.classList.remove('has-bg'); root.classList.add('no-bg'); root.style.setProperty('--rail-alpha', '0'); }); });
 await shot('panel-nobg', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); });
-await shot('panel-op100', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Background opacity"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '100'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
-await shot('panel-op20', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Background opacity"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '20'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
+await shot('panel-op100', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Expanded panel background opacity"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '100'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
+await shot('panel-op20', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Expanded panel background opacity"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '20'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
 await shot('panel-nobg-flyout', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); });
 await shot('panel-scale150', 'game', { width: 845, height: 720 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Scale, percent"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '150'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
 await shot('panel-all-lands', 'game', { width: 583, height: 640 }, async (page) => { await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.click('text=Every land'); await page.click('button[aria-label="Close settings"]'); });
@@ -121,11 +193,27 @@ await shot('panel-flood-screw', 'screw', { width: 583, height: 760 }, async (pag
 // left-docked deck panel), and its panel with the gutter on the board side.
 const OPP = '/?view=opponent';
 const openOpp = async (page) => { await page.click('button[aria-label="Open the opponent panel"]'); await page.mouse.move(10, 10); await page.waitForTimeout(100); };
-await shot('opp-rail', 'game', { width: 58, height: 196 }, null, OPP);
-await shot('opp-rail-empty', 'oppEmpty', { width: 58, height: 196 }, null, OPP);
-await shot('opp-rail-brawl', 'oppBrawl', { width: 58, height: 196 }, board, OPP);
+await shot('opp-rail-all', 'game', { width: 58, height: 354 }, null, OPP,
+  { opponentRailOrder: ['oppLands', 'oppLibrary', 'oppHand', 'oppGrave', 'oppMana'] });
+await shot('opp-rail', 'game', { width: 58, height: 309 }, null, OPP);
+await shot('opp-rail-empty', 'oppEmpty', { width: 58, height: 309 }, null, OPP);
+await shot('opp-rail-brawl', 'oppBrawl', { width: 58, height: 309 }, board, OPP);
+payloads.oppHistory = {
+  ...payloads.game,
+  state: { ...payloads.game.state, format_label: 'Standard Best-of-3 (Ranked)' },
+  opponent: { ...payloads.game.opponent, opponent_history: [
+    { game: 1, cards: [payloads.game.opponent.seen[0], { name: 'Negate', type: 'Instant', mana_cost: '{1}{U}', mana_value: 2, count: 0 }] },
+    { game: 2, cards: payloads.game.opponent.seen.slice(1, 4) },
+  ] },
+};
+await shot('opp-history', 'oppHistory', { width: 583, height: 470 }, async page => {
+  await board(page);
+  await openOpp(page);
+  await page.click('.opp-games button:nth-child(2)');
+  await page.mouse.move(10, 10);
+}, OPP);
 await shot('opp-panel', 'game', { width: 583, height: 400 }, async (page) => { await board(page); await openOpp(page); }, OPP);
-await shot('opp-panel-hover', 'game', { width: 583, height: 520 }, async (page) => { await board(page); await openOpp(page); await page.hover('.list-body .row:nth-of-type(3)'); }, OPP);
+await shot('opp-panel-hover', 'game', { width: 583, height: 393 }, async (page) => { await board(page); await openOpp(page); await page.hover('.list-body .row:nth-of-type(3)'); }, OPP);
 // Short lists make the window shorter than a full-sized card. Resize with the tooltip open too.
 for (const scale of [100, 150]) {
   const width = Math.round(583 * scale / 100);
@@ -141,15 +229,25 @@ await shot('opp-panel-empty', 'oppEmpty', { width: 583, height: 200 }, async (pa
 await shot('opp-panel-brawl', 'oppBrawl', { width: 583, height: 240 }, async (page) => { await board(page); await openOpp(page); }, OPP);
 // Opponent only (Settings → Panels): the opponent panel carries the ⚙, and the deck window is empty until the settings open in it.
 await shot('opp-only-panel', 'game', { width: 583, height: 400 }, async (page) => { await board(page); await openOpp(page); }, OPP, { deckPanel: false });
-await shot('opp-only-deck-window', 'game', { width: 396, height: 258 }, board, '/', { deckPanel: false });
+await shot('opp-only-deck-window', 'game', { width: 396, height: 305 }, board, '/', { deckPanel: false });
 await shot('opp-only-settings', 'game', { width: 396, height: 760 }, async (page) => { await board(page); await page.evaluate(() => window.dispatchEvent(new CustomEvent('tapps:overlay-open-settings'))); }, '/', { deckPanel: false });
 await shot('opp-panel-nobg', 'game', { width: 583, height: 400 }, async (page) => { await board(page); await openOpp(page); await page.evaluate(() => { const root = document.querySelector('.root'); root.classList.remove('has-bg'); root.classList.add('no-bg'); }); }, OPP);
 await shot('panel-flyout-opponent', 'game', { width: 583, height: 760 }, async (page) => { await openPanel(page); await page.click('button[aria-label="Settings"]'); });
 // The bar (?view=bar; the tracker's Settings → In-game overlay → When minimized): one floating strip in
 // place of both rails. The window is exactly its content; these viewports leave room around it.
 const BAR = '/?view=bar';
+const noIcon = { showBookmarkIcon: false };
+await shot('rail-no-icon', 'game', { width: 58, height: 269 }, null, '/', noIcon);
+await shot('opp-rail-no-icon', 'game', { width: 58, height: 273 }, null, OPP, noIcon);
+await shot('panel-no-icon', 'game', { width: 583, height: 560 }, openPanel, '/', noIcon);
+await shot('opp-panel-no-icon', 'game', { width: 583, height: 400 }, openOpp, OPP, noIcon);
+for (const minimized of ['bar', 'minimal']) {
+  await shot(`${minimized}-no-icon`, 'game', { width: 800, height: 54 }, board, BAR, { minimized, ...noIcon });
+}
+await shot('bar-bookmark', 'game', { width: 1100, height: 54 }, markMoment, BAR, { minimized: 'bar' });
+await shot('minimal-bookmark', 'game', { width: 1100, height: 54 }, markMoment, BAR, { minimized: 'minimal' });
 const barOn = (extra = {}) => ({ minimized: 'bar', ...extra });
-const everyPill = ['deck', 'opponent', 'land', 'library', 'today', 'turn', 'flood', 'versus', 'seen', 'rank'];
+const everyPill = ['deck', 'opponent', 'land', 'library', 'today', 'turn', 'flood', 'oppLands', 'rank'];
 const customize = async (page) => { await page.click('button[aria-label="Customize the bar"]'); await page.mouse.move(5, 90); };
 await shot('bar-game', 'game', { width: 800, height: 54 }, null, BAR, barOn());
 await shot('bar-game-board', 'game', { width: 800, height: 54 }, board, BAR, barOn());
@@ -166,13 +264,13 @@ await shot('bar-nobg', 'game', { width: 800, height: 54 }, board, BAR, barOn({ r
 await shot('bar-nobg-all', 'barLong', { width: 1920, height: 54 }, board, BAR, barOn({ railOpacity: 0, barOrder: everyPill }));
 await shot('bar-colorblind-contrast', 'game', { width: 1366, height: 54 }, board, BAR, barOn({ palette: 'colorblind', highContrast: true, barOrder: everyPill }));
 await shot('bar-scale150', 'game', { width: 1200, height: 100 }, board, BAR, barOn({ scale: 150 }));
-await shot('bar-customize', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
-await shot('bar-customize-above', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn(), { trayAbove: true });
-await shot('bar-customize-idle', 'idle', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
-await shot('bar-customize-all', 'game', { width: 1000, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ barOrder: everyPill }));
-await shot('bar-customize-nobg', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ railOpacity: 0 }));
+await shot('bar-customize', 'game', { width: 820, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
+await shot('bar-customize-above', 'game', { width: 820, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, barOn(), { trayAbove: true });
+await shot('bar-customize-idle', 'idle', { width: 820, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, barOn());
+await shot('bar-customize-all', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ barOrder: everyPill }));
+await shot('bar-customize-nobg', 'game', { width: 820, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, barOn({ railOpacity: 0 }));
 // A pill held mid-drag over the Hidden row.
-await shot('bar-customize-drag', 'game', { width: 760, height: 100 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 10, { steps: 4 }); }, BAR, barOn());
+await shot('bar-customize-drag', 'game', { width: 820, height: 120 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="land"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 10, { steps: 4 }); }, BAR, barOn());
 // Bar style in the deck window: folded it draws nothing, and the settings open in it.
 await shot('bar-deck-window-settings', 'game', { width: 396, height: 800 }, async (page) => { await board(page); await page.evaluate(() => window.dispatchEvent(new CustomEvent('tapps:overlay-open-settings'))); }, '/', barOn());
 // The minimal bar (the third "When minimized" choice): the same bar as one black-and-white line, 52 px tall.
@@ -190,11 +288,12 @@ await shot('minimal-nobg', 'game', { width: 900, height: 58 }, board, BAR, minim
 await shot('minimal-nobg-all', 'barLong', { width: 1920, height: 58 }, board, BAR, minimalOn({ minimalOpacity: 0, barOrder: everyPill }));
 await shot('minimal-colorblind-contrast', 'game', { width: 1366, height: 58 }, board, BAR, minimalOn({ palette: 'colorblind', highContrast: true, railOpacity: 30, barOrder: everyPill }));
 await shot('minimal-scale150', 'game', { width: 1366, height: 86 }, board, BAR, minimalOn({ scale: 150 }));
-await shot('minimal-customize', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn());
-await shot('minimal-customize-above', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn(), { trayAbove: true });
-await shot('minimal-customize-all', 'game', { width: 1200, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ barOrder: everyPill }));
-await shot('minimal-customize-nobg', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ minimalOpacity: 0 }));
-await shot('minimal-customize-drag', 'game', { width: 1100, height: 100 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="library"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 6, { steps: 4 }); }, BAR, minimalOn());
+await shot('minimal-customize', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn());
+await shot('minimal-customize-above', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn(), { trayAbove: true });
+await shot('minimal-customize-hidden', 'game', { width: 1366, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ barOrder: ['deck', 'opponent'] }));
+await shot('minimal-customize-all', 'game', { width: 1200, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ barOrder: everyPill }));
+await shot('minimal-customize-nobg', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ minimalOpacity: 0 }));
+await shot('minimal-customize-drag', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="land"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 6, { steps: 4 }); }, BAR, minimalOn());
 for (const [style, on] of [['bar', barOn], ['minimal', minimalOn]]) {
   await shot(`${style}-default-long-name`, 'barLong', { width: 1366, height: 54 }, board, BAR, on());
   await shot(`${style}-name-limit`, 'barLong', { width: 1366, height: 54 }, board, BAR, on({ barOrder: everyPill }));

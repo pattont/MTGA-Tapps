@@ -33,6 +33,15 @@ export function actionText(event: ReplayEvent, stream: ReplayStream): string {
       return 'Summoning sickness';
     case 'unsick':
       return 'Summoning sickness ends';
+    case 'abilities': {
+      const name = event.card && stream.cards[event.card]?.name;
+      const { previous, abilities } = event;
+      if (!previous) return [name, abilities.join(', ') || 'No tracked abilities'].filter(Boolean).join(' · ');
+      const gained = abilities.filter(key => !previous.includes(key));
+      const lost = previous.filter(key => !abilities.includes(key));
+      return [name, gained.length && `Gained ${gained.join(', ')}`, lost.length && `Lost ${lost.join(', ')}`]
+        .filter(Boolean).join(' · ');
+    }
     case 'pt':
       return 'Power or toughness changes';
     case 'identity':
@@ -69,7 +78,7 @@ export function actionRows(stream: ReplayStream, items: LogItem[], fromIndex: nu
     const event = stream.events[i];
     let item = bySeq.get(event.seq);
     if (!item) {
-      if (!['phase', 'attack', 'block', 'damage', 'stack_push'].includes(event.kind)) continue;
+      if (!['phase', 'attack', 'block', 'damage', 'stack_push', 'abilities'].includes(event.kind)) continue;
       item = stepRow(event, stream);
     }
     if (!term) {

@@ -1,8 +1,11 @@
 import { useCollectionScan } from '../crafting/useCollectionScan';
+import { useCraftingVisible } from '../crafting/visibility';
+import { ScanStatus } from '../crafting/ScanStatus';
 import { CraftingEstimate } from '../crafting/CraftingEstimate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Copy, Dices, ExternalLink, FolderOpen, Info, Layers, Plus, RefreshCw, Search } from 'lucide-react';
-import { fetchDeckLibrary, type DeckCollection, type NativeDeckJob, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob, type NativeDeckStatus } from '../deckManagerApi';
+import { watchNativeJob, watchNativeStatus } from '../nativeDeckPolling';
+import { fetchDeckLibrary, type DeckCollection, type NativeDeckJob, importManagedDeck, addDeckToArena, type NativeDeckStatus } from '../deckManagerApi';
 import { usePageVisible } from '../usePageVisible';
 import { DeckTransferProgress } from './DeckTransferProgress';
 import { DeckModal } from './DeckModal';
@@ -196,7 +199,6 @@ export function DeckFinderPage() {
   const [arenaFeedback, setArenaFeedback] = useState<{ source: string; message: string; error: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [addedSource, setAddedSource] = useState<string | null>(null);
-  const [nativeRefresh, setNativeRefresh] = useState(0);
   const requestSeq = useRef(0);
   const deckRequestSeq = useRef(0);
   // What produced the current results — reused by Refresh, variants context,
@@ -204,46 +206,32 @@ export function DeckFinderPage() {
   const [lastFetch, setLastFetch] = useState<FetchArgs | null>(null);
 
   const pageVisible = usePageVisible();
-  const scan = useCollectionScan(pageVisible);
+  const crafting = useCraftingVisible();
+  const scan = useCollectionScan(pageVisible && crafting);
   const showingDeck = selectedDeck !== null;
   useEffect(() => {
     // Arena's status only gates the Add to Arena button, so it is read while a
     // deck is open in a visible tab, and again at once when either returns.
-    if (!pageVisible || !showingDeck) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const status = await fetchNativeDeckStatus(controller.signal);
-        if (!controller.signal.aborted) setNativeStatus(status);
-      } catch { /* Provider browsing and clipboard export remain available. */ }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), NATIVE_STATUS_MS);
-    }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [nativeRefresh, pageVisible, showingDeck]);
+    if (!pageVisible || !showingDeck || arenaJob) return;
+    return watchNativeStatus(true, NATIVE_STATUS_MS, setNativeStatus);
+  }, [pageVisible, showingDeck, arenaJob]);
 
   useEffect(() => {
-    if (!arenaJob) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const job = await fetchNativeDeckJob(arenaJob!.id, controller.signal);
-        if (controller.signal.aborted) return;
-        setTransferProgress(job.progress);
-        setArenaFeedback({ source: arenaJob!.source, message: job.state === 'done' ? 'Deck added to Arena and backed up in your collection.' : job.detail, error: job.state === 'error' });
-        if (job.state === 'running') { timer = setTimeout(() => void poll(), JOB_POLL_MS); return; }
-        if (job.state === 'done') setAddedSource(arenaJob!.source);
-      } catch (error: unknown) {
-        if (controller.signal.aborted) return;
-        setArenaFeedback({ source: arenaJob!.source, message: error instanceof Error ? error.message : 'Check Deck Manager before retrying this transfer.', error: true });
-      }
-      setArenaJob(null); setAdding(false); setNativeRefresh((value) => value + 1);
+    if (!arenaJob || !pageVisible) return;
+    function finish() {
+      setArenaJob(null); setAdding(false);
     }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [arenaJob]);
+    return watchNativeJob(arenaJob.id, job => {
+      setTransferProgress(job.progress);
+      setArenaFeedback({ source: arenaJob.source, message: job.state === 'done' ? 'Deck added to Arena and backed up in your collection.' : job.detail, error: job.state === 'error' });
+      if (job.state === 'running') return;
+      if (job.state === 'done') setAddedSource(arenaJob.source);
+      finish();
+    }, error => {
+      setArenaFeedback({ source: arenaJob.source, message: error instanceof Error ? error.message : 'Check Deck Manager before retrying this transfer.', error: true });
+      finish();
+    });
+  }, [arenaJob, pageVisible]);
 
   async function addSelectedDeck() {
     if (!selectedDeck?.deck_text || adding || nativeStatus?.in_game) return;
@@ -601,7 +589,7 @@ export function DeckFinderPage() {
   useEffect(() => {
     if (!selectedText || !pageVisible) return undefined;
     const controller = new AbortController();
-    fetchDeckFinderCardInfo(selectedText, controller.signal)
+    fetchDeckFinderCardInfo(selectedText, controller.signal, crafting)
       .then((info) => {
         if (controller.signal.aborted) return;
         setCardInfo({ text: selectedText, info });
@@ -613,7 +601,7 @@ export function DeckFinderPage() {
         if (!controller.signal.aborted) setCardInfo({ text: selectedText, info: { colors: null, card_info: {} } });
       });
     return () => controller.abort();
-  }, [selectedText, selectedKey, pageVisible, scan.generation]);
+  }, [selectedText, selectedKey, pageVisible, crafting, scan.generation]);
   const openFacts = cardInfo && cardInfo.text === selectedText ? cardInfo.info : null;
   const openColors = openFacts?.colors ?? selectedDeck?.colors;
 
@@ -831,6 +819,7 @@ export function DeckFinderPage() {
 
       </Section>
 
+      {crafting && <ScanStatus scan={scan} />}
       {results || selectedDeck ? (
         <section className="dashboard-section deckfinder-results" aria-label="Deck results">
           {results ? <div className="section-heading deckfinder-results-heading">
@@ -951,7 +940,7 @@ export function DeckFinderPage() {
                   </ul>
                   {collections.length && ![{ name: 'Unsorted' }, ...collections].some((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase())) ? <p className="deck-manager-description">No collections match “{collectionQuery}”.</p> : null}
                 </DeckModal> : null}
-                {parsedDeck && <CraftingEstimate key={selectedKey} deck={parsedDeck} info={openFacts} scan={scan} />}
+                {crafting && parsedDeck && <CraftingEstimate key={selectedKey} deck={parsedDeck} info={openFacts} scan={scan} />}
                 {selectedDeck.deck_text ? (
                   parsedDeck ? <DeckFinderDeckList deck={parsedDeck} facts={openFacts?.card_info} /> : (
                     <pre className="deckfinder-decklist">{formatArenaImportText(selectedDeck.deck_text)}</pre>

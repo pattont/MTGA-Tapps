@@ -54,6 +54,17 @@ describe('VideoExportPanel', () => {
     expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ range: { fromIndex: first + 1, toIndex: first + 1 } }));
   });
 
+  it('keeps constant frame rate by default and explains the optional variable frame rate', () => {
+    const { controller } = panelWithController({ status: 'dialog' });
+    const faster = screen.getByRole('checkbox', { name: 'Faster export' });
+    expect(faster).not.toBeChecked();
+    fireEvent.click(faster);
+    expect(screen.getByText(/up to 30 fps/)).toBeInTheDocument();
+    expect(screen.getByText(/editors that need constant 30 fps/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ variable: true }));
+  });
+
   it('shows the size so far and the projected total while rendering', () => {
     const job = { id: 1, plan: { frames: [], fps: 30, seconds: 60 }, targetWidth: 1920, includeLog: true, quality: 'balanced', format: 'h264' } as never;
     panel({ status: 'running', job, progress: { phase: 'frames', done: 450, total: 1800, bytes: 6_000_000 } });

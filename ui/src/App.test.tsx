@@ -741,7 +741,9 @@ describe('App', () => {
     expect(within(dashboardNav).getByRole('link', { name: 'Matchups' })).toHaveAttribute('href', '#opponents');
     expect(within(dashboardNav).queryByRole('link', { name: 'Opponents' })).not.toBeInTheDocument();
     // The app spells it "color" in what it shows.
-    expect(opponentsSection).toHaveTextContent('by color and by player');
+    expect(within(opponentsSection).getByRole('button', { name: 'Colors' })).toBeVisible();
+    expect(within(opponentsSection).getByRole('button', { name: 'Personal Meta' })).toBeVisible();
+    expect(within(dashboardNav).queryByText('Personal Meta')).toBeNull();
     expect(opponentsSection.textContent).not.toMatch(/colour/i);
     await user.click(within(opponentsSection).getByRole('button', { name: 'People' }));
     expect(within(opponentsSection).getByRole('link', { name: 'All opponents →' })).toHaveAttribute('href', '#/opponents');
@@ -778,7 +780,7 @@ describe('App', () => {
     const topbarControls = Array.from(document.querySelectorAll('.topbar-actions .topbar-icon-link')).map(
       (node) => node.getAttribute('aria-label'),
     );
-    expect(topbarControls).toEqual(['Switch to dark mode', 'Stream Kit', 'Settings']);
+    expect(topbarControls).toEqual(['Switch to dark mode', 'Stream Kit', 'Feedback', 'Settings']);
     expect(screen.getByRole('link', { name: 'Stream Kit' })).toHaveAttribute('href', '#/stream-kit');
     // DB Health moved into Settings — it is no longer a sidebar entry.
     expect(screen.queryByRole('link', { name: 'DB Health' })).not.toBeInTheDocument();
@@ -786,6 +788,38 @@ describe('App', () => {
     // user-event clicks, and with the replay suite running in parallel workers
     // it has crossed the 5 s default. Same assertions, more headroom.
   }, 15000);
+
+  it('shows a previous ranked season directly from the Overview season dropdown', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (url: string) => {
+      const season = url.includes('season=90') ? 90 : 91;
+      const wins = season === 90 ? 5 : 4;
+      return Response.json({
+        ...snapshot,
+        filter_options: { ...snapshot.filter_options, rank_seasons: [91, 90] },
+        rank_progress: snapshot.rank_progress.map((row) => ({ ...row, season_ordinal: season })),
+        ranked_season_summary: {
+          season_ordinal: season,
+          matches: 8,
+          wins,
+          losses: 8 - wins,
+          win_rate: (wins / 8) * 100,
+          longest_win: 3,
+          longest_loss: 2,
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    const picker = await screen.findByRole('combobox', { name: 'Season' });
+    await user.selectOptions(picker, '90');
+    expect(await screen.findByRole('heading', { name: 'Season 90 Stats' })).toBeInTheDocument();
+    expect(lastSnapshotUrl(fetchMock)).toContain('season=90');
+    expect(screen.getByRole('figure', { name: 'Constructed rank progress for season 90' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Season ranked record' })).toHaveTextContent('62.5%');
+    expect(screen.queryByRole('button', { name: /preview season recap/i })).not.toBeInTheDocument();
+  });
 
   it('links every deck mention to the deck detail page', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(snapshot), { status: 200 })));
@@ -1047,6 +1081,7 @@ describe('App', () => {
         in_game: true,
         match_id: 'M1',
         game_id: 'G9',
+        live_bookmark: true,
         format: 'Standard Brawl',
         match_type: 'best_of_1',
         game_number: 1,
@@ -1124,6 +1159,9 @@ describe('App', () => {
     expect(screen.getByText('Turn 7 — Opponent')).toBeInTheDocument();
     expect(screen.getByText('Wilhelt, the Rotcleaver')).toBeInTheDocument();
     expect(screen.getByText('Opponent: Casts Big Spell')).toBeInTheDocument();
+    const filters = within(screen.getByRole('group', { name: 'Timeline filters' }));
+    expect(filters.getByRole('searchbox')).toBeVisible();
+    expect(filters.getByRole('button', { name: 'Bookmark now' })).toBeVisible();
     // The Today box: today's record.
     expect(screen.getByLabelText('2 wins, 1 losses')).toHaveTextContent('2–1');
     // Brawl: lifetime record against the opponent's commander.
@@ -1145,6 +1183,7 @@ describe('App', () => {
         last_game_frozen: true,
         match_id: 'M1',
         game_id: 'S1:G8',
+        bookmarks: [{ id: 1, game_id: 'S1:G8', row_id: 2, step: 0, turn: 1, t: 8, note: null, created_at: localNow() }],
         format: 'Standard Best-of-1 (Unranked)',
         match_type: 'best_of_1',
         game_number: 1,
@@ -1213,6 +1252,10 @@ describe('App', () => {
     expect(await screen.findByText('Villain#12345')).toBeInTheDocument();
     const previousChip = screen.getByText(/Previous Game — Win · Opponent conceded/);
     expect(previousChip).toBeInTheDocument();
+    // A frozen game's marks stay accessible even when the feed has no events.
+    const filters = within(screen.getByRole('group', { name: 'Timeline filters' }));
+    expect(filters.getByRole('button', { name: 'Last game bookmarks (1)' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Bookmark now' })).toBeNull();
     // A teal Watch replay pill sits right beside the Previous Game chip,
     // and the games list (today's) carries a replay icon per row.
     const chipReplay = previousChip.nextElementSibling as HTMLElement;
@@ -1330,6 +1373,9 @@ describe('App', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Deck AI' })).toBeInTheDocument();
+    const topbar = within(document.querySelector<HTMLElement>('.topbar')!);
+    expect(topbar.getByRole('combobox', { name: 'Search settings' })).toBeVisible();
+    expect(topbar.queryByRole('combobox', { name: 'Search by card or deck name' })).toBeNull();
     // Backup & restore sits under Your data, after the feature cards, and
     // asks for a folder before it can back up.
     const headings = screen.getAllByRole('heading').map((node) => node.textContent);
@@ -1447,6 +1493,12 @@ describe('App', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(within(appearance).getByRole('radio', { name: /^Dark/ })).toBeChecked();
     expect(within(appearance).getByRole('radio', { name: /^Light/ })).not.toBeChecked();
+    await act(async () => {
+      window.location.hash = '#overview';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(topbar.getByRole('combobox', { name: 'Search by card or deck name' })).toBeVisible();
+    expect(topbar.queryByRole('combobox', { name: 'Search settings' })).toBeNull();
   });
 
   it('routes to the deck detail page and back to the dashboard', async () => {
@@ -1478,7 +1530,7 @@ describe('App', () => {
     expect(screen.getAllByText('Mouse Mentor').length).toBeGreaterThan(0);
     expect(screen.getByText('Signature card: Mouse Mentor')).toBeInTheDocument();
     // Matchups and Vs Opponent Colors are one Matchups section, as on the Overview.
-    expect(document.getElementById('deck-opponents')).toHaveTextContent('What this deck plays against');
+    expect(document.getElementById('deck-opponents')).toHaveTextContent('Matchups');
     expect(document.getElementById('deck-matchups')?.closest('#deck-opponents')).not.toBeNull();
     const lastPlayed = document.querySelector('.deck-last-played');
     expect(lastPlayed).toHaveTextContent(/^Last played .+ · .+ago$/);
@@ -2802,10 +2854,11 @@ describe('App', () => {
       decks: [{ ...snapshot.decks[0], games: 3 }],
     };
     const responses = [
-      new Response(JSON.stringify(snapshot), { status: 200 }),
+      new Response(JSON.stringify(snapshot), { status: 200, headers: { ETag: '"first"' } }),
+      new Response(null, { status: 304 }),
       new Response(JSON.stringify(updatedSnapshot), { status: 200 }),
     ];
-    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
       if (String(url).includes('/api/version')) {
         return new Response(JSON.stringify({ version: '0.0.0-test' }), { status: 200 });
       }
@@ -2820,6 +2873,7 @@ describe('App', () => {
         // Card images and anything else: not an Overview refresh.
         return new Response('{}', { status: 404 });
       }
+      expect(new Headers(options?.headers).get('If-None-Match')).toBe(responses.length === 3 ? null : '"first"');
       return responses.shift() ?? new Response('exhausted', { status: 500 });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -2834,6 +2888,12 @@ describe('App', () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
 
+    expect(responses).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(overview).getByText('Games').closest('article')).toHaveTextContent('2');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
     expect(responses).toHaveLength(0);
     expect(within(overview).getByText('Games').closest('article')).toHaveTextContent('3');
   });

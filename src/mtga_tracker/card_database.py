@@ -21,21 +21,32 @@ try:
 except ImportError:
     ijson = None  # type: ignore
 
-#: Arena ability base ids (Abilities.BaseId) the replay shows beside the hand:
-#: cast from the graveyard (flashback and kin), or from exile once plotted.
+#: Arena ability families (Abilities.BaseId) with card-specific variants.
 REPLAY_KEYWORD_BASE_IDS = {
     35: "flashback",
     199: "escape",
     215: "disturb",
     362: "harmonize",
     328: "plot",
+    211: "ward",  # Each cost has its own ability id.
 }
-#: Keyword abilities the replay shows on the battlefield, by Abilities.Id
-#: (evergreen keywords are their own ability, with BaseId 0): flying cards hover;
-#: haste only refines the summoning sickness estimate for older games.
+#: Standalone battlefield keywords by Abilities.Id. In particular, matching
+#: BaseId 10 would also give full hexproof to cards with hexproof from one color.
 REPLAY_KEYWORD_ABILITY_IDS = {
+    1: "deathtouch",
+    2: "defender",
+    3: "double strike",
+    6: "first strike",
     8: "flying",
     9: "haste",
+    10: "hexproof",
+    12: "lifelink",
+    13: "reach",
+    14: "trample",
+    15: "vigilance",
+    104: "indestructible",
+    142: "menace",
+    211: "ward",
 }
 #: Rules text that lets a card be cast while it is exiled, read from Arena's
 #: English ability text, by replay keyword: ``cast_from_exile`` wherever the
@@ -706,9 +717,11 @@ class CardDatabase:
         """Facts the replay needs per casefolded card name, from Arena's card DB.
 
         ``keywords``: the replay-relevant keywords the card has (see
-        ``REPLAY_KEYWORD_BASE_IDS``: casting from the graveyard, plot; and
-        ``REPLAY_KEYWORD_ABILITY_IDS``: flying, haste; and ``cast_from_exile`` /
+        ``REPLAY_KEYWORD_BASE_IDS``: casting from the graveyard, plot, ward; and
+        ``REPLAY_KEYWORD_ABILITY_IDS``: battlefield abilities; and ``cast_from_exile`` /
         ``cast_while_exiled``, from ``CAST_FROM_EXILE_TEXT``).
+        ``attachment_keywords``: unconditional keywords given to the creature
+        wearing an Aura or Equipment, for games without ability snapshots.
         ``back_face``: the name is the back face of a double-faced card (its
         Scryfall image is the back image). ``front``: for a transforming
         card's back face, the front face's name, so "put [back] onto
@@ -753,7 +766,11 @@ class CardDatabase:
                     ).fetchall()
                 }
                 keyword_of.update(REPLAY_KEYWORD_ABILITY_IDS)
+                for ability_id, keyword in keyword_of.items():
+                    if keyword == "ward":
+                        facts[f"#ability:{ability_id}"] = {"keyword": keyword}
                 exile_until = self._exile_until_leaves_ability_ids(cur, clean)
+                grants = self._attachment_keywords(cur, clean)
                 exile_casts = {
                     keyword: self._ability_ids_matching(cur, clean, pattern)
                     for keyword, pattern in CAST_FROM_EXILE_TEXT.items()
@@ -794,6 +811,11 @@ class CardDatabase:
                             entry["keywords"].append(keyword)
                         if ability_id in exile_until:
                             entry["exiles_until_leaves"] = True
+                        if ability_id in grants:
+                            granted = entry.setdefault("attachment_keywords", [])
+                            for name_given in grants[ability_id]:
+                                if name_given not in granted:
+                                    granted.append(name_given)
                         for keyword, matching in exile_casts.items():
                             if ability_id in matching and keyword not in entry["keywords"]:
                                 entry["keywords"].append(keyword)
@@ -820,6 +842,39 @@ class CardDatabase:
         if facts:
             self._replay_card_facts = facts
         return facts
+
+    @staticmethod
+    def _attachment_keywords(cur, clean) -> Dict[int, List[str]]:
+        """Static effects on the wearer only. A reference alone could mean
+        a condition, a restriction, a triggered ability or even a removal."""
+        import sqlite3
+
+        try:
+            rows = cur.execute(
+                """SELECT a.Id, a.ReferencedAbilityIds, l.Loc
+                   FROM Abilities a JOIN Localizations_enUS l ON l.LocId = a.TextId
+                   WHERE a.Category = 3 AND a.ReferencedAbilityIds IS NOT NULL
+                     AND (l.Loc LIKE 'Enchanted creature %' OR l.Loc LIKE 'Equipped creature %')"""
+            ).fetchall()
+        except sqlite3.Error:
+            # Older Arena databases lack the references or the English table.
+            return {}
+        pattern = re.compile(
+            r"(?:Enchanted|Equipped) creature (?:gets [+-]\d+/[+-]\d+ and )?has (.+)\."
+        )
+        grants = {}
+        for ability_id, refs, text in rows:
+            match = pattern.fullmatch(clean(text))
+            if not match:
+                continue
+            names = re.split(r", (?:and )?| and ", match[1])
+            names = [re.sub(r"^ward \{o\d+\}$", "ward", name) for name in names]
+            ids = str(refs).split(",")
+            if not all(i.isdecimal() for i in ids):
+                continue
+            if set(names) == {REPLAY_KEYWORD_ABILITY_IDS.get(int(i)) for i in ids}:
+                grants[int(ability_id)] = names
+        return grants
 
     @staticmethod
     def _exile_until_leaves_ability_ids(cur, clean) -> set:

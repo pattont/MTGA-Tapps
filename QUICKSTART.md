@@ -2,8 +2,8 @@
 
 Get Tapps Tracker running in a few minutes.
 
-> 💬 Questions, bugs, or feature requests? Join the community on
-> **[Discord](https://discord.gg/ExfW3HaZgb)**.
+> Choose **Feedback** beside Settings to [report a bug on GitHub](https://github.com/pattont/MTGA-Tapps/issues/new)
+> or [email a question or feature request](mailto:feedback@tappstracker.com).
 
 ## Prerequisites
 
@@ -15,8 +15,8 @@ Get Tapps Tracker running in a few minutes.
 
 ## Option 1 — Install the app (recommended)
 
-**From a GitHub Release**: download the installer for your OS from the Releases
-page, install, and launch **MTGA Tracker**.
+Download your installer from [GitHub Releases](https://github.com/pattont/MTGA-Tapps/releases).
+The app displays **Tapps Tracker** and keeps the **MTGA Tracker** filename for upgrades.
 
 On Windows that's `MTGA-Tracker-<version>-setup.exe` — a normal installer with a Start
 Menu entry, an entry in Apps & Features, and in-place upgrades. It installs per-user by
@@ -79,7 +79,9 @@ false positive, and there is no guaranteed clearance time. See
 
 ## Option 2 — Run from source (development)
 
-Install Python and Node/npm first. From the repository root on macOS:
+Install Python 3.9 or newer and Node.js with npm. The dashboard build requires
+Node 20.19 or newer on the 20.x line, or Node 22.12 or newer.
+Run these commands from the repository root on macOS.
 
 ```bash
 python3 -m venv venv
@@ -125,7 +127,7 @@ These are alternative modes; run only one tracker against a database.
 
 Start the tracker, then play Arena. Open the **Live Scoreboard** — both life
 totals with color pips, your record with this deck and against this opponent,
-the turn and game clock, your session record, today's games, and a play-by-play
+the turn and game clock, today's record and games, and a play-by-play
 feed (casts, draws, lands, combat, stack resolution, life totals) that reads
 just like the per-game timeline. Each eligible finished game is saved to the local
 SQLite database. The rest of the dashboard (auto-refreshing) has the overview,
@@ -136,8 +138,11 @@ account, no cloud.
 Tips:
 
 - Start the tracker before queueing. If it joins mid-game, that game is shown live
-  but intentionally not saved. Practice and novelty/event modes listed in the
-  README are also excluded from saved statistics.
+  but intentionally not saved. **Settings → Saved game modes** controls optional queues.
+  Direct Challenge starts on. Practice, Jump In, Midweek Magic, Momir and
+  Welcome Deck Duels start off.
+- After a win or loss the desktop app offers [post-game review](docs/REVIEW.md#post-game-review).
+  Save a note or reason, skip it, or turn the prompt off under **Settings → Review**.
 - The tracker's terminal shows its version and database path at startup.
 - Stop the console tracker with Ctrl+C to get a session summary.
 
@@ -149,7 +154,8 @@ tracker, point its backup folder at the same synced folder, and **Restore…**
 the newest backup — it shows what will change before it does anything and
 keeps a copy of what was there. When you come home, back up on the laptop and
 restore on the desktop the same way. A backup is one `.tappsbackup` file, so
-a USB stick works too.
+a USB stick works too. For regular backups, choose a daily or weekly schedule
+and how many archives to keep. See [Backup & restore](README.md#backup--restore).
 
 ## Troubleshooting
 
@@ -172,4 +178,4 @@ queueing, then play a game. For unresolved card names, see
 [card database discovery](docs/MTGA_INSTALL_DISCOVERY.md).
 
 More: `README.md` for the full feature tour, `docs/MTGA_LOG_FORMAT.md` for how
-Arena's log works, and the Discord for anything else.
+Arena's log works, and [Discord](https://discord.gg/ExfW3HaZgb) for community discussion.

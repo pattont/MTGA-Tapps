@@ -27,8 +27,14 @@ A real-time tracker that tails Arena's `Player.log`, a SQLite analytics store,
 a full React dashboard, and an in-game overlay. No account, no cloud, no
 automatic game-history uploads: your games, your data, your disk.
 
-> 💬 **Join the community on [Discord](https://discord.gg/ExfW3HaZgb)** — for
-> discussion, bug reports, and feature requests.
+> **Feedback** is the speech bubble beside Settings. You can also choose **Send feedback**
+> from the desktop menu. [Report a bug on GitHub](https://github.com/pattont/MTGA-Tapps/issues/new)
+> or [email questions, ideas and private feedback](mailto:feedback@tappstracker.com).
+> GitHub issues are public. The dashboard fills in the tracker version, operating system
+> and page when available. It never attaches logs or game data.
+>
+> Join the community on [Discord](https://discord.gg/ExfW3HaZgb). If Tapps Tracker helps
+> you, [star it on GitHub](https://github.com/pattont/MTGA-Tapps) so other players can find it.
 
 ![Performance Overview dashboard](docs/images/overview.png)
 
@@ -138,11 +144,11 @@ native deck integration is supported.
 
 **Deck Manager (beta).** Keep decks beyond Arena's active-deck limit in a
 local library separate from your played-deck statistics. Organize them with
-named collections, revisions, tags, notes, search and recoverable Trash. Save
+named collections, revisions, notes, search and recoverable Trash. Save
 from Deck Finder, import a decklist, or capture lists
 available in Arena's log. Copy a saved list into Arena on either platform.
 The guarded native integration can also back up, move and restore decks
-directly: tested on Apple Silicon Macs, newly enabled on 64-bit Windows. See [Deck Manager](#deck-manager-beta)
+directly on supported Apple Silicon Macs and 64-bit Windows PCs. See [Deck Manager](#deck-manager-beta)
 below.
 
 **Buy on Paper.** From Deck Finder, Deck Manager or a deck page, see what a deck
@@ -196,16 +202,18 @@ events contain enough evidence; unavailable values remain blank.
   Choose **Custom sources** for a specific color or another target.
   The model assumes a random seven and regular draw steps. It ignores
   mulligans, hand smoothing, extra draws and whether a source enters tapped.
-- In **Constructed Ranked**, select a season and choose **Preview season
-  recap**. Save a PNG of your recorded ranks, match record and best win
-  streak. The recap uses the whole selected season across all your decks
-  and leaves out player and deck names.
+- In **Constructed Ranked**, use the **Season** dropdown to see your rank
+  progression, match record and streaks for a previous season.
 
 ## Settings
 
 Open **Settings** from the gear at the top right of the dashboard or from the
-menu-bar / tray icon. A **Tracker** card at the top shows your game count,
-version and file locations. Below it:
+menu-bar / tray icon. Type a name or keyword such as `wildcard`, `backup` or
+`dark mode` in **Search settings**. Click a match or use the arrow keys and
+Enter to jump to it. The section opens and the setting is highlighted.
+
+A **Tracker** card at the top shows your game count, version and file locations.
+The other settings are grouped below it.
 
 - **General**: **Startup** (start with Windows or macOS, and whether to open the
   dashboard) and **Updates** (automatic checks, downloads and installs, plus
@@ -245,7 +253,7 @@ a minute or when you return to Arena. Sample cards never enter your game history
 <td>
 What it shows at rest: the <b>turn</b>, the chance that your next <b>draw is a land</b>, and how much of your <b>deck</b> is left (the bar goes yellow once half the deck is gone, red under 15 cards).
 <br><br>
-The arrow opens the panel; the ⚙ opens the settings beside the rail.
+The arrow opens the panel. Under ⚙ → <b>Customize rails</b>, choose which stats appear on each side and drag them into order.
 </td>
 </tr>
 </table>
@@ -258,13 +266,13 @@ The arrow opens the panel; the ⚙ opens the settings beside the rail.
 It starts in the bottom-left corner and snaps flush to the top, bottom, left or
 right edge of the screen when you drop it near one; anywhere else it floats. Its **Deck** and **Opponent** buttons show
 and hide the two panels, and the Opponent button carries their colours and deck
-name during a game. The gear opens **Customize**: drag the pills into the order
-you want, or onto **Hidden** to take them off. Besides land odds, library and
-today's record you can show the turn, flood or screw, your record against their
-deck, cards seen and your rank.
+name during a game. Turn and land odds follow the buttons by default.
+Open **Customize** from the gear to reorder items or drag them onto **Hidden**.
+You can also show your library count, today's record, flood or screw status,
+opponent lands played and rank.
 
-The third choice, **Minimal**, is the same bar as one plain line of white text
-on a half-dark strip, with the same buttons and the same Customize.
+**Minimal** uses the same controls and order with white icons and numbers
+on a dark strip.
 
 ### The panel
 
@@ -304,14 +312,22 @@ panels (the default), **My deck** alone, or **Opponent** alone, for players who
 find their own deck list too busy. Open, it shows the opponent's deck (their
 commander in Brawl, a guess from your own past games when Deck AI has named
 decks with the same cards, otherwise their colours), your record against that
-deck, how many cards and lands they have played, and every card they have
-played, grouped by type with mana costs, laid out like the deck panel (lands
-fold into one row that opens). A new play lights up for a moment, and hovering
-a card shows it. Folded, its rail shows their colours, how many different
-cards they have played (it pulses when a new one shows), and your record
-against them (your win rate once the record is too long to fit). It has its own pin and its own hotkey (`Alt+Shift+O` / `⌥⇧O`).
-It shows only cards the opponent has played in front of you; the deck name is
-a guess and says so.
+deck, lands played, library count, hand size, graveyard size and total mana
+value in the graveyard. Cards are sorted and colored by type, with the mana
+cost under each name and the play count on the right. Lands fold into one row.
+A new play lights up briefly. Hover for the card image.
+
+The opponent rail starts with their colors, library count, lands played,
+hand size and graveyard count. It has its own pin and its own hotkey (`Alt+Shift+O` / `⌥⇧O`).
+The deck name is an estimate. In Best-of-3, select **Game 1** or **Game 2**
+to review an earlier game in the same match. **Revealed only** lists cards
+you saw but your opponent never played that game. Select **Current** to
+return to live plays. Turn this off with **Previous opponent games (Bo3)**
+in the overlay gear menu. Stream Kit’s **What they’re on** has its own
+**Previous games (Bo3)** switch. Right-click its browser source in OBS and
+choose **Interact** to select the game viewers see. Both views show tabs only
+when an earlier game has cards to review. Under **Graveyard**, mana value is
+the sum of the mana values of all cards currently in that graveyard.
 
 Pin the panel to keep it out, or leave it unpinned and the rail unfolds it on
 hover and folds it back a few seconds after the cursor leaves. Scale,
@@ -321,8 +337,14 @@ menu. It appears only while Arena is running, on Arena's screen, and works
 in every game — including the practice and event modes the tracker doesn't
 save.
 
-It reads only this tracker's local `GET /api/overlay` (card images come from
-Scryfall), never Arena's memory or screen. The macOS shell supports Arena's
+**Bookmark a play** with the bookmark icon or `Alt+Shift+B` (`⌥⇧B` on Mac)
+while the overlay is visible during a tracked game. The confirmation offers
+**Undo** for two seconds. The **Live Scoreboard** also has **Bookmark now** and
+lets you remove individual marks during play or while the last game is on screen.
+
+The overlay reads the local `GET /api/overlay` and sends bookmark actions
+to the tracker on this computer. Card images come from Scryfall. The overlay
+never reads Arena's memory or screen. The macOS shell supports Arena's
 fullscreen Space. On Windows, use windowed or borderless mode if exclusive
 fullscreen covers the overlay. It is a separate ~5 MB
 native app (Tauri) shipped inside the tracker.
@@ -353,7 +375,7 @@ Twelve transparent widgets for OBS and Streamlabs:
 
 A card list too long for its source (a 100-card Brawl deck) scrolls itself slowly.
 
-On the **Stream Kit** page (the broadcast icon at the top right, next to Settings),
+On the **Stream Kit** page (the broadcast icon at the top right, next to Feedback),
 pick the options, copy a widget's link and paste it
 into a **Browser** source at the size shown; **Preview** shows it with sample data.
 Each widget has a **Show** list, so with several on screen you can turn off a
@@ -469,8 +491,22 @@ a thin wood border by default. Under **Border**, choose **Wood**, **Black**,
 while keeping your current table style and border. These choices carry over
 to exported videos.
 
-**Bookmark** (or the **B** key)
-marks the moment on screen with an optional short note: each bookmark is a gold
+Creatures with summoning sickness have a thin purple edge and a **Zzz**
+badge. Colored icons at the bottom left show flying, hexproof,
+indestructible and other abilities, even when tapped. Power and toughness
+stay centered and include any counters Arena reported on entry. Counters
+sit below the card name. Attackers glow in their row with arrows showing
+where they attacked. Hover over the creature to read the
+full list. New recordings follow temporary grants and losses as Arena
+reports them. Search **Actions** for an ability such as **hexproof** to
+find recorded changes. Older games use printed abilities, keyword counters
+and estimates for simple Aura and Equipment effects. Hover over the creature
+to see which attachment grants an estimated ability. Older recordings can
+still miss temporary effects from spells.
+
+**Bookmark** (or the **B** key) pauses playback. Type an optional note and
+press Enter or **Save** to keep the moment. Esc or **Cancel** discards the
+draft. Each saved bookmark is a gold
 pin on the bar under the table that jumps there when clicked, and the game
 page and the Review page list a game's bookmarks with a link back to each. **Recorded** games use structured
 events captured during play; older **Reconstructed** games use the saved
@@ -479,10 +515,19 @@ browser; some games without enough saved events have no replay.
 
 ![Recorded replay on the table with action log and playback controls](docs/images/replay-player.png)
 
-**Export video** renders an MP4 locally in the browser. Export the whole
-game, start from the current moment or choose **Custom clip**. To make a
-clip, pick the start and end events from the lists or move the playhead
-and click **Set here** for each. Both events are included. The estimated
+**Clip** pauses playback and highlights the current turn or your last selection.
+Drag across the timeline in either direction to select a range. Adjust either
+handle with the mouse or arrow keys, or move the playhead and press **I** for
+the start and **O** for the end. **Clip this turn** selects the whole turn
+at the playhead. Bookmarks still jump to a moment without changing the clip.
+**Preview** plays through the last selected event and pauses there.
+**Esc** leaves clip mode. **Clear** removes the selection.
+
+**Export clip** opens **Export video** with your range selected. Export pauses
+playback and renders an MP4 locally in the browser. You can also export the
+whole game, start from the current moment or adjust **Custom clip** with the
+event lists and **Set here** buttons. Closing the dialog or retrying an export
+keeps your selection while this replay is open. Both events are included. The estimated
 length includes a three-second hold on the last event. If the clip exceeds
 20 minutes, shorten it or increase the speed.
 
@@ -569,15 +614,17 @@ to, the same list Copy Arena Deck copies. It has no player's name in it.
 
 ## Deck Finder
 
-The **Wild Cards** row shows how many wildcards you **Have** at each rarity.
-Before your first collection scan, **Cost** covers the entire deck. After a
-scan, **Need** counts only missing copies. The last scan time appears beside
-the totals. A dash means the tracker hasn't seen your wildcard balance yet.
-
-Expand the row and choose **Scan collection** with Arena open on Decks outside a match. The
-tracker uses the same local scan as [Export your collection](#export-your-collection)
+Open **Check crafting cost** and choose **Scan collection** with Arena open
+on Decks outside a match. The tracker uses the same local scan as
+[Export your collection](#export-your-collection)
 without creating an export. On macOS, approve the administrator prompt.
-Browsing a deck never starts a scan.
+You can browse other decks while the progress bar and timer run.
+Browsing a deck never starts a scan. To hide the calculator in this browser,
+turn off **Wildcard calculator** in **Settings → Features → Deck Finder Creators**.
+
+After a scan, **Wild Cards** shows when you last scanned and how many wildcards
+you **Need** for missing copies and **Have** at each rarity. A dash means
+the tracker hasn't seen your wildcard balance yet.
 
 Expand **Wild Cards** to see the missing cards and when Arena last
 reported your wildcard balance. Select **Rescan collection** after adding cards or
@@ -630,21 +677,35 @@ one creator per line.
 Deck Manager is a local library independent of Arena's active roster and the
 dashboard's played-deck statistics. Keep decks even after removing them from
 Arena, with no library deck-count limit. Open it from the sidebar to organize
-decks in collections, search by name or tag, filter by deck colors, browse
-revisions, add notes, and
-recover decks from Trash. Add a list yourself, save one from Deck Finder, or
+decks in collections, search by deck name, commander or notes, filter by deck
+colors, browse revisions and recover decks from Trash. Add a list yourself, save one from Deck Finder, or
 capture lists available in Arena's log. The
 library works while Arena is closed and is included in tracker backups.
 
 ![Deck Manager Saved tab with collections and deck status badges](docs/images/deck-manager.png)
 
-Open a saved deck to inspect its list and revisions. **Copy deck list** works
+Hover over a deck to read its notes. For Brawl decks, hover over the commander’s
+name beside the colors to preview the card. Open a deck to see the full commander
+card alongside the list. On saved decks, use **Deck Info** to edit your notes.
+If you change revisions or close a deck with unsaved notes, you can save,
+discard your changes or keep editing.
+
+**Copy deck list** works
 with Arena's normal Import button on macOS and Windows; a full native backup
 can also be downloaded for later restoration.
 
-Select two decks and click **Compare** to see what sets similar lists apart:
-how much of the main deck they share, the cards only one of them has (with
-extra copies counted), and the cards in both.
+Select two decks and click **Compare** to see how much of the main deck they
+share, the cards only one has, extra copies and the cards in both. To check
+edits to one deck, open it and choose **Compare revisions**. Pick a different
+revision under **Compare with** to change the comparison.
+
+**Find duplicates** checks the whole Saved Locally or Arena tab, including
+decks hidden by filters. It uses the latest saved revisions or the last
+Arena read and skips incomplete lists and unknown cards. **Same cards** matches
+quantities in every section even if the deck names and printings differ.
+**Similar lists** shows the closest earlier match in name order when the lists
+share at least 90% of the larger main deck, including commanders and companions.
+You can also check repeated names. Comparing leaves every deck untouched.
 
 ![Saved deck detail with revision and Arena actions](docs/images/deck-manager-detail.png)
 
@@ -662,6 +723,30 @@ a deck from Arena; interrupted transfers have a reconciliation step. This
 direct Arena integration is beta: it is tested on Apple Silicon Macs and
 64-bit Windows, and other Arena client builds are refused until they are
 checked.
+
+After loading Arena, choose **Back up changes** to check every deck against
+its current local backup. It saves new decks and changed copies, including
+changes to styles, favorites or Arena dates. Like **Back up all**, this brings
+a previously trashed backup back to Saved Locally and leaves the deck in Arena.
+
+**Clean up** beside **?** finds decks you haven’t played or updated in at least
+30, 90, 180 or 365 days. It uses the latest known play date from Arena and
+tracked games, respects the current filters and skips known favorites and decks
+without a play date. Sort by last played or deck name, then uncheck anything you
+want to keep. Both the list and the confirmation show **Local** or **Arena**.
+
+- On **Saved Locally**, choose **Trash Selected** and confirm to move those
+  decks and their revisions to Trash. You can restore them there. Your Arena
+  decks stay untouched.
+- On **Arena**, load your decks first. Review the projected slot count and
+  choose whether to keep a local backup, then click **Delete Selected**.
+  With backups on, confirm **Move out of Arena** to save an exact copy before
+  each removal. With backups off, confirm **Delete without backup** to permanently
+  delete the selected Arena decks without adding a copy to Saved Locally or
+  Trash. Existing local copies stay unchanged. Tapps holds a temporary recovery
+  copy until it verifies the outcome, including after an interrupted transfer.
+
+Both options keep your cards and game history.
 
 ![Deck Manager Arena tab with the current roster and backup controls](docs/images/deck-manager-arena.png)
 
@@ -738,12 +823,15 @@ reading another app's memory needs elevated access; the game itself is never
 modified. The memory scan and export files stay local; Archidekt printing-ID
 lookups use the Scryfall requests described below.
 
-The **Archidekt export** adds a Scryfall ID column, which removes all
-ambiguity about exactly which printing you own (Moxfield reads this format
-too). IDs are resolved through Scryfall's batch API the first time — a few
-seconds for a full collection — then cached locally, so later exports are
-instant and offline; rows for cards too new to resolve still import by name
-and set.
+Settings can reuse a scan from the last five minutes, including a Deck Finder
+scan. A fresh export also updates Deck Finder. If the tracker can't identify
+some entries, the file omits them and Settings shows how many it skipped.
+
+The **Archidekt export** adds a Scryfall ID column to help identify printings.
+Moxfield reads this format too. Exports combine copies with the same name
+and set, so multiple artwork variants in one set share a row. The tracker
+looks up missing IDs through Scryfall's batch API and caches them locally.
+Rows without a matching ID can still import by name and set.
 
 ![Export MTGA Collection on the Settings page](docs/images/export-collection.png)
 
@@ -812,12 +900,12 @@ Every name is colors plus a type: "Mono-Red Aggro", "Azorius Flash", "Orzhov
 Lifegain". A Bo3 match gets one name, games recorded before this feature are named in the
 background, and a name, once given, is never swapped for a vaguer one.
 
-The Overview's **Matchups** section, right after Decks, starts with three tiles:
-the opponent deck you face most, your best matchup and your toughest (those two
-need 8 decided games). Below them, pick one of three views; the section remembers
-your choice:
+The Overview's **Matchups** section sits right after Decks. It remembers
+which of four views you last used.
 
-- **Decks**: a row for each opponent deck, with its colors, where its name came
+- **Decks** highlights your most frequent opponent deck and your best and
+  toughest matchups. The latter two need eight decided games. The grid shows
+  one row per opponent deck, its colors, where its name came
   from (Meta list, Archetype, Deck type or Deck AI) and a bar for how often you
   face it. The columns are all your decks together, then your seven most played
   decks. Each cell is your win rate over your record, on a green or red tint that
@@ -830,6 +918,8 @@ your choice:
 - **Colors**: the same grid by opponent color combination. A color opens All Games
   for those colors.
 - **People**: your 50 most-faced opponents, 15 to a page, with a link to All Opponents for the rest.
+- **[Personal Meta](#personal-meta)** compares how often you face each archetype
+  and how often you win against it across two periods.
 
 ![Matchups on the Overview: Most faced, Best and Toughest matchup, then opponent decks against your decks](docs/images/matchups.png)
 
@@ -839,8 +929,8 @@ in Best-of-1 and in Best-of-3 (with your match record and games 1, 2 and 3 apart
 when you played Bo3, your decks against it, the cards that deck played against you in the
 most games (from three games), with the art of the first behind the page's header, and
 your last 30 games against it in a sortable table with the same columns as Recent Games.
-A group's page also lists the names in it, and its games table names each game's
-opponent deck. On a game's page, the opponent's deck name links to its matchup page. The page's address holds the deck and the filters, so it
+For a group like Lifegain, each variant shows its own colors, game count, record
+and win rate. Select a variant to open its games with the same filters. On a game's page, the opponent's deck name links to its matchup page. The page's address holds the deck and the filters, so it
 opens the same in a new tab or from a bookmark, and the browser's Back button returns
 to the Matchups section with its view, grouping, sort, page and search as you left
 them.
@@ -853,7 +943,11 @@ are in view; a deck opens its page with this deck as the filter), by color (with
 Best Against and Worst Against cards), and by commander for a Brawl deck.
 
 Games where the opponent only has a color name count as **Not named** and sit at the
-bottom. Brawl and limited games are left out; the page's filters apply.
+bottom. Click **Not named** or the unnamed game count below the table to
+see those games, their colors and up to six cards you saw. Use **Game details**
+to investigate or **Name deck** to pick colors and enter a type. For example,
+black and green with **Non-Meta** gives **Golgari Non-Meta**. This names the
+whole match. You can change it again on the game page.
 
 **Fixing a name.** A name read from a few cards is sometimes wrong. Both fixes use
 the same editor: pick the colors, type the deck type (up to 30 characters, with
@@ -883,6 +977,30 @@ and the archetype rules of [MTGOFormatData](https://github.com/Badaro/MTGOFormat
 (MIT license), with thanks to both. The [deck names guide](docs/DECK_NAMES.md) covers how a name is
 chosen and how the file is made.
 
+### Personal Meta
+
+Open **Matchups → Personal Meta** on the Overview or a constructed deck
+page. The view follows the page's deck, format and date filters. With All time
+selected, pick 7, 30 or 90 days here. The previous period covers the same number
+of calendar days immediately before those dates. Filter by format, ranked or casual play, and Best-of-1 or
+Best-of-3. Under **Ranked**, choose **Your rank** to see games at a particular
+rank. The tracker uses the last rank recorded before the game during the
+same run. **Unknown** includes games without that reading.
+Each game counts once. This view covers constructed formats
+with archetype tracking and excludes Brawl and Limited.
+
+**Field share** is the percentage of your games against each archetype.
+Click either period's unnamed count to inspect those games. They stay in the
+total. **Win rate** uses decided games only. Sort by **Win rate change** to
+see where you improved or slipped. Both changes use percentage points, so
+going from 40% to 55% is +15 pp. A dash means there is no comparison.
+Parentheses flag fewer than five decisions in a period.
+
+Search by archetype or variant. Expand a row for your decks' records and links
+to the matchups by queue. The matchup pages cover all ranks and match types
+in the linked queues. A deck needs five decided games against that archetype
+to qualify for Best deck.
+
 ### Sideboard guide
 
 An opponent deck's page has two tabs: **Overview** and **Sideboard guide**. The guide
@@ -908,29 +1026,19 @@ covers the details.
 
 ## AI deck identification (optional)
 
-With an API key, the tracker starts one identification job per completed
-tracked game and names the opponent's deck — the Game Detail page shows it
-as the Opponent Deck when the [deck names](#opponent-deck-names-and-matchups)
-file has no fixed name for it, falling back to plain colors when there's no guess.
-The model is asked for a color word and a deck type, using one of the types the
-format's meta decks go by when one fits (or Aggro, Midrange, Control, Ramp, Combo or
-Tempo), so its names match the rest. The
-call runs in the background after the game ends (and only when at least three
-opponent cards were revealed), so tracking never waits on it. Normally this
-is one request; OpenAI and Grok reasoning models can retry once if their token
-budget produces an empty reply.
+**Deck AI is off by default.** In **Settings → AI**, choose your provider,
+enter its API key and pick a model. Tapps shows what automatic deck naming
+would cost per game and for 100 games. Save the provider and turn on **Deck AI**
+if you want automatic naming. Saving a key alone keeps the switch as you left it.
+You can use AI Coach with Deck AI off.
 
-What leaves your machine is only the names of the cards your opponent
-revealed in that game — never your deck, your account, or your log. Nothing
-else uses the key: the live scoreboard's colors come from Arena's local card
-database, and its mid-game deck label comes from the deck-names file first
-(see [deck names](docs/DECK_NAMES.md)), then a local guess that reuses names
-from earlier games.
-
-Configure it on the dashboard's **Settings** page (gear icon, top right — or
-the "Settings" menu-bar entry): turn on the switch beside **Deck AI**, pick a
-provider (OpenAI (ChatGPT), Anthropic (Claude), Google (Gemini), or xAI (Grok)),
-paste your key, and optionally pick a model.
+After each tracked game where you saw at least three distinct opponent cards,
+Deck AI asks the model to identify the opponent’s deck. It sends those card
+names and colors along with a list of deck types. Your own deck, account and
+game log stay private. This normally takes one background request. A retry
+can add to the cost. The game page uses the answer when the
+[deck names](#opponent-deck-names-and-matchups) file has no fixed name for
+the deck. The live scoreboard still makes its guesses locally.
 
 The Model dropdown is never a fixed list that goes stale. Once a key is
 entered, the tracker asks that provider which models your key can use right
@@ -974,6 +1082,15 @@ recent games through the chosen model and prints how long each answer took.
 
 ## Review your losses
 
+After each recorded win or loss, the desktop app shows your Arena deck name,
+the opponent's deck and both decks' colors when known. Pick reasons and write
+a note while the game is fresh. In constructed games, the yellow pencil lets you
+correct the opponent's deck type and colors for that match. **Save** records
+your edits together. **Skip** leaves the game unchanged. If you return to the
+menu or start another game while editing, use **Resume game review** in the
+tracker menu to finish your draft. Turn the window off in
+**Settings → Review → Post-game review**. It works independently of the overlay.
+
 **Review** in the dashboard's sidebar goes through your losses one at a time:
 each card shows what the tracker knows about the game, and one click on a
 reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words)
@@ -985,7 +1102,9 @@ next to what the tracker saw on its own, against the period before. A
 opens on the wins the tracker picks out as worth a look, with reasons of their
 own. An **Opp** color picker narrows either side to games against one color
 combination. Game Detail's **Your take** has the same reasons, and both list
-the moments you bookmarked in the game's replay. Every reason can be renamed,
+the moments you bookmarked live or during replay. Live bookmarks start as
+**To review**. Use **Open in replay** to revisit a moment, **Mark reviewed**
+to keep it as reviewed, or **Remove** to discard it. Every reason can be renamed,
 hidden, deleted or added in **Settings → Review reasons**, for losses and for
 wins. The [Review guide](docs/REVIEW.md) covers what counts as
 reviewed and where the reasons are kept.
@@ -1003,6 +1122,13 @@ The **Wins** side, and **Game details** over the page:
 The AI Coach reads your games and tells you what it sees, using the same provider as
 Deck AI: your own key (OpenAI, Anthropic, Google or xAI) or a model on your
 computer (Ollama or LM Studio). Nothing is sent until you click.
+
+Start with an inexpensive model. **Settings → AI** shows what a typical review
+costs. You can **Set a monthly limit** across all hosted keys. The field starts
+at $10 and the limit takes effect only when you save it. Hosted reviews and
+automatic deck naming pause when this tracker's priced requests reach the limit.
+Local models still work. The last request can take you over, and unpriced requests
+do not count. See [how the limit works](docs/AI_COACH.md#monthly-spending-limit).
 
 - **On a game.** Game Detail's **AI Coach & Notes** section has the AI Coach
   above your note. Write what you think happened or what you want to know
@@ -1167,14 +1293,15 @@ Network requests are limited to the features that use them:
   `https://raw.githubusercontent.com/pattont/MTGA-Tapps-DeckNames/main/deck_names.json`,
   at most once a day, and sends nothing but that request (off in
   **Settings → Deck naming**).
-- Enabled AI deck identification sends revealed opponent card names to your
-  chosen provider after a tracked game, with the retry exception described above.
+- Enabled AI deck identification sends revealed opponent card names and colors
+  plus deck types to your chosen provider after a qualifying tracked game.
 - The [AI Coach](#ai-coach-optional) sends one request to your chosen
   provider each time you click for one, with no player names in it (the
   [guide](docs/AI_COACH.md) lists what is sent). While AI is on with a
   hosted provider, model prices are looked up from the public models.dev list
   (or LiteLLM's) when you open Settings or pick a model, at most once a day for a
-  price already known; until your key is saved, only your own pick looks one up. **Settings → AI** turns all of it off.
+  price already known. Entering a key or picking a model in the form can start
+  a price lookup before you save. **Settings → AI** turns all of it off.
 - Share a game sends nothing by itself. **Open X**, **Open YouTube** and X's
   video help page open in a new tab only when you click them; the post's text
   travels in the **Open X** link's address, so X receives it only then. The PDF
@@ -1244,15 +1371,15 @@ passed for that run.
 | `#/deck/<name>` | Deck drill-down: cards, mulligans, versions, land stats, streaks, matchups, vs-colors, commanders; Share |
 | `#/game/<id>` | Game detail: draw quality, life chart, opening hand, your deck, the AI Coach and your notes, timeline; Share |
 | `#/card/<name>` | Card drill-down: by-deck performance, repeat draws, opener impact |
-| `#/games` | Every tracked game with deck picker, color filters, format pills and period filter; Edit to delete games, Deck Report and Games Report |
+| `#/games` | Every tracked game with advanced search, deck, color, format and date filters. Edit to delete games, Deck Report and Games Report |
 | `#/decks` | All Decks: every deck with games, filtered the same way; Edit to delete a deck, Deck Report |
 | `#/review` | Review: your losses (and wins, `result=wins`) one at a time with one-click reasons, and what keeps coming back (deck, format and `days=7\|90\|all` in the address) |
 | `#/opponents` | Everyone you've been paired against; `#/opponent/<name>` for one opponent |
-| `#/matchup/<name>` | One opponent deck: your record against it, your decks against it, the cards it played, your latest games (`?group=1` for an archetype group, plus the Overview's filters) |
+| `#/matchup/<name>` | One opponent deck: your record against it, your decks against it, the cards it played, your latest games and the Sideboard guide (`?group=1` for an archetype group, plus the Overview's filters) |
 | `#/replay` | Replay (beta) list; `#/replay/<id>` plays a completed game and can export video |
-| `#/deckfinder` | Deck Finder: browse, export or save decklists from creators and sites |
+| `#/deck-finder` | Deck Finder: browse, export or save decklists from creators and sites |
 | `#/deck-manager` | Deck Manager (beta): saved collections, revisions, Trash and supported Arena transfers |
-| `#/settings` | Tracker status, startup, updates, saved game modes, overlay, Buy on Paper, Deck naming, creators, AI (provider, Deck AI and the AI Coach's switches, costs), backup/restore, collection export |
+| `#/settings` | Tracker status, startup, updates, saved game modes, overlay, Buy on Paper, Deck naming, creators, AI (provider, Deck AI and the AI Coach's switches, costs), post-game review, review reasons, scheduled backups, restore and collection export |
 | `#/stream-kit` | Stream Kit: every widget's options, link, Copy link and Preview |
 | `#/challenges` | Challenges: your Direct Challenge games and record against each friend |
 | `/stream.html?widget=` | A Stream Kit widget (links built on the Stream Kit page, `#/stream-kit`) |
@@ -1260,13 +1387,13 @@ passed for that run.
 | `#/reset` | Reset tracker data: what a reset deletes and keeps, and the reset itself |
 
 JSON API: `GET /api/snapshot`, `/api/live`, `/api/overlay`, `/api/deck`,
-`/api/deck/share`, `/api/game`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/decks`, `/api/opponents`,
-`/api/opponent`, `/api/matchup`, `/api/matchup/sideboard`, `/api/sideboard-plans`, `/api/replay-bookmarks`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/review`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
-actions save game notes/tags
-(`/api/game/annotation`), review reasons (`/api/game/reasons`, `/api/review/reasons`,
-`/api/review/reasons/from-tags`), opponent deck names (`/api/game/deck-name`,
+`/api/deck/share`, `/api/mana-odds`, `/api/game`, `/api/game/share`, `/api/card`, `/api/cards?q=`, `/api/games`, `/api/decks`, `/api/opponents`,
+`/api/opponent`, `/api/personal-meta`, `/api/personal-meta/unnamed`, `/api/matchup`, `/api/matchup/sideboard`, `/api/sideboard-plans`, `/api/replay-bookmarks`, `/api/deck-types`, `/api/deck-renames`, `/api/coach-report`, `/api/review`, `/api/ai-review`, `/api/ai-usage`, `/api/paper-prices`, `/api/update`, `/api/version` — analytics reads are GET requests. POST
+actions save game notes
+(`/api/game/annotation`), review reasons (`/api/game/reasons`, `/api/review/reasons`), opponent deck names (`/api/game/deck-name`,
 `/api/deck-renames`, `/api/deck-renames/remove`), sideboard plans (`/api/sideboard-plans`),
-replay bookmarks (`/api/replay-bookmarks`) and settings (`/api/settings/*`), delete games or
+replay bookmarks (`/api/replay-bookmarks` and its subroutes), backup schedules
+(`/api/backup/schedule`) and settings (`/api/settings/*`), delete games or
 decks after a backup (`/api/games/delete`, `/api/decks/delete`), ask for
 or delete AI Coach answers (`/api/ai-review/*`), run Deck Finder
 jobs (`/api/deckfinder/*`) or its terminal launcher
@@ -1363,6 +1490,8 @@ guidance lives.
 ## Documentation
 
 - [QUICKSTART.md](QUICKSTART.md) — install and first run
+- [Dashboard development](ui/README.md) — local server, frontend tests and production assets
+- [Performance review](docs/PERFORMANCE.md) — SQLite and page-load measurements, tradeoffs and regression checks
 - [Release guide](docs/RELEASING.md) — builds, validation, and GitHub Releases
 - [Overlay guide](overlay/README.md) — behavior, development, and packaging
 - [Log-format reference](docs/MTGA_LOG_FORMAT.md) — Arena events and parser behavior

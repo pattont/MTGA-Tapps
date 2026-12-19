@@ -104,7 +104,8 @@ export function groupOpponentNames(
     const sources = new Set(names.map((name) => infoByName.get(name)?.source || null));
     const source = sources.size === 1 ? [...sources][0] : null;
     const label = names.length === 1 ? names[0] : groupText(first) || names[0];
-    const colors = first?.colors ?? '';
+    // A multi-color archetype doesn't share its most common variant's identity.
+    const colors = names.every((name) => infoByName.get(name)?.colors === first?.colors) ? first?.colors ?? '' : '';
     const group: NameGroup = {
       key,
       label,

@@ -5,19 +5,19 @@ function cardImageUrl(name: string): string {
   return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}&format=image&version=large`;
 }
 
-export function CardTooltip({ name, rowTop, children }: { name: string; rowTop: number; children: ComponentChildren }) {
+export function CardTooltip({ name, rowTop, children }: { name: string; rowTop: number; children?: ComponentChildren }) {
   return (
     <div class="hover-slot" style={{ '--row-top': `${rowTop}px` }}>
-      <div class="hover" role="tooltip">
+      <div class={children ? "hover" : "hover image-only"} role="tooltip">
         <img
           key={name}
           class="card-img"
           src={cardImageUrl(name)}
-          alt=""
+          alt={children ? "" : name}
           draggable={false}
-          onError={(event) => (event.currentTarget.style.display = 'none')}
+          onError={(event) => { if (children) event.currentTarget.style.display = 'none'; }}
         />
-        <b>{name}</b>
+        {children && <b>{name}</b>}
         {children}
       </div>
     </div>

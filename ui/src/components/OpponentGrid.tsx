@@ -29,6 +29,7 @@ export interface OpponentGridProps {
   paginationKey?: string;
   /** Rows with opensFocus link here (their opponent deck's page): the label and every cell. */
   rowHref?: (row: GridRow) => string | undefined;
+  onUnnamed?: (button: HTMLButtonElement) => void;
   /** Keeps the sort and page for the tab's session under this name (sessionStorage),
    * so the grid is as it was left when the page shows it again. */
   memoryKey?: string;
@@ -229,11 +230,13 @@ function RateCellView({
 function RowLabel({
   row,
   openHref,
+  onUnnamed,
   labelHref,
 }: {
   row: GridRow;
   /** The row's page; absent for rows that open nothing. */
   openHref?: string;
+  onUnnamed?: OpponentGridProps['onUnnamed'];
   labelHref?: (row: GridRow) => string | undefined;
 }) {
   const text = <span className="opponent-grid-label-text">{row.label}</span>;
@@ -244,6 +247,12 @@ function RowLabel({
       <a className="opponent-grid-label-link opponent-grid-open" href={openHref} title={row.label}>
         {text}
       </a>
+    );
+  } else if (row.notNamed && onUnnamed) {
+    label = (
+      <button type="button" className="matchups-inspect" onClick={(event) => onUnnamed(event.currentTarget)}>
+        {text}
+      </button>
     );
   } else if (href) {
     label = (
@@ -313,6 +322,7 @@ export function OpponentGrid({
   pageSize = 12,
   paginationKey = '',
   rowHref,
+  onUnnamed,
   memoryKey,
   labelHref,
   emptyText,
@@ -372,6 +382,7 @@ export function OpponentGrid({
 
   const shownGames = shownRows.reduce((total, row) => total + row.games, 0);
   // "Not named" is not a deck: it counts toward the games, not the rows.
+  const unnamed = shownRows.find((row) => row.notNamed);
   const namedCount = shownRows.filter((row) => !row.notNamed).length;
 
   return (
@@ -403,7 +414,7 @@ export function OpponentGrid({
           <tbody>
             {visibleRows.map((row) => (
               <tr key={row.key} className={row.notNamed ? 'opponent-grid-not-named' : undefined}>
-                <RowLabel row={row} openHref={row.opensFocus ? rowHref?.(row) : undefined} labelHref={labelHref} />
+                <RowLabel row={row} onUnnamed={onUnnamed} openHref={row.opensFocus ? rowHref?.(row) : undefined} labelHref={labelHref} />
                 <FacedCell row={row} model={model} />
                 <RateCellView
                   row={row}
@@ -440,6 +451,11 @@ export function OpponentGrid({
       <div className="opponent-grid-key">
         <p className="opponent-grid-count">
           {namedCount} {countNoun(rowHeader, namedCount, rowNoun)} · {gamesText(shownGames)}
+          {unnamed && onUnnamed ? (
+            <> · <button type="button" className="matchups-inspect" onClick={(event) => onUnnamed(event.currentTarget)}>
+              Review {unnamed.games} unnamed {unnamed.games === 1 ? 'game' : 'games'}
+            </button></>
+          ) : null}
         </p>
         <p className="opponent-grid-legend" aria-hidden="true">
           <span>0%</span>

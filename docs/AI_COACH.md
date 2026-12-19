@@ -88,8 +88,10 @@ body `inert`) and says "AI is off. Nothing is sent to any AI provider."
 
 Beside the provider card is a column of feature cards, each with its own switch:
 
-- **Deck AI**: automatic naming of the opponent's deck after each game (one small request
-  with the revealed card names). Off by default, as before.
+- **Deck AI** is off by default. When enabled it asks for a deck name after
+  each tracked game with at least three distinct opponent cards seen. It
+  sends their names and colors and a list of deck types. This normally takes
+  one request. A retry can cost extra.
 - **Game review**, **Sideboard plan**, **Losses review**: on by default.
 
 A feature is on only while the master switch and its own switch are both on. Each review
@@ -108,6 +110,7 @@ nothing. Its routes answer 403 until it is on again.
 | AI on, that feature off | no section | no button, no card | no losses section | no option for that kind | no AI Coach switch | as Deck AI's own switch says |
 | Feature on, no provider set up | one sentence on the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | offered when a saved answer exists | Deck AI shows a "No API key" tag |
 | Feature on, provider ready | the cost line and **✦ Ask the AI Coach** (your note is the question) | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Ask the AI Coach** | offered when saved answers exist | offered when a saved answer exists | as Deck AI's own switch says |
+| Hosted spending paused | disabled request button and Settings link | same | same | saved answers available | saved answers available | automatic lookups paused |
 
 The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard.
 The losses section shows only with 3 or more losses in scope. "Provider set up" means a
@@ -119,9 +122,21 @@ Restore defaults turns Deck AI's own switch off (as before) and, in its "AI" ste
 the three review switches back on, the local model context back to 4,096 tokens and the
 wait back to 600 seconds. It never changes the master switch: turning AI off is a consent
 choice, like the key. It also leaves the provider, keys, models, local server addresses,
-saved answers and the usage log as they are.
+monthly spending limit, saved answers and the usage log as they are.
 
 ### The AI provider card
+
+Start with a low-cost model. You do not need a flagship model for reviews.
+After you enter a hosted key, the provider form shows the estimated Deck AI
+cost for one game and 100 games with your selected model. The Deck AI card
+shows the cost for the saved model, which stays in use until you save.
+Adding a key leaves Deck AI off unless you already enabled it. AI Coach
+works independently and shows its own estimate when you request a review.
+
+Select the provider that issued your key before pasting it. For Grok,
+[xAI's API setup guide](https://docs.x.ai/developers/quickstart) asks you to
+fund your console account and generate an API key. Check the console balance
+even if you already pay for chat.
 
 The provider, key, model and local server address (moved there from the old Deck AI card),
 shared by every AI feature. For a hosted provider it also holds the price table: each
@@ -162,6 +177,28 @@ For Ollama or LM Studio the form also shows:
 
 Both are saved as they change (`POST /api/settings/ai`).
 
+### Monthly spending limit
+
+The limit is off by default. In **Settings → AI**, choose **Set a monthly limit**.
+The field starts at **$10.00**. Edit the amount and choose **Save limit** to
+enable it for all hosted keys together. **Remove limit** turns it off again.
+Set **$0** to pause hosted requests. Changing keys, switching providers and
+restoring defaults keep your limit. Local models, saved answers and provider model lists stay
+available.
+
+With a limit enabled, Tapps checks the current local calendar month's recorded cost
+in this database before each hosted review or automatic deck lookup. Once that total reaches
+the limit, requests pause until the first day of next month or until you
+raise the limit above the total. Tapps skips paused deck lookups. It never
+queues them for later. If it cannot read the usage log, it pauses hosted
+requests until the log is available.
+
+The total is an estimate. A request already sent can take you over the limit.
+It includes priced failures when the provider reports usage. Requests without
+a known price, missing usage rows and activity outside this database do not
+count. Free credits and billing adjustments can also change your actual bill.
+Check your provider's own billing controls for account-wide limits.
+
 ### The month total and the request list
 
 The master card shows this calendar month's total ("about 2¢", "Free" when every request
@@ -178,7 +215,7 @@ the month, and of the provider in use (none for a local model).
 ```json
 "deck_ai": { "DECK_LLM_ENABLED": false, "DECK_LLM_PROVIDER": "openai", "…": "…" },
 "ai": { "enabled": true, "game_review": true, "sideboard_plan": true, "losses_review": true,
-        "local_context_tokens": 4096, "local_timeout_seconds": 600 }
+        "local_context_tokens": 4096, "local_timeout_seconds": 600, "monthly_limit_cents": null }
 ```
 
 The provider, keys, models and Deck AI's own switch stay in `deck_ai`, so nothing migrated.
@@ -410,6 +447,14 @@ Shown as "under 0.1¢", "about 0.4¢", "about 2¢" or "about $1.25", ", at most 
 reasoning model, "Free, runs on this computer" for a local one, and with Google "(free if
 your Google key has no billing)" as a note, never a price. With no price found the line
 gives the size in tokens and a link to the provider's prices.
+
+Deck AI has its own estimate. The sample assumes 600 input tokens for a prompt
+with ten cards and a format's deck types, 12 tokens for a short label and
+600 more if the model may bill for thinking. After five successful deck
+lookups with reported counts for that model, Tapps uses the median input and
+median total billed output from up to 200 recent lookups. The output already
+includes thinking. The 100-game figure multiplies the unrounded estimate
+by 100 and assumes every game qualifies. Provider credits can change the bill.
 
 The Settings price table uses the same 16,000-token reply cap. A typical game review
 starts at 3,000 tokens in and 800 visible tokens out, plus the model's reasoning
@@ -650,6 +695,7 @@ out; neither opponent field means every opponent).
 | 404 | `unknown_job` | A job id the tracker does not know (finished more than 15 minutes ago, or before a restart). |
 | 409 | `NOT_READY` | The database has no AI tables yet (the tracker has not opened it since the update), or no database. |
 | 409 | `no_provider` | No API key, or a local provider with no model. |
+| 409 | `spending_paused` | The hosted spending limit is reached or the usage log cannot be read. The estimate carries the message in `spending_pause`. |
 | 409 | `busy` | A job is already running. |
 | 422 | `too_long` | The prompt does not fit at the last cut level. |
 | 422 | `name_left` | A display name is still in a free-text part after the scrub. Nothing is sent. |
@@ -658,7 +704,7 @@ out; neither opponent field means every opponent).
 | 503 | `db_busy` | The database stayed busy for a write (remove). |
 
 A job that fails reports one of `auth`, `rate_limited`, `http`, `timeout`, `network`,
-`no_provider`, `disabled`, `output_limit`, `refused`, `incomplete`, `empty`, `cancelled`,
+`no_provider`, `disabled`, `spending_paused`, `provider_changed`, `output_limit`, `refused`, `incomplete`, `empty`, `cancelled`,
 `NOT_READY`, `db_busy` or `error` in its
 `error_code`, with the headline in `error` and the next step in `error_hint`.
 

@@ -1,3 +1,4 @@
+import { RailEditor } from './RailEditor';
 import { useState } from 'preact/hooks';
 import { isBarStyle } from '../barModel';
 import { defaultSettings } from '../tauri';
@@ -21,6 +22,7 @@ interface Props {
 export function restoredDefaults(current: Settings): Settings {
   return {
     ...defaultSettings(),
+    apiUrl: current.apiUrl,
     deckPanel: current.deckPanel,
     opponentPanel: current.opponentPanel,
     minimized: current.minimized,
@@ -78,6 +80,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
   const hotkeys = platform === 'macos' ? settings.hotkeysMacos : settings.hotkeysWindows;
   const solid = settings.highContrast === true;
   // The tracker's Settings chose the bar: the rail's rows are the bar's then.
+  const dockKey = settings.deckPanel ? 'dock' : 'opponentOnlyDock';
   const barStyle = isBarStyle(settings.minimized);
   // The minimal bar has its own background slider (half by default).
   const minimal = settings.minimized === 'minimal';
@@ -85,11 +88,11 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
   const tracker = settings.panelStyle === 'tracker';
   const setHotkeys = (next: Settings['hotkeysMacos']) =>
     onChange(platform === 'macos' ? { ...settings, hotkeysMacos: next } : { ...settings, hotkeysWindows: next });
-  const capture = (which: 'toggle' | 'visibility' | 'opponent') => (event: KeyboardEvent) => {
+  const capture = (which: 'toggle' | 'visibility' | 'opponent' | 'bookmark') => (event: KeyboardEvent) => {
     event.preventDefault();
     const chord = chordFromEvent(event);
     if (!chord) return;
-    const reason = refuseHotkey(chord);
+    const reason = refuseHotkey(chord) ?? (Object.entries(hotkeys).some(([key, value]) => key !== which && value === chord) ? "Already used by another overlay action." : null);
     const target = event.currentTarget as HTMLElement;
     if (reason) {
       target.dataset.error = reason;
@@ -108,7 +111,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           <Close />
         </button>
       </div>
-      <label class="r">
+      <label class="r sizing">
         <span>Scale</span>
         {/* Applied on release: a live rescale moves the slider under the cursor. */}
         <input
@@ -126,47 +129,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         />
         <span class="v">{pendingScale ?? settings.scale}%</span>
       </label>
-      {/* High contrast keeps the ground solid, so the two opacity sliders
-          have nothing to do while it is on. */}
-      <label class={`r${solid ? ' off' : ''}`}>
-        <span>{barStyle ? 'Bar opacity' : 'Rail opacity'}</span>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          step="5"
-          value={Math.round(minimizedOpacity * 100)}
-          disabled={solid}
-          onInput={(event) => {
-            const value = Number((event.currentTarget as HTMLInputElement).value) / 100;
-            onChange(minimal ? { ...settings, minimalOpacity: value } : { ...settings, railOpacity: value });
-          }}
-          aria-label={barStyle ? 'Minimized bar background opacity' : 'Minimized rail background opacity'}
-          aria-describedby={solid ? 'fly-solid-note' : undefined}
-        />
-        <span class="v">{Math.round(minimizedOpacity * 100)}%</span>
-      </label>
-      <label class={`r${solid ? ' off' : ''}`}>
-        <span>Panel opacity</span>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          step="5"
-          value={Math.round(settings.opacity * 100)}
-          disabled={solid}
-          onInput={(event) => onChange({ ...settings, opacity: Number((event.currentTarget as HTMLInputElement).value) / 100 })}
-          aria-label="Background opacity"
-          aria-describedby={solid ? 'fly-solid-note' : undefined}
-        />
-        <span class="v">{Math.round(settings.opacity * 100)}%</span>
-      </label>
-      {solid ? (
-        <p class="fly-note" id="fly-solid-note">
-          High contrast keeps the background solid.
-        </p>
-      ) : null}
-      <label class="r">
+      <label class="r sizing">
         <span>Max panel height</span>
         <input
           type="range"
@@ -179,11 +142,39 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         />
         <span class="v">{settings.panelMaxHeight} px</span>
       </label>
+      <div class="box backgrounds" role="group" aria-label="Background opacity">
+        <span class="box-h">Background opacity</span>
+        {(['minimized', 'panel'] as const).map((target) => {
+          const folded = target === 'minimized';
+          const style = minimal ? 'Minimal' : barStyle ? 'Bar' : 'Rail';
+          const label = folded ? style : 'Open panels';
+          const pct = solid ? 100 : Math.round((folded ? minimizedOpacity : settings.opacity) * 100);
+          return (
+            <label key={target} class={`r${solid ? ' off' : ''}`}>
+              <span>{label}</span>
+              <input type="range" min="0" max="100" step="1" value={pct} disabled={solid}
+                aria-label={folded ? (minimal ? 'Minimal bar background opacity' : `Minimized ${style.toLowerCase()} background opacity`) : 'Expanded panel background opacity'}
+                aria-describedby="fly-solid-note"
+                aria-valuetext={`${pct}%`}
+                onInput={(event) => {
+                  const key = folded ? (minimal ? 'minimalOpacity' : 'railOpacity') : 'opacity';
+                  onChange({ ...settings, [key]: Number(event.currentTarget.value) / 100 });
+                }}
+              />
+              <span class="v">{pct}%</span>
+            </label>
+          );
+        })}
+        <p class="fly-note" id="fly-solid-note">
+          {solid ? 'High contrast keeps the background solid.' : '0% = transparent · 100% = solid'}
+        </p>
+      </div>
+      {!barStyle && <RailEditor settings={settings} onChange={onChange} />}
       <div class="r">
         <span>Dock</span>
         <span class="seg" role="group" aria-label="Dock">
-          {(['left', 'right', 'float'] as const).map((dock) => (
-            <button key={dock} type="button" class={settings.dock === dock ? 'on' : ''} onClick={() => onChange({ ...settings, dock })}>
+          {(['left', 'right', 'float'] as const).filter((dock) => settings.deckPanel || dock !== 'float').map((dock) => (
+            <button key={dock} type="button" class={settings[dockKey] === dock ? 'on' : ''} onClick={() => onChange({ ...settings, [dockKey]: dock })}>
               {dock === 'left' ? 'Left' : dock === 'right' ? 'Right' : 'Float'}
             </button>
           ))}
@@ -213,6 +204,18 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           onChange={(event) => onChange({ ...settings, clickThroughWhenPinned: (event.currentTarget as HTMLInputElement).checked })}
         />
       </label>
+      <label class="r" title="Hide the icon on all rails, bars and panels. The bookmark shortcut still works.">
+        <span>Show bookmark icon</span>
+        <input type="checkbox" checked={settings.showBookmarkIcon}
+          onChange={(event) => onChange({ ...settings, showBookmarkIcon: event.currentTarget.checked })} />
+      </label>
+      {settings.opponentPanel && (
+        <label class="r">
+          <span>Previous opponent games (Bo3)</span>
+          <input type="checkbox" checked={settings.opponentHistory}
+            onChange={(event) => onChange({ ...settings, opponentHistory: event.currentTarget.checked })} />
+        </label>
+      )}
       {/* The full list, or the Stream Kit deck tracker's plain rows. */}
       <div class="r">
         <span>Deck list</span>
@@ -333,14 +336,10 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         </button>
       </div>
       <div class="r">
-        <span>Tracker API</span>
-        <input
-          class="url"
-          type="text"
-          value={settings.apiUrl}
-          onChange={(event) => onChange({ ...settings, apiUrl: (event.currentTarget as HTMLInputElement).value.trim() || settings.apiUrl })}
-          aria-label="Tracker API URL"
-        />
+        <span>Bookmark live game</span>
+        <button type="button" class="hot" onKeyDown={capture('bookmark')} title="Click, then press the new chord">
+          {hotkeyLabel(hotkeys.bookmark ?? 'Alt+Shift+B', platform)}
+        </button>
       </div>
       <div class="fly-foot">
         <button type="button" class="reset" onClick={() => onChange(restoredDefaults(settings))}>

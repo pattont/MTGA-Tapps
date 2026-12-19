@@ -249,9 +249,11 @@ suggestions that narrow as you type (the format's types, then the types you have
 <name>" line. A type is trimmed, runs of spaces inside it become one, and an empty type,
 one over 30 characters or one with a character that does not print is refused.
 
-- **Change (one match).** On the game page, in the Opponent Deck card of a
-  constructed game. It saves the name on the opponent's row of every game of the match
-  with source `user`, shown before every other name. **Use the automatic name again**
+- **Change (one match).** For a constructed game, use the Opponent Deck card on
+  the game page or the yellow pencil beside the opponent's deck in the desktop
+  [post-game review](REVIEW.md#post-game-review). Saving sets the name on the
+  opponent's row of every game of the match with source `user`, shown before
+  every other name. On the game page, **Use the automatic name again**
   clears it and names the match again at once with the file in use (with no file, the
   next history pass names it). `POST /api/game/deck-name` `{game_id, colors, type}` or
   `{game_id, reset: true}`: 400 for bad colours or type and for Brawl or Limited games,
@@ -288,7 +290,8 @@ The records against each name are counted the same way everywhere:
 
 - by the shown name, over the page's filters;
 - **Not named** holds the games whose opponent has only a colour name. It always
-  sorts last and does not open;
+  sorts last in Decks. Click it to see games and public cards, then use
+  **Name deck** to name a match. A type can be a custom category like Non-Meta.
 - Game 1 and Games 2–3 count only Bo3 matches, by Arena's own game number, so a
   filter that leaves out game 1 never makes game 2 the first;
 - win rates over fewer than five decided games are shown faint, in brackets;
@@ -309,12 +312,12 @@ colour, or the single most seen. The tag is the source most of its games gave.
 their colours. "Mono-White Lifegain" and "Orzhov Lifegain" are both "Lifegain";
 "Azorius Control" stays apart from "Dimir Control". The Overview grid and the deck
 page's Matchups section show one row per group, labelled by its name when it holds one
-and by the group otherwise, with the pips of its most-faced name and a tag only when
+and by the group otherwise, with pips only when its colours agree and a tag only when
 all its names share a source. A switch beside the search box, **Group: Archetype |
 Exact name** (kept in the browser, Archetype by default), shows the exact names
 instead. It is hidden when the payload has no groups (an older tracker), which then
 shows exact names. A group's page covers all its names and lists "Names in this
-group", each with its games. Its address names only the group
+group", each with its own pips, games, record, win rate and link to that variant. Its address names only the group
 (`#/matchup/<group>?group=1`); `GET /api/matchup?group=<group>` finds the names with
 `_matchup_deck_info` over the games in view, the same names the grid row holds.
 (`opponent_deck` may also be given more than once for a list of names.)
@@ -334,6 +337,9 @@ nav entry:
   Games for those colours;
 - **People**: the 50 most faced opponents in view, 15 a page with full pagination,
   and the All opponents link for the rest.
+- **[Personal Meta](../README.md#personal-meta)** compares field share and win
+  rate by archetype over adjacent calendar periods. The unnamed game count in
+  each period opens the same list and editor as **Not named**.
 
 The chosen view is remembered in the browser. An opponent deck (its name, a cell or a
 tile) links to its own page, `#/matchup/<name>`: its record, with On the play and On
@@ -355,7 +361,7 @@ Matchups section, with the grid's sort, page and search as they were (kept for t
 browser tab's session).
 
 **On each deck page**, one Matchups section (after Formats) looks like the
-Overview's: the same tiles, Decks / Colors switch (and Commanders, for a deck that has
+Overview's: the same tiles, Decks / Colors / Personal Meta switch (and Commanders, for a deck that has
 faced commanders), search and grouping, over this deck's games. Decks has a Record
 column, and Bo3 game 1 and Bo3 games 2–3 columns when the rows hold Bo3 games; Colors
 has the Best Against / Worst Against cards and a Record column. A named deck links to

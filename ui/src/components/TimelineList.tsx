@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GameTimelineRow, GameTurnTimingRow, TimelineTextSegment } from '../api';
 import { formatCardName, formatTurnDuration } from '../format';
 import { CardLink } from './CardLink';
@@ -303,6 +303,8 @@ export function TimelineList({
   cardReturnHash,
   showFilters = true,
   compactFilters = false,
+  filterActions,
+  emptyState,
   replayHref,
   highlightTurn = null,
   cardPreviewOnly = false,
@@ -317,6 +319,9 @@ export function TimelineList({
   showFilters?: boolean;
   /** The narrower Live Scoreboard feed uses an actor dropdown. */
   compactFilters?: boolean;
+  /** Additional controls that stay with search while the feed scrolls. */
+  filterActions?: ReactNode;
+  emptyState?: ReactNode;
   /**
    * A turn to scroll to and highlight (the AI Coach's "Show in timeline");
    * a new `token` asks again for the same turn. Filters that would hide it are cleared.
@@ -375,9 +380,9 @@ export function TimelineList({
     [actor, eventType, filtered, needle, timings],
   );
 
-  if (visibleRows.length === 0 && timings.length === 0) {
-    return <p className="empty-state">No timeline events were captured for this game.</p>;
-  }
+  const empty = visibleRows.length === 0 && timings.length === 0;
+  const placeholder = emptyState ?? <p className="empty-state">No timeline events were captured for this game.</p>;
+  if (empty && !filterActions) return placeholder;
 
   return (
     <div className="timeline-wrap" ref={wrapRef}>
@@ -421,9 +426,10 @@ export function TimelineList({
           <span className="timeline-count" role="status">
             {filtered.length} of {visibleRows.length} events
           </span>
+          {filterActions}
         </div>
       ) : null}
-      {groups.length === 0 ? (
+      {empty ? placeholder : groups.length === 0 ? (
         <p className="empty-state">No events match the current filters.</p>
       ) : (
         <ol className="timeline">

@@ -7,6 +7,7 @@ import type { CardManaInfo } from '../manaCosts';
 import type { SideboardEvidence, SideboardPlan } from '../sideboardApi';
 import { lastBoardedGame } from '../sideboardGuide';
 import { useCardImage } from './cardImages';
+import { SpendingPause } from './CostLine';
 import { JobProgress } from './JobProgress';
 import { SETTINGS_AI_HASH } from './ProviderMissing';
 import { actualCostText, answeredBy } from './secondOpinion';
@@ -34,9 +35,9 @@ export function SuggestButton({ ai, label, small }: { ai: SideboardSuggestion; l
       </a>
     );
   }
-  const tooLong = ai.estimate !== null && !ai.estimate.fits;
+  const blocked = ai.estimate !== null && (!ai.estimate.fits || Boolean(ai.estimate.spending_pause));
   return (
-    <button className={className} disabled={ai.starting || ai.job !== null || tooLong} type="button" onClick={ai.start}>
+    <button className={className} disabled={ai.starting || ai.job !== null || blocked} type="button" onClick={ai.start}>
       {ai.starting ? 'Starting…' : `✦ ${label}`}
     </button>
   );
@@ -69,6 +70,7 @@ export function SuggestCostLine({ ai }: { ai: SideboardSuggestion }) {
       </p>
     );
   }
+  if (ai.estimate.spending_pause) return <SpendingPause message={ai.estimate.spending_pause} />;
   if (!ai.estimate.fits) {
     return (
       <p className="sbg-hint sbg-ai-cost" role="alert">

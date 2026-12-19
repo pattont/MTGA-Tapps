@@ -4,7 +4,9 @@
  * Frames are pushed one canvas at a time with explicit timestamps, so the
  * export can run faster than real time. Nothing leaves the machine.
  */
-import { ArrayBufferTarget, Muxer, type MuxerOptions } from 'mp4-muxer';
+import { Muxer, type ArrayBufferTarget, type StreamTarget, type MuxerOptions } from 'mp4-muxer';
+import { Mp4Output } from './mp4Output';
+import { FrameTiming } from './frameTiming';
 
 export type VideoQuality = 'small' | 'balanced' | 'best';
 
@@ -23,6 +25,8 @@ export interface Mp4EncoderOptions {
   quality?: VideoQuality;
   /** Codec to try first; 'h264' when omitted. The other is the fallback. */
   format?: VideoFormat;
+  variable?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface Mp4Encoder {
@@ -31,7 +35,7 @@ export interface Mp4Encoder {
   /** Bytes of video encoded so far. */
   readonly bytes: number;
   /** Encodes one frame; resolves once the encoder has room for the next. */
-  addFrame(source: CanvasImageSource, index: number): Promise<void>;
+  addFrame(source: CanvasImageSource, index: number, durationFrames?: number): Promise<void>;
   /** Flushes and muxes; resolves with the MP4. */
   finish(): Promise<Blob>;
   /** Drops everything encoded so far. */
@@ -119,7 +123,7 @@ const MAX_QUEUE = 8;
 /** An encoder that accepts frames but outputs nothing for this long is treated as stalled. */
 const STALL_MS = 20_000;
 /** One key frame every two seconds, so seeking in the result is quick. */
-const KEYFRAME_SECONDS = 2;
+export const KEYFRAME_SECONDS = 2;
 
 /** Colour space assumed when the encoder reports none (canvas frames are sRGB, tagged BT.709 by every browser). */
 const BT709: VideoColorSpaceInit = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
@@ -156,6 +160,7 @@ export interface HeldChunk {
   /** Presentation time in microseconds, as the encoder stamped it. */
   timestamp: number;
   meta: EncodedVideoChunkMetadata | undefined;
+  duration?: number;
 }
 
 /**
@@ -179,10 +184,14 @@ export function decodeTimestamps(presentation: readonly number[]): number[] {
 }
 
 /** Hands the held chunks to the muxer with decode times that suit any frame order. */
-export function muxChunks(muxer: Muxer<ArrayBufferTarget>, chunks: readonly HeldChunk[], frameMicros: number): void {
-  const decode = decodeTimestamps(chunks.map((chunk) => chunk.timestamp));
+export function muxChunks(
+  muxer: Muxer<ArrayBufferTarget | StreamTarget>,
+  chunks: readonly HeldChunk[],
+  frameMicros: number,
+  decode = decodeTimestamps(chunks.map((chunk) => chunk.timestamp)),
+): void {
   chunks.forEach((chunk, i) => {
-    muxer.addVideoChunkRaw(chunk.data, chunk.type, chunk.timestamp, Math.round(frameMicros), chunk.meta, chunk.timestamp - decode[i]);
+    muxer.addVideoChunkRaw(chunk.data, chunk.type, chunk.timestamp, chunk.duration ?? Math.round(frameMicros), chunk.meta, chunk.timestamp - decode[i]);
   });
 }
 
@@ -191,11 +200,11 @@ export function muxChunks(muxer: Muxer<ArrayBufferTarget>, chunks: readonly Held
  * stamp their first chunk one frame later, and mp4-muxer's default rejects
  * any first chunk not at 0. 'offset' starts the track at whatever comes first.
  */
-export function muxerOptions(
-  target: ArrayBufferTarget,
+export function muxerOptions<T extends ArrayBufferTarget | StreamTarget>(
+  target: T,
   container: 'avc' | 'vp9',
   opts: Pick<Mp4EncoderOptions, 'width' | 'height' | 'fps'>,
-): MuxerOptions<ArrayBufferTarget> {
+): MuxerOptions<T> {
   return {
     target,
     video: { codec: container, width: opts.width, height: opts.height, frameRate: opts.fps },
@@ -305,58 +314,146 @@ export function encoderCodec(width: number, height: number, fps: number, format:
   return choice;
 }
 
+/** Keep only one batch of compressed bytes in JS while collecting the
+ * timestamps needed for B-frames. Blobs can be backed by browser storage. */
+const BATCH_BYTES = 4 * 1024 * 1024;
+type Batch = { blob: Blob; lengths: number[] };
+
+export class EncodedFrames {
+  private readonly chunks: HeldChunk[] = [];
+  private readonly batches: Batch[] = [];
+  private start = 0;
+  private pendingBytes = 0;
+  bytes = 0;
+
+  push(chunk: HeldChunk): void {
+    this.chunks.push(chunk);
+    this.bytes += chunk.data.byteLength;
+    this.pendingBytes += chunk.data.byteLength;
+    if (this.pendingBytes < BATCH_BYTES) return;
+    const batch = this.chunks.slice(this.start);
+    this.batches.push({
+      blob: new Blob(batch.map((c) => c.data as Uint8Array<ArrayBuffer>)),
+      lengths: batch.map((c) => c.data.byteLength),
+    });
+    for (const item of batch) item.data = EMPTY;
+    this.start = this.chunks.length;
+    this.pendingBytes = 0;
+  }
+
+  clear(): void {
+    this.chunks.length = 0;
+    this.batches.length = 0;
+  }
+
+  async finish(container: 'avc' | 'vp9', opts: Mp4EncoderOptions): Promise<Blob> {
+    const output = new Mp4Output();
+    const muxer = new Muxer({
+      ...muxerOptions(output.target, container, opts),
+      fastStart: { expectedVideoChunks: this.chunks.length },
+    });
+    const decode = decodeTimestamps(this.chunks.map((chunk) => chunk.timestamp));
+    let cursor = 0;
+    while (this.batches.length) {
+      const { blob, lengths } = this.batches.shift()!;
+      const buffer = await blob.arrayBuffer();
+      opts.signal?.throwIfAborted();
+      const batch = this.chunks.slice(cursor, cursor + lengths.length);
+      let offset = 0;
+      for (const [i, chunk] of batch.entries()) {
+        chunk.data = new Uint8Array(buffer, offset, lengths[i]);
+        offset += lengths[i];
+      }
+      muxChunks(muxer, batch, 1_000_000 / opts.fps, decode.slice(cursor, cursor + batch.length));
+      for (const item of batch) item.data = EMPTY;
+      cursor += batch.length;
+    }
+    muxChunks(muxer, this.chunks.slice(cursor), 1_000_000 / opts.fps, decode.slice(cursor));
+    this.clear();
+    muxer.finalize();
+    return output.finish();
+  }
+}
+
+const EMPTY = new Uint8Array();
+
 export async function createMp4Encoder(opts: Mp4EncoderOptions): Promise<Mp4Encoder> {
   if (!supportsVideoExport()) throw new Error('Video export needs a browser with WebCodecs.');
   if (opts.width % 2 || opts.height % 2) throw new Error('Video dimensions must be even.');
   const { container, config } = await pickConfig(opts);
-  const target = new ArrayBufferTarget();
-  const muxer = new Muxer(muxerOptions(target, container, opts));
+  opts.signal?.throwIfAborted();
   let failure: Error | null = null;
-  // Chunks wait here until finish(), when the whole order is known (see decodeTimestamps).
-  const held: HeldChunk[] = [];
-  let bytes = 0;
+  const held = new EncodedFrames();
+  const timing = opts.variable ? new FrameTiming() : null;
   let haveConfig = false;
+  let wake: (() => void) | undefined;
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
-      const muxMeta = chunkMetadata(container, config, meta, haveConfig);
-      if (muxMeta?.decoderConfig) haveConfig = true;
-      const data = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(data);
-      held.push({ data, type: chunk.type, timestamp: chunk.timestamp, meta: muxMeta });
-      bytes += chunk.byteLength;
+      if (failure) return;
+      try {
+        const expected = timing?.receive(chunk.timestamp);
+        const muxMeta = chunkMetadata(container, config, meta, haveConfig);
+        if (muxMeta?.decoderConfig) haveConfig = true;
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        held.push({ data, type: chunk.type, timestamp: chunk.timestamp, meta: muxMeta, ...expected });
+      } catch (error) {
+        failure = error instanceof Error ? error : new Error(String(error));
+        wake?.();
+      }
     },
     error: (error) => {
-      failure = error instanceof Error ? error : new Error(String(error));
+      failure = error;
+      wake?.();
     },
   });
   encoder.configure(config);
   const frameMicros = 1_000_000 / opts.fps;
   const keyEvery = Math.max(1, Math.round(opts.fps * KEYFRAME_SECONDS));
   let closed = false;
+  const cancel = () => {
+    opts.signal?.removeEventListener('abort', cancel);
+    held.clear();
+    closed = true;
+    wake?.();
+    if (encoder.state !== 'closed') encoder.close();
+  };
+  opts.signal?.addEventListener('abort', cancel, { once: true });
 
+  // Once full, let the encoder wake us directly. Keep a watchdog for stalls.
   const waitForRoom = async () => {
-    const started = performance.now();
-    while (encoder.encodeQueueSize > MAX_QUEUE && !failure) {
-      if (performance.now() - started > STALL_MS) {
-        failure = new Error('The video encoder stopped responding.');
-        break;
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, 4));
-    }
+    if (encoder.encodeQueueSize <= MAX_QUEUE || failure) return;
+    await new Promise<void>((resolve) => {
+      const resume = () => {
+        clearTimeout(timer);
+        encoder.removeEventListener('dequeue', check);
+        wake = undefined;
+        resolve();
+      };
+      const check = () => {
+        if (encoder.encodeQueueSize <= MAX_QUEUE) resume();
+      };
+      const timer = setTimeout(() => {
+        if (encoder.encodeQueueSize > MAX_QUEUE) failure = new Error('The video encoder stopped responding.');
+        resume();
+      }, STALL_MS);
+      wake = resume;
+      encoder.addEventListener('dequeue', check);
+    });
   };
 
   return {
     codec: config.codec,
     get bytes() {
-      return bytes;
+      return held.bytes;
     },
-    async addFrame(source, index) {
+    async addFrame(source, index, durationFrames = 1) {
       if (failure) throw failure;
       if (closed) throw new Error('Encoder closed.');
-      const frame = new VideoFrame(source, {
-        timestamp: Math.round(index * frameMicros),
-        duration: Math.round(frameMicros),
-      });
+      const timestamp = Math.round(index * frameMicros);
+      const duration = Math.round((index + durationFrames) * frameMicros) - timestamp;
+      timing?.submit(timestamp, duration);
+      const frame = new VideoFrame(source, { timestamp, duration });
       try {
         encoder.encode(frame, { keyFrame: index % keyEvery === 0 });
       } finally {
@@ -364,6 +461,7 @@ export async function createMp4Encoder(opts: Mp4EncoderOptions): Promise<Mp4Enco
       }
       await waitForRoom();
       if (failure) throw failure;
+      opts.signal?.throwIfAborted();
     },
     async finish() {
       if (closed) throw new Error('Encoder closed.');
@@ -371,24 +469,13 @@ export async function createMp4Encoder(opts: Mp4EncoderOptions): Promise<Mp4Enco
       if (failure) throw failure;
       closed = true;
       encoder.close();
-      // Checked here because mp4-muxer would otherwise fail with a bare
-      // "decoderConfig is null" when it writes the header.
-      if (held.length === 0) throw new Error('The video encoder produced no video.');
+      timing?.verify();
+      if (!held.bytes) throw new Error('The video encoder produced no video.');
       if (!haveConfig) throw new Error("The browser's video encoder did not describe its stream, so the MP4 cannot be written.");
-      muxChunks(muxer, held, frameMicros);
-      held.length = 0;
-      muxer.finalize();
-      return new Blob([target.buffer], { type: 'video/mp4' });
+      const file = await held.finish(container, opts);
+      opts.signal?.removeEventListener('abort', cancel);
+      return file;
     },
-    cancel() {
-      if (closed) return;
-      closed = true;
-      held.length = 0;
-      try {
-        encoder.close();
-      } catch {
-        // Already closed by an error.
-      }
-    },
+    cancel,
   };
 }

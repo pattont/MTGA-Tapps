@@ -4,6 +4,15 @@ import { buildLogItems } from './logText';
 import { actionText, searchActions } from './replayActions';
 
 describe('replay actions', () => {
+  it('finds both ends of temporary protection in silent steps', () => {
+    const stream = makeSampleStream();
+    const change = stream.events.find(e => e.kind === 'abilities')!;
+    change.previous = ['flying', 'hexproof', 'indestructible'];
+    expect(actionText(change, stream)).toBe('Insectile Aberration · Lost hexproof, indestructible');
+    expect(searchActions(stream, buildLogItems(stream), 'hexproof').at(-1)?.seq).toBe(change.seq);
+    expect(actionText({ ...change, previous: [], abilities: ['hexproof'] }, stream)).toContain('Gained hexproof');
+  });
+
   it('keeps an opponent draw anonymous even when a card key is available', () => {
     const stream = makeSampleStream();
     const draw = stream.events.find(e => e.kind === 'move' && e.owner !== stream.player_seat && e.to === 'hand');

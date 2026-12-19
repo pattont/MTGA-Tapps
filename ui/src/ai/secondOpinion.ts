@@ -221,7 +221,7 @@ export function costDetail(estimate: AiReviewEstimate): string {
     return `Sends this game's log, about ${size} tokens, to ${where} on this computer; may take a few minutes. Never your name or your opponent's.`;
   }
   if (!estimate.cost.priced) {
-    return `Sends this game's log to ${where}, billed to your key; no price found for this model in the public price lists. Never your name or your opponent's.`;
+    return `Sends this game's log to ${where}, billed to your key; no price found for this model. Unpriced requests won’t count toward an optional spending limit. Never your name or your opponent's.`;
   }
   return `Sends this game's log, about ${size} tokens, to ${where}, billed to your key. Never your name or your opponent's.`;
 }

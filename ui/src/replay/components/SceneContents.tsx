@@ -44,6 +44,7 @@ export interface SceneContentsProps {
   stackNodes: ReadonlyMap<string, HTMLElement>;
   handlers: CardHandlers;
   snap: boolean;
+  exportFps?: number;
   /** Wheel zoom and drag pan of the fitted view. */
   zoom: ViewZoom;
 }
@@ -122,17 +123,21 @@ function SnapMode({ registry, snap }: { registry: MotionRegistry; snap: boolean 
 }
 
 /** Steps every card toward its target and keeps frames coming only while needed. */
-function Animator({ registry, kit, layout }: { registry: MotionRegistry; kit: SceneKit; layout: Layout }) {
+function Animator({ registry, kit, layout, exportFps }: Pick<SceneContentsProps, 'registry' | 'kit' | 'layout' | 'exportFps'>) {
   const busy = useRef(false);
   const flashStart = useRef(-Infinity);
   const invalidate = useThree((s) => s.invalidate);
   const damaged = layout.cards.some((card) => card.highlight === 'damaged');
   useLayoutEffect(() => {
+    if (exportFps) {
+      registry.startDamageFade(damaged ? DAMAGE_FLASH_MS : 0, exportFps);
+      return;
+    }
     if (!damaged) return;
     flashStart.current = performance.now();
     kit.setDamageOpacity(1);
     invalidate();
-  }, [damaged, layout, kit, invalidate]);
+  }, [damaged, layout, kit, invalidate, registry, exportFps]);
   useFrame((state, delta) => {
     // The cards' depth stretch follows the camera (a preset transition or a
     // refit moves it); the extra frame makes sure the final pose is seen.
@@ -142,6 +147,10 @@ function Animator({ registry, kit, layout }: { registry: MotionRegistry; kit: Sc
     // The first frame after idle carries the whole idle gap as its delta.
     more = registry.step(busy.current ? delta : 1 / 60) || more;
     busy.current = registry.busy;
+    if (exportFps) {
+      if (damaged) kit.setDamageOpacity(1 - 0.6 * registry.damageProgress);
+      return;
+    }
     const t = (performance.now() - flashStart.current) / DAMAGE_FLASH_MS;
     if (t >= 0 && t <= 1.05) {
       kit.setDamageOpacity(1 - 0.6 * Math.min(1, t));
@@ -283,7 +292,7 @@ export function SceneContents(props: SceneContentsProps) {
       <SnapMode registry={registry} snap={snap} />
       <ambientLight intensity={1.1} />
       <directionalLight position={[-5, -7, 14]} intensity={2.2} />
-      <CameraRig preset={prefs.camera} table={layout.table} zoom={props.zoom} />
+      <CameraRig preset={prefs.camera} table={layout.table} zoom={props.zoom} exporting={!!props.exportFps} />
       <Anisotropy store={store} />
       <Table store={store} prefs={prefs} kit={kit} table={layout.table} />
       {layout.piles.map((pile) => (
@@ -302,7 +311,8 @@ export function SceneContents(props: SceneContentsProps) {
           handlers={handlers}
         />
       ))}
-      <Animator registry={registry} kit={kit} layout={layout} />
+      <Animator registry={registry} kit={kit} layout={layout} exportFps={props.exportFps} />
+      {!props.exportFps && <>
       <LabelProjector labels={labels} root={labelRoot} registry={registry} layout={layout} />
       <ArrowProjector
         arrows={arrows}
@@ -313,6 +323,7 @@ export function SceneContents(props: SceneContentsProps) {
         layout={layout}
         playerSeat={state.playerSeat}
       />
+      </>}
     </>
   );
 }

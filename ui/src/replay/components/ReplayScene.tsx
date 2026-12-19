@@ -4,9 +4,11 @@
  * Measures the stage so the table's width can follow its aspect.
  */
 import { Canvas } from '@react-three/fiber';
-import { Component, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { CardPlacement, Layout } from '../layout';
+import { exportLayoutOptions } from '../export/exportArt';
+import { stateAt } from '../reducer';
+import { layoutBoard, type CardPlacement, type Layout } from '../layout';
 import type { ReplayPrefs } from '../prefs';
 import type { BoardState } from '../reducer';
 import { sceneArrows, sleeveNeon } from '../scene/arrows';
@@ -15,8 +17,11 @@ import type { TableFit } from '../scene/cameraFit';
 import { SICK_NOTE, type HoverStore } from '../scene/hoverStore';
 import { createSceneKit } from '../scene/kit';
 import { sceneLabels } from '../scene/labels';
+import { abilityIcons, creatureAbilities } from '../scene/abilities';
+import 'mana-font/css/mana.min.css';
 import { MotionRegistry } from '../scene/motionRegistry';
-import { isSupersampled, scenePixelRatio } from '../scene/pixelRatio';
+import { frameLayout } from '../export/frameComposer';
+import { exportPixelRatio, isSupersampled, scenePixelRatio } from '../scene/pixelRatio';
 import { isUnknownCard } from '../scene/textureStore';
 import { WHEEL_ZOOM_RATE } from '../scene/viewZoom';
 import type { ViewZoom } from '../scene/viewZoom';
@@ -26,7 +31,7 @@ import type { CardKey, ReplayCard } from '../types';
 import type { CardHandlers } from './CardMesh';
 import { ExportDriver } from './ExportDriver';
 import type { ExportHandle } from './ExportDriver';
-import { SceneContents } from './SceneContents';
+import { SceneContents, type SceneContentsProps } from './SceneContents';
 import { StackPreview } from './StackPreview';
 
 export interface ReplaySceneProps {
@@ -183,14 +188,15 @@ function glOptions() {
 }
 
 /** The table's pixel ratio, following the canvas size and the screen it is on (see pixelRatio.ts). */
-function useScenePixelRatio(wrap: { current: HTMLDivElement | null }): number {
+function useScenePixelRatio(wrap: { current: HTMLDivElement | null }, job?: ExportHandle['job']): number {
   const [ratio, setRatio] = useState(() => scenePixelRatio(deviceRatio(), 0, 0));
   useEffect(() => {
     const node = wrap.current;
     if (!node) return;
     const measure = () => {
       const { width, height } = node.getBoundingClientRect();
-      setRatio(scenePixelRatio(deviceRatio(), width, height));
+      const live = scenePixelRatio(deviceRatio(), width, height);
+      setRatio(job ? exportPixelRatio(live, frameLayout(width, height, job.targetWidth, job.includeLog).scale) : live);
     };
     measure();
     // A move to another monitor changes devicePixelRatio and fires a window resize.
@@ -201,12 +207,45 @@ function useScenePixelRatio(wrap: { current: HTMLDivElement | null }): number {
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };
-  }, [wrap]);
+  }, [wrap, job]);
   return ratio;
 }
 
 function sceneKey(placement: CardPlacement): string {
   return `scene:${placement.obj}`;
+}
+
+// Keep the export clock inside the canvas. Updating the page HUD on every
+// step made it wrap and resize the camera at different times on each run.
+function TableScene({ handle, ...live }: SceneContentsProps & { handle: ExportHandle | null }) {
+  const subscribe = useCallback((notify: () => void) => handle?.clock.subscribe(notify) ?? (() => {}), [handle]);
+  const snapshot = useSyncExternalStore(subscribe, () => handle?.clock.snapshot ?? null);
+  const { prefs, cards, store, registry } = live;
+  const options = useMemo(
+    () => handle && exportLayoutOptions(handle.timeline, prefs, live.layout.table),
+    [handle, prefs, live.layout.table],
+  );
+  const state = useMemo(
+    () => handle && snapshot ? stateAt(handle.timeline, snapshot.seq) : live.state,
+    [handle, snapshot, live.state],
+  );
+  const layout = useMemo(() => options ? layoutBoard(state, options) : live.layout, [state, options, live.layout]);
+  const [previous, setPrevious] = useState(handle);
+  const [returning, setReturning] = useState<BoardState | null>(null);
+  if (previous !== handle) {
+    setPrevious(handle);
+    setReturning(handle ? null : live.state);
+  }
+  const snap = handle ? snapshot?.index === handle.job.plan.fromIndex : live.snap || returning === live.state;
+  return (
+    <>
+      <SceneContents {...live} state={state} layout={layout} snap={snap} exportFps={handle?.job.plan.fps} />
+      {handle && (
+        <ExportDriver key={handle.job.id} {...handle} cards={cards} store={store} registry={registry}
+          prefs={prefs} layout={layout} state={state} />
+      )}
+    </>
+  );
 }
 
 function ReplaySceneImpl({
@@ -235,7 +274,7 @@ function ReplaySceneImpl({
   const stackRoot = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [gl] = useState(glOptions);
-  const dpr = useScenePixelRatio(wrap);
+  const dpr = useScenePixelRatio(wrap, exportHandle?.job);
   const zoomLevel = useZoomLevel(zoom);
   const exporting = exportHandle !== null;
   useTableZoom(wrap, zoom, hover, webgl && !exporting);
@@ -276,10 +315,11 @@ function ReplaySceneImpl({
           return;
         }
         const under = p.under.length
-          ? p.under.map((u) => ({ card: u.card, name: u.card ? (cards[u.card]?.name ?? '') : '', zone: u.zone }))
+          ? p.under.map((u) => ({ card: u.card, name: u.card ? (cards[u.card]?.name ?? '') : '', zone: u.zone, grants: u.grants }))
           : undefined;
         const note = p.sick ? SICK_NOTE : undefined;
-        hover.set({ key: sceneKey(p), card: p.card, name: cards[p.card]?.name ?? '', under, note, x, y, source: 'scene' });
+        const abilities = creatureAbilities(p, cards[p.card]);
+        hover.set({ key: sceneKey(p), card: p.card, name: cards[p.card]?.name ?? '', under, note, abilities, x, y, source: 'scene' });
       },
       out(p) {
         hover.clear(sceneKey(p));
@@ -289,6 +329,15 @@ function ReplaySceneImpl({
       },
     };
   }, [cards, hover]);
+
+  // A paused pointer still needs fresh keywords when stepping or scrubbing.
+  useEffect(() => {
+    const current = hover.get();
+    if (current?.source !== 'scene' || !current.key.startsWith('scene:')) return;
+    const p = layout.cards.find(card => sceneKey(card) === current.key);
+    if (p && !p.stackedUnder) handlers.over(p, current.x, current.y);
+    else hover.clear(current.key);
+  }, [layout, hover, handlers]);
 
   useEffect(
     () =>
@@ -307,6 +356,7 @@ function ReplaySceneImpl({
     <div
       className={`replay-canvas-wrap${zoomLevel > 1 ? ' is-zoomed' : ''}`}
       inert={Boolean(exportHandle)}
+      style={exportHandle?.job.stageSize ? { ...exportHandle.job.stageSize, flex: 'none' } : undefined}
       ref={wrap}
       onPointerLeave={() => {
         if (hover.get()?.source === 'scene') hover.set(null);
@@ -322,7 +372,8 @@ function ReplaySceneImpl({
             flat
             onPointerMissed={() => hover.set(null)}
           >
-            <SceneContents
+            <TableScene
+              handle={exportHandle}
               layout={layout}
               state={state}
               prefs={prefs}
@@ -340,18 +391,6 @@ function ReplaySceneImpl({
               snap={snap}
               zoom={zoom}
             />
-            {exportHandle ? (
-              <ExportDriver
-                key={exportHandle.job.id}
-                {...exportHandle}
-                cards={cards}
-                store={store}
-                registry={registry}
-                prefs={prefs}
-                layout={layout}
-                state={state}
-              />
-            ) : null}
           </Canvas>
         </SceneErrorBoundary>
       ) : (
@@ -388,7 +427,9 @@ function ReplaySceneImpl({
       <div className="replay-labels" ref={labelRoot} aria-hidden="true">
         {labels.map((label) => (
           <span key={label.id} className={`replay-label replay-label-${label.tone}${label.emphasis ? ' replay-label-emphasis' : ''}`}>
-            {label.text}
+            {label.abilities ? abilityIcons(label.abilities).map(({ glyph, color }) => (
+              <span key={glyph} style={{ color }} className={glyph.startsWith('+') ? 'more' : undefined}>{glyph}</span>
+            )) : label.text}
           </span>
         ))}
       </div>

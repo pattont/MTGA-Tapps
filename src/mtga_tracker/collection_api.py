@@ -172,15 +172,16 @@ def _run_export(
             "Arena's Decks tab open.",
         )
 
+    # A linked Alchemy id may lack its own metadata but still be included
+    # under the original printing. Count only ids absent from the output.
+    unmapped = len(collection.keys() - {aid for entry in entries for aid in entry.arena_ids})
     snapshot_warning = None
     if fresh:
         if not arena_db_found:
             snapshot_warning = "Arena’s card database is unavailable. Collection not updated."
         else:
             try:
-                collection_snapshot.save(
-                    db, entries, scanned_at, len(collection.keys() - metadata.keys())
-                )
+                collection_snapshot.save(db, entries, scanned_at, unmapped)
             except (OSError, ValueError) as error:
                 snapshot_warning = f"Couldn’t save the collection for Deck Finder. {error}"
             else:
@@ -193,6 +194,7 @@ def _run_export(
             job_id,
             state="done",
             detail="Collection updated.",
+            duration_seconds=_duration(job_id),
             unique=len(entries),
             total=sum(e.count for e in entries),
         )
@@ -221,10 +223,13 @@ def _run_export(
         writer(entries, out_path)
 
     total = sum(e.count for e in entries)
-    with _JOBS_LOCK:
-        started = _JOBS.get(job_id, {}).get("started_at")
-    duration = round(time.monotonic() - started, 1) if started is not None else None
     warnings = [snapshot_warning] if snapshot_warning else []
+    if unmapped:
+        noun = "entry" if unmapped == 1 else "entries"
+        warnings.append(
+            f"Incomplete export. The tracker skipped {unmapped:,} collection "
+            f"{noun} it couldn’t identify."
+        )
     if unresolved_ids:
         warnings.append(
             f"{unresolved_ids:,} of {len(entries):,} cards have no Scryfall ID "
@@ -248,9 +253,15 @@ def _run_export(
         file=out_path.name,
         unique=len(entries),
         total=total,
-        duration_seconds=duration,
+        duration_seconds=_duration(job_id),
         warning=warning,
     )
+
+
+def _duration(job_id: str) -> Optional[float]:
+    with _JOBS_LOCK:
+        started = _JOBS.get(job_id, {}).get("started_at")
+    return round(time.monotonic() - started, 1) if started is not None else None
 
 
 def _scan(db_path: Optional[Path], progress) -> Dict[int, int]:

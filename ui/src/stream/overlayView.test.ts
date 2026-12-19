@@ -14,9 +14,9 @@ describe('overlay view helpers', () => {
 
   it('maps the background slider the way the in-game overlay does', () => {
     expect(tintAlpha(0)).toBe(0);
-    expect(tintAlpha(100)).toBe(0.88);
-    expect(tintAlpha(60)).toBeCloseTo(0.717, 3);
-    expect(tintAlpha(250)).toBe(0.88);
+    expect(tintAlpha(100)).toBe(1);
+    expect(tintAlpha(60)).toBe(0.6);
+    expect(tintAlpha(250)).toBe(1);
   });
 
   it('shortens format labels and reads deck colours from costs', () => {

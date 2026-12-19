@@ -13,7 +13,7 @@ it('opens Deck Manager as a separate page without fetching overview history', as
   window.location.hash = '#/deck-manager';
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tracker: { state: 'idle' } }) }));
   render(<App />);
-  expect(screen.getByText('Saved deck library')).toBeInTheDocument();
+  expect(await screen.findByText('Saved deck library')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Deck Manager Beta' })).toBeInTheDocument();
   await waitFor(() => expect(document.title).toContain('Deck Manager (Beta)'));
   expect(fetchDashboardSnapshot).not.toHaveBeenCalled();

@@ -34,6 +34,20 @@ export async function fetchBookmarks(gameId: string, signal?: AbortSignal): Prom
   return response.json() as Promise<BookmarksAnswer>;
 }
 
+const BOOKMARK_CHANGE = 'tapps.bookmarkChange';
+
+export function onBookmarksChanged(callback: () => void): () => void {
+  const storage = (event: StorageEvent) => {
+    if (event.key === BOOKMARK_CHANGE) callback();
+  };
+  window.addEventListener(BOOKMARK_CHANGE, callback);
+  window.addEventListener('storage', storage);
+  return () => {
+    window.removeEventListener(BOOKMARK_CHANGE, callback);
+    window.removeEventListener('storage', storage);
+  };
+}
+
 async function post<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
@@ -41,7 +55,14 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!response.ok) throw await failure(response);
-  return response.json() as Promise<T>;
+  const answer = await response.json() as T;
+  window.dispatchEvent(new Event(BOOKMARK_CHANGE));
+  try {
+    localStorage.setItem(BOOKMARK_CHANGE, `${Date.now()}-${Math.random()}`);
+  } catch {
+    // Storage unavailable.
+  }
+  return answer;
 }
 
 /** Bookmark one moment; the same moment twice answers the bookmark it has (`created: false`). */
@@ -49,8 +70,9 @@ export function addBookmark(
   gameId: string,
   anchor: BookmarkAnchor,
   note?: string | null,
+  pending?: boolean,
 ): Promise<{ bookmark: ReplayBookmark; created: boolean }> {
-  return post('/api/replay-bookmarks', { game_id: gameId, ...anchor, ...(note ? { note } : {}) });
+  return post('/api/replay-bookmarks', { game_id: gameId, ...anchor, ...(note ? { note } : {}), ...(pending ? { pending } : {}) });
 }
 
 /** Change (or, with null, clear) a bookmark's note. */
@@ -60,4 +82,12 @@ export function setBookmarkNote(id: number, note: string | null): Promise<{ book
 
 export function removeBookmark(id: number): Promise<{ removed: ReplayBookmark }> {
   return post('/api/replay-bookmarks/remove', { id });
+}
+
+export function addLiveBookmark(gameId: string): Promise<{ bookmark: ReplayBookmark; created: boolean }> {
+  return post('/api/replay-bookmarks/live', { game_id: gameId });
+}
+
+export function reviewBookmark(id: number): Promise<{ bookmark: ReplayBookmark }> {
+  return post('/api/replay-bookmarks/review', { id });
 }

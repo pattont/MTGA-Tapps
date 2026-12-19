@@ -174,11 +174,23 @@ def scrub(
     """The text (composed, NFC) with the opponent's names as "Opponent" and the
     player's own as "you" / "your"."""
     source = _compose(text)
-    built = _matcher(
-        [("opp", name) for name in opponent_names or ()]
-        + [("me", name) for name in player_names or ()]
-    )
-    if built is None or not source:
+    if not source:
+        return source
+    names = [("opp", name) for name in opponent_names or ()] + [
+        ("me", name) for name in player_names or ()
+    ]
+    # Most deck labels contain neither player. Avoid compiling a different
+    # regex per game when even the first word of each name is absent. Only
+    # ASCII on BOTH sides makes this literal test safe (e.g. İ, ß and ’).
+    if source.isascii():
+        lower = source.lower()
+        if all(
+            not name or (name.isascii() and name.strip() and name.split()[0].lower() not in lower)
+            for _, name in names
+        ):
+            return source
+    built = _matcher(names)
+    if built is None:
         return source
     pattern, roles = built
     keep = _protected(source)

@@ -221,7 +221,7 @@ export function sideboardCostText(estimate: AiReviewEstimate): { money: string; 
   if (!cost.priced || cost.about_usd == null) {
     return {
       money: `About ${tokens} tokens`,
-      detail: ` to ${estimate.provider_label ?? 'your AI provider'} (${model}): ${what}. No price found for this model in the public price lists.`,
+      detail: ` to ${estimate.provider_label ?? 'your AI provider'} (${model}): ${what}. No price found for this model. Unpriced requests won’t count toward an optional spending limit.`,
     };
   }
   const money = formatCost(cost.about_usd, { atMost: cost.at_most_usd, freeTier: cost.free_tier });

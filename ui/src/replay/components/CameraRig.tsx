@@ -32,7 +32,7 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-export function CameraRig({ preset, table, zoom }: { preset: CameraPreset; table: TableGeometry; zoom: ViewZoom }) {
+export function CameraRig({ preset, table, zoom, exporting }: { exporting?: boolean; preset: CameraPreset; table: TableGeometry; zoom: ViewZoom }) {
   const set = useThree((s) => s.set);
   const get = useThree((s) => s.get);
   const invalidate = useThree((s) => s.invalidate);
@@ -92,7 +92,7 @@ export function CameraRig({ preset, table, zoom }: { preset: CameraPreset; table
     a.from = a.u;
     a.to = blend;
     a.start = performance.now();
-    if (prefersReducedMotion()) a.u = blend;
+    if (exporting || prefersReducedMotion()) a.u = blend;
     scratch.current.view.width = width;
     scratch.current.view.height = height;
     scratch.current.table.width = table.width;
@@ -102,7 +102,7 @@ export function CameraRig({ preset, table, zoom }: { preset: CameraPreset; table
     scratch.current.table.opponentHandScale = table.opponentHandScale;
     apply.current(a.u);
     invalidate();
-  }, [blend, width, height, table.width, table.depth, table.railWidth, table.handScale, table.opponentHandScale, invalidate]);
+  }, [blend, exporting, width, height, table.width, table.depth, table.railWidth, table.handScale, table.opponentHandScale, invalidate]);
 
   useFrame(() => {
     const a = anim.current;

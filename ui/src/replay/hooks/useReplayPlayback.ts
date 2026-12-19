@@ -52,9 +52,9 @@ export function useReplayPlayback(
       }),
   );
   const video = useVideoExport(timeline, clock, openExport);
-  const activeClock = video.handle?.clock ?? clock;
-  const subscribe = useCallback((listener: () => void) => activeClock.subscribe(listener), [activeClock]);
-  const getSnapshot = useCallback(() => activeClock.snapshot, [activeClock]);
+  // Only the canvas follows the export clock. HUD, log and controls stay at the viewer’s position.
+  const subscribe = useCallback((listener: () => void) => clock.subscribe(listener), [clock]);
+  const getSnapshot = useCallback(() => clock.snapshot, [clock]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot);
 
   useEffect(() => clock.setSpeed(prefs.speed), [clock, prefs.speed]);
@@ -89,12 +89,12 @@ export function useReplayPlayback(
     [state, mirrorOpponent, hindsight, stream.player_seat, tableWidth, railWidth, handScale, opponentHandScale, commandZone],
   );
 
-  const [jump, setJump] = useState({ clock: activeClock, index: snapshot.index, jumped: true });
-  if (jump.clock !== activeClock || jump.index !== snapshot.index) {
+  const [jump, setJump] = useState({ clock, index: snapshot.index, jumped: true });
+  if (jump.clock !== clock || jump.index !== snapshot.index) {
     setJump({
-      clock: activeClock,
+      clock,
       index: snapshot.index,
-      jumped: jump.clock !== activeClock || Math.abs(snapshot.index - jump.index) > SNAP_DISTANCE,
+      jumped: jump.clock !== clock || Math.abs(snapshot.index - jump.index) > SNAP_DISTANCE,
     });
   }
   return { timeline, clock, video, snapshot, state, layout, jumped: jump.jumped };

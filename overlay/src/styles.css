@@ -182,8 +182,10 @@ img {
 
 .rail {
   width: 48px;
-  height: 100%;
+  height: fit-content;
   max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
   background: rgba(24, 28, 34, var(--rail-alpha, var(--tint-alpha)));
   border: 0;
   border-radius: 6px;
@@ -1615,6 +1617,46 @@ img {
   background: rgba(0, 0, 0, 0.35);
 }
 
+.hover.image-only {
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.hover.image-only .card-img {
+  width: 100%;
+  margin: 0;
+  background: transparent;
+}
+.panel.opp {
+  height: auto;
+  max-height: 100%;
+  align-self: flex-start;
+}
+.opp-games {
+  display: flex;
+  flex: none;
+  padding: 6px 8px;
+  gap: 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+.opp-games button {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px;
+  color: var(--muted);
+  background: var(--panel-strong);
+  font-size: 11px;
+}
+.opp-games button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+  font-weight: 700;
+}
+.opp-games button:hover { color: var(--text); }
+.opp-reveal { font-size: 10px; color: var(--muted); }
+
 .hover b {
   display: block;
   font-size: 14px;
@@ -1801,12 +1843,90 @@ img {
   font-variant-numeric: tabular-nums;
 }
 
+.rail-editor summary {
+  cursor: pointer;
+  padding: 2px 0 5px;
+  font-weight: 600;
+}
+
+.rail-editor p {
+  margin: 6px 0;
+  color: var(--muted);
+  text-wrap: balance;
+}
+
+.rail-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-bottom: 5px;
+}
+
+.rail-lists > div {
+  padding: 4px;
+  background: var(--panel);
+  border-radius: 4px;
+}
+
+.rail-lists button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: grab;
+  touch-action: none;
+  width: 100%;
+  padding: 4px 6px;
+  margin-top: 3px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  background: var(--panel-strong);
+}
+
+.rail-lists .target, .rail-lists button:hover {
+  outline: 1px solid var(--accent);
+}
+
+.fly .r.sizing,
+.fly .backgrounds .r {
+  display: grid;
+  grid-template-columns: 96px 1fr 49px;
+  gap: 6px;
+}
+
+.fly .backgrounds .r {
+  grid-template-columns: 88px 1fr 41px;
+}
+
+.fly .sizing .v,
+.fly .backgrounds .v {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .fly input[type='range'] {
-  flex: 1;
-  height: 3px;
-  accent-color: var(--accent);
-  margin: 0 4px;
-  min-width: 60px;
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+  height: 16px;
+  background: linear-gradient(var(--subtle), var(--subtle)) center / 100% 3px no-repeat;
+  cursor: pointer;
+}
+
+.fly input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  border: 1px solid var(--panel);
+}
+
+.fly input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: var(--accent-strong);
+  border: 1px solid var(--panel);
 }
 
 /* The slider gives way before the label does: labels stay on one line. */
@@ -1830,17 +1950,6 @@ img {
   border: 1px solid var(--border);
   border-radius: 3px;
   text-align: right;
-}
-
-.fly .url {
-  width: 128px;
-  padding: 1px 5px;
-  font: inherit;
-  font-size: 10px;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 3px;
 }
 
 .fly .hot {
@@ -1931,9 +2040,9 @@ img {
 .fly .fly-note {
   margin: 0;
   padding: 0 0 4px;
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.3;
-  color: var(--subtle);
+  color: var(--muted);
 }
 
 .fly .fly-note + .r {
@@ -1953,7 +2062,7 @@ img {
    leads and is the drag handle. The window is OPPONENT_RAIL_HEIGHT (dock.rs)
    tall. Its blocks never squeeze, so a short window shows (and the
    screenshot script measures) their real height. */
-.opp-rail > * {
+.rail > * {
   flex: none;
 }
 .opp-rail .opp-colors {
@@ -1964,20 +2073,20 @@ img {
   cursor: grabbing;
 }
 
-/* Up to five pips in two rows of three, inside the rail's hairlines. */
+/* Give the pips the same line height as every numeric reading. */
 .opp-pips {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
-  align-content: center;
-  gap: 2px;
+  align-items: center;
+  gap: 1px;
   width: 40px;
-  height: 26px;
+  height: 14px;
 }
 
 .opp-pips img {
   width: 12px;
-  height: 12px;
+  min-width: 0;
+  height: auto;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 55%));
 }
 
@@ -1990,26 +2099,17 @@ img {
   align-self: center;
 }
 
-.opp-rail .opp-vs.wide {
-  font-size: 12px;
-  letter-spacing: -0.02em;
+.rail .v.compact-stat {
+  font-size: 10px;
+  line-height: 14px;
+  max-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.opp-vs .w {
-  color: var(--success);
-}
-
-.opp-vs .l {
-  color: var(--danger);
-}
-
-.opp-vs .of {
-  margin: 0 1px;
-}
-
-/* A card new this game: the Seen cell pulses for a moment, so the folded
+/* A card new this game: the Opp label pulses for a moment, so the folded
    rail still says there is something to look at. */
-.opp-rail .cell.pulse .v {
+.opp-rail .opp-colors.pulse .k {
   animation: opp-pulse 1s ease-in-out 4;
 }
 
@@ -2022,6 +2122,28 @@ img {
 
 /* The panel is the deck panel's pieces; only the band's colour and a new
    play's flash are its own. The band is the land-drop band in gold. */
+.panel-rank,
+.opp-zones {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.panel-rank > span:first-child,
+.opp-zones span {
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.opp-zones { padding-inline: 3px; }
+.opp-zones > div { flex: 1 0 auto; text-align: center; }
+.opp-zones > div + div { border-left: 1px solid var(--hairline); }
+.opp-zones b { display: block; font-size: 14px; }
+.opp-zones small { font-size: 11px; font-weight: 500; color: var(--muted); }
+
 .opp-band {
   background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.1), transparent);
 }
@@ -2532,6 +2654,11 @@ img {
 
 /* Customize: every item is a chip with a grip, dragged along the bar or
    onto the Hidden row. */
+.bar-shell.customizing {
+  --edit-height: 42px;
+  --edit-font: 16px;
+}
+
 .bar-items {
   display: flex;
   align-items: center;
@@ -2542,7 +2669,7 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: var(--edit-height);
   padding: 0 8px 0 6px;
   border-radius: 4px;
   border: 1px dashed var(--border);
@@ -2581,12 +2708,32 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--edit-font);
   font-weight: 600;
   line-height: 1;
 }
 
+.bar-shell:not(.minimal) .bar-edit .bar-pill {
+  gap: 2px;
+}
+
+.bar-shell:not(.minimal) .bar-edit .k {
+  font-size: 10px;
+}
+
+.bar-shell:not(.minimal) .bar-edit .v {
+  font-size: 17px;
+  line-height: 18px;
+}
+
+.bar-shell:not(.minimal) .bar-edit .v.word {
+  height: 18px;
+  font-size: 15px;
+}
+
 .bar-edit-name svg {
+  width: 18px;
+  height: 18px;
   color: var(--subtle);
 }
 
@@ -2597,7 +2744,7 @@ img {
   align-items: center;
   align-self: stretch;
   gap: 8px;
-  height: 38px;
+  height: 52px;
   padding: 0 7px 0 9px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -2608,7 +2755,7 @@ img {
 }
 
 .bar-tray-k {
-  font-size: 8px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--subtle);
   text-transform: uppercase;
@@ -2616,7 +2763,7 @@ img {
 }
 
 .bar-tray-none {
-  font-size: 11px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -2629,13 +2776,13 @@ img {
 }
 
 .bar-tray-btn {
-  height: 24px;
+  height: var(--edit-height);
   padding: 0 9px;
   border-radius: 4px;
   border: 1px solid var(--border);
   background: var(--panel-strong);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--edit-font);
   font-weight: 600;
   line-height: 1;
 }
@@ -2685,6 +2832,7 @@ img {
    colour anywhere" means: they beat every toned figure above, whatever is
    added to the bar later. */
 .bar-shell.minimal {
+  --minimal-text-size: 22px;
   gap: 3px;
   --bar-tl: 3px;
   --bar-tr: 3px;
@@ -2742,7 +2890,7 @@ img {
 /* Every item is a word or a figure with a hairline before it. */
 .bar-shell.minimal .bar > [data-item] {
   align-self: stretch;
-  padding: 0 8px;
+  padding: 0 6px;
   background: none;
 }
 
@@ -2751,6 +2899,7 @@ img {
 }
 
 .bar-shell.minimal .bar-btn {
+  font-size: var(--minimal-text-size);
   gap: 4px;
   color: var(--mono-dim);
 }
@@ -2793,6 +2942,11 @@ img {
   padding: 0;
 }
 
+.bar-shell.minimal .stat-icon {
+  align-self: center;
+  color: var(--mono);
+}
+
 .bar-shell.minimal .bar-pill .k {
   font-size: 19px;
   letter-spacing: 0;
@@ -2807,6 +2961,7 @@ img {
 }
 
 .bar-shell.minimal .bar-pill .v {
+  font-size: var(--minimal-text-size);
   display: inline;
   height: auto;
   font-weight: 600;
@@ -2819,7 +2974,7 @@ img {
 
 .bar-shell.minimal .bar-pill .v .of {
   color: var(--mono-dim) !important;
-  font-size: 19px;
+  font-size: inherit;
   font-weight: 500;
   margin-left: 0;
   position: static;
@@ -2843,6 +2998,20 @@ img {
 
 /* Customize, in the same black and white. The bar's own row keeps its
    52 px, so it does not move when the second row opens. */
+.bar-shell.minimal .bar-edit .bar-pill .k,
+.bar-shell.minimal .bar-edit .bar-pill .v .of {
+  font-size: 15px;
+}
+
+.bar-shell.minimal .bar-edit .bar-pill .v {
+  font-size: 17px;
+}
+
+.bar-shell.minimal .bar-edit .stat-icon {
+  width: 18px;
+  height: 18px;
+}
+
 .bar-shell.minimal .bar-items {
   gap: 4px;
 }
@@ -2857,7 +3026,6 @@ img {
 
 .bar-shell.minimal .bar-edit {
   gap: 5px;
-  height: 27px;
   padding: 0 7px 0 5px;
   border: 1px dashed #7a7a7a;
   border-radius: 3px;
@@ -2882,20 +3050,15 @@ img {
 }
 
 .bar-shell.minimal .bar-edit-name {
-  gap: 5px;
-  font-size: 18px;
   font-weight: 500;
 }
 
 .bar-shell.minimal .bar-edit-name svg {
-  width: 18px;
-  height: 18px;
   color: var(--mono-dim);
 }
 
 .bar-shell.minimal .bar-tray {
   gap: 7px;
-  height: 35px;
   padding: 0 4px 0 8px;
   border: 1px solid #5c5c5c;
   border-radius: 3px;
@@ -2915,9 +3078,6 @@ img {
 }
 
 .bar-shell.minimal .bar-tray-btn {
-  height: 22px;
-  padding: 0 9px;
-  font-size: 14px;
   border: 1px solid #7a7a7a;
   border-radius: 3px;
   background: #000000;
@@ -3075,7 +3235,7 @@ img {
 }
 
 .root[data-contrast='high'] .fly .r.off {
-  opacity: 0.7;
+  opacity: 1;
 }
 
 .root[data-contrast='high'] .dt-out {
@@ -3092,4 +3252,82 @@ img {
 
 .root[data-contrast='high'] .bar-pill .v.land .of {
   opacity: 1;
+}
+
+/* Live replay bookmarks stay within the visible overlay, leaving the board
+   and the transparent gutter available to Arena. */
+.live-bookmark-button {
+  color: var(--accent-strong);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+.rail .live-bookmark-button svg {
+  width: 22px;
+  height: 22px;
+}
+.bar-shell .live-bookmark-button {
+  width: 34px;
+  height: 42px;
+}
+.bar-shell .live-bookmark-button svg {
+  width: 26px;
+  height: 26px;
+}
+.head .ctl button.live-bookmark-button { color: var(--accent-strong); }
+.live-bookmark-button:disabled { opacity: .35; }
+.live-bookmark-button:not(:disabled):hover { background: var(--panel-strong); }
+.live-bookmark-toast {
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--accent-strong);
+  border-radius: 4px;
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.live-bookmark-toast button {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  width: auto;
+  height: auto;
+  padding: 2px;
+}
+.panel .live-bookmark-toast {
+  position: absolute;
+  right: 6px;
+  top: 34px;
+}
+.panel .head .ctl .live-bookmark-toast button { width: auto; color: var(--accent-strong); }
+.rail .live-bookmark-toast {
+  position: absolute;
+  top: 4px;
+  left: 2px;
+  right: 2px;
+  flex-direction: column;
+  text-align: center;
+  overflow-wrap: anywhere;
+  padding: 5px 2px;
+  gap: 3px;
+  font-size: 10px;
+}
+.bar-shell .live-bookmark-toast { flex-shrink: 0; }
+.bar-shell.minimal .live-bookmark-button {
+  color: var(--mono);
+}
+.bar-shell.minimal .live-bookmark-button:not(:disabled):hover {
+  background: rgb(255 255 255 / 14%);
+}
+.bar-shell.minimal .live-bookmark-toast,
+.bar-shell.minimal .live-bookmark-toast button {
+  color: white;
+  border-color: white;
+  background: black;
 }

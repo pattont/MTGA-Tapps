@@ -49,8 +49,45 @@ function CardLine({ card, art, fresh }: { card: LiveSeenCard; art: boolean; fres
   );
 }
 
+function OpponentStats({ now, options }: { now: LiveNow; options: StreamOptions }) {
+  const zones = now.opponent_zones;
+  const stats = [
+    { key: 'landPlays', label: 'Lands', value: now.opponent_lands },
+    { key: 'library', label: 'Library', value: zones?.library, total: zones?.size },
+    { key: 'hand', label: 'Hand', value: zones?.hand },
+  ].filter(({ key }) => shows(options, key));
+  const count = shows(options, 'graveyard');
+  const mana = shows(options, 'graveyardMV');
+  if (!stats.some(({ value }) => value != null) &&
+      !(count && zones?.graveyard != null) && !(mana && zones?.graveyard_mv != null)) return null;
+  return (
+    <div className="op-stats" role="group" aria-label="Opponent stats">
+      {stats.map(({ key, label, value, total }) => (
+        <div key={key} data-stat={key}>
+          <span>{label}</span>
+          <strong>{value ?? '—'}{value != null && total != null && <small>/{total}</small>}</strong>
+        </div>
+      ))}
+      {(count || mana) && (
+        <div data-stat="graveyard" title="Total mana value counts all cards in their graveyard">
+          <span>Graveyard</span>
+          {count && <strong>{zones?.graveyard ?? '—'}<small>{zones?.graveyard === 1 ? ' card' : ' cards'}</small></strong>}
+          {count && mana && <small> · </small>}
+          {mana && <strong>{zones?.graveyard_mv ?? '—'}<small> mana value</small></strong>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function OpponentView({ now, options, fresh }: { now: LiveNow; options: StreamOptions; fresh: Set<string> }) {
-  const cards = now.opponent_seen ?? [];
+  const [selected, select] = useState<number | null>(null);
+  // The tracker supplies history only for completed games of this Bo3.
+  const history = shows(options, 'history') ? now.opponent_history ?? [] : [];
+  const past = history.find(entry => entry.game === selected);
+  const cards = past ? past.cards.filter(card => card.count > 0) : now.opponent_seen ?? [];
+  const reveals = past ? past.cards.filter(card => card.count === 0)
+    : shows(options, 'history') ? now.opponent_revealed ?? [] : [];
   const { groups, lands } = groupSeen(cards);
   const guess = now.archetype_guess;
   const deck = opponentDeckName(now);
@@ -82,8 +119,17 @@ export function OpponentView({ now, options, fresh }: { now: LiveNow; options: S
           ) : null}
         </div>
       ) : null}
-      {groups.length > 0 || showLands.length > 0 ? (
-        <AutoScroll frameClassName="op-list-frame" className="op-list" label="Cards they’ve played">
+      <OpponentStats now={now} options={options} />
+      {history.length > 0 && (
+        <div className="op-games" role="group" aria-label="Opponent cards by game">
+          <button aria-pressed={!past} onClick={() => select(null)}>{now.in_game ? 'Current' : 'Latest'}</button>
+          {history.map(({ game }) => (
+            <button key={game} aria-pressed={past?.game === game} onClick={() => select(game)}>Game {game}</button>
+          ))}
+        </div>
+      )}
+      {groups.length > 0 || showLands.length > 0 || reveals.length > 0 ? (
+        <AutoScroll key={past?.game ?? 'current'} frameClassName="op-list-frame" className="op-list" label="Cards they’ve played">
           {groups.map((group) => (
             <section key={group.key} className="op-group">
               <div className="op-group-label">
@@ -92,7 +138,7 @@ export function OpponentView({ now, options, fresh }: { now: LiveNow; options: S
               </div>
               <ul>
                 {group.cards.map((card) => (
-                  <CardLine key={card.name} card={card} art={shows(options, 'art')} fresh={fresh.has(card.name)} />
+                  <CardLine key={card.name} card={card} art={shows(options, 'art')} fresh={!past && fresh.has(card.name)} />
                 ))}
               </ul>
             </section>
@@ -104,11 +150,21 @@ export function OpponentView({ now, options, fresh }: { now: LiveNow; options: S
               </div>
               <ul>
                 {showLands.map((card) => (
-                  <CardLine key={card.name} card={card} art={shows(options, 'art')} fresh={fresh.has(card.name)} />
+                  <CardLine key={card.name} card={card} art={shows(options, 'art')} fresh={!past && fresh.has(card.name)} />
                 ))}
               </ul>
             </section>
           ) : null}
+          {reveals.length > 0 && (
+            <section className="op-group op-history">
+              <div className="op-group-label">Revealed only</div>
+              <ul>
+                {reveals.map(card => (
+                  <CardLine key={card.name} card={card} art={shows(options, 'art')} fresh={false} />
+                ))}
+              </ul>
+            </section>
+          )}
         </AutoScroll>
       ) : (
         <div className="op-empty">Nothing played yet</div>
@@ -131,7 +187,7 @@ export function OpponentWidget({ options }: { options: StreamOptions }) {
   const now = payload?.tracker.state === 'offline' ? null : payload?.now;
   const fresh = useFresh(now?.opponent_seen ?? EMPTY, now?.game_id ?? null);
   if (!showsGame(now, options.idle)) return null;
-  return <OpponentView now={now} options={options} fresh={fresh} />;
+  return <OpponentView key={JSON.stringify([now.match_id, now.game_id, now.game_number, now.in_game, shows(options, 'history')])} now={now} options={options} fresh={fresh} />;
 }
 
 const EMPTY: LiveSeenCard[] = [];

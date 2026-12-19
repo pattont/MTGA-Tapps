@@ -28,22 +28,23 @@ from __future__ import annotations
 
 import ctypes
 import json
-import struct
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 
+from .collection_blocks import (
+    AnchorSearch,
+    MAX_ARENA_ID,
+    MIN_ARENA_ID,
+    MIN_BLOCK_SIZE as MIN_BLOCK_SIZE,
+    extract_blocks,
+)
+
+
 # --- Scan tuning (ported from mtg.py v3.4) ---------------------------------
 
-MIN_ARENA_ID = 1000
-MAX_ARENA_ID = 900_000
-MIN_QTY = 1
-MAX_QTY = 400
-MIN_BLOCK_SIZE = 50
-MAX_GAP = 64
-STRIDES_WORDS = (2, 3, 4)
 #: A real collection is hundreds-to-thousands of unique cards; Arena's deck
 #: objects top out around ~110 uniques (Commander) and look exactly like a
 #: collection block — same (id, qty 1-4) pairs, all cards the player owns.
@@ -307,55 +308,6 @@ class Anchor:
     arena_id: int
     quantity: int
     name: str = ""
-
-
-def extract_blocks(data: bytes) -> List[Tuple[Dict[int, int], int]]:
-    """Extract candidate ``{arena_id: quantity}`` blocks from a memory image.
-
-    Arena stores the collection as a run of (arena_id, quantity) integer
-    pairs. The container's word stride has changed across client versions,
-    so we walk the buffer at strides 2/3/4 words and every offset within
-    each stride, accumulating plausible pairs into a block until MAX_GAP
-    consecutive misses end it. Duplicate ids within a block are counted
-    (not summed) as a dirty-block signal for scoring.
-
-    Returns ``(block, duplicate_count)`` tuples. Pure: bytes in, dicts out.
-    """
-    n_ints = len(data) // 4
-    if n_ints < 2:
-        return []
-    try:
-        ints = struct.unpack_from(f"<{n_ints}I", data)
-    except struct.error:
-        return []
-
-    blocks: List[Tuple[Dict[int, int], int]] = []
-    for stride in STRIDES_WORDS:
-        for offset in range(stride):
-            current: Dict[int, int] = {}
-            duplicates = 0
-            misses = 0
-            i = offset
-            while i + 1 < n_ints:
-                k, v = ints[i], ints[i + 1]
-                if MIN_ARENA_ID <= k < MAX_ARENA_ID and MIN_QTY <= v <= MAX_QTY:
-                    if k in current:
-                        duplicates += 1
-                    else:
-                        current[k] = v
-                    misses = 0
-                else:
-                    misses += 1
-                    if misses > MAX_GAP:
-                        if len(current) >= MIN_BLOCK_SIZE:
-                            blocks.append((current, duplicates))
-                        current = {}
-                        duplicates = 0
-                        misses = 0
-                i += stride
-            if len(current) >= MIN_BLOCK_SIZE:
-                blocks.append((current, duplicates))
-    return blocks
 
 
 def score_and_validate(
@@ -625,13 +577,30 @@ def scan_collection(
     # Match on the 4-byte arena_id alone — the collection stores it followed
     # by the owned quantity, so verifying a plausible qty in the next 4 bytes
     # finds the card at whatever amount it's owned (not just as a 4-of).
-    id_patterns = [struct.pack("<I", a.arena_id) for a in anchors]
+    search = AnchorSearch(a.arena_id for a in anchors)
 
     progress("Reading Arena's memory…")
     regions = [
         (addr, size) for addr, size in mem.readable_regions() if 0 < size <= MAX_REGION_BYTES
     ]
-    total = len(regions) or 1
+    total = sum(size for _, size in regions) or 1
+
+    def buffers(stage: str):
+        # Regions range from a few pages to hundreds of MB. Weight progress by
+        # bytes and write the macOS sidecar only when the percentage changes.
+        done = 0
+        last = -1
+        for addr, size in regions:
+            percent = 100 * done // total
+            if percent != last:
+                progress(f"{stage}… {percent}%")
+                last = percent
+            done += size
+            try:
+                data = mem.read_bytes(addr, size)
+            except OSError:
+                continue
+            yield data
 
     # Pass 1: locate the collection near where the player's own cards cluster.
     # Candidates accumulate across ALL regions and the winner is chosen at the
@@ -642,27 +611,8 @@ def scan_collection(
     blocks: List[Tuple[Dict[int, int], int]] = []
     anchor_hits = 0
     largest = 0
-    for index, (addr, size) in enumerate(regions):
-        if index % 4 == 0:
-            progress(f"Scanning Arena's memory… {int(100 * index / total)}%")
-        try:
-            data = mem.read_bytes(addr, size)
-        except OSError:
-            continue
-        hits: List[int] = []
-        for pattern in id_patterns:
-            start = 0
-            while True:
-                pos = data.find(pattern, start)
-                if pos == -1:
-                    break
-                # Only count it if a plausible quantity follows — that's what
-                # distinguishes a real (id, qty) pair from a coincidental int.
-                if pos + 8 <= len(data):
-                    qty = int.from_bytes(data[pos + 4 : pos + 8], "little")
-                    if MIN_QTY <= qty <= MAX_QTY:
-                        hits.append(pos)
-                start = pos + 1
+    for data in buffers("Scanning Arena's memory"):
+        hits = search.hits(data)
         if not hits:
             continue
         anchor_hits += len(hits)
@@ -690,13 +640,7 @@ def scan_collection(
     # anchor (e.g. no recorded decklists). Slow; the UI warns it can take a
     # while.
     blocks = []
-    for index, (addr, size) in enumerate(regions):
-        if index % 4 == 0:
-            progress(f"Deep scan of Arena's memory… {int(100 * index / total)}%")
-        try:
-            data = mem.read_bytes(addr, size)
-        except OSError:
-            continue
+    for data in buffers("Deep scan of Arena's memory"):
         blocks.extend(extract_blocks(data))
     result = score_and_validate(blocks, anchors, known, strict=True, token_ids=token_ids)
     if result is not None:

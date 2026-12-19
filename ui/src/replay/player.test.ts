@@ -59,6 +59,36 @@ function setup(opts: { speed?: 1 | 2 | 4 | 8 | 0.5; pacing?: 'paced' | 'realtime
   return { time, clock, seen, timeline };
 }
 
+describe('clip preview', () => {
+  it('stops at the inclusive end even when subsequent actions have the same time', () => {
+    const { time, clock, timeline, seen } = setup({ pacing: 'realtime' });
+    timeline.events[2].t = timeline.events[1].t;
+    timeline.events[3].t = timeline.events[1].t;
+    clock.preview(1, 2);
+    expect(clock.previewing).toBe(true);
+    time.advance(5000);
+    expect(seen.map(s => s.index)).toEqual([1, 2]);
+    expect(clock.isPlaying).toBe(false);
+    expect(clock.previewing).toBe(false);
+    clock.play();
+    time.advance(1000);
+    expect(clock.snapshot.atEnd).toBe(true);
+  });
+
+  it('handles one event at the end without wrapping and lets a manual seek cancel preview', () => {
+    const { time, clock, timeline } = setup();
+    clock.preview(3, 3);
+    expect(clock.snapshot.index).toBe(3);
+    expect(clock.isPlaying).toBe(false);
+    clock.preview(0, 2);
+    clock.seek(timeline.events[1].seq);
+    time.advance(10000);
+    expect(clock.snapshot.index).toBe(1);
+    expect(clock.previewing).toBe(false);
+    expect(time.timers).toHaveLength(0);
+  });
+});
+
 describe('holdMs', () => {
   it('clamps paced holds to 600..2500 ms and scales by speed', () => {
     expect(holdMs(0, 'paced', 1)).toBe(600);

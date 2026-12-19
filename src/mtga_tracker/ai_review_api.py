@@ -14,7 +14,7 @@ kind's switch is off; the dashboard takes local-origin JSON only for POSTs):
 - ``GET /api/ai-review/job?id=``: a job's state.
 - ``POST /api/ai-review/estimate``: the prompt's size and cost. No network.
 - ``POST /api/ai-review/preview``: ``{text}``, exactly what would be sent.
-- ``POST /api/ai-review/start``: 202 ``{job}``; 409 ``busy`` / ``no_provider`` /
+- ``POST /api/ai-review/start``: 202 ``{job}``; 409 ``busy`` / ``no_provider`` / ``spending_paused`` /
   ``NOT_READY``, 422 ``too_long`` / ``name_left`` / ``no_decklist`` /
   ``too_few_losses``, 400.
 
@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from . import ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store
+from . import ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store, ai_usage
 from .ai_losses import DEFAULT_LOSSES, LOSS_COUNTS, TooFewLosses, letter
 from .ai_review_lists import MAX_NAME, game_list, losses_list, sideboard_list
 from .ai_review_lists import tables_ready as _tables_ready
@@ -82,6 +82,11 @@ class Disabled(Refused):
 class Busy(Refused):
     status = 409
     code = "busy"
+
+
+class SpendingPaused(Refused):
+    status = 409
+    code = "spending_paused"
 
 
 class NoProvider(Refused):
@@ -184,8 +189,6 @@ def status_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def _calibration(db_path: Path, provider: Dict[str, Any], kind: str) -> Dict[str, Any]:
-    from . import ai_usage
-
     try:
         return ai_usage.calibration(
             Path(db_path), str(provider["provider"] or ""), str(provider["model"] or ""), kind
@@ -385,6 +388,7 @@ def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
         "provider_missing": provider["provider_missing"],
         "context_tokens": provider["context_tokens"],
         "cost": _cost(kind, prompt, facts),
+        "spending_pause": ai_usage.spending_pause(db_path, local=provider["local"]),
     }
     if kind == "sideboard":
         # What the suggestion rests on (the card's confidence line), never the model's say.
@@ -448,6 +452,9 @@ def start_job(db_path: Path, payload: Any) -> str:
             "Too long for this model, even cut down.",
             hint="Raise the local model's context in Settings → AI provider, if your model allows it.",
         )
+    pause = ai_usage.spending_pause(db_path, local=provider["local"])
+    if pause:
+        raise SpendingPaused(pause)
     job_id = uuid.uuid4().hex
     cancel = deck_llm.CancelToken()
     now = time.monotonic()
@@ -516,6 +523,12 @@ def user_error(
     text = str(error or "")
     nothing = "Nothing was saved."
     billing = "" if local else f" {label} may charge for tokens already used."
+    if text == "provider changed":
+        return (
+            "AI provider changed.",
+            "Check the selected provider and ask again.",
+            "provider_changed",
+        )
     if finish_reason in deck_llm.OUTPUT_LIMIT_REASONS:
         return (
             f"{label} reached the token limit ({finish_reason}) before finishing",
@@ -596,7 +609,7 @@ def _run(
     facts: Dict[str, Any],
     cancel: Any,
 ) -> None:
-    from . import ai_prices, ai_usage, deck_llm
+    from . import ai_prices, deck_llm
 
     provider = facts["provider"]
     timeout = float(provider["timeout_seconds"]) if provider["local"] else float(CLOUD_TIMEOUT)
@@ -611,34 +624,44 @@ def _run(
             local_reply_room = provider["context_tokens"] - ai_prompts.tokens_for(
                 prompt.input_chars, facts["chars_per_token"]
             )
-        completion = deck_llm.complete(
-            prompt.user,
-            purpose=kind,
-            system=prompt.system,
-            max_tokens=prompt.max_tokens,
-            timeout=timeout,
-            stream_progress=progress,
-            cancel=cancel,
-            local_reply_room=local_reply_room,
-        )
-        cancelled = cancel.is_set() or completion.error == "cancelled"
-        usage_id = None
-        if completion.requests > 0 and (completion.reported or not cancelled):
-            usage_id = ai_usage.log_usage(
-                db_path,
-                kind=kind,
-                provider=completion.provider,
-                model=completion.model,
-                local=completion.local,
-                completion=completion,
-                input_chars=completion.input_chars,
-                price=(
-                    None
-                    if completion.local
-                    else ai_prices.price_for(completion.provider, completion.model)
-                ),
-                estimate_tokens=None,
+        with deck_llm.request_slot(provider["provider"]):
+            if cancel.is_set():
+                _finish(
+                    job_id, "cancelled", error="Cancelled. Nothing was saved.", code="cancelled"
+                )
+                return
+            pause = ai_usage.spending_pause(db_path, local=provider["local"])
+            if pause:
+                _finish(job_id, "error", error=pause, code=SpendingPaused.code)
+                return
+            completion = deck_llm.complete(
+                prompt.user,
+                purpose=kind,
+                system=prompt.system,
+                max_tokens=prompt.max_tokens,
+                timeout=timeout,
+                stream_progress=progress,
+                cancel=cancel,
+                local_reply_room=local_reply_room,
             )
+            cancelled = cancel.is_set() or completion.error == "cancelled"
+            usage_id = None
+            if completion.requests > 0 and (completion.reported or not cancelled):
+                usage_id = ai_usage.log_usage(
+                    db_path,
+                    kind=kind,
+                    provider=completion.provider,
+                    model=completion.model,
+                    local=completion.local,
+                    completion=completion,
+                    input_chars=completion.input_chars,
+                    price=(
+                        None
+                        if completion.local
+                        else ai_prices.price_for(completion.provider, completion.model)
+                    ),
+                    estimate_tokens=None,
+                )
         if cancelled:
             _finish(job_id, "cancelled", error="Cancelled. Nothing was saved.", code="cancelled")
             return

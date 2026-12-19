@@ -431,6 +431,62 @@ def test_build_stream_dispatches_recorded_games_to_the_builder():
     assert stream["limitations"] == []
 
 
+def test_attachment_keywords_stay_separate_from_the_auras_own_keywords():
+    aura = {"name": "Sheltered by Ghosts", "arena_id": 92090}
+    stream = {"cards": {"a92090": aura}}
+    facts = {"sheltered by ghosts": {"attachment_keywords": ["lifelink", "ward"]}}
+    attach_card_facts(stream, facts)
+    assert aura["keywords"] == []
+    assert aura["attachment_keywords"] == ["lifelink", "ward"]
+
+
+def test_current_stats_belong_to_the_battlefield_object():
+    rows = _Rows()
+    rows.turn_row(1, PLAYER)
+    card = {"arena_id": 96598, "name": "Lightstall Inquisitor"}
+    rows.move(43, "limbo", "stack", "cast", PLAYER, **card, power=2, toughness=1)
+    rows.move(43, "stack", "battlefield", "resolve", PLAYER, **card, power=3, toughness=2)
+    rows.add("identity", object_id=43, arena_id=99, payload={"power": 0, "toughness": 4})
+    rows.move(43, "battlefield", "graveyard", "destroy", PLAYER, **card, power=2, toughness=1)
+    stream = build_stream(_game_rows(rows.rows))
+    assert validate_stream(stream) == []
+    assert [
+        (e["kind"], e.get("to"), e.get("power"), e.get("toughness"))
+        for e in stream["events"]
+        if e.get("obj") == "43" and e["kind"] in ("move", "identity")
+    ] == [
+        ("move", "stack", None, None),
+        ("move", "battlefield", 3, 2),
+        ("identity", None, 0, 4),
+        ("move", "graveyard", None, None),
+    ]
+
+
+def test_abilities_on_entry_then_granted_and_lost():
+    rows = _Rows()
+    rows.turn_row(1, PLAYER)
+    rows.move(43, "limbo", "battlefield", "token_create", PLAYER, ability_ids=[8, 1515])
+    for ids in ([8, 1515, 20000], [8, 10, 104], [104], []):
+        rows.add("abilities", object_id=43, payload={"ability_ids": ids})
+    rows.move(43, "battlefield", "graveyard", "destroy", PLAYER)
+    rows.add("abilities", object_id=43, payload={"ability_ids": [8]})
+    game = _game_rows(rows.rows)
+    game["card_facts"] = {"#ability:1515": {"keyword": "ward"}}
+    stream = build_stream(game)
+    assert validate_stream(stream) == []
+    assert [e["previous"] for e in stream["events"] if e["kind"] == "abilities"] == [
+        ["flying", "ward"],
+        ["flying", "hexproof", "indestructible"],
+        ["indestructible"],
+    ]
+    assert [(e["kind"], e["abilities"]) for e in stream["events"] if "abilities" in e] == [
+        ("move", ["flying", "ward"]),
+        ("abilities", ["flying", "hexproof", "indestructible"]),
+        ("abilities", ["indestructible"]),
+        ("abilities", []),
+    ]
+
+
 def test_setup_synthesizes_opening_hands_with_root_ids():
     stream = _build()
     events = stream["events"]

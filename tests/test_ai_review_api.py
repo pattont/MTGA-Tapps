@@ -920,3 +920,57 @@ def test_local_model_unfinished_even_with_normal_stop(game, monkeypatch, text):
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT ok FROM ai_usage").fetchall() == [(0,)]
         assert conn.execute("SELECT count(*) FROM ai_reviews").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("fixture", ["game", "matchup", "losses"])
+def test_shared_monthly_limit_before_send(request, monkeypatch, fixture):
+    from mtga_tracker import ai_usage
+
+    if fixture == "game":
+        db, game_id = request.getfixturevalue(fixture)
+        payload = {"kind": "game", "game_id": game_id}
+    else:
+        db = request.getfixturevalue(fixture)
+        payload = SB_BODY if fixture == "matchup" else LOSSES_BODY
+    _settings()
+    monkeypatch.setattr(ai_usage, "current_month", lambda: "2026-12")
+    with sqlite3.connect(db) as conn:
+        conn.executemany(
+            "INSERT INTO ai_usage (kind,provider,model,local,reported,cost_usd,ok,created_at) "
+            "VALUES ('deck_name','claude','test',0,1,?,1,'2026-12-01T00:00:00')",
+            [(9.999,), (0.001,)],
+        )
+    assert ai_review_api.estimate_payload(db, payload)["spending_pause"] is None
+    _settings(ai={"monthly_limit_cents": 1000})
+    assert "$10.00" in ai_review_api.estimate_payload(db, payload)["spending_pause"]
+    status, body = _post(db, "/api/ai-review/start", payload)
+    assert status == 409 and body["error_code"] == "spending_paused"
+    assert len(_usage_rows(db)) == 2
+    _settings(
+        deck_ai={"DECK_LLM_PROVIDER": "ollama", "DECK_LLM_OLLAMA_MODEL": "local"},
+        ai={"monthly_limit_cents": 1000},
+    )
+    assert ai_review_api.estimate_payload(db, payload)["spending_pause"] is None
+    _settings(ai={"monthly_limit_cents": 1000})
+    monkeypatch.setattr(ai_usage, "current_month", lambda: "2027-01")
+    assert ai_review_api.estimate_payload(db, payload)["spending_pause"] is None
+    _settings(ai={"monthly_limit_cents": 0})
+    assert _post(db, "/api/ai-review/start", payload)[0] == 409
+
+
+def test_recheck_after_waiting_for_automatic_deck_ai(game, monkeypatch):
+    db, game_id = game
+    monkeypatch.setattr(deck_llm, "_open", lambda *_: pytest.fail("must not send"))
+    with deck_llm.request_slot("openai"):
+        job_id = ai_review_api.start_job(db, {"kind": "game", "game_id": game_id})
+        _settings(ai={"monthly_limit_cents": 0})
+    assert _wait(job_id)["error_code"] == "spending_paused"
+    assert _usage_rows(db) == []
+
+
+def test_local_worker_cannot_switch_to_a_paid_key_after_the_budget_check(game, monkeypatch):
+    monkeypatch.setattr(deck_llm, "_open", lambda *_: pytest.fail("must not send"))
+    with deck_llm.request_slot("ollama") as local:
+        assert local
+        result = deck_llm.complete("example", purpose="game")
+    assert result.requests == 0 and result.error == "provider changed"

@@ -53,6 +53,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -1197,6 +1198,9 @@ def complete(
             input_chars=input_chars,
         )
 
+    # Settings can change between the budget check and calling the adapter.
+    if getattr(_calls, "expected_provider", provider) != provider:
+        return done(None, "provider changed")
     if not _purpose_allowed(purpose):
         return done(None, "deck LLM disabled" if purpose == "deck_name" else "disabled")
     api_key = _get_api_key(provider)
@@ -1316,6 +1320,20 @@ def complete(
 #: The Completion behind the last _complete_raw call on this thread, so
 #: identify_deck can report its usage (tests replace _complete_raw itself).
 _calls = threading.local()
+_HOSTED_LOCK = threading.Lock()
+
+
+@contextmanager
+def request_slot(provider: str):
+    """On worker threads only, serialize hosted spending checks through the
+    usage write. A local job must never switch to a paid provider mid-flight."""
+    local = _PROVIDER_BY_KEY[provider].local
+    with nullcontext() if local else _HOSTED_LOCK:
+        _calls.expected_provider = provider
+        try:
+            yield local
+        finally:
+            del _calls.expected_provider
 
 
 def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:

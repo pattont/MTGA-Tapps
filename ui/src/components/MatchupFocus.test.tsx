@@ -626,6 +626,19 @@ describe('MatchupFocus', () => {
         ],
       });
 
+    it('links each variant with its filters, colors and own record', async () => {
+      const group = groupDetail();
+      group.names![0] = { ...group.names![0], wins: 15, losses: 25 };
+      await renderLoaded(group, { group: true, filters: { days: 7, deck: 'My deck' } });
+      const list = screen.getByRole('list', { name: 'Names in this group' });
+      const link = within(list).getByRole('link', { name: /Mono-White Lifegain/ });
+      expect(link).toHaveAttribute('href', '#/matchup/Mono-White%20Lifegain?deck=My+deck&days=7');
+      expect(link.closest('li')).toHaveTextContent('15–25');
+      expect(link.closest('li')).toHaveTextContent('38%');
+      expect(within(list).getByRole('img', { name: 'Colors: W, B' })).toBeVisible();
+      expect(document.querySelector('.matchup-focus-name-row .color-pips')).toBeNull();
+    });
+
     it('asks for the group by its name', async () => {
       await renderLoaded(groupDetail(), { group: true });
       expect(fetchDetail).toHaveBeenCalledTimes(1);

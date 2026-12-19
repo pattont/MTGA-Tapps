@@ -144,3 +144,19 @@ def test_with_ai_off_no_lookup_starts_no_request_and_no_row(game, monkeypatch):
     monkeypatch.setattr(ta.threading, "Thread", _InlineThread)
     tracker._start_opponent_archetype_lookup(game_id)
     assert len(requests) == 1
+
+
+def test_automatic_lookup_pauses_at_shared_monthly_limit(game):
+    tracker, db, settings, requests = game
+    settings({"monthly_limit_cents": 1000})
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO ai_usage (kind,provider,model,local,reported,cost_usd,ok,created_at) "
+            "VALUES ('game','openai','test',0,1,10,0,?)",
+            (ai_usage.current_month() + "-01T00:00:00",),
+        )
+    tracker._start_opponent_archetype_lookup("first")
+    assert requests == []
+    settings({"monthly_limit_cents": 1001})
+    tracker._start_opponent_archetype_lookup("second")
+    assert len(requests) == 1

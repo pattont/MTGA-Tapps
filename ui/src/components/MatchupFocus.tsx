@@ -24,7 +24,7 @@ import { RateCell } from './RateCell';
 import { ArtLayer } from './ArtLayer';
 import { SideboardGuide } from './SideboardGuide';
 import { SortableTable, type Column } from './SortableTable';
-import type { MatchupTab } from '../routes';
+import { matchupRouteHash, type MatchupTab } from '../routes';
 
 export interface MatchupFocusProps {
   /** The exact name, or the group's name with `group`. */
@@ -144,9 +144,11 @@ function RecordBar({ wins, losses, className }: { wins: number; losses: number; 
 
 function NamesPanel({
   names,
+  filters,
   renderNameAction,
 }: {
   names: MatchupName[];
+  filters: SnapshotFilters;
   renderNameAction?: (entry: MatchupName) => ReactNode;
 }) {
   const headingId = useId();
@@ -158,8 +160,17 @@ function NamesPanel({
       <ul className="matchup-focus-names-list" aria-labelledby={headingId}>
         {names.map((entry) => (
           <li key={entry.name} className="matchup-focus-names-item">
-            <span className="matchup-focus-names-name">{entry.name}</span>
+            <a className="matchup-focus-names-name" href={matchupRouteHash(entry.name, { filters })}>
+              <ColorPips colors={entry.colors} />
+              <span>{entry.name}</span>
+            </a>
             <span className="matchup-focus-names-games">{gamesText(entry.games)}</span>
+            {entry.wins != null && entry.losses != null && (
+              <span className="matchup-variant-result">
+                <span>{entry.wins}–{entry.losses}</span>
+                <strong><RateCell rate={rateOf(entry.wins, entry.losses)} /></strong>
+              </span>
+            )}
             {renderNameAction ? renderNameAction(entry) : null}
           </li>
         ))}
@@ -570,7 +581,7 @@ export function MatchupFocus({
       : [{ name: opponentDeck, games: detail.games }]
     : [];
   const several = found.length > 1;
-  const colors = detail?.colors;
+  const colors = several && found.some((entry) => entry.colors !== detail?.colors) ? null : detail?.colors;
   // A group's source is its most played name's; it shows only for one name.
   const source = detail && !several ? detail.source : undefined;
   const sourceLabel = source ? SOURCE_LABELS[source] : undefined;
@@ -619,6 +630,9 @@ export function MatchupFocus({
                   With <DeckLink deckName={filters.deck} />
                 </span>
               ) : null}
+              {filters.days && <span>Last {filters.days} {filters.days === 1 ? 'day' : 'days'}</span>}
+              {filters.since && <span>From {formatDate(filters.since + 'T12:00:00')}</span>}
+              {filters.until && <span>To {formatDate(filters.until + 'T12:00:00')}</span>}
               {detail?.last_faced ? <span>Last faced {formatDate(detail.last_faced)}</span> : null}
             </p>
           </div>
@@ -676,7 +690,7 @@ export function MatchupFocus({
 
       {detail ? (
         <>
-          {several ? <NamesPanel names={found} renderNameAction={renderNameAction} /> : null}
+          {several ? <NamesPanel names={found} filters={filters} renderNameAction={renderNameAction} /> : null}
           <RecordStrip detail={detail} />
           {/* Your decks beside the cards; without your decks (the filters name
               yours) the cards take the row, in two columns when it is wide. */}

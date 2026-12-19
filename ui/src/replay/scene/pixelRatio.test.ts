@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PIXEL_BUDGET, isSupersampled, scenePixelRatio } from './pixelRatio';
+import { PIXEL_BUDGET, exportPixelRatio, isSupersampled, scenePixelRatio } from './pixelRatio';
+
+it('only limits oversized buffers and keeps two source pixels per output pixel when available', () => {
+  expect(exportPixelRatio(2, 1.75)).toBe(2);
+  expect(exportPixelRatio(2, 0.7)).toBe(1.4);
+  expect(exportPixelRatio(2, 0.35)).toBe(1);
+  expect(exportPixelRatio(1.4, 1)).toBe(1.4);
+});
 
 describe('scenePixelRatio', () => {
   it('renders a 1x 1440p table at 2x', () => {

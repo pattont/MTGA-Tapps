@@ -16,7 +16,7 @@ const PALETTE_CHOICES: Array<{ value: PaletteName; label: string }> = [
 /**
  * Settings → General → Appearance, under Startup: the theme (the topbar's
  * toggle, the same state) and the palette, each a row with a small two-way
- * switch. Both are this browser's choices, saved on click.
+ * switch.
  */
 export function AppearanceSettings({
   theme,
@@ -34,8 +34,8 @@ export function AppearanceSettings({
 
   return (
     <div className="feature-body appearance-body">
-      <ChoiceRow label="Theme" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
-      <ChoiceRow label="Colors" choices={PALETTE_CHOICES} value={palette} onChange={choosePalette}>
+      <ChoiceRow label="Theme" keywords="mode" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
+      <ChoiceRow label="Colors" keywords="palette colourblind blind" choices={PALETTE_CHOICES} value={palette} onChange={choosePalette}>
         {/* The swatches are this theme's own colors (styles.css, --win-standard / --win-colorblind). */}
         <PaletteBubble spoken="wins turn from green to blue, losses stay red.">
           <PaletteChange>
@@ -56,12 +56,14 @@ export function AppearanceSettings({
  */
 function ChoiceRow<T extends string>({
   label,
+  keywords,
   choices,
   value,
   onChange,
   children,
 }: {
   label: string;
+  keywords: string;
   choices: Array<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
@@ -81,7 +83,8 @@ function ChoiceRow<T extends string>({
   }
 
   return (
-    <div className="appearance-row">
+    <div className="appearance-row" data-setting={label}
+      data-keywords={[keywords, ...choices.map((choice) => choice.label)].join(' ')}>
       <div className="appearance-row-main">
         <span className="appearance-row-label" id={labelId}>
           {label}

@@ -611,6 +611,8 @@ export function DeckDetailPage({
     window.scrollTo(0, 0);
   }, [deckName]);
 
+  const [nameRevision, setNameRevision] = useState(0);
+
   // The page is remounted per deck (keyed by deck name in App), so the
   // initial 'loading' state covers deck switches without an effect reset.
   useEffect(() => {
@@ -650,7 +652,7 @@ export function DeckDetailPage({
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [deckName, filters]);
+  }, [deckName, filters, nameRevision]);
 
   // Back from an opponent deck's page lands on Matchups, once the deck has loaded.
   const loaded = loadState.status === 'loaded';
@@ -1013,8 +1015,8 @@ export function DeckDetailPage({
 
       <Section
         id="deck-combat"
-        title="Combat Profile"
-        description="Per-game combat and resource stats for this deck."
+        title="Deck Overview"
+        description="Win and loss streaks, play style, and average attackers per attack."
       >
         {detail.combat_profile || (detail.streaks?.games ?? 0) > 0 ? (
           <section className="metric-grid metric-grid-deck" aria-label="Deck combat metrics">
@@ -1075,102 +1077,10 @@ export function DeckDetailPage({
         )}
       </Section>
 
-      <Section
-        id="deck-turn-timing"
-        title="Turn Timing"
-        description="Average pace across this deck's games."
-      >
-        {detail.turn_timing ? (
-          <section className="metric-grid metric-grid-deck" aria-label="Deck turn timing">
-            <MetricCard
-              icon={<Timer />}
-              label="Your Turn Time / Game"
-              value={formatDuration(detail.turn_timing.player?.avg_total_seconds ?? null)}
-            />
-            <MetricCard
-              icon={<Clock />}
-              label="Your Avg Turn"
-              value={formatTurnDuration(detail.turn_timing.player?.avg_turn_seconds ?? null)}
-            />
-            <MetricCard
-              icon={<Hourglass />}
-              label="Opponent Turn Time / Game"
-              value={formatDuration(detail.turn_timing.opponent?.avg_total_seconds ?? null)}
-            />
-            <MetricCard
-              icon={<Clock />}
-              label="Opponent Avg Turn"
-              value={formatTurnDuration(detail.turn_timing.opponent?.avg_turn_seconds ?? null)}
-            />
-          </section>
-        ) : (
-          <p className="empty-state">No turn timing recorded for this deck yet.</p>
-        )}
-      </Section>
-
-      <Section
-        id="deck-draw-quality"
-        title="Draw Quality"
-        description="Average cards and lands seen per game. The flood / screw / normal split lives in Land Statistics below."
-      >
-        {landProfile && landProfile.avg_cards_seen != null ? (
-          <section className="metric-grid metric-grid-deck" aria-label="Deck draw quality">
-            <MetricCard
-              label="Cards Drawn / Game"
-              value={formatNumber(landProfile.avg_cards_drawn)}
-            />
-            <MetricCard
-              label="Cards Seen / Game"
-              value={formatNumber(landProfile.avg_cards_seen)}
-            />
-            <MetricCard
-              label={landsLabel('Lands Drawn', landProfile.lands_drawn_pct)}
-              value={formatNumber(landProfile.avg_lands_drawn)}
-            />
-            <MetricCard
-              label={landsLabel('Lands Seen', landProfile.lands_seen_pct)}
-              value={formatNumber(landProfile.avg_lands_seen)}
-            />
-            <MetricCard
-              label={landsLabel(
-                'Expected Lands',
-                landProfile.expected_land_pct != null && landProfile.expected_land_pct > 0
-                  ? landProfile.expected_land_pct
-                  : null,
-              )}
-              value={formatNumber(landProfile.expected_lands_seen)}
-            />
-          </section>
-        ) : (
-          <p className="empty-state">No classified games for this deck yet.</p>
-        )}
-      </Section>
-
-      <Section
-        id="deck-interaction"
-        title="Combat & Resources"
-        description="Per-seat, per-game averages for this deck."
-      >
-        {interaction ? (
-          <CombatGroupColumns
-            columns={bucketCombatGroups(
-              interactionGroups.map((group) => ({
-                title: group.title,
-                rows: [
-                  ...group.rows.map((item): [string, ReactNode, ReactNode] => [
-                    item.label,
-                    withDamageTitle(item.key, interactionCell(interaction.player, item)),
-                    // Opponent draws are hidden information — no drawn suffix.
-                    withDamageTitle(item.key, interactionCell(interaction.opponent, item, false)),
-                  ]),
-                  ...(group.title === 'Cards' ? playedManaRows : []),
-                ],
-              })),
-            )}
-          />
-        ) : (
-          <p className="empty-state">No interaction stats recorded for this deck yet.</p>
-        )}
+      <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">
+        <div className="trend-wrap">
+          <TrendChart rows={detail.trend} />
+        </div>
       </Section>
 
       <Section
@@ -1198,6 +1108,7 @@ export function DeckDetailPage({
       </Section>
 
       <OpponentsSection
+        onNameChanged={() => setNameRevision((n) => n + 1)}
         deck={deckName}
         matchups={detail.matchups ?? []}
         matchupDecks={detail.matchup_decks}
@@ -1258,13 +1169,32 @@ export function DeckDetailPage({
         returnHash={deckRouteHashWithFilters(deckName, filters)}
       />
 
-      <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">
-        <div className="trend-wrap">
-          <TrendChart rows={detail.trend} />
-        </div>
+      <Section
+        id="deck-interaction"
+        title="Combat & Resources"
+        description="Per-seat, per-game averages for this deck."
+      >
+        {interaction ? (
+          <CombatGroupColumns
+            columns={bucketCombatGroups(
+              interactionGroups.map((group) => ({
+                title: group.title,
+                rows: [
+                  ...group.rows.map((item): [string, ReactNode, ReactNode] => [
+                    item.label,
+                    withDamageTitle(item.key, interactionCell(interaction.player, item)),
+                    // Opponent draws are hidden information — no drawn suffix.
+                    withDamageTitle(item.key, interactionCell(interaction.opponent, item, false)),
+                  ]),
+                  ...(group.title === 'Cards' ? playedManaRows : []),
+                ],
+              })),
+            )}
+          />
+        ) : (
+          <p className="empty-state">No interaction stats recorded for this deck yet.</p>
+        )}
       </Section>
-
-      <ManaCurveSection curve={curve} />
 
       <Section
         id="deck-cards"
@@ -1343,73 +1273,6 @@ export function DeckDetailPage({
         ) : null}
       </Section>
 
-      <Section id="deck-mulligans" title="Mulligans">
-        <SortableTable
-          caption="Mulligan performance"
-          columns={mulliganColumns}
-          getRowKey={(row) => String(row.mulligans)}
-          rows={detail.mulligans}
-        />
-        <BottomedCards detail={detail} returnHash={deckRouteHashWithFilters(deckName, filters)} />
-      </Section>
-
-      <Section
-        id="deck-lands"
-        title={landProfile ? 'Land Statistics' : 'Land Availability'}
-        description={landProfile ? `Across ${landProfile.classified_games} classified games` : undefined}
-      >
-        {landProfile ? (
-          <>
-            <section className="metric-grid metric-grid-deck" aria-label="Land draw profile">
-              <MetricCard
-                label="Lands"
-                value={
-                  landProfile.lands !== null && landProfile.deck_size
-                    ? `${landProfile.lands} / ${landProfile.deck_size}`
-                    : '—'
-                }
-                detail={
-                  landProfile.lands !== null && landProfile.deck_size
-                    ? `${Math.round((100 * landProfile.lands) / landProfile.deck_size)}% of deck`
-                    : undefined
-                }
-              />
-              <MetricCard
-                label="Normal"
-                value={
-                  <span className="land-stat-normal">
-                    {Math.round((100 * landProfile.normal_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.normal_games}/${landProfile.classified_games} games`}
-              />
-              <MetricCard
-                label="Flood"
-                value={
-                  <span className="land-stat-flood">
-                    {Math.round((100 * landProfile.flood_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.flood_games}/${landProfile.classified_games} games`}
-              />
-              <MetricCard
-                label="Screw"
-                value={
-                  <span className="land-stat-screw">
-                    {Math.round((100 * landProfile.screw_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.screw_games}/${landProfile.classified_games} games`}
-              />
-            </section>
-            <div className="section-heading">
-              <h3>Land Availability</h3>
-            </div>
-          </>
-        ) : null}
-        <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
-      </Section>
-
       <VersionComparison rows={detail.versions ?? []}>
         {cutCards.length > 0 ? (
           <>
@@ -1481,6 +1344,146 @@ export function DeckDetailPage({
           </>
         ) : null}
       </VersionComparison>
+
+      <ManaCurveSection curve={curve} />
+
+      <Section
+        id="deck-lands"
+        title={landProfile ? 'Land Statistics' : 'Land Availability'}
+        description={landProfile ? `Across ${landProfile.classified_games} classified games` : undefined}
+      >
+        {landProfile ? (
+          <>
+            <section className="metric-grid metric-grid-deck" aria-label="Land draw profile">
+              <MetricCard
+                label="Lands"
+                value={
+                  landProfile.lands !== null && landProfile.deck_size
+                    ? `${landProfile.lands} / ${landProfile.deck_size}`
+                    : '—'
+                }
+                detail={
+                  landProfile.lands !== null && landProfile.deck_size
+                    ? `${Math.round((100 * landProfile.lands) / landProfile.deck_size)}% of deck`
+                    : undefined
+                }
+              />
+              <MetricCard
+                label="Normal"
+                value={
+                  <span className="land-stat-normal">
+                    {Math.round((100 * landProfile.normal_games) / landProfile.classified_games)}%
+                  </span>
+                }
+                detail={`${landProfile.normal_games}/${landProfile.classified_games} games`}
+              />
+              <MetricCard
+                label="Flood"
+                value={
+                  <span className="land-stat-flood">
+                    {Math.round((100 * landProfile.flood_games) / landProfile.classified_games)}%
+                  </span>
+                }
+                detail={`${landProfile.flood_games}/${landProfile.classified_games} games`}
+              />
+              <MetricCard
+                label="Screw"
+                value={
+                  <span className="land-stat-screw">
+                    {Math.round((100 * landProfile.screw_games) / landProfile.classified_games)}%
+                  </span>
+                }
+                detail={`${landProfile.screw_games}/${landProfile.classified_games} games`}
+              />
+            </section>
+            <div className="section-heading">
+              <h3>Land Availability</h3>
+            </div>
+          </>
+        ) : null}
+        <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
+      </Section>
+
+      <Section id="deck-mulligans" title="Mulligans">
+        <SortableTable
+          caption="Mulligan performance"
+          columns={mulliganColumns}
+          getRowKey={(row) => String(row.mulligans)}
+          rows={detail.mulligans}
+        />
+        <BottomedCards detail={detail} returnHash={deckRouteHashWithFilters(deckName, filters)} />
+      </Section>
+
+      <Section
+        id="deck-draw-quality"
+        title="Draw Quality"
+        description="Average cards and lands seen per game."
+      >
+        {landProfile && landProfile.avg_cards_seen != null ? (
+          <section className="metric-grid metric-grid-deck" aria-label="Deck draw quality">
+            <MetricCard
+              label="Cards Drawn / Game"
+              value={formatNumber(landProfile.avg_cards_drawn)}
+            />
+            <MetricCard
+              label="Cards Seen / Game"
+              value={formatNumber(landProfile.avg_cards_seen)}
+            />
+            <MetricCard
+              label={landsLabel('Lands Drawn', landProfile.lands_drawn_pct)}
+              value={formatNumber(landProfile.avg_lands_drawn)}
+            />
+            <MetricCard
+              label={landsLabel('Lands Seen', landProfile.lands_seen_pct)}
+              value={formatNumber(landProfile.avg_lands_seen)}
+            />
+            <MetricCard
+              label={landsLabel(
+                'Expected Lands',
+                landProfile.expected_land_pct != null && landProfile.expected_land_pct > 0
+                  ? landProfile.expected_land_pct
+                  : null,
+              )}
+              value={formatNumber(landProfile.expected_lands_seen)}
+            />
+          </section>
+        ) : (
+          <p className="empty-state">No classified games for this deck yet.</p>
+        )}
+      </Section>
+
+      <Section
+        id="deck-turn-timing"
+        title="Turn Timing"
+        description="Average pace across this deck's games."
+      >
+        {detail.turn_timing ? (
+          <section className="metric-grid metric-grid-deck" aria-label="Deck turn timing">
+            <MetricCard
+              icon={<Timer />}
+              label="Your Turn Time / Game"
+              value={formatDuration(detail.turn_timing.player?.avg_total_seconds ?? null)}
+            />
+            <MetricCard
+              icon={<Clock />}
+              label="Your Avg Turn"
+              value={formatTurnDuration(detail.turn_timing.player?.avg_turn_seconds ?? null)}
+            />
+            <MetricCard
+              icon={<Hourglass />}
+              label="Opponent Turn Time / Game"
+              value={formatDuration(detail.turn_timing.opponent?.avg_total_seconds ?? null)}
+            />
+            <MetricCard
+              icon={<Clock />}
+              label="Opponent Avg Turn"
+              value={formatTurnDuration(detail.turn_timing.opponent?.avg_turn_seconds ?? null)}
+            />
+          </section>
+        ) : (
+          <p className="empty-state">No turn timing recorded for this deck yet.</p>
+        )}
+      </Section>
 
       <Section id="deck-games" title="Recent Games" description="Game length and average turn pace for both players.">
         <SortableTable

@@ -17,7 +17,7 @@ Endpoints (all under /api/deckfinder/):
 - POST variants {provider, format, deck, source_name?}
                                  -> {job} (archetype variants / event decklists)
 - POST surprise {format?}        -> {job} resolving to one random hydrated deck
-- POST card-info {deck_text}     -> {colors, card_info, crafting} from local databases
+- POST card-info {deck_text, crafting?} -> {colors, card_info, crafting?} from local databases
 
 A deck that carries its list also carries "colors" (WUBRG letters), worked out
 from the same local card DB; a deck listed without its cards carries the colors
@@ -165,11 +165,10 @@ def _handle_card_info(payload: Dict[str, Any], db_path: Optional[Path]) -> Dict[
     from . import crafting
     from .deck_manager_api import _card_info
 
-    return {
-        "colors": _deck_colors(cards),
-        "card_info": _card_info(cards),
-        "crafting": crafting.inputs(db_path, (card["name"] for card in cards)),
-    }
+    result = {"colors": _deck_colors(cards), "card_info": _card_info(cards)}
+    if payload.get("crafting") is not False:
+        result["crafting"] = crafting.inputs(db_path, (card["name"] for card in cards))
+    return result
 
 
 def _deck_from_payload(payload: Dict[str, Any]):

@@ -144,7 +144,7 @@ export function LossCard({
         <div className="review-card-when">
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
           {loss.has_second_opinion ? <span className="review-ai-badge">AI Coach</span> : null}
-          {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} /> : null}
+          {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} pending={loss.pending_bookmarks} /> : null}
         </div>
       </div>
 
@@ -298,11 +298,11 @@ export function LossCard({
 }
 
 /** "2 bookmarks", gold: the replay moments the player marked in this game. */
-export function BookmarkPill({ count }: { count: number }) {
+export function BookmarkPill({ count, pending }: { count: number; pending?: number }) {
   return (
-    <span className="review-bookmark-pill" title="Moments you bookmarked in the replay; Game details lists them">
+    <span className="review-bookmark-pill" title="Open Game details to see your bookmarked moments">
       <Bookmark aria-hidden="true" />
-      {bookmarkCountText(count)}
+      {bookmarkCountText(count)}{pending ? ` · ${pending} to review` : ''}
     </span>
   );
 }

@@ -575,6 +575,16 @@ def test_fallback_recent_games_combines_lands_seen_with_ceiling_percentage(tmp_p
     assert "Total Turns" in html
 
 
+def test_version_gives_feedback_the_tracker_platform_without_a_database(monkeypatch):
+    from mtga_tracker import __version__, paths
+
+    monkeypatch.setattr(paths, "current_platform_key", lambda: "win32")
+    send = Mock()
+    monkeypatch.setattr(dashboard, "_send_bytes", send)
+    DashboardHandler.do_GET(SimpleNamespace(path="/api/version"))
+    assert json.loads(send.call_args.args[2]) == {"version": __version__, "platform": "win32"}
+
+
 def test_dashboard_handler_serves_snapshot_json(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
@@ -586,6 +596,17 @@ def test_dashboard_handler_serves_snapshot_json(tmp_path):
         conn.request("GET", "/api/snapshot")
         response = conn.getresponse()
         body = response.read().decode("utf-8")
+        tag = response.getheader("ETag")
+        assert tag
+        conn.request("GET", "/api/snapshot", headers={"If-None-Match": tag})
+        same = conn.getresponse()
+        assert same.status == 304 and same.read() == b""
+        assert same.getheader("ETag") == tag
+        assert same.getheader("Cache-Control") == "no-store"
+        conn.request("GET", "/api/snapshot?deck=missing", headers={"If-None-Match": tag})
+        changed = conn.getresponse()
+        assert changed.status == 200 and changed.getheader("ETag") != tag
+        assert json.loads(changed.read())["summary"]["games"] == 0
     finally:
         if conn is not None:
             conn.close()
@@ -6042,6 +6063,10 @@ def test_matchup_detail_of_a_group_is_the_detail_of_its_names(tmp_path):
         "Mono-White Lifegain",
         "Selesnya lifegain",
     ]
+    for key in ("games", "wins", "losses"):
+        assert sum(entry[key] for entry in detail["names"]) == detail[key]
+        for entry in detail["names"]:
+            assert entry[key] == dashboard.matchup_detail(db_path, entry["name"])[key]
     # A group is asked for by its name alone: names beside it are not read.
     assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", group=" Lifegain ") == detail
     # The filters choose the names: under Boros Mouse, only two have games.

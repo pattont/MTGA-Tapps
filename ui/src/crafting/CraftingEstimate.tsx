@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import type { DeckFinderCardInfo } from '../api';
 import { WildcardIcon } from '../components/WildcardStrip';
@@ -13,16 +14,40 @@ interface Props {
 }
 
 export function CraftingEstimate({ deck, info, scan }: Props) {
+  const [expanded, setExpanded] = useState(false);
   const facts = info?.crafting;
-  if (!facts) return <p className="section-description">{info ? 'Crafting data unavailable.' : 'Checking wildcards…'}</p>;
+  if (!facts) return null;
   const { collection, inventory, scan_platform: platform } = facts;
-  const { costs, total, owned, missing, unknown } = estimate(deck, facts);
   const canScan = platform === 'macos' || platform === 'windows';
-  const incomplete = unknown.length > 0 || Boolean(collection?.unmapped);
-  const costLabel = collection ? 'Need' : 'Cost';
-  const action = scan.running ? 'Scanning…' : scan.message ? 'Scan failed'
-    : !collection && canScan ? 'Scan collection' : incomplete ? 'Partial estimate'
-    : collection && total === owned ? 'All owned' : 'Details';
+  const scanControls = canScan && !scan.running && (
+    <div className="crafting-scan">
+      <button type="button" className="deck-neutral-button" onClick={() => void scan.start()}>
+        <RefreshCw size={14} aria-hidden="true" />
+        {collection ? 'Rescan collection' : 'Scan collection'}
+      </button>
+      <span>Open Decks in Arena outside a match. Card counts stay on this computer.
+        {platform === 'macos' && ' macOS asks for administrator permission.'}</span>
+    </div>
+  );
+
+  if (!collection) {
+    if (!scanControls) return null;
+    return (
+      <section className="crafting-start" aria-label="Deck crafting calculator">
+        <button type="button" className="quick-filter" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <WildcardIcon rarity="rare" /> Check crafting cost <ChevronDown size={14} aria-hidden="true" />
+        </button>
+        {expanded && <>
+          <p>Scan once to see which cards you’re missing and how many wildcards you need for any deck.</p>
+          {scanControls}
+        </>}
+      </section>
+    );
+  }
+
+  const { costs, total, owned, missing, unknown } = estimate(deck, facts);
+  const incomplete = unknown.length > 0 || collection.unmapped > 0;
+  const action = incomplete ? 'Partial estimate' : total === owned ? 'All owned' : 'Details';
 
   return (
     <section className="crafting" aria-label="Deck crafting calculator">
@@ -30,7 +55,7 @@ export function CraftingEstimate({ deck, info, scan }: Props) {
         <summary>
           <span className="crafting-heading">
             <strong>Wild Cards</strong>
-            <span>{collection ? `Last scan ${formatDateTime(collection.scanned_at)}` : 'Full deck · No scan yet'}</span>
+            <span>Last scan {formatDateTime(collection.scanned_at)}</span>
           </span>
           <span className="crafting-costs">
             {costs.map(({ tier, needed, available, short }) => (
@@ -40,29 +65,19 @@ export function CraftingEstimate({ deck, info, scan }: Props) {
                   <strong>{tier}</strong>
                   {short != null && short > 0 && <b>{short} short</b>}
                 </span>
-                <span>{costLabel} <strong>{needed}</strong> · Have <strong>{available ?? '—'}</strong></span>
+                <span>Need <strong>{needed}</strong> · Have <strong>{available ?? '—'}</strong></span>
               </span>
             ))}
           </span>
           <span className="crafting-action">{action}<ChevronDown size={15} aria-hidden="true" /></span>
         </summary>
         <div className="crafting-details">
-          <p>{collection
-            ? `${owned} of ${total} copies owned · ${total - owned} missing.`
-            : 'Full deck cost before deducting owned cards.'} Ordinary basic lands excluded.</p>
+          <p>{owned} of {total} copies owned · {total - owned} missing. Ordinary basic lands excluded.</p>
           <p>{inventory ? `Wild card balance as of ${formatDateTime(inventory.captured_at)}` : 'No wildcard balance recorded yet.'}</p>
-          {collection && collection.unmapped > 0 && <p>Couldn’t identify {collection.unmapped} collection entries. Costs may be high.</p>}
-          {canScan && <div className="crafting-scan">
-            <button type="button" className="deck-neutral-button" onClick={() => void scan.start()} disabled={scan.running}>
-              <RefreshCw size={14} aria-hidden="true" />
-              {scan.running ? 'Scanning…' : collection ? 'Rescan collection' : 'Scan collection'}
-            </button>
-            <span>Open Decks in Arena outside a match. Saves counts locally for this tracker.
-              {platform === 'macos' && ' macOS asks for administrator permission.'}</span>
-          </div>}
-          {scan.message && <p role={scan.running ? 'status' : 'alert'}>{scan.message}</p>}
+          {collection.unmapped > 0 && <p>Couldn’t identify {collection.unmapped} collection entries. Costs may be high.</p>}
+          {scanControls}
           {missing.length > 0 && <>
-            <h4>{collection ? 'Missing cards' : 'Full list'}</h4>
+            <h4>Missing cards</h4>
             {costs.map(({ tier, needed }) => needed > 0 && (
               <div className="crafting-cards" key={tier}>
                 <strong>{tier} · {needed}</strong>

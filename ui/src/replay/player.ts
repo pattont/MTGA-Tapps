@@ -62,6 +62,7 @@ export class PlaybackClock {
   private readonly listeners = new Set<PlaybackListener>();
   private index: number;
   private playing = false;
+  private previewEnd: number | null = null;
   private speed: PlaybackSpeed;
   private pacing: Pacing;
   private cancelTimer: CancelTimer | null = null;
@@ -105,6 +106,22 @@ export class PlaybackClock {
     return this.playing;
   }
 
+  get previewing(): boolean {
+    return this.previewEnd !== null;
+  }
+
+  /** Stop at the selected event even if several events share its timestamp. */
+  preview(fromIndex: number, toIndex: number): void {
+    if (this.disposed || !this.timeline.events.length) return;
+    this.stopTimer();
+    this.index = this.clampIndex(fromIndex);
+    const end = this.clampIndex(toIndex);
+    this.playing = this.index < end;
+    this.previewEnd = this.playing ? end : null;
+    this.scheduleNext(0);
+    this.emit();
+  }
+
   get isDisposed(): boolean {
     return this.disposed;
   }
@@ -143,6 +160,7 @@ export class PlaybackClock {
 
   pause(): void {
     if (!this.playing) return;
+    this.previewEnd = null;
     this.stopTimer();
     this.playing = false;
     this.emit();
@@ -169,6 +187,7 @@ export class PlaybackClock {
 
   /** Steps one event and pauses (frame-by-frame). */
   step(delta: 1 | -1): void {
+    this.previewEnd = null;
     const target = this.clampIndex(this.index + delta);
     if (target === this.index && !this.playing) return;
     this.stopTimer();
@@ -214,6 +233,7 @@ export class PlaybackClock {
   }
 
   private moveTo(index: number): void {
+    if (this.previewing) this.pause();
     if (index === this.index) return;
     this.index = index;
     if (this.playing) {
@@ -256,7 +276,8 @@ export class PlaybackClock {
     if (!this.playing || this.disposed) return;
     const lateness = Math.max(0, this.now() - this.dueAt);
     this.index = this.clampIndex(this.index + 1);
-    if (this.atEnd()) {
+    if (this.atEnd() || this.index === this.previewEnd) {
+      this.previewEnd = null;
       this.playing = false;
     } else {
       this.scheduleNext(lateness);

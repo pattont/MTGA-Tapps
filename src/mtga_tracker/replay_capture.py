@@ -1,4 +1,4 @@
-"""Replay capture: structured ``game_events`` facts for ``replay_version = 1``.
+"""Replay capture: structured ``game_events`` facts for ``replay_version >= 1``.
 
 The tracker mixins that already understand an event build a :class:`ReplayFact`
 and hand it to ``_print_event`` (printed rows) or ``_record_silent_event``
@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TypeVar
 
 #: 2: also records summoning sickness (``sick``/``unsick`` rows).
-REPLAY_VERSION = 2
+#: 3: current creature ability sets, including grants and losses.
+REPLAY_VERSION = 3
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
@@ -331,6 +332,8 @@ class ReplayCaptureState:
         "zone_of",
         "hand_ids",
         "hand_arrivals",
+        "battlefield_arrivals",
+        "abilities",
         "opening_emitted",
         "mulligans",
         "pending_taps",
@@ -358,6 +361,8 @@ class ReplayCaptureState:
         self.zone_of: Dict[int, str] = {}
         self.hand_ids: Dict[int, List[int]] = {}
         self.hand_arrivals: set = set()
+        self.battlefield_arrivals: Dict[int, Dict[str, Any]] = {}
+        self.abilities: Dict[int, Tuple[int, ...]] = {}
         self.opening_emitted = False
         self.mulligans: Dict[int, int] = {}
         self.pending_taps: Dict[int, List[int]] = {}
@@ -854,7 +859,12 @@ class ReplayCaptureMixin:
             state.zone_of[fact.object_id] = fact.zone_to
         if fact.zone_to == "hand":
             state.hand_arrivals.add(fact.object_id)
-        if fact.zone_to != "battlefield":
+        if fact.zone_to == "battlefield":
+            if fact.payload is not None:
+                state.battlefield_arrivals[fact.object_id] = fact.payload
+        else:
+            state.battlefield_arrivals.pop(fact.object_id, None)
+            state.abilities.pop(fact.object_id, None)
             state.tapped.discard(fact.object_id)
             state.pt.pop(fact.object_id, None)
             state.sick.discard(fact.object_id)

@@ -98,16 +98,11 @@ class DeckAISettingsDialog(QDialog):
         layout = QVBoxLayout(tab)
 
         intro = QLabel(
-            "Identify your opponent's deck with an AI provider. Exactly one "
-            "small request per completed game, sent in the background after "
-            "the game ends and only when at least three opponent cards were "
-            "revealed — tracking never waits on it. The request contains only "
-            "the names of the cards your opponent revealed: never your deck, "
-            "your account, or your log. The answer becomes the Opponent Deck "
-            "Type on the game page. Nothing else uses the key — the live "
-            "scoreboard's colors come from Arena's local card database, and "
-            "its mid-game deck label is a local guess that reuses names from "
-            "earlier games."
+            "Deck AI is off by default. When enabled, it automatically asks your "
+            "provider to name the opponent's deck after each tracked game with at "
+            "least three distinct opponent cards seen. It sends their names and colors "
+            "and a list of deck types. Usually this costs one request per game. "
+            "Retries can cost more. AI Coach uses the same provider only when you ask."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -131,6 +126,9 @@ class DeckAISettingsDialog(QDialog):
         self.model_edit.setMinimumHeight(30)
         form.addRow("Model:", self.model_edit)
         layout.addLayout(form)
+        self.deck_price = QLabel()
+        self.deck_price.setWordWrap(True)
+        layout.addWidget(self.deck_price)
 
         note = QLabel(
             "OpenAI, Anthropic, Google, and xAI keys are supported, or a model "
@@ -163,7 +161,25 @@ class DeckAISettingsDialog(QDialog):
         self.provider_combo.setCurrentIndex(index)
         self._showing = _PROVIDERS[index][0]
         self._load_provider_fields(index)
+        self.model_edit.textChanged.connect(self._show_deck_price)
         self.provider_combo.currentIndexChanged.connect(self._provider_changed)
+
+    def _show_deck_price(self) -> None:
+        from . import ai_prices
+
+        info = deck_llm.get_provider_info(self._showing)
+        if info.local:
+            self.deck_price.setText("Local models have no API charge.")
+            return
+        model = self.model_edit.text().strip() or info.default_model
+        price = ai_prices.price_for(info.key, model)
+        if price is None:
+            self.deck_price.setText("Price unavailable. Check your provider's API rates.")
+            return
+        reasoning = ai_prices.counts_reasoning(info.key, model, price)
+        estimate = 100 * ai_prices.deck_name_cost(price, reasoning)
+        amount = "under $0.01" if estimate < 0.01 else f"about ${estimate:.2f}"
+        self.deck_price.setText(f"Deck AI costs {amount} per 100 games based on a sample request.")
 
     def _load_provider_fields(self, index: int) -> None:
         internal, label, _key_name, _model_name, default_model = _PROVIDERS[index]
@@ -175,6 +191,7 @@ class DeckAISettingsDialog(QDialog):
         self.model_edit.setPlaceholderText(
             f"A model downloaded in {label.replace(' (local)', '')}" if local else default_model
         )
+        self._show_deck_price()
 
     def _stash_current_fields(self) -> None:
         self._keys[self._showing] = self.key_edit.text().strip()
@@ -263,9 +280,7 @@ class DeckAISettingsDialog(QDialog):
         try:
             from .deckfinder_api import write_creator_config
 
-            write_creator_config(
-                {key: self._creator_entries(key) for key in self._creator_edits}
-            )
+            write_creator_config({key: self._creator_entries(key) for key in self._creator_edits})
         except Exception:
             # Creator-list problems must never block saving the AI settings.
             pass

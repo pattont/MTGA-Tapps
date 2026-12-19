@@ -1,8 +1,8 @@
-import { Fragment } from 'preact';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { shortFormat, typeClass } from '../model';
-import { isBarStyle } from '../barModel';
-import { bandText, colorLetters, deckLine, groupSeen, nonlandSeen, opponentRecord } from '../opponentModel';
+import { isBarStyle, OPP_RAIL } from '../barModel';
+import { bandText, colorLetters, deckLine, groupSeen, opponentRecord } from '../opponentModel';
 import type { OpponentCard, OverlayOpponent, OverlayPayload, Settings } from '../types';
 import { Chevron, Gear, Pin } from './Icons';
 import { ManaCost } from './ManaCost';
@@ -15,6 +15,7 @@ import G from '../icons/G.svg';
 const PIP_ICONS: Record<string, string> = { W, U, B, R, G };
 
 interface Props {
+  bookmark?: ComponentChildren;
   payload: OverlayPayload | null;
   opponent: OverlayOpponent | null;
   settings: Settings;
@@ -48,9 +49,9 @@ function CardRow({ card, hot, fresh, sub }: { card: OpponentCard; hot: boolean; 
         <ManaCost cost={card.mana_cost} />
       </span>
       <span class="right">
-        <span class="cnt" aria-label={`Played ${card.count} time${card.count === 1 ? '' : 's'}`}>
+        {card.count === 0 ? <span class="opp-reveal">Shown</span> : <span class="cnt" aria-label={`Played ${card.count} time${card.count === 1 ? '' : 's'}`}>
           ×<b>{card.count}</b>
-        </span>
+        </span>}
       </span>
     </div>
   );
@@ -66,24 +67,39 @@ export function headLine(gameOver: boolean, format: string | null, name: string 
 }
 
 /** What the opponent is on, laid out like the deck panel: the deck name in
-    the header, a band with where the name came from and three boxes (cards
-    seen, lands played, your record against it), then every card they have
+    the header, a band with where the name came from and two boxes
+    (lands played and your record against it), then every card they have
     played by type, lands folded into one row at the end. */
 export function OpponentPanel(props: Props) {
   const { payload, opponent, pinned, dock, fresh, onCollapse, onTogglePin, onOpenSettings, onDragStart, onHover, cursor, settings } = props;
   const state = payload?.state ?? null;
+  const zones = state?.opponent_zones;
   // The bar has no rail to fold into.
   const barStyle = isBarStyle(settings.minimized);
-  const cards = opponent?.seen ?? [];
-  const { groups, lands } = useMemo(() => groupSeen(cards), [cards]);
+  const history = settings.opponentHistory ? opponent?.opponent_history : undefined;
+  const [selected, select] = useState<number | null>(null);
+  const past = history?.find(entry => entry.game === selected);
+  const [landsOpen, setLandsOpen] = useState(false);
+  useEffect(() => {
+    select(null);
+    setLandsOpen(false);
+  }, [history?.length, state?.game_active]);
+  const cards = useMemo(() => past?.cards ?? [
+    ...(opponent?.seen ?? []),
+    ...(settings.opponentHistory ? opponent?.opponent_revealed ?? [] : []),
+  ], [past, opponent, settings.opponentHistory]);
+  const { groups, lands, shown } = useMemo(() => ({
+    ...groupSeen(cards.filter(card => card.count > 0)),
+    shown: cards.filter(card => card.count === 0),
+  }), [cards]);
   const pips = colorLetters(opponent?.colors);
   const line = deckLine(opponent);
   const band = bandText(opponent);
   const revealed = Boolean(opponent?.deck.label && opponent.deck.source !== 'none');
   const record = opponentRecord(opponent);
   const h2h = payload?.head_to_head ?? null;
-  const landCount = opponent?.lands ?? lands.reduce((sum, card) => sum + card.count, 0);
-  const [landsOpen, setLandsOpen] = useState(false);
+  const landCount = opponent?.lands ?? 0;
+  const listLands = past ? lands.reduce((sum, card) => sum + card.count, 0) : landCount;
 
   // The row under the shell-reported cursor: highlighted, and reported up
   // for the hover card. Only from the shell's cursor, never CSS :hover (see Panel).
@@ -120,6 +136,7 @@ export function OpponentPanel(props: Props) {
           <span>{headLine(state?.game_over ?? false, state?.format_label ?? null, state?.opponent_name ?? null, h2h)}</span>
         </div>
         <div class="ctl" onMouseDown={(event) => event.stopPropagation()}>
+          {props.bookmark}
           <button type="button" onClick={onCollapse} title={barStyle ? 'Hide the opponent panel' : 'Collapse to rail'} aria-label={barStyle ? 'Hide the opponent panel' : 'Collapse to rail'}>
             <Chevron dir={dock === 'left' ? 'left' : 'right'} />
           </button>
@@ -138,10 +155,6 @@ export function OpponentPanel(props: Props) {
         <div class="t">
           {band.label}
           <small>{band.note}</small>
-        </div>
-        <div class="odd now" aria-label="Different nonland cards played">
-          <small>SEEN</small>
-          <b>{nonlandSeen(cards)}</b>
         </div>
         <div class="odd" aria-label="Lands played">
           <small>LANDS</small>
@@ -163,18 +176,38 @@ export function OpponentPanel(props: Props) {
         </div>
       </div>
 
-      <div class="list">
-        <div class={`list-body${groups.length === 0 && lands.length === 0 ? ' bare' : ''}`}>
-          {groups.map((group) => (
-            <Fragment key={group.key}>
-              <div class="grp">
-                {group.label} ({group.cards.reduce((sum, card) => sum + card.count, 0)})
-              </div>
-              {group.cards.map((card) => (
-                <CardRow key={card.name} card={card} hot={hotKey === card.name} fresh={fresh.has(card.name)} />
-              ))}
-            </Fragment>
+      {zones ? (
+        <div class="opp-zones" role="group" aria-label="Opponent card counts">
+          <div title={OPP_RAIL.oppLibrary.name}>
+            <span>Library</span>
+            <b>{zones.library ?? '—'}{zones.library != null && zones.size != null && <small>/{zones.size}</small>}</b>
+          </div>
+          <div title={OPP_RAIL.oppHand.name}><span>Hand</span><b>{zones.hand ?? '—'}</b></div>
+          <div title={OPP_RAIL.oppMana.name}>
+            <span>Graveyard</span>
+            <b>{zones.graveyard ?? '—'}<small>{zones.graveyard === 1 ? ' card' : ' cards'} · </small>{zones.graveyard_mv ?? '—'}<small> mana value</small></b>
+          </div>
+        </div>
+      ) : null}
+
+      {history?.length ? (
+        <div class="opp-games" role="group" aria-label="Opponent cards by game">
+          <button type="button" aria-pressed={!past} onClick={() => { select(null); setLandsOpen(false); }}>
+            {state?.game_over ? 'Latest' : 'Current'}
+          </button>
+          {history.map(entry => (
+            <button key={entry.game} type="button" aria-pressed={past === entry}
+              onClick={() => { select(entry.game); setLandsOpen(false); }}>
+              Game {entry.game}
+            </button>
           ))}
+        </div>
+      ) : null}
+      <div class="list" key={past?.game ?? 'current'}>
+        <div class={`list-body${!cards.length ? ' bare' : ''}`}>
+          {groups.flatMap((group) => group.cards.map((card) => (
+            <CardRow key={card.name} card={card} hot={hotKey === card.name} fresh={!past && fresh.has(card.name)} />
+          )))}
           {lands.length > 0 ? (
             <>
               <button
@@ -183,7 +216,7 @@ export function OpponentPanel(props: Props) {
                 data-key={TOGGLE_LANDS}
                 onClick={() => setLandsOpen((v) => !v)}
                 aria-expanded={landsOpen}
-                aria-label={`Lands, ${landCount} played`}
+                aria-label={`Lands, ${listLands} played`}
               >
                 <span class="body">
                   <span class="nm land">
@@ -192,14 +225,20 @@ export function OpponentPanel(props: Props) {
                 </span>
                 <span class="right">
                   <span class="cnt">
-                    ×<b>{landCount}</b>
+                    ×<b>{listLands}</b>
                   </span>
                 </span>
               </button>
-              {landsOpen ? lands.map((card) => <CardRow key={card.name} card={card} hot={hotKey === card.name} fresh={fresh.has(card.name)} sub />) : null}
+              {landsOpen ? lands.map((card) => <CardRow key={card.name} card={card} hot={hotKey === card.name} fresh={!past && fresh.has(card.name)} sub />) : null}
             </>
           ) : null}
-          {groups.length === 0 && lands.length === 0 ? <div class="note">Nothing played yet</div> : null}
+          {shown.length > 0 && (
+            <>
+              <div class="grp">Revealed only</div>
+              {shown.map(card => <CardRow key={card.name} card={card} hot={hotKey === card.name} fresh={false} />)}
+            </>
+          )}
+          {!cards.length ? <div class="note">Nothing played yet</div> : null}
         </div>
       </div>
     </div>

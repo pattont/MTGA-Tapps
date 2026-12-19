@@ -1,0 +1,143 @@
+.deck-manager-modal.unnamed-games-modal {
+  width: min(960px, calc(100% - 32px));
+}
+
+.unnamed-games-body {
+  display: grid;
+  gap: 12px;
+}
+
+.unnamed-games-intro,
+.unnamed-games-count,
+.unnamed-games-error {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.unnamed-games-intro,
+.unnamed-games-count {
+  color: var(--muted);
+}
+
+.unnamed-games-saved {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.unnamed-games-error {
+  color: var(--danger);
+}
+
+.unnamed-games-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.unnamed-game {
+  min-width: 0;
+  padding: 12px;
+}
+
+.unnamed-game + .unnamed-game {
+  border-top: 1px solid var(--border);
+}
+
+.unnamed-game-row {
+  display: grid;
+  grid-template-columns: minmax(135px, 1fr) minmax(0, 1.65fr) auto;
+  align-items: start;
+  gap: 12px;
+  font-size: 0.88rem;
+}
+
+.unnamed-game-title,
+.unnamed-game-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.unnamed-game-facts small,
+.unnamed-game-actions small,
+.unnamed-game-cards {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.unnamed-game-title strong {
+  overflow-wrap: anywhere;
+}
+
+.unnamed-game-cards {
+  display: flex;
+  gap: 3px 8px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.unnamed-game-actions {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.unnamed-game-actions a {
+  font-size: 0.8rem;
+}
+
+.unnamed-game-editor {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.unnamed-editor-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.unnamed-games-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 0.85rem;
+}
+
+.unnamed-games-pagination button,
+.unnamed-games-error button {
+  font: inherit;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.unnamed-games-pagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 650px) {
+  .unnamed-game-row {
+    grid-template-columns: 1fr;
+  }
+
+  .unnamed-game-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}

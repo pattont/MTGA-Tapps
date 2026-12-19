@@ -14,6 +14,10 @@
   --border: #303a45;
   --accent: #d7aa49;
   --accent-strong: #f0c66c;
+  --control-hover-border: var(--accent);
+  /* Resolve these at the theme root, before Review or Replay changes the page accent. */
+  --reason-border: var(--accent);
+  --reason-text: var(--accent-strong);
   --danger: #f28b82;
   --win-standard: #7bd88f;
   --win-colorblind: #6db3ff;
@@ -153,6 +157,17 @@ textarea {
   font: inherit;
 }
 
+/* Match the card search's 1px border. Paint directly over the existing edge
+   so the field keeps its size and native selects get the same focus on click. */
+:where(
+  textarea, select, input:not([type]),
+  input[type="text"], input[type="search"], input[type="password"],
+  input[type="url"], input[type="number"], input[type="date"]
+):focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 a {
   color: inherit;
 }
@@ -265,6 +280,19 @@ a {
     margin: -4px;
     padding: 4px;
   }
+
+  /* Let the deck links share the available height before the list scrolls.
+     Wrapped labels keep their full height. */
+  .app-layout:not(.app-layout-collapsed) .sidebar nav:has(a[href="#deck-combat"]) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app-layout:not(.app-layout-collapsed) .sidebar nav:has(a[href="#deck-combat"]) a {
+    flex: 0 1 35px;
+    padding-block: 1px;
+    font-size: 0.875rem;
+  }
 }
 
 .sidebar nav a {
@@ -353,7 +381,11 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
+
+.topbar-actions .card-search { min-width: 0; }
+.topbar-actions .topbar-icon-link { flex-shrink: 0; }
 
 /* Right-aligned page actions on a filter row (e.g. Buy on Paper, Copy Arena Deck). */
 .filter-bar-trailing {
@@ -559,14 +591,18 @@ a {
 }
 
 .filter-bar select:hover,
-.filter-bar select:focus-visible,
 .table-filter select:hover,
-.table-filter select:focus-visible,
+.table-filter input:hover,
+.opponents-section-toolbar input[type='search']:hover,
+.timeline-wrap .timeline-filter :is(input, select):hover,
+.deck-select-popup input:hover,
 .list-toolbar-actions select:hover,
-.list-toolbar-actions select:focus-visible,
 .filter-bar input[type="date"]:hover,
-.filter-bar input[type="date"]:focus-visible,
 .deck-select-trigger:hover,
+.version-picker select:hover {
+  border-color: var(--control-hover-border);
+}
+
 .deck-select-trigger:focus-visible {
   border-color: var(--accent);
 }
@@ -890,6 +926,10 @@ a.best-deck-name:focus-visible {
   padding-inline: 4px;
 }
 
+.overview-panel > .section-heading {
+  padding-inline: 4px;
+}
+
 .overview-panel .num { width: auto; min-width: 0; }
 
 .overview-panel .win-rate-cell {
@@ -916,6 +956,10 @@ a.best-deck-name:focus-visible {
 
 #habits .table-wrap {
   padding-inline: 0;
+}
+
+#habits .overview-panel > .section-heading {
+  padding-inline: 10px;
 }
 
 /* Leave room for the full time ranges beside the weekday table. */
@@ -988,6 +1032,11 @@ a.best-deck-name:focus-visible {
 .section-content > .metric-grid {
   margin-bottom: 0;
   padding: 12px 16px 16px;
+}
+
+/* Let both ranked grids use the same bottom padding. */
+.ranked-metric-grid + .section-heading {
+  margin-top: 0;
 }
 
 .setup-card {
@@ -1098,6 +1147,12 @@ a.best-deck-name:focus-visible {
   padding: 14px 18px;
 }
 
+.ranked-metric-grid .metric-card {
+  grid-template-areas:
+    'label icon'
+    'value icon';
+}
+
 .metric-card > span:not(.metric-card-icon) {
   grid-area: label;
 }
@@ -1193,7 +1248,7 @@ a.best-deck-name:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 12px 0;
+  padding: 12px 10px 0;
 }
 
 .section-heading-actions {
@@ -1248,7 +1303,7 @@ a.best-deck-name:focus-visible {
 }
 
 .section-content > .section-description {
-  margin: 4px 16px 0;
+  margin: 4px 10px 0;
 }
 
 .section-description {
@@ -1282,6 +1337,15 @@ a.best-deck-name:focus-visible {
 
 .trend-wrap {
   padding: 12px 16px 16px;
+}
+
+/* The trend controls and chart use a 16px inset. */
+:is(#trend, #deck-trend) > .section-heading {
+  padding-left: 16px;
+}
+
+:is(#trend, #deck-trend) > .section-content > .section-description {
+  margin-left: 16px;
 }
 
 .trend-layout {
@@ -2285,41 +2349,61 @@ a.opponent-grid-tile:hover {
 }
 
 .matchup-focus-names-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  column-gap: 24px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .matchup-focus-names-item {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9ch 13ch 80px;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 8px;
   min-width: 0;
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel-strong);
+  min-height: 40px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
   font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Whole words in a narrow page: the pill wraps its parts instead of the name its letters. */
 .matchup-focus-names-name {
+  color: var(--accent-strong);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  overflow-wrap: break-word;
-  color: var(--text);
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
+.matchup-focus-names-name:hover { text-decoration: underline; }
+.matchup-focus-names-name .color-pips { flex: none; }
+.matchup-focus-names-item .deck-name-change { justify-self: end; }
 .matchup-focus-names-games {
   color: var(--muted);
   font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
+  text-align: right;
   white-space: nowrap;
+}
+
+.matchup-variant-result {
+  display: grid;
+  grid-template-columns: 1fr 7ch;
+  gap: 4px;
+  white-space: nowrap;
+  text-align: right;
+}
+
+@container (max-width: 500px) {
+  .matchup-focus-names-item { grid-template-columns: 1fr 1fr auto; }
+  .matchup-focus-names-name { grid-column: 1 / -1; }
+  .matchup-focus-names-games { text-align: left; }
+  .matchup-variant-result { display: flex; gap: 12px; }
 }
 
 .matchup-focus-meta {
@@ -2529,7 +2613,6 @@ a.opponent-grid-tile:hover {
 }
 
 .matchup-card-rate {
-  color: var(--text);
   font-size: 1.45rem;
   font-weight: 700;
   line-height: 1.15;
@@ -2568,7 +2651,7 @@ a.opponent-grid-tile:hover {
 
 /* Two classes: .win-rate-track comes later and would set its own width. */
 .matchup-focus .matchup-card-bar {
-  width: min(100%, 220px);
+  width: 100%;
   margin-top: 5px;
 }
 
@@ -3583,7 +3666,7 @@ a.opponent-grid-tile:hover {
   min-height: 58px;
   margin-top: 10px;
   padding: 8px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -3991,7 +4074,7 @@ a.opponent-grid-tile:hover {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 12px;
-  padding: 12px 16px 0;
+  padding: 6px 16px 12px;
 }
 
 /* The look of .metric-card, as a link to its deck's page. */
@@ -4138,7 +4221,8 @@ a.opponent-grid-tile:hover {
 }
 
 .opponents-section-toolbar input[type='search'] {
-  flex: 0 1 280px;
+  flex: 1 1 180px;
+  max-width: 320px;
   min-width: 0;
   min-height: 36px;
   padding: 0 10px;
@@ -5049,8 +5133,8 @@ tbody tr:hover {
 
   .topbar-actions {
     width: 100%;
-    align-items: stretch;
-    flex-direction: column;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .card-search {
@@ -5455,7 +5539,6 @@ tbody tr:hover {
   color: var(--text);
   font: inherit;
 }
-.version-picker select:hover, .version-picker select:focus-visible { border-color: var(--accent); }
 .version-note { margin: 0 16px 12px; color: var(--muted); font-size: 0.82rem; }
 .version-marker { color: var(--muted); }
 .version-baseline > td { background: color-mix(in srgb, var(--accent-strong) 9%, transparent); }
@@ -5538,11 +5621,7 @@ tbody tr:hover {
   color: var(--draw);
 }
 
-/* Restored focus indicators (WCAG 2.4.7): color changes alone are not enough.
-   Bordered form controls (card search, filter selects/dates, table-filter
-   search inputs) are deliberately NOT in this list: they already paint a
-   full accent border on focus, and stacking the outline on top doubles the
-   gold ring. */
+/* Links and other controls use an outer ring. Fields use the edge above. */
 .sidebar nav a:focus-visible,
 .card-search-results > a:focus-visible,
 .topbar-icon-link:focus-visible,
@@ -5691,12 +5770,6 @@ tbody tr:hover {
   background: var(--surface);
   color: var(--text);
   font-weight: 400;
-}
-
-.annotation-note:focus-visible,
-.annotation-tags:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .annotation-status {
@@ -8537,9 +8610,9 @@ a.match-game-pill:hover {
 }
 
 @media (max-width: 980px) {
-  /* Keep the expanded navigation above Deck Finder on narrow screens. The
-     later desktop sidebar sizing otherwise overrides the shared breakpoint. */
-  .app-layout:not(.app-layout-collapsed):has(.deckfinder-page) {
+  /* Keep expanded navigation above Deck Finder and Settings on narrow screens.
+     The desktop sidebar sizing otherwise overrides the shared breakpoint. */
+  .app-layout:not(.app-layout-collapsed):has(.deckfinder-page, #settings-tracker) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -9112,6 +9185,10 @@ a.match-game-pill:hover {
   margin-top: 0;
 }
 
+#settings-post-game-review {
+  padding-bottom: 12px;
+}
+
 .settings-grid-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -9213,6 +9290,41 @@ a.match-game-pill:hover {
   align-items: center;
   margin: 8px 16px 14px;
 }
+
+.ai-spending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  margin: 0 16px 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.ai-spending > div:last-child { flex: 1 1 380px; }
+.ai-spending label { font-weight: 600; }
+.ai-spending-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.ai-spending input {
+  width: 100px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+}
+.ai-spending [role='alert'] { color: var(--danger); }
+.ai-deck-preview {
+  border-left: 3px solid var(--ai);
+  padding-left: 12px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ai-deck-preview strong { color: var(--ai); }
+.ai-spending p, .ai-deck-preview p { color: var(--muted); margin: 2px 0 0; }
 
 .settings-ai-master-text {
   display: grid;
@@ -9454,6 +9566,45 @@ a.match-game-pill:hover {
   /* Three across down to a 470px card. */
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 14px 12px;
+}
+
+/* Firefox's default textarea width can exceed a creator column. */
+.settings-creators-form textarea {
+  min-width: 0;
+  width: 100%;
+}
+
+.settings-creators-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-crafting {
+  flex: 1 1 240px;
+}
+
+.settings-crafting-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 4px;
+}
+
+.settings-creators-footer .deck-export-button {
+  margin-left: auto;
+}
+
+@container (max-width: 420px) {
+  .settings-creators-form .feature-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* Status tag beside a section title (Settings): readable while collapsed. */
@@ -10485,6 +10636,7 @@ a.settings-link-button {
 }
 
 .live-feed .timeline-wrap {
+  container: live-feed / inline-size;
   padding: 0;
 }
 
@@ -10538,7 +10690,32 @@ a.settings-link-button {
 }
 
 .live-feed .timeline-filter input {
-  flex: 0 1 200px;
+  flex: 1 1 120px;
+  max-width: 200px;
+}
+
+.live-feed .timeline-filter:has(.live-bookmarks) :is(input, select) {
+  height: 32px;
+}
+
+.live-feed .timeline-filter:has(.live-bookmarks) .timeline-count {
+  margin-left: 0;
+}
+
+/* Keep the count beside the bookmark controls when they need a second row. */
+@container live-feed (min-width: 425px) and (max-width: 735px) {
+  .live-feed .timeline-filter:has(.live-bookmarks) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .live-feed .timeline-filter:has(.live-bookmarks) input {
+    max-width: none;
+  }
+
+  .live-feed .live-bookmarks {
+    grid-column: 2 / -1;
+  }
 }
 
 .live-feed-empty {
@@ -11474,7 +11651,7 @@ a.sidebar-deck-finder {
 .deck-manager-collection-toolbar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
 .deck-manager-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
 .deck-manager-tabs, .deck-manager-collection-actions { margin: 0; flex-shrink: 0; }
-.deck-manager-collection-actions { margin-left: auto; }
+.deck-manager-collection-actions { margin-left: auto; max-width: 100%; }
 .deck-manager-toolbar button, .deck-manager-heading-actions button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   padding: 10px 13px; border: 1px solid var(--border); border-radius: 8px;
@@ -11523,8 +11700,8 @@ a.sidebar-deck-finder {
 .deck-manager-modal input, .deck-manager-modal textarea, .deck-manager-modal select { display: block; width: 100%; margin: 8px 0; }
 .deck-manager-modal textarea { resize: vertical; }
 .deck-manager-import > label > textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height: 1.6; }
-/* Wide enough for a tile's record table beside its status pills. */
-.deck-manager-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 16px; }
+/* Leave room for three full records at 1366px, four at the widest dashboard size. */
+.deck-manager-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 342px), 1fr)); gap: 16px; }
 .deck-manager-beta { padding: 1px 8px; border: 1px solid var(--deck-manager-accent); border-radius: 999px; color: var(--deck-manager-accent); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 /* One status panel: what Deck Manager last learned from Arena, what runs, the last result. */
 .deck-manager-status { --status-tone: var(--muted); display: grid; gap: 10px; margin: 0 0 20px; padding: 12px 16px; border: 1px solid var(--border); border-left: 4px solid var(--status-tone); border-radius: 10px; background: var(--panel); }
@@ -11547,7 +11724,8 @@ a.sidebar-deck-finder {
 .deck-manager-status-dismiss:hover, .deck-manager-status-dismiss:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .deck-manager-action-divider { align-self: stretch; width: 1px; margin: 4px 2px; background: var(--border); }
 .deck-manager-tile-wrapper {
-  position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 10px;
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto;
+  container-type: inline-size; min-width: 0; border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface); transition: border-color 120ms ease, background 120ms ease;
 }
 .deck-manager-tile-select { position: absolute; z-index: 1; top: 0; right: 0; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; border-radius: 8px; }
@@ -11558,28 +11736,45 @@ a.sidebar-deck-finder {
 .deck-manager-tile-check:focus-visible { outline: 2px solid var(--deck-manager-accent); outline-offset: 2px; }
 .deck-manager-tile-wrapper:has(input:checked) { border-color: var(--deck-manager-accent); }
 .deck-manager-tile {
-  display: flex; flex: 1; align-items: center; gap: 12px; min-height: 108px; box-sizing: border-box; padding: 10px 54px 4px 10px;
+  display: flex; flex: 1; align-items: center; gap: 12px; min-height: 108px; box-sizing: border-box; padding: 10px 6px 4px 10px;
   text-align: left; width: 100%; min-width: 0; border: 0; border-radius: 10px;
   background: transparent; color: var(--text); font: inherit; cursor: pointer;
 }
-/* The card is the wrapper: the deck button fills its top, the footer its bottom. */
+/* Keep status labels below the selection controls and give the record the full last line. */
 .deck-manager-tile:focus-visible { outline: 2px solid var(--deck-manager-accent); outline-offset: -2px; }
-.deck-manager-tile-footer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px; min-height: 40px; box-sizing: border-box; padding: 0 10px 8px; cursor: pointer; }
+.deck-manager-tile-footer { grid-column: 1 / -1; display: flex; align-items: center; padding: 4px 10px 8px; cursor: pointer; }
+.deck-manager-tile-wrapper > .deck-manager-status-pills {
+  grid-area: 1 / 2; align-self: end; flex-direction: column; margin: 44px 10px 10px 0;
+}
 .deck-manager-tile-wrapper:has(.deck-manager-tile:hover, .deck-manager-tile-footer:hover) { border-color: var(--deck-manager-accent); background: color-mix(in srgb, var(--deck-manager-accent) 7%, var(--surface)); }
 .deck-manager-tile .deck-visual { width: 76px; height: 76px; flex: 0 0 76px; }
 .deck-manager-tile-text { min-width: 0; }
 .deck-manager-tile-art { position: relative; display: flex; flex: 0 0 76px; }
 /* The deck's colors sit under its format, beside the artwork. */
-.deck-manager-tile-text .color-pips { display: flex; width: max-content; margin-top: 7px; }
+.deck-manager-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
+.deck-manager-identity:empty { display: none; }
+.deck-manager-identity .color-pips { display: flex; width: max-content; }
+.deck-manager-commanders { min-width: 0; font-size: .82rem; color: var(--accent-strong); overflow-wrap: anywhere; }
 .deck-manager-tile strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 0.95rem; line-height: 1.35; }
 .deck-manager-tile small { display: block; margin-top: 5px; color: var(--muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Pills sit at the footer's right, wrapping below the record when space runs out. */
+@container (max-width: 380px) {
+  .deck-manager-tile .deck-visual { width: 60px; height: 60px; flex-basis: 60px; }
+  .deck-manager-tile-art { flex-basis: 60px; }
+  .deck-manager-tile small { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+  .deck-manager-tile-wrapper > .deck-manager-status-pills { max-width: 82px; }
+  .deck-manager-tile-wrapper .deck-manager-status-pill { padding-inline: 6px; white-space: normal; }
+}
+@container (max-width: 325px) {
+  .deck-manager-tile-footer .deck-record { font-size: .74rem; }
+  .deck-manager-tile-footer .deck-record-label { font-size: .6rem; }
+}
 .deck-manager-status-pills { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: 6px; margin-left: auto; }
-/* Bottom left of a tile: the deck's record (hover for details); pills stay on the right. */
 /* A deck's record (DeckRecordBadge): a small table, headings above values,
    columns split by thin lines. Tiles, deck dialogs and Compare share it. */
 .deck-record { display: flex; align-items: stretch; color: var(--muted); font-size: 0.8rem; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
 .deck-record-column { display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
+.deck-manager-tile-footer .deck-record { flex-wrap: wrap; row-gap: 5px; }
+.deck-manager-tile-footer :where(.deck-record-column) { padding-inline: 5px; }
 .deck-record-column:first-child { padding-left: 0; }
 .deck-record-column:last-child { padding-right: 0; }
 .deck-record-column + .deck-record-column { border-left: 1px solid var(--border); }
@@ -11599,16 +11794,17 @@ a.sidebar-deck-finder {
 .deck-compare-deck-text .deck-record { margin-top: 4px; }
 .deck-compare-b .deck-record { justify-content: flex-end; }
 .deck-manager-status-pill { --deck-status: var(--muted); flex-shrink: 0; padding: 3px 8px; min-height: 24px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--deck-status) 55%, var(--border)); background: color-mix(in srgb, var(--deck-status) 12%, var(--surface)); color: var(--deck-status); font: inherit; font-size: 0.68rem; line-height: 1.3; cursor: pointer; }
-.deck-manager-status-pill:hover, .deck-manager-status-pill:focus-visible { border-color: var(--deck-status); background: color-mix(in srgb, var(--deck-status) 22%, var(--surface)); }
+span.deck-manager-status-pill { display: inline-flex; align-items: center; box-sizing: border-box; cursor: default; }
+button.deck-manager-status-pill:hover, button.deck-manager-status-pill:focus-visible { border-color: var(--deck-status); background: color-mix(in srgb, var(--deck-status) 22%, var(--surface)); }
 .deck-manager-status-arena, .deck-manager-status-backed { --deck-status: #80dba9; }
 .deck-manager-status-collection { --deck-status: var(--deck-manager-accent); }
 .deck-manager-status-native { --deck-status: #8ccaff; }
 .deck-manager-status-list { --deck-status: #c9b0ff; }
-.deck-manager-status-unbacked { --deck-status: #e5bb69; }
+.deck-manager-status-unbacked, .deck-manager-status-changed { --deck-status: #e5bb69; }
 :root[data-theme="light"] .deck-manager-status-arena, :root[data-theme="light"] .deck-manager-status-backed { --deck-status: #126b36; }
 :root[data-theme="light"] .deck-manager-status-native { --deck-status: #195bb0; }
 :root[data-theme="light"] .deck-manager-status-list { --deck-status: #7041a0; }
-:root[data-theme="light"] .deck-manager-status-unbacked { --deck-status: #7c5800; }
+:root[data-theme="light"] .deck-manager-status-unbacked, :root[data-theme="light"] .deck-manager-status-changed { --deck-status: #7c5800; }
 .deck-manager-modal {
   box-sizing: border-box; width: min(760px, calc(100% - 40px)); max-height: calc(100dvh - 48px);
   overflow-y: auto; overscroll-behavior: contain; padding: 24px; border: 1px solid var(--border); border-radius: 14px;
@@ -11649,7 +11845,7 @@ a.sidebar-deck-finder {
   .app-layout-collapsed:has(.deck-manager-collection) { grid-template-columns: 46px minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .app-layout:has(.deck-manager-collection) .topbar { flex-direction: row; align-items: center; }
+  .app-layout:has(.deck-manager-collection) .topbar { flex-flow: row wrap; align-items: center; }
   .app-layout:has(.deck-manager-collection) .topbar-actions { flex-direction: row; width: auto; }
   .app-layout:has(.deck-manager-collection) .card-search { display: none; }
   .deck-manager-tabs { flex-wrap: wrap; flex-shrink: 1; }
@@ -11661,10 +11857,8 @@ a.sidebar-deck-finder {
 .deck-manager-tile-wrapper:has(.deck-manager-tile-favorite) { border-color: #e2b64a; box-shadow: inset 0 0 0 1px color-mix(in srgb, #e2b64a 45%, transparent); background: color-mix(in srgb, #e2b64a 6%, var(--panel)); }
 .deck-manager-tile-wrapper:has(.deck-manager-tile-favorite):has(input:checked) { border-color: var(--deck-manager-accent); }
 .deck-manager-favorite-star { flex: none; margin-right: 6px; color: #e2b64a; fill: #e2b64a; vertical-align: -1px; }
-/* The tile's star sits under its checkbox, in the same right-hand column. */
 /* The star sits left of the checkbox; Arena tiles keep their text clear of both. */
-/* Only the name is level with the star; the lines below use the full width. */
-.deck-manager-arena-tile strong { margin-right: 28px; }
+.deck-manager-tile-wrapper:has(.deck-manager-arena-tile) > .deck-manager-status-pills { min-width: 72px; }
 .deck-manager-tile-favorite-toggle { position: absolute; z-index: 1; top: 0; right: 44px; display: flex; align-items: center; justify-content: center; width: 36px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .deck-manager-tile-favorite-toggle:hover:not(:disabled), .deck-manager-tile-favorite-toggle:focus-visible { background: color-mix(in srgb, #e2b64a 14%, var(--surface)); color: #e2b64a; }
 .deck-manager-tile-favorite-toggle:disabled { cursor: default; opacity: 0.55; }
@@ -11690,7 +11884,7 @@ a.sidebar-deck-finder {
 .deck-manager-group-toggle svg { transition: transform .15s; }
 .deck-manager-group-toggle .is-collapsed { transform: rotate(-90deg); }
 .deck-manager-group-heading .deck-manager-delete-quiet { color: #f58b80; }
-.deck-manager-group-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 1rem; }
+.deck-manager-group-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 342px), 1fr)); gap: 1rem; }
 .deck-manager-group-decks .empty-state { grid-column: 1 / -1; }
 .deck-transfer-progress { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .5rem .75rem; padding: 1rem; margin: 1rem 0; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
 .deck-transfer-progress span { grid-column: 1 / -1; }
@@ -11728,6 +11922,8 @@ a.sidebar-deck-finder {
 .deck-detail-secondary .deck-detail-trash:hover:not(:disabled) { border-color: #f58b80; }
 .deck-detail-note { margin: -6px 0 0; color: var(--deck-manager-accent); font-size: 0.85rem; }
 .deck-detail-lists { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: 16px 28px; align-items: start; }
+.deck-detail-commander { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); }
+.deck-commander-picture { display: block; width: min(100%, 240px); height: auto; margin: 10px auto 6px; border-radius: 5%; }
 .deck-detail-lists-single { grid-template-columns: minmax(0, 1fr); }
 .deck-detail-side { display: flex; flex-direction: column; gap: 16px; }
 .deck-detail-section h4 { display: flex; justify-content: space-between; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -11764,33 +11960,18 @@ a.sidebar-deck-finder {
 .deck-detail-notes summary::-webkit-details-marker { display: none; }
 .deck-detail-notes summary svg { color: var(--muted); transform: rotate(-90deg); transition: transform .15s; }
 .deck-detail-notes[open] summary svg { transform: none; }
-.deck-detail-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 4px; }
-/* Open, the tag field below shows them. */
-.deck-detail-notes[open] summary .deck-detail-tags { display: none; }
-.deck-detail-tags span { padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
-/* Notes take the full width; tags and the save buttons share the row below. */
 .deck-detail-notes-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
-.deck-detail-notes-body label, .deck-detail-field-label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.78rem; font-weight: 600; }
-.deck-detail-tags-row { display: flex; align-items: flex-end; gap: 12px; }
-.deck-detail-tags-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.tag-input {
-  box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px;
-  padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: text;
+.deck-detail-notes-body label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.78rem; font-weight: 600; }
+.deck-manager-modal .deck-detail-notes-body textarea { margin: 0; }
+.deck-manager-modal.deck-unsaved { width: min(550px, calc(100% - 32px)); }
+.deck-unsaved h3 { margin: 0; font-size: 1.15rem; }
+.deck-unsaved p { line-height: 1.5; overflow-wrap: anywhere; }
+.deck-unsaved #deck-unsaved-message { color: var(--muted); margin: 10px 0 20px; }
+.deck-unsaved strong { color: var(--text); }
+.deck-unsaved .deck-manager-toolbar { margin: 0; justify-content: flex-end; }
+@media (max-width: 560px) {
+  .deck-unsaved .deck-manager-toolbar { flex-direction: column; align-items: stretch; }
 }
-.tag-input:focus-within { border-color: var(--deck-manager-accent); }
-.deck-manager-modal .tag-input input {
-  flex: 1 1 140px; width: auto; min-width: 0; margin: 0; padding: 4px; border: 0; background: transparent; outline: none;
-}
-.tag-input-chip {
-  display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border: 1px solid var(--border);
-  border-radius: 999px; background: color-mix(in srgb, var(--deck-manager-accent) 12%, transparent); font-size: 0.8rem; font-weight: 500;
-}
-.tag-input-chip button {
-  display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
-  background: transparent; color: var(--muted); cursor: pointer;
-}
-.tag-input-chip button:hover:not(:disabled), .tag-input-chip button:focus-visible { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
-.deck-manager-modal .deck-detail-notes-body input, .deck-manager-modal .deck-detail-notes-body textarea { margin: 0; }
 
 
 /* Top of Deck Manager: tabs with a compact Arena status, then one bar that
@@ -11808,16 +11989,30 @@ a.sidebar-deck-finder {
 .deck-manager-search-field { position: relative; display: flex; flex: 1 1 220px; align-items: center; min-width: 200px; max-width: 340px; }
 .deck-manager-search-field svg { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
 .deck-manager-search-field input { box-sizing: border-box; width: 100%; text-overflow: ellipsis; padding: 10px 12px 10px 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 0.9rem; }
-.deck-manager-search-field input:focus-visible { outline: 2px solid var(--deck-manager-accent); outline-offset: 1px; }
 .deck-manager-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; padding-left: 20px; }
 .deck-manager-bar-selecting .deck-manager-bar-actions { margin-left: 0; padding-left: 0; }
 .deck-manager-selected-count { margin: 0 2px 0 4px; font-size: 0.95rem; white-space: nowrap; }
 .deck-manager-toolbar .deck-manager-select-button { padding: 8px 6px; border-color: transparent; background: transparent; color: var(--deck-manager-accent); font-weight: 600; }
 .deck-manager-toolbar .deck-manager-select-button:hover:not(:disabled) { border-color: transparent; text-decoration: underline; }
 .deck-manager-toolbar .deck-manager-clear { width: 34px; height: 34px; border-radius: 50%; }
-.deck-manager-help-list { margin: 0; padding-left: 20px; color: var(--muted); font-size: 0.92rem; line-height: 1.65; }
-.deck-manager-help-list li + li { margin-top: 8px; }
-.deck-manager-help-list strong { color: var(--text); font-weight: 600; }
+.deck-manager-modal.deck-manager-help-modal { width: min(880px, calc(100% - 32px)); }
+.deck-manager-help-modal .deck-manager-modal-heading { margin-bottom: 12px; }
+.deck-manager-help { display: grid; gap: 10px; color: var(--muted); font-size: 0.92rem; line-height: 1.5; text-wrap: pretty; }
+.deck-manager-help p, .deck-manager-help dl, .deck-manager-help dd, .deck-manager-help ol { margin: 0; }
+.deck-manager-help-intro, .deck-manager-help b, .deck-manager-help dt { color: var(--text); }
+.deck-manager-help-intro { font-size: 1rem; }
+.deck-manager-help h4 { margin: 6px 0 0; font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--deck-manager-accent); }
+.deck-manager-help dl { border: 1px solid var(--border); border-radius: 10px; }
+.deck-manager-help dl > div { display: grid; grid-template-columns: 122px 1fr; gap: 12px; padding: 9px 14px; }
+.deck-manager-help dl > div + div { border-top: 1px solid var(--border); }
+.deck-manager-help dt, .deck-manager-help b { font-weight: 600; }
+.deck-manager-help ol { padding-left: 22px; }
+.deck-manager-help li + li { margin-top: 7px; }
+.deck-manager-help li::marker { color: var(--deck-manager-accent); font-weight: 700; }
+.deck-manager-help-foot { padding-top: 10px; border-top: 1px solid var(--border); }
+@media (max-width: 640px) {
+  .deck-manager-help dl > div { grid-template-columns: 1fr; gap: 3px; }
+}
 @media (max-width: 640px) {
   .deck-manager-search-field { flex-basis: 100%; max-width: none; }
   .deck-manager-bar .deck-manager-status-filter { flex: 1; max-width: none; }
@@ -11916,7 +12111,6 @@ a.sidebar-deck-finder {
 .deck-detail-notes-actions .deck-manager-add:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 760px) {
   .deck-detail-lists { grid-template-columns: minmax(0, 1fr); }
-  .deck-detail-tags-row { flex-direction: column; align-items: stretch; }
   .deck-detail-secondary { margin-left: 0; }
   .deck-manager-modal .deck-detail-controls select { min-width: 0; width: 100%; }
   .deck-detail-controls label { flex: 1 1 100%; }
@@ -12150,23 +12344,48 @@ a.sidebar-deck-finder {
 }
 
 /* Replay list page (#/replay). */
+@media (min-width: 900px) and (max-width: 980px) {
+  /* Leave room for the Replay title and Beta badge beside the global search. */
+  .replay-list-main .card-search { width: 34vw; }
+  .replay-list-main .card-search input::placeholder { font-size: 0.85rem; }
+}
+
+.replay-list-page {
+  --accent: var(--replay);
+  --accent-strong: color-mix(in srgb, var(--replay) 80%, var(--text));
+  --control-hover-border: var(--replay);
+  --nav-active-bg: color-mix(in srgb, var(--replay) 16%, var(--panel-strong));
+  --row-hover-bg: color-mix(in srgb, var(--replay) 10%, var(--panel-strong));
+}
+
 .replay-list-intro {
-  margin: 14px 16px 10px;
+  margin: 14px 16px 16px;
   color: var(--muted);
   font-size: 0.9rem;
 }
 
-.replay-list-controls {
+.replay-list-controls,
+.replay-color-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin: 8px 16px 4px;
+  gap: 12px 16px;
 }
 
-.replay-list-controls input {
-  flex: 0 1 170px;
+.replay-list-controls {
+  margin: 0 16px 4px;
+}
+
+/* Keep the wider popup inside the panel when the pickers end the row. */
+.replay-color-filter + .replay-color-filter .color-select-popup {
+  left: auto;
+  right: 0;
+}
+
+.replay-list-controls > input {
+  flex: 1 1 150px;
   min-width: 150px;
+  max-width: 240px;
   min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -12176,28 +12395,50 @@ a.sidebar-deck-finder {
   font: inherit;
 }
 
-.replay-list-controls input:focus {
+.replay-list-page input:is(:hover, :focus),
+.replay-list-controls .deck-select-trigger[aria-expanded='true'],
+.replay-list-controls .filter-clear:hover {
   border-color: var(--replay);
-  outline: none;
+}
+
+.replay-list-controls .deck-select-trigger:focus-visible {
+  outline: 1px solid var(--replay);
+  outline-offset: -1px;
+}
+
+.replay-list-controls .deck-select-option:not(.deck-select-option-active):is(:hover, :focus-visible),
+.replay-result-switch button[aria-pressed='false']:is(:hover, :focus-visible) {
+  background: var(--row-hover-bg);
+  color: var(--text);
+}
+
+.replay-list-page .list-toolbar {
+  padding-bottom: 12px;
+}
+
+.replay-list-page .quick-filter:hover {
+  border-color: var(--replay);
+  background: var(--row-hover-bg);
 }
 
 .replay-list-table tbody tr {
   cursor: pointer;
 }
 
-.replay-list-table tbody tr:hover,
 .replay-list-table tbody tr:focus-visible {
-  background: color-mix(in srgb, var(--replay) 8%, var(--panel-strong));
-}
-
-.replay-list-table tbody tr:focus-visible {
+  background: var(--row-hover-bg);
   outline: 2px solid var(--replay);
   outline-offset: -2px;
 }
 
 .replay-list-table tbody tr.replay-row-unavailable {
+  --row-hover-bg: transparent;
   cursor: default;
   color: var(--muted);
+}
+
+.replay-list-table .replay-row-unavailable:nth-child(even) {
+  --row-hover-bg: var(--row-alt-bg);
 }
 
 .replay-list-table td.replay-cell-deck {
@@ -12217,7 +12458,6 @@ a.sidebar-deck-finder {
 /* The color picker (components/ColorSelect): the deck picker's button and list,
    each choice with its mana symbols, name and games. */
 .color-select .deck-select-trigger { width: 184px; max-width: 100%; min-width: 0; justify-content: space-between; }
-.replay-color-filter .color-select .deck-select-trigger:hover, .replay-color-filter .color-select .deck-select-trigger:focus-visible { border-color: var(--replay); }
 /* The Overview's Decks row: the search box gives up room so search, sort and
    colors stay on one line beside the wildcards. */
 .table-filter-controls:has(.color-select) > input[type='search'] { flex-basis: 200px; }
@@ -12232,8 +12472,15 @@ a.sidebar-deck-finder {
 /* One highlight for the bar's search box and four dropdowns: an orange edge under
    the pointer, an orange ring while one is focused or open (never the browser's blue). */
 .deck-manager-bar .deck-manager-search-field input:hover:not(:disabled), .deck-manager-bar .deck-manager-status-filter:hover:not(:disabled), .deck-manager-bar .color-select .deck-select-trigger:hover:not(:disabled) { border-color: var(--deck-manager-accent); }
-.deck-manager-bar .deck-manager-status-filter:focus-visible, .deck-manager-bar .color-select .deck-select-trigger:focus-visible, .deck-manager-bar .color-select .deck-select-trigger[aria-expanded='true'] { outline: 2px solid var(--deck-manager-accent); outline-offset: 1px; }
-.deck-manager-bar .color-select-popup input:focus-visible { border-color: var(--deck-manager-accent); }
+.deck-manager-bar .deck-manager-search-field input:focus-visible,
+.deck-manager-bar .color-select-popup input:focus-visible,
+.deck-cleanup-options select:focus-visible,
+.deck-manager-bar .deck-manager-status-filter:focus-visible,
+.deck-manager-bar .color-select .deck-select-trigger:focus-visible,
+.deck-manager-bar .color-select .deck-select-trigger[aria-expanded='true'] {
+  border-color: var(--deck-manager-accent); outline: 2px solid var(--deck-manager-accent); outline-offset: -2px; box-shadow: none;
+}
+
 .deck-manager-bar .color-select .deck-select-trigger:disabled { cursor: default; opacity: 0.6; }
 /* Its arrow is the selects' own (the rule under "Every dropdown draws its own arrow"). */
 .deck-manager-bar .color-select .deck-select-caret {
@@ -12943,7 +13190,6 @@ a.sidebar-deck-finder {
     gap: 2px;
   }
 
-  /* 5px: the deck page's list (with Matchups) fits an 800 px window in Firefox. */
   .sidebar nav a {
     padding: 5px 10px;
   }
@@ -14710,6 +14956,7 @@ select:not([multiple]):not([size]) {
 }
 
 .so-takeaways {
+  --step-size: 22px;
   display: grid;
   gap: 9px;
   margin: 0;
@@ -14720,7 +14967,7 @@ select:not([multiple]):not([size]) {
 
 .so-takeaways li {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: var(--step-size) minmax(0, 1fr);
   gap: 8px;
   font-size: 0.85rem;
 }
@@ -14730,8 +14977,8 @@ select:not([multiple]):not([size]) {
   counter-increment: so-takeaway;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--step-size);
+  height: var(--step-size);
   border-radius: 50%;
   background: color-mix(in srgb, var(--ai) 18%, var(--panel));
   color: var(--ai);
@@ -14812,20 +15059,37 @@ select:not([multiple]):not([size]) {
 }
 
 /* ---------- AI Coach on your losses (deck and matchup pages) ---------- */
+:is(#deck-losses-review, #matchup-losses-review) > .section-heading {
+  flex-wrap: wrap;
+  padding-inline: 16px;
+  row-gap: 8px;
+}
+
+:is(#deck-losses-review, #matchup-losses-review) .section-heading-actions {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
 /* Nothing in a section touches its box: every state of the body sits in this. */
 .lr-wrap {
+  container: losses / inline-size;
   padding: 8px 16px 16px;
 }
 
 .lr-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  overflow-wrap: anywhere;
 }
 
 .lr-desc {
   margin: 0;
   color: var(--muted);
   font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .lr-desc b {
@@ -14847,9 +15111,20 @@ select:not([multiple]):not([size]) {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  min-width: 0;
+}
+
+.lr-controls .so-button-small {
+  min-height: 30px;
+  white-space: normal;
+}
+
+.lr-select {
+  min-width: 0;
 }
 
 .lr-select select {
+  max-width: 100%;
   min-height: 30px;
   padding: 4px 28px 4px 10px;
   border: 1px solid var(--border);
@@ -14869,6 +15144,7 @@ select:not([multiple]):not([size]) {
 
 .lr-chip {
   display: grid;
+  grid-template-rows: auto 1fr;
   gap: 4px;
   align-content: start;
   min-width: 0;
@@ -14878,7 +15154,7 @@ select:not([multiple]):not([size]) {
   background: var(--panel);
   color: var(--text);
   text-decoration: none;
-  transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .lr-chip:hover,
@@ -14886,11 +15162,12 @@ select:not([multiple]):not([size]) {
   border-color: color-mix(in srgb, var(--text) 35%, var(--border));
 }
 
-.lr-chip-dim {
-  opacity: 0.32;
+.lr-chip-dim:not(:hover, :focus-visible) {
+  color: var(--muted);
 }
 
 .lr-chip-hot {
+  background: color-mix(in srgb, var(--ai) 6%, var(--panel));
   border-color: color-mix(in srgb, var(--ai) 70%, var(--border));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent);
 }
@@ -14921,7 +15198,6 @@ select:not([multiple]):not([size]) {
 
 .lr-chip-opp {
   display: -webkit-box;
-  min-height: 2.4em;
   overflow: hidden;
   font-size: 0.72rem;
   font-weight: 700;
@@ -14983,6 +15259,8 @@ select:not([multiple]):not([size]) {
 }
 
 .lr-verdict .so-verdict-text {
+  max-width: none;
+  text-wrap: pretty;
   font-size: 1.02rem;
 }
 
@@ -14997,7 +15275,12 @@ select:not([multiple]):not([size]) {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
+  line-height: 1.45;
   outline: none;
+}
+
+.lr-pattern:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .lr-pattern-on {
@@ -15074,8 +15357,19 @@ select:not([multiple]):not([size]) {
 }
 
 .lr-luck-text p {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lr-luck-text p + .so-label {
+  margin: 12px 0 8px;
+}
+
+/* Center the number on the first line even if a step wraps. */
+.lr-luck-text .so-takeaways li {
+  align-items: start;
+  line-height: var(--step-size);
 }
 
 .lr-luck-label {
@@ -15118,16 +15412,20 @@ select:not([multiple]):not([size]) {
   margin: 0;
 }
 
-@media (max-width: 1100px) {
+@container losses (max-width: 1160px) {
   .lr-strip {
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
   }
 }
 
-@media (max-width: 900px) {
+@container losses (max-width: 720px) {
   .lr-patterns,
   .lr-luck {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lr-chart {
+    justify-self: center;
   }
 }
 
@@ -15138,10 +15436,54 @@ select:not([multiple]):not([size]) {
 .review-page {
   container-name: review;
   container-type: inline-size;
+  --control-hover-border: var(--review);
+  --review-hover: color-mix(in srgb, var(--review) 12%, transparent);
   /* The page keeps the cards still itself when the stuck filter row changes
      height (ReviewPage's useStickyFilters); the browser's own scroll
      anchoring would correct a second time. */
   overflow-anchor: none;
+}
+
+/* Use the launcher's violet for navigation. Keep the accent local to these
+   controls so picked reasons, notes, and Share retain their gold. */
+.review-page :is(.filter-bar, .review-order, .review-tabs, .review-period-switch) {
+  --accent: var(--review);
+  --accent-strong: var(--review);
+  --nav-active-bg: color-mix(in srgb, var(--review) 18%, var(--panel-strong));
+  --row-hover-bg: var(--review-hover);
+}
+
+.review-page .deck-select-trigger:is(:focus-visible, [aria-expanded='true']),
+.review-page .review-order select:hover,
+.review-page .filter-clear:hover,
+.review-page .section-collapse-button:hover {
+  border-color: var(--review);
+}
+
+.review-page .deck-select-trigger:focus-visible {
+  outline: 1px solid var(--review);
+  outline-offset: -1px;
+}
+
+.review-page .review-period-switch button:focus-visible {
+  outline-offset: -2px;
+}
+
+.review-page .deck-select-option:not(.deck-select-option-active):is(:hover, :focus-visible),
+.review-page .section-collapse-button:hover,
+.review-filter-pill button:hover {
+  background: var(--review-hover);
+}
+
+.review-page :is(.review-link, .review-link-button, .review-top-opp-name,
+  .review-filter-pill button, .section-collapse-button):hover {
+  color: var(--review);
+}
+
+.review-page :is(.review-link, .review-link-button, .review-top-opp-name,
+  .review-tags-note-link, .review-filter-pill button, .section-collapse-button,
+  .review-row, .review-button, .review-pill:not(.review-pill-share)):focus-visible {
+  outline-color: var(--review);
 }
 
 .review-intro {
@@ -15246,7 +15588,7 @@ select:not([multiple]):not([size]) {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--accent-strong);
+  color: var(--review);
   font: inherit;
   font-size: 0.84rem;
   font-weight: 650;
@@ -15259,7 +15601,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-select-clear:focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--review);
   outline-offset: 1px;
 }
 
@@ -15311,14 +15653,14 @@ select:not([multiple]):not([size]) {
 }
 
 .review-card-select:hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--review-hover);
 }
 
 .review-card-check {
   width: 24px;
   height: 24px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--review);
   cursor: pointer;
 }
 
@@ -15327,15 +15669,15 @@ select:not([multiple]):not([size]) {
 }
 
 .review-card-check:focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--review);
   outline-offset: 2px;
 }
 
-/* A ticked card: a gold edge, no fill. */
+/* Keep the selection on the edge so the card's contents retain their colors. */
 .review-card.review-card-selected,
 :root[data-theme='light'] .review-card.review-card-selected {
-  border-color: var(--accent);
-  outline: 1px solid var(--accent);
+  border-color: var(--review);
+  outline: 1px solid var(--review);
   outline-offset: 0;
 }
 
@@ -15365,7 +15707,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-result-switch button:hover {
-  background: color-mix(in srgb, var(--result) 8%, var(--panel-strong));
+  background: var(--review-hover, color-mix(in srgb, var(--result) 8%, var(--panel-strong)));
 }
 
 .review-result-switch button[aria-pressed='true'] {
@@ -15611,7 +15953,8 @@ select:not([multiple]):not([size]) {
 }
 
 .review-tab:hover {
-  color: var(--text);
+  border-bottom-color: var(--review);
+  color: var(--review);
 }
 
 .review-tab[aria-pressed='true'] {
@@ -15829,8 +16172,8 @@ select:not([multiple]):not([size]) {
   cursor: pointer;
 }
 
-.review-chip:hover {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+.review-chip:where(:hover:enabled) {
+  border-color: var(--reason-border);
 }
 
 .review-chip:disabled {
@@ -15851,9 +16194,9 @@ select:not([multiple]):not([size]) {
 .review-chip-on,
 .review-chip-own.review-chip-on {
   border-style: solid;
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
-  color: var(--accent-strong);
+  border-color: var(--reason-border);
+  background: color-mix(in srgb, var(--reason-border) 16%, var(--panel));
+  color: var(--reason-text);
 }
 
 .review-chip-check {
@@ -15937,7 +16280,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-button:hover {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  border-color: var(--control-hover-border);
 }
 
 .review-button:disabled {
@@ -15959,7 +16302,11 @@ select:not([multiple]):not([size]) {
   color: var(--accent-strong);
 }
 
-.review-chip:focus-visible,
+.review-chip:focus-visible {
+  outline: 2px solid var(--reason-border);
+  outline-offset: 2px;
+}
+
 .review-button:focus-visible,
 .review-tab:focus-visible,
 .review-row:focus-visible,
@@ -15969,13 +16316,6 @@ select:not([multiple]):not([size]) {
 .review-filter-pill button:focus-visible {
   outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
-}
-
-/* A text field already has a gold edge: focus thickens that one edge, never a second ring around it. */
-.review-own-input:focus-visible,
-.review-note textarea:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: -1px;
 }
 
 .review-link {
@@ -16073,7 +16413,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-pill:hover {
-  border-color: color-mix(in srgb, var(--text) 45%, var(--border));
+  border-color: var(--review);
 }
 
 .review-pill:focus-visible {
@@ -16130,7 +16470,7 @@ select:not([multiple]):not([size]) {
   width: 100%;
   min-height: 58px;
   padding: 8px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
   color: var(--text);
@@ -16202,7 +16542,7 @@ select:not([multiple]):not([size]) {
   min-width: 0;
   min-height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
   color: var(--text);
@@ -16236,7 +16576,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-own-option-active {
-  background: var(--nav-active-bg);
+  background: var(--review-hover, var(--nav-active-bg));
 }
 
 .review-quick {
@@ -16544,7 +16884,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-row:hover {
-  background: var(--panel-strong);
+  background: var(--review-hover);
 }
 
 .review-row[aria-pressed='true'] {
@@ -18037,10 +18377,11 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 .delete-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 /* Inside a section box, inset like the filter row it replaces. */
 .dashboard-section .edit-bar { margin: 10px 16px 12px; }
-/* All Games and All Decks share a compact header and a 16px filter inset. */
-.dashboard-main.list-page-main { padding-top: 12px; }
-.list-page-main .topbar { margin-bottom: 10px; }
-.list-page-main > .dashboard-section { margin-top: 0; }
+/* Replay shares the page position, but keeps its own filter and toolbar spacing. */
+.dashboard-main:is(.list-page-main, .replay-list-main) { padding-top: 12px; }
+:is(.list-page-main, .replay-list-main) > .topbar { margin-bottom: 10px; }
+.list-page-main > .dashboard-section,
+.replay-list-page > .dashboard-section { margin-top: 0; }
 .list-page-main > .dashboard-section > .section-heading { padding: 6px 12px 6px 16px; }
 .list-page-main .section-heading .section-description { margin: 0; }
 /* The zero-height line break in FilterBar gets a row gap on each side. */
@@ -18591,13 +18932,6 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   outline-offset: 2px;
 }
 
-/* One gold edge on a focused box, in place of its border: never two. */
-.reason-input:focus-visible,
-.reason-select:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: -1px;
-}
-
 /* What a row has open under it: the rename box, or a question with its two buttons. */
 .reason-panel {
   display: flex;
@@ -18745,12 +19079,12 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 /* The Review page, once after the update: your tags are now reasons. */
 .review-tags-note {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin: 0 0 14px;
   padding: 10px 10px 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent-strong) 40%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--review) 40%, var(--border));
   border-radius: 10px;
   background: var(--panel);
   font-size: 0.86rem;
@@ -18763,13 +19097,17 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 }
 
 .review-tags-note b {
-  color: var(--text);
+  color: var(--review);
 }
 
 .review-tags-note-link {
-  color: var(--accent-strong);
+  display: inline-block;
+  color: var(--review);
   font-weight: 700;
-  white-space: nowrap;
+}
+
+.review-tags-note-link:hover {
+  text-decoration-thickness: 2px;
 }
 
 .review-tags-note-close {
@@ -18787,12 +19125,12 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 }
 
 .review-tags-note-close:hover {
-  border-color: var(--border);
-  color: var(--text);
+  border-color: var(--review);
+  color: var(--review);
 }
 
 .review-tags-note-close:focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--review);
   outline-offset: 2px;
 }
 
@@ -18927,3 +19265,9 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   min-width: 0;
   font-size: 0.88rem;
 }
+
+.deck-manager-toolbar.deck-duplicate-pair { margin: 0; padding: 12px 0; border-top: 1px solid var(--border); }
+.deck-duplicate-pair > span { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.deck-duplicate-pair > span:first-child { flex: 0 0 170px; }
+.deck-duplicate-pair > span:nth-child(2) { flex: 1 1 230px; }
+.deck-duplicate-pair small { color: var(--muted); }

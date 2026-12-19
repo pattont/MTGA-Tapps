@@ -1224,10 +1224,32 @@ def test_live_payload_passes_opponent_seen_and_draw_quality(tmp_path):
     _log_line(
         store,
         "x",
-        live=_live(opponent_seen=json.dumps(seen), draw_quality=json.dumps(quality)),
+        live=_live(
+            opponent_seen=json.dumps(seen),
+            draw_quality=json.dumps(quality),
+            overlay_json=json.dumps(
+                {
+                    "opponent_zones": {
+                        "library": 42,
+                        "size": 60,
+                        "hand": 0,
+                        "graveyard": 5,
+                        "graveyard_mv": 7,
+                        "private": ["not a counter"],
+                    }
+                }
+            ),
+        ),
     )
     store.close()
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
+    assert now["opponent_zones"] == {
+        "library": 42,
+        "size": 60,
+        "hand": 0,
+        "graveyard": 5,
+        "graveyard_mv": 7,
+    }
     assert now["opponent_seen"] == seen
     assert now["draw_quality"] == quality
 
@@ -1235,6 +1257,7 @@ def test_live_payload_passes_opponent_seen_and_draw_quality(tmp_path):
     _log_line(store, "y", live=_live(opponent_seen="not json", draw_quality=None))
     store.close()
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
+    assert "opponent_zones" not in now
     assert now["opponent_seen"] == [] and now["draw_quality"] is None
 
 
@@ -1889,3 +1912,69 @@ def test_live_and_stored_names_agree_for_the_same_cards(
     store.close()
     assert (stored.name, stored.source) == expected
     assert found == stored and live == stored
+
+
+def test_bo3_public_history_is_scoped_by_match_game_and_owner(tmp_path):
+    from mtga_tracker.opponent_history import opponent_history
+
+    store = _store(tmp_path)
+    source = _live(
+        game_id="G3",
+        game_number=3,
+        format="Traditional_Ladder",
+        match_type="best_of_3",
+        overlay_json=json.dumps({"game_active": True}),
+    )
+    _log_line(store, "g3", live=source)
+    conn = store.connect()
+    with conn:
+        conn.execute(
+            "INSERT INTO matches (id, session_id, best_of) VALUES ('M1','S1',3),('M2','S1',3)"
+        )
+        for game, match, num in [
+            ("G1", "M1", 1),
+            ("G2", "M1", 2),
+            ("G3", "M1", 3),
+            ("OTHER", "M2", 1),
+        ]:
+            conn.execute(
+                "INSERT INTO games (id,session_id,match_id,game_number) VALUES (?, 'S1', ?, ?)",
+                (game, match, num),
+            )
+            for role in ("player", "opponent"):
+                pid = game + role
+                conn.execute(
+                    "INSERT INTO participants (id,game_id,role) VALUES (?,?,?)", (pid, game, role)
+                )
+                conn.executemany(
+                    "INSERT INTO game_card_summary (game_id,participant_id,display_name,played_count,milled_count) VALUES (?,?,?,?,?)",
+                    [
+                        (game, pid, pid, 2, 1),
+                        (game, pid, "Shock (Instant)", 0, 1),
+                        (game, pid, "Card #76", 0, 1),
+                    ],
+                )
+    _game_event(store, "G1", "[0:15] Opponent: revealed [Shock], [Negate], [Negate] from hand")
+    _game_event(store, "G1", "[0:16] You: revealed [Duress] from hand")
+    _game_event(store, "G3", "[0:16] Opponent: revealed [Current] from hand")
+    _game_event(store, "OTHER", "[0:16] Opponent: revealed [Unrelated] from hand")
+    history = opponent_history(conn, source, frozen=False)["opponent_history"]
+    assert [g["game"] for g in history] == [1, 2]
+    assert history[0]["cards"][-1]["name"] == "Negate"
+    for game in history:
+        assert [(c["name"], c["count"]) for c in game["cards"]] == [
+            (f"G{game['game']}opponent", 2),
+            ("Shock", 0),
+        ] + ([("Negate", 0)] if game["game"] == 1 else [])
+    second = dict(source, game_number=2, game_id="G2")
+    assert opponent_history(conn, second, frozen=False)["opponent_history"] == history[:1]
+    assert opponent_history(conn, second, frozen=True)["opponent_revealed"][0]["name"] == "Shock"
+    assert not opponent_history(conn, dict(source, game_number=1), frozen=False)
+    assert not opponent_history(conn, dict(source, match_id="missing"), frozen=False)
+    db = tmp_path / "tracker.sqlite3"
+    assert live_api.build_live_payload(db)["now"]["opponent_history"] == history
+    assert live_api.build_overlay_payload(db)["opponent"]["opponent_history"] == history
+    with conn:
+        conn.execute("UPDATE matches SET best_of=1,format='Play' WHERE id='M1'")
+    assert not opponent_history(conn, source, frozen=False)
+    store.close()

@@ -27,6 +27,7 @@ export interface ReplayBookmark extends BookmarkAnchor {
   game_id: string;
   note: string | null;
   created_at: string;
+  pending?: boolean;
 }
 
 export interface BookmarksAnswer {

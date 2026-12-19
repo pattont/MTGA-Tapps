@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import collections
 import functools
 import hashlib
@@ -451,6 +452,56 @@ def _card_name_aliases(display_name: Optional[str]) -> Set[str]:
     return aliases
 
 
+# _clean_card_name strips leading whitespace too. Include these prefixes in
+# the index lookup so even padded names from old summaries can be linked.
+_LEADING_SPACE = tuple(chr(i) for i in range(0x3001) if chr(i).isspace())
+
+
+def _timeline_cards(
+    conn: sqlite3.Connection, rows: List[Dict[str, Any]], cache_scope: Optional[str] = None
+) -> Dict[str, Optional[str]]:
+    """Resolve bracketed names, including cards known only from other games."""
+    wanted = {
+        name
+        for row in rows
+        for match in _BRACKET_CONTENT_RE.finditer(str(row.get("text") or ""))
+        if (name := _clean_card_name(match.group(1)))
+    }
+    if not wanted:
+        return {}
+    if game_derived.index_exists(conn, "idx_card_summary_name_nocase"):
+        # One covering index range per prefix, including "(Type)" variants.
+        # Fetch the table row only for the first occurrence of each spelling.
+        # A missing type may have been filled on a later copy: in that case
+        # fall through to the original scan, preserving its exact tie break.
+        first: Dict[str, Tuple[int, Optional[str]]] = {}
+        for _, chunk in _in_chunks(sorted(wanted.union(_LEADING_SPACE))):
+            values = ",".join(["(?)"] * len(chunk))
+            for rid, raw, category in conn.execute(
+                f"""
+                WITH prefixes(name) AS (VALUES {values})
+                SELECT rowid, display_name, type_category FROM game_card_summary
+                WHERE rowid IN (
+                    SELECT MIN(s.rowid) FROM prefixes p
+                    CROSS JOIN game_card_summary s
+                    WHERE s.display_name COLLATE NOCASE >= p.name
+                      AND s.display_name COLLATE NOCASE < p.name || char(0x10ffff)
+                    GROUP BY s.display_name
+                )
+                """,
+                chunk,
+            ):
+                name = _clean_card_name(raw)
+                if name and name in wanted and (name not in first or rid < first[name][0]):
+                    first[name] = (rid, category)
+        if all(category for _, category in first.values()):
+            return {name: category for name, (_, category) in first.items()}
+
+    from .live_api import _linkable_cards
+
+    return _linkable_cards(conn, cache_scope)
+
+
 def _timeline_text_segments(
     text: str, linkable_cards: Set[str] | Dict[str, Optional[str]]
 ) -> List[Dict[str, str]]:
@@ -894,17 +945,20 @@ def _compute_draw_quality_batch(
                 ):
                     if int(size or 0) > 0:
                         history_stats[pid] = (int(size), int(lands or 0))
+            # Sort each deck once. Scanning its entire history for every
+            # missing list made a frequently played deck quadratic. Only
+            # positive-size lists qualify, so a missing pid cannot pick itself.
+            times: Dict[str, List[str]] = {}
+            for name, entries in history.items():
+                entries = sorted(entry for entry in entries if entry[1] in history_stats)
+                history[name] = entries
+                times[name] = [at for at, _ in entries]
             for pid, (deck_name, played_at) in deck_of.items():
-                entries = [
-                    (at, other)
-                    for at, other in history.get(deck_name, [])
-                    if other != pid and other in history_stats
-                ]
-                if not entries:
-                    continue
-                before = [entry for entry in entries if entry[0] <= played_at]
-                pick = max(before) if before else min(entries)
-                borrowed[pid] = history_stats[pick[1]]
+                if times.get(deck_name):
+                    # Last at or before, otherwise first after. Sorting tuples
+                    # preserves the participant-id tie break in both directions.
+                    index = max(0, bisect_right(times[deck_name], played_at) - 1)
+                    borrowed[pid] = history_stats[history[deck_name][index][1]]
 
     result: Dict[str, Dict[str, Any]] = {}
     for pid in ids:
@@ -5917,16 +5971,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             )
             seen = [turn for alias in aliases for turn in opponent_seen_turns.get(alias, [])]
             row["first_seen_turn"] = min(seen) if seen else None
-        linkable_cards: Dict[str, Optional[str]] = {}
-        for display_name, type_category in conn.execute(
-            """
-            SELECT DISTINCT display_name, type_category
-            FROM game_card_summary
-            """
-        ):
-            clean_name = _clean_card_name(display_name)
-            if clean_name and (clean_name not in linkable_cards or not linkable_cards[clean_name]):
-                linkable_cards[clean_name] = type_category
+        linkable_cards = _timeline_cards(conn, timeline)
         for row in timeline:
             row["text_segments"] = _timeline_text_segments(
                 str(row.get("text") or ""), linkable_cards
@@ -6520,7 +6565,7 @@ def matchup_detail(
         totals = dict.fromkeys(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, 0)
         splits = {split: dict.fromkeys(_MATCHUP_TOTALS, 0) for split in _MATCHUP_DETAIL_SPLITS}
         ranked_formats: Dict[Any, bool] = {}
-        per_name: Dict[str, int] = {}
+        per_name: Dict[str, Dict[str, int]] = {}
         per_deck: Dict[str, Dict[str, int]] = {}
         last_faced: Optional[str] = None
         for shown, own_deck, raw_format, best_of, *counts, newest in rows:
@@ -6550,10 +6595,11 @@ def matchup_detail(
                 for number, number_counts in zip(_MATCHUP_GAME_NUMBERS, by_number):
                     for key, count in zip(_MATCHUP_TOTALS, number_counts):
                         splits[f"game{number}"][key] += count
-            per_name[shown] = per_name.get(shown, 0) + game_counts[0]
+            variant = per_name.setdefault(shown, dict.fromkeys(_MATCHUP_TOTALS, 0))
             own = per_deck.setdefault(own_deck, dict.fromkeys(_MATCHUP_TOTALS, 0))
             for key, count in zip(_MATCHUP_TOTALS, game_counts):
                 own[key] += count
+                variant[key] += count
             if newest is not None and (last_faced is None or str(newest) > last_faced):
                 last_faced = str(newest)
         if not totals["games"]:
@@ -6578,13 +6624,14 @@ def matchup_detail(
     names = [
         {
             "name": found,
-            "games": games,
+            # Only a group shows the breakdown. Keep single-name answers unchanged.
+            **(record if len(per_name) > 1 else {"games": record["games"]}),
             **{key: by_name.get(found, {}).get(key) for key in ("colors", "source", "type")},
         }
-        for found, games in sorted(
-            per_name.items(), key=lambda item: (-item[1], order.get(item[0], len(order)))
+        for found, record in sorted(
+            per_name.items(), key=lambda item: (-item[1]["games"], order.get(item[0], len(order)))
         )
-        if games
+        if record["games"]
     ]
     decks = [
         {
@@ -8540,7 +8587,7 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
                     conn.execute(_FINGERPRINT_REVIEW_EDITS_SQL).fetchone()
                 )
             bookmarks = (
-                conn.execute(replay_bookmarks.FINGERPRINT_SQL).fetchone()
+                conn.execute(replay_bookmarks.fingerprint_sql(conn)).fetchone()
                 if replay_bookmarks.table_ready(conn)
                 else None
             )
@@ -9073,6 +9120,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
     #: Idle keep-alive connections release their thread after this long.
     timeout = 60
 
+    def _conditional_json(self, body: bytes, etag: str, headers: Dict[str, str]) -> None:
+        headers = {**headers, "ETag": etag}
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            return
+        _send_bytes(self, 200, body, "application/json; charset=utf-8", headers)
+
     def handle(self) -> None:
         """Treat a client dropping its connection as a normal close.
 
@@ -9272,25 +9329,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             if parsed.path in (
                 "/api/settings/restore-defaults",
+                "/api/settings/post-game-review",
                 "/api/settings/ai",
                 "/api/settings/ai/prices",
             ):
-                # Changes many settings at once (the login item, the overlay),
-                # or Settings → AI's consent switch: only the local dashboard
-                # may ask, like updates.
+                # Restrict these settings changes to the local dashboard.
                 origin = urlparse(self.headers.get("Origin") or "")
                 content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
                 if (
                     origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
                 ) or content_type != "application/json":
+                    action = {
+                        "/api/settings/restore-defaults": "restore defaults",
+                        "/api/settings/post-game-review": "change review settings",
+                    }.get(parsed.path, "change AI settings")
                     _send_bytes(
                         self,
                         403,
-                        (
-                            b'{"error":"Use the local dashboard to restore defaults."}'
-                            if parsed.path.endswith("restore-defaults")
-                            else b'{"error":"Use the local dashboard to change AI settings."}'
-                        ),
+                        json.dumps({"error": f"Use the local dashboard to {action}."}).encode(),
                         "application/json",
                         {"Cache-Control": "no-store"},
                     )
@@ -9988,14 +10044,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode("utf-8")
                 _send_bytes(self, status, body, "application/json; charset=utf-8", headers)
                 return
-            headers["ETag"] = etag
-            if self.headers.get("If-None-Match") == etag:
-                self.send_response(304)
-                for name, value in headers.items():
-                    self.send_header(name, value)
-                self.end_headers()
-                return
-            _send_bytes(self, 200, payload, "application/json; charset=utf-8", headers)
+            self._conditional_json(payload, etag, headers)
             return
         if request_path == "/api/live":
             from . import live_api
@@ -10082,11 +10131,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
         if request_path == "/api/version":
             from . import __version__ as tracker_version
+            from .paths import current_platform_key
 
             _send_bytes(
                 self,
                 200,
-                render_snapshot_json({"version": tracker_version}),
+                render_snapshot_json(
+                    {"version": tracker_version, "platform": current_platform_key()}
+                ),
                 "application/json; charset=utf-8",
                 {"Cache-Control": "no-store"},
             )
@@ -10143,9 +10195,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     {"Cache-Control": "no-store"},
                 )
                 return
-            _send_bytes(
-                self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
-            )
+            # Hash the joined response so a change in either the Overview
+            # or its independently cached trend invalidates the browser's copy.
+            etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            self._conditional_json(body, etag, {"Cache-Control": "no-store"})
             # The page is on its way; have search ready before anyone types.
             warm_card_search(self.db_path)
             return
@@ -10248,6 +10301,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if request_path == "/api/deck/share":
             self._send_deck_share(parsed)
+            return
+        if request_path == "/api/replay/warm":
+            # On the list's background request, outside any game read or tracker thread.
+            from .replay_builder import load_card_facts
+
+            load_card_facts()
+            _send_bytes(self, 200, b"{}", "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             return
         if request_path == "/api/replay":
             self._send_replay(parsed)
@@ -10471,12 +10531,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
-        if request_path == "/api/review":
-            # The Review page's data (review.py), cached like the pages.
-            from . import review
+        if request_path in ("/api/review", "/api/personal-meta", "/api/personal-meta/unnamed"):
+            from . import personal_meta, review
 
+            reader = review if request_path == "/api/review" else personal_meta
             try:
-                status, body = review.handle_get(
+                status, body = reader.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path
                 ) or (404, b'{"error": "Not found"}')
             except Exception as exc:  # noqa: BLE001

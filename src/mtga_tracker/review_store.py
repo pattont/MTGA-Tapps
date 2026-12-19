@@ -104,6 +104,7 @@ WIN_STARTER_REASONS = _alphabetical(
     "Great win",
     "Good matchup",
     "Got lucky",
+    "Opponent Early Concede",
     "Opponent misplayed",
     "Opponent mana trouble",
     "Sideboarding",
@@ -706,7 +707,7 @@ def _game_state(conn: sqlite3.Connection, game_id: str) -> Dict[str, Any]:
         "game_id": game_id,
         "reasons": reasons,
         "nothing_to_learn": flagged,
-        # A bookmark reviews a game as a note does.
+        # Only a nonpending bookmark counts as a review.
         "reviewed": bool(reasons or flagged or noted or has_bookmark(conn, game_id)),
     }
 
@@ -722,6 +723,46 @@ def _set_nothing(conn: sqlite3.Connection, game_ids: Sequence[str], on: bool) ->
     else:
         for marks, chunk in _in_chunks(game_ids):
             conn.execute(f"DELETE FROM {STATE_TABLE} WHERE game_id IN ({marks})", chunk)
+
+
+def change_reason(conn: sqlite3.Connection, game_id: str, label: str, on: bool) -> None:
+    """Apply one choice inside a dashboard or desktop review transaction."""
+    outcome, best_of = _game(conn, game_id)
+    if not on:
+        conn.execute(
+            f"DELETE FROM {REASONS_TABLE} WHERE game_id = ? AND reason = ?",
+            (game_id, label),
+        )
+        # A label no longer on the list (or spelled another way) goes too.
+        key = fold(label)
+        for (stored,) in conn.execute(
+            f"SELECT reason FROM {REASONS_TABLE} WHERE game_id = ?", (game_id,)
+        ).fetchall():
+            if fold(stored) == key:
+                conn.execute(
+                    f"DELETE FROM {REASONS_TABLE} WHERE game_id = ? AND reason = ?",
+                    (game_id, stored),
+                )
+        return
+    side = SIDE_OF_OUTCOME.get(str(outcome))
+    if side is None:
+        raise ReviewRefused(400, "Reasons are for losses and wins.")
+    resolved = _resolve(conn, label, side)
+    if resolved is None:
+        other = other_side(side)
+        if _resolve(conn, label, other) is not None:
+            raise ReviewRefused(
+                400, f"{label} is a reason for {PLURAL[other]}, not {PLURAL[side]}."
+            )
+        raise ReviewRefused(400, f"{label} is not one of your reasons. Add it first.")
+    stored = resolved.label
+    if resolved.bo3_only and best_of < 3:
+        raise ReviewRefused(400, f"{stored} is only for best-of-three games.")
+    conn.execute(
+        f"INSERT OR IGNORE INTO {REASONS_TABLE} (game_id, reason, created_at) VALUES (?, ?, ?)",
+        (game_id, stored, _now()),
+    )
+    _set_nothing(conn, [game_id], False)
 
 
 def set_game_review(db_path: Path, payload: Any) -> Dict[str, Any]:
@@ -755,42 +796,7 @@ def set_game_review(db_path: Path, payload: Any) -> Dict[str, Any]:
     on = _flag(payload.get("on"), "on")
 
     def pick(conn: sqlite3.Connection) -> Dict[str, Any]:
-        outcome, best_of = _game(conn, game_id)
-        if not on:
-            conn.execute(
-                f"DELETE FROM {REASONS_TABLE} WHERE game_id = ? AND reason = ?",
-                (game_id, label),
-            )
-            # A label no longer on the list (or spelled another way) goes too.
-            key = fold(label)
-            for (stored,) in conn.execute(
-                f"SELECT reason FROM {REASONS_TABLE} WHERE game_id = ?", (game_id,)
-            ).fetchall():
-                if fold(stored) == key:
-                    conn.execute(
-                        f"DELETE FROM {REASONS_TABLE} WHERE game_id = ? AND reason = ?",
-                        (game_id, stored),
-                    )
-            return _game_state(conn, game_id)
-        side = SIDE_OF_OUTCOME.get(str(outcome))
-        if side is None:
-            raise ReviewRefused(400, "Reasons are for losses and wins.")
-        resolved = _resolve(conn, label, side)
-        if resolved is None:
-            other = other_side(side)
-            if _resolve(conn, label, other) is not None:
-                raise ReviewRefused(
-                    400, f"{label} is a reason for {PLURAL[other]}, not {PLURAL[side]}."
-                )
-            raise ReviewRefused(400, f"{label} is not one of your reasons. Add it first.")
-        stored = resolved.label
-        if resolved.bo3_only and best_of < 3:
-            raise ReviewRefused(400, f"{stored} is only for best-of-three games.")
-        conn.execute(
-            f"INSERT OR IGNORE INTO {REASONS_TABLE} (game_id, reason, created_at) VALUES (?, ?, ?)",
-            (game_id, stored, _now()),
-        )
-        _set_nothing(conn, [game_id], False)
+        change_reason(conn, game_id, label, on)
         return _game_state(conn, game_id)
 
     return _write(db_path, pick)

@@ -105,7 +105,7 @@ describe('full overlay widget', () => {
     expect(container.querySelector('.side-row .cnt')).toHaveTextContent('10');
     const root = container.querySelector('.sko') as HTMLElement;
     expect(root).toHaveClass('sko-side-right', 'has-bg', 'names-type');
-    expect(root.style.getPropertyValue('--tint-alpha')).toBe('0.717');
+    expect(root.style.getPropertyValue('--tint-alpha')).toBe('0.72');
     expect(screen.getByText('Tapps Tracker')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -407,6 +407,46 @@ describe('game result widget', () => {
 });
 
 describe('opponent cards widget', () => {
+  it('separates earlier plays from public reveals and can hide both', () => {
+    const visible = renderWidget('?widget=opponent&demo=1&hide=art');
+    expect(screen.queryByText('Duress')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Game 1' }));
+    expect(screen.getByText('Duress').closest('li')).toHaveTextContent('×2');
+    expect(screen.getByText('Revealed only').closest('section')).toHaveTextContent('Negate');
+    expect(screen.queryByText('Cut Down')).toBeNull();
+    expect(visible.container.querySelector('.op-lands')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Current' }));
+    expect(screen.getByText('Cut Down')).toBeTruthy();
+    expect(screen.queryByText('Negate')).toBeNull();
+    visible.unmount();
+    const hidden = renderWidget('?widget=opponent&demo=1&hide=history,art');
+    expect(screen.queryByText('Game 1')).toBeNull();
+    expect(hidden.container.querySelector('.op-history')).toBeNull();
+    expect(screen.getByText('Cut Down')).toBeTruthy();
+  });
+
+  it('shows no game switch without earlier cards and resets on a new game', async () => {
+    const first = { ...DEMO_LIVE, now: { ...DEMO_LIVE.now!, game_number: 1, opponent_history: [] } };
+    const third = { ...DEMO_LIVE, now: { ...DEMO_LIVE.now!, game_number: 3 } };
+    vi.stubGlobal('fetch', liveSequence(first, DEMO_LIVE, third));
+    renderWidget('?widget=opponent&hide=art');
+    await flush();
+    expect(screen.queryByText('Current')).toBeNull();
+    await flush(2000);
+    fireEvent.click(screen.getByText('Game 1'));
+    expect(screen.getByText('Duress')).toBeTruthy();
+    await flush(2000);
+    expect(screen.getByText('Current')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Duress')).toBeNull();
+  });
+
+  it('selects opponent counters independently of the list of lands', () => {
+    const { container } = renderWidget('?widget=opponent&demo=1&hide=art,library,graveyardMV,landPlays');
+    expect(container.querySelector('.op-stats')).toHaveTextContent('Hand3Graveyard4 cards');
+    expect(container.querySelector('.op-stats [data-stat=library]')).toBeNull();
+    expect(container.querySelector('.op-lands')).toBeInTheDocument();
+  });
+
   it('groups their cards and folds lands into one line', () => {
     const { container } = renderWidget('?widget=opponent&demo=1&hide=art');
     expect(screen.getByText('Opponent is on')).toBeInTheDocument();
@@ -414,6 +454,7 @@ describe('opponent cards widget', () => {
     // The demo's file name is a role name, so the history guess shows with its record.
     expect(screen.getByText('Likely · 4 cards match')).toBeInTheDocument();
     expect(container.querySelector('.op-guess')).toHaveTextContent('You 7–5 vs it');
+    expect(container.querySelector('.op-stats')).toHaveTextContent('Lands4Library47/60Hand3Graveyard4 cards · 6 mana value');
     expect(screen.queryByText('Dimir Control')).toBeNull();
     expect(screen.getByText('Creatures')).toBeInTheDocument();
     expect(screen.getByText('Cut Down').closest('li')).toHaveTextContent('×2');

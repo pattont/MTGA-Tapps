@@ -581,3 +581,31 @@ def test_rules_version_is_bumped_when_draw_quality_changes():
         json.dumps([game_derived.RULES_VERSION, answers], sort_keys=True).encode()
     ).hexdigest()[:16]
     assert digest == EXPECTED_RULES_DIGEST
+
+
+def test_borrowed_lists_break_time_ties_by_participant_id(tmp_path):
+    with sqlite3.connect(_history_db(tmp_path)) as conn:
+        for suffix, quantity in [("z", 25), ("a", 20)]:
+            conn.execute(
+                "INSERT INTO games (id, session_id, match_id, game_number, started_at, outcome) "
+                "VALUES (?, 'session-1', 'match-1', 1, '2026-06-06T00:01:00', 'win')",
+                (suffix,),
+            )
+            conn.execute(
+                "INSERT INTO participants (id, game_id, seat_id, role, display_name, deck_name) "
+                "VALUES (?, ?, 1, 'player', 'Tapps', 'Listless Deck')",
+                (suffix, suffix),
+            )
+            conn.execute(
+                "INSERT INTO game_deck_cards "
+                "(game_id, participant_id, arena_id, display_name, type_category, deck_zone, quantity) "
+                "VALUES (?, ?, 70911, 'Forest', 'Land', 'deck', ?)",
+                (suffix, suffix, quantity),
+            )
+
+        def lands():
+            return dashboard._draw_quality_batch(conn, [("player-c", 60)])["player-c"]["deck_lands"]
+
+        assert lands() == 25  # Last list at the game's time.
+        conn.execute("UPDATE games SET started_at='2026-06-05T00:00:00' WHERE id='game-c'")
+        assert lands() == 20  # First future list.

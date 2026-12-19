@@ -272,6 +272,13 @@ describe('AI Coach on Game Detail', () => {
     expect(onAvailable).toHaveBeenLastCalledWith(true);
   });
 
+  it('pauses game reviews at the monthly limit', async () => {
+    stub({ estimate: estimate({ spending_pause: 'Hosted AI paused.' }) });
+    await renderSection();
+    expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toHaveAttribute('href', '#/settings?section=settings-ai-group');
+    expect(screen.getByRole('button', { name: '✦ Ask the AI Coach' })).toBeDisabled();
+  });
+
   it('shows the cost of a reasoning model before the click', async () => {
     stub();
     await renderSection();

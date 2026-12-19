@@ -47,6 +47,7 @@ export interface SceneKit {
   shadowMaterial: MeshBasicMaterial;
   /** A hovering (flying) card's shadow: darker, since it falls clear of the card. */
   hoverShadowMaterial: MeshBasicMaterial;
+  sickMaterial: MeshBasicMaterial;
   ringMaterials: Record<Exclude<PlacementHighlight, null>, MeshBasicMaterial>;
   inferredMaterial: MeshBasicMaterial;
   /** Dims a card the current action removed (held in its slot until the action ends). */
@@ -94,6 +95,13 @@ export function createSceneKit(store: TextureStore): SceneKit {
     damaged: glow(HIGHLIGHT_COLORS.damaged),
   };
   const inferredMaterial = overlay('#ffffff', store.helper('inferred'));
+  // The opaque card masks the center of a slightly larger rounded backing.
+  const sickMaterial = new MeshBasicMaterial({
+    color: '#b28aff',
+    alphaMap: store.helper('alpha'),
+    transparent: true,
+    depthWrite: false,
+  });
   const removedMaterial = new MeshBasicMaterial({
     color: new Color('#05080c'),
     alphaMap: store.helper('alpha'),
@@ -124,6 +132,7 @@ export function createSceneKit(store: TextureStore): SceneKit {
 
   const materials: Material[] = [
     ...Object.values(ringMaterials),
+    sickMaterial,
     inferredMaterial,
     removedMaterial,
     castableMaterial,
@@ -147,6 +156,7 @@ export function createSceneKit(store: TextureStore): SceneKit {
     shadowMaterial,
     hoverShadowMaterial,
     ringMaterials,
+    sickMaterial,
     inferredMaterial,
     removedMaterial,
     castableMaterial,

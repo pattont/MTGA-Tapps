@@ -46,6 +46,7 @@ export function DeckRecordBadge({ record, className = '' }: { record?: DeckRecor
   ].join('\n');
   return (
     <span className={`deck-record ${className}`.trim()} title={title}>
+      <Column label="Played"><span className="deck-record-score">{played}</span></Column>
       {queues.map(({ label, score }) => (
         <Column key={label} label={label}>
           <span className="deck-record-score">{score.wins}–{score.losses}</span><Rate score={score} />
@@ -56,7 +57,6 @@ export function DeckRecordBadge({ record, className = '' }: { record?: DeckRecor
           <Rate score={record.play} /><span className="deck-record-none">/</span><Rate score={record.draw} />
         </Column>
       ) : null}
-      <Column label="Played"><span className="deck-record-score">{played}</span></Column>
     </span>
   );
 }

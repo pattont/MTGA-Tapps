@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { buildSections, formatPct, formatWhole, libraryNotice, oddsTone, shortFormat, showsLibrary, trackerSections, typeClass, unseenCount, type Row } from '../model';
 import { isBarStyle } from '../barModel';
@@ -5,7 +6,7 @@ import type { Link, OverlayPayload, Settings, SortKey } from '../types';
 import { Chevron, Gear, Pin } from './Icons';
 import { ManaCost } from './ManaCost';
 import { FloodMeter } from './FloodMeter';
-import { showsTodayRecord, TodayRecord } from './TodayRecord';
+import { rankText, showsTodayRecord, TodayRecord } from './TodayRecord';
 import { PlanGames, PlanView } from './PlanView';
 import { showsPlan } from '../sideboardPlan';
 import W from '../icons/W.svg';
@@ -17,6 +18,7 @@ import G from '../icons/G.svg';
 const PIP_ICONS: Record<string, string> = { W, U, B, R, G };
 
 interface Props {
+  bookmark?: ComponentChildren;
   payload: OverlayPayload | null;
   link: Link;
   settings: Settings;
@@ -151,6 +153,8 @@ export function Panel(props: Props) {
   const today = payload?.today;
   const recordStyle = settings.sessionRecord ?? 'scoreboard';
   const active = showsLibrary(state);
+  const rankInFooter = !tracker && recordStyle === 'split' && showsTodayRecord(recordStyle, today);
+  const rank = !barStyle && !rankInFooter && (state?.game_active || state?.game_over || plan) ? today?.rank : null;
   // The flood meter shows with the game's library (live, or the game just over).
   const floodPlace = settings.floodMeter ?? 'above';
   const quality = active && !plan ? payload?.draw_quality ?? null : null;
@@ -194,6 +198,7 @@ export function Panel(props: Props) {
           </div>
         ) : null}
         <div class="ctl" onMouseDown={(event) => event.stopPropagation()}>
+          {props.bookmark}
           <button type="button" onClick={onCollapse} title={barStyle ? 'Hide the deck panel' : 'Collapse to rail'} aria-label={barStyle ? 'Hide the deck panel' : 'Collapse to rail'}>
             <Chevron dir={settings.dock === 'left' ? 'left' : 'right'} />
           </button>
@@ -226,6 +231,12 @@ export function Panel(props: Props) {
         ) : null}
       </div>
 
+      {rank ? (
+        <div class="panel-rank">
+          <span>Current rank</span>
+          <span class="ss-chip ss-chip-rank">{rankText(rank)}</span>
+        </div>
+      ) : null}
       {plan ? (
         <div class="list">
           {/* In a .list-body so the window measures and follows its height. */}

@@ -278,14 +278,27 @@ describe('OpponentsSection', () => {
     expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
   });
 
+  it('offers Personal Meta next to Decks and loads it only on demand', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal('fetch', fetcher);
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ deck: 'My deck' })} />);
+    expect(fetcher).not.toHaveBeenCalled();
+    await user.click(viewButton('Personal Meta'));
+    expect(fetcher.mock.calls[0][0]).toContain('/api/personal-meta?deck=My+deck&days=30');
+    expect(screen.queryByRole('link', { name: /^Most faced/ })).toBeNull();
+    await user.click(viewButton('Decks'));
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeVisible();
+  });
+
   it('links a deck from its row label to its page, with the filters', () => {
     render(<OpponentsSection {...props()} />);
     const table = screen.getByRole('table', { name: 'Record against opponent decks' });
     expect(within(table).getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain?days=30');
     expect(within(table).getByRole('link', { name: 'Dimir Control' })).toHaveAttribute('href', '#/matchup/Dimir%20Control?days=30');
-    // "Not named" opens nothing.
+    // Unnamed games open a dialog instead of a matchup route.
     const notNamed = within(table).getByRole('rowheader', { name: /Not named/ });
-    expect(within(notNamed).queryByRole('link')).toBeNull();
+    expect(within(notNamed).getByRole('button', { name: 'Not named' })).toBeVisible();
     // No in-place view any more.
     expect(screen.queryByTestId('matchup-focus')).toBeNull();
   });
@@ -547,14 +560,14 @@ describe('OpponentsSection for one deck (the deck page)', () => {
       .map((header) => header.textContent?.replace(/[↕↑↓]/g, '').trim() ?? '');
   }
 
-  it('shows Decks, Colors and Commanders (only with commanders), never People, under its own id', () => {
+  it('shows Decks, Colors, Personal Meta and optionally Commanders, never People, under its own id', () => {
     const { rerender } = render(<OpponentsSection {...deckProps()} />);
     expect(document.getElementById('deck-opponents')).not.toBeNull();
     expect(document.getElementById('opponents')).toBeNull();
     const names = () => within(screen.getByRole('group', { name: 'Matchups view' })).getAllByRole('button').map((b) => b.textContent);
-    expect(names()).toEqual(['Decks', 'Colors']);
+    expect(names()).toEqual(['Decks', 'Colors', 'Personal Meta']);
     rerender(<OpponentsSection {...deckProps({ commanders: <p>Commander table</p> })} />);
-    expect(names()).toEqual(['Decks', 'Colors', 'Commanders']);
+    expect(names()).toEqual(['Decks', 'Colors', 'Commanders', 'Personal Meta']);
   });
 
   it('draws one deck as the grid: Record, then Bo3 game 1 and Bo3 games 2–3, with tiles above', () => {

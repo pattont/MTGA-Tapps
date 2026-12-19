@@ -1,3 +1,4 @@
+import { LiveBookmarks } from './LiveBookmarks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchLiveStatus,
@@ -20,6 +21,7 @@ import { ReplayLink } from './ReplayLink';
 import { TimelineList } from './TimelineList';
 import { gameRouteHash, gamesRouteHash } from '../routes';
 import { useCommanderArt } from '../commanderArt';
+import { onBookmarksChanged } from '../bookmarksApi';
 
 /* Half a second keeps the feed feeling immediate without meaningful cost:
    each poll is a tiny indexed delta read of local SQLite, and polling
@@ -407,12 +409,22 @@ export function LiveLogPage() {
   const seqRef = useRef(0);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const gameKeyRef = useRef<string | null>(null);
+  const bookmarkEpoch = useRef(0);
+  useEffect(() => onBookmarksChanged(() => { bookmarkEpoch.current += 1; }), []);
 
   const poll = useCallback(async () => {
     try {
+      const epoch = bookmarkEpoch.current;
       const next = await fetchLiveStatus(seqRef.current);
       seqRef.current = next.seq;
-      setPayload(next);
+      setPayload((previous) => {
+        // A poll already in flight when a bookmark write completed may have
+        // read its old list. Keep the current list until the next poll.
+        if (epoch !== bookmarkEpoch.current && next.now && previous?.now?.game_id === next.now.game_id) {
+          return { ...next, now: { ...next.now, bookmarks: previous.now.bookmarks } };
+        }
+        return next;
+      });
       setError(null);
       // A new game clears the previous one — the finished game lives in the
       // rail's game list; the feed is the current game only.
@@ -592,79 +604,88 @@ export function LiveLogPage() {
               </span>
             ) : null}
           </div>
-          {events.length === 0 ? (
-            <p className="empty-state live-feed-empty">
-              {state === 'offline' ? (
-                'Start the tracker and game events stream here live.'
-              ) : now?.in_game ? (
-                // A match is loading (the scoreboard already shows both
-                // players) — don't claim to still be looking for one.
-                <>
-                  <span aria-hidden="true" className="live-pulse-dot" /> Waiting for the match to
-                  begin…
-                </>
-              ) : (
-                <>
-                  <span aria-hidden="true" className="live-pulse-dot" /> Waiting for a match…
-                </>
-              )}
-            </p>
-          ) : (
-            <div className="live-feed-wrap">
-              {/* The exact same Timeline the /game page renders, live. */}
-              <div className="live-feed" ref={feedRef} onScroll={onFeedScroll}>
-                <TimelineList cardReturnHash="#/live" compactFilters rows={events} />
-                {/* Same closing banner the /game timeline shows, once the
-                    finished game has persisted. */}
-                {endedGame ? (
-                  <div className={`timeline-end timeline-end-${endedGame.outcome ?? 'unknown'}`}>
-                    <strong>
-                      Game ended —{' '}
-                      {endedGame.outcome === 'win'
-                        ? 'You won'
-                        : endedGame.outcome === 'loss'
-                          ? 'You lost'
-                          : endedGame.outcome === 'draw'
-                            ? 'Draw'
-                            : 'Result unknown'}
-                    </strong>
-                    {endedGame.outcome_reason ? <span>{endedGame.outcome_reason}</span> : null}
-                    <span>
-                      {endedGame.duration_seconds ? `${formatDuration(endedGame.duration_seconds)} · ` : ''}
-                      {endedGame.total_turns ?? '?'} turns
-                    </span>
-                    <ReplayLink
-                      availability={endedGame.replay}
-                      gameId={endedGame.id}
-                      returnHash="#/live"
-                      variant="button"
-                    />
-                  </div>
+          <div className="live-feed-wrap">
+            {/* The exact same Timeline the /game page renders, live. */}
+            <div className="live-feed" ref={feedRef} onScroll={onFeedScroll}>
+              <TimelineList
+                cardReturnHash="#/live"
+                compactFilters
+                rows={events}
+                filterActions={now?.game_id && (now.live_bookmark || now.bookmarks !== undefined) ? (
+                  <LiveBookmarks
+                    key={now.game_id}
+                    now={now}
+                    replayAvailable={Boolean(endedGame?.replay && endedGame.replay.state !== 'unavailable')}
+                  />
                 ) : null}
-              </div>
-              {!following ? (
-                <button
-                  className="live-jump"
-                  type="button"
-                  onClick={() => {
-                    setFollowing(true);
-                    const feed = feedRef.current;
-                    if (feed) {
-                      feed.scrollTop = feed.scrollHeight;
-                    }
-                  }}
-                >
-                  ↓ Jump to latest
-                </button>
+                emptyState={events.length === 0 ? (
+                  <p className="empty-state live-feed-empty">
+                    {state === 'offline' ? (
+                      'Start the tracker and game events stream here live.'
+                    ) : now?.in_game ? (
+                      // A match is loading (the scoreboard already shows both
+                      // players) — don't claim to still be looking for one.
+                      <>
+                        <span aria-hidden="true" className="live-pulse-dot" /> Waiting for the match to
+                        begin…
+                      </>
+                    ) : (
+                      <>
+                        <span aria-hidden="true" className="live-pulse-dot" /> Waiting for a match…
+                      </>
+                    )}
+                  </p>
+                ) : undefined}
+              />
+              {/* Same closing banner the /game timeline shows, once the
+                  finished game has persisted. */}
+              {endedGame && events.length > 0 ? (
+                <div className={`timeline-end timeline-end-${endedGame.outcome ?? 'unknown'}`}>
+                  <strong>
+                    Game ended —{' '}
+                    {endedGame.outcome === 'win'
+                      ? 'You won'
+                      : endedGame.outcome === 'loss'
+                        ? 'You lost'
+                        : endedGame.outcome === 'draw'
+                          ? 'Draw'
+                          : 'Result unknown'}
+                  </strong>
+                  {endedGame.outcome_reason ? <span>{endedGame.outcome_reason}</span> : null}
+                  <span>
+                    {endedGame.duration_seconds ? `${formatDuration(endedGame.duration_seconds)} · ` : ''}
+                    {endedGame.total_turns ?? '?'} turns
+                  </span>
+                  <ReplayLink
+                    availability={endedGame.replay}
+                    gameId={endedGame.id}
+                    returnHash="#/live"
+                    variant="button"
+                  />
+                </div>
               ) : null}
             </div>
-          )}
+            {!following && events.length > 0 ? (
+              <button
+                className="live-jump"
+                type="button"
+                onClick={() => {
+                  setFollowing(true);
+                  const feed = feedRef.current;
+                  if (feed) {
+                    feed.scrollTop = feed.scrollHeight;
+                  }
+                }}
+              >
+                ↓ Jump to latest
+              </button>
+            ) : null}
+          </div>
         </section>
       </div>
 
       <div className="live-rail" id="live-today">
         <LiveTodayPanel payload={payload} nowMs={clockMs} />
-
         {shownNow && (shownNow.opponent_seen?.length ?? 0) > 0 ? (
           <LiveOpponentCards cards={shownNow.opponent_seen ?? []} />
         ) : null}

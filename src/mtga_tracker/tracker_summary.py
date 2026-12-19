@@ -387,6 +387,16 @@ class TrackerSummaryMixin:
                 f"reached {top_creature['power']}/{top_creature['toughness']}"
             )
 
+    def _notify_desktop_review(self, game_id: Optional[str]) -> None:
+        """Queue a saved result, or hide the prompt when leaving the game."""
+        callback = getattr(self, "review_callback", None)
+        if callback is not None:
+            try:
+                callback(game_id)
+            except Exception:
+                # The desktop may already be shutting down.
+                pass
+
     def _print_game_summary(self):
         """Print summary when game ends."""
         self._try_resolve_winner_from_log_tail()
@@ -422,7 +432,10 @@ class TrackerSummaryMixin:
         # The game row exists only once this returns True; the replay link is
         # printed only when the unified launcher told us the dashboard URL.
         if self._persist_game_analytics(outcome, reason):
-            replay_url = self._replay_link(self._current_game_id())
+            game_id = self._current_game_id()
+            if outcome in ("win", "loss") and not getattr(self, "_left_review_screen", False):
+                self._notify_desktop_review(game_id)
+            replay_url = self._replay_link(game_id)
             if replay_url:
                 self._print_line(f"Replay: {replay_url}")
 

@@ -45,6 +45,8 @@ const deck: DeckFinderDeck = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  sessionStorage.removeItem('tapps.deckFinder.scan');
+  localStorage.removeItem('tapps.deckFinder.crafting');
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
     close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
@@ -232,18 +234,84 @@ describe('YouTube Deck Finder', () => {
     render(<DeckFinderPage />);
     await chooseCreator();
     const calculator = within(await screen.findByRole('region', { name: 'Deck crafting calculator' }));
-    expect(calculator.getByText('Full deck · No scan yet')).toBeVisible();
-    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Cost 4 · Have —');
-    fireEvent.click(calculator.getByText('Wild Cards'));
+    expect(calculator.queryByRole('group', { name: 'common wildcards' })).toBeNull();
+    expect(calculator.queryByRole('button', { name: 'Scan collection' })).toBeNull();
+    fireEvent.click(calculator.getByRole('button', { name: 'Check crafting cost' }));
     expect(calculator.getByText(/macOS asks for administrator/)).toBeVisible();
     expect(startCollectionScan).not.toHaveBeenCalled();
     fireEvent.click(calculator.getByRole('button', { name: 'Scan collection' }));
-    expect(await calculator.findByText(`Last scan ${formatDateTime('2026-12-14')}`)).toBeVisible();
-    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Need 1 · Have —');
-    expect(calculator.getByText(/1× Opt/)).toBeVisible();
-    expect(calculator.getByRole('button', { name: 'Rescan collection' })).toBeVisible();
+    expect(await screen.findByText(`Last scan ${formatDateTime('2026-12-14')}`)).toBeVisible();
+    expect(screen.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Need 1 · Have —');
+    fireEvent.click(screen.getByText('Wild Cards'));
+    expect(screen.getByText(/1× Opt/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Rescan collection' })).toBeVisible();
     expect(startCollectionScan).toHaveBeenCalledTimes(1);
     expect(fetchCollectionExportJob).toHaveBeenCalledWith('job-id', expect.any(AbortSignal));
+  });
+
+  it('keeps progress visible while browsing, then updates the newly selected deck', async () => {
+    const first = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
+    const second = { ...deck, name: 'Blue spells', source_url: 'https://example.com/b', deck_text: 'Deck\n3 Negate\n57 Island' };
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [first, second], view });
+    const facts = { rarities: { Negate: 'uncommon' as const }, scan_platform: 'windows' as const, inventory: null };
+    const info = { colors: 'U', card_info: {}, crafting: facts };
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValueOnce(info).mockResolvedValueOnce(info)
+      .mockResolvedValue({ ...info, crafting: { ...facts, collection: { scanned_at: '2026-12-14', unmapped: 0, owned: { Negate: 2 } } } });
+    const scan = { job: 'new-job', format: 'scan' as const, detail: 'Scanning… 38%', file: null,
+      warning: null, unique: null, total: null, duration_seconds: null, error_code: null };
+    vi.mocked(startCollectionScan).mockResolvedValue({ ...scan, state: 'running' });
+    let complete!: () => void;
+    vi.mocked(fetchCollectionExportJob).mockImplementation(() => new Promise(resolve => {
+      complete = () => resolve({ ...scan, state: 'done', duration_seconds: 12.7 });
+    }));
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check crafting cost' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan collection' }));
+    expect(await screen.findByRole('progressbar')).toHaveValue(38);
+    fireEvent.click(within(screen.getByRole('table')).getByRole('button', { name: /Blue spells/ }));
+    await screen.findByRole('heading', { name: 'Blue spells' });
+    expect(screen.getByText('You can keep browsing.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Scan collection' })).toBeNull();
+    expect(fetchDeckFinderCardInfo).toHaveBeenCalledTimes(2);
+    await act(async () => complete());
+    expect(await screen.findByRole('group', { name: 'uncommon wildcards' })).toHaveTextContent('Need 1');
+    expect(screen.getByText('Collection updated in 12.7s.')).toBeVisible();
+    expect(fetchDeckFinderCardInfo).toHaveBeenLastCalledWith(second.deck_text, expect.any(AbortSignal), true);
+    expect(startCollectionScan).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('tapps.deckFinder.scan')).toBeNull();
+  });
+
+  it('resumes an existing scan and retains the previous counts on failure', async () => {
+    sessionStorage.setItem('tapps.deckFinder.scan', JSON.stringify({ id: 'existing', started: Date.now() - 12000 }));
+    vi.mocked(fetchCollectionExportJob).mockResolvedValue({
+      state: 'error', format: 'scan', detail: 'Scan cancelled.', file: null, warning: null, unique: null,
+      total: null, duration_seconds: null, error_code: 'permission_denied',
+    });
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({ colors: 'U', card_info: {}, crafting: {
+      collection: { scanned_at: '2026-12-06', owned: {}, unmapped: 0 },
+      rarities: {}, inventory: null, scan_platform: 'macos',
+    } });
+    render(<DeckFinderPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Scan cancelled.');
+    expect(fetchCollectionExportJob).toHaveBeenCalledWith('existing', expect.any(AbortSignal));
+    await chooseCreator();
+    expect(await screen.findByText(`Last scan ${formatDateTime('2026-12-06')}`)).toBeVisible();
+    fireEvent.click(screen.getByText('Wild Cards'));
+    expect(screen.getByRole('button', { name: 'Rescan collection' })).toBeEnabled();
+    expect(startCollectionScan).not.toHaveBeenCalled();
+  });
+
+  it('skips crafting when disabled and still asks for the card costs and colors', async () => {
+    localStorage.setItem('tapps.deckFinder.crafting', 'off');
+    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({ colors: 'G', card_info: {}, crafting: {
+      rarities: {}, inventory: null, scan_platform: 'macos',
+    } });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    await waitFor(() => expect(fetchDeckFinderCardInfo).toHaveBeenCalledWith(deck.deck_text, expect.any(AbortSignal), false));
+    expect(screen.queryByRole('region', { name: 'Deck crafting calculator' })).toBeNull();
+    expect(startCollectionScan).not.toHaveBeenCalled();
   });
 
   it('keeps all 15 names selectable with the format and date below', async () => {
@@ -282,7 +350,7 @@ describe('YouTube Deck Finder', () => {
     const browser = await screen.findByRole('table', { name: 'Deck Finder results' });
     expect(within(browser).getByRole('img', { name: 'Colors: U' })).toBeInTheDocument();
     const detail = await screen.findByRole('complementary', { name: 'Selected deck' });
-    expect(fetchDeckFinderCardInfo).toHaveBeenCalledWith(listed.deck_text, expect.any(AbortSignal));
+    expect(fetchDeckFinderCardInfo).toHaveBeenCalledWith(listed.deck_text, expect.any(AbortSignal), true);
     expect(within(detail).getByRole('heading', { level: 3 })).toContainElement(within(detail).getByRole('img', { name: 'Colors: U' }));
     const groups = await within(detail).findAllByRole('list', { name: /\(\d+\)$/ });
     expect(groups.map((list) => list.getAttribute('aria-label'))).toEqual(['Creatures (2)', 'Instants (4)', 'Lands (54)']);

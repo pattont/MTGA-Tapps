@@ -9,14 +9,9 @@ import { deckSections, isSingleton, type DeckRow } from './deckRows';
 import type { DeckSort } from './options';
 import type { OverlayPayload, OverlaySideboardPlan, OverlayState, PlanCard } from './types';
 
-/**
- * The overlay's background slider (0–100) → charcoal alpha. Tops out at 88 %
- * so the board still shows through a little, and keeps the default (60)
- * reasonably dark. Text is never faded.
- */
+/** Literal background opacity, matching the in-game overlay. */
 export function tintAlpha(slider: number): number {
-  const v = Math.max(0, Math.min(1, slider / 100));
-  return Math.round(0.88 * Math.pow(v, 0.4) * 1000) / 1000;
+  return Math.max(0, Math.min(1, slider / 100));
 }
 
 /** "Std. Ranked": abbreviated so the header line fits. */

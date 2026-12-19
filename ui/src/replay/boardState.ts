@@ -47,6 +47,7 @@ export interface ObjectState {
   chosen?: string;
   /** On the battlefield: summoning sick (can't attack or use {T} abilities yet). */
   sick?: boolean;
+  abilities?: string[];
 }
 
 export interface StackItem {

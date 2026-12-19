@@ -400,3 +400,16 @@ def test_youtube_creator_table_and_refresh_reuse_existing_cache(monkeypatch, stu
     fresh = deckfinder_api._handle_fetch({**payload, "refresh": True})
     assert _wait_for_job(fresh["job"])["status"] == "done"
     assert stub_provider.fetch_calls == 2
+
+
+def test_card_info_can_skip_all_crafting_lookups(local_card_db, monkeypatch):
+    from mtga_tracker import crafting
+
+    monkeypatch.setattr(crafting, "inputs", lambda *_: pytest.fail("unexpected crafting lookup"))
+    status, body = deckfinder_api.handle_post(
+        "/api/deckfinder/card-info", {"deck_text": "Deck\n4 Stub Bear\n20 Forest", "crafting": False}
+    )
+    assert status == 200
+    assert body["colors"] == "G"
+    assert body["card_info"]["Stub Bear"]["mana_value"] == 2
+    assert "crafting" not in body

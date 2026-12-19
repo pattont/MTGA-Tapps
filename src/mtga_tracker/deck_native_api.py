@@ -10,12 +10,22 @@ import threading
 import time
 import uuid
 
+from . import deck_cleanup
 from . import deck_manager as dm
 from . import deck_transfers as dt
 from . import native_deck_bridge as nb
 from .deck_colors import deck_colors
+from .deck_native_cards import (
+    art_lookup as _art_lookup,
+    card_types as _card_types,
+    resolve_names as _resolve_names,
+    interchangeable_names as _interchangeable_names,
+)
 
 _LOCK = threading.Lock()
+_FINISHED = threading.Condition(_LOCK)
+_WAITERS = threading.BoundedSemaphore(4)
+_WAIT_SECONDS = 1.5
 # Decks archived per Arena frame during a backup; also the cancel granularity.
 BACKUP_BATCH = 5
 _JOBS = {}
@@ -56,18 +66,29 @@ def _warm_caches():
             pass
 
 
-def status(db_path):
+def roster_snapshot(db_path):
+    # Published by replacement only. Treat this private snapshot as immutable.
+    with _LOCK:
+        return _STATUS.get(_key(db_path), {})
+
+
+def cleanup_roster(db_path):
+    return roster_snapshot(db_path).get("_roster", [])
+
+
+def status(db_path, *, since=None, summary=False):
     global _WARMED
     available, message = nb.availability()
-    if available and not _WARMED:
-        # The first status poll means Deck Manager (or Deck Finder) is open.
-        _WARMED = True
-        threading.Thread(target=_warm_caches, name="deck-manager-warm", daemon=True).start()
     with _LOCK:
+        if available and not _WARMED:
+            # Deck Manager and Deck Finder can open at the same time.
+            _WARMED = True
+            threading.Thread(target=_warm_caches, name="deck-manager-warm", daemon=True).start()
         result = dict(_STATUS.get(_key(db_path), {}))
         active = _ACTIVE if _ACTIVE and _JOBS[_ACTIVE]["db"] == _key(db_path) else None
     account = result.pop("_account_key", None)
     result.pop("_cards", None)
+    result.pop("_roster", None)
     pending = []
     path = Path(db_path)
     if path.is_file():
@@ -87,6 +108,9 @@ def status(db_path):
                 ]
         finally:
             conn.close()
+    if summary or (since and since == result.get("refreshed_at")):
+        result["decks"] = []
+        result["roster_omitted"] = True
     return {
         "available": available,
         "connected": False,
@@ -138,17 +162,6 @@ def _roster_cards(deck, pile_names):
     return cards
 
 
-def _art_lookup():
-    """ArtId index and card-name resolver from Arena's card DB; empty without it."""
-    from .card_database import CardDatabase
-
-    try:
-        cards = CardDatabase()
-        return cards.grp_ids_by_art_id(), cards.get_card_name
-    except Exception:
-        return {}, None
-
-
 def _tile_art(arena_id):
     """Direct image links for a tile card; best effort, never fails the roster."""
     from .card_art import tile_art
@@ -168,16 +181,24 @@ def _public_roster(report):
     dt.roster_ids(report, fresh=False)  # display only
     pile_names = {str(k): v for k, v in (report.get("pile_names") or _DEFAULT_PILES).items()}
     art_index, resolve = _art_lookup()
-    tiles = {d["arena_id"]: _roster_art_id(d, art_index) for d in report["decks"]}
+    cards = {d["arena_id"]: _roster_cards(d, pile_names) for d in report["decks"]}
+    tiles, commanders = {}, {}
+    for deck in report["decks"]:
+        key = deck["arena_id"]
+        ids = [c["arena_id"] for c in cards[key] if c["section"] == "Commander"]
+        commanders[key] = [_card_name(resolve, i) or f"Card #{i}" for i in ids]
+        tiles[key] = ids[0] if ids else _roster_art_id(deck, art_index)
     art = {key: _tile_art(card) for key, card in tiles.items()}
     return {
         "connected": True,
         # Kept server-side for /native/deck; status() leaves it out of the poll.
-        "_cards": {d["arena_id"]: _roster_cards(d, pile_names) for d in report["decks"]},
+        "_roster": report["decks"],
+        "_cards": cards,
         "decks": [
             {
                 "id": d["arena_id"],
                 "name": d["name"],
+                "commanders": commanders[d["arena_id"]],
                 "art_card_id": tiles[d["arena_id"]],
                 "art_card": _card_name(resolve, tiles[d["arena_id"]]),
                 **art[d["arena_id"]],
@@ -191,7 +212,7 @@ def _public_roster(report):
                 ),
                 "colors": _roster_colors(d, pile_names),
                 **dm.arena_dates(d["summary"]),
-                "is_favorite": _is_favorite(d["summary"]),
+                "is_favorite": deck_cleanup.favorite(d["summary"]),
                 "main_count": sum(
                     c["quantity"]
                     for p in d.get("piles", [])
@@ -207,15 +228,6 @@ def _public_roster(report):
         "refreshed_at": dm.now(),
         "message": "Arena decks loaded. Transfers require the Decks screen outside a match.",
     }
-
-
-def _is_favorite(summary):
-    """Arena's IsFavorite attribute: text "true"/"false", sometimes JSON-quoted."""
-    value = next(
-        (a.get("value") for a in summary.get("Attributes", []) if a.get("key") == "IsFavorite"),
-        None,
-    )
-    return str(value).strip().strip('"').lower() == "true"
 
 
 def _roster_art_id(deck, art_index=None):
@@ -243,33 +255,6 @@ def _roster_art_id(deck, art_index=None):
         if chosen:
             return chosen
     return ids[0] if ids else None
-
-
-def _card_types():
-    from .card_database import CardDatabase
-
-    try:
-        return CardDatabase().get_card_type_category
-    except Exception:
-        return None
-
-
-def _resolve_names():
-    from .card_database import CardDatabase
-
-    try:
-        return CardDatabase().get_card_name
-    except Exception:
-        return None
-
-
-def _interchangeable_names():
-    from .card_database import CardDatabase
-
-    try:
-        return CardDatabase().interchangeable_name_index()
-    except Exception:
-        return {}
 
 
 def execute(db_path, action, selections, request_id, progress, cancelled=lambda: False):
@@ -313,11 +298,18 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
                 )
             # Publish the fresh read at once, so a job that stops early (slots
             # full, wrong screen) still replaces an out-of-date status.
-            with _LOCK:
-                _STATUS[_key(db_path)] = {
-                    **_public_roster(report),
-                    "_account_key": bridge.account_key,
-                }
+            key = _key(db_path)
+
+            def publish(snapshot):
+                # Local card lookups may be cold. Never hold up status, cancel or progress.
+                current = _public_roster(snapshot)
+                current["_account_key"] = bridge.account_key
+                with _LOCK:
+                    _STATUS[key] = current
+                return snapshot
+
+            published = publish(report)
+            mark("published")
             if action == "reconcile":
                 report = dt.reconcile(conn, bridge, report, _resolve_names())
             elif action == "add":
@@ -340,14 +332,16 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
                         {"detail": detail, "completed": step, "total": 3}
                     ),
                     _card_types(),
-                    _interchangeable_names(),
+                    load_aliases=_interchangeable_names,
                 )
-            elif action == "backup":
+            elif action in ("backup", "backup_changed"):
                 if report.get("deck_screen_open") is not True:
                     raise dm.DeckManagerError(
                         "Open Arena’s Decks screen outside a match to back up decks."
                     )
                 ids = [s["id"] for s in selections] if selections else dt.roster_ids(report)
+                if action == "backup_changed":
+                    ids = dt.changed_decks(conn, bridge.account_key, report)
                 if not set(ids) <= set(dt.roster_ids(report)):
                     raise dm.DeckManagerError(
                         "A selected deck is no longer in Arena. Refresh the list."
@@ -403,8 +397,16 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
                             "total": len(ids) * 2,
                         }
                     )
-            elif action in ("store", "restore"):
+            elif action in ("store", "restore", "delete_arena"):
                 resolver = _resolve_names()
+                reviewed = {}
+                if any("cleanup_key" in item for item in selections):
+                    # Check the whole selection before moving the first deck.
+                    keys = {item["id"]: item.get("cleanup_key") for item in selections}
+                    deck_cleanup.check(
+                        deck_cleanup.preview(conn, "arena", report["decks"]), list(keys), keys
+                    )
+                    reviewed = {d["arena_id"]: d for d in report["decks"]}
                 for i, selection in enumerate(selections):
                     if i and cancelled():
                         stopped, selections = True, selections[:i]
@@ -416,9 +418,11 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
                     progress(
                         {
                             "detail": (
-                                "Moving to collection: "
-                                if action == "store"
-                                else "Restoring to Arena: "
+                                {
+                                    "store": "Moving to collection: ",
+                                    "delete_arena": "Deleting from Arena: ",
+                                    "restore": "Restoring to Arena: ",
+                                }[action]
                             )
                             + f"{i + 1} of {len(selections)}…",
                             "completed": i * 3,
@@ -440,6 +444,7 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
                                 "total": len(selections) * 3,
                             }
                         ),
+                        reviewed_snapshot=reviewed.get(selection["id"]),
                     )
                     progress(
                         {
@@ -449,11 +454,8 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
                         }
                     )
                     # Publish completed progress even if the next deck fails.
-                    with _LOCK:
-                        _STATUS[_key(db_path)] = {
-                            **_public_roster(report),
-                            "_account_key": bridge.account_key,
-                        }
+                    if report is not published:
+                        published = publish(report)
             elif action == "favorite":
                 # Arena's own star button: one deck, saved and read back by the adapter.
                 choice = selections[0]
@@ -470,15 +472,9 @@ def execute(db_path, action, selections, request_id, progress, cancelled=lambda:
             elif action != "connect":
                 raise dm.DeckManagerError("Unknown native deck action.")
             mark(action)
-            current = _public_roster(report)
-            current["_account_key"] = bridge.account_key
-            current["pending_transfers"] = [
-                {"id": r["id"], "action": r["action"], "phase": r["phase"], "deck_id": r["deck_id"]}
-                for r in dt.pending(conn, bridge.account_key)
-            ]
-            with _LOCK:
-                _STATUS[_key(db_path)] = current
-            if action == "backup":
+            if report is not published:
+                publish(report)
+            if action in ("backup", "backup_changed"):
                 count = len(ids)
             else:
                 count = len(selections)
@@ -510,7 +506,7 @@ def _failure_message(exc, action):
         return str(exc).strip("'\"")
     if type(exc).__name__ == "RPCException" and _adapter_reason(str(exc)):
         return _adapter_reason(str(exc))
-    if action in ("store", "restore", "add"):
+    if action in ("store", "restore", "delete_arena", "add"):
         return (
             "Arena could not complete this operation. "
             "Refresh and reconcile before repeating a transfer."
@@ -524,12 +520,24 @@ def _failure_message(exc, action):
 def start(db_path, payload):
     global _ACTIVE
     action = payload.get("action")
-    if action not in ("connect", "backup", "store", "restore", "reconcile", "add", "favorite"):
+    if action not in (
+        "connect",
+        "backup",
+        "backup_changed",
+        "store",
+        "restore",
+        "reconcile",
+        "add",
+        "favorite",
+        "delete_arena",
+    ):
         raise dm.DeckManagerError("Choose a native deck action.")
     request_id = str(uuid.UUID(payload.get("request_id", "")))
     selections = payload.get("decks", [])
     if not isinstance(selections, list) or len(selections) > 2000:
         raise dm.DeckManagerError("Invalid deck selection.")
+    if action == "backup_changed" and selections:
+        raise dm.DeckManagerError("Changed decks are selected from the refreshed Arena list.")
     clean = []
     if action == "add":
         imported = payload.get("import")
@@ -586,6 +594,14 @@ def start(db_path, payload):
             if not isinstance(item.get("favorite"), bool) or len(selections) != 1:
                 raise dm.DeckManagerError("Choose one Arena deck to star or unstar.")
             row["favorite"] = item["favorite"]
+        if "cleanup_key" in item:
+            if (
+                action not in ("store", "delete_arena")
+                or destination
+                or not isinstance(item["cleanup_key"], str)
+            ):
+                raise dm.DeckManagerError("Invalid Arena cleanup selection.")
+            row["cleanup_key"] = item["cleanup_key"]
         if item.get("revision"):
             row["revision"] = str(uuid.UUID(item["revision"]))
         clean.append(row)
@@ -593,6 +609,14 @@ def start(db_path, payload):
         action in ("store", "restore", "favorite") and not clean
     ):
         raise dm.DeckManagerError("Select at least one distinct deck.")
+    if action == "delete_arena" and (
+        payload.get("confirm") != "DELETE_WITHOUT_BACKUP"
+        or not clean
+        or "trash" in payload
+        or "collection_id" in payload
+        or any(not item.get("cleanup_key") or "revision" in item for item in clean)
+    ):
+        raise dm.DeckManagerError("Review and confirm deletion from Arena without a local backup.")
     if action == "store" and payload.get("confirm") != "MOVE":
         raise dm.DeckManagerError(
             "Confirm moving the selected decks out of Arena after verified backup."
@@ -635,6 +659,7 @@ def start(db_path, payload):
 
     def run():
         global _ACTIVE
+        outcome = {"state": "error", "detail": "Deck operation interrupted."}
         try:
             result = execute(
                 db_path,
@@ -644,22 +669,20 @@ def start(db_path, payload):
                 progress,
                 lambda: _JOBS[request_id].get("cancel", False),
             )
-            with _LOCK:
-                total = _JOBS[request_id]["progress"]["total"] or 1
-                _JOBS[request_id].update(
-                    state="done",
-                    detail="Completed.",
-                    result=result,
-                    progress={"completed": total, "total": total},
-                )
+            outcome = {"state": "done", "detail": "Completed.", "result": result}
         except Exception as exc:
             message = _failure_message(exc, action)
             print(f"Deck Manager {action} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
-            with _LOCK:
-                _JOBS[request_id].update(state="error", detail=message)
+            outcome["detail"] = message
         finally:
-            with _LOCK:
+            with _FINISHED:
+                job = _JOBS[request_id]
+                job.update(outcome)
+                if job["state"] == "done":
+                    total = job["progress"]["total"] or 1
+                    job["progress"] = {"completed": total, "total": total}
                 _ACTIVE = None
+                _FINISHED.notify_all()
 
     threading.Thread(target=run, name="arena-deck-manager", daemon=True).start()
     return request_id
@@ -699,18 +722,38 @@ def arena_deck(db_path, arena_id):
 
 def handle_get(path, query, db_path):
     if path == "/api/deck-manager/native":
-        return 200, status(db_path)
+        return 200, status(
+            db_path, since=query.get("since", [None])[0], summary=query.get("summary") == ["1"]
+        )
     if path == "/api/deck-manager/native/deck":
         return arena_deck(db_path, query.get("id", [""])[0])
     if path == "/api/deck-manager/native/job":
-        with _LOCK:
-            job = dict(_JOBS.get(query.get("id", [""])[0], {}))
-        if not job or job.pop("db") != _key(db_path):
+        key = _key(db_path)
+        with _FINISHED:
+            current = _JOBS.get(query.get("id", [""])[0])
+            waited = False
+            if (
+                current
+                and current["db"] == key
+                and current["state"] == "running"
+                and query.get("wait") == ["1"]
+                and _WAITERS.acquire(blocking=False)
+            ):
+                try:
+                    # Sample progress on timeout. Completion wakes every interested tab.
+                    _FINISHED.wait_for(lambda: current["state"] != "running", _WAIT_SECONDS)
+                    waited = True
+                finally:
+                    _WAITERS.release()
+            job = dict(current or {})
+        if not job or job.pop("db") != key:
             return 404, {
                 "error": "Deck operation not found. Refresh and reconcile if the tracker restarted."
             }
         job.pop("created", None)
         job.pop("selections", None)
+        if waited:
+            job["waited"] = True
         return 200, job
     return None
 
@@ -721,7 +764,13 @@ def cancel(db_path, job_id):
         job = _JOBS.get(job_id)
         if not job or job["db"] != _key(db_path):
             raise dm.DeckManagerError("Deck operation not found.")
-        if job["state"] == "running" and job["action"] in ("backup", "store", "restore"):
+        if job["state"] == "running" and job["action"] in (
+            "backup",
+            "backup_changed",
+            "store",
+            "restore",
+            "delete_arena",
+        ):
             job["cancel"] = True
             job["detail"] = "Stopping after the current deck…"
         return {"state": job["state"], "cancel": bool(job.get("cancel"))}
