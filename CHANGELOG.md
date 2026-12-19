@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Gameplay capture, Live Feed and Timeline
+
+- See who blocked whom, who dealt damage and which creatures died in combat. The tracker also records opponent scries, commander returns, changes of control and turns that end before anyone acts.
+- The tracker waits for incomplete log entries, keeps adjacent matches separate and flags missing detail. Unconfirmed stack exits read “Resolution unknown”.
+- Live Feed and Timeline keep the turn's life totals while filtering. Choose Highlights, Standard or Detailed, or expand a group to see each action. Returning to a hidden tab refreshes the game and scoreboard together.
+- Recorded replays supply historical combat corrections where the evidence survives. Older games with insufficient evidence show a dash for unsupported zeros.
+
 ### Feedback
 
 - Choose **Feedback** beside Settings or **Send feedback** in the desktop menu. Open a public GitHub bug report with the tracker version, operating system and page already filled in, or email questions and ideas. You can copy the email address and star the project on GitHub. No logs or game data are attached.
@@ -1859,6 +1866,13 @@ Rolls up everything since 0.5.5 (including the 0.5.6 beta's date repair).
   final GameOver state after the summary reset.
 
 ## Unreleased
+
+### Gameplay capture, Live Feed and Timeline
+
+- See who blocked whom, who dealt damage and which creatures died in combat. The tracker also records opponent scries, commander returns, changes of control and turns that end before anyone acts.
+- The tracker waits for incomplete log entries, keeps adjacent matches separate and flags missing detail. Unconfirmed stack exits read “Resolution unknown”.
+- Live Feed and Timeline keep the turn's life totals while filtering. Choose Highlights, Standard or Detailed, or expand a group to see each action. Returning to a hidden tab refreshes the game and scoreboard together.
+- Recorded replays supply historical combat corrections where the evidence survives. Older games with insufficient evidence show a dash for unsupported zeros.
 
 ### Dashboard performance
 

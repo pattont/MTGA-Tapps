@@ -25,7 +25,7 @@ export interface StackViewItem {
   resolved: number;
 }
 
-export type StackExit = 'resolved' | 'countered' | 'fizzled';
+export type StackExit = 'resolved' | 'countered' | 'fizzled' | 'unknown';
 
 export const STACK_KIND_LABELS: Record<StackItemKind, string> = {
   spell: 'Spell',
@@ -135,7 +135,7 @@ export function stackView(state: BoardState): StackViewItem[] {
 export function stackExit(state: BoardState, stackId: string): StackExit {
   const last = state.lastEvent;
   if (last?.kind === 'stack_countered' && last.stack_id === stackId) return 'countered';
-  if (last?.kind === 'stack_fizzle' && last.stack_id === stackId) return 'fizzled';
+  if (last?.kind === 'stack_fizzle' && last.stack_id === stackId) return last.uncertain ? 'unknown' : 'fizzled';
   return 'resolved';
 }
 

@@ -104,11 +104,15 @@ class TrackerClientActionsMixin:
         """Keep the latest authoritative deck submission for the next game."""
         parsed_deck = [int(card) for card in deck_cards]
         parsed_sideboard = [int(card) for card in sideboard_cards]
-        self._pending_submitted_deck_cards = parsed_deck
-        self._pending_submitted_sideboard_cards = parsed_sideboard
+        if (
+            not self.game_state.in_match
+            or self.game_state.match_complete
+            or self.game_state.last_turn_announced > 0
+        ):
+            self._pending_submitted_deck_cards = parsed_deck
+            self._pending_submitted_sideboard_cards = parsed_sideboard
         if not self.game_state.in_match or (
-            not self.game_state.match_complete
-            and self.game_state.last_turn_announced <= 0
+            not self.game_state.match_complete and self.game_state.last_turn_announced <= 0
         ):
             self.game_state.submitted_deck_cards = parsed_deck.copy()
             self.game_state.submitted_sideboard_cards = parsed_sideboard.copy()

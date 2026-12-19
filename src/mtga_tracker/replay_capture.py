@@ -17,12 +17,13 @@ import functools
 import json
 import sqlite3
 from datetime import datetime
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, TypeVar
 
 #: 2: also records summoning sickness (``sick``/``unsick`` rows).
 #: 3: current creature ability sets, including grants and losses.
-REPLAY_VERSION = 3
+REPLAY_VERSION = 4
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
@@ -40,6 +41,8 @@ def replay_safe(default: Any = None) -> Callable[[_F], _F]:
             try:
                 return func(self, *args, **kwargs)
             except Exception as exc:  # noqa: BLE001 - capture is best effort
+                if hasattr(self, "_capture_issue"):
+                    self._capture_issue("fact_errors")
                 _report_capture_failure(self, func.__name__, exc)
                 return default
 
@@ -197,10 +200,46 @@ class ReplayFact:
         return f"ReplayFact({fields})"
 
 
+class ActorLine(str):
+    """Console-compatible line retaining the seat supplied by the handler."""
+
+    def __new__(cls, text, seat):
+        line = super().__new__(cls, text)
+        line.seat = seat
+        return line
+
+    def __radd__(self, prefix):
+        return ActorLine(str(prefix) + str(self), self.seat)
+
+
+@dataclass(frozen=True)
+class GameplayEvent:
+    """Shared input to console, timeline storage and replay.
+
+    Facts describe objects, not necessarily actors. Unknown combat sources
+    stay unknown even when the recipient is named in the printed sentence.
+    """
+
+    text: str
+    style: Optional[str]
+    fact: Optional[ReplayFact]
+    actor: Optional[int]
+
+    @classmethod
+    def create(cls, text, style, fact=None):
+        actor = getattr(text, "seat", None)
+        if fact:
+            if fact.kind in ("attack", "block", "damage", "stack_push", "identity"):
+                actor = fact.controller_seat
+            elif fact.kind in ("life", "scry"):
+                actor = fact.seat_id
+        return cls(str(text or ""), style, fact, actor)
+
+
 class PendingEventRow:
     """A ``game_events`` row waiting in the per-message buffer."""
 
-    __slots__ = ("base", "text", "style", "fact", "visible", "inferred_seat")
+    __slots__ = ("base", "text", "style", "fact", "visible", "actor_seat")
 
     def __init__(
         self,
@@ -209,7 +248,7 @@ class PendingEventRow:
         style: Optional[str],
         fact: Optional[ReplayFact],
         visible: int,
-        inferred_seat: Optional[int],
+        actor_seat: Optional[int],
     ):
         # base: session_id, match_id, game_id, event_time, elapsed_seconds,
         # turn_number, phase, step, participant_id, actor_role,
@@ -219,7 +258,7 @@ class PendingEventRow:
         self.style = style
         self.fact = fact
         self.visible = visible
-        self.inferred_seat = inferred_seat
+        self.actor_seat = actor_seat
 
     def values(self) -> tuple:
         (
@@ -248,7 +287,7 @@ class PendingEventRow:
                 phase,
                 step,
                 participant_id,
-                self.inferred_seat,
+                self.actor_seat,
                 actor_role,
                 self.style,
                 "note" if self.visible else None,
@@ -267,11 +306,11 @@ class PendingEventRow:
             )
         payload = fact.payload
         seat_id = fact.seat_id
-        if self.inferred_seat is not None:
-            # Printed rows keep the seat their text names (unchanged history).
+        if self.actor_seat is not None:
+            # Visible rows use the action seat.
             # A moved card's owner can differ ("[Source] returned [X] to
             # opponent's hand" names the source's seat): keep it in the payload.
-            seat_id = self.inferred_seat
+            seat_id = self.actor_seat
             if fact.kind == "move" and fact.seat_id is not None and fact.seat_id != seat_id:
                 payload = dict(payload or {}, owner=fact.seat_id)
         return (
@@ -491,6 +530,14 @@ class ReplayCaptureMixin:
         """Add name/type/token to a payload; return the visible grpId (or None)."""
         if not isinstance(obj, dict) or not obj:
             return None
+        if obj.get("isFacedown") or obj.get("visibility") == "Visibility_Hidden":
+            payload["face_down"] = True
+            return None
+        if (
+            obj.get("visibility") == "Visibility_Private"
+            and obj.get("ownerSeatId") != self.game_state.player_seat_id
+        ):
+            return None
         grp_id = obj.get("grpId")
         if obj.get("type") == "GameObjectType_Token":
             payload["token"] = True
@@ -556,46 +603,87 @@ class ReplayCaptureMixin:
         if state is not None:
             state.pending_phase = None
 
-    def _replay_flush(self) -> None:
-        """Write every buffered row in one transaction (best effort).
+    def _capture_issue(self, key, count=1):
+        g = getattr(self, "game_state", None)
+        if count and getattr(g, "game_start_time", None):
+            g.capture_counts[key] = g.capture_counts.get(key, 0) + count
+            self._live_status_dirty = True
 
-        Printed rows are history the console already showed, so a failing
-        batch never takes them down with it: on a lock or I/O error they are
-        retried once on their own; on a row-level error (a bad value, a
-        constraint) each row is written separately and only the bad ones are
-        lost. Never raises.
-        """
-        rows = getattr(self, "_replay_row_buffer", None)
-        if not rows:
+    def _replay_flush(self) -> None:
+        """Commit a complete action. On failure prioritize printable history."""
+        rows = getattr(self, "_replay_row_buffer", None) or []
+        lines = self.__dict__.pop("_console_batch", [])
+        if not rows and not lines:
             return
         self._replay_row_buffer = []
         try:
-            conn = self._analytics_connect()
-        except Exception:  # noqa: BLE001 - never break live tracking
+            store = self._analytics_store()
+            conn = store.connect()
+        except Exception as exc:
+            _report_capture_failure(self, "connect", exc)
+            self._capture_issue("dropped", len(rows))
+            self._capture_issue("write_errors")
             return
         if conn is None:
             return
-        values = [row_values for row_values in map(_safe_row_values, rows) if row_values]
+        values = []
+        for row in rows:
+            fact = row.fact
+            value = _safe_row_values(row)
+            if value is None:
+                self._capture_issue("dropped")
+            else:
+                values.append(value)
+                if fact and row.fact is None:
+                    self._capture_issue("fact_errors")
+        snapshot = None
+        if lines:
+            try:
+                snapshot = self._live_status_snapshot(self._now())
+            except Exception as exc:
+                _report_capture_failure(self, "snapshot", exc)
+                self._capture_issue("write_errors")
         try:
             with conn:
-                conn.executemany(INSERT_EVENT_SQL, values)
+                self._upsert_session_row(conn)
+                if lines:
+                    store.write_console_batch(conn, snapshot, lines)
+                if values:
+                    conn.executemany(INSERT_EVENT_SQL, values)
+            self._session_row_written = True
             return
-        except sqlite3.OperationalError:
-            # Locked or I/O: one more attempt for the printed rows only, so a
-            # busy database costs at most one extra busy timeout.
-            retry = [row_values for row_values in values if row_values[-1]]
+        except Exception as exc:
+            _report_capture_failure(self, "event_batch", exc)
+            self._capture_issue("retries")
+            operational = isinstance(exc, sqlite3.OperationalError)
+        # One retry for a busy connection. Never wait once per row on a lock.
+        if operational:
+            printed = [value for value in values if value[-1]]
             try:
                 with conn:
-                    conn.executemany(INSERT_EVENT_SQL, retry)
+                    if printed:
+                        conn.executemany(INSERT_EVENT_SQL, printed)
+                self._capture_issue("dropped", len(values) - len(printed))
             except sqlite3.Error:
-                return
-        except sqlite3.Error:
-            for row_values in values:
-                try:
-                    with conn:
-                        conn.execute(INSERT_EVENT_SQL, row_values)
-                except sqlite3.Error:
-                    continue
+                self._capture_issue("dropped", len(values))
+            if lines:
+                self._capture_issue("write_errors")
+            return
+        for index, value in enumerate(values):
+            try:
+                with conn:
+                    conn.execute(INSERT_EVENT_SQL, value)
+            except sqlite3.OperationalError:
+                self._capture_issue("dropped", len(values) - index)
+                break
+            except (sqlite3.Error, OverflowError, ValueError, TypeError):
+                self._capture_issue("dropped")
+        if lines:
+            try:
+                with conn:
+                    store.write_console_batch(conn, snapshot, lines)
+            except Exception:
+                self._capture_issue("write_errors")
 
     @replay_safe()
     def _replay_discard_game_rows(self, game_id: str) -> None:
@@ -605,6 +693,11 @@ class ReplayCaptureMixin:
 
     @replay_safe()
     def _replay_patch_buffered_text(self, needle: str, replacement: str) -> None:
+        lines = getattr(self, "_console_batch", None)
+        if lines:
+            self._console_batch = [
+                line[:7] + (line[7].replace(needle, replacement),) + line[8:] for line in lines
+            ]
         for row in getattr(self, "_replay_row_buffer", None) or []:
             if row.visible and needle in row.text:
                 row.text = row.text.replace(needle, replacement)
@@ -674,6 +767,17 @@ class ReplayCaptureMixin:
         for row in candidates:
             if row.visible and row.fact is None and row.style in styles:
                 row.fact = fact
+                if fact.kind == "stack_push" and fact.controller_seat in (1, 2):
+                    seat = fact.controller_seat
+                    row.actor_seat = seat
+                    row.base = (
+                        row.base[:8]
+                        + (
+                            self._participant_id_for_seat(row.base[2], seat),
+                            self._replay_role_for_seat(seat),
+                        )
+                        + row.base[10:]
+                    )
                 return True
         return False
 
@@ -710,6 +814,8 @@ class ReplayCaptureMixin:
                 zones_by_id=zones_by_id,
             )
         payload: Dict[str, Any] = {"reason": reason}
+        if reason == "sba":
+            payload["cause"] = category
         grp_id = self._replay_card_payload(card_obj, payload)
         if zone_from in ("library", "hand") and grp_id is not None:
             # A card the local player cannot see stays hidden: Arena only
@@ -976,10 +1082,14 @@ class ReplayCaptureMixin:
             "resolved": "stack_resolve",
             "countered": "stack_countered",
             "fizzled": "stack_fizzle",
+            "unknown": "stack_fizzle",
         }.get(status)
         if kind is None:
             return None
-        return ReplayFact(kind, payload={"stack_id": stack_id})
+        payload = {"stack_id": stack_id}
+        if status == "unknown":
+            payload["uncertain"] = True
+        return ReplayFact(kind, payload=payload)
 
     # -- console link -------------------------------------------------------
     def _replay_link(self, game_id: str) -> Optional[str]:

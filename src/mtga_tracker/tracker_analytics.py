@@ -49,7 +49,7 @@ from .rank_progress import (
     parse_constructed_rank_snapshot,
     parse_limited_rank_snapshot,
 )
-from .replay_capture import REPLAY_VERSION, PendingEventRow, ReplayFact, replay_safe
+from .replay_capture import REPLAY_VERSION, GameplayEvent, PendingEventRow, ReplayFact, replay_safe
 from .replay_capture_events import ReplayEventsMixin
 from .settings import TRACKED_MODE_DEFAULTS, tracked_modes
 from .state import CardEvent
@@ -223,6 +223,26 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 elapsed_seconds = max(
                     0, int((now - self.game_state.game_start_time).total_seconds())
                 )
+            if (
+                getattr(self, "_replay_depth", 0) > 0
+                and self.game_state.game_start_time
+                and not self.game_state.match_complete
+            ):
+                self.__dict__.setdefault("_console_batch", []).append(
+                    (
+                        self.session_id,
+                        now.isoformat(),
+                        self.game_state.game_start_time.isoformat(),
+                        elapsed_seconds,
+                        self.game_state.turn_number or None,
+                        self.game_state.active_player,
+                        style,
+                        text,
+                        self.game_state.player_life,
+                        self.game_state.opponent_life,
+                    )
+                )
+                return
             self._analytics_store().record_console_log(
                 self._session_snapshot(),
                 created_at=now,
@@ -237,7 +257,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 live=self._live_status_snapshot(now),
             )
         except (OSError, sqlite3.Error, TypeError, ValueError):
-            return
+            self._capture_issue("write_errors")
 
     def _write_live_status_only(self) -> None:
         """Replace the live row without recording a console line."""
@@ -245,6 +265,16 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             self._analytics_store().write_live_status(self._live_status_snapshot(self._now()))
         except (OSError, sqlite3.Error, TypeError, ValueError):
             return
+
+    def _capture_json(self):
+        counts = dict(self.game_state.capture_counts)
+        if self.game_state.mid_game_attach:
+            counts["mid_game"] = 1
+        elif self._is_untracked_match():
+            counts["excluded"] = 1
+        if getattr(self, "_detailed_logs_last_state", None) is False:
+            counts["disabled"] = 1
+        return json.dumps(counts, separators=(",", ":")) if counts else None
 
     def _live_status_snapshot(self, now: Optional[datetime] = None) -> Dict[str, Any]:
         """Current-state row for live_status (the dashboard's Live Log page)."""
@@ -281,6 +311,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             "session_id": self.session_id,
             "updated_at": (now or self._now()).isoformat(),
             "in_game": 1 if in_game else 0,
+            "capture_json": self._capture_json(),
             "bookmarkable": int(bool(game_id) and not self._is_untracked_match()),
             "player_colors": (
                 self._live_colors_with_commanders(self.player_cards, g.player_commanders)
@@ -359,6 +390,18 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             row["last_game_json"] = None
         else:
             cached = getattr(self, "_last_in_game_live_row", None)
+            if (
+                cached
+                and g.match_complete
+                and cached.get("game_started_at") == row.get("game_started_at")
+            ):
+                cached.update(
+                    {
+                        key: row.get(key)
+                        for key in ("capture_json", "player_life", "opponent_life", "turn_number")
+                    }
+                )
+                self._last_in_game_live_json = None
             if cached and getattr(self, "_last_in_game_live_json", None) is None:
                 self._last_in_game_live_json = json.dumps(cached)
             row["last_game_json"] = self._last_in_game_live_json if cached else None
@@ -1058,6 +1101,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         operation: Callable[[], None],
         *,
         attempts: int = 3,
+        on_retry: Optional[Callable[[], None]] = None,
     ) -> None:
         """Run a SQLite write with bounded retries for transient lock contention."""
         for attempt in range(attempts):
@@ -1070,6 +1114,8 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 transient = "locked" in str(exc).lower() or "busy" in str(exc).lower()
                 if not transient or attempt + 1 >= attempts:
                     raise
+                if on_retry:
+                    on_retry()
                 time.sleep(0.1 * (attempt + 1))
 
     def _backfill_card_colors(self) -> None:
@@ -1464,51 +1510,30 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             ),
         }
 
-    def _infer_event_actor(self, text: str) -> tuple:
-        """Infer actor role/seat from formatted terminal text."""
-        body = str(text or "")
-        if "] " in body:
-            body = body.split("] ", 1)[1]
-        body = body.lstrip()
-        if body.startswith("\t"):
-            body = body.lstrip("\t ")
-        if body.startswith("You:") or body.startswith("Combat:") and "(your" in body:
-            return "player", self.game_state.player_seat_id
-        if body.startswith("Opponent:") or body.startswith("Combat:") and "(opponent" in body:
-            return "opponent", self.game_state.opponent_seat_id
-        return None, None
-
-    def _record_game_event(
-        self, text: str, style: Optional[str] = None, fact: Optional[ReplayFact] = None
-    ) -> None:
-        """Best-effort structured event row for turn-log lines.
-
-        Rows are buffered per GRE message and written in one transaction
-        (see replay_capture). The seat, role and participant come from the
-        printed text exactly as before; ``fact`` adds the replay columns and
-        only fills ``seat_id`` when the text names no actor.
-        """
-        if fact is None:
-            fact = getattr(self, "_replay_pending_fact", None)
-        if fact is not None:
-            self._replay_pending_fact = None
-        if not self.game_state.game_start_time:
-            return
-        if self._is_untracked_match():
+    def _record_game_event(self, text, style=None, fact=None) -> None:
+        """Persist the same structured action sent to the renderer."""
+        if not self.game_state.game_start_time or self._is_untracked_match():
             return
         try:
+            event = (
+                text if isinstance(text, GameplayEvent) else GameplayEvent.create(text, style, fact)
+            )
+            seat_id = event.actor
             game_id = self._current_game_id()
-            actor_role, seat_id = self._infer_event_actor(text)
-            participant_id = self._participant_id_for_seat(game_id, seat_id)
             row = PendingEventRow(
-                self._replay_row_base(participant_id, actor_role, silent=False),
-                str(text or ""),
-                style,
-                fact,
+                self._replay_row_base(
+                    self._participant_id_for_seat(game_id, seat_id),
+                    self._replay_role_for_seat(seat_id),
+                    silent=False,
+                ),
+                event.text,
+                event.style,
+                event.fact,
                 1,
                 seat_id,
             )
         except Exception:  # noqa: BLE001 - history is best effort, tracking is not
+            self._capture_issue("dropped")
             return
         self._replay_append(row)
 
@@ -1567,7 +1592,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                     ),
                 )
         except sqlite3.Error:
-            return
+            self._capture_issue("write_errors")
 
     def _persist_participant_stats(
         self,
@@ -1635,10 +1660,11 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 scry_top,
                 scry_bottom,
                 damage_to_permanents,
-                life_paid
+                life_paid, combat_evidence
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(game_id, participant_id) DO UPDATE SET
+                combat_evidence = excluded.combat_evidence,
                 attack_steps = excluded.attack_steps,
                 attacking_creatures = excluded.attacking_creatures,
                 attackers_lost = excluded.attackers_lost,
@@ -1723,10 +1749,11 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 int(stats.get("tokens_exiled", 0)),
                 int(stats.get("scries", 0)),
                 int(stats.get("scry_cards", 0)),
-                int(stats.get("scry_top", 0)),
-                int(stats.get("scry_bottom", 0)),
+                None if stats.get("scry_split_unknown") else int(stats.get("scry_top", 0)),
+                None if stats.get("scry_split_unknown") else int(stats.get("scry_bottom", 0)),
                 int(stats.get("damage_to_permanents", 0)),
                 None if stats.get("life_paid_unknown") else int(stats.get("life_paid", 0)),
+                1,
             ),
         )
 
@@ -1885,11 +1912,12 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 outcome,
                 outcome_reason,
                 winner_participant_id,
-                replay_version
+                replay_version, capture_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 replay_version = excluded.replay_version,
+                capture_json = excluded.capture_json,
                 ended_at = excluded.ended_at,
                 duration_seconds = excluded.duration_seconds,
                 total_turns = excluded.total_turns,
@@ -1914,6 +1942,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 reason,
                 winner_participant_id,
                 REPLAY_VERSION,
+                self._capture_json(),
             ),
         )
 
@@ -2462,7 +2491,11 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 )
                 self._upsert_participant_analytics(conn, [player, opponent])
 
-            self._run_analytics_write(conn, persist_core)
+            def on_retry():
+                self._capture_issue("retries")
+
+            initial_quality = self._capture_json()
+            self._run_analytics_write(conn, persist_core, on_retry=on_retry)
             saved = True
 
             try:
@@ -2475,7 +2508,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                         opponent_participant_id,
                     )
 
-                self._run_analytics_write(conn, persist_details)
+                self._run_analytics_write(conn, persist_details, on_retry=on_retry)
             except sqlite3.Error as exc:
                 self._report_analytics_persistence_error("game details", game_id, exc)
 
@@ -2522,6 +2555,15 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         except sqlite3.Error as exc:
             game_id = locals().get("game_id", "unknown")
             self._report_analytics_persistence_error("core game", game_id, exc)
+        if saved and self._capture_json() != initial_quality:
+            try:
+                with conn:
+                    conn.execute(
+                        "UPDATE games SET capture_json=? WHERE id=?",
+                        (self._capture_json(), game_id),
+                    )
+            except sqlite3.Error as exc:
+                self._report_analytics_persistence_error("capture quality", game_id, exc)
         return saved
 
     def _follow_own_deck_name(
@@ -2562,6 +2604,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         self, stage: str, game_id: str, error: sqlite3.Error
     ) -> None:
         """Write persistence failures without recursively writing to SQLite."""
+        self._capture_issue("write_errors")
         output_stream = getattr(self, "output_stream", sys.stdout)
         output_stream.write(
             self._style(

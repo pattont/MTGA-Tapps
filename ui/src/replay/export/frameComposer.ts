@@ -70,7 +70,7 @@ export interface FrameStackItem {
   top: boolean;
   mine: boolean;
   /** Kept for the current action after leaving the stack: stamped and dimmed. */
-  exit?: 'resolved' | 'countered' | 'fizzled';
+  exit?: 'resolved' | 'countered' | 'fizzled' | 'unknown';
 }
 
 export type FrameArrowEnd = { x: number; y: number } | { stackId: string };
@@ -177,6 +177,7 @@ const COLORS = {
 const EXIT_STAMPS = {
   resolved: { text: 'RESOLVED', color: '#2bb3a3' },
   countered: { text: 'COUNTERED', color: '#e5484d' },
+  unknown: { text: 'UNKNOWN', color: '#ccd4df' },
   fizzled: { text: 'FIZZLED', color: '#f0c674' },
 } as const;
 

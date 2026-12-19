@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Set
 
 from .annotations import AnnotationDetails
+from .replay_capture import ReplayFact
 from .revealed_cards import is_known_card_name
 
 
@@ -297,12 +298,10 @@ class TrackerAbilitiesMixin:
         details = AnnotationDetails.from_annotation(annotation)
         top_ids = list(details.top_ids)
         bottom_ids = list(details.bottom_ids)
-        if not top_ids and not bottom_ids:
-            if not affected_ids:
-                return
-            # Older/odd shapes: no split, so all we know is what was looked at.
-            top_ids = affected_ids
-        looked = len(top_ids) + len(bottom_ids)
+        looked = len(set(affected_ids + top_ids + bottom_ids))
+        if not looked:
+            return
+        complete = looked == len(top_ids) + len(bottom_ids)
 
         affector_id = annotation.get("affectorId")
         ability_obj = (
@@ -310,20 +309,27 @@ class TrackerAbilitiesMixin:
             if isinstance(affector_id, int)
             else {}
         )
+        if isinstance(affector_id, int) and not ability_obj.get("controllerSeatId"):
+            ability_obj = self.game_state.deleted_objects.get(affector_id) or ability_obj
         seat = ability_obj.get("controllerSeatId") or ability_obj.get("ownerSeatId")
         if seat is None:
-            for instance_id in top_ids + bottom_ids:
+            for instance_id in affected_ids + top_ids + bottom_ids:
                 card = self._lookup_object(instance_id, game_objects_by_id)
                 seat = card.get("ownerSeatId") or card.get("controllerSeatId")
                 if seat is not None:
                     break
-        if seat not in (self.game_state.player_seat_id, self.game_state.opponent_seat_id):
+        if seat not in (1, 2) or seat not in (
+            self.game_state.player_seat_id,
+            self.game_state.opponent_seat_id,
+        ):
             return
         seat = int(seat)
 
         stats = self._seat_stats(seat)
         if stats is not None:
             stats["scries"] = int(stats.get("scries", 0)) + 1
+            if not complete:
+                stats["scry_split_unknown"] = True
             stats["scry_cards"] = int(stats.get("scry_cards", 0)) + looked
             stats["scry_top"] = int(stats.get("scry_top", 0)) + len(top_ids)
             stats["scry_bottom"] = int(stats.get("scry_bottom", 0)) + len(bottom_ids)
@@ -338,14 +344,29 @@ class TrackerAbilitiesMixin:
         bottom_names = self._scried_card_names(bottom_ids, game_objects_by_id) if is_player else []
 
         self._flush_pending_turn_header_for_seat(seat)
-        self._print_event(
+        self._print_event_fact(
             self._format_actor_event(
                 "🔮",
                 seat,
-                self._scry_line_text(len(top_ids), len(bottom_ids), top_names, bottom_names),
+                (
+                    self._scry_line_text(len(top_ids), len(bottom_ids), top_names, bottom_names)
+                    if complete
+                    else f"scried {looked} (order unknown)"
+                ),
                 turn_override=self._ability_turn_override(seat),
             ),
             "scry",
+            ReplayFact(
+                "scry",
+                seat_id=seat,
+                amount=looked,
+                payload={
+                    "top": [self._replay_root(i) for i in top_ids] if is_player else [],
+                    "bottom": [self._replay_root(i) for i in bottom_ids] if is_player else [],
+                    "top_names": top_names,
+                    "bottom_names": bottom_names,
+                },
+            ),
         )
         self._record_library_event(
             seat,

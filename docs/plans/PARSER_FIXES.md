@@ -12,7 +12,102 @@ Branch `parser-fixes`. Preserve the user's existing working tree. No changes to 
 6. Improve Live Feed and Timeline with stable turn context, readable groups and selectable detail, preserving access to individual events.
 7. Recover reliable history, distinguish missing evidence, update reference docs and tests, and automate raw fact and feed comparisons.
 
-Record changes, additional findings and validation results here as work progresses.
+### Implemented on parser-fixes
+
+The branch starts with an isolated copy of the existing source changes in
+`a5696de`. The plan was saved in `50f08fe` before implementation. Review the
+implementation against that plan commit. The original checkout and running
+application remain separate.
+
+| Work | Implementation and verification |
+| --- | --- |
+| File reader | Retain partial bytes, dates and multiline JSON across idle polls. Detect replacement and truncation. Bound malformed entries at 16 MiB. Regressions cover UTF-8 and CRLF splits, damaged JSON, the next valid entry and equal-size rotation. |
+| Structured events | `GameplayEvent` carries the rendered action, actor and optional structured `ReplayFact` together. Preserve existing row IDs and printed history. Replay v4 keeps the acting controller, affected seat and owner distinct where known. Existing console baselines still pass. |
+| Combat | One confirmed assignment supplies the visible row, replay and counts. Keep every attacker a creature blocked, deduplicate repeated observations per combat and support multiple arrows in replay. Require combat damage and a matching lethal or deathtouch death on the same root. Tests include extra combat, stolen creatures, ID changes and noncombat damage. |
+| Other actions | Capture opponent scry counts after ability deletion, leave unknown splits unset, and keep hidden faces private. Record command returns and changes of control without adding plays. Preserve zero stats and distinguish reused IDs from transformations. Count actionless final turns. Keep uncertain stack departures distinct in capture, filters, replay and video. |
+| Storage and diagnostics | Publish console lines, events and the live snapshot in the message transaction. Retain a printed-row fallback and bounded retry. Count retries, dropped events, missing facts, write errors and incomplete or summarized input per game. Show actionable notices, including live-only tracking. Store no raw log text in the quality fields. |
+| Presentation | Standard retains individual actions, adds selected public facts and folds repeats, combat damage and resolutions into expandable groups. Highlights trims routine events. Detailed exposes individual rows and additional changes such as stats and shuffles. Both screens keep full turn context under filters. Preserve links, bookmarks, search and jump to live. Reset on a new game, adopt the frozen game on return and link to full history when the feed is clipped. |
+| History | Migration 54 recovers recorded combat and attribution in place. Require usable evidence and an end marker for totals. Keep unsupported historical zeros out of averages. Preserve replay IDs and console text. See [the log guide](../MTGA_LOG_FORMAT.md) and [the replay contract](../REPLAY_FORMAT.md). |
+
+### Additional findings during implementation
+
+- A local concession could reset state before Arena delivered the last cast.
+  Accept the server result immediately, with a two-second fallback. Scope late
+  results to the correct match and game. Cover both paths in tests.
+- Identical visible logs concealed eight differing deck assignments and two
+  differing starting life totals between poll schedules. Limit reverse reads to
+  the current entry's byte boundary. Freeze a completed game's metadata while
+  saving, consume each submission once and accept a new Bo3 submission.
+  Anchor a deferred last turn to the game's end time.
+- A scry needs its own replay fact even if Arena omitted the destinations.
+  Never copy an opponent's hidden card names into it. A face-down or private
+  card can carry a numeric card ID. That alone cannot identify it publicly.
+- A replay could lose the unknown-resolution marker when a move closed
+  the stack early. Carry uncertainty through that path and stream validation.
+  The timeline uses the report's wording for a game's ending.
+- Test the production feed page reader including optional details and a quiet
+  poll after silent rows. Only earlier public identities may label details.
+  Scrub names in the Review copy of those rows as well.
+
+### Validation record
+
+Run `venv/bin/python scripts/check_gameplay_capture.py "<archived Player.log>"`
+from an installed source checkout with Arena's local card database available.
+Use an unchanged log containing complete games in saved modes. This check
+runs the reader in temporary storage with Deck AI disabled. It compares one
+whole read with appends of 24,573 bytes. It prints counts and exits nonzero
+on differences. No log, database, screenshot or player name belongs in git.
+
+- Nine archived files, including one without games, produced 47 games.
+  Independently checked local seats, outcomes, turns, all 47 submitted main
+  decks by card ID and quantity, 39 block pairs and 13 scries against raw Arena
+  data. Every game had an opener. The opener identities were compared across
+  runs only. The independent pair counter uses one pair per turn, so extra
+  combats are tested separately with synthetic messages.
+- Whole and split reads agreed on 10,318 event rows, 522 turns, 94 participant
+  rows, 94 stat rows, 1,239 deck entries, 784 card summaries, 326 opening
+  cards, 315 draws, 42 mulligan cards and 13 library events. Compare in
+  insertion order with run-local IDs normalized and diagnostic counts excluded.
+  Reassembling the feed after save in small pages matched Game Detail for
+  4,371 printed actions and 1,135 public details.
+- Before and after on this sample, the number of confirmed turns rose from
+  521 to 522, visible block pairs from 0 to 39 and scries from 5 to 13. All
+  264 attacks gained an actor. The tracker counted 23 attackers and 21
+  blockers lost. Historical recovery on copies of the old captures agreed
+  with fresh capture on the three combat counts for all 94 seats.
+- A migrated copy of 1,424 games passed SQLite quick check and the tracker
+  audit. In 314 recorded games, 164 assignments represented 162 blockers
+  counted per combat. Two blocked two attackers each. The migration recovered
+  38 attackers and 116 blockers lost. These samples overlap.
+- On the same unmigrated copy, 117 dashboard responses were unchanged and
+  41 differed only for the three combat fields with unsupported zeros and
+  the added public detail rows. On a scaled copy of 2,848 games with the
+  SQLite parameter limit set to 32,766, repeated dumps gave 158 identical,
+  0 different. The Overview took 103 ms and All Games 79 ms on the first run.
+- A local nine-game comparison during development measured 3,035 commits
+  before batching and 1,741 after. The 95th percentile from the first print
+  to the event commit fell from 8.05 ms to 2.33 ms. This excludes Arena's
+  log latency, dashboard polling and browser rendering.
+- The repository Python run passed 3,029 tests and five subtests, with one
+  skip and the documented environment deselection. The offscreen menu suite
+  passed 21. The focused combat and winner suite passed 275 separately.
+  Frontend validation passed 2,245 tests in 228 files, TypeScript, lint and
+  the production build. Vite still warns about large chunks.
+- Headless Chromium checked the production build with local responses for
+  the December 18 combat at 1366, 1024, 720 and 390 px. Both filter bars fit.
+  With the sidebar expanded at 390 px the Game Detail page as a whole still
+  extends 15 px past the viewport. The wider combat table and navigation
+  need a separate small-screen pass.
+
+### Remaining release checks
+
+The active tracker, Arena and production database were left alone. The first
+run of this branch against a database will apply migration 54. Use a backup
+for release testing. Offline comparisons cannot measure live end-to-end latency
+or restore details that Arena never wrote. Before release, check an installed
+build on macOS and Windows during play. Confirm a normal game, Bo3 sideboarding,
+a concession, a backgrounded tab spanning a whole game, bookmarks and replay
+against the saved timeline. Check log rotation after an Arena restart.
 
 ## Original review
 

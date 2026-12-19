@@ -1880,8 +1880,12 @@ Primary code paths:
   (`visible = 0`) `game_events` rows for facts the console never prints (taps, counters,
   tokens, blocks, attachments, hidden-card moves, phases). Rows from one message go in one
   transaction; silent rows store `game_id` only. `games.replay_version >= 1` marks a recorded
-  game. Console text and the printed row set must stay byte-identical
-  (`tests/fixtures/replay_capture_baseline.json` guards this). Every hook called from a
+  game. Version 4 uses `GameplayEvent` with explicit actor and optional
+  `ReplayFact`. Keep established console wording for unchanged actions
+  (`tests/fixtures/replay_capture_baseline.json` guards this). Confirmed
+  assignments print one row per pair. Replay keeps a list of attackers per
+  blocker. A missing resolution is unknown, with `uncertain` on the close.
+  The printed batch, console lines and live snapshot share the message commit. Every hook called from a
   mixin is wrapped in `@replay_safe()` (a failure logs one diagnostics line and drops the
   fact), and a failed batch never loses its printed rows.
 - `src/mtga_tracker/replay_stream.py` / `replay_builder.py` / `replay_reconstruct.py`
@@ -3242,6 +3246,7 @@ venv/bin/python -m mtga_tracker.db_audit
 venv/bin/python -m mtga_tracker.db_audit --repair
 venv/bin/python -m mtga_tracker.draw_quality --card "Llanowar Elves"
 venv/bin/python -m mtga_tracker.payload_dump "<game_id>"
+venv/bin/python scripts/check_gameplay_capture.py "<archived Player.log>"
 
 # Large-history checks (docs/PERFORMANCE.md); outputs hold real names, keep out of git
 venv/bin/python scripts/build_scaled_db.py --factor 10 --out <copy.sqlite3>   # reads the source read-only
@@ -3723,8 +3728,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the live opponent lists. An unknown owner files it under the caster, as before. The console
   line still prints for the caster, and every console summary, `cards_played`, the session
   play counters and the scoreboard's land count use `_cards_played(player=...)` (own plus
-  borrowed), so console output is unchanged. Control changes (`AnnotationType_ControllerChanged`,
-  unhandled, diagnostics only) file nothing: only casts and land plays reach the lists. Games
+  borrowed), so console output is unchanged. A public battlefield
+  `AnnotationType_ControllerChanged` prints a control change and preserves the
+  owner. Only casts and land plays reach the lists. Games
   stored before this rule keep a stolen card under the caster (about 1 game in 130).
 - Opponent colors come from `cards.color_identity` (backfilled from Arena's local card DB
   at startup and after each game). In Brawl, use the recorded opponent commander identity
@@ -3825,8 +3831,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`_live_draw_quality` drops `lands_left`). The Stream Kit `overlay` and `deck` widgets
   mirror the note and the "≤".
 - Replay: readers of printed history (`game_detail` timeline, `live_api` events, backfills,
-  audit) filter `game_events.visible = 1`; silent rows never reach the console or the
-  timeline. Every game with events gets a replay (recorded or reconstructed); mid-game
+  audit) filter `game_events.visible = 1`. Keep silent rows out of the console and
+  printed history. Only `gameplay_feed.public_details` projects selected public
+  facts to Game Detail's optional `timeline_details` and `/api/live?details=1`.
+  Use original row IDs, only previously public faces and no raw payloads.
+  The detail cursor can advance over silent rows. Every game with events gets a replay (recorded or reconstructed); mid-game
   attaches and untracked modes get none. The capture hook adds no parsing pass and no
   per-row commit, and must never block live tracking.
 - Unhandled annotations go to the text diagnostics log, not SQLite.
@@ -4124,14 +4133,28 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   acted is that seat's life paid. A loss whose source stays unknown sets
   `life_paid_unknown`, and the seat's `life_paid` is saved as NULL, never 0. Never add
   damage from a life change.
-- Arena's SBA death annotations reference instance ids that do NOT match declared
-  attacker/blocker ids (verified against real logs) — combat deaths cannot be told apart
-  from burn kills at SBA time, which is why lethal-damage deaths are excluded from
-  "lost to removal" and why attackers_lost/blockers_lost membership checks miss.
+- Link combat damage and SBA deaths through canonical instance IDs in the
+  same combat. Require combat damage and a matching lethal or deathtouch
+  death. A cast, participation or burn alone cannot establish a combat death.
+  Count a blocker once per combat, including an extra combat on the same turn.
+- The binary reader holds incomplete bytes and dated headers across idle
+  polls. Keep reverse metadata lookups bounded by `parser.entry_end`. Next
+  queue joins must never update a game pending its deferred save. Consume a
+  submitted list once. A Bo3 intermission can supply the next list.
+- A scry may outlive its ability in the same diff. Retain the controller.
+  Unknown destination counts leave the seat's top and bottom stats NULL.
+  Only local scry cards carry replay identities.
 
 ## Analytics DB
 
 Keep schema changes backward-compatible. Use nullable columns and migration helpers when possible.
+
+Migration 54 adds nullable `games.capture_json`, `live_status.capture_json`
+and `game_participant_stats.combat_evidence`. Quality flags and counts contain
+no log text. `combat_history.recover` restores recorded v1–3 combat evidence
+and controller attribution in place. Use `combat_history.observed` when
+reading the three defense and combat loss columns. Keep unknown zeros out
+of averages and preserve positive observations. See `docs/MTGA_LOG_FORMAT.md`.
 
 Important tables:
 

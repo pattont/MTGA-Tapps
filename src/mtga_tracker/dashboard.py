@@ -37,6 +37,7 @@ from typing import (
     Union,
 )
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+from .combat_history import observed as _combat_observed, payload as _capture_payload
 
 from .draw_quality import (
     deck_land_stats,
@@ -2819,8 +2820,8 @@ def _combat_deck_rows(
               ROUND(AVG(CASE WHEN {marker} THEN g.player_turns END), 1) AS damage_player_turns,
               ROUND(AVG(s.attack_steps), 1) AS avg_attack_steps,
               ROUND(1.0 * SUM(s.attacking_creatures) / NULLIF(SUM(s.attack_steps), 0), 2) AS attackers_per_attack,
-              SUM(s.attackers_lost) AS attackers_lost,
-              SUM(s.blockers_lost) AS blockers_lost,
+              SUM({_combat_observed("attackers_lost", _table_columns(conn, "game_participant_stats"))}) AS attackers_lost,
+              SUM({_combat_observed("blockers_lost", _table_columns(conn, "game_participant_stats"))}) AS blockers_lost,
               ROUND(AVG(s.life_gained), 1) AS avg_life_gained,
               ROUND(AVG(g.player_turns), 1) AS avg_player_turns
             FROM games g
@@ -2920,6 +2921,8 @@ def _interaction_deck_profile(
         test = marker if alias == "s" else f"{marker} AND {_damage_marker(present, alias)}"
         for column in _INTERACTION_STAT_COLUMNS:
             value = f"{alias}.{column}" if column in present else "NULL"
+            if column in ("attackers_lost", "blockers_lost", "blocking_creatures"):
+                value = _combat_observed(column, present, alias)
             if column in _DAMAGE_STAT_COLUMNS:
                 # Both seats are recounted together. Guard partial records too.
                 value = f"CASE WHEN {test} THEN {value} END"
@@ -5940,12 +5943,15 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   opponent_life
                 FROM game_events
                 WHERE game_id = ?{_visible_events_clause(conn)}
-                ORDER BY event_time, id
+                ORDER BY id
                 LIMIT 10000
                 """,
                 (game_id,),
             )
         )
+        from .gameplay_feed import public_details
+
+        details = public_details(conn, game_id)
         played_turns, opponent_seen_turns = _timeline_card_turns(timeline)
         # Opponent draws revealed by name also count as a "seen" moment.
         for drawn_name, drawn_turn in conn.execute(
@@ -6003,9 +6009,9 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   p.deck_size,
                   s.attack_steps,
                   s.attacking_creatures,
-                  s.attackers_lost,
-                  s.blocking_creatures,
-                  s.blockers_lost,
+                  {_combat_observed("attackers_lost", stat_columns)} AS attackers_lost,
+                  {_combat_observed("blocking_creatures", stat_columns)} AS blocking_creatures,
+                  {_combat_observed("blockers_lost", stat_columns)} AS blockers_lost,
                   CASE WHEN {damage_known} THEN s.damage_dealt END AS damage_dealt,
                   CASE WHEN {damage_known} THEN s.damage_taken END AS damage_taken,
                   s.life_lost,
@@ -6176,6 +6182,12 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             conn, [game_id] + [row.get("game_id") for row in match_games]
         )
         game["replay"] = replay_states.get(str(game_id), dict(_REPLAY_UNAVAILABLE))
+        if "capture_json" in _table_columns(conn, "games"):
+            quality = _capture_payload(
+                conn.execute("SELECT capture_json FROM games WHERE id=?", (game_id,)).fetchone()[0]
+            )
+            if quality:
+                game["capture"] = quality
         for row in match_games:
             row["replay"] = replay_states.get(str(row.get("game_id")), dict(_REPLAY_UNAVAILABLE))
 
@@ -6237,6 +6249,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
         "opponent_cards": opponent_cards,
         "card_mana": game_card_mana,
         "timeline": timeline,
+        **({"timeline_details": details} if details else {}),
         "life_curve": life_curve,
     }
     # The kept hand's card pictures: only the ones known locally, so a game

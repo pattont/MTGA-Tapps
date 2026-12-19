@@ -564,47 +564,6 @@ class ReplayEventsMixin(ReplayCaptureMixin):
         )
 
     @replay_safe()
-    def _replay_observe_block_states(self, game_objects: List[Dict[str, Any]]) -> None:
-        """Blocks Arena reports only as ``blockState``/``blockInfo`` on objects."""
-        if not self._replay_capturing():
-            return
-        state = self._replay_state()
-        by_seat: Dict[Optional[int], List[Dict[str, int]]] = {}
-        for obj in game_objects:
-            if not isinstance(obj, dict):
-                continue
-            block_state = str(obj.get("blockState") or "")
-            if block_state not in ("BlockState_Declared", "BlockState_Blocking"):
-                continue
-            info = obj.get("blockInfo") or {}
-            attacker_ids = info.get("attackerIds") if isinstance(info, dict) else None
-            if not isinstance(attacker_ids, list) or not attacker_ids:
-                # Without blockInfo the pair is unknown; BlockerDeclared covers it.
-                continue
-            blocker = self._replay_root(obj.get("instanceId"))
-            for attacker_id in attacker_ids:
-                attacker = self._replay_root(attacker_id)
-                key = (self.game_state.turn_number, blocker, attacker)
-                if key in state.blocks:
-                    continue
-                state.blocks.add(key)
-                seat = self._normalize_seat_id(
-                    obj.get("controllerSeatId") or obj.get("ownerSeatId")
-                )
-                by_seat.setdefault(seat, []).append({"blocker": blocker, "attacker": attacker})
-        for seat, pairs in by_seat.items():
-            self._record_silent_event(
-                ReplayFact(
-                    "block",
-                    object_id=pairs[0]["blocker"],
-                    target_object_id=pairs[0]["attacker"],
-                    seat_id=seat,
-                    controller_seat=seat,
-                    payload={"pairs": pairs},
-                )
-            )
-
-    @replay_safe()
     def _replay_damage_fact(
         self,
         source_id: Any,
@@ -619,7 +578,16 @@ class ReplayEventsMixin(ReplayCaptureMixin):
         payload: Dict[str, Any] = {"combat": bool(combat)}
         if target_seat is not None:
             payload["target_seat"] = int(target_seat)
-        source_obj = self._lookup_object(source_id) if source_id is not None else {}
+        if target_object_id is not None:
+            target = self._lookup_object(target_object_id)
+            affected = target.get("controllerSeatId") or target.get("ownerSeatId")
+            if affected in (1, 2):
+                payload["affected_seat"] = affected
+        source_obj = (
+            (self._lookup_object(source_id) or self.game_state.deleted_objects.get(source_id, {}))
+            if source_id is not None
+            else {}
+        )
         source_seat = self._normalize_seat_id(
             source_obj.get("controllerSeatId") or source_obj.get("ownerSeatId")
         )

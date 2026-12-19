@@ -658,8 +658,7 @@ def _played(tmp_path: Path):
 
 
 def test_console_and_printed_rows_match_the_pre_replay_baseline(tmp_path, capsys):
-    """Byte-identical console; printed rows identical except seat_id, which a
-    fact may fill only where the old text-based inference found no actor."""
+    """Preserve console and historical rows except verified actor corrections."""
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     tracker, db = _played(tmp_path)
     console = capsys.readouterr().out.splitlines()
@@ -668,11 +667,15 @@ def test_console_and_printed_rows_match_the_pre_replay_baseline(tmp_path, capsys
     assert console == baseline["console"]
     rows = printed_rows(db)
     assert len(rows) == len(baseline["rows"])
-    seat = PRINTED_COLUMNS.split(", ").index("seat_id")
+    combat = iter([O, O, P, P, O, P, P])
     for old, new in zip(baseline["rows"], rows):
-        if old[seat] is None:
-            new = list(new)
-            new[seat] = None
+        if old[8] in ("attack", "block", "combat_damage"):
+            seat = next(combat)
+            role = "player" if seat == P else "opponent"
+            old[5:8] = [f"test-session:match:1:game:1:participant:{role}", seat, role]
+        elif old[6] is None and old[7] is None:
+            # A fact can supply an object seat on an actor-less line.
+            new[6] = None
         assert list(new) == old
 
 
@@ -899,7 +902,10 @@ def test_attacks_blocks_damage_and_life(tmp_path):
     assert to_player["visible"] == 0 and to_player["object_id"] == 112
     assert to_player["amount"] == 2 and to_player["payload"]["combat"] is True
     burn = next(r for r in damage if r["object_id"] == 113)
-    assert burn["target_object_id"] == 212 and burn["payload"] == {"combat": False}
+    assert burn["target_object_id"] == 212 and burn["payload"] == {
+        "combat": False,
+        "affected_seat": P,
+    }
     fight = [r for r in damage if r["visible"] == 1 and r["event_type"] == "combat_damage"]
     assert {(r["object_id"], r["target_object_id"]) for r in fight} == {(214, 112), (112, 214)}
     lives = [r for r in rows if r["event_subtype"] == "life"]
@@ -1154,7 +1160,7 @@ def test_blocks_reported_only_on_objects_are_captured(tmp_path):
         )
     )
     rows = event_rows(tmp_path / "analytics.sqlite3", "event_subtype = 'block'")
-    assert len(rows) == 1 and rows[0]["visible"] == 0
+    assert len(rows) == 1 and rows[0]["visible"] == 1
     assert rows[0]["seat_id"] == P
     assert rows[0]["payload"] == {"pairs": [{"blocker": 601, "attacker": 600}]}
 
@@ -1507,6 +1513,7 @@ def test_printed_rows_survive_when_a_silent_row_of_the_batch_fails(tmp_path):
         (1, "draw", "move")
     ]
     assert rows[0]["object_id"] == 230 and rows[0]["payload"]["reason"] == "draw"
+    assert tracker.game_state.capture_counts == {"retries": 1, "dropped": 3}
 
 
 def test_a_printed_row_whose_fact_cannot_be_encoded_is_kept_plain(tmp_path):
@@ -1831,7 +1838,7 @@ def test_replay_repairs_an_early_turn_one_header_on_the_draw(tmp_path, capsys):
 
     stream = replay_for_game(db, game_id)
 
-    assert [(turn["turn"], turn["seat"]) for turn in stream["turns"]] == [(1, O), (2, P)]
+    assert [(turn["turn"], turn["seat"]) for turn in stream["turns"]] == [(1, O), (2, P), (3, O)]
     start = next(e for e in stream["events"] if e["kind"] == "game_start")
     assert start["seats_hand_sizes"] == {str(O): 7, str(P): 7}
     turn_seq = {e["turn"]: e["seq"] for e in stream["events"] if e["kind"] == "turn"}
@@ -1845,3 +1852,241 @@ def test_replay_repairs_an_early_turn_one_header_on_the_draw(tmp_path, capsys):
     ]
     # Only your turn 2 draw; no opening card replays as a draw.
     assert draws_after == [P]
+
+
+def test_confirmed_block_pairs_and_controller_stats_per_combat(tmp_path):
+    for player in (1, 2):
+        folder = tmp_path / str(player)
+        folder.mkdir()
+        tracker = started_tracker(folder, player=player)
+        enemy = 3 - player
+        objects = [
+            obj(i, 1004, enemy, BF, controllerSeatId=player, attackState="AttackState_Attacking")
+            for i in (101, 102)
+        ] + [
+            obj(
+                201,
+                2003,
+                player,
+                BF,
+                controllerSeatId=enemy,
+                blockState="BlockState_Blocking",
+                blockInfo={"attackerIds": [101, 102]},
+            ),
+            obj(
+                202,
+                2003,
+                enemy,
+                BF,
+                blockState="BlockState_Declared",
+                blockInfo={"attackerIds": [101]},
+            ),
+        ]
+        for n in (1, 2):
+            tracker._update_combat_phase("Phase_Combat")
+            for _ in range(2):
+                tracker._handle_attack_state_objects(objects)
+            tracker._handle_blocker_declared(
+                [201], ann("BlockerDeclared", [201], attacker_ids=[101, 102]), objects
+            )
+            assert tracker._seat_stats(enemy)["blocking_creatures"] == n * 2
+            assert tracker._seat_stats(player)["attacking_creatures"] == n * 2
+            tracker._update_combat_phase("Phase_Main2")
+        rows = event_rows(folder / "analytics.sqlite3", "event_subtype='block'")
+        assert [(r["object_id"], r["target_object_id"]) for r in rows] == [
+            (201, 101),
+            (201, 102),
+            (202, 101),
+        ] * 2
+        assert all(r["actor_role"] == "opponent" and r["visible"] for r in rows)
+        attacks = event_rows(folder / "analytics.sqlite3", "event_subtype='attack'")
+        assert len(attacks) == 4 and all(r["actor_role"] == "player" for r in attacks)
+
+
+def test_combat_death_needs_damage_kind_and_follows_changed_id(tmp_path):
+    tracker = started_tracker(tmp_path)
+    attacker = obj(600, 1004, P, BF, attackState="AttackState_Attacking")
+    blocker = obj(
+        601, 2003, O, BF, blockState="BlockState_Blocking", blockInfo={"attackerIds": [600]}
+    )
+    tracker._handle_event(message(objects=[attacker, blocker]))
+    tracker._handle_event(
+        message(
+            ann("DamageDealt", [601], 600, type=1, damage=4),
+            ann("DamageDealt", [600], 601, type=2, damage=4),
+        )
+    )
+    tracker._handle_event(
+        message(
+            oic(601, 701),
+            zt(701, BF, GY[O], "SBA_Damage"),
+            oic(600, 700),
+            zt(700, BF, GY[P], "SBA_Damage"),
+            objects=[obj(701, 2003, O, GY[O]), obj(700, 1004, P, GY[P])],
+        )
+    )
+    assert tracker._seat_stats(O)["blockers_lost"] == 1
+    assert tracker._seat_stats(P)["attackers_lost"] == 0
+
+
+def test_deleted_scry_source_has_controller_but_no_private_names_or_assumed_split(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._snapshot_game_objects(
+        [obj(111, 2003, O, STACK, type="GameObjectType_Ability", objectSourceGrpId=2003)]
+    )
+    tracker._handle_event(message(ann("Scry", [210, 211], 111), diffDeletedInstanceIds=[111]))
+    db = tmp_path / "analytics.sqlite3"
+    (row,) = event_rows(db, "event_type='scry'")
+    assert row["actor_role"] == "opponent" and "order unknown" in row["text"]
+    assert row["event_subtype"] == "scry" and row["amount"] == 2
+    assert row["payload"] == {"top": [], "bottom": [], "top_names": [], "bottom_names": []}
+    with sqlite3.connect(db) as conn:
+        assert conn.execute(
+            "SELECT looked,kept_top,bottomed,top_names,bottom_names FROM game_library_events"
+        ).fetchone() == (2, 0, 0, None, None)
+    assert tracker._seat_stats(O)["scry_split_unknown"]
+
+
+def test_reused_spell_id_as_ability_keeps_its_own_root_and_no_transformation(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._snapshot_game_objects([obj(362, 1004, P, STACK)])
+    tracker.game_state.instance_roots[362] = 201
+    tracker._snapshot_game_objects([obj(362, 1001, P, STACK, type="GameObjectType_Ability")])
+    assert tracker._canonical_instance_id(362) == 362
+    assert "power" not in tracker.game_state.object_snapshots[362]
+    assert not tracker._replay_rows()
+    assert tracker._stat_label({"power": {}}, "power") == "0"
+    assert tracker._stat_label({}, "power") == "?"
+
+
+def test_extra_turn_even_without_action_closes_previous_timer(tmp_path):
+    tracker = started_tracker(tmp_path)
+    for number in (4, 5):
+        tracker._update_turn_context({"turnInfo": {"activePlayer": O, "turnNumber": number}})
+    assert tracker.game_state.completed_turns[-1]["turn_number"] == 4
+    assert tracker.game_state.turn_started_number == 5
+    assert tracker.game_state.turns_taken_by_seat[O] == {4, 5}
+
+
+def test_concession_waits_for_last_packet_or_short_timeout(tmp_path, monkeypatch):
+    tracker = started_tracker(tmp_path)
+    tracker._pending_game_summary = False
+    finished = []
+    tracker._print_game_summary = lambda: finished.append(True)
+    parser = tracker.parser
+    monkeypatch.setattr(parser, "read_new_entries", lambda: [], raising=False)
+    monkeypatch.setattr("mtga_tracker.tracker_lifecycle.time.monotonic", lambda: 100)
+    tracker._check_game_end(
+        json.dumps({"clientToGreMessage": {"type": "ClientMessageType_ConcedeReq"}})
+    )
+    tracker._process_new_events()
+    assert tracker.game_state.match_complete and not finished
+    monkeypatch.setattr("mtga_tracker.tracker_lifecycle.time.monotonic", lambda: 103)
+    tracker._process_new_events()
+    tracker._process_new_events()
+    assert finished == [True]
+
+
+def test_history_recovery_preserves_ids_and_deduplicates_blockers(tmp_path):
+    from mtga_tracker.combat_history import recover
+
+    _, db = _played(tmp_path)
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE games SET replay_version=3")
+        conn.execute("UPDATE game_participant_stats SET combat_evidence=NULL,blocking_creatures=0")
+        conn.execute("UPDATE game_events SET actor_role=NULL WHERE event_subtype='attack'")
+        conn.execute(
+            """UPDATE game_events SET visible=0,payload_json='{"pairs":[{"blocker":32,"attacker":40},{"blocker":32,"attacker":42}]}'
+                     WHERE event_subtype='block'"""
+        )
+        original = conn.execute("SELECT id,text FROM game_events ORDER BY id").fetchall()
+        recover(conn)
+        assert conn.execute("SELECT id,text FROM game_events ORDER BY id").fetchall() == original
+        assert conn.execute(
+            "SELECT count(*) FROM game_events WHERE event_subtype='attack' AND actor_role IS NULL"
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT sum(blocking_creatures),sum(combat_evidence) FROM game_participant_stats"
+        ).fetchone() == (1, 2)
+        conn.execute("UPDATE game_participant_stats SET combat_evidence=NULL")
+        conn.execute("DELETE FROM game_events WHERE event_subtype='game_end'")
+        recover(conn)
+        assert conn.execute(
+            "SELECT count(combat_evidence) FROM game_participant_stats"
+        ).fetchone() == (0,)
+
+
+def test_public_details_never_joins_a_private_or_future_face(tmp_path):
+    from mtga_tracker.live_api import _feed_page
+    from mtga_tracker.gameplay_feed import public_details
+    from mtga_tracker.replay_capture import ReplayFact
+
+    tracker = started_tracker(tmp_path)
+    for dest, name in (
+        ("hand", "Secret"),
+        ("battlefield", "Forest"),
+        ("graveyard", "Secret again"),
+    ):
+        tracker._record_silent_event(
+            ReplayFact("move", object_id=309, seat_id=O, zone_to=dest, payload={"name": name})
+        )
+        tracker._record_silent_event(
+            ReplayFact("counter", object_id=309, seat_id=O, amount=1, payload={"type": "stun"})
+        )
+    db = tracker._analytics_connect()
+    details = public_details(db, tracker._current_game_id())
+    assert len(details) == 1 and "Forest" in details[0]["text"]
+    assert "Secret" not in json.dumps(details)
+    assert not public_details(db, tracker._current_game_id(), since=details[0]["id"])
+
+    game = tracker._current_game_id()
+    first, cursor = _feed_page(db, game, 0, include_details=True)
+    assert [row for row in first if row.get("detail")] == details
+    assert cursor > details[0]["id"]  # Advance beyond the private tail too.
+    second, next_cursor = _feed_page(db, game, cursor, include_details=True)
+    assert next_cursor == cursor and not any(row.get("detail") for row in second)
+    assert "Secret" not in json.dumps(first + second)
+
+
+def test_control_change_keeps_owner_and_does_not_create_a_play(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event(
+        message(
+            ann("ControllerChanged", [300]), objects=[obj(300, 1004, O, BF, controllerSeatId=P)]
+        )
+    )
+    (row,) = event_rows(tmp_path / "analytics.sqlite3", "event_type='zone'")
+    assert row["actor_role"] == "player" and row["controller_seat"] == P
+    assert row["payload"]["owner"] == O and row["payload"]["reason"] == "control"
+    assert not tracker.player_cards and not tracker.opponent_cards
+
+
+def test_replay_keeps_unknown_stack_exit_distinct(tmp_path):
+    from mtga_tracker.replay_builder import replay_for_game
+
+    _, path = _played(tmp_path)
+    with sqlite3.connect(path) as db:
+        game_id = db.execute("SELECT id FROM games").fetchone()[0]
+        db.execute(
+            """UPDATE game_events SET event_subtype='stack_fizzle',
+            payload_json=json_set(payload_json,'$.uncertain',json('true'))
+            WHERE event_subtype='stack_resolve' AND json_extract(payload_json,'$.stack_id')='s4'"""
+        )
+    stream = replay_for_game(path, game_id)
+    assert any(
+        e.get("uncertain") and e["kind"] == "stack_fizzle" and e["stack_id"] == "s4"
+        for e in stream["events"]
+    )
+
+
+def test_hidden_card_payload_excludes_face_even_with_arena_id(tmp_path):
+    tracker = synthetic_tracker(tmp_path)
+    tracker.game_state.player_seat_id = P
+    for flags in (
+        {"visibility": "Visibility_Private", "ownerSeatId": O},
+        {"isFacedown": True},
+        {"visibility": "Visibility_Hidden"},
+    ):
+        payload = {}
+        assert tracker._replay_card_payload(dict(flags, grpId=1001), payload) is None
+        assert "name" not in payload

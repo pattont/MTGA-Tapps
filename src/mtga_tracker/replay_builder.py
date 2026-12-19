@@ -918,6 +918,7 @@ class RecordedBuilder:
         self.learned_arena: Dict[str, int] = {}
         self._pending_ability: Optional[str] = None
         self.explicit_close: Dict[str, Any] = {}
+        self.uncertain_exits: Set[str] = set()
         #: Reveal rows that show a hand card, and the first name each object
         #: shows anywhere in the game (see ``_on_reveal``).
         self.hand_reveals: Set[int] = set()
@@ -1325,6 +1326,16 @@ class RecordedBuilder:
             for row in rows
             if row.get("event_subtype") in STACK_CLOSE_KINDS and _payload(row).get("stack_id")
         }
+        # A move can close the object before its explicit stack exit row.
+        self.uncertain_exits = {
+            str(_payload(row).get("stack_id"))
+            for row in rows
+            if row.get("event_subtype") == "stack_fizzle"
+            and (
+                _payload(row).get("uncertain")
+                or "[left stack without resolving - inferred]" in (row.get("text") or "")
+            )
+        }
         self.hand_reveals = _hand_reveal_rows(rows)
         for row in rows:
             obj = _obj(row.get("object_id"))
@@ -1603,7 +1614,10 @@ class RecordedBuilder:
     def _close_item(self, stack_id: str, kind: str) -> Dict[str, Any]:
         self.open_stack.pop(stack_id, None)
         self.closed_stack.add(stack_id)
-        return self.log.emit(kind, stack_id=stack_id)
+        event = self.log.emit(kind, stack_id=stack_id)
+        if kind == "stack_fizzle" and stack_id in self.uncertain_exits:
+            event["uncertain"] = True
+        return event
 
     def _close_for_object(self, obj: str, reason: Any) -> None:
         """A spell leaving the stack closes its item first (rule 3)."""

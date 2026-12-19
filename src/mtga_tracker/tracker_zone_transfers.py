@@ -68,27 +68,7 @@ class TrackerZoneTransferMixin:
         )
 
         card_types = (card_obj or {}).get("cardTypes") or []
-        if "CardType_Creature" in card_types:
-            stats = self._seat_stats(owner_seat)
-            if stats is not None:
-                combat_loss_key = (int(instance_id), str(category))
-                if combat_loss_key not in self.game_state.combat_loss_events_counted:
-                    if instance_id in self.game_state.current_combat_attackers:
-                        stats["attackers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-                    elif instance_id in self.game_state.current_combat_blockers:
-                        stats["blockers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-        # Zero-toughness deaths (-X/-X removal and wipes) are removal-style
-        # losses. Lethal-damage deaths are deliberately NOT counted: Arena's
-        # SBA annotations reference instance ids that never match the declared
-        # attacker/blocker ids (verified against real logs), so a burn kill
-        # cannot be told apart from a combat death — counting them all would
-        # turn every combat trade into "removal".
-        if str(category) == "SBA_ZeroToughness" and not (
-            instance_id in self.game_state.current_combat_attackers
-            or instance_id in self.game_state.current_combat_blockers
-        ):
+        if str(category) == "SBA_ZeroToughness":
             self._count_permanent_removed(instance_id, card_types, owner_seat)
         self._count_token_loss(card_obj, instance_id, category, owner_seat)
         return True
@@ -374,21 +354,6 @@ class TrackerZoneTransferMixin:
         if is_stack_cost:
             formatted_event = "\t" + formatted_event
         self._print_event(formatted_event, "zone")
-
-        if "CardType_Creature" in card_types and owner_seat in (
-            self.game_state.player_seat_id,
-            self.game_state.opponent_seat_id,
-        ):
-            stats = self._seat_stats(owner_seat)
-            if stats is not None:
-                combat_loss_key = (int(instance_id), str(category))
-                if combat_loss_key not in self.game_state.combat_loss_events_counted:
-                    if instance_id in self.game_state.current_combat_attackers:
-                        stats["attackers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-                    elif instance_id in self.game_state.current_combat_blockers:
-                        stats["blockers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
 
         self._count_token_loss(card_obj, instance_id, category, owner_seat)
         if category == "Destroy" and "CardType_Land" in card_types:
@@ -1017,8 +982,8 @@ class TrackerZoneTransferMixin:
     ) -> str:
         """Return summary/display track name for a played card."""
         if "CardType_Creature" in card_types:
-            power = card_obj.get("power", {}).get("value", "?")
-            toughness = card_obj.get("toughness", {}).get("value", "?")
+            power = self._stat_label(card_obj, "power")
+            toughness = self._stat_label(card_obj, "toughness")
             return f"{card_name} ({type_str} {power}/{toughness})"
         return f"{card_name} ({type_str})"
 
@@ -1136,8 +1101,8 @@ class TrackerZoneTransferMixin:
                 "land",
             )
         elif "CardType_Creature" in card_types:
-            power = card_obj.get("power", {}).get("value", "?")
-            toughness = card_obj.get("toughness", {}).get("value", "?")
+            power = self._stat_label(card_obj, "power")
+            toughness = self._stat_label(card_obj, "toughness")
             self._print_event(
                 self._format_actor_event(
                     ">",
@@ -1342,8 +1307,36 @@ class TrackerZoneTransferMixin:
     ) -> bool:
         """Route one zone transfer to its category handler."""
         canonical_instance_id = self._canonical_instance_id(instance_id) or int(instance_id)
+        if self._replay_zone_name(zone_src, zones_by_id) == "battlefield":
+            role = self.game_state.combat_roles.pop(canonical_instance_id, None)
+            if (
+                role
+                and category in ("SBA_Damage", "SBA_Deathtouch")
+                and canonical_instance_id in self.game_state.combat_hits
+            ):
+                stats = self._seat_stats(role[1])
+                if stats is not None:
+                    stats[role[0]] += 1
+            self.game_state.combat_hits.discard(canonical_instance_id)
         self._observe_library_zone_transfer(card_obj, annotation, zones_by_id, zone_src, zone_dest)
         self._note_spell_left_stack(category, canonical_instance_id, zone_src, zones_by_id)
+        if (
+            self._replay_zone_name(zone_dest, zones_by_id) == "command"
+            and self.game_state.turn_number
+        ):
+            owner = card_obj.get("ownerSeatId")
+            if (
+                owner in (1, 2)
+                and card_obj.get("grpId")
+                and not card_obj.get("isFacedown")
+                and card_obj.get("visibility") not in ("Visibility_Private", "Visibility_Hidden")
+            ):
+                name = self._object_display_name(card_obj, instance_id)
+                action = f"[{name}] returned to the command zone"
+            else:
+                action = "A card moved to the command zone"
+            self._print_event(self._format_actor_event("", owner, action), "zone")
+            return True
 
         if (
             category in ["CastSpell", "PlaySpell", "PlayLand", "Resolve"]

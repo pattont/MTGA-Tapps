@@ -58,6 +58,18 @@ class TrackerStateLookupMixin:
             if instance_id is None:
                 continue
             previous = self.game_state.object_snapshots.get(instance_id, {}).copy()
+            # A rollback can reuse a stack spell's id as an unrelated mana ability.
+            # Neither its old face nor its stack root belongs to the new object.
+            if (
+                obj.get("type")
+                and previous.get("type")
+                and (
+                    obj["type"] != previous["type"]
+                    and "GameObjectType_Ability" in (obj["type"], previous["type"])
+                )
+            ):
+                previous = {}
+                self.game_state.instance_roots.pop(instance_id, None)
             snap = previous.copy()
             snap.update({k: v for k, v in obj.items() if v is not None})
             self._maybe_log_identity_change(int(instance_id), previous, snap)
@@ -167,11 +179,6 @@ class TrackerStateLookupMixin:
                 )
             )
         }
-        self.game_state.combat_loss_events_counted = {
-            key
-            for key in self.game_state.combat_loss_events_counted
-            if not (isinstance(key, tuple) and key and key[0] in deleted_ids)
-        }
         self.game_state.seen_instance_ids -= deleted_ids
 
     def _canonical_instance_id(self, instance_id: Optional[int]) -> Optional[int]:
@@ -226,6 +233,10 @@ class TrackerStateLookupMixin:
                 return name
         return f"ID {instance_id}" if instance_id is not None else "Unknown"
 
+    def _stat_label(self, obj: Dict[str, Any], key: str) -> str:
+        value = self._extract_stat_value(obj.get(key))
+        return "?" if value is None else str(value)
+
     def _object_pt(self, obj: Dict[str, Any]) -> str:
         """Return creature stats as P/T when available."""
         p = self._extract_stat_value(obj.get("power"))
@@ -268,6 +279,11 @@ class TrackerStateLookupMixin:
         if not self._is_tracked_seat(seat_id):
             return
 
+        for snapshot in (previous, current):
+            if snapshot.get("type") == "GameObjectType_Ability" or snapshot.get("isFacedown"):
+                return
+            if snapshot.get("zoneId") not in (None, self.game_state.battlefield_zone_id or 28):
+                return
         prev_identity = self._object_identity_tuple(previous)
         new_identity = self._object_identity_tuple(current)
         if not prev_identity or prev_identity == new_identity:
@@ -567,6 +583,7 @@ class TrackerStateLookupMixin:
         g = self.game_state
         if not g.in_match or g.match_complete or g.player_seat_id is None:
             return
+        self._capture_issue("summarized")
         # Either library may have changed unseen (saved as unknown at game end
         # unless Arena lists it again first).
         g.library_stale_seats.update((1, 2))

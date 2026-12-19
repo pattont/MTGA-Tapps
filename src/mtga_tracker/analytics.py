@@ -667,6 +667,7 @@ class AnalyticsStore:
             conn, "game_events", "visible", "INTEGER NOT NULL DEFAULT 1"
         )
         AnalyticsStore.ensure_table_column(conn, "games", "replay_version", "INTEGER")
+        AnalyticsStore._capture_columns(conn)
         AnalyticsStore.ensure_table_column(conn, "participants", "opening_hand_size", "INTEGER")
         AnalyticsStore.ensure_table_column(conn, "participants", "mulligans", "INTEGER")
         AnalyticsStore.ensure_table_column(
@@ -847,6 +848,7 @@ class AnalyticsStore:
             (51, AnalyticsStore._migrate_v51_review_reason_edits),
             (52, AnalyticsStore._migrate_v52_deck_cleanup),
             (53, AnalyticsStore._migrate_v53_live_bookmarks),
+            (54, AnalyticsStore._migrate_v54_capture),
         )
 
     @staticmethod
@@ -1422,6 +1424,21 @@ class AnalyticsStore:
             )
             """
         )
+
+    @staticmethod
+    def _capture_columns(conn):
+        for table in ("games", "live_status"):
+            AnalyticsStore.ensure_table_column(conn, table, "capture_json", "TEXT")
+        AnalyticsStore.ensure_table_column(
+            conn, "game_participant_stats", "combat_evidence", "INTEGER"
+        )
+
+    @staticmethod
+    def _migrate_v54_capture(conn):
+        from .combat_history import recover
+
+        AnalyticsStore._capture_columns(conn)
+        recover(conn)
 
     @staticmethod
     def _migrate_v53_live_bookmarks(conn: sqlite3.Connection) -> None:
@@ -3442,45 +3459,41 @@ class AnalyticsStore:
         opponent_life: Optional[int],
         live: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Persist one rendered console line using the persistent connection."""
+        """Persist one rendered console line outside a game-state batch."""
         conn = self.connect()
         if conn is None:
             return
-        # One scoped transaction: commits on success, rolls back on error, so
-        # a failed write can never leave the WAL write lock held while idle.
         with conn:
             self.upsert_session_row(conn, session, now=created_at)
-            if live is not None:
-                self._upsert_live_status(conn, live)
-            conn.execute(
-                """
-                INSERT INTO console_logs (
-                    session_id,
-                    created_at,
-                    match_started_at,
-                    elapsed_seconds,
-                    turn_number,
-                    active_player,
-                    style,
-                    text,
-                    player_life,
-                    opponent_life
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    session.session_id,
-                    created_at.isoformat(),
-                    match_started_at.isoformat() if match_started_at else None,
-                    elapsed_seconds,
-                    turn_number,
-                    active_player,
-                    style,
-                    text,
-                    player_life,
-                    opponent_life,
-                ),
+            self.write_console_batch(
+                conn,
+                live,
+                [
+                    (
+                        session.session_id,
+                        created_at.isoformat(),
+                        match_started_at.isoformat() if match_started_at else None,
+                        elapsed_seconds,
+                        turn_number,
+                        active_player,
+                        style,
+                        text,
+                        player_life,
+                        opponent_life,
+                    )
+                ],
             )
+
+    def write_console_batch(self, conn, live, lines):
+        """Publish the last snapshot and all console rows in the caller's transaction."""
+        if live is not None:
+            self._upsert_live_status(conn, live)
+        conn.executemany(
+            """INSERT INTO console_logs (
+            session_id,created_at,match_started_at,elapsed_seconds,turn_number,active_player,
+            style,text,player_life,opponent_life) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            lines,
+        )
 
     #: Columns of live_status that _upsert_live_status accepts (id excluded).
     _LIVE_STATUS_COLUMNS = (
@@ -3488,6 +3501,7 @@ class AnalyticsStore:
         "updated_at",
         "in_game",
         "bookmarkable",
+        "capture_json",
         "match_id",
         "game_id",
         "format",

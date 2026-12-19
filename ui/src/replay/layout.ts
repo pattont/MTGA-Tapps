@@ -735,7 +735,7 @@ function stackKey(ctx: Context, object: ObjectState, row: BattlefieldRow): strin
   if (ctx.attachments.has(object.obj) || ctx.held.has(object.obj)) return null;
   const highlight = highlightOf(ctx, object.obj);
   if (highlight === 'damaged' || highlight === 'targeted' || highlight === 'blocking') return null;
-  for (const attacker of ctx.state.blocks.values()) if (attacker === object.obj) return null;
+  for (const attackers of ctx.state.blocks.values()) if (attackers.includes(object.obj)) return null;
   const counters = Object.entries(object.counters).sort(([a], [b]) => (a < b ? -1 : 1));
   const attacking = ctx.state.attackers.has(object.obj) ? (ctx.state.attackers.get(object.obj) ?? 'player') : null;
   const marks = ctx.state.effects.objects.get(object.obj) ?? null;

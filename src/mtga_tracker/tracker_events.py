@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Set
 
+from .replay_capture import ReplayFact
 from .annotations import AnnotationDetails
 from .tracker_event_abilities import TrackerAbilitiesMixin
 from .tracker_event_client_actions import TrackerClientActionsMixin
@@ -286,6 +287,37 @@ class TrackerEventsMixin(
 
         if "AnnotationType_ObjectIdChanged" in ann_type:
             self._record_object_id_change(orig_instance_id, new_instance_id, game_objects_by_id)
+            return
+
+        if "AnnotationType_ControllerChanged" in ann_type:
+            for instance_id in affected_ids:
+                obj = game_objects_by_id.get(instance_id) or {}
+                controller = obj.get("controllerSeatId")
+                owner = obj.get("ownerSeatId")
+                if (
+                    controller not in (1, 2)
+                    or owner not in (1, 2)
+                    or obj.get("zoneId") != (self.game_state.battlefield_zone_id or 28)
+                    or obj.get("isFacedown")
+                    or not obj.get("grpId")
+                    or obj.get("visibility") in ("Visibility_Private", "Visibility_Hidden")
+                ):
+                    continue
+                name = self._object_display_name(obj, instance_id)
+                self._print_event_fact(
+                    self._format_actor_event("", controller, f"gained control of [{name}]"),
+                    "zone",
+                    ReplayFact(
+                        "move",
+                        object_id=self._canonical_instance_id(instance_id),
+                        arena_id=obj["grpId"],
+                        seat_id=owner,
+                        controller_seat=controller,
+                        zone_from="battlefield",
+                        zone_to="battlefield",
+                        payload={"reason": "control", "owner": owner, "name": name},
+                    ),
+                )
             return
 
         if "AnnotationType_TokenCreated" in ann_type:

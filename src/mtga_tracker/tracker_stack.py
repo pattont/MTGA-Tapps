@@ -86,15 +86,13 @@ class TrackerStackMixin:
         if not isinstance(item, dict) or item.get("status") != "pending":
             return False
 
-        if status == "fizzled" and item.get("kind") == "ability":
-            # An activated ability leaving the stack almost always resolved —
-            # the "fizzled" inference is noise (dual-land mana taps, Soulstone
-            # Sanctuary-style animations). Count it as resolved, silently.
-            item["status"] = "resolved"
+        if status == "unknown" and item.get("kind") == "ability":
+            # Deletion alone establishes no outcome. Keep routine taps quiet.
+            item["status"] = status
             stats = self._seat_stack_stats(item.get("seat"))
             if stats is not None:
-                stats["resolved"] += 1
-            self._record_replay_stack_status(stack_key, "resolved")
+                stats["unknown"] += 1
+            self._record_replay_stack_status(stack_key, status)
             return True
 
         seat_id = item.get("seat")
@@ -107,10 +105,10 @@ class TrackerStackMixin:
             status_text = "[countered]"
             style = "stack_fail"
             stat_key = "countered"
-        elif status == "fizzled":
-            status_text = "[left stack without resolving - inferred]"
-            style = "stack_fail"
-            stat_key = "fizzled"
+        elif status == "unknown":
+            status_text = "[resolution unknown]"
+            style = "stack_unknown"
+            stat_key = "unknown"
         elif status == "fizzled_targets":
             # Arena moved it off the stack unresolved: its targets were gone.
             status_text = "[fizzled]"
@@ -327,7 +325,7 @@ class TrackerStackMixin:
                 continue
             item = self.game_state.stack_items.get(stack_key)
             if isinstance(item, dict) and item.get("status") == "pending":
-                self._emit_stack_item_status(stack_key, "fizzled")
+                self._emit_stack_item_status(stack_key, "unknown")
 
     def _lookup_object(self, instance_id: Optional[int], game_objects_by_id: Optional[Dict[int, Dict[str, Any]]] = None) -> Dict[str, Any]:
         """Get best-known object payload from current state + snapshot fallback."""
@@ -391,8 +389,8 @@ class TrackerStackMixin:
         turn_for_display = self._event_turn_number(determining_seat, turn_for_display)
 
         if "CardType_Creature" in card_types:
-            power = source_obj.get("power", {}).get("value", "?")
-            toughness = source_obj.get("toughness", {}).get("value", "?")
+            power = self._stat_label(source_obj, "power")
+            toughness = self._stat_label(source_obj, "toughness")
             track_name = f"{card_name} ({type_str} {power}/{toughness})"
         else:
             track_name = f"{card_name} ({type_str})"

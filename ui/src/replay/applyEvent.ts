@@ -81,8 +81,13 @@ function consumeHidden(draft: BoardDraft, event: MoveEvent): void {
 
 function leaveBattlefield(draft: BoardDraft, obj: ObjId): void {
   if (draft.base.attackers.has(obj)) draft.attackers().delete(obj);
-  for (const [blocker, attacker] of draft.base.blocks) {
-    if (blocker === obj || attacker === obj) draft.blocks().delete(blocker);
+  for (const [blocker, attackers] of draft.base.blocks) {
+    if (blocker === obj) draft.blocks().delete(blocker);
+    else if (attackers.includes(obj)) {
+      const remaining = attackers.filter((attacker) => attacker !== obj);
+      if (remaining.length) draft.blocks().set(blocker, remaining);
+      else draft.blocks().delete(blocker);
+    }
   }
   for (const seatId of Object.keys(draft.base.seats)) {
     for (const other of draft.base.seats[Number(seatId)].zones.battlefield) {
@@ -354,7 +359,10 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
     }
     case 'block': {
       const blocks = draft.blocks();
-      for (const pair of event.pairs) blocks.set(pair.blocker, pair.attacker);
+      for (const { blocker, attacker } of event.pairs) {
+        const current = blocks.get(blocker) ?? [];
+        if (!current.includes(attacker)) blocks.set(blocker, [...current, attacker]);
+      }
       break;
     }
     case 'scry':

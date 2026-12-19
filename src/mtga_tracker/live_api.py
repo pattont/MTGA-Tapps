@@ -1174,6 +1174,36 @@ def _events_payload(
     return events, events[-1]["id"]
 
 
+def _feed_page(
+    conn: sqlite3.Connection,
+    feed_game_id: Optional[str],
+    since: int,
+    db_uri: Optional[str] = None,
+    *,
+    include_details: bool,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Read one Live Feed page in the caller's snapshot, including its correction tail."""
+    events, seq = _events_payload(conn, feed_game_id, since, db_uri)
+    if include_details:
+        from .gameplay_feed import public_details
+
+        # Advance over silent facts too, but never past a full page.
+        if feed_game_id and len(events) < MAX_EVENT_LINES:
+            last = conn.execute(
+                "SELECT MAX(id) FROM game_events WHERE game_id=?", (feed_game_id,)
+            ).fetchone()[0]
+            seq = max(seq, last or 0)
+        seq = max(since, seq)
+        details = (
+            public_details(conn, feed_game_id, since=since, through=seq)
+            if seq > since
+            else []
+        )
+        if details:
+            events = sorted(events + details, key=lambda row: row["id"])
+    return events, seq
+
+
 def _linkable_cards(
     conn: sqlite3.Connection, cache_scope: Optional[str]
 ) -> Dict[str, Optional[str]]:
@@ -1216,7 +1246,7 @@ def _linkable_cards(
 
 
 def build_live_payload(
-    db_path: Path, since: int = 0, include_events: bool = True
+    db_path: Path, since: int = 0, include_events: bool = True, include_details: bool = False
 ) -> Dict[str, Any]:
     """The Live Scoreboard payload. include_events=False skips the event feed
     (stream widgets that show only the scoreboard ask for that)."""
@@ -1227,6 +1257,7 @@ def build_live_payload(
     data_version = _poll_data_version(db_uri)
     with _open_readonly(db_uri) as conn:
         conn.execute("PRAGMA query_only = ON")
+        conn.execute("BEGIN")  # Scoreboard and events from one committed batch.
         status = _live_status(conn)
         state = _tracker_state(status, now)
         session_id = status.get("session_id") if status else None
@@ -1264,7 +1295,9 @@ def build_live_payload(
                         time.monotonic() + LIVE_MEMO_TTL_SECONDS,
                     )
         if include_events:
-            events, seq = _events_payload(conn, feed_game_id, since, db_uri)
+            events, seq = _feed_page(
+                conn, feed_game_id, since, db_uri, include_details=include_details
+            )
         else:
             events, seq = [], since
             # Scoreboard-only Stream Kit clients never need private bookmark
@@ -1350,6 +1383,7 @@ def _live_body(
             "opponent_colors": colors["opponent"],
             "in_game": bool(status.get("in_game")),
             "last_game_frozen": frozen is not None,
+            "capture": _json_value(source.get("capture_json"), dict),
             "match_id": source.get("match_id"),
             "game_id": feed_game_id,
             "live_bookmark": bool(
@@ -2164,7 +2198,12 @@ def handle_get(
         except (TypeError, ValueError):
             since = 0
         include_events = query.get("events", ["1"])[0] != "0"
-        return 200, build_live_payload(db_path, since, include_events=include_events)
+        return 200, build_live_payload(
+            db_path,
+            since,
+            include_events=include_events,
+            include_details=query.get("details", ["0"])[0] == "1",
+        )
     except FileNotFoundError as exc:
         return 404, {"error": str(exc)}
     except Exception as exc:  # pragma: no cover - defensive surface

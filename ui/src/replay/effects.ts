@@ -76,7 +76,7 @@ export interface HeldCard {
   index: number;
 }
 
-export type StackExitKind = 'resolved' | 'countered' | 'fizzled';
+export type StackExitKind = 'resolved' | 'countered' | 'fizzled' | 'unknown';
 
 /** A stack item that left the stack this window. */
 export interface StackExitMark {
@@ -375,7 +375,7 @@ export function noteEffects(draft: BoardDraft, event: ReplayEvent): void {
     }
     case 'stack_fizzle': {
       const item = draft.base.stack.find((i) => i.stackId === event.stack_id);
-      if (item) window.exit({ item, exit: 'fizzled', source: null });
+      if (item) window.exit({ item, exit: event.uncertain ? 'unknown' : 'fizzled', source: null });
       break;
     }
     case 'stack_countered': {

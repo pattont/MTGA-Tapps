@@ -22,9 +22,12 @@ Arena writes local dates in different orders. For an ambiguous date,
 `log_timestamp.py` checks the entry’s epoch timestamp in milliseconds, the
 order learned from earlier entries, then which reading falls within the
 last two weeks. The system locale is the last fallback. Storage uses ISO. Never assume a fixed US date order. The tracker polls the file and
-retains an offset. The current reader resets on a smaller file; file
-replacement that has already grown beyond that offset is not independently
-detected by inode today.
+retains a byte offset and checks file identity and size. It keeps partial UTF-8,
+CRLF and multiline JSON across polls, releases a completed JSON entry at the
+end of a poll, and resets on truncation or file replacement. A 16 MiB limit
+bounds a malformed entry. Metadata lookups stop at the end of the entry being
+processed, even if a later match is already on disk. Each game consumes its
+own submitted deck. A Bo3 intermission can supply the next one.
 
 ## GRE state and actions
 
@@ -60,6 +63,26 @@ The tracker combines annotations and object/zone snapshots to track draws,
 zone transfers, spells/abilities, combat, life, targets and turns. Focused
 `tracker_event_*`, `tracker_zone_transfers.py`, `tracker_stack.py` and
 `tracker_combat.py` helpers own those interpretations.
+
+### Structured actions and combat
+
+`GameplayEvent` carries the action, display text, explicit actor and optional
+replay fact together. The action follows the controller, a life change follows
+the affected seat, and deck membership follows ownership. A control change
+moves a public permanent between controllers while preserving its owner.
+A commander returning to command has its own line. Zero power or toughness
+prints as 0. An absent stat still prints as a question mark.
+
+Only confirmed blocks count. Object diffs and declarations share a recorder.
+Each blocker–attacker pair gets a row, while one creature blocking twice
+counts once within its combat. Link a lethal or deathtouch state-based death
+to combat damage on the same root object in that combat. Count confirmed
+turn starts even if the game ends before the player takes an action.
+
+An outgoing concession allows up to two seconds for the final server packet.
+A result can arrive immediately. The fallback result lookup requires matching
+Arena game identity. A spell whose departure lacks a result reads
+“Resolution unknown”. Keep explicit counters, fizzles and resolutions distinct.
 
 ## Seats, names and formats
 
@@ -106,7 +129,11 @@ help confirm a match outcome, but the archive omits the GRE game states.
 ## Scry and card metadata
 
 Scry annotations list card IDs in `affectedIds`; they do not put the seat
-there. Resolve the ability controller from current/retained snapshots.
+there. Resolve the ability controller from current or retained snapshots,
+including an ability deleted in the same diff. When the observed destinations
+do not account for all cards, the library row counts only observed choices
+and both aggregate destination counts are NULL. Opponent replay arrays
+remain empty.
 Counts are available for both seats: scries, cards looked at, and cards placed
 on top or bottom. `game_library_events` retains each event's source, seat and
 destinations; player card names are recorded only when visible, and opponent
@@ -119,6 +146,34 @@ Arena's local `Raw_CardDatabase_*.mtga` resolves card names/types, colors,
 rules text and mana costs. `grpId` is not automatically interchangeable with
 a Scryfall identifier. See [Card database discovery](MTGA_INSTALL_DISCOVERY.md)
 for log-header paths, overrides and missing-card behavior.
+
+## Live Feed and saved Timeline
+
+The tracker publishes buffered console lines, the live status snapshot and
+the event rows in a message transaction. An insert failure prioritizes
+printed history. Migration 54 adds optional capture counts on games and
+live status. These distinguish missing Arena detail, incomplete input, retries,
+dropped facts and storage errors. Live-only games explain their exclusion.
+A game without counters has no known issue flag. Arena can still omit facts.
+
+Game Detail keeps its printed timeline and returns extra public actions in
+`timeline_details`. Live Feed requests `/api/live?details=1&since=<id>`.
+Use the returned cursor even if no new action was displayed. The server
+reads one snapshot and can advance across silent rows. It also re-sends
+a small correction window. Merge by ID. A hidden tab refreshes on return.
+After 600 rows the feed keeps the latest and links to saved history at game end.
+
+Standard includes confirmed blocks, tokens, counters and attachments.
+Highlights selects common plays and life changes. Detailed adds public
+damage, power/toughness and shuffles and expands repeated actions. Search
+and type filters can reach additional rows. Turn life and timing use the
+whole available turn. Only faces known by the time of the action may be shown.
+
+Migration 54 corrects combat roles and recovers defense and loss counts on
+recorded v1–3 games with ending and usable combat evidence. Event IDs and
+printed history stay in place. Readers exclude unsupported zeros for blocking
+creatures, attackers lost and blockers lost. Older text-only games lack the
+object evidence for this recovery.
 
 ## Persistence and regression fixtures
 

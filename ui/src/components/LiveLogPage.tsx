@@ -1,3 +1,4 @@
+import { frozenScoreboard, mergeEvents } from '../liveFeed';
 import { LiveBookmarks } from './LiveBookmarks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -19,6 +20,7 @@ import { deckGuessLine, matchScoreText } from '../liveScoreboard';
 import { NO_GAMES_TEXT, todayGames } from '../liveToday';
 import { ReplayLink } from './ReplayLink';
 import { TimelineList } from './TimelineList';
+import { timelineEnding } from '../timelineActions';
 import { gameRouteHash, gamesRouteHash } from '../routes';
 import { useCommanderArt } from '../commanderArt';
 import { onBookmarksChanged } from '../bookmarksApi';
@@ -29,33 +31,6 @@ import { onBookmarksChanged } from '../bookmarksApi';
    nothing — Arena flushes its log in bursts anyway. */
 const POLL_MS = 500;
 const MAX_FEED_ROWS = 600;
-
-/** Merge a delta poll into the feed by row id. The server re-serves a short
-    tail of already-sent rows so corrections patched in place after the fact
-    (an "[ID: N]" target resolving to its card) replace the stale line.
-    Returns `current` untouched when nothing changed, so React skips the
-    re-render on quiet polls. */
-function mergeEvents(current: LiveEventRow[], incoming: LiveEventRow[]): LiveEventRow[] {
-  if (current.length === 0) {
-    return incoming;
-  }
-  const lastId = current[current.length - 1].id;
-  const byId = new Map(incoming.map((row) => [row.id, row]));
-  let changed = false;
-  const updated = current.map((row) => {
-    const replacement = byId.get(row.id);
-    if (replacement && replacement.text !== row.text) {
-      changed = true;
-      return replacement;
-    }
-    return row;
-  });
-  const appended = incoming.filter((row) => row.id > lastId);
-  if (appended.length === 0 && !changed) {
-    return current;
-  }
-  return [...(changed ? updated : current), ...appended];
-}
 
 function gameClock(startedAt: string | null, nowMs: number): string | null {
   if (!startedAt) {
@@ -149,6 +124,7 @@ function Scoreboard({
   /** The finished game's persisted row (absent for untracked games), for its replay link. */
   previousGame?: LiveGameRow | null;
 }) {
+  const previousEnding = timelineEnding(previousReason, previousOutcome);
   const isBrawl = now.player_commanders.length > 0 || now.opponent_commanders.length > 0;
   const clock = waiting ? null : gameClock(now.game_started_at, clockMs);
   // Time spent on the current turn, ticking off the same clock as the game
@@ -188,7 +164,7 @@ function Scoreboard({
               }`}
             >
               Previous Game{previousOutcome ? ` — ${outcomeLabel(previousOutcome)}` : ''}
-              {previousReason ? ` · ${previousReason}` : ''}
+              {previousEnding ? ` · ${previousEnding}` : ''}
             </span>
             {previousGame ? (
               <ReplayLink
@@ -402,11 +378,13 @@ export function LiveLogPage() {
   // The last in-game snapshot: kept on screen between games so players can
   // study the final board state while they queue.
   const [lastGameNow, setLastGameNow] = useState<LiveNow | null>(null);
-  const [events, setEvents] = useState<LiveEventRow[]>([]);
+  const [{events, clipped}, setFeed] = useState<{events: LiveEventRow[]; clipped: boolean}>({events: [], clipped: false});
   const [error, setError] = useState<string | null>(null);
   const [following, setFollowing] = useState(true);
   const [clockMs, setClockMs] = useState(() => Date.now());
   const seqRef = useRef(0);
+  const playing = useRef(false);
+  const refresh = useRef(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const gameKeyRef = useRef<string | null>(null);
   const bookmarkEpoch = useRef(0);
@@ -415,7 +393,13 @@ export function LiveLogPage() {
   const poll = useCallback(async () => {
     try {
       const epoch = bookmarkEpoch.current;
-      const next = await fetchLiveStatus(seqRef.current);
+      const since = refresh.current ? 0 : seqRef.current;
+      refresh.current = false;
+      const next = await fetchLiveStatus(since);
+      // Target names and seat attribution can be corrected beyond the patch tail.
+      // Re-read once on game end, and once when a hidden tab returns.
+      if (playing.current && next.now?.last_game_frozen && since) refresh.current = true;
+      playing.current = Boolean(next.now?.in_game);
       seqRef.current = next.seq;
       setPayload((previous) => {
         // A poll already in flight when a bookmark write completed may have
@@ -430,6 +414,7 @@ export function LiveLogPage() {
       // rail's game list; the feed is the current game only.
       const gameKey = next.now?.game_id ?? null;
       const isNewGame = gameKey !== null && gameKey !== gameKeyRef.current;
+      if (isNewGame) setFollowing(true);
       if (gameKey !== null) {
         gameKeyRef.current = gameKey;
       } else if (gameKeyRef.current !== null && next.tracker.state !== 'offline') {
@@ -438,7 +423,7 @@ export function LiveLogPage() {
         // feed and scoreboard instead of showing them forever.
         gameKeyRef.current = null;
         setLastGameNow(null);
-        setEvents((current) => (current.length > 0 ? [] : current));
+        setFeed({ events: [], clipped: false });
       }
       if (next.now?.in_game) {
         setLastGameNow(next.now);
@@ -447,41 +432,16 @@ export function LiveLogPage() {
         // but the endgame log lines land after that snapshot — fold in the
         // final life totals and the persisted deck colors as they arrive.
         const after = next.now;
-        const tail = [...next.events]
-          .reverse()
-          .find((row) => row.player_life !== null || row.opponent_life !== null);
-        setLastGameNow((previous) => {
-          if (!previous && after.last_game_frozen) {
-            // Fresh page load between games: adopt the server's frozen
-            // final snapshot so navigating away and back keeps the previous
-            // game's scoreboard instead of blanking it.
-            return after;
-          }
-          if (!previous || (after.game_id !== null && after.game_id !== previous.game_id)) {
-            return previous;
-          }
-          const merged = {
-            ...previous,
-            player_colors: previous.player_colors || after.player_colors,
-            opponent_colors: previous.opponent_colors || after.opponent_colors,
-            player_life: tail?.player_life ?? previous.player_life,
-            opponent_life: tail?.opponent_life ?? previous.opponent_life,
-          };
-          return merged.player_colors === previous.player_colors &&
-            merged.opponent_colors === previous.opponent_colors &&
-            merged.player_life === previous.player_life &&
-            merged.opponent_life === previous.opponent_life
-            ? previous
-            : merged;
-        });
+        setLastGameNow(previous => frozenScoreboard(previous, after, next.events));
       }
       if (isNewGame || next.events.length > 0) {
-        setEvents((current) => {
-          const base = isNewGame ? next.events : mergeEvents(current, next.events);
-          if (base === current) {
+        setFeed((current) => {
+          const base = isNewGame || !since ? next.events : mergeEvents(current.events, next.events);
+          if (base === current.events) {
             return current;
           }
-          return base.length > MAX_FEED_ROWS ? base.slice(-MAX_FEED_ROWS) : base;
+          return { events: base.length > MAX_FEED_ROWS ? base.slice(-MAX_FEED_ROWS) : base,
+            clipped: (!isNewGame && current.clipped) || base.length > MAX_FEED_ROWS };
         });
       }
     } catch (exc: unknown) {
@@ -502,8 +462,11 @@ export function LiveLogPage() {
       }
     }
 
+    const onVisibility = () => { if (!document.hidden) refresh.current = true; };
+    document.addEventListener('visibilitychange', onVisibility);
     void tick();
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       cancelled = true;
       if (timer !== null) {
         window.clearTimeout(timer);
@@ -545,6 +508,8 @@ export function LiveLogPage() {
     state !== 'offline' && now && !now.in_game && now.game_id
       ? (payload?.games.find((game) => game.id === now.game_id) ?? null)
       : null;
+
+  const ending = timelineEnding(endedGame?.outcome_reason, endedGame?.outcome);
 
   return (
     <div className="live-layout">
@@ -607,7 +572,10 @@ export function LiveLogPage() {
           <div className="live-feed-wrap">
             {/* The exact same Timeline the /game page renders, live. */}
             <div className="live-feed" ref={feedRef} onScroll={onFeedScroll}>
+              {clipped && events.length ? <p className="timeline-capture">Showing the latest {MAX_FEED_ROWS} events. {endedGame ? <a href={gameRouteHash(endedGame.id, '#/live', 'game-timeline')}>Full timeline</a> : 'Full timeline available after the game.'}</p> : null}
               <TimelineList
+                key={now?.game_id ?? 'idle'}
+                capture={now?.capture}
                 cardReturnHash="#/live"
                 compactFilters
                 rows={events}
@@ -651,7 +619,7 @@ export function LiveLogPage() {
                           ? 'Draw'
                           : 'Result unknown'}
                   </strong>
-                  {endedGame.outcome_reason ? <span>{endedGame.outcome_reason}</span> : null}
+                  {ending ? <span>{ending}</span> : null}
                   <span>
                     {endedGame.duration_seconds ? `${formatDuration(endedGame.duration_seconds)} · ` : ''}
                     {endedGame.total_turns ?? '?'} turns

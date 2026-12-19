@@ -274,6 +274,7 @@ export interface StackResolveEvent extends ReplayEventBase {
 }
 export interface StackFizzleEvent extends ReplayEventBase {
   kind: 'stack_fizzle';
+  uncertain?: boolean;
   stack_id: string;
 }
 export interface StackCounteredEvent extends ReplayEventBase {
