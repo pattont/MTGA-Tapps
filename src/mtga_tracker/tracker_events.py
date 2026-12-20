@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from .replay_capture import ReplayFact
 from .annotations import AnnotationDetails
+from .tracker_casts import confirmed_annotations
 from .tracker_event_abilities import TrackerAbilitiesMixin
 from .tracker_event_client_actions import TrackerClientActionsMixin
 from .tracker_event_hidden_activations import TrackerHiddenActivationsMixin
@@ -181,7 +182,7 @@ class TrackerEventsMixin(
         self._capture_target_specs(data.get("persistentAnnotations"))
 
         # Process annotations for high-level events
-        if "annotations" in data:
+        if "annotations" in data or self.game_state.provisional_casts:
             annotations = self._unprocessed_annotations(data)
             pending_seat = None
             if self.game_state.pending_player_turn_header:
@@ -201,6 +202,9 @@ class TrackerEventsMixin(
                 and annotation.get("affectedIds")[0] is not None
             }
             replay_state.user_action_ids = user_action_instance_ids
+            annotations = confirmed_annotations(
+                self, data, annotations, game_objects_by_id, zones_by_id, user_action_instance_ids
+            )
             target_selecting_instance_ids = {
                 int(annotation["affectedIds"][0])
                 for annotation in annotations
@@ -370,6 +374,9 @@ class TrackerEventsMixin(
 
         # Find the card object for this instance
         card_obj = self._lookup_object(instance_id, game_objects_by_id)
+        if category in ("CastSpell", "PlaySpell") and not target_ids:
+            target_ids = self._target_ids_for_instance(instance_id)
+            target_id = target_ids[0] if target_ids else target_id
         target_obj = self._lookup_object(target_id, game_objects_by_id) if target_id else None
         target_objs = (
             self._target_objects_for_annotation(target_ids, game_objects_by_id)

@@ -45,7 +45,7 @@ interface Leaving extends StackViewItem {
   exit: StackExit;
 }
 
-const EXIT_LABELS: Record<StackExit, string> = { resolved: 'Resolved', countered: 'Countered', fizzled: 'Fizzled', unknown: 'Unknown' };
+const EXIT_LABELS: Record<StackExit, string> = { resolved: 'Resolved', countered: 'Countered', fizzled: 'Fizzled', unknown: 'Unknown', exiled: 'Exiled' };
 
 export interface StackPreviewProps {
   state: BoardState;

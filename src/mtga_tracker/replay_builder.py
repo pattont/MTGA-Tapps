@@ -1083,18 +1083,24 @@ class RecordedBuilder:
                 self._emit_move(obj, card, "library", "hand", seat, seat, "draw")
         self._commanders(rows)
         if mulligan_rows:
+            steps = self._mulligan_steps(mulligan_rows, hands, bottomed_by_seat)
             for row in mulligan_rows:
                 payload = _payload(row)
                 seat = self._seat(row, self.player_seat)
                 # A card dealt back into the hand by _add_bottomed is named here,
                 # or the page reads a hand over to_size as a fresh deal and
                 # hides every card in it.
-                named = payload.get("bottomed") or bottomed_by_seat.pop(seat, [])
+                if id(row) in steps:
+                    before, after, named = steps[id(row)]
+                else:
+                    before = _int(payload.get("from_size")) or 7
+                    after = _int(payload.get("to_size")) or _int(row.get("amount")) or 0
+                    named = payload.get("bottomed") or bottomed_by_seat.pop(seat, [])
                 self.log.emit(
                     "mulligan",
                     seat=seat,
-                    from_size=_int(payload.get("from_size")) or 7,
-                    to_size=_int(payload.get("to_size")) or _int(row.get("amount")) or 0,
+                    from_size=before,
+                    to_size=after,
                     bottomed=[
                         str(value) for value in named if self.zone_of.get(str(value)) == "hand"
                     ],
@@ -1111,6 +1117,32 @@ class RecordedBuilder:
                         bottomed=[],
                     )
         return consumed
+
+    @staticmethod
+    def _mulligan_drop(payload: Dict[str, Any]) -> int:
+        after = _int(payload.get("to_size"))
+        return max(0, (_int(payload.get("from_size")) or 7) - after) if after is not None else 0
+
+    def _mulligan_steps(self, rows, hands, bottomed_by_seat):
+        """Use the actual seven cards and returns when a full deal can be rebuilt.
+
+        The capture rows assume every mulligan costs a card. In Brawl the
+        first can be free. Allocate the observed returns from the last step
+        back so an earlier free step never replaces the kept hand in replay.
+        """
+        steps = {}
+        remaining = {seat: list(cards) for seat, cards in bottomed_by_seat.items()}
+        for row in reversed(rows):
+            seat = self._seat(row, self.player_seat)
+            payload = _payload(row)
+            if len(hands.get(seat, [])) != 7 or payload.get("bottomed"):
+                continue
+            cards = remaining.get(seat, [])
+            end = len(cards)
+            start = max(0, end - self._mulligan_drop(payload))
+            steps[id(row)] = (7 - start, 7 - end, cards[start:])
+            del cards[start:]
+        return steps
 
     def _add_bottomed(
         self,
@@ -1130,10 +1162,10 @@ class RecordedBuilder:
         to_bottom: Dict[int, int] = {}
         for row in mulligan_rows:
             payload = _payload(row)
-            drop = (_int(payload.get("from_size")) or 7) - (_int(payload.get("to_size")) or 7)
+            drop = self._mulligan_drop(payload)
             seat = self._seat(row, self.player_seat)
             if drop > 0 and seat is not None:
-                to_bottom[seat] = max(to_bottom.get(seat, 0), drop)
+                to_bottom[seat] = to_bottom.get(seat, 0) + drop
         if not to_bottom:
             return added
         dealt = {
@@ -1433,7 +1465,7 @@ class RecordedBuilder:
             # disagree; the reducer follows the move's ``from``.
             source = self.zone_of[obj]
         if source == "stack":
-            self._close_for_object(obj, payload.get("reason"))
+            self._close_for_object(obj, payload.get("reason"), dest)
         event = self._emit_move(
             obj,
             card,
@@ -1619,13 +1651,21 @@ class RecordedBuilder:
             event["uncertain"] = True
         return event
 
-    def _close_for_object(self, obj: str, reason: Any) -> None:
+    def _close_for_object(self, obj: str, reason: Any, dest: str) -> None:
         """A spell leaving the stack closes its item first (rule 3)."""
         for stack_id, item in list(self.open_stack.items()):
             if item["obj"] == obj and item["spell"]:
-                kind = self.explicit_close.get(stack_id) or (
-                    "stack_countered" if reason == "counter" else "stack_resolve"
-                )
+                kind = self.explicit_close.get(stack_id)
+                # A recorded exile outranks a later inferred exit in older games.
+                # A resolved spell can exile itself, and a counter can exile too.
+                if (
+                    reason == "exile"
+                    and dest == "exile"
+                    and (not kind or stack_id in self.uncertain_exits)
+                ):
+                    kind = "stack_exiled"
+                if not kind:
+                    kind = "stack_countered" if reason == "counter" else "stack_resolve"
                 self._close_item(stack_id, kind)
 
     def _on_attack(self, row, payload):

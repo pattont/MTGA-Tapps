@@ -277,6 +277,10 @@ export interface StackFizzleEvent extends ReplayEventBase {
   uncertain?: boolean;
   stack_id: string;
 }
+export interface StackExiledEvent extends ReplayEventBase {
+  kind: 'stack_exiled';
+  stack_id: string;
+}
 export interface StackCounteredEvent extends ReplayEventBase {
   kind: 'stack_countered';
   stack_id: string;
@@ -349,6 +353,7 @@ export type ReplayEvent =
   | StackPushEvent
   | StackResolveEvent
   | StackFizzleEvent
+  | StackExiledEvent
   | StackCounteredEvent
   | AttackEvent
   | BlockEvent
@@ -381,6 +386,7 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'stack_push',
   'stack_resolve',
   'stack_fizzle',
+  'stack_exiled',
   'stack_countered',
   'attack',
   'block',

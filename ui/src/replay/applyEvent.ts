@@ -349,6 +349,7 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
       break;
     case 'stack_resolve':
     case 'stack_fizzle':
+    case 'stack_exiled':
     case 'stack_countered':
       removeStackItem(draft, event.stack_id);
       break;

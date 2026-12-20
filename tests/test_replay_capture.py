@@ -2090,3 +2090,175 @@ def test_hidden_card_payload_excludes_face_even_with_arena_id(tmp_path):
         payload = {}
         assert tracker._replay_card_payload(dict(flags, grpId=1001), payload) is None
         assert "name" not in payload
+
+
+def test_new_hand_object_recasts_same_root_once_even_on_same_turn(tmp_path):
+    tracker = started_tracker(tmp_path)
+    for source, spell in ((120, 131), (132, 133)):
+        cast = message(
+            oic(source, spell),
+            zt(spell, HAND[O], STACK, "CastSpell"),
+            ann("UserActionTaken", [spell]),
+            objects=[obj(spell, 2003, O, STACK)],
+        )
+        tracker._handle_event(cast)
+        tracker._handle_event(cast)
+        tracker._handle_event(
+            message(zt(spell, STACK, BF, "Resolve"), objects=[obj(spell, 2003, O, BF)])
+        )
+        if spell == 131:
+            tracker._handle_event(
+                message(
+                    oic(131, 132),
+                    zt(132, BF, HAND[O], "Return"),
+                    objects=[obj(132, 2003, O, HAND[O])],
+                )
+            )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    pushes = [r for r in rows if r["event_type"] == "cast"]
+    assert [r["object_id"] for r in pushes] == [120, 120]
+    assert [r["payload"]["stack_id"] for r in pushes] == ["s1", "s2"]
+    assert len(tracker.opponent_cards) == 2
+    stats = tracker.game_state.stack_stats[O]
+    assert stats["put_on_stack"] == stats["resolved"] == 2
+
+
+def test_cancel_then_retry_cast_waits_for_payment_and_keeps_target(tmp_path):
+    tracker = started_tracker(tmp_path)
+    db = tmp_path / "analytics.sqlite3"
+
+    def propose(spell, state):
+        tracker._handle_event(
+            message(
+                oic(220, spell),
+                zt(spell, HAND[P], STACK, "CastSpell"),
+                objects=[obj(spell, 1003, P, STACK)],
+                gameStateId=state,
+                prevGameStateId=state - 1,
+                type="GameStateType_Diff",
+            )
+        )
+
+    propose(230, 65)
+    rollback = message(
+        type="GameStateType_Full",
+        gameStateId=66,
+        prevGameStateId=64,
+        objects=[obj(220, 1003, P, HAND[P])],
+    )
+    rollback["data"]["zones"].append(
+        {"zoneId": HAND[P], "type": "ZoneType_Hand", "objectInstanceIds": [220]}
+    )
+    del rollback["data"]["annotations"]
+    tracker._handle_event(rollback)
+    assert not tracker.game_state.provisional_casts
+    assert 230 not in tracker.game_state.instance_roots
+    assert not tracker.player_cards
+    assert not tracker.game_state.stack_items
+    tracker.game_state.turn_number = 5
+    tracker.game_state.last_player_turn_number = 5
+    propose(240, 118)
+    tracker._handle_event(message(ann("PlayerSelectingTargets", [240])))
+    tracker._handle_event(
+        message(
+            ann("PlayerSubmittedTargets", [240]),
+            persistentAnnotations=[ann("TargetSpec", [245], 240)],
+            objects=[obj(245, 1004, P, BF)],
+        )
+    )
+    assert not tracker.player_cards
+    tracker._handle_event(message(ann("UserActionTaken", [240])))
+    tracker._handle_event(
+        message(
+            ann("ResolutionStart", [240]),
+            oic(240, 241),
+            zt(241, STACK, GY[P], "Resolve"),
+            objects=[obj(241, 1003, P, GY[P])],
+        )
+    )
+    rows = event_rows(db)
+    entries = [r for r in rows if r["zone_to"] == "stack" or r["event_type"] == "cast"]
+    assert len(entries) == 1
+    cast = entries[0]
+    assert cast["turn_number"] == 5 and cast["event_subtype"] == "stack_push"
+    assert cast["object_id"] == 220 and cast["target_object_id"] == 245
+    assert "Grizzly Bears" in cast["text"]
+    assert len(tracker.player_cards) == 1
+    assert tracker.game_state.stack_stats[P]["resolved"] == 1
+
+
+def test_exile_from_stack_closes_without_extra_outcome_line(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event(
+        message(
+            oic(220, 230), zt(230, HAND[P], STACK, "CastSpell"), objects=[obj(230, 1004, P, STACK)]
+        )
+    )
+    tracker._handle_event(
+        message(oic(230, 231), zt(231, STACK, EXILE, "Exile"), objects=[obj(231, 1004, P, EXILE)])
+    )
+    tracker._handle_event(message(diffDeletedInstanceIds=[230]))
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    assert len([r for r in rows if r["visible"] and "was exiled" in r["text"]]) == 1
+    assert tracker.game_state.stack_items[220]["status"] == "exiled"
+    assert not any(r["event_type"] == "stack_unknown" for r in rows)
+    assert not set(kinds(rows)) & {"stack_fizzle", "stack_countered", "stack_resolve"}
+    assert tracker.game_state.stack_stats[P]["unknown"] == 0
+
+
+def test_stack_copy_resolving_does_not_count_as_a_cast(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event(
+        message(zt(230, STACK, STACK, "Copy"), objects=[obj(230, 1003, O, STACK, isCopy=True)])
+    )
+    tracker._handle_event(
+        message(
+            oic(230, 231),
+            zt(231, STACK, GY[O], "Resolve"),
+            objects=[obj(231, 1003, O, GY[O], isCopy=True)],
+        )
+    )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    assert sum("copied" in (r["text"] or "") for r in rows) == 1
+    assert not any(r["event_type"] == "cast" for r in rows)
+    assert not tracker.opponent_cards
+
+
+def test_concession_retains_opponents_public_cast_on_final_stack(tmp_path):
+    tracker = started_tracker(tmp_path)
+    cast = message(
+        oic(220, 230),
+        zt(230, HAND[O], STACK, "CastSpell"),
+        objects=[obj(230, 1004, O, STACK)],
+        gameStateId=174,
+        prevGameStateId=173,
+    )
+    for zone in cast["data"]["zones"]:
+        if zone["zoneId"] == STACK:
+            zone["objectInstanceIds"] = [230]
+    tracker._handle_event(cast)
+    assert not tracker.opponent_cards
+    tracker._handle_event(
+        message(gameStateId=175, prevGameStateId=174, gameInfo={"stage": "GameStage_GameOver"})
+    )
+    assert len(tracker.opponent_cards) == 1
+    assert not tracker.game_state.provisional_casts
+
+
+def test_stack_departure_confirms_cast_even_without_action(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event(
+        message(
+            oic(220, 230),
+            zt(230, HAND[P], STACK, "CastSpell"),
+            objects=[obj(230, 1004, P, STACK)],
+            gameStateId=42,
+            prevGameStateId=41,
+        )
+    )
+    tracker._handle_event(
+        message(oic(230, 231), zt(231, STACK, BF, "Resolve"), objects=[obj(231, 1004, P, BF)])
+    )
+    assert not tracker.game_state.provisional_casts
+    assert len(tracker.player_cards) == 1
+    assert tracker.game_state.stack_stats[P]["resolved"] == 1

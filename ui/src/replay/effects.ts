@@ -76,7 +76,7 @@ export interface HeldCard {
   index: number;
 }
 
-export type StackExitKind = 'resolved' | 'countered' | 'fizzled' | 'unknown';
+export type StackExitKind = 'resolved' | 'countered' | 'fizzled' | 'unknown' | 'exiled';
 
 /** A stack item that left the stack this window. */
 export interface StackExitMark {
@@ -378,12 +378,14 @@ export function noteEffects(draft: BoardDraft, event: ReplayEvent): void {
       if (item) window.exit({ item, exit: event.uncertain ? 'unknown' : 'fizzled', source: null });
       break;
     }
+    case 'stack_exiled':
     case 'stack_countered': {
       const item = draft.base.stack.find((i) => i.stackId === event.stack_id);
       if (!item) break;
       // The counterspell is the item aimed at this one (still on the stack, or resolving).
       const counter = draft.base.stack.find((other) => other !== item && item.obj !== null && other.targets.includes(item.obj));
-      window.exit({ item, exit: 'countered', source: counter ? sourceOfItem(counter) : window.current });
+      const exit = event.kind === 'stack_exiled' ? 'exiled' : 'countered';
+      window.exit({ item, exit, source: counter ? sourceOfItem(counter) : window.current });
       break;
     }
     case 'damage':

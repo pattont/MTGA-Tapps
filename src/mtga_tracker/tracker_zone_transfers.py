@@ -1150,6 +1150,8 @@ class TrackerZoneTransferMixin:
         """
         if category == "Resolve":
             status = "resolved"
+        elif category == "Exile":
+            status = "exiled"
         elif category in (None, "", "nil"):
             status = "fizzled_targets"
         else:
@@ -1161,7 +1163,11 @@ class TrackerZoneTransferMixin:
             return
         if self._replay_zone_name(zone_src, zones_by_id) != "stack":
             return
-        self._emit_stack_item_status(canonical_instance_id, status)
+        if status == "exiled":
+            # The move already explains the departure in the feed and replay.
+            item["status"] = status
+        else:
+            self._emit_stack_item_status(canonical_instance_id, status)
 
     def _known_zone_transfer_category(self, category: Optional[str]) -> bool:
         """Return True when the zone-transfer category is intentionally handled."""
@@ -1320,6 +1326,9 @@ class TrackerZoneTransferMixin:
             self.game_state.combat_hits.discard(canonical_instance_id)
         self._observe_library_zone_transfer(card_obj, annotation, zones_by_id, zone_src, zone_dest)
         self._note_spell_left_stack(category, canonical_instance_id, zone_src, zones_by_id)
+        if category == "Copy" and self._replay_zone_name(zone_dest, zones_by_id) == "stack":
+            # The Copy line records the spell. Its Resolve must not synthesize a deck play.
+            self.game_state.seen_instance_ids.add(canonical_instance_id)
         if (
             self._replay_zone_name(zone_dest, zones_by_id) == "command"
             and self.game_state.turn_number

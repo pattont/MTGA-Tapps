@@ -1216,6 +1216,7 @@
   color: var(--danger);
 }
 
+.replay-stack-exiled .replay-stack-stamp,
 .replay-stack-unknown .replay-stack-stamp,
 .replay-stack-fizzled .replay-stack-stamp {
   color: var(--muted);
@@ -1233,6 +1234,7 @@
   --stack-flash: var(--danger);
 }
 
+.replay-stack-exiled,
 .replay-stack-unknown,
 .replay-stack-fizzled {
   --stack-flash: var(--subtle);

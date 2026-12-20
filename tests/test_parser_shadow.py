@@ -127,6 +127,9 @@ def test_same_card_retried_after_mana_and_two_real_plays():
 
     for a, b in ((231, 362), (231, 364), (401, 403)):
         reader.line(game_state(1, annotations=cast(a, b)))
+    alternate = cast(501, 502)
+    alternate[1]["details"][0]["valueString"] = ["PlaySpell"]
+    reader.line(game_state(1, annotations=alternate))
     land = {
         "type": ["AnnotationType_ZoneTransfer"],
         "affectedIds": [304],
@@ -135,7 +138,7 @@ def test_same_card_retried_after_mana_and_two_real_plays():
     for _ in range(2):
         reader.line(game_state(1, annotations=[land]))
     counts = reader.games["match", 1]
-    assert counts["CastSpell"] == 2 and counts["PlayLand"] == 1
+    assert counts["CastSpell"] == 3 and counts["PlayLand"] == 1
 
 
 def test_repeated_defenses_and_extra_combat():
@@ -291,3 +294,61 @@ def test_validation_server_is_loopback_and_blocks_non_test_actions(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(3)
+
+
+def test_raw_cast_rollback_requires_restored_source_and_never_removes_committed_cast():
+    reader = Evidence()
+
+    def try_spell(old, new, state, turn):
+        reader.line(
+            game_state(
+                1,
+                turnInfo={"turnNumber": turn},
+                gameStateId=state,
+                annotations=[
+                    {
+                        "type": ["AnnotationType_ObjectIdChanged"],
+                        "details": [
+                            {"key": "orig_id", "valueInt32": [old]},
+                            {"key": "new_id", "valueInt32": [new]},
+                        ],
+                    },
+                    {
+                        "type": ["AnnotationType_ZoneTransfer"],
+                        "affectedIds": [new],
+                        "details": [
+                            {"key": "category", "valueString": ["CastSpell"]},
+                            {"key": "zone_src", "valueInt32": [31]},
+                        ],
+                    },
+                ],
+            )
+        )
+
+    def restore(source, previous):
+        reader.line(
+            game_state(
+                1,
+                type="GameStateType_Full",
+                prevGameStateId=previous,
+                zones=[{"zoneId": 31, "objectInstanceIds": [source]}],
+            )
+        )
+
+    try_spell(173, 297, 65, 4)
+    counts = reader.games["match", 1]
+    restore(167, 64)
+    assert counts["CastSpell"] == 1
+    restore(173, 64)
+    restore(173, 64)
+    assert counts["CastSpell"] == 0
+    try_spell(173, 314, 118, 6)
+    reader.line(
+        game_state(
+            1, annotations=[{"type": ["AnnotationType_UserActionTaken"], "affectedIds": [314]}]
+        )
+    )
+    try_spell(173, 314, 118, 6)  # A repeated transfer cannot reopen an accepted action.
+    restore(173, 117)
+    try_spell(167, 371, 288, 12)
+    assert counts["CastSpell"] == 2

@@ -1,0 +1,156 @@
+"""Distinguish a proposed cast, a committed cast and a new use of the same card."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Dict, List, Set
+
+from .annotations import AnnotationDetails
+
+
+@dataclass
+class ProposedCast:
+    source_zone: int
+    origin: int
+    annotation: dict
+    card: dict
+    zones: dict
+    turn: int
+    state_id: int
+
+    def on_final_stack(self, data: dict, opponent: int) -> bool:
+        """A concession can cut off the opponent's public cast before payment is logged."""
+        if (
+            (data.get("gameInfo") or {}).get("stage") != "GameStage_GameOver"
+            or data.get("prevGameStateId") != self.state_id
+            or self.card.get("visibility") != "Visibility_Public"
+            or opponent not in (1, 2)
+            or self.card.get("controllerSeatId") != opponent
+        ):
+            return False
+        zone = self.zones.get(self.card.get("zoneId"), {})
+        return zone.get("type") == "ZoneType_Stack" and self.card.get("instanceId") in (
+            zone.get("objectInstanceIds") or []
+        )
+
+
+def _begin_cast(tracker, origin: int, stack_id: int) -> None:
+    """A new hand/exile object gets a new play, while the replay keeps its root."""
+    game = tracker.game_state
+    root = tracker._canonical_instance_id(origin)
+    previous = game.cast_sources.get(root)
+    if previous is not None and previous != origin:
+        game.seen_instance_ids.discard(root)
+        game.seen_instance_ids.discard(stack_id)
+        game.stack_items.pop(root, None)
+        game.pending_spell_roots.pop(root, None)
+        # A different spell can target different objects on the second cast.
+        game.instance_target_ids.pop(root, None)
+    game.cast_sources[root] = origin
+
+
+def _discard(tracker, stack_id: int, proposal: ProposedCast) -> None:
+    game = tracker.game_state
+    game.provisional_casts.pop(stack_id)
+    root = tracker._canonical_instance_id(proposal.origin)
+    if game.instance_roots.get(stack_id) == root:
+        game.instance_roots.pop(stack_id, None)
+        game.object_snapshots.pop(stack_id, None)
+        game.instance_target_ids.pop(stack_id, None)
+        game.instance_target_ids.pop(root, None)
+
+
+def confirmed_annotations(
+    tracker,
+    data: Dict[str, Any],
+    annotations: List[dict],
+    objects: Dict[int, dict],
+    zones: Dict[int, dict],
+    actions: Set[int],
+) -> List[dict]:
+    """Hold only the cast transfer while Arena is asking for targets or payment.
+
+    The ordinary handler must own every side effect, including the replay move.
+    The later UserActionTaken may come after several diffs. A full state that
+    puts the original card back cancels the proposal without a compensating row.
+    """
+    game = tracker.game_state
+    pending = game.provisional_casts
+    transfers = []
+    originals = {}
+    confirmed = set(actions)
+    for index, ann in enumerate(annotations):
+        if not isinstance(ann, dict):
+            continue
+        types = ann.get("type") or []
+        ids = ann.get("affectedIds") or []
+        if "AnnotationType_ObjectIdChanged" in types:
+            details = AnnotationDetails.from_annotation(ann)
+            if details.new_instance_id is not None and details.orig_instance_id is not None:
+                originals[details.new_instance_id] = details.orig_instance_id
+        elif "AnnotationType_ZoneTransfer" in types and ids:
+            if tracker._annotation_category(ann) in ("CastSpell", "PlaySpell"):
+                transfers.append((ids[0], index, ann))
+            else:
+                confirmed.update(ids)
+        elif (
+            "AnnotationType_ResolutionStart" in types
+            or "AnnotationType_ResolutionComplete" in types
+        ):
+            confirmed.update(ids)
+
+    if not pending and not transfers:
+        return annotations
+    # A stack departure can have its own fresh ID. Resolve it to the spell.
+    confirmed.update(old for new, old in originals.items() if new in confirmed)
+    for stack_id, proposal in list(pending.items()):
+        restored = data.get("type") == "GameStateType_Full" and proposal.origin in (
+            zones.get(proposal.source_zone, {}).get("objectInstanceIds") or []
+        )
+        if restored:
+            _discard(tracker, stack_id, proposal)
+        elif stack_id in confirmed or proposal.on_final_stack(data, game.opponent_seat_id):
+            pending.pop(stack_id)
+            _begin_cast(tracker, proposal.origin, stack_id)
+            # Use the public cast snapshot, even if the confirming message
+            # simultaneously moves the card off the stack.
+            tracker._process_annotation(
+                proposal.annotation,
+                [],
+                game_objects_by_id={**objects, stack_id: proposal.card},
+                zones_by_id=proposal.zones,
+            )
+        elif proposal.turn != game.turn_number or any(
+            originals.get(new) == proposal.origin and new != stack_id for new, _, _ in transfers
+        ):
+            _discard(tracker, stack_id, proposal)
+
+    held = set()
+    for stack_id, index, ann in transfers:
+        origin = originals.get(stack_id)
+        if origin is None:
+            continue
+        details = AnnotationDetails.from_annotation(ann)
+        if (
+            isinstance(data.get("prevGameStateId"), int)
+            and isinstance(data.get("gameStateId"), int)
+            and details.zone_src is not None
+            and stack_id not in confirmed
+            and stack_id in objects
+            and data.get("type") != "GameStateType_Full"
+        ):
+            pending[stack_id] = ProposedCast(
+                details.zone_src,
+                origin,
+                ann,
+                objects[stack_id],
+                {key: zones[key] for key in (details.zone_src, details.zone_dest) if key in zones},
+                game.turn_number,
+                data["gameStateId"],
+            )
+            held.add(index)
+        else:
+            _begin_cast(tracker, origin, stack_id)
+    return (
+        [ann for index, ann in enumerate(annotations) if index not in held] if held else annotations
+    )

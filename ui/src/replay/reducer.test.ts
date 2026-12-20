@@ -4,6 +4,7 @@ import { StreamBuilder, card } from './fixtures/streamBuilder';
 import { OPPONENT, PLAYER, makeSampleStream } from './fixtures/sampleStream';
 import type { BoardState } from './reducer';
 import { applyEvent, buildTimeline, createInitialState, stateAt, turnAtSeq } from './reducer';
+import { stackExit } from './scene/stackView';
 import type { ReplayEvent, ReplayStream } from './types';
 
 function reduceTo(stream: ReplayStream, seq: number): BoardState {
@@ -340,4 +341,14 @@ it('keeps an unconfirmed stack exit separate from a fizzle', () => {
   exit.uncertain = true;
   const state = reduceTo(stream, exit.seq);
   expect(state.effects.exits.at(-1)?.exit).toBe('unknown');
+});
+
+it('removes an exiled spell and stamps it Exiled in the stack preview', () => {
+  const stream = makeSampleStream();
+  const exit = stream.events.find((e) => e.kind === 'stack_exiled');
+  if (!exit) throw new Error('Missing fixture exit');
+  const state = reduceTo(stream, exit.seq);
+  expect(state.stack.some((item) => item.stackId === exit.stack_id)).toBe(false);
+  expect(state.effects.exits.at(-1)?.exit).toBe('exiled');
+  expect(stackExit(state, exit.stack_id)).toBe('exiled');
 });

@@ -9,6 +9,7 @@
 import { PRODUCT_DOMAIN, PRODUCT_NAME } from '../../branding';
 import { CANVAS_FONT as FONT, drawCardImage, ellipsize, roundRect } from '../../canvas2d';
 import { formatCardName } from '../../format';
+import type { StackExitKind } from '../effects';
 import type { LogItem, LogPart } from '../logText';
 import { formatClock } from '../logText';
 import { sceneArrowShape } from '../scene/arrows';
@@ -70,7 +71,7 @@ export interface FrameStackItem {
   top: boolean;
   mine: boolean;
   /** Kept for the current action after leaving the stack: stamped and dimmed. */
-  exit?: 'resolved' | 'countered' | 'fizzled' | 'unknown';
+  exit?: StackExitKind;
 }
 
 export type FrameArrowEnd = { x: number; y: number } | { stackId: string };
@@ -177,6 +178,7 @@ const COLORS = {
 const EXIT_STAMPS = {
   resolved: { text: 'RESOLVED', color: '#2bb3a3' },
   countered: { text: 'COUNTERED', color: '#e5484d' },
+  exiled: { text: 'EXILED', color: '#ccd4df' },
   unknown: { text: 'UNKNOWN', color: '#ccd4df' },
   fizzled: { text: 'FIZZLED', color: '#f0c674' },
 } as const;

@@ -48,7 +48,7 @@ MOVE_REASONS = (
     "unknown",
 )
 STACK_KINDS = ("spell", "trigger", "activated")
-STACK_CLOSE_KINDS = ("stack_resolve", "stack_fizzle", "stack_countered")
+STACK_CLOSE_KINDS = ("stack_resolve", "stack_fizzle", "stack_countered", "stack_exiled")
 
 #: Kind-specific fields every event of that kind carries (besides the common
 #: ``seq``, ``t``, ``turn``, ``phase``, ``step``, ``kind``, ``log``).
@@ -87,6 +87,7 @@ EVENT_FIELDS: Dict[str, Tuple[str, ...]] = {
     "stack_resolve": ("stack_id",),
     "stack_fizzle": ("stack_id",),
     "stack_countered": ("stack_id",),
+    "stack_exiled": ("stack_id",),
     "attack": ("seat", "objs", "target_seat", "target_obj"),
     "block": ("seat", "pairs"),
     "damage": ("source", "target_obj", "target_seat", "amount", "combat"),

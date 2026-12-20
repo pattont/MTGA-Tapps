@@ -1640,3 +1640,65 @@ def test_two_revealed_copies_go_to_two_hand_cards():
     stream = build_recorded(_game_rows(r.rows))
     objs = [obj for obj, _name in _revealed(stream)]
     assert len(objs) == 2 and len(set(objs)) == 2
+
+
+def test_stack_exile_replaces_only_inferred_exits():
+    for explicit, expected in (
+        (None, "stack_exiled"),
+        ("stack_fizzle", "stack_exiled"),
+        ("stack_countered", "stack_countered"),
+        ("stack_resolve", "stack_resolve"),
+    ):
+        r = _Rows()
+        r.turn_row(1, PLAYER)
+        r.add(
+            "stack_push",
+            "cast [Bear]",
+            event_type="cast",
+            object_id=101,
+            seat_id=PLAYER,
+            zone_from="hand",
+            arena_id=9101,
+            payload={"stack_id": "s1", "stack_kind": "spell", "name": "Bear"},
+        )
+        r.move(101, "stack", "exile", "exile", PLAYER, 9101, "Bear")
+        if explicit:
+            r.add(explicit, payload={"stack_id": "s1", "uncertain": explicit == "stack_fizzle"})
+        stream = build_stream(_game_rows(r.rows))
+        assert validate_stream(stream) == []
+        events = stream["events"]
+        move = next(i for i, e in enumerate(events) if e.get("to") == "exile")
+        assert events[move - 1]["kind"] == expected
+        assert [e["kind"] for e in events if e.get("stack_id") == "s1"] == ["stack_push", expected]
+
+
+def test_brawl_free_mulligan_and_four_bottoms_preserve_the_hidden_kept_hand():
+    r = _Rows()
+    for size in (6, 5, 4, 3, 2):
+        r.add(
+            "mulligan",
+            seat_id=OPPONENT,
+            amount=size,
+            payload={"from_size": size + 1, "to_size": size},
+        )
+    for obj in (835, 838, 833):
+        r.move(obj, "library", "hand", "draw", OPPONENT, opening=True)
+    for obj in (839, 837, 836, 834):
+        r.move(obj, "hand", "library", "put", OPPONENT)
+    r.turn_row(1, OPPONENT)
+    r.move(838, "hand", "battlefield", "play_land", OPPONENT, arena_id=9001, name="Forest")
+    rows = _game_rows(r.rows)
+    rows["matches"][0]["format"] = "Play_Brawl_Historic"
+    stream = build_recorded(rows)
+    assert validate_stream(stream) == []
+    steps = [e for e in stream["events"] if e["kind"] == "mulligan"]
+    assert [(s["from_size"], s["to_size"]) for s in steps] == [
+        (7, 7),
+        (7, 6),
+        (6, 5),
+        (5, 4),
+        (4, 3),
+    ]
+    assert [s["bottomed"] for s in steps] == [[], ["839"], ["837"], ["836"], ["834"]]
+    hand = [e for e in stream["events"] if e.get("to") == "hand"]
+    assert len(hand) == 7 and all(e["card"] is None for e in hand)

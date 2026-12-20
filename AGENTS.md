@@ -452,7 +452,15 @@ Primary code paths:
 - `src/mtga_tracker/tracker_event_*.py`: focused event helpers for abilities, client actions, hidden (summarized) activations, life, reveals, targets, and turns.
 - `src/mtga_tracker/tracker_zone_transfers.py`: zone-transfer handling for draw/discard/mill/exile/destroy/return/play/cast.
 - `src/mtga_tracker/tracker_zone_transfer_extras.py`: the rarer categories (surveil, warp, manifest, copy, library to graveyard).
+- `src/mtga_tracker/tracker_casts.py` holds numbered CastSpell/PlaySpell transfers
+  while Arena asks for targets or payment. Accept once on the action, resolution
+  or stack departure. A full state restoring the source cancels the proposal.
+  A terminal state directly following a public opposing cast listed on the stack
+  preserves it. A new source object after a return gets a new stack ID under the
+  same replay root. A stack copy resolving never adds a play to the deck.
 - `src/mtga_tracker/tracker_stack.py`: stack lifecycle tracking and resolution/fizzle/counter display.
+  An explicit exile from the stack closes a pending spell on the existing move.
+  The replay emits `stack_exiled` before that move unless a confirmed outcome exists.
 - `src/mtga_tracker/tracker_combat.py`: attack/block/combat damage handling.
 - `src/mtga_tracker/tracker_opening_deck.py`: opening hand, mulligan, format, commander, deck metadata.
 - `src/mtga_tracker/tracker_analytics.py`: SQLite persistence helpers.
@@ -1974,6 +1982,9 @@ Primary code paths:
   A draw whose card next leaves the other seat's hand was that seat's
   (`_reassign_misread_draws`, older rows from the reused-id bug), and a
   mulligan's bottomed cards are dealt into the opening hand (`_add_bottomed`).
+  Use the total drops across a seat's mulligan rows. With a full seven,
+  `_mulligan_steps` allocates observed bottoms from the last step back so
+  a free first mulligan preserves the entire hand.
 - `ui/src/replay/`: The timeline shows keyboard focus on the playhead only
   (`replay-controls.css`). Keep `scrubSegments` boundaries at the same midpoints where
   `indexAtFraction` changes turns. In `ReplayControls` the event count excludes the

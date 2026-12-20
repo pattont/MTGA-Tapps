@@ -1,7 +1,10 @@
 """Mutable tracker state and event models."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
+
+if TYPE_CHECKING:
+    from .tracker_casts import ProposedCast
 
 
 class CardEvent:
@@ -212,6 +215,9 @@ class GameState:
         # identity arrives, the recorded lines are patched in place.
         self.unresolved_target_ids: Dict[int, str] = {}
         self.pending_spell_roots: Dict[int, Dict[str, Any]] = {}
+        # A numbered cast can still be undone until Arena accepts the action.
+        self.provisional_casts: Dict[int, "ProposedCast"] = {}
+        self.cast_sources: Dict[int, int] = {}
         self.stack_items: Dict[int, Dict[str, Any]] = {}
         self.ability_instance_sources: Dict[int, int] = {}
         #: Sources of ability instances Arena has deleted, kept for the life

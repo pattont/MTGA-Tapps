@@ -21,6 +21,7 @@ class Evidence:
         self.submission = None
         self.recipient = None
         self.seen = set()
+        self.cast_attempts = {}
         self.phase = None
         self.combat = 0
 
@@ -72,6 +73,7 @@ class Evidence:
             key = info["matchID"], info.get("gameNumber", 1)
             if key != self.key:
                 self.key = key
+                self.cast_attempts.clear()
                 self.combat = 0
                 self.phase = None
             if self.submission and "deck" not in self.games[key]:
@@ -107,8 +109,29 @@ class Evidence:
         # Arena can undo a provisional cast while the player pays mana.
         # A second move of the same physical hand object is one cast. A
         # genuinely returned card has a new hand object, even on the same turn.
+        # Count proposals immediately for sparse logs, then reverse only a
+        # proven rollback. A full snapshot resumes before the proposed cast
+        # with the same source object back in its original zone.
+        if self.cast_attempts and state.get("type") == "GameStateType_Full":
+            restored = {
+                (zone.get("zoneId"), obj)
+                for zone in state.get("zones", [])
+                for obj in zone.get("objectInstanceIds") or []
+            }
+            previous = state.get("prevGameStateId")
+            for stack_id, (action, source, proposed) in list(self.cast_attempts.items()):
+                if isinstance(previous, int) and previous < proposed and source in restored:
+                    counts["CastSpell"] -= 1
+                    self.seen.discard(action)
+                    del self.cast_attempts[stack_id]
         originals = {}
+        committed = set()
         for ann in state.get("annotations", []):
+            if any(
+                kind in ann.get("type", [])
+                for kind in ("AnnotationType_UserActionTaken", "AnnotationType_ResolutionStart")
+            ):
+                committed.update(ann.get("affectedIds") or [])
             if "AnnotationType_ObjectIdChanged" in ann.get("type", []):
                 ids = {
                     d.get("key"): d["valueInt32"][0]
@@ -124,6 +147,8 @@ class Evidence:
                 for detail in ann.get("details", []):
                     if detail.get("key") == "category":
                         for category in detail.get("valueString", []):
+                            if category == "PlaySpell":
+                                category = "CastSpell"
                             if category in ("PlayLand", "CastSpell", "Draw"):
                                 for obj in ann.get("affectedIds", []):
                                     origin = (
@@ -133,6 +158,21 @@ class Evidence:
                                     if action not in self.seen:
                                         counts[category] += 1
                                         self.seen.add(action)
+                                        if category == "CastSpell" and obj in originals:
+                                            self._remember_cast(state, ann, obj, action)
+        for obj in committed:
+            self.cast_attempts.pop(obj, None)
+
+    def _remember_cast(self, state, ann, obj, action):
+        state_id = state.get("gameStateId")
+        if not isinstance(state_id, int):
+            return
+        origin = action[-1]
+        for detail in ann.get("details", []):
+            if detail.get("key") == "zone_src" and detail.get("valueInt32"):
+                source = (detail["valueInt32"][0], origin)
+                self.cast_attempts[obj] = action, source, state_id
+                break
 
 
 class RawTail:

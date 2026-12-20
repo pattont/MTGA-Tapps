@@ -133,6 +133,10 @@ export function makeSampleStream(): ReplayStream {
   b.add('damage', { source: null, target_obj: null, target_seat: PLAYER, amount: 2, combat: false });
   b.add('life', { seat: PLAYER, life: 18, delta: -2, source_obj: null }, { text: 'You lost 2 life' });
   b.add('shuffle', { seat: PLAYER });
+  b.move('219', 'a1012', 'library', 'hand', PLAYER, 'draw');
+  b.cast('219', 'a1012', PLAYER, 's8');
+  b.add('stack_exiled', { stack_id: 's8' });
+  b.move('219', 'a1012', 'stack', 'exile', PLAYER, 'exile');
   b.add('game_end', { winner_seat: PLAYER, reason: 'Concede' }, { text: 'Opponent conceded' });
 
   return b.build(SAMPLE_CARDS, { playerSeat: PLAYER, firstSeat: OPPONENT });

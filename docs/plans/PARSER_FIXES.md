@@ -172,6 +172,49 @@ Additional findings from the live-style rehearsal on December 19, 2026
   passed 3,040 Python tests (one skipped and the documented deselection)
   and 21 offscreen menu tests. Black passed on changed lines.
 
+#### First three live comparisons, December 19–20, 2026
+
+- Reproduce the turn 11 Aang recast after a return, the cancelled turn 4
+  Bitter Triumph followed by real casts on turns 6 and 12, and the turn 9
+  Aven Interrupter exile followed by a misleading stack line.
+- Verify the visible timeline, play counts, replay moves and independent
+  cast count against the archived log. Preserve the live databases and both
+  running processes. Keep unrelated disagreements visible for review.
+- Older log checks also exposed a spell copy counted as a deck play, a
+  public opposing spell lost on concession and a Brawl replay that dealt
+  only one of four bottomed cards. Cover these cases with focused tests.
+
+Completed on December 20 in isolated replays.
+
+- Aang appears on turns 7 and 11. The two casts share the physical card
+  but have independent stack entries. A cancelled proposal leaves no cast
+  or replay move. The two confirmed Bitter Triumph casts target Voice of
+  Victory on turn 6 and Starscape Cleric on turn 12. The independent reader
+  reverses the cancelled attempt on Arena's rollback snapshot.
+- Both stack exiles on turns 9 and 11 close on the existing move. The
+  replay and video use Exiled. Confirmed counter and resolution take priority.
+- A stack copy resolving adds no cast. The final public opposing spell on
+  the stack survives an immediately following concession. Multiple mulligans
+  now deal back every observed bottom before replaying the returns, including
+  the four after a free Brawl mulligan. No hidden names are inferred.
+- The recent archive had 13, 12 and 16 casts. All three replay streams passed
+  validation and the scratch database had zero audit findings. Whole and
+  split reads matched across 796 event rows. Live Feed pagination matched
+  all 371 visible lines and 41 detail rows against Game Detail.
+- Seven older archives yielded 38 saved games. Across the 41 games, the
+  independent reader agreed with each game's cast total (498 combined) and
+  all replay streams validated. These checks cover recorded games. The
+  previously noted truncated log has no terminal result.
+- A fresh comparison against the three original saves matched all metrics
+  available from Arena and flagged no regressions. Keep Review for the
+  changed actions and the opponent play and bounce totals after the recast.
+- Tests passed on the final branch code, with 3,049 Python tests plus five
+  subtests, one skip and the documented deselection, 21 offscreen menu tests
+  and 2,246 frontend tests. TypeScript, lint, build and Black on changed lines
+  passed. The branch dashboard retained the prior assets for open tabs.
+- No live process, game history or comparison report was replaced. Relaunch
+  only Parser Validation between matches to test the new code live.
+
 ## Original review
 
 ## Player.log to Live Feed and Game Detail
