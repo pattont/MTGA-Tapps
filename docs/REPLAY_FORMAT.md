@@ -106,7 +106,7 @@ Columns added for replay (already in `ensure_schema`): `object_id INTEGER`,
 | `attack` | printed (`attack`) | `seat_id` = attacking seat | `{"object_ids": [1, 2], "target_seat": 2}` (or `"target_object_id"` for a planeswalker/battle) |
 | `block` | printed per confirmed pair from v4, silent on older games | `seat_id` = blocking seat | `{"pairs": [{"blocker": 9, "attacker": 1}]}` |
 | `damage` | printed (`combat_damage`, `damage`) | `object_id` = source, `target_object_id` or `seat_id` of the damaged player, `amount` | `{"combat": true, "target_seat": 2}` |
-| `reveal` | silent | `object_id` (Arena's proxy, a new id), `arena_id`, `seat_id` = owner, `zone_from` = the zone of the card it shows (null in older rows and for a Revealed zone) | `{"name": "...", "type": "..."}` |
+| `reveal` | silent | `object_id` (Arena's proxy, a new id, once per reveal). A private proxy requires the local seat in its current `viewers` list. A matching public return uses its move alone. Fields include `arena_id`, `seat_id` = owner, `zone_from` = the zone of the card it shows (null in older rows and for a Revealed zone) | `{"name": "...", "type": "..."}` |
 | `scry` | printed (`scry`) | `seat_id`, `amount` = looked | `{"top": [ids], "bottom": [ids], "top_names": [], "bottom_names": []}` |
 | `shuffle` | silent | `seat_id` | — |
 | `game_end` | silent | `seat_id` = winner or NULL | `{"reason": "..."}` |

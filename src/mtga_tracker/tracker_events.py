@@ -62,7 +62,6 @@ class TrackerEventsMixin(
             "AnnotationType_MultistepEffectComplete",
             "AnnotationType_MultistepEffectStarted",
             "AnnotationType_PlayerSelectingTargets",
-            "AnnotationType_ResolutionComplete",
             "AnnotationType_ShouldntPlay",
             "AnnotationType_SyntheticEvent",
         }
@@ -205,6 +204,7 @@ class TrackerEventsMixin(
             annotations = confirmed_annotations(
                 self, data, annotations, game_objects_by_id, zones_by_id, user_action_instance_ids
             )
+            return_cards = self._return_departures(annotations, game_objects_by_id, zones_by_id)
             target_selecting_instance_ids = {
                 int(annotation["affectedIds"][0])
                 for annotation in annotations
@@ -222,7 +222,8 @@ class TrackerEventsMixin(
                 and player.get("systemSeatNumber") is not None
                 and player.get("lifeTotal") is not None
             }
-            annotations.sort(
+            ordered = sorted(
+                annotations,
                 key=lambda annotation: (
                     (
                         self._annotation_actor_seat(annotation, game_objects_by_id) == pending_seat
@@ -233,9 +234,13 @@ class TrackerEventsMixin(
                     self._annotation_processing_priority(
                         annotation, user_action_instance_ids, game_objects_by_id
                     ),
-                )
+                ),
             )
-            for annotation in annotations:
+            for annotation in ordered:
+                if "AnnotationType_DisqualifiedEffect" in (
+                    annotation.get("type") or []
+                ) and self._explain_prevented_gain(annotation, annotations, game_objects_by_id):
+                    continue
                 self._process_annotation(
                     annotation,
                     game_objects,
@@ -244,8 +249,9 @@ class TrackerEventsMixin(
                     life_total_seats_in_payload=life_total_seats_in_payload,
                     user_action_instance_ids=deferred_ability_instance_ids,
                     deferred_spell_instance_ids=target_selecting_instance_ids,
+                    return_cards=return_cards,
                 )
-            self._count_life_paid(annotations, game_objects_by_id)
+            self._count_life_paid(ordered, game_objects_by_id)
 
         self._observe_library_reveal(game_objects)
         self._flush_deferred_life_updates()
@@ -263,6 +269,7 @@ class TrackerEventsMixin(
         life_total_seats_in_payload: Optional[Set[int]] = None,
         user_action_instance_ids: Optional[Set[int]] = None,
         deferred_spell_instance_ids: Optional[Set[int]] = None,
+        return_cards: Optional[Dict[int, dict]] = None,
     ):
         """Process a single annotation (game event)."""
         ann_type = annotation.get("type", [])
@@ -331,6 +338,7 @@ class TrackerEventsMixin(
 
         if "AnnotationType_RevealedCardCreated" in ann_type:
             self._note_revealed_cards(affected_ids, game_objects_by_id)
+            return
         if self._process_replay_annotation(
             ann_type, annotation, affected_ids, affector_id, details, game_objects_by_id
         ):
@@ -373,7 +381,10 @@ class TrackerEventsMixin(
         instance_id = affected_ids[0]
 
         # Find the card object for this instance
-        card_obj = self._lookup_object(instance_id, game_objects_by_id)
+        if category == "Return" and return_cards and instance_id in return_cards:
+            card_obj = return_cards[instance_id]
+        else:
+            card_obj = self._lookup_object(instance_id, game_objects_by_id)
         if category in ("CastSpell", "PlaySpell") and not target_ids:
             target_ids = self._target_ids_for_instance(instance_id)
             target_id = target_ids[0] if target_ids else target_id

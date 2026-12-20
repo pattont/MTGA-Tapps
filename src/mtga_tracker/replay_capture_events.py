@@ -27,7 +27,6 @@ _REPLAY_ANNOTATIONS = frozenset(
         "AnnotationType_AttachmentCreated",
         "AnnotationType_TokenDeleted",
         "AnnotationType_Shuffle",
-        "AnnotationType_RevealedCardCreated",
         "AnnotationType_RevealedCardDeleted",
         "AnnotationType_PowerToughnessModCreated",
         "AnnotationType_PlayerSubmittedTargets",
@@ -361,8 +360,6 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 and self._replay_capturing()
             ):
                 self._record_silent_event(ReplayFact("shuffle", seat_id=seat))
-        elif "AnnotationType_RevealedCardCreated" in ann_type:
-            self._replay_reveal(affected_ids, game_objects_by_id)
 
     @replay_safe()
     def _replay_counter(self, affected_ids: List[Any], details: Any, sign: int) -> None:
@@ -472,33 +469,30 @@ class ReplayEventsMixin(ReplayCaptureMixin):
             state.pt.pop(root, None)
 
     @replay_safe()
-    def _replay_reveal(
-        self, affected_ids: List[Any], game_objects_by_id: Dict[int, Dict[str, Any]]
-    ) -> None:
+    def _replay_reveal(self, instance_id: int, obj: Dict[str, Any]) -> None:
+        """Record exactly the proxy accepted by the feed's visibility check."""
         if not self._replay_capturing():
             return
-        for raw_id in affected_ids or []:
-            obj = self._lookup_object(raw_id, game_objects_by_id)
-            payload: Dict[str, Any] = {}
-            grp_id = self._replay_card_payload(obj, payload)
-            payload.pop("token", None)
-            if grp_id is None:
-                continue
-            seat = self._normalize_seat_id(obj.get("ownerSeatId"))
-            # Arena's proxy sits in the zone of the card it shows; the builder
-            # needs it to give a hand reveal to a card in that hand.
-            zone = self._replay_zone_name(obj.get("zoneId"))
-            self._record_silent_event(
-                ReplayFact(
-                    "reveal",
-                    object_id=self._replay_root(raw_id),
-                    arena_id=grp_id,
-                    seat_id=seat,
-                    controller_seat=seat,
-                    zone_from=zone if zone and zone != "limbo" else None,
-                    payload=payload or None,
-                )
+        payload: Dict[str, Any] = {}
+        grp_id = self._replay_card_payload(obj, payload)
+        payload.pop("token", None)
+        if grp_id is None:
+            return
+        seat = self._normalize_seat_id(obj.get("ownerSeatId"))
+        # Arena's proxy sits in the zone of the card it shows; the builder
+        # needs it to give a hand reveal to a card in that hand.
+        zone = self._replay_zone_name(obj.get("zoneId"))
+        self._record_silent_event(
+            ReplayFact(
+                "reveal",
+                object_id=self._replay_root(instance_id),
+                arena_id=grp_id,
+                seat_id=seat,
+                controller_seat=seat,
+                zone_from=zone if zone and zone != "limbo" else None,
+                payload=payload or None,
             )
+        )
 
     # -- life -------------------------------------------------------------
     @replay_safe()

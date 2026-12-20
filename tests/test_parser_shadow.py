@@ -9,7 +9,7 @@ import pytest
 
 from mtga_tracker.analytics import AnalyticsStore
 from scripts.parser_shadow import choose_primary, prepare
-from scripts.parser_validation.compare import compare, event_changes, read_db
+from scripts.parser_validation.compare import compare, event_changes, read_db, snapshot
 from scripts.parser_validation.evidence import Evidence, RawTail
 from scripts.parser_validation.monitor import Monitor, report
 from scripts.parser_validation.server import serve
@@ -179,6 +179,27 @@ def test_raw_truth_overrules_agreement_and_same_size_deck_change():
     assert event_changes([event, event], [event], {}) == [
         dict(old=event, new=None, status="review")
     ]
+
+
+def test_silent_unknown_stack_outcome_needs_review_even_when_both_agree(tmp_path):
+    path = store(tmp_path / "game.db")
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO matches(id, session_id) VALUES ('m', 's')")
+        db.execute("INSERT INTO games(id, session_id, match_id) VALUES ('g', 's', 'm')")
+        db.executemany(
+            """INSERT INTO game_events(session_id,game_id,event_time,event_subtype,text,payload_json,visible)
+                VALUES ('s','g','t','stack_fizzle','',?,?)""",
+            [('{"stack_id":"s1"}', 1), ('{"stack_id":"s2","uncertain":true}', 0)],
+        )
+    with read_db(path) as db:
+        data = snapshot(db, "g")
+    assert data["facts"]["Unknown stack outcomes"] == 1
+    assert len(data["events"]) == 1
+    raw = {"Result": "win", "Turns": 2, "Local seat": 1, "Main deck": {"7": 1}}
+    data["facts"].update(raw, **{"Opening hand": ("Forest",)})
+    assert compare(data, data, raw)["status"] == "review"
+    data["facts"]["Unknown stack outcomes"] = 0
+    assert compare(data, data, raw)["status"] == "match"
 
 
 def test_missing_delayed_excluded_and_duplicate_games():

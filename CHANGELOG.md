@@ -4,6 +4,12 @@
 
 ### Gameplay capture, Live Feed and Timeline
 
+- Abilities such as prowess now show as resolved when Arena sends only the completion. Parser Validation flags uncertain stack outcomes, including silent replay entries.
+- The feed names public cards returned to hand and counts repeat returns correctly. A matching hand reveal no longer appears as a second action.
+- Replay now shows cards Arena explicitly revealed to you, including hand reveals marked private to your seat.
+- The feed explains prevented life gain when Arena and local card text identify the cause and amount. Life totals stay as Arena reported them.
+- Chosen modes appear after the confirmed spell. Undoing the cast also drops its choices.
+
 - The feed counts a spell again when it is returned and recast. Cancelled attempts and resolving spell copies no longer count as extra casts. A public opponent spell on the stack just before a concession stays in the feed.
 - Spells exiled from the stack show **Exiled** in replay and video. The feed keeps the exile line without a later “Resolution unknown”.
 - Replays keep the correct hand size after multiple mulligans, including a free first mulligan in Brawl.

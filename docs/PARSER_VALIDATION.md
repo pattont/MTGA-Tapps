@@ -32,6 +32,9 @@ submitted main deck IDs and quantities, attacks, blocks, scries, casts,
 lands and draws. Opening hand identities, draw order, sideboard and other
 stats are checked between the two databases. The action comparison uses
 visible rows, disregards elapsed prefixes and keeps repeated plays in order.
+**Unknown stack outcomes** also checks silent replay rows. An uncertain exit
+in the new capture needs review even if both trackers agree. A confirmed
+fizzle does not count as unknown.
 A match covers only what was checked. Some Arena records are summarized.
 
 - **Match** means the checked facts agree.

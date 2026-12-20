@@ -215,6 +215,66 @@ Completed on December 20 in isolated replays.
 - No live process, game history or comparison report was replaced. Relaunch
   only Parser Validation between matches to test the new code live.
 
+#### Next six live comparisons, December 20, 2026
+
+- Honor ResolutionComplete on pending abilities even without ResolutionStart.
+  Confirm all four Monk prowess triggers and compare silent replay outcomes.
+- Recover battlefield returns from public departure evidence. Count repeats
+  separately, preserve genuine hand reveals and exclude costs. Verify Pond
+  Prophet and both Sunshower Druid returns.
+- Explain prevented life gain when Arena identifies the effect and local card
+  text establishes the interaction. Preserve the actual totals.
+- Keep modal choices with the confirmed spell and discard cancelled choices.
+  Check both Fire Magic casts and independent modal triggers.
+- Additional finding during replay verification. The turn 4 hand reveal
+  printed four cards but saved zero reveal facts. Use the local seat in
+  Arena's viewer list for explicit reveal proxies only. Verify both seats,
+  duplicate messages, excluded viewers, face-down proxies and ordinary cards.
+- Replay the archived games in isolation, compare feed and timeline, audit the
+  scratch database and run regression tests. Leave both live trackers alone.
+
+Completed in isolated replays on December 20.
+
+- Four turn 12 prowess abilities now close as resolved exactly once.
+  The nine recent games had zero unknown stack exits after replay.
+  Parser Validation now reports uncertain exits even when a silent replay
+  row is the only evidence. Confirmed fizzles stay separate.
+- Game 4 now records three creature returns. Mistbreath Elder returned
+  Pond Prophet and Sunshower Druid, then Clement, the Worrywort returned
+  the same Druid again. Each move has its own arrival and the Druid keeps
+  one replay identity. None of these returns adds a hand reveal. A broader source
+  lookup changed some unrelated graveyard wording in older games, so the
+  fallback now applies only to battlefield-to-hand moves.
+- Game 4's genuine turn 4 hand reveal produced one line and four distinct
+  face-up hand objects in replay. A separate two-seat regression checks
+  private, hidden and stale identities, repeated messages and unrelated
+  cards. A face-down return keeps its owner and move without a name or Arena card ID.
+- Giant Cindermaw prevented Jeskai Revelation's four life on turn 11 of
+  game 5. The explanation leaves every life line and both final totals
+  unchanged. Ambiguous rules and missing local metadata remain unexplained.
+- Both Fire Magic modes now follow their casts on turns 11 and 16 of game 9.
+  A cancelled spell drops its choices. Triggered decisions remain independent.
+- All ten independently available Arena metrics matched in each of the nine
+  games. Compared to the prior test capture, games 6–8 kept identical
+  visible actions and metrics. The other three new games changed only at
+  the reviewed actions and counts. The original tracker still differs on
+  some targets and play counts. Keep these differences visible for review.
+- All 24 proxies addressed to the local player in the recent archive were
+  accounted for. Twenty matched individual replay reveals and four paired
+  with public returns. Whole and split reads agreed on 1,918 stored events.
+  Live Feed pagination matched 837 visible lines and 121 detail rows in
+  Game Detail. These comparisons check saved events, not display latency.
+- The nine recent and 38 earlier games matched the independent reader's
+  cast counts game by game, 566 total. All 47 replay streams validated.
+  Eight temporary databases passed the audit. The previously identified
+  incomplete archive still has no finished game.
+- The focused suite passed 379 tests. The full run passed 3,057 Python
+  tests and five subtests with one skip and the documented deselection.
+  All 21 offscreen menu tests passed. Black passed on changed lines.
+  No frontend code or schema changed.
+- The change applies to new captures after relaunching Parser Validation
+  between games. The live trackers, histories and saved reports stayed intact.
+
 ## Original review
 
 ## Player.log to Live Feed and Game Detail

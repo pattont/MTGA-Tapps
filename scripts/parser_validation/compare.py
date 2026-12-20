@@ -128,6 +128,13 @@ def snapshot(db, game):
         facts[label] = types[kind]
     facts["Missing or incorrect attack actor"] = unassigned
     facts["Missing or incorrect damage actor"] = wrong
+    # Unknown ability exits are silent. They share the fizzle subtype with
+    # definite failures, but only an uncertain outcome warrants inspection.
+    facts["Unknown stack outcomes"] = db.execute(
+        """SELECT COUNT(*) FROM game_events WHERE game_id=? AND event_subtype='stack_fizzle'
+           AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.uncertain')=1 ELSE 0 END""",
+        (game,),
+    ).fetchone()[0]
     quality = json.loads(g["capture_json"] or "{}") if "capture_json" in g.keys() else {}
     return dict(id=game, at=g["started_at"], facts=facts, events=events, quality=quality)
 
@@ -249,7 +256,7 @@ def compare(old, new, raw):
         status = classify(name, a, b, raw)
         if name in ("Opening hand", "Main deck") and not b and status == "match":
             status = "review"
-        if name in ACTORS and b:
+        if (name in ACTORS or name == "Unknown stack outcomes") and b:
             status = "review"
         checks[name] = status
         row = dict(

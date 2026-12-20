@@ -455,12 +455,27 @@ Primary code paths:
 - `src/mtga_tracker/tracker_casts.py` holds numbered CastSpell/PlaySpell transfers
   while Arena asks for targets or payment. Accept once on the action, resolution
   or stack departure. A full state restoring the source cancels the proposal.
+  Hold modal choices on that exact proposed stack instance until confirmation.
+  Cancellation discards them. Independent triggered choices remain immediate.
   A terminal state directly following a public opposing cast listed on the stack
   preserves it. A new source object after a return gets a new stack ID under the
   same replay root. A stack copy resolving never adds a play to the deck.
 - `src/mtga_tracker/tracker_stack.py`: stack lifecycle tracking and resolution/fizzle/counter display.
+  ResolutionComplete alone closes a pending ability once. Preserve the usual
+  suppression of routine single resolutions. Spells keep their own exit rules.
   An explicit exile from the stack closes a pending spell on the existing move.
   The replay emits `stack_exiled` before that move unless a confirmed outcome exists.
+- `tracker_event_reveals._return_departures` pairs a public battlefield departure
+  with a same-message hand transfer through ObjectIdChanged. Consume only one
+  matching owner, zone and card proxy per return. Keep that identity local to
+  the move. Use the arrival ID to count repeat bounces and the root for replay.
+  Exclude self-returns paid for a pending spell. Preserve face-down moves silently.
+  Both feed and replay accept a private RevealedCardCreated only with an
+  explicit RevealedCard proxy and the local seat among this message's viewers.
+  Never recover the viewer list or the proxy face from a snapshot.
+- `tracker_event_life._explain_prevented_gain` requires a single DisqualifiedEffect
+  between matching spell resolution markers, public objects and unambiguous
+  local card text. Leave ambiguous effects in diagnostics. Never change totals.
 - `src/mtga_tracker/tracker_combat.py`: attack/block/combat damage handling.
 - `src/mtga_tracker/tracker_opening_deck.py`: opening hand, mulligan, format, commander, deck metadata.
 - `src/mtga_tracker/tracker_analytics.py`: SQLite persistence helpers.
@@ -3348,6 +3363,8 @@ the candidate store and diagnostics isolated under `.parser-shadow/`, the
 normal single-instance guard unchanged and the test listener loopback only.
 Only test bookmarks may be written over HTTP. Disable AI, updates, native
 jobs and desktop UI. The separate raw reader also powers the archive checker.
+Compare unknown stack outcomes across visible and silent rows. An uncertain
+exit on the candidate needs review even when both builds agree on the count.
 The validation launcher calls `paths.raise_open_file_limit()` like the
 desktop app. Test idle refreshes without relying on garbage collection
 or a raised limit. Do not commit local reports, logs, settings or test game history.

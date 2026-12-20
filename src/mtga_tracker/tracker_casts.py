@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, List, Set
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .annotations import AnnotationDetails
 
@@ -17,6 +17,7 @@ class ProposedCast:
     zones: dict
     turn: int
     state_id: int
+    modes: List[Tuple[Optional[int], str]] = field(default_factory=list)
 
     def on_final_stack(self, data: dict, opponent: int) -> bool:
         """A concession can cut off the opponent's public cast before payment is logged."""
@@ -120,6 +121,8 @@ def confirmed_annotations(
                 game_objects_by_id={**objects, stack_id: proposal.card},
                 zones_by_id=proposal.zones,
             )
+            for seat, text in proposal.modes:
+                tracker._print_modal_choice(seat, text)
         elif proposal.turn != game.turn_number or any(
             originals.get(new) == proposal.origin and new != stack_id for new, _, _ in transfers
         ):

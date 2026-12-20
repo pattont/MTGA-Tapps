@@ -84,6 +84,28 @@ A result can arrive immediately. The fallback result lookup requires matching
 Arena game identity. A spell whose departure lacks a result reads
 “Resolution unknown”. Keep explicit counters, fizzles and resolutions distinct.
 
+An ability can finish with `ResolutionComplete` alone. Close a pending
+ability once, even if a start and a completion both arrive. A modal choice
+on a provisional spell follows its confirmed cast. Undo drops both together.
+
+For a battlefield return Arena may send the departing card in limbo,
+an `ObjectIdChanged` and a hand reveal proxy with no destination object.
+Use the public departure for that move alone. Pair a proxy by owner,
+destination zone and card ID within the message. Keep unrelated reveals.
+Each arrival can count as a separate bounce of the same card. Returning
+a card as payment for a pending spell stays out of that count.
+
+A hand reveal can be private to the local player. Feed and replay use the
+current `GameObjectType_RevealedCard` proxy and require the local seat in
+its `viewers` list for private reveals. An old snapshot, a face-down object
+or an ordinary private hand card cannot establish a reveal.
+
+A `DisqualifiedEffect` can explain a missing life gain. Require a single
+resolution around the annotation, a public source whose local rules forbid
+all players gaining life, and a public spell with a single fixed “You gain
+N life.” instruction. The explanation adds no life event. Other disqualified
+effects stay in diagnostics.
+
 ## Seats, names and formats
 
 Match-room `gameRoomInfo.gameRoomConfig.reservedPlayers` provides

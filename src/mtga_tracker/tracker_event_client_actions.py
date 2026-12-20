@@ -197,15 +197,22 @@ class TrackerClientActionsMixin:
             mode_texts = [text.replace("CARDNAME", card_name) for text in mode_texts]
             seat_id = self.game_state.player_seat_id or request.get("player_id")
             self.game_state.logged_modal_choices.add(key)
-            self._print_event(
-                self._format_actor_event(
-                    "",
-                    seat_id,
-                    f"chose modes for [{card_name}]: {'; '.join(mode_texts)}",
-                    turn_override=self._event_turn_number(seat_id),
-                ),
-                "ability",
-            )
+            text = f"chose modes for [{card_name}]: {'; '.join(mode_texts)}"
+            proposal = self.game_state.provisional_casts.get(affected_id)
+            if proposal is not None:
+                # Arena can still undo this spell. The exact stack instance
+                # owns its selections, including when the same card is retried.
+                proposal.modes.append((seat_id, text))
+            else:
+                self._print_modal_choice(seat_id, text)
+
+    def _print_modal_choice(self, seat_id: Optional[int], text: str) -> None:
+        self._print_event(
+            self._format_actor_event(
+                "", seat_id, text, turn_override=self._event_turn_number(seat_id)
+            ),
+            "ability",
+        )
 
     def _handle_client_gre_payload(self, payload_event: Dict[str, Any]) -> None:
         """Handle client-to-GRE responses that improve mulligan/opening-hand tracking."""

@@ -598,6 +598,17 @@ class TrackerZoneTransferMixin:
         self.game_state.pending_spell_roots.pop(canonical_instance_id, None)
         if not card_obj:
             return
+        # The silent replay move retains owner and face-down state. Its
+        # identity is already filtered by _replay_card_payload.
+        if category == "Return" and (
+            card_obj.get("isFacedown")
+            or card_obj.get("visibility") == "Visibility_Hidden"
+            or (
+                card_obj.get("visibility") == "Visibility_Private"
+                and card_obj.get("ownerSeatId") != self.game_state.player_seat_id
+            )
+        ):
+            return
 
         grp_id = card_obj.get("grpId")
         owner_seat = card_obj.get("ownerSeatId")
@@ -620,6 +631,21 @@ class TrackerZoneTransferMixin:
                 source_obj = self._lookup_object(int(candidate_id), game_objects_by_id)
                 if source_obj:
                     break
+            is_bounce = (
+                self._replay_zone_name(zone_src, zones_by_id) == "battlefield"
+                and self._replay_zone_name(zone_dest, zones_by_id) == "hand"
+            )
+            if is_bounce and not source_obj and affector_id is not None:
+                # A resolving trigger can be deleted in this very message.
+                # Use the same permanent as the replay's move source.
+                _, permanent = self._replay_affector(affector_id, game_objects_by_id)
+                if (
+                    permanent.get("visibility") == "Visibility_Public"
+                    and not permanent.get("isFacedown")
+                    and permanent.get("grpId")
+                    and is_known_card_name(self.card_db.get_card_name(permanent["grpId"]))
+                ):
+                    source_obj = permanent
             source_seat = source_obj.get("controllerSeatId") if source_obj else None
             if source_seat is None and source_obj:
                 source_seat = source_obj.get("ownerSeatId")
@@ -631,22 +657,14 @@ class TrackerZoneTransferMixin:
             # Bounce stats: only battlefield → hand returns count (Return also
             # fires for graveyard recursion); self-bounce paid as a cost of a
             # spell still on the stack is excluded below.
-            return_src_zone = (
-                (zones_by_id or {}).get(int(zone_src)) if zone_src is not None else None
+            source_key = self._stack_key(source_obj.get("instanceId") or affector_id)
+            item = self.game_state.stack_items.get(source_key) or {}
+            bounce_is_cost = (
+                source_seat == determining_seat
+                and item.get("kind") == "spell"
+                and item.get("status") == "pending"
             )
-            return_src_type = (
-                return_src_zone.get("type") if isinstance(return_src_zone, dict) else None
-            )
-            bounce_is_cost = False
-            if source_obj and source_seat in (
-                self.game_state.player_seat_id,
-                self.game_state.opponent_seat_id,
-            ):
-                cost_stack_key = self._stack_key(source_obj.get("instanceId") or affector_id)
-                bounce_is_cost = source_seat == determining_seat and isinstance(
-                    self.game_state.stack_items.get(cost_stack_key), dict
-                )
-            if return_src_type == "ZoneType_Battlefield" and not bounce_is_cost:
+            if is_bounce and not bounce_is_cost:
                 self._count_permanent_bounced(
                     card_obj.get("instanceId") or canonical_instance_id,
                     card_obj.get("cardTypes") or [],
@@ -687,9 +705,7 @@ class TrackerZoneTransferMixin:
                 and source_seat
                 in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
             ):
-                source_stack_key = self._stack_key(source_obj.get("instanceId") or affector_id)
-                source_pending = isinstance(self.game_state.stack_items.get(source_stack_key), dict)
-                if source_seat == determining_seat and source_pending:
+                if bounce_is_cost:
                     message = f"returned [{card_name}] to hand as cost for [{source_name}]"
                 else:
                     hand_owner = (
@@ -1216,6 +1232,15 @@ class TrackerZoneTransferMixin:
                 game_objects_by_id,
                 user_action_instance_ids,
             )
+            return True
+        if "AnnotationType_ResolutionComplete" in ann_type:
+            # Prowess and other triggers may complete without a ResolutionStart.
+            # The status handler accepts only pending items. Spell exits have
+            # their own zone-transfer evidence, including counters and exiles.
+            for instance in affected_ids or []:
+                item = self.game_state.stack_items.get(self._stack_key(instance))
+                if item and item.get("kind") == "ability":
+                    self._emit_stack_item_status(instance, "resolved")
             return True
         if "AnnotationType_AbilityInstanceDeleted" in ann_type:
             self._handle_ability_instance_deleted(affected_ids)
