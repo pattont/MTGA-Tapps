@@ -225,6 +225,29 @@ def test_monitor_joins_two_writers_across_polls_and_restarts(tmp_path):
     assert all(row["status"] != "match" for row in saved["games"][0]["rows"])
 
 
+def test_validation_dashboard_releases_database_after_each_read(tmp_path, monkeypatch):
+    from mtga_tracker import dashboard, db_audit, game_share
+
+    path = store(tmp_path / "shadow.db")
+    opened = []
+    connect = sqlite3.connect
+
+    def record_open(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", record_open)
+    assert dashboard._analytics_fingerprint(path) is not None
+    assert db_audit.audit_database(path, readonly=True) == []
+    with pytest.raises(LookupError):
+        game_share.game_share(path, "missing")
+    assert len(opened) >= 3
+    for conn in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
+
+
 def test_validation_server_is_loopback_and_blocks_non_test_actions(tmp_path):
     (tmp_path / "index.html").write_text("<html><head></head></html>")
     item = {"key": "1", "rows": [{"label": "Turn"}], "changes": []}

@@ -70,6 +70,8 @@ def run(args):
     from mtga_tracker import paths
     from mtga_tracker.single_instance import SingleInstanceGuard
 
+    # Match the desktop launcher's headroom for concurrent browser requests.
+    paths.raise_open_file_limit()
     name = "mtga_tracker.sqlite3"
     candidates = [
         ROOT / "data" / name,

@@ -4,6 +4,7 @@
 
 ### Gameplay capture, Live Feed and Timeline
 
+- Fixed a “Too many open files” error that could stop the Live Feed and parser comparison from loading while waiting for a game.
 - Developers can run [Parser Validation](docs/PARSER_VALIDATION.md) alongside the normal tracker. It compares each new game against the existing history and Arena log in an isolated test dashboard.
 - See who blocked whom, who dealt damage and which creatures died in combat. The tracker also records opponent scries, commander returns, changes of control and turns that end before anyone acts.
 - The tracker waits for incomplete log entries, keeps adjacent matches separate and flags missing detail. Unconfirmed stack exits read “Resolution unknown”.

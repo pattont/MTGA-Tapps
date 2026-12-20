@@ -30,6 +30,7 @@ import sqlite3
 import sys
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -1255,7 +1256,9 @@ def build_live_payload(
     # Read the version BEFORE the row: a commit landing in between makes the
     # body newer than its key, never older, and the next poll rebuilds.
     data_version = _poll_data_version(db_uri)
-    with _open_readonly(db_uri) as conn:
+    # Connection.__exit__ ends the snapshot but leaves the file open. Live
+    # polls can exhaust Finder's file limit before cyclic garbage collection.
+    with closing(_open_readonly(db_uri)) as conn, conn:
         conn.execute("PRAGMA query_only = ON")
         conn.execute("BEGIN")  # Scoreboard and events from one committed batch.
         status = _live_status(conn)
@@ -1480,7 +1483,7 @@ def build_status_payload(db_path: Path) -> Dict[str, Any]:
     """Cheap tracker-state-only payload for the sidebar's Live Log light."""
     db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
     now = datetime.now()
-    with _open_readonly(db_uri) as conn:
+    with closing(_open_readonly(db_uri)) as conn:
         conn.execute("PRAGMA query_only = ON")
         status = _live_status(conn)
     return {
@@ -1568,13 +1571,23 @@ _poll_connections: Dict[str, sqlite3.Connection] = {}
 _poll_lock = threading.Lock()
 
 
+def _poll_connection(db_uri: str) -> sqlite3.Connection:
+    """Accessed only under _poll_lock. Cache a reader only after setup succeeds."""
+    conn = _poll_connections.get(db_uri)
+    if conn is None:
+        conn = _open_readonly(db_uri, check_same_thread=False)
+        try:
+            conn.execute("PRAGMA query_only = ON")
+        except sqlite3.Error:
+            conn.close()
+            raise
+        _poll_connections[db_uri] = conn
+    return conn
+
+
 def _poll_live_status(db_uri: str) -> Optional[Dict[str, Any]]:
     with _poll_lock:
-        conn = _poll_connections.get(db_uri)
-        if conn is None:
-            conn = _open_readonly(db_uri, check_same_thread=False)
-            conn.execute("PRAGMA query_only = ON")
-            _poll_connections[db_uri] = conn
+        conn = _poll_connection(db_uri)
         try:
             return _live_status(conn)
         except sqlite3.Error:
@@ -1614,15 +1627,8 @@ def _poll_data_version(db_uri: str) -> Optional[int]:
     whenever another connection commits, so it is an exact "anything new?"
     for the memos. None when it cannot be read (the memo is then skipped)."""
     with _poll_lock:
-        conn = _poll_connections.get(db_uri)
-        if conn is None:
-            try:
-                conn = _open_readonly(db_uri, check_same_thread=False)
-                conn.execute("PRAGMA query_only = ON")
-            except sqlite3.Error:
-                return None
-            _poll_connections[db_uri] = conn
         try:
+            conn = _poll_connection(db_uri)
             row = conn.execute("PRAGMA data_version").fetchone()
         except sqlite3.Error:
             return None
@@ -2107,7 +2113,7 @@ def build_overlay_payload(
     footer shows (with the rank and this deck's record today)."""
     db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
     now = now or datetime.now()
-    with _open_readonly(db_uri) as conn:
+    with closing(_open_readonly(db_uri)) as conn:
         conn.execute("PRAGMA query_only = ON")
         if status is None:
             status = _live_status(conn)

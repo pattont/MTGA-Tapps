@@ -6,6 +6,7 @@ import argparse
 import re
 import shutil
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -776,7 +777,7 @@ def audit_database(
     db_path = Path(db_path)
     if not db_path.exists():
         raise FileNotFoundError(f"Analytics DB not found: {db_path}")
-    with _connect(db_path, readonly=readonly) as conn:
+    with closing(_connect(db_path, readonly=readonly)) as conn, conn:
         findings = []
         findings.extend(_format_queue_findings(conn))
         findings.extend(_turn_count_findings(conn))

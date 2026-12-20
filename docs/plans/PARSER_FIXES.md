@@ -145,6 +145,33 @@ Additional findings from the live-style rehearsal on December 19, 2026
   or regression. Review readability side by side. The rehearsal used
   copied games and does not count toward that target.
 
+#### Idle dashboard failure on macOS, December 19, 2026
+
+- Reproduced the reported `EMFILE` opening `ui/dist/index.html` before a
+  game. After 100 Live Feed requests the process held 103 database and
+  102 WAL file descriptors. SQLite's transaction context left the file
+  handles open until Python collected the connections.
+- Close request readers on success and error in the live, status, overlay,
+  dashboard, game share and audit paths. Keep the shared poll reader for
+  change detection. Use the desktop launcher's file limit helper for
+  additional headroom. Regression tests hold connections past the request
+  to catch leaks regardless of garbage collector timing.
+- Ran 1,000 idle Live Feed requests, 500 comparison polls and 400 other
+  HTTP requests per run at limits of 256 and 64 files. At 64, cyclic
+  garbage collection was disabled. Database and WAL descriptors held
+  steady at three and two respectively after warm-up in both runs.
+- Ran the full launcher with both limits fixed at 64 and cyclic collection
+  off. After 1,000 idle refreshes, streamed a copy of the previous Arena
+  log into an isolated log. Eight saved games, zero audit findings, all
+  eight detail, share and replay responses successful. Ctrl+C finished
+  the final comparison and the report held eight games. The primary was
+  a temporary heartbeat database, so this tested capture and shutdown
+  only. These games do not count toward the live trial.
+- Six concurrent clients completed 3,000 requests under the same hard
+  limit while the comparison monitor polled 250 times. The full suite
+  passed 3,040 Python tests (one skipped and the documented deselection)
+  and 21 offscreen menu tests. Black passed on changed lines.
+
 ## Original review
 
 ## Player.log to Live Feed and Game Detail

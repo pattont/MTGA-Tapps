@@ -623,6 +623,10 @@ Primary code paths:
   by Last-Modified; API responses stay `no-store`.
 - `src/mtga_tracker/live_api.py`: `/api/live` payload — current game, frozen previous-game
   scoreboard, records vs. deck / opponent / opponent commander, local archetype guess.
+  Close request-owned SQLite readers with `contextlib.closing` on every path.
+  The connection context manager only commits or rolls back. Live polls
+  can exhaust the macOS file limit before garbage collection. Keep just
+  one shared poll reader per database under `_poll_lock` until reset.
   Everything but the tracker block and the event feed is memoised per database on
   `PRAGMA data_version` (read on the poll connection before the live row, so a body is
   never older than its key), the live/idle/offline state and the local date, with a 30 s
@@ -3333,7 +3337,9 @@ the candidate store and diagnostics isolated under `.parser-shadow/`, the
 normal single-instance guard unchanged and the test listener loopback only.
 Only test bookmarks may be written over HTTP. Disable AI, updates, native
 jobs and desktop UI. The separate raw reader also powers the archive checker.
-Do not commit local reports, logs, settings or test game history.
+The validation launcher calls `paths.raise_open_file_limit()` like the
+desktop app. Test idle refreshes without relying on garbage collection
+or a raised limit. Do not commit local reports, logs, settings or test game history.
 
 ## Local Paths
 
