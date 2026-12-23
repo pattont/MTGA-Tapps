@@ -305,9 +305,6 @@ def test_picking_unpicking_and_the_nothing_flag(tmp_path):
         ("/api/review/reasons", {"undo": "no-such-token"}, 404),
         ("/api/review/reasons", {"undo": 7}, 404),
         ("/api/review/reasons", {"label": "Roper", "side": "draw"}, 400),
-        # The other side's starter is not an own reason.
-        ("/api/review/reasons", {"label": "Played well"}, 400),
-        ("/api/review/reasons", {"label": "Tilted", "side": "win"}, 400),
     ],
 )
 def test_every_refusal(tmp_path, path, body, status):
@@ -397,9 +394,10 @@ def test_an_own_reason_a_starter_now_names_is_offered_once(tmp_path):
     # Added in the player's words before "Misclick" was a starter.
     db_path = _week(tmp_path)
     with sqlite3.connect(db_path) as conn:
-        conn.execute(
+        conn.executemany(
             "INSERT INTO review_reasons (label, hidden, created_at, side) "
-            "VALUES ('Mis-click', 0, '2026-11-01T10:00:00', 'both')"
+            "VALUES ('Mis-click', 0, '2026-11-01T10:00:00', ?)",
+            [("loss",), ("win",)],
         )
         conn.execute(
             "INSERT INTO game_reasons (game_id, reason, created_at) "
@@ -1059,36 +1057,23 @@ def test_own_reasons_have_a_switch_per_side(tmp_path):
         with sqlite3.connect(db_path) as conn:
             return {o["label"] for o in review_store.reason_options(conn, side)}
 
-    # Listed on both sides; shown on the side it was added from.
-    assert {"Clutch topdeck", "Shuffler"} <= listed("loss") & listed("win")
-    assert "Clutch topdeck" in shown("win") and "Clutch topdeck" not in shown("loss")
-    assert "Shuffler" in shown("loss") and "Shuffler" not in shown("win")
-    # A loss reason added from a win is shown on both.
+    assert "Clutch topdeck" not in listed("loss") and "Shuffler" not in listed("win")
+    assert "Clutch topdeck" in shown("win") and "Shuffler" in shown("loss")
     status, body = _post(db_path, "/api/review/reasons", {"label": "shuffler", "side": "win"})
-    assert status == 200 and body["created"] is False and body["reason"]["label"] == "Shuffler"
-    assert body["reason"]["hidden"] is False
-    _pick(db_path, "w5", "Shuffler")
-    _pick(db_path, "a1", "Shuffler")
-    # The columns an older build reads follow.
-    with sqlite3.connect(db_path) as conn:
-        assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
-            "Clutch topdeck": "win",
-            "Shuffler": "both",
-        }
+    assert status == 200 and body["created"] and body["reason"]["label"] == "shuffler"
+    assert _pick(db_path, "w5", "Shuffler")["reasons"] == ["shuffler"]
+    assert _pick(db_path, "a1", "Shuffler")["reasons"] == ["Shuffler"]
     # Hiding is per side.
     _post(db_path, "/api/review/reasons", {"label": "Shuffler", "hidden": True, "side": "win"})
-    assert "Shuffler" in shown("loss") and "Shuffler" not in shown("win")
-    with sqlite3.connect(db_path) as conn:
-        assert conn.execute(
-            "SELECT side, hidden FROM review_reasons WHERE label = 'Shuffler'"
-        ).fetchone() == ("loss", 0)
+    assert "Shuffler" in shown("loss") and "shuffler" not in shown("win")
     _post(db_path, "/api/review/reasons", {"label": "Shuffler", "hidden": True})
-    with sqlite3.connect(db_path) as conn:
-        assert conn.execute(
-            "SELECT side, hidden FROM review_reasons WHERE label = 'Shuffler'"
-        ).fetchone() == ("loss", 1)
-    # An own reason can be picked on either side, shown there or not.
-    assert _pick(db_path, "a1", "Clutch topdeck")["reasons"] == ["Clutch topdeck", "Shuffler"]
+    assert "Shuffler" not in shown("loss") and "shuffler" in listed("win")
+    assert (
+        _post(
+            db_path, "/api/game/reasons", {"game_id": "a1", "reason": "Clutch topdeck", "on": True}
+        )[0]
+        == 400
+    )
 
 
 def test_merge_shows_a_reason_where_either_database_shows_it(tmp_path):
@@ -1100,11 +1085,12 @@ def test_merge_shows_a_reason_where_either_database_shows_it(tmp_path):
     _pick(other, "w1", "Lucky draw")
     with sqlite3.connect(local) as conn:
         counts = backup.merge_snapshot_into(conn, other)
-    assert counts["review_reasons"] == 1
+    assert counts["review_reasons"] == 2
     with sqlite3.connect(local) as conn:
-        assert dict(conn.execute("SELECT label, side FROM review_reasons")) == {
-            "Clutch": "both",
-            "Lucky draw": "win",
+        assert set(conn.execute("SELECT label, side FROM review_reasons")) == {
+            ("Clutch", "loss"),
+            ("Clutch", "win"),
+            ("Lucky draw", "win"),
         }
         assert review_store.reasons_by_game(conn, ["w1"]) == {"w1": ["Lucky draw"]}
 
@@ -1112,12 +1098,17 @@ def test_merge_shows_a_reason_where_either_database_shows_it(tmp_path):
 def _before_migration_51(db_path, side_column=True):
     """The database as a build before migration 51 left it."""
     with sqlite3.connect(db_path) as conn:
-        for column in ("hidden_loss", "hidden_win", "origin") + (() if side_column else ("side",)):
-            conn.execute(f"ALTER TABLE review_reasons DROP COLUMN {column}")
+        conn.execute("ALTER TABLE review_reasons RENAME TO current_list")
         conn.execute("DROP TABLE review_builtin_reasons")
         conn.execute("DROP TABLE review_reason_renames")
+        review_store.create_tables(conn)
+        if side_column:
+            review_store.add_side_column(conn)
+        fields = "label,hidden,created_at" + (",side" if side_column else "")
+        conn.execute(f"INSERT INTO review_reasons ({fields}) SELECT {fields} FROM current_list")
+        conn.execute("DROP TABLE current_list")
         conn.execute("ALTER TABLE game_annotations DROP COLUMN tags_moved_at")
-        conn.execute("DELETE FROM schema_migrations WHERE version = 51")
+        conn.execute("DELETE FROM schema_migrations WHERE version IN (51,54)")
         assert not review_store.edits_ready(conn)
 
 
@@ -1151,9 +1142,9 @@ def test_a_database_from_before_the_edits(tmp_path, side_column):
     # Opening the database through the tracker brings the edits, the reason as it was.
     AnalyticsStore(db_path).connect().close()
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute(
-            "SELECT label, side, hidden_loss, hidden_win FROM review_reasons"
-        ).fetchall() == [("Shuffler", "loss", 0, 1)]
+        assert conn.execute("SELECT label, side, hidden FROM review_reasons").fetchall() == [
+            ("Shuffler", "loss", 0)
+        ]
     assert _post(db_path, "/api/review/reasons", {"label": "Clutch", "side": "win"})[0] == 200
 
 

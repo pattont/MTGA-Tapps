@@ -236,6 +236,46 @@ describe('a loss card’s pills', () => {
 });
 
 describe('Game details', () => {
+  it('keeps the review queue on the selected loss while viewing and annotating another BO3 game', async () => {
+    const user = userEvent.setup();
+    const rows = TWO();
+    rows[0] = {...rows[0], game_number: 2, best_of: 3};
+    const server = stub(reviewData(rows), id => {
+      const detail = recapDetail(id);
+      const changes = { in: [{name:'Duress', quantity:2}], out: [{name:'Opt', quantity:2}] };
+      detail.match_games = ['w1','a1','w3'].map((game_id,i) => ({
+        game_id, game_number:i+1, outcome: i===1?'loss':'win', total_turns:9,
+        started_at:detail.game.started_at, duration_seconds:300,
+        ...(i ? { changes: i === 2 ? { in: [], out: [] } : changes, from_first: changes } : {}),
+      }));
+      const selected = detail.match_games.find((game) => game.game_id === id);
+      if (selected) {
+        detail.game = { ...detail.game, game_number: selected.game_number, outcome: id === 'a1' ? 'loss' : 'win', best_of: 3 };
+      }
+      return detail;
+    });
+    render(<ReviewPage route={ROUTE}/>);
+    await screen.findByText('Azorius Lifegain');
+    await user.click(within(card('Azorius Lifegain')).getByRole('button',{name:'Game details'}));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByText('Match won 2–1')).toBeInTheDocument();
+    expect(dialog.queryByRole('checkbox', { name: /Compare all/ })).toBeNull();
+    expect(dialog.getByText('Game 1 → 2').parentElement).toHaveTextContent('Duress');
+    expect(dialog.getByText('Game 2 → 3').parentElement).toHaveTextContent('No changes');
+    expect(dialog.queryByText('Game 1 → 3')).toBeNull();
+    await user.click(dialog.getByRole('button',{name:/Game 3 · Won/}));
+    const box = await dialog.findByRole('textbox',{name:'Game note'});
+    await user.clear(box);
+    await user.type(box, 'Good cuts');
+    await user.click(dialog.getByRole('button',{name:'Save note'}));
+    expect(server.notes).toEqual([{ game_id:'w3', note:'Good cuts' }]);
+    await user.click(dialog.getByRole('button',{name:'Return to Game 2 review'}));
+    expect(await dialog.findByText('Your Game 2 note')).toBeVisible();
+    await user.click(dialog.getByRole('button',{name:'Next loss'}));
+    await screen.findByRole('dialog',{name:'Loss to Mono-Red Aggro'});
+    expect(server.gameReads).toEqual(['a1','w3','a2']);
+  });
+
   it('opens over the page from the pill, shows loading, then the recap without any player’s name', async () => {
     const server = stub(reviewData(TWO()));
     server.gameAnswers = ['hold', 'ok'];
@@ -526,14 +566,16 @@ describe('Game details: the AI Coach', () => {
     );
   });
 
-  it('asks from the dialog with the card’s note as the question when there is no answer yet', async () => {
+  it('keeps the card’s note private by default when asking from the dialog', async () => {
     const server = stub(reviewData(TWO()));
     server.ai = { status: aiStatus(), reviews: [] };
     const user = userEvent.setup();
     const dialog = await open(user);
-    expect(within(dialog).getByText(/It reads your note for this game/u)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Example questions' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(dialog).getByText(/Notes private/u)).toBeVisible();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'What is sent' })).toBeEnabled());
     await user.click(within(dialog).getByRole('button', { name: '✦ Ask the AI Coach' }));
-    await waitFor(() => expect(server.asked).toEqual([{ kind: 'game', game_id: 'a1', question: 'Should have held the removal.' }]));
+    await waitFor(() => expect(server.asked).toEqual([{ kind: 'game', game_id: 'a1', include_notes:false,bookmark_notes:false,focus_bookmarks:false }]));
     expect(await within(dialog).findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 

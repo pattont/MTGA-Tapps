@@ -15,6 +15,7 @@ mod diag;
 mod dock;
 mod parent;
 mod settings;
+mod sideboard;
 mod startup;
 
 use std::sync::Mutex;
@@ -706,6 +707,7 @@ fn raise_above_fullscreen(window: &WebviewWindow) {
 fn raise_above_fullscreen(_window: &WebviewWindow) {}
 
 fn refresh_visibility(app: &AppHandle) {
+    sideboard::hide_if_needed(app);
     for pane in Pane::ALL {
         refresh_pane_visibility(app, pane);
     }
@@ -1340,6 +1342,9 @@ fn start_arena_poll(app: AppHandle) {
                 emit_layout(&app);
             } else if changed && status.running && status.frontmost {
                 // Arena (re)took the front: make sure we are still above it.
+                if let Some(window) = app.get_webview_window(sideboard::LABEL) {
+                    raise_above_fullscreen(&window);
+                }
                 for pane in Pane::ALL {
                     if let Some(window) = app.get_webview_window(pane.label()) {
                         raise_above_fullscreen(&window);
@@ -1878,6 +1883,9 @@ pub fn run() {
             quit_overlay,
             set_page_open,
             share_payload,
+            sideboard::set_sideboard,
+            sideboard::sideboard_view,
+            sideboard::size_sideboard,
             end_preview,
             latest_payload,
             open_settings,
@@ -1923,6 +1931,7 @@ pub fn run() {
                 monitor: settings.monitor.clone(),
                 ..Runtime::default()
             };
+            app.manage(Mutex::new(sideboard::Popup::default()));
             app.manage(AppState {
                 settings: Mutex::new(settings),
                 runtime: Mutex::new(runtime),

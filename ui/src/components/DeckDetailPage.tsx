@@ -817,7 +817,7 @@ export function DeckDetailPage({
         type="button"
         aria-haspopup="dialog"
         aria-busy={shareExtras !== null && !shareReady}
-        title="A post for X with a picture of the deck, and the deck's PDF report"
+        title="Share this deck or download its PDF report"
         onClick={(event) => openShareDialog(event.currentTarget, detail)}
       >
         {shareExtras !== null && !shareReady ? <span className="game-share-spinner" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
@@ -1162,7 +1162,7 @@ export function DeckDetailPage({
         }
       />
 
-      <LossesReviewSection
+      <LossesReviewSection filters={filters}
         deck={deckName}
         id="deck-losses-review"
         opponentOptions={lossOpponents(detail.matchups ?? [], detail.matchup_decks)}

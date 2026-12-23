@@ -22,11 +22,11 @@ export function isTauri(): boolean {
 /** Which window this page is: the shell marks the opponent window and the
     bar before the page loads; in a browser, `?view=opponent` or `?view=bar`
     does the same. */
-export function pageView(): 'deck' | 'opponent' | 'bar' {
+export function pageView(): 'deck' | 'opponent' | 'bar' | 'sideboard' {
   if (typeof window === 'undefined') return 'deck';
   const marked = (window as unknown as { __TAPPS_VIEW__?: string }).__TAPPS_VIEW__;
   const view = marked ?? (isTauri() ? null : new URLSearchParams(window.location.search).get('view'));
-  return view === 'opponent' || view === 'bar' ? view : 'deck';
+  return view === 'opponent' || view === 'bar' || view === 'sideboard' ? view : 'deck';
 }
 
 let shell: Shell | null = null;
@@ -63,6 +63,8 @@ function browserShell(): Shell {
   return {
     async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
       switch (command) {
+        case 'sideboard_view':
+          return ((window as { __TAPPS_SIDEBOARD__?: unknown }).__TAPPS_SIDEBOARD__ ?? null) as T;
         case 'get_settings':
           // `window.__TAPPS_SETTINGS__` starts the page from other settings
           // (tests and scripts/screenshots.mjs: opponent only, a dock side).
@@ -159,6 +161,7 @@ export function defaultSettings(): Settings {
     opponentPanel: true,
     opponentHistory: true,
     showBookmarkIcon: true,
+    sideboardPopup: true,
     opponentOpen: false,
     opponentPinned: true,
     minimized: 'rail',

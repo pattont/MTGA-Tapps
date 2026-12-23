@@ -28,6 +28,13 @@ function trimTo(text: string, limit: number): string {
  */
 export function suggestedNote(reply: AiSideboardReply, createdAt: string, earlierNote?: string | null): string {
   const parts = [`${SUGGESTED_PREFIX}, ${formatDate(createdAt)}.`];
+  for (const key of ['on_play', 'on_draw'] as const) {
+    const plan = reply[key];
+    if (plan && !plan.dropped?.length && plan.in_total === plan.out_total) {
+      const lines = (side: AiSwapLine[]) => side.map((c) => c.count + ' ' + c.card).join(', ');
+      parts.push((key === 'on_play' ? 'Play' : 'Draw') + ' — in ' + lines(plan.in) + '. Out ' + lines(plan.out) + '.');
+    }
+  }
   if (reply.summary) parts.push(reply.summary);
   if (reply.on_play_vs_draw) parts.push(reply.on_play_vs_draw);
   // Between games the overlay has little room: the cards to watch for by name
@@ -132,8 +139,12 @@ function compare(suggested: readonly AiSwapLine[], made: readonly { name: string
     both: suggested
       .filter((line) => mine.has(key(line.card)))
       .map((line) => ({ name: line.card, quantity: Math.min(line.count, mine.get(key(line.card))!.quantity) })),
-    yours: made.filter((line) => !theirs.has(key(line.name))),
-    theirs: suggested.filter((line) => !mine.has(key(line.card))).map((line) => ({ name: line.card, quantity: line.count })),
+    yours: made
+      .map((l) => ({ ...l, quantity: l.quantity - (theirs.get(key(l.name))?.count ?? 0) }))
+      .filter((l) => l.quantity > 0),
+    theirs: suggested
+      .map((l) => ({ name: l.card, quantity: l.count - (mine.get(key(l.card))?.quantity ?? 0) }))
+      .filter((l) => l.quantity > 0),
   };
 }
 
@@ -148,12 +159,7 @@ export function suggestionDiff(reply: Pick<AiSideboardReply, 'in' | 'out'>, last
   const head = `Compared with your game ${last.number ?? 2}${shortDate(last.date)}`;
   const cardsIn = compare(reply.in, last.in);
   const cardsOut = compare(reply.out, last.out);
-  if (
-    !cardsIn.yours.length &&
-    !cardsIn.theirs.length &&
-    !cardsOut.yours.length &&
-    !cardsOut.theirs.length
-  ) {
+  if (!cardsIn.yours.length && !cardsIn.theirs.length && !cardsOut.yours.length && !cardsOut.theirs.length) {
     return `${head}: the same swaps.`;
   }
   const sentences: string[] = [];
@@ -190,10 +196,10 @@ export function confidenceOf(scope: AiSideboardScope | null | undefined): { leve
   const games = scope?.games ?? 0;
   const cards = scope?.cards_seen ?? 0;
   const level: ConfidenceLevel = matches >= 8 && games >= 15 ? 'high' : matches >= 3 || games >= 10 ? 'medium' : 'low';
-  const word = { low: 'Low', medium: 'Medium', high: 'High' }[level];
+
   return {
     level,
-    text: `${word} confidence: ${plural(matches, 'match', 'matches')} with this deck, ${plural(games, 'game', 'games')} against them, ${plural(cards, 'card', 'cards')} of theirs seen`,
+    text: `${plural(matches, 'match', 'matches')} with this deck, ${plural(games, 'game', 'games')} against them, ${scope?.cards_sent == null ? '' : scope.cards_sent + ' of '}${plural(cards, 'card', 'cards')} of theirs seen`,
   };
 }
 
@@ -212,11 +218,14 @@ export function splitSummary(summary: string): [string, string] {
 export function sideboardCostText(estimate: AiReviewEstimate): { money: string; detail: string } {
   const cards = estimate.evidence?.cards_seen ?? 0;
   const tokens = Math.round(estimate.input_tokens).toLocaleString();
-  const what = `your deck, sideboard and ${cards === 1 ? 'the 1 card' : `their ${cards.toLocaleString()} cards`} seen, about ${tokens} tokens`;
+  const what = `your deck, sideboard and ${estimate.evidence?.cards_sent == null ? '' : estimate.evidence.cards_sent + ' of '}${cards === 1 ? 'the 1 card' : `their ${cards.toLocaleString()} cards`} seen, about ${tokens} tokens`;
   const model = estimate.model ?? estimate.provider_label ?? 'your AI provider';
   const cost = estimate.cost;
   if (estimate.local || cost.local) {
-    return { money: `${LOCAL_COST_TEXT}`, detail: ` with ${model}: ${what}. May take a few minutes.` };
+    return {
+      money: `${LOCAL_COST_TEXT}`,
+      detail: ` with ${model} at ${estimate.destination ?? 'your configured server'}: ${what}. May take a few minutes.`,
+    };
   }
   if (!cost.priced || cost.about_usd == null) {
     return {
@@ -225,10 +234,25 @@ export function sideboardCostText(estimate: AiReviewEstimate): { money: string; 
     };
   }
   const money = formatCost(cost.about_usd, { atMost: cost.at_most_usd, freeTier: cost.free_tier });
-  return { money: `${money.charAt(0).toUpperCase()}${money.slice(1)}`, detail: ` with ${model}: ${what}, billed to your key.` };
+  return {
+    money: `${money.charAt(0).toUpperCase()}${money.slice(1)}`,
+    detail: ` with ${model}: ${what}, billed to your key.`,
+  };
 }
 
 /** A card name as the tracker keys its images (no trailing "(Type)"). */
 export function imageKey(name: string): string {
   return name.replace(/\s+\([^()]*\)$/u, '').trim();
+}
+
+export function needsEdit(reply: AiSideboardReply, deck: SideboardDecklist, stale = false) {
+  const valid = (lines: AiSwapLine[], pool: SideboardDecklist['main']) =>
+    lines.every((l) => l.count > 0 && pool.some((c) => c.name === l.card && c.quantity >= l.count));
+  return (
+    stale ||
+    Boolean(reply.dropped?.length) ||
+    reply.in_total !== reply.out_total ||
+    !valid(reply.in, deck.sideboard) ||
+    !valid(reply.out, deck.main)
+  );
 }

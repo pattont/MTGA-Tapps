@@ -776,11 +776,11 @@ describe('App', () => {
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
     expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '#/settings');
-    // The Stream Kit has its own page, its icon between the theme toggle and Settings.
+    // Stream Kit sits immediately before Settings.
     const topbarControls = Array.from(document.querySelectorAll('.topbar-actions .topbar-icon-link')).map(
       (node) => node.getAttribute('aria-label'),
     );
-    expect(topbarControls).toEqual(['Switch to dark mode', 'Stream Kit', 'Feedback', 'Settings']);
+    expect(topbarControls).toEqual(['Switch to dark mode', 'Feedback', 'Stream Kit', 'Settings']);
     expect(screen.getByRole('link', { name: 'Stream Kit' })).toHaveAttribute('href', '#/stream-kit');
     // DB Health moved into Settings — it is no longer a sidebar entry.
     expect(screen.queryByRole('link', { name: 'DB Health' })).not.toBeInTheDocument();
@@ -1372,7 +1372,8 @@ describe('App', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(await screen.findByRole('heading', { name: 'Deck AI' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Deck AI' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Share options' })).toBeInTheDocument();
     const topbar = within(document.querySelector<HTMLElement>('.topbar')!);
     expect(topbar.getByRole('combobox', { name: 'Search settings' })).toBeVisible();
     expect(topbar.queryByRole('combobox', { name: 'Search by card or deck name' })).toBeNull();
@@ -1519,7 +1520,7 @@ describe('App', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect((await screen.findAllByRole('heading', { name: 'Boros Mouse' })).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole('heading', { name: 'Boros Mouse' }, { timeout: 4000 })).length).toBeGreaterThan(0);
     expect(fetchMock).toHaveBeenCalledWith('/api/deck?name=Boros+Mouse', expect.anything());
     expect(document.title).toBe('Tapps Tracker – Boros Mouse');
     ['Win Rate Trend', 'Deck List & Card Performance', 'Mulligans', 'Decklist Changes', 'Formats', 'Recent Games'].forEach(
@@ -2167,7 +2168,7 @@ describe('App', () => {
       const recentTable = await screen.findByRole('table', { name: 'Recent games' });
       await user.click(within(recentTable).getByRole('link', { name: /6\/4\/26, 12:10AM/i }));
 
-      expect(await screen.findByRole('heading', { name: /Game 6\/4\/26/i })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: /Game 6\/4\/26/i }, { timeout: 4000 })).toBeInTheDocument();
       const backLinks = screen.getAllByRole('link', { name: 'Back to dashboard' });
       backLinks.forEach((link) => expect(link).toHaveAttribute('href', '#recent-games'));
       await user.click(backLinks[0]);

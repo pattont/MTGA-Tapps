@@ -1,5 +1,5 @@
 """Every review reason can be edited, and the old tags became reasons
-(review_store.py's list edits, review_tags.py, migration 51), over small
+(review_store.py's list edits, review_tags.py, migrations 51 and 54), over small
 hand-built histories with made-up names."""
 
 import sqlite3
@@ -30,8 +30,12 @@ def _picked(db_path, *game_ids):
         return review_store.reasons_by_game(conn, game_ids)
 
 
-def _listed(db_path):
-    return {reason["label"]: reason for reason in review_edits.reasons_body(db_path)["reasons"]}
+def _listed(db_path, side="loss"):
+    return {
+        reason["label"]: reason
+        for reason in review_edits.reasons_body(db_path)["reasons"]
+        if side in reason["sides"]
+    }
 
 
 # --- the list ------------------------------------------------------------------------
@@ -41,7 +45,8 @@ def test_with_no_edits_the_list_is_the_built_in_reasons(tmp_path):
     db_path = _wins(tmp_path)
     body = review_edits.reasons_body(db_path)
     assert body["ready"] and body["editable"] and body["own"] == 0
-    assert [reason["label"] for reason in body["reasons"]] == list(review_store.BUILTINS)
+    for side in review_store.SIDES:
+        assert list(_listed(db_path, side)) == list(review_store.STARTERS[side])
     flood = _listed(db_path)["Flood"]
     assert flood == {
         "label": "Flood",
@@ -57,7 +62,8 @@ def test_with_no_edits_the_list_is_the_built_in_reasons(tmp_path):
         "losses": 0,
         "wins": 0,
     }
-    assert _listed(db_path)["Sideboarding"]["sides"] == ["loss", "win"]
+    assert _listed(db_path)["Sideboarding"]["sides"] == ["loss"]
+    assert _listed(db_path, "win")["Sideboarding"]["sides"] == ["win"]
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM review_builtin_reasons").fetchone()[0] == 0
 
@@ -70,21 +76,23 @@ def test_the_list_counts_each_reasons_games_by_side(tmp_path):
         _pick(db_path, game_id, "Tempo")
     _pick(db_path, "a1", "Flood")
     listed = _listed(db_path)
-    assert (listed["Tempo"]["losses"], listed["Tempo"]["wins"]) == (2, 1)
+    assert (listed["Tempo"]["losses"], listed["Tempo"]["wins"]) == (2, 0)
+    assert _listed(db_path, "win")["Tempo"]["wins"] == 1
     assert (listed["Flood"]["losses"], listed["Flood"]["wins"]) == (1, 0)
     # The delete confirmation: a1 also has Flood, a3 and w1 have Tempo alone.
     detail = review_edits.reasons_body(db_path, "tempo")["detail"]
     assert detail == {
         "label": "Tempo",
         "losses": 2,
-        "wins": 1,
-        "back_to_review": 2,
+        "wins": 0,
+        "back_to_review": 1,
         "suggested": False,
     }
     assert review_edits.reasons_body(db_path, "Never added")["detail"] is None
     # A note keeps a game reviewed without the reason.
     dashboard.save_game_annotation(db_path, "a3", note="Kept a two-lander.", keep_tags=True)
-    assert review_edits.reasons_body(db_path, "Tempo")["detail"]["back_to_review"] == 1
+    assert review_edits.reasons_body(db_path, "Tempo")["detail"]["back_to_review"] == 0
+    assert review_edits.reasons_body(db_path, "Tempo", "win")["detail"]["back_to_review"] == 1
 
 
 def test_a_built_in_reason_is_hidden_per_side(tmp_path):
@@ -95,7 +103,7 @@ def test_a_built_in_reason_is_hidden_per_side(tmp_path):
     assert _options(db_path, "loss")["Play sequencing"]["hidden"] is False
     # Hidden, it can still be picked off and on, and it is still counted.
     _pick(db_path, "w1", "Play sequencing")
-    assert _listed(db_path)["Play sequencing"]["wins"] == 1
+    assert _listed(db_path, "win")["Play sequencing"]["wins"] == 1
     # Shown again, the built-in reason has no row left.
     _edit(db_path, {"label": "Play sequencing", "hidden": False, "side": "win"})
     with sqlite3.connect(db_path) as conn:
@@ -200,8 +208,8 @@ def test_a_merge_cannot_put_a_loss_reason_on_wins(tmp_path):
     status, answer = _post(
         db_path, REASONS, {"label": "Stumbled", "rename_to": "Flood", "merge": True}
     )
-    assert status == 400
-    assert answer["error"] == "Stumbled is on 1 wins, and Flood is a reason for losses only."
+    assert status == 200 and answer["merged"]
+    assert "Stumbled" not in _listed(db_path) and "Stumbled" in _listed(db_path, "win")
     assert _picked(db_path, "w1") == {"w1": ["Stumbled"]}
     # Merging a built-in reason into another marks it deleted.
     _pick(db_path, "a1", "Tilted")
@@ -233,7 +241,7 @@ def test_rules_never_chain(tmp_path):
 def test_deleting_a_reason_takes_it_off_its_games_and_undo_puts_it_back(tmp_path):
     db_path = _wins(tmp_path)
     _edit(db_path, {"label": "Time Waster"})
-    _edit(db_path, {"label": "Time Waster", "hidden": True, "side": "win"})
+    _edit(db_path, {"label": "Time Waster", "hidden": True, "side": "win"}, 404)
     _pick(db_path, "a1", "Time Waster")
     _pick(db_path, "a3", "Time Waster")
     _pick(db_path, "a3", "Misplay")
@@ -261,7 +269,7 @@ def test_deleting_a_reason_takes_it_off_its_games_and_undo_puts_it_back(tmp_path
         "a3": ["Misplay", "Time Waster"],
     }
     listed = _listed(db_path)["Time Waster"]
-    assert (listed["hidden_loss"], listed["hidden_win"]) == (False, True)
+    assert not listed["hidden_loss"] and listed["sides"] == ["loss"]
     with sqlite3.connect(db_path) as conn:
         assert review_edits.renames(conn) == {}
     # Once only.
@@ -418,9 +426,9 @@ def test_tags_become_reasons(tmp_path):
     assert stats == {
         "games": 7,
         "matched": 3,
-        "reasons": 4,
+        "reasons": 6,
         "shown": 1,
-        "to_notes": 5,
+        "to_notes": 4,
         "left": 0,
     }
     assert _picked(db_path, "a1", "a3", "a5", "b2", "w1", "e1", "x1") == {
@@ -428,32 +436,25 @@ def test_tags_become_reasons(tmp_path):
         "a3": ["SBG", "Stupid Game"],
         "a5": ["SBG"],
         "b2": ["roper", "SBG"],
-        "w1": ["great game", "SBG"],
+        "w1": ["Flood", "great game", "SBG"],
     }
     listed = _listed(db_path)
     # Named by the spelling on the most games; shown on a side from three games of it.
-    assert (listed["SBG"]["losses"], listed["SBG"]["wins"]) == (3, 1)
-    assert (listed["SBG"]["hidden_loss"], listed["SBG"]["hidden_win"]) == (False, True)
+    wins = _listed(db_path, "win")
+    assert (listed["SBG"]["losses"], wins["SBG"]["wins"]) == (3, 1)
+    assert not listed["SBG"]["hidden_loss"] and wins["SBG"]["hidden_win"]
     assert listed["SBG"]["origin"] == "tags" and listed["Tempo"]["origin"] is None
-    for label in ("Stupid Game", "roper", "great game"):
-        assert (listed[label]["hidden_loss"], listed[label]["hidden_win"]) == (True, True)
+    assert "great game" not in listed and "roper" not in wins
     with sqlite3.connect(db_path) as conn:
-        assert review_edits.tags_converted(conn) == {"shown": 1, "hidden": 3}
-        # What an older build reads: off on both sides is hidden.
-        assert dict(conn.execute("SELECT label, hidden FROM review_reasons")) == {
-            "Tempo": 0,
-            "SBG": 0,
-            "Stupid Game": 1,
-            "roper": 1,
-            "great game": 1,
-        }
+        assert review_edits.tags_converted(conn) == {"shown": 1, "hidden": 2}
+        assert review_edits.tags_converted(conn, "win") == {"shown": 0, "hidden": 3}
     # The tags column is as it was; what is no reason is the note's last line.
     assert _notes(db_path) == {
         "a1": ("Kept a two-lander.", "MANASCREW, flood,Tempo", True),
         "a3": ("", "SBG,Stupid Game", True),
         "a5": ("", "sbg", True),
         "b2": ("", "SBG, roper", True),
-        "w1": ("Tags: Flood", "SBG,great game,Flood", True),
+        "w1": ("", "SBG,great game,Flood", True),
         "e1": (
             f"A long one.\nTags: sideboarding, {'x' * 31}, !!!",
             f"sideboarding,{'x' * 31},!!!",
@@ -518,8 +519,8 @@ def test_tags_past_the_cap_go_to_the_notes(tmp_path):
     db_path = _wins(tmp_path)
     with sqlite3.connect(db_path) as conn:
         conn.executemany(
-            "INSERT INTO review_reasons (label, hidden, created_at, side, hidden_loss, "
-            "hidden_win) VALUES (?, 0, '2026-11-01T10:00:00', 'loss', 0, 1)",
+            "INSERT INTO review_reasons (label, hidden, created_at, side) "
+            "VALUES (?, 0, '2026-11-01T10:00:00', 'loss')",
             [(f"Own {index}",) for index in range(review_store.MAX_OWN_REASONS - 1)],
         )
     # One place left: the tag on the most games takes it.
@@ -550,7 +551,7 @@ def test_a_note_with_no_room_keeps_its_tags(tmp_path, capsys):
     assert _convert(db_path)["left"] == 1
 
 
-def test_migration_51_converts_and_fills_the_switches(tmp_path):
+def test_upgrade_from_before_51_converts_and_splits_the_switches(tmp_path):
     db_path = _wins(tmp_path)
     _before_migration_51(db_path)
     with sqlite3.connect(db_path) as conn:
@@ -569,15 +570,15 @@ def test_migration_51_converts_and_fills_the_switches(tmp_path):
         )
     AnalyticsStore(db_path).connect().close()
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute(
-            "SELECT label, hidden_loss, hidden_win FROM review_reasons ORDER BY id"
-        ).fetchall() == [
-            ("Loss only", 0, 1),
-            ("Win only", 1, 0),
-            ("Both", 0, 0),
-            ("Hidden", 1, 1),
-            ("roper", 1, 1),
-        ]
+        assert set(conn.execute("SELECT label, side, hidden FROM review_reasons")) == {
+            ("Loss only", "loss", 0),
+            ("Win only", "win", 0),
+            ("Both", "loss", 0),
+            ("Both", "win", 0),
+            ("Hidden", "loss", 1),
+            ("Hidden", "win", 1),
+            ("roper", "loss", 1),
+        }
         assert 51 in {row[0] for row in conn.execute("SELECT version FROM schema_migrations")}
     assert _picked(db_path, "a1") == {"a1": ["Flood", "roper"]}
     assert _notes(db_path)["a1"] == ("", "flood,roper", True)

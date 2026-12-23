@@ -6,7 +6,7 @@ import { displayVersion } from '../updateStatus';
 import { DeckModal } from './DeckModal';
 import './feedback.css';
 
-const EMAIL = 'feedback@tappstracker.com';
+const EMAIL = 'admin@tappsai.dev';
 const REPOSITORY = 'https://github.com/pattont/MTGA-Tapps';
 type Build = { version: string; platform?: string };
 
@@ -29,7 +29,7 @@ function reportDetails(page: string, build: Build | null) {
   return {
     issue: issue.href,
     included: [version, os, page].filter(Boolean).join(' · '),
-    email: `mailto:${EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} Feedback – ${page}`)}`,
+    email: `mailto:${EMAIL}?subject=${encodeURIComponent(`[${PRODUCT_NAME}] Feedback – ${page}`)}`,
   };
 }
 

@@ -176,6 +176,9 @@ deep-link to the stream events with that `row_id`.
 }
 ```
 
+- Seat `colors` omit colors supplied only by optional hybrid mana symbols.
+  Commander games keep the full identity. Each card's `color_identity`
+  and `mana_cost` always retain the printed alternatives.
 - `keywords` and `back_face` come from Arena's local card DB
   (`CardDatabase.replay_card_facts`, by name, for recorded and reconstructed
   streams alike; `[]`/`false` without an Arena install). `keywords` lists only
@@ -366,8 +369,8 @@ Pure modules first; React and three.js only in `components/`.
   attackers, blocks and damage from the same combat together. Skip empty
   combat phases and stop at the last fight, including in reconstructed games.
 - A saved AI Coach review can mark turns on the timeline. Each marker
-  groups the newest review's moments for that turn and jumps to its first
-  event. The markers are separate from bookmarks and excluded from video.
+  groups the newest review's moments for that turn and jumps to a matching
+  row on that turn, falling back to the first event of the turn. The markers are separate from bookmarks and excluded from video.
   Read saved answers only while Game review is enabled. Never request a new
   review from Replay.
 - The timeline preview uses the same event as a click at that position.
@@ -387,6 +390,9 @@ Pure modules first; React and three.js only in `components/`.
   JSON object and reads no game or image data.
 - Export video pauses on open and offers Whole game, From the current moment
   and Custom clip. A saved selection opens as Custom clip.
+  Share links with a valid `?export=<speed>` and `&clip=1` open Custom clip
+  with the full playable range ready to trim. The viewer consumes the flags
+  on open. Only the player can start an export.
   Clip bounds are inclusive event indices from the first playable event onward.
   `export/videoRange.ts` uses the same plan for the estimate and encoder.
   A clip reserves at least one frame for its first event even if the next
@@ -396,6 +402,14 @@ Pure modules first; React and three.js only in `components/`.
   combat steps. Its file name adds the first and last event numbers as
   displayed in the viewer. In the video HUD, tables under 1,000 CSS pixels
   wide put player stats on a second line to keep them clear of the clock.
+- The default MP4 is constant 30 fps. **Faster export** uses a variable
+  frame rate for still images. Keep every animation step, including the damage
+  fade, every event boundary, every two-second seek point and the final two
+  ticks. If output times change beyond rounding or frames are dropped or
+  reordered, retry once at constant 30 fps with the same options and range.
+  The dialog reports the rate actually used. `scripts/benchmark_replay_export.mjs`
+  with `--verify` checks the pictures submitted to the encoder at every tick
+  of both modes against the same local stream with offline artwork.
 - `useVideoExport(timeline, clock, openOnLoad)` pauses the viewer and gives the
   renderer a separate playback clock on the same timeline. While rendering,
   playback controls, log jumps and shortcuts are inactive. Cancel remains

@@ -26,3 +26,25 @@ it('keeps closely spaced Coach markers distinct at the end of the timeline and t
   expect(markers[1].left - markers[0].left).toBeGreaterThanOrEqual(MARKER_WIDTH);
   expect(markers[2].left - markers[1].left).toBeGreaterThanOrEqual(MARKER_WIDTH);
 });
+
+it('jumps to the cited row only inside the reviewed turn', () => {
+  const segments = [1, 2].map((turn, i) => ({
+    key: String(turn),
+    turn,
+    start: i / 2,
+    end: (i + 1) / 2,
+    seat: 1,
+    firstSeq: 10 * i,
+  }));
+  const moment: AiReviewMoment = {
+    turn: 1,
+    row_id: 42,
+    title: 'Block',
+    assessment: 'good',
+    card: null,
+    what_happened: '',
+    advice: null,
+  };
+  expect(coachMarkers(segments, [moment], 500, [{ seq: 6, row_id: 42 }])[0].seq).toBe(6);
+  expect(coachMarkers(segments, [moment], 500, [{ seq: 12, row_id: 42 }])[0].seq).toBe(0);
+});

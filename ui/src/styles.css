@@ -16,8 +16,8 @@
   --accent-strong: #f0c66c;
   --control-hover-border: var(--accent);
   /* Resolve these at the theme root, before Review or Replay changes the page accent. */
-  --reason-border: var(--accent);
-  --reason-text: var(--accent-strong);
+  --gold: var(--accent);
+  --gold-strong: var(--accent-strong);
   --danger: #f28b82;
   --win-standard: #7bd88f;
   --win-colorblind: #6db3ff;
@@ -4580,6 +4580,12 @@ tbody tr:hover {
 .card-detail-title p,
 .opponent-detail-title p {
   margin: 4px 0 0;
+}
+
+.deck-detail-title p,
+.card-detail-title p,
+.opponent-detail-title p,
+.match-strip-desc {
   color: var(--muted);
   font-size: 0.85rem;
 }
@@ -7805,7 +7811,7 @@ tr.table-subrow > td.table-select-cell + td {
 }
 
 .match-strip-desc {
-  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .match-strip-games {
@@ -8610,9 +8616,9 @@ a.match-game-pill:hover {
 }
 
 @media (max-width: 980px) {
-  /* Keep expanded navigation above Deck Finder and Settings on narrow screens.
+  /* Keep expanded navigation above these pages on narrow screens.
      The desktop sidebar sizing otherwise overrides the shared breakpoint. */
-  .app-layout:not(.app-layout-collapsed):has(.deckfinder-page, #settings-tracker) {
+  .app-layout:not(.app-layout-collapsed):has(.deckfinder-page, #settings-tracker, #stream-kit-start, .review-page, #game-summary) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -10095,6 +10101,19 @@ a.settings-link-button {
 .live-chip-quiet {
   border-color: transparent;
   background: transparent;
+}
+
+.live-scoreboard-meta .live-review-button {
+  min-height: 0;
+  color: var(--review);
+  border-color: color-mix(in srgb, var(--review) 50%, var(--border));
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.live-scoreboard-meta .live-review-button:is(:hover, :focus-visible) {
+  border-color: var(--review);
+  background: color-mix(in srgb, var(--review) 12%, var(--surface));
 }
 
 .live-chip-pulse {
@@ -14936,25 +14955,6 @@ select:not([multiple]):not([size]) {
   white-space: pre-wrap;
 }
 
-.so-plain .so-fine {
-  margin: 0;
-}
-
-.so-card {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-}
-
-.so-card h5 {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
 .so-takeaways {
   --step-size: 22px;
   display: grid;
@@ -14986,19 +14986,36 @@ select:not([multiple]):not([size]) {
   font-weight: 800;
 }
 
-.so-limits p {
-  margin: 0 0 6px;
+.coach-disclosure {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.so-limits .so-limits-model {
+.coach-disclosure summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--ai);
+  font-weight: 600;
+}
+
+.coach-disclosure summary:hover {
+  text-decoration: underline;
+}
+
+.coach-disclosure > :is(p, div, ul) {
+  max-width: 88ch;
+  margin: 6px 0 0 15px;
+}
+
+.coach-disclosure p {
   color: var(--text);
 }
 
-.so-limits .so-dropped {
-  color: var(--subtle);
-  font-size: 0.74rem;
+.coach-disclosure div ul {
+  padding-left: 18px;
+  margin: 2px 0 0;
 }
 
 .so-earlier ul {
@@ -15431,7 +15448,7 @@ select:not([multiple]):not([size]) {
 
 /* ---------- Review page (#/review) and Game Detail's reasons ---------- */
 /* Every part of a section's body sits in its own padded wrapper: nothing
-   touches its box. Gold is what the player picked or wrote, --ai only the
+   touches its box. Violet marks what the player picked or wrote, --ai only the
    AI Coach badge, --replay only the replay link. */
 .review-page {
   container-name: review;
@@ -15444,8 +15461,7 @@ select:not([multiple]):not([size]) {
   overflow-anchor: none;
 }
 
-/* Use the launcher's violet for navigation. Keep the accent local to these
-   controls so picked reasons, notes, and Share retain their gold. */
+/* Keep page accents local so Share and turn bookmarks retain their gold. */
 .review-page :is(.filter-bar, .review-order, .review-tabs, .review-period-switch) {
   --accent: var(--review);
   --accent-strong: var(--review);
@@ -15800,8 +15816,8 @@ select:not([multiple]):not([size]) {
 
 .review-mark-reason,
 .review-mark-note {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--review);
+  background: var(--review);
 }
 
 .review-mark-nothing {
@@ -15984,6 +16000,7 @@ select:not([multiple]):not([size]) {
 
 .review-queue {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 12px 16px 16px;
 }
@@ -15996,6 +16013,7 @@ select:not([multiple]):not([size]) {
 /* Each loss is its own box: a clear outline and a shadow, never a tinted background. */
 .review-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
   padding: 16px 18px;
@@ -16010,8 +16028,9 @@ select:not([multiple]):not([size]) {
   box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 14px rgb(0 0 0 / 6%);
 }
 
-.review-card-reviewed {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+.review-card-reviewed,
+:root[data-theme='light'] .review-card-reviewed {
+  border-color: color-mix(in srgb, var(--review) 55%, var(--border));
 }
 
 .review-card-head {
@@ -16135,6 +16154,7 @@ select:not([multiple]):not([size]) {
 
 .review-card-review {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-top: 10px;
   border-top: 1px dashed color-mix(in srgb, var(--border) 85%, transparent);
@@ -16147,6 +16167,27 @@ select:not([multiple]):not([size]) {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+/* The same game review controls appear in Game Detail, Review and Replay. */
+.coach-note,
+.review-note,
+.review-own,
+.reasons-settings {
+  --accent: var(--review);
+  --accent-strong: var(--review);
+  --control-hover-border: var(--review);
+}
+
+:is(.coach-note, .review-note textarea, .replay-notes-text textarea,
+  .review-own-input, .reason-input, .reason-select):hover:enabled {
+  border-color: var(--review);
+}
+
+:is(.coach-note, .review-note textarea, .replay-notes-text textarea,
+  .review-own-input, .reason-input)::selection {
+  background: color-mix(in srgb, var(--review) 32%, var(--surface));
+  color: var(--text);
 }
 
 .review-chips {
@@ -16173,7 +16214,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-chip:where(:hover:enabled) {
-  border-color: var(--reason-border);
+  border-color: var(--review);
 }
 
 .review-chip:disabled {
@@ -16194,9 +16235,9 @@ select:not([multiple]):not([size]) {
 .review-chip-on,
 .review-chip-own.review-chip-on {
   border-style: solid;
-  border-color: var(--reason-border);
-  background: color-mix(in srgb, var(--reason-border) 16%, var(--panel));
-  color: var(--reason-text);
+  border-color: var(--review);
+  background: color-mix(in srgb, var(--review) 16%, var(--panel));
+  color: var(--review);
 }
 
 .review-chip-check {
@@ -16204,7 +16245,7 @@ select:not([multiple]):not([size]) {
   height: 13px;
 }
 
-/* "+ Your own reason": a chip like the reasons it adds to, dashed because it is
+/* "+ Add loss reason" or "+ Add win reason": a chip like the reasons it adds to, dashed because it is
    not one yet. */
 .review-chip-add {
   border-style: dashed;
@@ -16223,7 +16264,7 @@ select:not([multiple]):not([size]) {
 
 /* Nothing to learn is a verdict on the whole game, not one of the reasons: the
    loss red (the W/L badges' colour), as text before the click and filled once
-   it is marked, so it never reads as one more gold chip. */
+   it is marked, so it stays distinct from the reasons. */
 .review-chip-nothing {
   border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
   background: transparent;
@@ -16257,11 +16298,16 @@ select:not([multiple]):not([size]) {
   font-weight: 600;
 }
 
+.review-button,
+.reason-input,
+.reason-select {
+  min-height: 30px;
+}
+
 .review-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
   padding: 0 11px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -16297,16 +16343,12 @@ select:not([multiple]):not([size]) {
   color: var(--text);
 }
 
-.review-button-gold {
-  border-color: var(--accent);
-  color: var(--accent-strong);
+.review-button-primary {
+  border-color: var(--review);
+  color: var(--review);
 }
 
-.review-chip:focus-visible {
-  outline: 2px solid var(--reason-border);
-  outline-offset: 2px;
-}
-
+.review-chip:focus-visible,
 .review-button:focus-visible,
 .review-tab:focus-visible,
 .review-row:focus-visible,
@@ -16314,8 +16356,12 @@ select:not([multiple]):not([size]) {
 .review-link-button:focus-visible,
 .review-top-opp-name:focus-visible,
 .review-filter-pill button:focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--review);
   outline-offset: 2px;
+}
+
+.review-chip-nothing:focus-visible {
+  outline-color: var(--danger);
 }
 
 .review-link {
@@ -16344,9 +16390,9 @@ select:not([multiple]):not([size]) {
   color: var(--replay);
 }
 
-.review-link-gold,
-.review-link-gold:hover {
-  color: var(--accent-strong);
+.review-link-primary,
+.review-link-primary:hover {
+  color: var(--review);
 }
 
 .review-link-button {
@@ -16460,7 +16506,7 @@ select:not([multiple]):not([size]) {
 .review-quote {
   margin: 0;
   padding: 2px 0 2px 10px;
-  border-left: 3px solid color-mix(in srgb, var(--accent) 60%, var(--border));
+  border-left: 3px solid color-mix(in srgb, var(--review) 60%, var(--border));
   font-size: 0.85rem;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -16513,21 +16559,26 @@ select:not([multiple]):not([size]) {
   font-size: 0.84rem;
 }
 
-/* + Your own reason */
+/* Inline win and loss reasons */
 .review-own {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   max-width: 440px;
 }
 
 .review-own-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 700;
 }
 
 .review-own-label small {
-  margin-left: 6px;
+  font-size: 0.76rem;
   color: var(--subtle);
   font-weight: 500;
 }
@@ -16537,8 +16588,11 @@ select:not([multiple]):not([size]) {
   gap: 8px;
 }
 
-.review-own-input {
+/* Override dialog input spacing in Replay so Cancel and the field align. */
+.review-own .review-own-input {
   flex: 1;
+  margin: 0;
+  font-weight: 400;
   min-width: 0;
   min-height: 34px;
   padding: 0 10px;
@@ -16563,6 +16617,7 @@ select:not([multiple]):not([size]) {
 
 .review-own-option {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 2px;
   padding: 7px 10px;
   border-radius: 6px;
@@ -16576,7 +16631,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-own-option-active {
-  background: var(--review-hover, var(--nav-active-bg));
+  background: color-mix(in srgb, var(--review) 12%, transparent);
 }
 
 .review-quick {
@@ -16624,9 +16679,9 @@ select:not([multiple]):not([size]) {
   gap: 6px;
   min-height: 26px;
   padding: 0 3px 0 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--review);
   border-radius: 999px;
-  color: var(--accent-strong);
+  color: var(--review);
   font-size: 0.78rem;
   font-weight: 700;
 }
@@ -16750,7 +16805,7 @@ select:not([multiple]):not([size]) {
 
 .review-agree-card .review-link-button {
   justify-self: start;
-  color: var(--accent-strong);
+  color: var(--review);
 }
 
 .review-agree-pair {
@@ -16761,7 +16816,7 @@ select:not([multiple]):not([size]) {
 
 .review-agree-pair div {
   padding: 2px 0 2px 9px;
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--review);
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -16822,11 +16877,11 @@ select:not([multiple]):not([size]) {
 }
 
 .review-said h4 {
-  color: var(--accent-strong);
+  color: var(--review);
 }
 
 .review-said h4::before {
-  background: var(--accent);
+  background: var(--review);
 }
 
 .review-saw h4 {
@@ -16888,8 +16943,8 @@ select:not([multiple]):not([size]) {
 }
 
 .review-row[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-strong));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--review) 12%, var(--panel-strong));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--review) 55%, transparent);
 }
 
 .review-row-label {
@@ -16929,7 +16984,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-said .review-bar i {
-  background: var(--accent);
+  background: var(--review);
 }
 
 .review-saw .review-bar .review-bar-play {
@@ -16983,7 +17038,7 @@ select:not([multiple]):not([size]) {
 }
 
 .review-said .review-spark i {
-  background: color-mix(in srgb, var(--accent) 75%, transparent);
+  background: color-mix(in srgb, var(--review) 75%, transparent);
 }
 
 .review-spark .review-spark-zero,
@@ -17268,6 +17323,11 @@ select:not([multiple]):not([size]) {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .review-main,
+  .review-side {
+    width: 100%;
+  }
+
   .review-card-when {
     justify-items: start;
     text-align: left;
@@ -17344,6 +17404,10 @@ select:not([multiple]):not([size]) {
   color: var(--text);
   font-size: 0.95rem;
   font-weight: 700;
+}
+
+#review-gd-note {
+  color: var(--review);
 }
 
 .review-gd-section .so-race {
@@ -17658,8 +17722,8 @@ select:not([multiple]):not([size]) {
   }
 }
 
-/* --- Game Detail's AI Coach & Notes: one column at one width. The AI Coach
-   part first, a rule, then Your take. Every part, state and row shares the
+/* --- Game Detail's AI Coach and Review: one column at one width. The AI Coach
+   part first, a rule, then Review. Every part, state and row shares the
    section's 16 px inset; nothing is narrower or wider than its siblings. --- */
 .coach-notes {
   display: grid;
@@ -17689,7 +17753,7 @@ select:not([multiple]):not([size]) {
   min-height: 22px;
 }
 
-/* The Review page's "You said" eyebrow: small caps beside a square. */
+/* Both icons inherit their heading's color. */
 .coach-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -17700,27 +17764,12 @@ select:not([multiple]):not([size]) {
   text-transform: uppercase;
 }
 
-.coach-eyebrow::before {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  content: '';
-}
-
 .coach-eyebrow-ai {
   color: var(--ai);
 }
 
-.coach-eyebrow-ai::before {
-  background: var(--ai);
-}
-
 .coach-eyebrow-take {
-  color: var(--accent-strong);
-}
-
-.coach-eyebrow-take::before {
-  background: var(--accent);
+  color: var(--review);
 }
 
 .coach-part-meta {
@@ -17736,12 +17785,6 @@ select:not([multiple]):not([size]) {
   font-size: 0.74rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-}
-
-.coach-lede {
-  margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.45;
 }
 
 .coach-part-body .so-error,
@@ -17772,17 +17815,6 @@ select:not([multiple]):not([size]) {
 .coach-ask {
   display: grid;
   gap: 8px;
-}
-
-.coach-ask-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.coach-ask-row .so-cost-line {
-  flex: 1 1 320px;
   min-width: 0;
 }
 
@@ -17813,6 +17845,13 @@ select:not([multiple]):not([size]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
+}
+
+#game-notes .section-collapse-button:is(:hover, :focus-visible),
+.coach-add:is(:hover, :focus-visible):enabled {
+  border-color: var(--review);
+  outline-color: var(--review);
+  color: var(--review);
 }
 
 .coach-add svg,
@@ -17891,26 +17930,21 @@ select:not([multiple]):not([size]) {
   }
 }
 
-.coach-full,
-.coach-full-block {
+.coach-full {
   display: grid;
   gap: 12px;
   min-width: 0;
 }
 
-.coach-full-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+.coach-full > .so-seg {
+  justify-self: start;
 }
 
 .coach-full .so-race {
   margin-top: 0;
 }
 
-/* Your take: the reasons, the note at full width, then Bookmarks and the
+/* Review: the reasons, the note at full width, then Bookmarks and the
    save status on one wrapping row; the open list takes a row of its own. */
 .coach-take .game-reasons {
   padding: 0;
@@ -17918,15 +17952,30 @@ select:not([multiple]):not([size]) {
 
 .coach-note-label {
   display: grid;
+  min-width: 0;
 }
 
+.coach-question,
 .coach-note {
   width: 100%;
-  min-height: 76px;
+  min-width: 0;
   resize: vertical;
   font: inherit;
   font-size: 0.88rem;
   line-height: 1.45;
+}
+
+.coach-note {
+  min-height: 76px;
+}
+
+/* An expanded sidebar leaves very little room on a phone. */
+@media (max-width: 560px) {
+  .coach-ask .so-button,
+  .coach-notes .review-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .coach-take-row {
@@ -17941,6 +17990,10 @@ select:not([multiple]):not([size]) {
   margin-left: auto;
 }
 
+.game-reasons-edit:hover {
+  color: var(--review);
+}
+
 /* Empty, the save status stays in the page (so Saved is announced) but takes no room. */
 .coach-note-status:empty {
   position: absolute;
@@ -17952,6 +18005,7 @@ select:not([multiple]):not([size]) {
 
 .game-reasons {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -18782,6 +18836,7 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 
 .reason-row {
   display: grid;
+  container-type: inline-size;
   gap: 10px;
   padding: 9px 10px 9px 14px;
   border: 1px solid var(--border);
@@ -18845,8 +18900,8 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 }
 
 .reason-tag-own {
-  border-color: color-mix(in srgb, var(--accent-strong) 45%, var(--border));
-  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--gold-strong) 45%, var(--border));
+  color: var(--gold-strong);
 }
 
 /* The games that have it: the number, its word, and a bar against the side's most used. */
@@ -18954,12 +19009,13 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   color: var(--muted);
 }
 
-.reason-input {
+.reason-input,
+.reason-select {
   flex: 1 1 200px;
   min-width: 0;
-  padding: 7px 10px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -19260,10 +19316,30 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   font-weight: 700;
 }
 
-.reason-select {
-  flex: 1 1 200px;
-  min-width: 0;
-  font-size: 0.88rem;
+/* Keep Merge and Cancel together as the row narrows in either column. */
+@container (max-width: 31rem) {
+  .reason-panel-label {
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 25rem) {
+  .reason-row-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .reason-row-games {
+    width: 66px;
+    justify-self: end;
+  }
+
+  .reason-row .settings-switch {
+    justify-self: start;
+  }
+
+  .reason-panel :is(.reason-select, .reason-input) {
+    flex-basis: 100%;
+  }
 }
 
 .deck-manager-toolbar.deck-duplicate-pair { margin: 0; padding: 12px 0; border-top: 1px solid var(--border); }
@@ -19271,3 +19347,216 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
 .deck-duplicate-pair > span:first-child { flex: 0 0 170px; }
 .deck-duplicate-pair > span:nth-child(2) { flex: 1 1 230px; }
 .deck-duplicate-pair small { color: var(--muted); }
+
+/* AI Coach questions, decision links and supporting evidence */
+.coach-query {
+  --accent: var(--ai);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.coach-examples .so-button:is(:hover, :focus-visible, [aria-pressed='true']),
+.coach-question:hover,
+.coach-query:has(.coach-examples [aria-pressed='true']) .coach-question {
+  border-color: var(--ai);
+}
+
+.coach-examples .so-button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ai) 14%, var(--panel));
+  color: var(--ai);
+}
+
+.coach-question::selection {
+  background: color-mix(in srgb, var(--ai) 32%, var(--surface));
+  color: var(--text);
+}
+
+.coach-options,.coach-jump { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; color:var(--muted); font-size:13px }
+.coach-options input {accent-color:var(--ai); vertical-align:middle}
+.coach-options button[aria-pressed=true] {color:var(--ai);border-color:var(--ai)}
+.coach-options label, .coach-proof summary,.so-race-pin[role=button] {cursor:pointer}
+.coach-jump {padding:6px 10px;border:1px solid var(--border);border-radius:8px;gap:10px}
+.so-moment .so-moment-body {display:block}
+.so-moment:focus-visible,.so-race-pin:focus-visible {outline:2px solid var(--ai);outline-offset:2px}
+.coach-proof {color:var(--muted);margin:10px 0;font-size:13px}
+.coach-proof summary {color:var(--ai);font-weight:600}
+.coach-proof .so-log {margin-top:6px}
+.coach-options select {max-width:100%}
+.lr-comparison-title { margin: 6px 0 10px; font-size: 0.95rem; }
+.lr-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; margin: 8px 0; }
+.lr-comparison span { align-content: space-between; }
+.lr-comparison span {display:grid;gap:4px;padding:10px;color:var(--muted);font-size:13px;border:1px solid var(--border);border-radius:8px}
+.lr-comparison b {color:var(--text)}
+.lr-pattern-games a {text-decoration:none}
+.coach-observations { margin: 4px 0 0; padding-left: 1.5em; line-height: 1.65; }
+.coach-observations li::marker { font-weight: 700; color: var(--ai); }
+.so-moment .so-opinion { line-height: 1.5; overflow-wrap: anywhere; }
+.so-opinion p { margin: 6px 0 0; }
+.so-opinion .coach-advice b { color: var(--ai); }
+
+/* AI Coach review composer */
+.coach-heading, .coach-example-toggle, .coach-log-row,
+.coach-review-options summary, .coach-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.coach-heading, .coach-log-row {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.coach-example-toggle {
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.coach-example-toggle:is(:hover, :focus-visible),
+.coach-review-options summary:is(:hover, :focus-visible) strong {
+  color: var(--ai);
+}
+
+.coach-example-toggle[aria-expanded=true] svg,
+.coach-review-options[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.coach-review-options {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.coach-review-options summary {
+  flex-wrap: wrap;
+  list-style: none;
+  cursor: pointer;
+  padding: 3px 0;
+}
+
+.coach-review-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.coach-review-options strong {
+  color: var(--text);
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+.coach-option-list {
+  margin-top: 6px;
+  padding: 0 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.coach-option {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  gap: 8px 16px;
+}
+
+.coach-option + .coach-option {
+  border-top: 1px solid var(--border);
+}
+
+.coach-option > :first-child {
+  flex: 1 1 410px;
+  overflow-wrap: anywhere;
+}
+
+.coach-option strong {
+  display: block;
+}
+
+.coach-option .so-seg {
+  max-width: 100%;
+}
+
+.coach-option .so-seg button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 6px 11px;
+}
+
+.coach-option .so-seg button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--ai) 13%, var(--panel));
+}
+
+.coach-log button:disabled,
+.coach-log-row .so-seg[aria-busy=true] span {
+  opacity: .6;
+  cursor: default;
+}
+
+.coach-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-log {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.coach-log-row .so-seg {
+  max-width: 100%;
+}
+
+.coach-log-row .so-seg button {
+  padding: 7px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.coach-log-row .so-seg button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--ai) 13%, var(--panel));
+}
+
+.coach-log-row .so-seg button:hover {
+  color: var(--text);
+}
+
+.coach-log-row .so-seg span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-log-meta {
+  flex: 1 1 360px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.coach-log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+}
+
+.coach-log-actions .so-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+}

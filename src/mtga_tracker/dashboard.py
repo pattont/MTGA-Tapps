@@ -45,7 +45,14 @@ from .draw_quality import (
     hypergeom_tail_at_most,
     is_land_row,
 )
-from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
+from .colors import (
+    _MANA_PIP_RE,
+    color_combo_label,
+    colors_from_label,
+    colors_in_name,
+    deck_color_evidence,
+    normalize_colors,
+)
 from .colors import score_deck_colors as _score_deck_colors
 from . import (
     deck_names_file,
@@ -1009,23 +1016,24 @@ def _compute_opponent_letters(
     """Opponent colour letters per game from the cards the opponent revealed
     and, for Brawl, their recorded commanders. One grouped pass per slice of
     games (a correlated subquery per row costs far more over a history)."""
-    revealed: Dict[str, str] = {}
+    revealed: Dict[str, List[str]] = collections.defaultdict(list)
     commander: Dict[str, str] = {}
     try:
+        cost = "c.mana_cost" if "mana_cost" in _table_columns(conn, "cards") else "NULL"
         for placeholders, chunk in _in_chunks(game_ids):
-            for game_id, letters in conn.execute(
+            for game_id, identity, mana_cost in conn.execute(
                 f"""
-                SELECT s.game_id,
-                       GROUP_CONCAT(CASE WHEN c.color_identity IS NOT NULL THEN c.color_identity || 'C' END, '')
+                SELECT s.game_id, c.color_identity, {cost}
                 FROM game_card_summary s
                 JOIN participants po ON po.id = s.participant_id AND po.role = 'opponent'
                 JOIN cards c ON c.id = s.card_id
                 WHERE s.game_id IN ({placeholders})
-                GROUP BY s.game_id
                 """,
                 chunk,
             ):
-                revealed[str(game_id)] = str(letters or "")
+                evidence = deck_color_evidence(identity, mana_cost)
+                if evidence is not None:
+                    revealed[str(game_id)].append(evidence + "C")
             for game_id, letters in conn.execute(
                 f"""
                 SELECT po.game_id,
@@ -1042,7 +1050,7 @@ def _compute_opponent_letters(
     except sqlite3.OperationalError:
         return {}
     return {
-        game_id: (revealed.get(game_id, ""), commander.get(game_id, ""))
+        game_id: ("".join(revealed.get(game_id, ())), commander.get(game_id, ""))
         for game_id in set(revealed) | set(commander)
     }
 
@@ -1073,9 +1081,10 @@ def _opponent_color_letters(
                 """,
                 (participant_id,),
             ).fetchone()[0]
+        cost = "c.mana_cost" if "mana_cost" in _table_columns(conn, "cards") else "NULL"
         rows = conn.execute(
-            """
-            SELECT c.color_identity
+            f"""
+            SELECT c.color_identity, {cost}
             FROM game_card_summary s
             JOIN cards c ON c.id = s.card_id
             WHERE s.game_id = ? AND s.participant_id = ?
@@ -1085,7 +1094,11 @@ def _opponent_color_letters(
         ).fetchall()
     except sqlite3.OperationalError:
         return ""
-    revealed_letters = "".join(str(row[0]) + "C" for row in rows)
+    revealed_letters = "".join(
+        letters + "C"
+        for identity, cost in rows
+        if (letters := deck_color_evidence(identity, cost)) is not None
+    )
     return _display_opponent_colors(raw_format, revealed_letters, commander_letters)
 
 
@@ -4172,13 +4185,6 @@ def dashboard_snapshot(
                     WHERE po.game_id = g.id AND po.role = 'opponent'
                   ) AS opponent_name,
                   (
-                    SELECT GROUP_CONCAT(CASE WHEN c.color_identity IS NOT NULL THEN c.color_identity || 'C' END, '')
-                    FROM game_card_summary s
-                    JOIN participants po ON po.id = s.participant_id AND po.role = 'opponent'
-                    JOIN cards c ON c.id = s.card_id
-                    WHERE s.game_id = g.id AND po.game_id = g.id
-                  ) AS opp_color_letters,
-                  (
                     SELECT GROUP_CONCAT(pc.card_name, ' & ')
                     FROM participant_commanders pc
                     WHERE pc.participant_id = p.id
@@ -4442,6 +4448,7 @@ def dashboard_snapshot(
         recent_deck_colors = _participant_deck_color_map(
             conn, (row.get("player_participant_id") for row in recent_rows)
         )
+        recent_letters = _opponent_letters(conn, (row["game_id"] for row in recent_rows))
         _attach_replay_availability(conn, recent_rows)
         for row in recent_rows:
             participant_id = row.pop("player_participant_id", None)
@@ -4475,7 +4482,7 @@ def dashboard_snapshot(
         )
         row["opp_colors"] = _display_opponent_colors(
             row.get("raw_format"),
-            row.pop("opp_color_letters", ""),
+            recent_letters.get(row["game_id"], ("", ""))[0],
             row.get("opponent_commander_colors"),
         )
         if "player_commander_colors" in row:
@@ -5005,13 +5012,6 @@ def deck_detail(
                   p.deck_size,
                   CASE p.went_first WHEN 1 THEN 'On the play' WHEN 0 THEN 'On the draw' ELSE NULL END AS play_draw,
                   (
-                    SELECT GROUP_CONCAT(CASE WHEN c.color_identity IS NOT NULL THEN c.color_identity || 'C' END, '')
-                    FROM game_card_summary s
-                    JOIN participants po ON po.id = s.participant_id AND po.role = 'opponent'
-                    JOIN cards c ON c.id = s.card_id
-                    WHERE s.game_id = g.id AND po.game_id = g.id
-                  ) AS opp_color_letters,
-                  (
                     SELECT GROUP_CONCAT(pc.card_name, ' & ')
                     FROM participant_commanders pc
                     WHERE pc.participant_id = p.id
@@ -5127,6 +5127,7 @@ def deck_detail(
             row["is_flood"] = quality["is_flood"]
             row["is_screw"] = quality["is_screw"]
             row["is_land_streak"] = quality["is_land_streak"]
+        recent_letters = _opponent_letters(conn, (row["game_id"] for row in recent_rows))
         _attach_replay_availability(conn, recent_rows)
 
     for row in recent_rows:
@@ -5135,7 +5136,7 @@ def deck_detail(
         )
         row["opp_colors"] = _display_opponent_colors(
             row.get("raw_format"),
-            row.pop("opp_color_letters", ""),
+            recent_letters.get(row["game_id"], ("", ""))[0],
             row.get("opponent_commander_colors"),
         )
         if "player_commander_colors" in row:
@@ -6170,6 +6171,10 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                     (game["match_id"],),
                 )
             )
+        if match_games and game.get("best_of") == 3:
+            from .match_context import add_details
+
+            add_details(conn, game, match_games)
         if len(match_games) < 2 and int(game.get("best_of") or 1) <= 1:
             match_games = []
         replay_states = _replay_availability(
@@ -6181,14 +6186,18 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
 
     annotation = game_annotation(db_path, game_id)
     opponent_payload = dict(opponent or {})
-    opponent_payload["colors"] = opponent_colors
-    opponent_payload["color_label"] = color_combo_label(opponent_colors)
     stored = (
         opponent_payload.get("deck_match"),
         opponent_payload.get("deck_match_source"),
         opponent_payload.get("deck_archetype"),
     )
     shown, shown_source = deck_names_games.shown_name(*stored, name_rules)
+    # The pips and the pencil must reopen on the player's choice. A generic
+    # "4c" name doesn't identify the four colours, so keep the observed set.
+    if shown_source in (deck_names_games.USER_SOURCE, deck_names_games.RENAMED_SOURCE):
+        opponent_colors = colors_from_label(shown) or opponent_colors
+    opponent_payload["colors"] = opponent_colors
+    opponent_payload["color_label"] = color_combo_label(opponent_colors)
     # The name Opponent Deck Type shows, and where it came from ("colors":
     # the colour label, None when no colour is known; "user": the player's;
     # "renamed": a rename rule's, with the automatic name it replaces).
@@ -6214,6 +6223,8 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     opponent_payload["matchup_name"] = (
         shown if opponent and shown is not None and pool is not None and pool != "brawl" else None
     )
+    if game.get("best_of") == 3 and opponent_payload["matchup_name"]:
+        opponent_payload["matchup_group"] = _deck_group(shown, shown_source)
     opponent_payload.setdefault("deck_match", None)
     opponent_payload.setdefault("deck_match_source", None)
     payload = {
@@ -8539,6 +8550,20 @@ SELECT
 """
 
 
+# Migration 54 keys every edit by outcome. The own rows already include side
+# and hidden in _FINGERPRINT_REVIEW_SIDES_SQL.
+_FINGERPRINT_INDEPENDENT_REASONS_SQL = """
+SELECT
+  (SELECT GROUP_CONCAT(COALESCE(origin, ''), char(31))
+   FROM (SELECT origin FROM review_reasons ORDER BY id)),
+  (SELECT GROUP_CONCAT(side || char(30) || builtin || char(30) || label || char(30)
+                       || hidden || char(30) || deleted, char(31))
+   FROM (SELECT * FROM review_builtin_reasons ORDER BY side, builtin)),
+  (SELECT GROUP_CONCAT(side || char(30) || from_key || char(30) || COALESCE(to_label, char(29)), char(31))
+   FROM (SELECT * FROM review_reason_renames ORDER BY side, from_key))
+"""
+
+
 # With migration 47 an own reason's side is part of it too.
 _FINGERPRINT_REVIEW_SIDES_SQL = _FINGERPRINT_REVIEW_SQL.replace(
     "label || char(30) || hidden, char(31))\n   FROM (SELECT label, hidden FROM",
@@ -8584,7 +8609,11 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
             )
             if review is not None and review_store.edits_ready(conn):
                 review = tuple(review) + tuple(
-                    conn.execute(_FINGERPRINT_REVIEW_EDITS_SQL).fetchone()
+                    conn.execute(
+                        _FINGERPRINT_INDEPENDENT_REASONS_SQL
+                        if review_store.independent(conn)
+                        else _FINGERPRINT_REVIEW_EDITS_SQL
+                    ).fetchone()
                 )
             bookmarks = (
                 conn.execute(replay_bookmarks.fingerprint_sql(conn)).fetchone()
@@ -9120,6 +9149,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
     #: Idle keep-alive connections release their thread after this long.
     timeout = 60
 
+    def _review_opener(self):
+        return getattr(getattr(self, "tracker_control", None), "reopen_review_callback", None)
+
+    def _reopen_game_review(self, payload):
+        from . import live_api
+
+        game_id = payload.get("game_id") if isinstance(payload, dict) else None
+        if not isinstance(game_id, str) or not game_id:
+            return 400, {"error": "A game is required."}
+        reopen = self._review_opener()
+        if not reopen:
+            return 409, {"error": "Open Tapps Tracker to review this game."}
+        live = live_api.build_live_payload(self.db_path, include_events=False)
+        if game_id != live_api.reviewable_game(live):
+            return 409, {"error": "This game is no longer on the scoreboard."}
+        reopen(game_id)
+        return 202, {"ok": True}
+
     def _conditional_json(self, body: bytes, etag: str, headers: Dict[str, str]) -> None:
         headers = {**headers, "ETag": etag}
         if self.headers.get("If-None-Match") == etag:
@@ -9172,7 +9219,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Any write invalidates every memoized read body, whatever the fingerprint
         # sees. Sideboard plans are the exception: no cached body reads them.
         if (
-            parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove")
+            parsed.path
+            not in ("/api/sideboard-plans", "/api/sideboard-plans/remove", "/api/live/review")
             # A delete's preview reads only.
             and parsed.path not in game_delete.PREVIEW_PATHS
             and not (
@@ -9615,7 +9663,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
-        if parsed.path in review_store.POST_PATHS:
+        if parsed.path in review_store.POST_PATHS or parsed.path == "/api/live/review":
             # The Review page's reasons and flags. Same guard as the other
             # writes: only the local dashboard, JSON only, at most 64 KB.
             origin = urlparse(self.headers.get("Origin") or "")
@@ -9646,13 +9694,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                handled = review_store.handle_post(parsed.path, payload, self.db_path)
+                if parsed.path == "/api/live/review":
+                    handled = self._reopen_game_review(payload)
+                else:
+                    handled = review_store.handle_post(parsed.path, payload, self.db_path)
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc()
                 handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
             status, body = handled or (404, {"error": "Unknown review action."})
-            # The write is committed: drop what was built before it.
-            clear_response_cache()
+            if parsed.path in review_store.POST_PATHS:
+                clear_response_cache()
             _send_bytes(
                 self,
                 status,
@@ -10049,9 +10100,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if request_path == "/api/live":
             from . import live_api
 
-            handled = live_api.handle_get(request_path, parse_qs(parsed.query), self.db_path)
+            query = parse_qs(parsed.query)
+            handled = live_api.handle_get(request_path, query, self.db_path)
             if handled is not None:
                 status, body = handled
+                if status == 200 and self._review_opener() and query.get("events", ["1"])[0] != "0":
+                    game_id = live_api.reviewable_game(body)
+                    if game_id:
+                        body["review_game_id"] = game_id
                 payload = json.dumps(body, separators=(",", ":")).encode("utf-8")
                 _send_bytes(
                     self,
@@ -10307,7 +10363,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             from .replay_builder import load_card_facts
 
             load_card_facts()
-            _send_bytes(self, 200, b"{}", "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            _send_bytes(
+                self, 200, b"{}", "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
             return
         if request_path == "/api/replay":
             self._send_replay(parsed)

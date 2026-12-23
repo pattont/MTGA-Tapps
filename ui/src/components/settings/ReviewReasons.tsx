@@ -57,7 +57,7 @@ type Open =
   | { kind: 'rename'; label: string; text: string }
   | { kind: 'pick'; label: string; target: string }
   | { kind: 'merge'; label: string; text: string; target: string; losses: number; wins: number; back: 'rename' | 'pick' | 'row' }
-  | { kind: 'delete'; label: string; detail: ReasonDetail | null };
+  | { kind: 'delete'; label: string; side: ReviewSide; detail: ReasonDetail | null };
 
 function message(reason: unknown, fallback: string): string {
   return reason instanceof Error && reason.message ? reason.message : fallback;
@@ -78,9 +78,11 @@ export function ReviewReasons() {
   const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ token: string; label: string; games: number } | null>(null);
+  const [undo, setUndo] = useState<{ token: string; label: string; games: number; side: ReviewSide } | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [adding, setAdding] = useState('');
+  const [drafts, setDrafts] = useState({ loss: '', win: '' });
+  const adding = drafts[side];
+  const setAdding = (text: string) => setDrafts((current) => ({ ...current, [side]: text }));
   const undoTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -118,7 +120,9 @@ export function ReviewReasons() {
   }
 
   function changeSide(next: ReviewSide) {
+    if (busy !== null || next === side) return;
     setSide(next);
+    setStatus(null);
     setFilter('all');
     setOpen(null);
     setError(null);
@@ -163,11 +167,11 @@ export function ReviewReasons() {
   }
 
   async function askDelete(reason: ReasonEntry) {
-    setOpen({ kind: 'delete', label: reason.label, detail: null });
+    setOpen({ kind: 'delete', label: reason.label, side, detail: null });
     setError(null);
     try {
       const detail = await fetchReasonDetail(reason.label, side);
-      setOpen((current) => (current?.kind === 'delete' && current.label === reason.label ? { ...current, detail } : current));
+      setOpen((current) => (current?.kind === 'delete' && current.side === side && current.label === reason.label ? { ...current, detail } : current));
     } catch (failure: unknown) {
       setOpen(null);
       setError(message(failure, `${reason.label} could not be read.`));
@@ -179,16 +183,16 @@ export function ReviewReasons() {
     if (!answer) return;
     setOpen(null);
     clearUndo();
-    setUndo({ token: answer.removed.undo, label: answer.removed.label, games: answer.removed.games });
+    setUndo({ side, token: answer.removed.undo, label: answer.removed.label, games: answer.removed.games });
     undoTimer.current = window.setTimeout(clearUndo, UNDO_VISIBLE_MS);
   }
 
   async function undoDelete() {
     if (!undo) return;
-    const { token, label } = undo;
+    const { token, label, side: deletedSide } = undo;
     clearUndo();
     const answer = await run(label, () => undoDeleteReason(token), `${label} was not put back.`);
-    if (answer) setStatus(`${answer.restored.label} is back, on the games it was on.`);
+    if (answer) setStatus(`${answer.restored.label} restored to ${deletedSide === 'win' ? 'wins' : 'losses'}.`);
   }
 
   async function add(event: FormEvent) {
@@ -204,7 +208,7 @@ export function ReviewReasons() {
     setFilter('all');
     setStatus(
       answer.created
-        ? `${answer.reason.label} added. It is shown on ${side === 'loss' ? 'losses' : 'wins'} and off on ${side === 'loss' ? 'wins' : 'losses'}.`
+        ? `${answer.reason.label} added to ${many}.`
         : `${answer.reason.label} is on the list, shown on ${side === 'loss' ? 'losses' : 'wins'}.`,
     );
   }
@@ -243,14 +247,15 @@ export function ReviewReasons() {
   const top = Math.max(1, ...listedOn(list.reasons, side).map((reason) => gamesOn(reason, side)));
   const deleted = deletedOn(list.reasons, side);
   const locked = !list.editable;
-  const full = list.own >= list.max_own;
+  const ownCount = listedOn(list.reasons, side).filter((reason) => reason.own).length;
+  const full = ownCount >= list.max_own;
 
   const groups = [
     { key: 'builtin', title: 'Built-in', note: '', rows: rows.filter((reason) => !reason.own) },
     {
       key: 'own',
       title: 'Yours',
-      note: 'Each is listed for losses and for wins: switch it on where you want it offered.',
+      note: `Changes here affect only ${many}.`,
       rows: rows.filter((reason) => reason.own),
     },
   ].filter((group) => group.rows.length);
@@ -383,7 +388,7 @@ export function ReviewReasons() {
                 if (event.key === 'Escape') setOpen(null);
               }}
             />
-            <button className="review-button review-button-gold" disabled={rowBusy} type="submit">
+            <button className="review-button review-button-primary" disabled={rowBusy} type="submit">
               {rowBusy ? 'Saving…' : 'Save'}
             </button>
             <button className="review-button review-button-ghost" type="button" onClick={() => setOpen(null)}>
@@ -435,7 +440,7 @@ export function ReviewReasons() {
                 ) : null;
               })}
             </select>
-            <button className="review-button review-button-gold" disabled={!mine.target} type="submit">
+            <button className="review-button review-button-primary" disabled={!mine.target} type="submit">
               Merge…
             </button>
             <button className="review-button review-button-ghost" type="button" onClick={() => setOpen(null)}>
@@ -448,7 +453,7 @@ export function ReviewReasons() {
           <div className="reason-panel reason-panel-ask" role="group" aria-label={`Merge ${reason.label} into ${mine.target}`}>
             <p>{mergeQuestion(reason.label, mine.target, mine.losses, mine.wins)}</p>
             <button
-              className="review-button review-button-gold"
+              className="review-button review-button-primary"
               disabled={rowBusy}
               type="button"
               onClick={() => void saveRename(reason, mine.text, true)}
@@ -506,6 +511,7 @@ export function ReviewReasons() {
             <button
               key={choice.value}
               aria-pressed={side === choice.value}
+              disabled={busy !== null}
               className={choice.value === 'win' ? 'review-result-wins' : 'review-result-losses'}
               type="button"
               onClick={() => changeSide(choice.value)}
@@ -595,12 +601,12 @@ export function ReviewReasons() {
               setError(null);
             }}
           />
-          <button className="review-button review-button-gold" disabled={locked || busy !== null || !adding.trim()} type="submit">
+          <button className="review-button review-button-primary" disabled={locked || busy !== null || !adding.trim()} type="submit">
             <Plus aria-hidden="true" />
             Add
           </button>
           <span className="reasons-add-count">
-            {full ? `You have ${list.max_own} reasons of your own, the most the list holds.` : `${list.own} of ${list.max_own} reasons of your own`}
+            {full ? `You have ${list.max_own} reasons of your own, the most the list holds.` : `${ownCount} of ${list.max_own} reasons of your own`}
           </span>
         </div>
       </form>
@@ -615,8 +621,7 @@ export function ReviewReasons() {
         <div aria-live="polite" className="reasons-status" role="status">
           {undo ? (
             <span className="reasons-undo">
-              Deleted {undo.label}
-              {undo.games ? ` from ${undo.games} ${undo.games === 1 ? 'game' : 'games'}` : ''}.
+              Deleted {undo.label} from {undo.games ? gamesText(undo.games, undo.side) : undo.side === 'win' ? 'wins' : 'losses'}.
               <button className="review-button" type="button" onClick={() => void undoDelete()}>
                 Undo
               </button>

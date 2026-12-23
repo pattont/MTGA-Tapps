@@ -17,6 +17,7 @@ export interface GameReportOptions {
   /** Every recorded game of the game's best-of-three match in one file (`<base>-match.pdf`); left out, the one game. */
   wholeMatch?: boolean;
   /** With `wholeMatch`: the other games' saved AI Coach answers, by game id. */
+  matchReview?: AiSavedReview | null;
   otherReviews?: Record<string, AiSavedReview>;
 }
 

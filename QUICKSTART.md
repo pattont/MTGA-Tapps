@@ -2,8 +2,8 @@
 
 Get Tapps Tracker running in a few minutes.
 
-> Choose **Feedback** beside Settings to [report a bug on GitHub](https://github.com/pattont/MTGA-Tapps/issues/new)
-> or [email a question or feature request](mailto:feedback@tappstracker.com).
+> Choose **Feedback** beside Stream Kit to [report a bug on GitHub](https://github.com/pattont/MTGA-Tapps/issues/new)
+> or [email a question or feature request](mailto:admin@tappsai.dev?subject=%5BTapps%20Tracker%5D%20Feedback).
 
 ## Prerequisites
 

@@ -285,7 +285,7 @@ function CaughtUpCard({
           </p>
           <div className="review-caught-row">
             {next ? (
-              <button className="review-button review-button-gold" type="button" onClick={() => go(reviewRouteHash({ ...route, days: next.days }))}>
+              <button className="review-button review-button-primary" type="button" onClick={() => go(reviewRouteHash({ ...route, days: next.days }))}>
                 {next.days ? `Look at the last ${next.label}` : 'Look at all your losses'}
               </button>
             ) : null}
@@ -328,7 +328,7 @@ function AgreeCards({ cards, onFilter }: { cards: ReturnType<typeof agreeCards>;
             </div>
             <p>{card.text}</p>
             {card.link && onFilter ? (
-              <button className="review-link-button review-link-gold" type="button" onClick={() => onFilter(card.link!.filter)}>
+              <button className="review-link-button review-link-primary" type="button" onClick={() => onFilter(card.link!.filter)}>
                 {card.link.label}
               </button>
             ) : null}

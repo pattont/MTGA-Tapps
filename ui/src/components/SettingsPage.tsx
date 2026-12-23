@@ -43,6 +43,7 @@ import { formatDateTime } from '../format';
 import { FeatureSwitch } from './FeatureSwitch';
 import { RestoreDefaults } from './RestoreDefaults';
 import { AiSettingsGroup } from './settings/AiSettings';
+import { SharingSettings } from './settings/SharingSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
 import { OverlayMinimizedChooser } from './settings/OverlayMinimized';
 import { ReviewReasons } from './settings/ReviewReasons';
@@ -860,10 +861,20 @@ export function SettingsPage({
         <Section
           id={REASONS_SECTION_ID}
           title="Review reasons"
-          description="The reasons you pick under What decided it? on a loss or a win. Rename, hide, delete or add any of them."
+          description="Wins and losses have separate lists. Changes apply only to the selected list, even when a name appears on both."
           headingAction={<ReviewReasonsHelpButton />}
         >
           <ReviewReasons />
+        </Section>
+      </SettingsGroup>
+
+      <SettingsGroup key={`sharing-${cardsKey}`} title="Sharing" columns={1}>
+        <Section
+          id="settings-sharing"
+          title="Share options"
+          description="Choose which tabs appear when you share a game or deck in this browser. YouTube is available for games only."
+        >
+          <SharingSettings />
         </Section>
       </SettingsGroup>
 

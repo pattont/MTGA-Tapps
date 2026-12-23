@@ -22,6 +22,7 @@ SECTION = "ai"
 DEFAULTS: Dict[str, Any] = {
     "enabled": True,
     "game_review": True,
+    "match_review": True,
     "sideboard_plan": True,
     "losses_review": True,
     "local_context_tokens": 4096,
@@ -30,11 +31,16 @@ DEFAULTS: Dict[str, Any] = {
     "monthly_limit_cents": None,
 }
 # No price switch: the master switch stops the price lookup (ai_prices).
-FEATURE_KEYS = {"game": "game_review", "sideboard": "sideboard_plan", "losses": "losses_review"}
+FEATURE_KEYS = {
+    "match": "match_review",
+    "game": "game_review",
+    "sideboard": "sideboard_plan",
+    "losses": "losses_review",
+}
 CONTEXT_CHOICES = (4096, 8192, 16384, 32768)
 TIMEOUT_CHOICES = (120, 300, 600, 1200)
 
-_BOOLEAN_KEYS = ("enabled", "game_review", "sideboard_plan", "losses_review")
+_BOOLEAN_KEYS = ("enabled", "match_review", "game_review", "sideboard_plan", "losses_review")
 _CHOICES = {"local_context_tokens": CONTEXT_CHOICES, "local_timeout_seconds": TIMEOUT_CHOICES}
 
 

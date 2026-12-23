@@ -84,7 +84,7 @@ export function BookmarkList({
 }
 
 /**
- * Game Detail's Bookmarks, in Your take: one line, "Bookmarks (8)", a
+ * Game Detail's Bookmarks, in Review: one line, "Bookmarks (8)", a
  * disclosure that opens the list (Open in replay, Remove with Undo for a few
  * seconds) under the fields at their width. Closed at first, open when the
  * page was opened back from a bookmark's replay. A one-line hint in its place

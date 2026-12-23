@@ -16,8 +16,12 @@ export function clipForTurn(stream: ReplayStream, seq: number): Clip | null {
 }
 
 /** A draft belongs to this loaded replay, independent of bookmarks and export jobs. */
-export function useReplayClip(stream: ReplayStream, clock: PlaybackClock) {
-  const [clip, setClip] = useState<Clip | null>(null);
+export function useReplayClip(stream: ReplayStream, clock: PlaybackClock, startWithClip = false) {
+  const [clip, setClip] = useState<Clip | null>(() =>
+    startWithClip && stream.events.length
+      ? { fromIndex: openingEndIndex(stream.events), toIndex: stream.events.length - 1 }
+      : null,
+  );
   const [editing, setEditing] = useState(false);
   const last = stream.events.length - 1;
   function select(range: Clip) {

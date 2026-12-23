@@ -77,6 +77,7 @@ export const payloads = {
   // The summary has been logged and the library not listed since.
   gap: { tracker:{state:'live',updated_at:'x',session_id:'s'}, state: { ...inGame, turn_number:10, log_gap:true }, head_to_head:{wins:1,losses:2} },
   plan: { tracker:{state:'idle',updated_at:'x',session_id:'s'}, state: { ...inGame, game_active:false, game_over:true }, head_to_head:{wins:2,losses:2}, today, sideboard_plan: plan },
+  planAi: { sideboard_plan: { ...plan, note:'Suggested by AI, 11/8/26. The sample is small. Keep burn for the last few points. On the play, pressure them early; on the draw, hold a threat back. Watch for: Temporary Lockdown; Get Lost; Sunfall.' } },
   planLast: { tracker:{state:'idle',updated_at:'x',session_id:'s'}, state: { ...inGame, game_active:false, deck_name:null, cards:[], library_size:0, deck_size:0 }, head_to_head:null, today, sideboard_plan: planLast },
   idle: { tracker:{state:'idle',updated_at:null,session_id:'s'}, state: { ...inGame, game_active:false, deck_name:null, cards:[], library_size:0, deck_size:0 }, head_to_head:null, today },
   // The bar: a long opponent deck name, a Mythic rank and a short library; and a day with no result yet.

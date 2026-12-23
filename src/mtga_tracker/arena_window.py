@@ -1,4 +1,4 @@
-"""Arena window placement for the desktop prompt. Run once on the Qt GUI thread."""
+"""Arena window placement for the desktop prompt. Qt GUI thread only."""
 
 from __future__ import annotations
 
@@ -29,6 +29,16 @@ def _logical_bounds(window: QRect, display: QRect, scale: float) -> QRect:
 
 def placement() -> tuple[QRect, QPoint]:
     """Usable screen and desired center, falling back if Arena can't be located."""
+    target = arena_placement()
+    if target:
+        return target
+    screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+    area = screen.availableGeometry()
+    return area, area.center()
+
+
+def arena_placement() -> Optional[tuple[QRect, QPoint]]:
+    """Return only a game position, so a late check never follows the mouse."""
     platform = QGuiApplication.platformName()
     try:
         window = None
@@ -54,9 +64,7 @@ def placement() -> tuple[QRect, QPoint]:
                 return target
     except Exception:
         logging.exception("Could not locate Arena's window")
-    screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-    area = screen.availableGeometry()
-    return area, area.center()
+    return None
 
 
 def centered(area: QRect, center: QPoint, size: QSize) -> QPoint:
@@ -134,8 +142,7 @@ class _Cocoa:
 
 
 def _mac_bounds() -> Optional[QRect]:
-    # As in overlay/src-tauri/src/arena.rs, use only owner PID, layer and
-    # geometry. No window titles, screenshots or Accessibility permission.
+    # No window titles, screenshots or Accessibility permission.
     mac = _Cocoa()
     pid = mac.arena_pid()
     if not pid:
@@ -149,12 +156,13 @@ def _mac_bounds() -> Optional[QRect]:
     owner = ptr.in_dll(cg, "kCGWindowOwnerPID")
     layer = ptr.in_dll(cg, "kCGWindowLayer")
     bounds = ptr.in_dll(cg, "kCGWindowBounds")
+    onscreen = ptr.in_dll(cg, "kCGWindowIsOnscreen")
     # Include other Spaces. A full-screen Arena can have no on-screen
     # entries while the tracker is on the desktop. Exclude desktop elements.
     windows = cg.CGWindowListCopyWindowInfo(16, 0)
     if not windows:
         return None
-    best = QRect()
+    candidates = []
     try:
         for i in range(mac.call(windows, b"count", ctypes.c_ulong)):
             row = mac.call(windows, b"objectAtIndex:", ptr, ctypes.c_ulong(i))
@@ -168,16 +176,52 @@ def _mac_bounds() -> Optional[QRect]:
             rect = (ctypes.c_double * 4)()
             if box and cg.CGRectMakeWithDictionaryRepresentation(box, rect):
                 candidate = QRect(*(round(value) for value in rect))
-                # Unity also owns narrow strips across multiple displays.
-                if candidate.height() >= 180 and _area(candidate) > _area(best):
-                    best = candidate
+                visible = mac.call(row, b"objectForKey:", ptr, onscreen)
+                candidates.append((candidate, mac.call(visible, b"boolValue", ctypes.c_bool)))
     finally:
         mac.call(windows, b"release", None)
-    return best if best.isValid() else None
+    return _mac_game_window(candidates)
 
 
-def show_over_fullscreen(dialog) -> None:
-    """Let the Qt tool panel share Arena's fullscreen Space without activating it."""
+def _mac_game_window(candidates) -> Optional[QRect]:
+    # Unity also owns menu strips on every display and a 500x500 helper.
+    # Prefer a visible game to a larger window left in a different Space.
+    games = [
+        (rect, visible)
+        for rect, visible in candidates
+        if rect.width() > 500 and rect.height() >= 180
+    ]
+    return max(games, key=lambda item: (item[1], _area(item[0])), default=(None, False))[0]
+
+
+class _NSPoint(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+def _configure_mac_panel(mac: _Cocoa, panel: int) -> None:
+    # Match overlay/src-tauri/src/lib.rs::raise_above_fullscreen. Qt.Tool
+    # already provides an NSPanel subclass, which handles keyboard input.
+    nonactivating_panel = 1 << 7
+    style = mac.call(panel, b"styleMask", ctypes.c_ulong)
+    if not style & nonactivating_panel:
+        mac.call(panel, b"setStyleMask:", None, ctypes.c_ulong(style | nonactivating_panel))
+    mac.call(panel, b"setHidesOnDeactivate:", None, ctypes.c_bool(False))
+    # CanJoinAllSpaces | Stationary | IgnoresCycle | FullScreenAuxiliary.
+    behavior = 1 | (1 << 4) | (1 << 6) | (1 << 8)
+    mac.call(panel, b"setCollectionBehavior:", None, ctypes.c_ulong(behavior))
+    # Qt's stays-on-top hint alone leaves the panel below full-screen Arena.
+    mac.cg.CGShieldingWindowLevel.argtypes = []
+    mac.cg.CGShieldingWindowLevel.restype = ctypes.c_int32
+    mac.call(panel, b"setLevel:", None, ctypes.c_long(mac.cg.CGShieldingWindowLevel()))
+
+
+def position_panel(dialog, top_left: QPoint, *, before_show: bool = False) -> None:
+    """Bind the panel to Arena before showing it and correct any native relocation."""
+    if before_show:
+        screen = QGuiApplication.screenAt(top_left)
+        if screen and dialog.screen() != screen:
+            dialog.setScreen(screen)
+    dialog.move(top_left)
     if QGuiApplication.platformName() != "cocoa":
         return
     try:
@@ -186,9 +230,14 @@ def show_over_fullscreen(dialog) -> None:
         panel = mac.call(int(dialog.winId()), b"window")
         if not panel:
             return
-        # CanJoinAllSpaces | FullScreenAuxiliary. Use an explicit mask since
-        # MoveToActiveSpace and FullScreenPrimary conflict with these flags.
-        mac.call(panel, b"setCollectionBehavior:", None, ctypes.c_ulong(1 | (1 << 8)))
-        mac.call(panel, b"orderFrontRegardless", None)
+        # Qt can reset the native style and level on every show, including resume.
+        _configure_mac_panel(mac, panel)
+        # AppKit can put the panel on another desktop while Qt still reports
+        # the requested position. Cocoa's origin is the primary display's bottom left.
+        height = QGuiApplication.primaryScreen().geometry().height()
+        point = _NSPoint(top_left.x(), height - top_left.y())
+        mac.call(panel, b"setFrameTopLeftPoint:", None, point)
+        if not before_show and dialog.isVisible():
+            mac.call(panel, b"orderFrontRegardless", None)
     except Exception:
         logging.exception("Could not position review over fullscreen Arena")

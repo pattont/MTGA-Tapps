@@ -1,12 +1,13 @@
 import { useId, useState } from 'react';
-import { Bookmark, Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
+import { Bookmark, Check, Eye, FileText, Pencil, Share2 } from 'lucide-react';
 import { bookmarkCountText } from '../bookmarks';
 import { commanderMatchup } from '../commanderNames';
+import { MatchResult } from './MatchContext';
 import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
 import { CommanderMatchup } from './CommanderMatchup';
-import { OwnReasonPicker, ReasonChips } from './ReasonChips';
+import { AddReasonButton, OwnReasonPicker, ReasonChips } from './ReasonChips';
 import type { ReasonOption, ReviewLoss } from './reviewApi';
 import { useReviewSelection } from './reviewSelection';
 import {
@@ -140,9 +141,11 @@ export function LossCard({
             {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
             {gameNumber}
           </p>
+          {loss.match && <MatchResult match={loss.match} current={loss.game_number} />}
         </div>
         <div className="review-card-when">
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
+          {loss.match?.review ? <span className="review-ai-badge">Match review</span> : null}
           {loss.has_second_opinion ? <span className="review-ai-badge">AI Coach</span> : null}
           {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} pending={loss.pending_bookmarks} /> : null}
         </div>
@@ -190,7 +193,7 @@ export function LossCard({
               onChange={(event) => setDraft(event.target.value)}
             />
             <div className="review-note-row">
-              <button className="review-button review-button-gold" disabled={noteBusy} type="button" onClick={() => void saveNote()}>
+              <button className="review-button review-button-primary" disabled={noteBusy} type="button" onClick={() => void saveNote()}>
                 {noteBusy ? 'Saving…' : 'Save note'}
               </button>
               <button
@@ -262,10 +265,7 @@ export function LossCard({
             </button>
           ) : null}
           {ready && !picking && !loss.nothing_to_learn ? (
-            <button className="review-chip review-chip-add" type="button" onClick={() => setPicking(true)}>
-              <Plus aria-hidden="true" />
-              Your own reason
-            </button>
+            <AddReasonButton wins={wins} onClick={() => setPicking(true)} />
           ) : null}
           {ready && !loss.nothing_to_learn && loss.reasons.length === 0 ? (
             <button

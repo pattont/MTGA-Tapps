@@ -42,7 +42,12 @@ export function DeckModal({ title, subtitle, busy, onClose, returnFocus, headerA
       className={['deck-manager-modal', wide ? 'deck-manager-modal-wide' : '', className ?? ''].filter(Boolean).join(' ')}
       aria-modal="true"
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+      onCancel={(event) => {
+        // React bubbles a nested dialog's native cancel to its parent.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
     >
       <div className="deck-manager-modal-heading">
         {subtitle ? (

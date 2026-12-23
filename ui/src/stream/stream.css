@@ -1250,6 +1250,7 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
 }
 
 .sko .note.warn {
+  text-wrap: balance;
   padding: 5px 6px;
   color: var(--accent-strong);
   line-height: 1.35;

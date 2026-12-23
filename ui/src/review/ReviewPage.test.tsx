@@ -344,13 +344,13 @@ describe('Review page: writes', () => {
     const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
     await screen.findByText('losses reviewed in the last 7 days');
-    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: /Your own reason/ }));
-    const box = screen.getByRole('combobox', { name: /Your own reason/ });
+    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: /Add loss reason/ }));
+    const box = screen.getByRole('combobox', { name: /Add loss reason/ });
     await user.type(box, 'rope');
     const options = within(screen.getByRole('listbox', { name: 'Reasons' })).getAllByRole('option').map((option) => option.textContent);
     expect(options[0]).toContain('Roper');
     expect(options[0]).toContain('switched off here');
-    expect(options.at(-1)).toContain('Add "rope" as a new reason');
+    expect(options.at(-1)).toContain('Add "rope" to losses');
     await user.keyboard('{Enter}');
     // A reason switched off here is shown again first, then picked on this game.
     await waitFor(() => expect(server.posts('/api/game/reasons')).toEqual([{ game_id: 'a2', reason: 'Roper', on: true }]));

@@ -673,8 +673,11 @@ def review_payload(
         options = review_store.reason_options(conn, side)
         # The tracker's suggestion, under the name the player gave the reason.
         suggest = review_store.suggestions(conn)
-        converted = review_edits.tags_converted(conn)
+        converted = review_edits.tags_converted(conn, side)
         rows = _loss_rows(conn, where, params, True, with_reasons=False, outcome=result)
+        from .match_context import add_review_context
+
+        add_review_context(conn, rows)
         by_id = {row["game_id"]: row for row in rows}
         current = _loss_facts(conn, where, params, result, listed=by_id)
         before = _loss_facts(conn, *before_where, result) if before_where else None

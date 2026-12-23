@@ -119,9 +119,9 @@ def test_more_than_six_moments_are_cut_to_six_and_three_takeaways():
     assert parsed.data["takeaways"] == ["a", "b", "c"]
 
 
-def test_json_with_nothing_usable_is_kept_as_plain_text():
+def test_json_with_nothing_usable_is_rejected():
     parsed = _parse('{"note": "nothing here"}')
-    assert parsed.status == "plain"
+    assert parsed is None
 
 
 # --- sideboard plans -------------------------------------------------------------
@@ -260,9 +260,9 @@ def test_a_card_on_both_sides_and_an_unseen_watch_card_are_dropped():
     ]
 
 
-def test_a_sideboard_reply_with_nothing_usable_is_plain():
+def test_a_sideboard_reply_with_nothing_usable_is_rejected():
     parsed = _parse_plan(json.dumps({"confidence": "low", "in": [], "out": []}))
-    assert parsed.status == "plain"
+    assert parsed is None
     assert _parse_plan("Bring in Torpor Orb, take out Salt Vampire.").status == "plain"
 
 
@@ -344,12 +344,61 @@ def test_a_pattern_kind_outside_the_list_has_none_and_limits_hold():
     assert "2 patterns past the first 5" in parsed.dropped
 
 
-def test_a_losses_reply_with_nothing_usable_is_plain():
+def test_a_losses_reply_with_nothing_usable_is_rejected():
     parsed = parse_reply('{"patterns": []}', "losses", letters=LETTERS)
-    assert parsed.status == "plain"
+    assert parsed is None
 
 
 def test_unfinished_object_is_never_plain_but_mana_symbols_are():
     assert _parse('Here is my review:\n```json\n{"moments":[{"turn":1}') is None
     assert _parse('{"verdict": "Lost on turn') is None
     assert _parse("{2}{R} would have been enough.").status == "plain"
+
+
+def test_moment_must_match_this_turn_and_uses_recorded_lands():
+    moment = dict(
+        turn=1,
+        card="Looter",
+        title="Strong one-land opening",
+        alternative="Wait",
+        tradeoff="Less pressure",
+    )
+    raw = json.dumps(dict(verdict="Close", moments=[moment, dict(moment, turn=2)]))
+    result = parse_reply(
+        raw,
+        "game",
+        known_cards={"Looter"},
+        total_turns=2,
+        anchors={1: [("Replay: [Looter] moved", 42)], 2: [("[Other] cast", 44)]},
+        kept_lands=2,
+    )
+    assert len(result.data["moments"]) == 1 and result.dropped
+    saved = result.data["moments"][0]
+    assert saved["title"] == "Opening hand · 2 lands"
+    assert saved["observations"] == ["[Looter] moved"] and saved["row_id"] == 42
+    assert saved["alternative"] == "Wait" and saved["tradeoff"] == "Less pressure"
+
+
+def test_sideboard_variants_are_checked_independently():
+    variant = json.loads(_plan())
+    parsed = _parse_plan(
+        _plan(on_draw=variant, on_play={**variant, "in": [{"card": "Unknown", "count": 1}]})
+    )
+    assert parsed.data["on_draw"]["in_total"] == 2
+    assert parsed.data["on_play"]["in_total"] == 0 and parsed.data["on_play"]["dropped"]
+
+
+def test_metric_patterns_need_two_supporting_letters():
+    pattern = dict(title="Flood", metric="flood", games=["A", "B", "C"])
+    raw = json.dumps(dict(summary="Review", patterns=[pattern]))
+    for games in (["A"], ["A", "C"]):
+        result = parse_reply(
+            raw, "losses", letters=["A", "B", "C"], metrics={"flood": dict(letters=games)}
+        )
+        assert [p["games"] for p in result.data["patterns"]] == ([games] if len(games) > 1 else [])
+
+
+def test_empty_play_draw_variants_do_not_make_a_match_review():
+    scope = {"checks": {}, "decklist": {"main": [], "sideboard": []}}
+    raw = json.dumps({"plan": {"on_play": {}, "on_draw": {"in": [], "out": []}}})
+    assert parse_reply(raw, "match", match_scope=scope) is None

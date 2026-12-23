@@ -209,6 +209,11 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
         <input type="checkbox" checked={settings.showBookmarkIcon}
           onChange={(event) => onChange({ ...settings, showBookmarkIcon: event.currentTarget.checked })} />
       </label>
+      <label class="r" title="Open saved plans or previous swaps while sideboarding.">
+        <span>Sideboard popup (Bo3)</span>
+        <input type="checkbox" checked={settings.sideboardPopup}
+          onChange={(event) => onChange({ ...settings, sideboardPopup: event.currentTarget.checked })} />
+      </label>
       {settings.opponentPanel && (
         <label class="r">
           <span>Previous opponent games (Bo3)</span>

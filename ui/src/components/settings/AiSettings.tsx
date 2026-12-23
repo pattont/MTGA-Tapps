@@ -61,6 +61,8 @@ export function AiSettingsGroup({
   const [deckAiBusy, setDeckAiBusy] = useState(false);
   const [deckAiError, setDeckAiError] = useState<string | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [matchBusy,setMatchBusy]=useState(false);
+  const [matchError,setMatchError]=useState<string|null>(null);
   const [gameBusy, setGameBusy] = useState(false);
   const [gameError, setGameError] = useState<string | null>(null);
   const [sideboardBusy, setSideboardBusy] = useState(false);
@@ -91,7 +93,7 @@ export function AiSettingsGroup({
   }
 
   async function deleteReviews(
-    kind: 'game' | 'sideboard' | 'losses',
+    kind: 'match' | 'game' | 'sideboard' | 'losses',
     setBusy: (busy: boolean) => void,
     setError: (error: string | null) => void,
   ) {
@@ -337,6 +339,36 @@ export function AiSettingsGroup({
               </AiCard>
             ) : null}
             {ai ? (
+              <AiCard off={off} label="Match review">
+                <Section
+                  id="settings-match-review"
+                  title="Match review"
+                  badge={
+                    <FeatureSwitch
+                      busy={matchBusy}
+                      checked={ai.match_review ?? true}
+                      disabled={off}
+                      label="Match review"
+                      onChange={(next) => void changeAi({ match_review: next }, setMatchBusy, setMatchError)}
+                    />
+                  }
+                  description="Review a finished Best-of-3 together, including your sideboard decisions."
+                >
+                  {off ? <AiOffNote /> : null}
+                  <div className="settings-ai-card-body" inert={off}>
+                    <ReviewDetails
+                      ai={ai}
+                      busy={matchBusy}
+                      error={matchError}
+                      kind="match"
+                      provider={provider}
+                      onDelete={() => void deleteReviews('match', setMatchBusy, setMatchError)}
+                    />
+                  </div>
+                </Section>
+              </AiCard>
+            ) : null}
+            {ai ? (
               <AiCard off={off} label="Sideboard plan">
                 <Section
                   id="settings-sideboard-plan"
@@ -484,6 +516,7 @@ function AiMasterBody({
 
 /** What each review card says about its saved answers. */
 const REVIEW_WORDS = {
+  match: {one:'match review',many:'match reviews'},
   game: { one: 'game review', many: 'game reviews' },
   sideboard: { one: 'suggested plan', many: 'suggested plans' },
   losses: { one: 'losses review', many: 'losses reviews' },
@@ -498,7 +531,7 @@ function ReviewDetails({
   onDelete,
 }: {
   ai: AiSettings;
-  kind: 'game' | 'sideboard' | 'losses';
+  kind: 'match' | 'game' | 'sideboard' | 'losses';
   provider: DeckAiProviderSettings | undefined;
   busy: boolean;
   error: string | null;
@@ -509,26 +542,28 @@ function ReviewDetails({
   const saved = ai.review_counts ? (ai.review_counts[kind] ?? 0) : null;
   const month = ai.usage_month?.ready ? (ai.usage_month.by_kind[kind] ?? 0) : null;
   const cost = ai.usage_month?.cost_by_kind?.[kind];
-  const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
+  const where = provider?.local ? `to your configured ${localServerName(provider.label)} server` : 'to your AI provider';
   return (
     <div className="feature-body">
       <p className="feature-text">
         {kind === 'game' ? (
           <>
             Only when you click Ask the AI Coach on a game&apos;s page: one request {where}, with the game&apos;s log,
-            its size and cost shown first. Never your name or your opponent&apos;s.
+            replay evidence when available and any text you choose to include. Preview the request and cost first.
           </>
+        ) : kind === 'match' ? (
+          <>One request {where} per click. Check the estimate and preview first. With Sideboard plan on, Coach can compare your saved swaps and suggest a plan using matchup history.</>
         ) : kind === 'losses' ? (
           <>
             Only when you click Ask the AI Coach under a deck&apos;s Matchups, or on a matchup page with your deck:
             one request {where}, with a short summary of each of your last 5, 10 or 20 losses with it, its size and cost
-            shown first. Never your name or your opponents&apos;.
+            shown first. The comparison uses aggregate figures from wins.
           </>
         ) : (
           <>
             Only when you click Suggest a plan on a matchup&apos;s Sideboard guide: one request {where}, with your list,
             the cards they showed and your earlier swaps, its size and cost shown first. It never saves a plan for you:
-            Use as my plan does. Never your name or your opponent&apos;s.
+            Use as my plan does. Check personal details before sending.
           </>
         )}
       </p>
@@ -605,7 +640,7 @@ function DeckAiDetails({
 }) {
   const names = month?.ready ? (month.by_kind.deck_name ?? 0) : null;
   const cost = month?.cost_by_kind?.deck_name;
-  const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
+  const where = provider?.local ? `to your configured ${localServerName(provider.label)} server` : 'to your AI provider';
   return (
     <div className="feature-body">
       <p className="feature-text">

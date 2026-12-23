@@ -51,7 +51,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple, Op
 #: Bump when a stored value's computation changes (see the module docstring;
 #: tests/test_game_derived.py fails when the draw-quality output changes
 #: without it).
-RULES_VERSION = 2
+RULES_VERSION = 3
 #: Games computed and written per transaction by the background pass.
 BATCH = 500
 TABLE = "game_derived"

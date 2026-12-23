@@ -43,7 +43,13 @@ from . import (
     replay_bookmarks,
     sideboard_plans,
 )
-from .colors import BASIC_LAND_COLORS, color_combo_label, colors_from_label
+from .colors import (
+    BASIC_LAND_COLORS,
+    color_combo_label,
+    colors_from_label,
+    colors_in_name,
+    deck_color_evidence,
+)
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool, normalize_match_format
 from .opponent_history import opponent_history
@@ -199,16 +205,17 @@ DAY_WHERE = "g.started_at >= ? AND g.started_at < ?"
 
 
 def _seat_colors(conn: sqlite3.Connection, game_id: Optional[str]) -> Dict[str, str]:
-    """WUBRG colors revealed so far this game, per role, from the color
-    identity of cards each side has played (fills in live as cards hit the
-    board)."""
+    """Deck colors supported by the cards each side has played."""
     out = {"player": "", "opponent": ""}
     if not game_id:
         return out
+    from .dashboard import _table_columns
+
     try:
+        cost = "c.mana_cost" if "mana_cost" in _table_columns(conn, "cards") else "NULL"
         rows = conn.execute(
-            """
-            SELECT p.role, c.color_identity
+            f"""
+            SELECT p.role, c.color_identity, {cost}
             FROM game_card_summary s
             JOIN participants p ON p.id = s.participant_id
             LEFT JOIN cards c ON c.id = s.card_id
@@ -220,12 +227,13 @@ def _seat_colors(conn: sqlite3.Connection, game_id: Optional[str]) -> Dict[str, 
         return out
     seen: Dict[str, set] = {"player": set(), "opponent": set()}
     known: Dict[str, bool] = {"player": False, "opponent": False}
-    for role, identity in rows:
+    for role, identity, mana_cost in rows:
+        identity = deck_color_evidence(identity, mana_cost)
         if role not in seen:
             continue
         if identity is not None:
-            # '' is a KNOWN colorless card (Eldrazi, artifacts) — only NULL
-            # means the card's identity is unknown.
+            # An empty identity is known colorless. Unknown or flexible
+            # colors leave the seat undecided.
             known[role] = True
         for letter in str(identity or ""):
             if letter in "WUBRG":
@@ -748,13 +756,13 @@ ARCHETYPE_GUESS_MIN_MATCHES = 2
 
 
 def _archetype_contradicts_colors(archetype: str, table_colors: set) -> bool:
-    """True when the archetype's colour word cannot contain the colours the
-    opponent has already shown (a "Mono-Red" guess after a Forest). Names
-    without a recognised colour word never contradict."""
+    """A history guess must match the colors supported on the table.
+    Otherwise old games can reintroduce an unsupported hybrid color.
+    Names without a recognized color word never contradict."""
     letters = colors_from_label(archetype)
     if not letters or letters == "C":
         return False
-    return not table_colors <= set(letters)
+    return table_colors != set(letters)
 
 
 def _card_base(name: Any) -> str:
@@ -946,7 +954,7 @@ def _live_match(
     """The deck-names file's name for the opponent's deck from the cards seen
     so far (the live row's `opponent_cards`), as `deck_names_games` names a
     finished game: the nonland cards (lands dropped through the `cards`
-    table), their colour identity, or in Brawl the commanders', and each
+    table), their deck colour evidence, or in Brawl the commanders' identity, and each
     card's `CardInfo`. A game in progress belongs to the open period: its
     start, or now when the row has none.
 
@@ -1286,6 +1294,28 @@ def build_live_payload(
     }
 
 
+def reviewable_game(body: Dict[str, Any]) -> Optional[str]:
+    """Only the previous win or loss still on this session's scoreboard."""
+    now = body.get("now") or {}
+    if body["tracker"]["state"] != "idle" or not now.get("last_game_frozen"):
+        return None
+    for game in body["games"]:
+        if game["id"] == now.get("game_id") and game["outcome"] in ("win", "loss"):
+            return game["id"]
+    return None
+
+
+def _saved_opponent_name(conn, game_id, rules):
+    if not game_id or not deck_names_games.columns_ready(conn):
+        return None
+    row = conn.execute(
+        "SELECT deck_match, deck_match_source, deck_archetype FROM participants "
+        "WHERE game_id = ? AND role = 'opponent'",
+        (game_id,),
+    ).fetchone()
+    return deck_names_games.shown_name(*row, rules)[0] if row else None
+
+
 def _live_body(
     conn: sqlite3.Connection,
     db_uri: str,
@@ -1334,7 +1364,16 @@ def _live_body(
             colors = _seat_colors(conn, feed_game_id)
         # The player's rename rules apply to the live names too (kept in
         # memory: no query per poll).
-        rules = deck_name_edits.cached_renames(conn, db_uri) if status.get("in_game") else {}
+        rules = (
+            deck_name_edits.cached_renames(conn, db_uri) if status.get("in_game") or frozen else {}
+        )
+        # The snapshot predates manual edits and the final deck identification.
+        # Re-read the saved name on a commit, retaining live evidence as fallback.
+        saved_name = None
+        if frozen and deck_pool(source.get("format")) not in (None, "brawl"):
+            saved_name = _saved_opponent_name(conn, feed_game_id, rules)
+            colors["opponent"] = colors_in_name(saved_name) or colors["opponent"]
+        estimate = not saved_name and (status.get("in_game") or frozen)
         # The opponent widget reads only public counts from the same live or
         # frozen snapshot as its card list. Never copy the player's library.
         zones = (_json_value(source.get("overlay_json"), dict) or {}).get("opponent_zones")
@@ -1348,6 +1387,7 @@ def _live_body(
             **({"opponent_zones": public_counts} if public_counts else {}),
             "player_colors": colors["player"],
             "opponent_colors": colors["opponent"],
+            **({"opponent_deck": saved_name} if saved_name else {}),
             "in_game": bool(status.get("in_game")),
             "last_game_frozen": frozen is not None,
             "match_id": source.get("match_id"),
@@ -1406,30 +1446,30 @@ def _live_body(
                 _renamed_guess(
                     _archetype_guess(
                         conn,
-                        status.get("opponent_cards"),
+                        source.get("opponent_cards"),
                         feed_game_id,
-                        source.get("opponent_colors"),
+                        colors["opponent"],
+                        cache_scope=db_uri if frozen else None,
                     ),
                     rules,
                 )
-                if status.get("in_game")
+                if estimate
                 else None
             ),
-            # The deck-names file's name from the cards seen so far, during a
-            # game like the guess above (the page picks between the two).
+            # The page picks between a file match and the history guess.
             "deck_match": (
                 _deck_match_payload(
                     _live_match(
                         conn,
-                        status.get("opponent_cards"),
-                        status.get("format"),
-                        _json_list(status.get("opponent_commanders")),
-                        status.get("game_started_at"),
+                        source.get("opponent_cards"),
+                        source.get("format"),
+                        _json_list(source.get("opponent_commanders")),
+                        source.get("game_started_at"),
                         cache_scope=db_uri,
                     ),
                     rules,
                 )
-                if status.get("in_game")
+                if estimate
                 else None
             ),
         }
@@ -1942,8 +1982,7 @@ def _overlay_sideboard_plan(
     opponent: Optional[Dict[str, Any]],
     cache_scope: str,
 ) -> Optional[Dict[str, Any]]:
-    """Between the games of a Best-of-3 match, what the deck panel shows in
-    place of the library: the saved sideboard plan for the deck being played
+    """The Best-of-3 popup and Stream Kit share the saved plan for the deck being played
     against the opponent deck's group (``sideboard_plans``), or with none the
     swaps of the last finished match against it (``_last_match_swaps``).
     None during a game, in Bo1, limited or Brawl, once the match is over by
@@ -2110,9 +2149,16 @@ def build_overlay_payload(
                 "deck": _today_deck_record(conn, day, game.get("deck_name")),
             }
         opponent = _overlay_opponent(conn, status, state, session_id, db_uri)
-        sideboard_plan = _overlay_sideboard_plan(
-            conn, db_path, status, session_id, opponent, db_uri
-        )
+        sideboard_plan = None
+        # Older trackers have no editor signal. Keep their inline view.
+        if state is None or "sideboarding" not in state or (
+            status
+            and state["sideboarding"]
+            and state["sideboarding"] == (_frozen_game(status, session_id) or {}).get("game_id")
+        ):
+            sideboard_plan = _overlay_sideboard_plan(
+                conn, db_path, status, session_id, opponent, db_uri
+            )
     tracker_state = _tracker_state(status, now)
     active_id = replay_bookmarks.active_game(status, tracker_state)
     if tracker_state == "offline":
@@ -2137,8 +2183,7 @@ def build_overlay_payload(
         "today": today,
         "opponent": opponent,
         "draw_quality": draw_quality,
-        # Between the games of a Bo3: the plan the deck panel shows in place
-        # of the library (``_overlay_sideboard_plan``).
+        # The desktop popup and the inline Stream Kit view share one plan.
         "sideboard_plan": sideboard_plan,
     }
 

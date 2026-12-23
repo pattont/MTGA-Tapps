@@ -9,7 +9,7 @@
 import type { ReactNode } from 'react';
 import { Text, View } from '@react-pdf/renderer';
 import { CONTENT_W } from './layout';
-import { confidenceWord, toneOf, type GameReviewRow, type ReviewAssessment, type ReviewMomentRow } from './review';
+import { toneOf, type GameReviewRow, type ReviewAssessment, type ReviewMomentRow } from './review';
 import type { ReportTheme } from './theme';
 
 /** The small "AI" pill every AI answer carries. */
@@ -102,25 +102,17 @@ export function Card({
   );
 }
 
-const CONFIDENCE_SHARE: Record<string, number> = { high: 0.9, medium: 0.6, low: 0.3 };
-
-/** The short version: the verdict, the confidence meter and the count of moments. */
 export function VerdictCard({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
   if (!row.verdict) return null;
-  const confidence = confidenceWord(row.confidence);
+
   const moments = row.moments.length;
-  const meta = [confidence, moments ? `${moments} key ${moments === 1 ? 'moment' : 'moments'}` : null].filter(Boolean);
+  const meta = [row.coverage, moments ? `${moments} key ${moments === 1 ? 'moment' : 'moments'}` : null].filter(Boolean);
   return (
     <Card t={t} accent={t.ai} fill={t.aiTint} border={t.aiBorder}>
       <Kicker color={t.ai}>THE SHORT VERSION</Kicker>
       <Text style={{ fontSize: 12, fontWeight: 700, color: t.text, lineHeight: 1.35, marginTop: 4 }}>{row.verdict}</Text>
       {meta.length ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 7 }}>
-          {row.confidence ? (
-            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: t.border, marginRight: 6 }}>
-              <View style={{ width: 40 * (CONFIDENCE_SHARE[row.confidence] ?? 0.3), height: 4, borderRadius: 2, backgroundColor: t.ai }} />
-            </View>
-          ) : null}
           <Text style={{ fontSize: 8, color: t.muted }}>{meta.join('  ·  ')}</Text>
         </View>
       ) : null}
@@ -141,7 +133,7 @@ export function QuestionCard({ t, row }: { t: ReportTheme; row: GameReviewRow })
           <View style={{ height: 0.75, backgroundColor: t.rowLine, marginVertical: 7 }} />
           <Kicker color={t.ai}>THE ANSWER</Kicker>
           <Text style={{ fontSize: 9, color: row.answer ? t.text : t.muted, lineHeight: 1.45, marginTop: 3 }}>
-            {row.answer ?? 'The model did not answer the question directly; see the moments below.'}
+            {row.answer ?? 'The review didn’t address this question directly.'}
           </Text>
         </>
       ) : null}
@@ -252,32 +244,30 @@ export function TakeawaysCard({ t, items, width }: { t: ReportTheme; items: stri
   );
 }
 
-/** What it could not see: the model's own words, the standing limits, and what the checks left out. */
-export function LimitsCard({ t, row, standing, width }: { t: ReportTheme; row: GameReviewRow; standing: string; width?: number }) {
+/** Print the same game-specific notes as the dashboard, only when present. */
+function ReviewNotes({ t, row, width }: { t: ReportTheme; row: GameReviewRow; width?: number }) {
   return (
     <Card t={t} width={width}>
-      <Kicker color={t.muted}>WHAT IT COULD NOT SEE</Kicker>
+      <Kicker color={t.muted}>REVIEW NOTES</Kicker>
       {row.limits ? <Text style={{ fontSize: 9, color: t.text, lineHeight: 1.4, marginTop: 5 }}>{row.limits}</Text> : null}
-      <Text style={{ fontSize: 8.5, color: t.muted, lineHeight: 1.4, marginTop: 5 }}>{standing}</Text>
-      {row.dropped.length ? (
-        <Text style={{ fontSize: 8, color: t.subtle, lineHeight: 1.4, marginTop: 5 }}>
-          <Text style={{ fontWeight: 700 }}>Left out of this answer: </Text>
-          {`${row.dropped.join('; ')}.`}
+      {row.dropped.length > 0 && (
+        <Text style={{ fontSize: 8, color: t.muted, lineHeight: 1.4, marginTop: 5 }}>
+          <Text style={{ fontWeight: 700 }}>Omitted from the review</Text>
+          {row.dropped.map((reason) => '\n• ' + reason).join('')}
         </Text>
-      ) : null}
+      )}
     </Card>
   );
 }
 
-/** Takeaways and limits side by side; limits alone across the page when there are no takeaways. */
-export function TakeawaysAndLimits({ t, row, standing }: { t: ReportTheme; row: GameReviewRow; standing: string }) {
-  const gap = 10;
-  const half = (CONTENT_W - gap) / 2;
-  if (!row.takeaways.length) return <LimitsCard t={t} row={row} standing={standing} />;
+export function TakeawaysAndLimits({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
+  if (!row.limits && !row.dropped.length) return <TakeawaysCard t={t} items={row.takeaways} />;
+  if (!row.takeaways.length) return <ReviewNotes t={t} row={row} />;
+  const half = (CONTENT_W - 10) / 2;
   return (
     <View wrap={false} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'stretch' }}>
       <TakeawaysCard t={t} items={row.takeaways} width={half} />
-      <LimitsCard t={t} row={row} standing={standing} width={half} />
+      <ReviewNotes t={t} row={row} width={half} />
     </View>
   );
 }

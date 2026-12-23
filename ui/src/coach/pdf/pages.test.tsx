@@ -131,7 +131,7 @@ describe('deck report pages', () => {
     expect(pages[0]).toContain('An AI opinion from the game log, gpt-6-luna, 1 Dec 2026');
     expect(pages[0]).toContain('You lost the race on turn 6.');
     expect(pages[2]).toContain('AI Coach');
-    expect(pages[2]).toContain('An opinion written from the game log, not a ruling');
+    expect(pages[2]).not.toContain('not a ruling');
     // The game report's drawing of a review (share/pdf/reviewParts): turn chip, title, tag, takeaways.
     expect(pages[2]).toContain('T61.  The raceMISTAKEThey attacked for 5.');
     expect(pages[2]).toContain('TAKE AWAY1Block earlier.');
@@ -162,7 +162,7 @@ describe('deck report pages', () => {
     expect(pages[0]).toContain('AIYour 2 newest losses of 19, read together');
     expect(pages[0]).toContain('Control decks outlast you.');
     expect(pages[2]).toContain('An AI opinion from game summaries, gpt-6-luna, 1 Dec 2026');
-    expect(pages[2]).toContain('the losses review from a short summary of each loss');
+    expect(pages[2]).toContain('An AI opinion from game summaries');
     expect(pages[2]).toContain('A BFull life, no way through  MATCHUP');
     expect(pages[2]).toContain('1. Watch game A in the replay.');
     expect(pages[2]).toContain('A  23 Nov · vs Selesnya Counters · turn 8');

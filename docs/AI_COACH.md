@@ -6,31 +6,39 @@ built. The one piece of work left, testing local models, is listed at the end
 ([Local-model validation: not run yet](#local-model-validation-not-run-yet)) and tracked
 in [the plans index](plans/INDEX.md).
 
-## The four parts
+## Coach reviews and reports
+
+- **[Match review](#best-of-3-match-review).** Review a finished Best-of-3 from any of its games.
 
 - **Game review.** An AI opinion on one finished game, a win or a loss. It lives in Game
-  Detail's **AI Coach & Notes** section (the sidebar's **Coaching**), just above the
-  Timeline: one column at one width, the **AI Coach** part first, then a rule and **Your
-  take** (what decided it, your note, and the game's bookmarks folded into one
-  **Bookmarks (N)** line that opens their list). There is one text box, your note
-  ("What do you think happened? The AI Coach reads this when you ask."): **✦ Ask the AI
-  Coach** saves the note if it changed, then sends its words as the question when they
-  are at most 600 characters (a longer or empty note goes as your note alone, with no
-  question). The estimate and **What is sent** use the same rule, so the size and cost
-  shown are the ones charged. A saved answer shows the short version with its confidence,
-  the answer to what you wrote (under **You wrote**) and the takeaways, each with **Add to
-  my note** (it adds the takeaway on a line of its own at the end of your note and saves
-  it; never twice, never past the note's 4,000 characters). **Show the full answer** opens
-  the rest, remembered in the browser (`tapps.aiCoach.fullAnswer`): Key moments (the life
-  race and one card per moment, each with **Show in timeline** and **Replay turn N**) or
-  Written, what it could not see, and earlier answers. **Ask again** with its cost line
-  stays outside the fold. The note saves on its own (when the box loses focus
+  Detail's **AI Coach and Review** section (the sidebar's **Coach & Review**), just above the
+  Timeline. The **AI Coach** appears first, followed by **Review**
+  (what decided it, your note, and the game's bookmarks folded into one
+  **Bookmarks (N)** line that opens their list). Write a question of up to 600 characters or
+  choose one under **Example questions**. You can edit it before asking. The examples ask
+  the coach to judge a play using only the cards and information you had seen by that
+  point in the turn. The coach still receives the game log, including later turns.
+  A blank question asks for a general review. **Example questions** and
+  **Review options** start closed in both views. Review options summarizes
+  the current choices. **Notes and reasons** starts on **Private**. Choose
+  **Share** to add the game note and selected win or loss reasons.
+  **Replay bookmarks** starts **Off**. **Turns only** identifies marked turns
+  for the Coach to focus on. **Turns + notes** also shares bookmark text.
+  **What is sent** previews both messages. A failed note save blocks both preview and send.
+  The answer leads with your question when present, then a verdict with evidence coverage,
+  decision links and a takeaway. **Add to my note** appends a takeaway once, up to the
+  note's 4,000 character limit. When a review has key moments, **Show the full answer** opens
+  additional takeaways and the Key moments and Written views. Otherwise all takeaways
+  appear together. **Review notes** holds any game-specific caveat and reasons for
+  omitted moments. **Earlier answers** opens the saved history separately.
+  Select a life chart marker to focus the moment. **View evidence** shows matching log lines and recorded observations.
+  The note saves on its own (when the box loses focus
   with a change, before asking, when a takeaway is added, and as the page is left), with a
   quiet "Saved" under it; there is no Save button. With AI or Game review off the
-  section is **Notes & Reasons** with Your take alone.
+  section is **Notes & Reasons** without a separate **Review** heading.
   Replay shows the newest saved review's key moments as blue markers above
   the timeline while Game review is on. Hover or focus for a preview of
-  the advice, and click to jump to the start of the turn. Moments on the
+  the advice, and click to jump to a matching event or the start of the turn. Moments on the
   same turn share a marker. Replay Options remembers whether to show them
   in this browser. They stay out of exported videos. Replay reads the saved
   answer locally and never asks a provider for a review.
@@ -53,10 +61,55 @@ in [the plans index](plans/INDEX.md).
   on a page of its own when the game has one (see
   [The game report](#the-game-report)).
 
-The three AI parts use the provider set up in Settings → AI → **AI provider**: your own key
+The four Coach reviews use the provider set up in Settings → AI → **AI provider**: your own key
 (OpenAI, Anthropic, Google or xAI) or a model on your computer (Ollama or LM Studio).
 There is no Tapps server and no account: each request goes from this computer to the
 provider you picked, and only when you click.
+
+## Best-of-3 match review
+
+**Entire match** opens by default in Game Detail and Review → Game details
+when the match has a result and at least two consecutive completed games
+starting at Game 1. **This game** keeps its own question and saved answers.
+A single game or an incomplete record uses game review. Each scope has its
+own Settings → AI switch. Viewing, switching and exporting never ask a provider.
+
+**Full log** is selected each time you open the match. It includes the
+submitted lists, swaps, openers, draws, mana, public actions, outcomes,
+replay observations and available shared card rules. Both log choices cover
+every game in one request. Compare their estimates beside the review button.
+**What is sent** previews the selected request. Expand **Example questions**
+for editable prompts. **Review options** explains matchup history and lets you
+share notes and selected win or loss reasons from every game in the match.
+Choosing **Private** still includes the gameplay from every game. Bookmark
+sharing has its own setting. Match pricing and usage are tracked separately.
+The log selector stays in place while estimates update. Preview and submission
+wait for the current estimate. Restart a tracker that still offers only the
+older automatic log length before requesting a match review.
+
+Choose **Shorter log** to reduce input tokens. It keeps key replay events
+and sideboard rules, trims routine log lines and may summarize middle turns.
+At the smallest setting only focused turns keep detail and rules are omitted.
+The panel shows the reduction before sending. Hosted providers may reject a
+full match that exceeds their context window. Tapps never resends it automatically.
+Local requests must fit the configured context. If neither choice fits, try
+**This game** or raise the local context if the model supports it.
+
+The Coach is asked to judge each boarding decision only from information
+available at that point, explain each inclusion and cut, and distinguish
+good decisions from favorable draws. It sees later games too and may make
+mistakes. Check its advice against the displayed swaps. Each cited turn is
+checked in its own game. Alternative configurations use Game 1 as the base.
+
+**Next time** requires Sideboard plan, a named constructed matchup and a
+current list with a sideboard. It includes the newest list and any saved swaps.
+**Matchup history** defaults to **On** for eligible match reviews. It adds aggregate evidence from this deck
+against the archetype across versions, including this match, frequent opposing
+cards, results and common swaps. Turning it off keeps the current list and
+saved swaps. The [Sideboard Guide](SIDEBOARD_GUIDE.md#from-a-match-review)
+explains saving and replacing a plan. A saved answer is shared across the
+match and can be included separately from individual answers in **Share →
+PDF → Whole match**.
 
 ## Settings → AI
 
@@ -92,7 +145,7 @@ Beside the provider card is a column of feature cards, each with its own switch:
   each tracked game with at least three distinct opponent cards seen. It
   sends their names and colors and a list of deck types. This normally takes
   one request. A retry can cost extra.
-- **Game review**, **Sideboard plan**, **Losses review**: on by default.
+- **Game review**, **Match review**, **Sideboard plan**, **Losses review**: on by default.
 
 A feature is on only while the master switch and its own switch are both on. Each review
 card shows its saved answers ("3 saved game reviews"), this month's requests of that
@@ -109,7 +162,7 @@ nothing. Its routes answer 403 until it is on again.
 | AI off | no section | no button, no card | no losses section | no Saved AI Coach answers | no AI Coach switch | no request |
 | AI on, that feature off | no section | no button, no card | no losses section | no option for that kind | no AI Coach switch | as Deck AI's own switch says |
 | Feature on, no provider set up | one sentence on the feature, with **Set up in Settings → AI** | the button links to Settings → AI; the cost line says a provider is needed | the section explains it, with **Set up in Settings → AI** | offered when saved answers exist | offered when a saved answer exists | Deck AI shows a "No API key" tag |
-| Feature on, provider ready | the cost line and **✦ Ask the AI Coach** (your note is the question) | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Ask the AI Coach** | offered when saved answers exist | offered when a saved answer exists | as Deck AI's own switch says |
+| Feature on, provider ready | the cost line and **✦ Ask the AI Coach** with an optional question | **✦ Suggest a plan** / **✦ Suggest changes** with the cost line | the selects, cost line and **✦ Ask the AI Coach** | offered when saved answers exist | offered when a saved answer exists | as Deck AI's own switch says |
 | Hosted spending paused | disabled request button and Settings link | same | same | saved answers available | saved answers available | automatic lookups paused |
 
 The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard.
@@ -119,7 +172,7 @@ cloud provider with a key, or a local provider with a model chosen.
 ### Restore defaults
 
 Restore defaults turns Deck AI's own switch off (as before) and, in its "AI" step, puts
-the three review switches back on, the local model context back to 4,096 tokens and the
+the four review switches back on, the local model context back to 4,096 tokens and the
 wait back to 600 seconds. It never changes the master switch: turning AI off is a consent
 choice, like the key. It also leaves the provider, keys, models, local server addresses,
 monthly spending limit, saved answers and the usage log as they are.
@@ -214,7 +267,7 @@ the month, and of the provider in use (none for a local model).
 
 ```json
 "deck_ai": { "DECK_LLM_ENABLED": false, "DECK_LLM_PROVIDER": "openai", "…": "…" },
-"ai": { "enabled": true, "game_review": true, "sideboard_plan": true, "losses_review": true,
+"ai": { "enabled": true, "game_review": true, "match_review": true, "sideboard_plan": true, "losses_review": true,
         "local_context_tokens": 4096, "local_timeout_seconds": 600, "monthly_limit_cents": null }
 ```
 
@@ -235,7 +288,7 @@ the exact text of both (`POST /api/ai-review/preview`).
 - your deck's name and size, and the opponent deck's shown name and colours, labelled "a
   name from the tracker, not certain";
 - the submitted main deck and sideboard with counts (and the commander in Brawl), and in
-  game 2 or 3 the swaps from the game before;
+  game 2 or 3 the changes from the recorded baseline named in the prompt;
 - one line with that main deck's mana curve, at every cut level: the nonland cards by mana
   value (7 and up together as "7+", the commander counted), their average, and the lands
   out of every card ("Mana curve (nonland cards by mana value): 1: 11, 2: 11, 3: 11, 4: 3.
@@ -252,16 +305,18 @@ the exact text of both (`POST /api/ai-review/preview`).
   draws, and the flood / mana screw / land streak flags;
 - the opponent's cards seen, with the turns they were played or seen;
 - the printed log (`game_events` rows with `visible = 1`) by turn, with both life totals
-  after each turn;
+  after each turn. Where recorded, replay facts appear in event order, including
+  moves with their sources, targets, blockers, taps, counters, power and toughness.
+  An observed cast can distinguish another copy of a card returned to the library.
+  No later reveal is used to identify a hidden card earlier in the game. The model is
+  asked to evaluate options using only the information available at the time and to
+  make assumptions about mana and legal alternatives explicit.
 - the rules text, cost and power/toughness of the cards seen in the game (hands, draws,
   cards played, the opponent's cards, cards the log shows cast), from Arena's local card
   database, with Arena's `{oT}` / `{o2oW}` symbols written as `{T}` / `{2}{W}` (basic
   lands left out), and both Brawl commanders' at every cut level;
-- your note and the reasons you picked for the game, and your question (at most 600 characters; the game
-  page sends the note's own words). When the question is the saved note (whitespace
-  collapsed, case ignored), the PLAYER'S NOTE block leaves the note out and keeps the reasons,
-  so the same words are not sent twice (`ai_prompts.question_is_note`); the names check
-  still reads both.
+- your question and, when selected, your note and reasons, bookmark turns and optional
+  bookmark text. A note that repeats the question goes only once.
 
 ### A sideboard plan
 
@@ -275,16 +330,22 @@ It reads all your games, not the page's filters:
 - your deck's newest registered main deck and sideboard with counts, the main deck ending
   with the same mana curve line as a game review's, at every cut level;
 - the opponent deck's cards seen across every constructed game against it, with any of
-  your decks (Best-of-1 included): the games each was seen in and its plays;
+  your decks (Best-of-1 included). Cards in the main format pool and those seen
+  after boarding rank first. The sample distinguishes cards sent from cards seen.
 - the swaps you made before, newest first: each finished match's date and result, and
   each later game's result, play or draw, and the cards in and out against game 1;
-- your saved plan for this deck and group, when there is one (in, out and its note);
+- your saved plan for this deck and group, when there is one (listed swaps and, by choice, its note).
 - the rules text of your nonland main-deck cards, your sideboard and their cards.
 
 ### A losses review
 
-It reads all of the deck's games, not the page's filters; against one opponent deck only
-constructed games count. A header gives your deck's name and record (and the opponent
+Choose all history, the page's dates and format or the latest registered main deck.
+Games after sideboarding follow their match's registered list. Against a named opponent
+deck only constructed games count. The comparison uses up to the same number of recent
+wins from that scope. Only aggregate win counts go to the model. Each measure has
+its own denominator. Early casts and land plays need recorded turn boundaries.
+Quick games and missing records are flagged and excluded from pattern support.
+A header gives your deck's name and record (and the opponent
 deck asked for, with your record against it), then "The N most recent losses of M". Under
 the deck's name, once, the mana curve line of the deck's newest registered list (the list
 the deck report and Copy Arena Deck use, the commander counted in Brawl), headed "Mana
@@ -301,7 +362,7 @@ is one short block, lettered A (newest), B, C…:
 - your spells by the turn each was first cast (from the printed log; an older game without
   those rows lists the cards played, without turns);
 - the opponent's key cards (nonland, by plays);
-- your note and the reasons you picked.
+- the kept cards when available and, by choice, your note and reasons.
 
 ### Never sent
 
@@ -423,7 +484,7 @@ prompt from the database and reads only cached prices (no network):
 - **About**: input × input price + expected output × output price, prices per million
   (the long-context prices when the prompt reaches the model's first context tier).
   Expected output is the model's median reply for that kind, else 800 tokens for a game
-  review, 600 for a losses review and 500 for a sideboard plan. For a model that may bill
+  review, 1,800 for a match review, 600 for a losses review and 500 for a sideboard plan. For a model that may bill
   hidden reasoning, the median reasoning (else 600 tokens) is added. Claude
   models with adaptive thinking on by default use the estimate below instead.
 - **At most** estimates the cost for a reasoning model whose cap includes thinking.
@@ -533,8 +594,7 @@ All in the tracker's SQLite database (migration 45, also in the schema baseline)
 - `ai_reviews`, one row per saved answer: its kind; what it is about (a game id; or your
   deck's name, its Arena id for a sideboard plan, and the opponent: the plan group for a
   sideboard plan, the group or exact name asked for a losses review, several names joined
-  with " / ", empty for every opponent); the question as sent (on the game page, the note
-  as it stood when asking, shown as **You wrote**); the provider and model;
+  with " / ", empty for every opponent); the question as entered (the request uses the scrubbed version), the provider and model;
   the prompt's version, size and cut level; `structured` or `plain`; the checked JSON and
   the reply's text; a `scope`; and the link to its usage row.
 - `scope` holds no names: for a game the turns, the turns sent as one line, whether a
@@ -562,11 +622,13 @@ the request list says it starts once the tracker has opened the database.
 
 | Request | Hosted input budget | Local input budget | Reply cap (hosted / local) |
 | --- | --- | --- | --- |
-| Game review | 16,000 tokens | context − 1,400 | 16,000 / 1,000 |
-| Sideboard plan | 16,000 tokens | context − 1,400 | 16,000 / 800 |
-| Losses review | 16,000 tokens | context − 1,400 | 16,000 / 1,000 |
+| Match review, Full log | Provider limit | at most context − 1,400 | 16,000 / 1,000 |
+| Match review, Shorter log | 16,000 tokens | at most context − 1,400 | 16,000 / 1,000 |
+| Game review | 16,000 tokens | at most context − 1,400 | 16,000 / 1,000 |
+| Sideboard plan | 16,000 tokens | at most context − 1,400 | 16,000 / 800 |
+| Losses review | 16,000 tokens | at most context − 1,400 | 16,000 / 1,000 |
 
-Every hosted review has two independent limits. The estimated input includes the
+The estimated input includes the
 system instructions. Tapps reserves their size before trimming the game, matchup
 or losses. The requested output cap is 16,000 tokens, including thinking where
 the provider counts it toward the cap. A model can have a smaller limit of its own.
@@ -574,10 +636,11 @@ Longer prompts and replies can cost more. A hosted reply cut off at the limit
 saves no answer and triggers no retry. The usage log keeps the reported counts.
 Automatic Deck AI keeps its initial 1,024-token cap.
 
-The local budget keeps 1,000 tokens for the reply and 400 for the system message, so the
-default 4,096 context leaves 2,696 tokens for the record. The budget is measured on the
-user message at the model's characters per token. A prompt is built at cut level 0 and cut
-one level at a time until it fits:
+The local budget keeps 1,000 tokens for the reply and at least 400 for the system message, so the
+default 4,096 context leaves at most 2,696 tokens for the record. The budget is measured on the
+user message at the model's characters per token. For matches, Full log stays at
+level 0 and Shorter log uses levels 1 through 3. Other reviews start at level 0
+and advance one level at a time until they fit.
 
 **Game review** (levels 0 to 6):
 
@@ -626,24 +689,32 @@ usable; a lone `</think>` drops what comes before it), then code fences, then th
 characters.
 
 - **Game review**: `{verdict, answer, moments: [{turn, title, card, what_happened,
-  assessment, advice}], takeaways, confidence, limits}`. A moment whose turn is not from 1
+  assessment, advice, alternative, tradeoff}], takeaways, confidence, limits}`. A moment whose turn is not from 1
   to the game's total turns is dropped, and so is one naming a card that was not in the
   game (matched by name or either face, case aside). An assessment other than good,
-  mistake, unclear or unlucky becomes unclear. At most 6 moments and 3 takeaways.
-- **Sideboard plan**: `{summary, in: [{card, count, why}], out: [...], on_play_vs_draw,
+  mistake, unclear or unlucky becomes unclear. The model is asked for up to three key decisions. The parser accepts up to six
+  moments and three takeaways. Named cards need a matching record on the cited turn.
+  Folded turns cannot support a detailed moment. A matching row anchors the replay.
+  These checks cannot establish that an explanation or suggested play is correct.
+- **Sideboard plan**: `{summary, in: [{card, count, why}], out: [...], on_play, on_draw, on_play_vs_draw,
   watch_for: [{card, why}], confidence}`. A card brought in must be in the sideboard and a
   card taken out in the main deck (written back as the list spells it); a card's lines on
   one side are added up, and more copies than the list holds drops the line; a card on
   both sides is dropped from both; a watch-for card they were never seen with is dropped.
   At most 15 lines a side and 3 watch-for notes. The totals in and out are kept as given:
-  an unbalanced plan is shown, never evened out.
+  an unbalanced plan needs editing. Play and draw variants undergo the same checks.
+  **Use as my plan** rechecks the list digest, available copies and totals in the save
+  transaction. Only the selected swaps become the active list. Valid play and draw
+  alternatives are summarized in the plan note, subject to its 2,000 character limit.
 - **Losses review**: `{summary, patterns: [{title, games, explanation, kind, advice}],
   luck_note, next_steps, confidence}`. A pattern's game letter that was not sent is
   dropped ("Game C" reads as C); a kind other than play, deck, matchup or luck becomes
-  empty (the card shows no kind tag). At most 5 patterns and 3 next steps.
+  empty (the card shows no kind tag). New patterns need at least two eligible game
+  letters. A named comparison metric restricts those letters to games supporting
+  that measure. At most 5 patterns and 3 next steps.
 
-The answer lists what the checks dropped. Tapps saves complete prose and valid
-JSON with no usable fields as **plain** text, with "turn N" linked in a game review.
+The answer lists what the checks dropped. Tapps displays complete prose as **plain**
+text with turn links. JSON without usable fields is rejected.
 Empty answers, thinking alone, broken JSON objects, refusals and replies cut off
 by the token limit leave no saved review. The usage log keeps the reported counts.
 
@@ -666,6 +737,18 @@ each turn, and any link to a site that sells lessons, or to a marketplace.
 
 ## Routes
 
+The dashboard passes explicit `include_notes` (off initially), `focus_bookmarks`
+and `bookmark_notes` options. Older clients omitting `include_notes` retain their
+previous behavior. Losses requests may carry `filters` with `days`, `since`, `until`,
+`format` or `latest`. The estimate returns `estimate_id`. Preview and start rebuild
+the messages and check the supplied ID. A changed prompt or provider returns 409
+`changed` before sending. The server checks the destination again at dispatch.
+
+A match estimate includes a second quote in `alternative` with its own
+`estimate_id`, size, price, fit and cut details. The primary quote follows
+`short_log` (default false). Preview and start use the chosen value and
+its corresponding ID. The hosted full log has `budget_tokens: null`.
+
 The AI Coach's routes (`ai_review_api.py`). POSTs take local-origin JSON of at most 64 KB:
 another origin or another content type answers 403, a body that is not JSON or is too
 large 400. Errors answer `{error, error_code, hint?}`.
@@ -673,6 +756,7 @@ large 400. Errors answer `{error, error_code, hint?}`.
 | Route | Answer |
 | --- | --- |
 | `GET /api/ai-review/status` | Always 200: `{enabled, features, provider, provider_label, model, local, provider_ready, provider_missing, base_url, context_tokens, timeout_seconds, job}`; `job` is the running job's id, kind and its game or deck and opponent, or null. |
+| `GET /api/ai-review?kind=match&game_id=` | `{ready, reviews}` for the match containing this game, newest first. |
 | `GET /api/ai-review?kind=game&game_id=` | `{ready, reviews, images}`, newest first; 400 without `game_id`. |
 | `GET /api/ai-review?kind=sideboard&deck=&group=` | `{ready, reviews, decklist_digest, images}`, each review with `stale`; 400 without both. |
 | `GET /api/ai-review?kind=losses&deck=[&group= \| &opponent_deck=]` | `{ready, reviews, loss_count, record, loss_games}`; 400 without `deck`. |
@@ -683,7 +767,7 @@ large 400. Errors answer `{error, error_code, hint?}`.
 | `POST /api/ai-review/cancel` | `{job}` or `{id}` (or nothing: any running job); `{cancelled}`. |
 | `POST /api/ai-review/remove` | `{id}`, `{kind}` or `{all: true}`; `{removed, counts}`. |
 
-`estimate`, `preview` and `start` take `{kind: "game", game_id, question?}`, `{kind:
+`estimate`, `preview` and `start` take `{kind: "match", game_id, question?, history?, short_log?, include_notes?, focus_bookmarks?, bookmark_notes?}`, `{kind: "game", game_id, question?}`, `{kind:
 "sideboard", deck, group | opponent_deck}` (`opponent_deck` one name or a list of up to
 50) or `{kind: "losses", deck, n?, group? | opponent_deck?}` (`n` 5, 10 or 20, 10 when left
 out; neither opponent field means every opponent).
@@ -826,14 +910,11 @@ the dialog opens and never remembered, and its drawing of the report adds the pa
 Unticked, or with no answer, the report is exactly what it was before.
 
 The page comes after page 1 and before the turn by turn, headed **AI Coach**, "An
-AI opinion from the game log, <model>, <date>" and the deck report's note that it is an
-opinion, not a ruling. A structured answer prints the short version with the confidence
-meter, what you wrote (**You wrote**) with its answer, each key moment as a card (the turn, whose turn it
+AI opinion from the game log, <model>, <date>". A structured answer prints the short version with evidence coverage, what you wrote (**You wrote**) with its answer, each key moment as a card (the turn, whose turn it
 was from the log's turn headers, the title, a good / mistake / unclear / unlucky tag in
 the dashboard's colours, what happened, and its advice as "Try:"), the takeaways as a
-numbered list, and what it could not see: the model's own limits, the standing limits
-Game Detail shows, and what the checks left out. A plain answer prints as written, with
-the question and the standing limits. It runs on to more pages when it is long, and the
+numbered list, and the same optional review notes as Game Detail. Empty sections
+are skipped. A plain answer prints as written with the question. It runs on to more pages when it is long, and the
 page count in the header follows.
 
 Every word of the answer (the question as typed, the verdict, the answer, each moment's
@@ -856,7 +937,7 @@ What is different for a local model:
 
 - requests use the OpenAI-style chat path with `max_tokens` and a temperature of 0.2, no
   reasoning-effort parameter, and streaming;
-- the input budget is the **Local model context** setting less 1,400 tokens, and the reply
+- the input budget is the **Local model context** setting less at least 1,400 tokens, and the reply
   cap is 1,000 tokens for a game review, 1,000 for a losses review and 800 for a sideboard
   plan;
 - the wait is the **Wait for a local model** setting;
@@ -914,13 +995,13 @@ Then adjust, each with its own commit and its tests:
   with the actual request. Use sanitized fixtures and fake keys.
 - When changing a provider, a default model or a shared prompt, check the current
   provider documentation and test each affected default model. With explicit
-  approval for the cost, test a game review, a sideboard plan and a losses review
+  approval for the cost, test a game review, a match review, a sideboard plan and a losses review
   for each provider. Never put keys, game logs or thinking blocks in release notes
   or fixtures.
 - From a development checkout, run
   `venv/bin/python scripts/check_ai_coach.py --provider claude --kind all`
   for offline estimates. Choose `openai`, `grok`, `gemini`, `claude`, `ollama` or
-  `lmstudio`. Use `--kind game`, `sideboard` or `losses` for a single job.
+  `lmstudio`. Use `--kind game`, `match`, `sideboard` or `losses` for a single job.
   The script reads that provider’s configured key and model without changing
   settings. It uses anonymized test fixtures and a new temporary database per job.
 - Only `--send` contacts the provider and can incur charges. The script stops on

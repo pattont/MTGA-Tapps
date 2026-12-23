@@ -148,7 +148,11 @@ def card_keys(names: Iterable[str]) -> Set[str]:
 
 
 def _game(
-    data: Dict[str, Any], total_turns: Optional[int], known: Optional[Set[str]]
+    data: Dict[str, Any],
+    total_turns: Optional[int],
+    known: Optional[Set[str]],
+    anchors=None,
+    kept_lands=None,
 ) -> Dict[str, Any]:
     dropped: List[str] = []
     moments: List[Dict[str, Any]] = []
@@ -158,16 +162,51 @@ def _game(
             continue
         turn = _turn(raw.get("turn"))
         title = _text(raw.get("title")) or ""
-        if turn is None or turn < 1 or (total_turns and turn > int(total_turns)):
+        if turn is None or turn < 1 or (total_turns is not None and turn > int(total_turns)):
             dropped.append(f"a moment at turn {raw.get('turn')!s} ({title or 'untitled'})")
             continue
         card = _text(raw.get("card"))
         if card and known is not None and _card_key(card) not in known:
             dropped.append(f"a moment naming {card}, which is not in this game")
             continue
+        extra = {}
+        if anchors is not None:
+            lines = anchors.get(turn, [])
+            if not lines:
+                dropped.append(f"Turn {turn} has no detailed record")
+                continue
+            if card:
+                key = re.escape(_card_key(card))
+                matches = [
+                    i
+                    for line, i in lines
+                    if re.search(r"(?<!\w)" + key + r"(?!\w)", line.casefold())
+                ]
+                if not matches:
+                    dropped.append(f"{card} has no matching event on turn {turn}")
+                    continue
+                extra["row_id"] = matches[0]
+                observations = [
+                    line[8:] for line, i in lines if line.startswith("Replay: ") and i in matches
+                ]
+                if observations:
+                    extra["observations"] = observations[:6]
+        if (
+            turn == 1
+            and kept_lands is not None
+            and re.search(
+                r"\b(?:zero|one|two|three|four|five|six|seven|[0-7])[ -]lands?\b", title, re.I
+            )
+            and re.search(r"open|keep|kept|hand", title, re.I)
+        ):
+            title = f"Opening hand · {kept_lands} land" + ("s" if kept_lands != 1 else "")
+        for field in ("alternative", "tradeoff"):
+            if _text(raw.get(field)):
+                extra[field] = _text(raw[field])
         assessment = str(raw.get("assessment") or "").strip().lower()
         moments.append(
             {
+                **extra,
                 "turn": turn,
                 "title": title,
                 "card": card,
@@ -344,7 +383,7 @@ def _letters(raw: Any, title: str, known: Optional[Set[str]], dropped: List[str]
     return out
 
 
-def _losses(data: Dict[str, Any], letters: Optional[Sequence[str]]) -> Dict[str, Any]:
+def _losses(data: Dict[str, Any], letters: Optional[Sequence[str]], metrics=None) -> Dict[str, Any]:
     dropped: List[str] = []
     known = {str(letter).upper() for letter in letters} if letters is not None else None
     patterns: List[Dict[str, Any]] = []
@@ -357,10 +396,23 @@ def _losses(data: Dict[str, Any], letters: Optional[Sequence[str]]) -> Dict[str,
         if not title and not explanation:
             continue
         kind = str(raw.get("kind") or "").strip().lower()
+        games = _letters(raw.get("games"), title, known, dropped)
+        metric = raw.get("metric")
+        extra = {}
+        if metrics is not None:
+            if isinstance(metric, str) and metric in metrics:
+                extra["metric"] = metric
+                games = [g for g in games if g in metrics[metric]["letters"]]
+            if len(games) < 2:
+                dropped.append(f"{title or 'Pattern'} lacks two supporting games")
+                continue
+        elif not games and known is not None:
+            continue
         patterns.append(
             {
                 "title": title,
-                "games": _letters(raw.get("games"), title, known, dropped),
+                **extra,
+                "games": games,
                 "explanation": explanation,
                 "kind": kind if kind in PATTERN_KINDS else None,
                 "advice": _text(raw.get("advice")),
@@ -398,6 +450,10 @@ def parse_reply(
     known_cards: Optional[Set[str]] = None,
     decklist: Optional[dict] = None,
     letters: Optional[Sequence[str]] = None,
+    anchors=None,
+    kept_lands=None,
+    metrics=None,
+    match_scope=None,
 ) -> Optional[ParsedReply]:
     """The reply as ``structured`` (checked JSON in ``data``) or ``plain``
     (its text); None when nothing usable came back. ``known_cards`` are the
@@ -416,21 +472,83 @@ def parse_reply(
         if _starts_object(unfenced):
             return None
         return ParsedReply("plain", None, unfenced, [])
+    if kind == "match":
+        checked = _match(data, match_scope) if match_scope else None
+        return ParsedReply("structured", checked, unfenced, checked["dropped"]) if checked else None
     if kind == "game":
         known = card_keys(known_cards) if known_cards is not None else None
-        checked = _game(data, total_turns, known)
+        checked = _game(data, total_turns, known, anchors, kept_lands)
         if not _usable_game(checked):
-            return ParsedReply("plain", None, unfenced, [])
+            return None
         return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
     if kind == "sideboard":
         known = card_keys(known_cards) if known_cards is not None else None
         checked = _sideboard(data, decklist, known)
-        if not _usable_sideboard(checked):
-            return ParsedReply("plain", None, unfenced, [])
+        for side in ("on_play", "on_draw"):
+            variant = data.get(side)
+            if isinstance(variant, dict) and (variant.get("in") or variant.get("out")):
+                checked[side] = _sideboard(variant, decklist, known)
+        if not _usable_sideboard(checked) and not any(k in checked for k in ("on_play", "on_draw")):
+            return None
         return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
     if kind == "losses":
-        checked = _losses(data, letters)
+        checked = _losses(data, letters, metrics)
         if not _usable_losses(checked):
-            return ParsedReply("plain", None, unfenced, [])
+            return None
         return ParsedReply("structured", checked, unfenced, list(checked["dropped"]))
     return ParsedReply("structured", data, unfenced, [])
+
+
+def _match(data, scope):
+    """Check each moment against its own game and every plan against its own list."""
+    checked = _game(dict(data, moments=[]), None, None)
+    checked["boarding"] = []
+    dropped = checked["dropped"]
+    checks = scope["checks"]
+
+    def swaps(raw, deck, label):
+        parsed = _sideboard(dict(raw, watch_for=[]), deck, None)
+        if parsed["in_total"] != parsed["out_total"]:
+            parsed["dropped"].append("Unequal numbers in and out")
+        if any(not line["why"] for line in parsed["in"] + parsed["out"]):
+            parsed["dropped"].append("Missing explanation for a swap")
+        dropped.extend(f"{label}: {reason}" for reason in parsed["dropped"])
+        return parsed
+
+    for field in ("moments", "boarding"):
+        items = data.get(field)
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            n = _count(item.get("game"))
+            if n not in checks:
+                dropped.append("Unknown game in " + field)
+                continue
+            game = checks[n]
+            if field == "moments":
+                if len(checked[field]) >= MAX_MOMENTS:
+                    dropped.append("Extra moment")
+                    continue
+                parsed = _game(
+                    {"moments": [item]}, game["turns"], card_keys(game["cards"]), game["anchors"]
+                )
+                dropped.extend(f"G{n}: {reason}" for reason in parsed["dropped"])
+                checked[field].extend(dict(m, game=n) for m in parsed["moments"])
+            elif game["can_compare"] and not any(b["game"] == n for b in checked[field]):
+                board = swaps(item, scope["original"], f"G{n}")
+                board.update(game=n, assessment=_text(item.get("assessment")))
+                if board["assessment"] or _usable_sideboard(board):
+                    checked[field].append(board)
+            else:
+                dropped.append(f"G{n}: duplicate or unavailable sideboard comparison")
+    raw = data.get("plan")
+    if isinstance(raw, dict) and scope.get("decklist"):
+        plan = swaps(raw, scope["decklist"], "Next time")
+        for side in ("on_play", "on_draw"):
+            if isinstance(raw.get(side), dict):
+                variant = swaps(raw[side], scope["decklist"], side)
+                if _usable_sideboard(variant):
+                    plan[side] = variant
+        if _usable_sideboard(plan) or any(k in plan for k in ("on_play", "on_draw")):
+            checked["plan"] = plan
+    return checked if _usable_game(checked) or checked["boarding"] or checked.get("plan") else None

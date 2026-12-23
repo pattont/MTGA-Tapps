@@ -349,6 +349,7 @@
 }
 
 .replay-btn.replay-notes-btn:hover,
+.replay-btn.replay-notes-btn[aria-expanded="true"],
 .replay-btn.replay-clip-toggle:hover,
 .replay-btn.replay-bm-add:hover:not(:disabled),
 .replay-btn.replay-bm-list-btn:hover,
@@ -384,6 +385,12 @@
   border-color: color-mix(in srgb, var(--review) 45%, var(--border));
 }
 
+.replay-notes {
+  --accent: var(--review);
+  --accent-strong: var(--review);
+}
+.replay-notes .replay-btn:hover:enabled { border-color: var(--review); }
+.replay-notes .replay-btn:focus-visible { outline-color: var(--review); }
 .replay-notes::backdrop { background: rgb(0 0 0 / 30%); }
 .replay-notes .deck-manager-modal-heading { margin-bottom: 12px; }
 .replay-notes .deck-manager-modal-heading h3 { color: var(--review); font-size: 1.05rem; }
@@ -412,7 +419,6 @@
   font-weight: 400;
   line-height: 1.5;
 }
-.replay-notes-text textarea:focus { border-color: var(--reason-border); outline: none; }
 .replay-notes-foot {
   display: flex;
   align-items: center;

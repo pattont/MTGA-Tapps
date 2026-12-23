@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeckDetail, DeckShare } from '../api';
-import { SHARE_PREF_KEYS } from '../share/sharePrefs';
+import { saveDestination, SHARE_PREF_KEYS } from '../share/sharePrefs';
 import DeckShareDialog from './DeckShareDialog';
 
 // The Deck Report's form reads the tracker; here it only shows what it was given.
@@ -128,10 +128,35 @@ describe('DeckShareDialog', () => {
     expect(postBox().value).toMatch(/^I'm 31–19 with Gearwright Artifacts in Ranked Standard in the last 30 days\./);
   });
 
+  it('offers one deck picture across post tabs, without a YouTube tab', async () => {
+    saveDestination('x', false);
+    saveDestination('threads', true);
+    const { dialog } = await open();
+    expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(['Bluesky', 'Threads', 'Instagram', 'PDF']);
+    const canvas = dialog.querySelector('canvas');
+    expect(canvas).toBeVisible();
+    expect(decoded(screen.getByRole('link', { name: 'Open Bluesky' }).getAttribute('href'))).toBe(postBox().value);
+    fireEvent.click(screen.getByRole('tab', { name: 'Instagram' }));
+    expect(dialog.querySelector('canvas')).toBe(canvas);
+    expect(screen.getByRole('textbox', { name: 'Caption' })).toBeVisible();
+  });
+
+  it('starts the report immediately when only YouTube and PDF are enabled', async () => {
+    saveDestination('x', false);
+    saveDestination('bluesky', false);
+    saveDestination('instagram', false);
+    const { dialog } = await open();
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getByTestId('report-form')).toBeVisible();
+    expect(dialog.querySelector('canvas')).toBeNull();
+  });
+
   it('moves between tabs with the arrow keys, Home and End', async () => {
     await open();
     const x = screen.getByRole('tab', { name: 'X' });
     fireEvent.keyDown(x, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Bluesky' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
     const pdf = screen.getByRole('tab', { name: 'PDF' });
     expect(pdf).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(pdf);

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import { Check, Plus } from 'lucide-react';
-import { OwnReasonPicker, ReasonChips } from './ReasonChips';
+import { Check } from 'lucide-react';
+import { AddReasonButton, OwnReasonPicker, ReasonChips } from './ReasonChips';
 import { addOwnReason, setGameReason, setNothingToLearn, type GameReviewAnswer, type ReasonOption } from './reviewApi';
 import { fold, offeredChips, toggledReasons, type ReasonSuggestion } from './reviewModel';
 import { reasonSettingsHash } from './reasonSettings';
@@ -99,10 +99,7 @@ export function GameReasons({
       ) : null}
       <div className="review-actions">
         {!picking ? (
-          <button className="review-chip review-chip-add" type="button" onClick={() => setPicking(true)}>
-            <Plus aria-hidden="true" />
-            Your own reason
-          </button>
+          <AddReasonButton wins={wins} onClick={() => setPicking(true)} />
         ) : null}
         <button
           aria-pressed={nothing}

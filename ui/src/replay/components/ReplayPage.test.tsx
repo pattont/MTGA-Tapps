@@ -116,6 +116,20 @@ describe('ReplayPage', () => {
     expect(screen.getByRole('button', { name: 'Flood' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Sideboarding')).toBeNull();
     const position = counter();
+    click('Add loss reason');
+    const picker = within(dialog).getByRole('combobox', { name: /Add loss reason/ });
+    // The dialog normally gives text inputs vertical margins. In this row
+    // that would stretch Cancel beyond the field in both directions.
+    const moduleName = 'node:fs';
+    const fs = await import(/* @vite-ignore */ moduleName) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const sheet = render(<style>{fs.readFileSync('src/styles.css', 'utf8')}</style>);
+    const style = getComputedStyle(picker);
+    expect([style.marginTop, style.marginBottom]).toEqual(['0px', '0px']);
+    expect(style.paddingLeft).toBe('10px');
+    sheet.unmount();
+    fireEvent.change(picker, { target: { value: 'Slow start' } });
+    fireEvent.keyDown(picker, { key: 'Enter' });
+    expect(await within(dialog).findByRole('button', { name: 'Slow start' })).toHaveAttribute('aria-pressed', 'true');
     click('Misplay');
     fireEvent.change(field, { target: { value: 'Draft' } });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
@@ -745,6 +759,19 @@ describe('ReplayPage', () => {
     expect(within(dialog).getByRole('checkbox', { name: /Hide opponent's name/ })).toBeChecked();
     expect(within(dialog).getByRole('combobox', { name: 'Range' })).toHaveValue('game');
     expect(window.location.hash).toBe('#/replay/game-1?return=%23%2Fgame%2Fgame-1');
+  });
+
+  it('opens the clip picker from Share without starting an export', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    window.location.hash = '#/replay/game-1?export=1&clip=1&anon=1';
+    render(<ReplayPage gameId="game-1" at={null} returnHash={null} exportSpeed={1} exportClip exportHide />);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Export video' }));
+    expect(dialog.getByRole('combobox', { name: 'Range' })).toHaveValue('clip');
+    expect(dialog.getByRole('combobox', { name: 'Start' })).toBeEnabled();
+    expect(dialog.getByRole('combobox', { name: 'End' })).toBeEnabled();
+    expect(dialog.getByRole('checkbox', { name: /Hide opponent's name/ })).toBeChecked();
+    expect(window.location.hash).toBe('#/replay/game-1');
   });
 
   it('opens without the export dialog when no speed is asked for', async () => {

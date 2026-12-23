@@ -481,12 +481,22 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
     }
 
 
-def seat_colors(card_entries: Iterable[Optional[Dict[str, Any]]]) -> str:
-    """WUBRG letters from the color identities of the given cards."""
-    from .colors import normalize_colors
+def seat_colors(
+    card_entries: Iterable[Optional[Dict[str, Any]]], *, commander: bool = False
+) -> str:
+    """Infer deck colors without changing the cards' printed identities."""
+    from .colors import deck_color_evidence, normalize_colors
 
-    letters = "".join(str(entry.get("color_identity") or "") for entry in card_entries if entry)
-    return normalize_colors(letters)
+    return normalize_colors(
+        "".join(
+            deck_color_evidence(
+                entry.get("color_identity"), None if commander else entry.get("mana_cost")
+            )
+            or ""
+            for entry in card_entries
+            if entry
+        )
+    )
 
 
 def encode_stream(stream: Dict[str, Any]) -> bytes:

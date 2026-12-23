@@ -115,9 +115,12 @@ function Pile({ pile, sleeve, store, kit }: { pile: PilePlacement; sleeve: Sleev
 }
 
 /** Seek jumps place cards instantly; set before the cards' own layout effects run. */
-function SnapMode({ registry, snap }: { registry: MotionRegistry; snap: boolean }) {
+function SnapMode({ registry, snap, exportFps }: Pick<SceneContentsProps, 'registry' | 'snap' | 'exportFps'>) {
+  const previous = useRef(exportFps);
   useLayoutEffect(() => {
-    registry.setSnap(snap);
+    // Returning from a video must restore the viewer's board in one step.
+    registry.setSnap(snap || previous.current !== exportFps);
+    previous.current = exportFps;
   });
   return null;
 }
@@ -289,7 +292,7 @@ export function SceneContents(props: SceneContentsProps) {
 
   return (
     <>
-      <SnapMode registry={registry} snap={snap} />
+      <SnapMode registry={registry} snap={snap} exportFps={props.exportFps} />
       <ambientLight intensity={1.1} />
       <directionalLight position={[-5, -7, 14]} intensity={2.2} />
       <CameraRig preset={prefs.camera} table={layout.table} zoom={props.zoom} exporting={!!props.exportFps} />
@@ -312,18 +315,20 @@ export function SceneContents(props: SceneContentsProps) {
         />
       ))}
       <Animator registry={registry} kit={kit} layout={layout} exportFps={props.exportFps} />
-      {!props.exportFps && <>
-      <LabelProjector labels={labels} root={labelRoot} registry={registry} layout={layout} />
-      <ArrowProjector
-        arrows={arrows}
-        root={arrowRoot}
-        stackRoot={stackRoot}
-        stackNodes={stackNodes}
-        registry={registry}
-        layout={layout}
-        playerSeat={state.playerSeat}
-      />
-      </>}
+      {!props.exportFps && (
+        <>
+          <LabelProjector labels={labels} root={labelRoot} registry={registry} layout={layout} />
+          <ArrowProjector
+            arrows={arrows}
+            root={arrowRoot}
+            stackRoot={stackRoot}
+            stackNodes={stackNodes}
+            registry={registry}
+            layout={layout}
+            playerSeat={state.playerSeat}
+          />
+        </>
+      )}
     </>
   );
 }

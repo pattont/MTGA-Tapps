@@ -36,6 +36,8 @@ checked, the answer saved. One job at a time; it never runs on the tracker
 thread or holds up the dashboard handler. A finished job is kept 15 minutes.
 """
 
+import hashlib
+import json
 import re
 import threading
 import time
@@ -44,14 +46,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from . import ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store, ai_usage
+from . import ai_match, ai_prompts, ai_replies, ai_reviews, ai_settings, ai_store, ai_usage
 from .ai_losses import DEFAULT_LOSSES, LOSS_COUNTS, TooFewLosses, letter
 from .ai_review_lists import MAX_NAME, game_list, losses_list, sideboard_list
 from .ai_review_lists import tables_ready as _tables_ready
 from .ai_sideboard import PRIVATE_SCOPE
 from .name_scrub import NameLeft
 
-KINDS = ("game", "sideboard", "losses")
+KINDS = ("match", "game", "sideboard", "losses")
 #: Exact opponent deck names a sideboard request may list.
 MAX_NAMES = 50
 #: Seconds to wait for a cloud provider's review.
@@ -59,7 +61,7 @@ CLOUD_TIMEOUT = 120
 #: Finished jobs are forgotten after this long (seconds).
 JOB_TTL = 900.0
 #: Output tokens expected when a model has no history (by kind), and its reasoning.
-EXPECTED_OUTPUT = {"game": 800, "losses": 600, "sideboard": 500}
+EXPECTED_OUTPUT = {"match": 1800, "game": 800, "losses": 600, "sideboard": 500}
 REASONING_ALLOWANCE = 600
 
 
@@ -77,6 +79,11 @@ class Refused(Exception):
 class Disabled(Refused):
     status = 403
     code = "disabled"
+
+
+class Changed(Refused):
+    status = 409
+    code = "changed"
 
 
 class Busy(Refused):
@@ -250,17 +257,33 @@ def _build(
     budget: int,
     chars_per_token: float,
     max_tokens: int,
+    *,
+    local: bool,
+    compare: bool,
 ) -> Any:
     """The kind's prompt; the route's errors for what cannot be built."""
     from .ai_sideboard import NoDecklist as MissingList
 
     try:
+        if kind == "match":
+            return ai_match.build(
+                db_path,
+                target,
+                question,
+                budget,
+                chars_per_token,
+                max_tokens,
+                local=local,
+                compare=compare,
+            )
         if kind == "losses":
             return ai_prompts.build_losses_prompt(
                 Path(db_path),
                 target["deck"],
                 target.get("group") or target.get("names") or None,
                 target["n"],
+                filters=target.get("filters"),
+                include_notes=target["include_notes"],
                 budget_tokens=budget,
                 chars_per_token=chars_per_token,
                 max_tokens=max_tokens,
@@ -270,6 +293,7 @@ def _build(
                 Path(db_path),
                 target["deck"],
                 target.get("group") or target.get("names") or [],
+                include_notes=target["include_notes"],
                 budget_tokens=budget,
                 chars_per_token=chars_per_token,
                 max_tokens=max_tokens,
@@ -278,10 +302,15 @@ def _build(
             Path(db_path),
             target["game_id"],
             question,
+            include_notes=target["include_notes"],
+            focus_bookmarks=target["focus_bookmarks"],
+            bookmark_notes=target["bookmark_notes"],
             budget_tokens=budget,
             chars_per_token=chars_per_token,
             max_tokens=max_tokens,
         )
+    except ai_match.Unavailable as exc:
+        raise Refused(str(exc)) from exc
     except MissingList as exc:
         raise NoDecklist(str(exc)) from exc
     except TooFewLosses as exc:
@@ -298,11 +327,44 @@ def _build(
         raise NameRefused(str(exc)) from exc
 
 
+def _estimate_id(kind, target, provider, prompt):
+    return hashlib.sha256(
+        json.dumps(
+            [kind, target, provider, prompt.system, prompt.user, prompt.max_tokens], sort_keys=True
+        ).encode()
+    ).hexdigest()
+
+
 def _prompt(
-    db_path: Path, payload: Any
+    db_path: Path, payload: Any, *, compare: bool = False
 ) -> Tuple[str, Dict[str, Any], Optional[str], Any, Dict[str, Any]]:
     """(kind, target, question, Prompt, request facts) for a payload."""
     kind, target, question = _clean_payload(payload)
+    for k in ("include_notes", "focus_bookmarks", "bookmark_notes"):
+        if k in payload and not isinstance(payload[k], bool):
+            raise Refused("Use true or false for note and bookmark choices.")
+        target[k] = payload.get(k, k == "include_notes" and kind != "match")
+    if kind == "match":
+        if not isinstance(payload.get("history", True), bool):
+            raise Refused("Use true or false for matchup history.")
+        if not isinstance(payload.get("short_log", False), bool):
+            raise Refused("Use true or false for short_log.")
+        target["short_log"] = payload.get("short_log", False)
+        target["plans"] = _feature_on("sideboard")
+        target["history"] = target["plans"] and payload.get("history", True)
+    filters = payload.get("filters") or {}
+    if not isinstance(filters, dict) or any(
+        k not in ("days", "format", "since", "until", "latest") for k in filters
+    ):
+        raise Refused("Invalid review filters.")
+    for k, v in filters.items():
+        if not (
+            type(v) is int and 0 < v < 100000
+            if k == "days"
+            else isinstance(v, bool) if k == "latest" else isinstance(v, str) and len(v) <= 200
+        ):
+            raise Refused("Invalid review filter.")
+    target["filters"] = filters
     if not _feature_on(kind):
         raise Disabled("The AI Coach is off in Settings → AI.")
     provider = _provider_status()
@@ -317,8 +379,26 @@ def _prompt(
     user_budget = budget
     if not provider["local"]:
         user_budget = ai_prompts.hosted_user_budget(kind, budget, chars_per_token)
-    prompt = _build(db_path, kind, target, question, user_budget, chars_per_token, max_tokens)
+    prompt = _build(
+        db_path,
+        kind,
+        target,
+        question,
+        user_budget,
+        chars_per_token,
+        max_tokens,
+        local=provider["local"],
+        compare=compare,
+    )
+    if kind == "match":
+        target["game_id"] = prompt.scope["game_ids"][0]
+    stamp = _estimate_id(kind, target, provider, prompt)
+    if payload.get("estimate_id", stamp) != stamp:
+        raise Changed(
+            "The game, prompt or provider changed. Refresh the estimate and review what will be sent."
+        )
     facts = {
+        "estimate_id": stamp,
         "provider": provider,
         "calibration": calibration,
         "chars_per_token": chars_per_token,
@@ -368,10 +448,15 @@ def _cost(kind: str, prompt: Any, facts: Dict[str, Any]) -> Dict[str, Any]:
 def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
     """The prompt's size, cut and cost (``POST /api/ai-review/estimate``). It
     builds the prompt from the database and reads cached prices: no network."""
-    kind, _target, _question, prompt, facts = _prompt(db_path, payload)
+    kind, target, _question, prompt, facts = _prompt(db_path, payload, compare=True)
     provider = facts["provider"]
     body = {
         "kind": kind,
+        "estimate_id": facts["estimate_id"],
+        "destination": (
+            urlparse(str(provider.get("base_url") or "")).hostname if provider["local"] else None
+        ),
+        "coverage": prompt.scope.get("coverage"),
         "input_tokens": ai_prompts.tokens_for(prompt.input_chars, facts["chars_per_token"]),
         "input_chars": prompt.input_chars,
         "cut_level": prompt.cut_level,
@@ -390,11 +475,40 @@ def estimate_payload(db_path: Path, payload: Any) -> Dict[str, Any]:
         "cost": _cost(kind, prompt, facts),
         "spending_pause": ai_usage.spending_pause(db_path, local=provider["local"]),
     }
+    if kind == "match":
+        # Price both choices against the same match and bind each preview/start
+        # to its own log. The dashboard can switch instantly without another read.
+        other = prompt.alternative
+        short = target["short_log"]
+        if not provider["local"] and not short:
+            body["budget_tokens"] = None
+        body["alternative"] = {
+            "estimate_id": _estimate_id(kind, dict(target, short_log=not short), provider, other),
+            "input_tokens": ai_prompts.tokens_for(other.input_chars, facts["chars_per_token"]),
+            "input_chars": other.input_chars,
+            "cost": _cost(kind, other, facts),
+            "fits": other.fits,
+            "budget_tokens": facts["budget_tokens"] if provider["local"] or not short else None,
+            "cut_level": other.cut_level,
+            "cut_text": other.cut_text,
+        }
+        body["match"] = {
+            k: prompt.scope.get(k)
+            for k in (
+                "game_ids",
+                "history",
+                "games",
+                "bo3_matches",
+                "plan_group",
+                "had_plan",
+                "marked",
+            )
+        }
     if kind == "sideboard":
         # What the suggestion rests on (the card's confidence line), never the model's say.
         body["evidence"] = {
             key: prompt.scope.get(key)
-            for key in ("bo3_matches", "post_games", "games", "cards_seen")
+            for key in ("bo3_matches", "post_games", "games", "cards_seen", "cards_sent")
         }
         body["plan_group"] = prompt.scope.get("plan_group")
     if kind == "losses":
@@ -448,6 +562,16 @@ def start_job(db_path: Path, payload: Any) -> str:
             f"Set up an AI provider first: no {provider['provider_missing'] or 'provider'} set."
         )
     if not prompt.fits:
+        if kind == "match":
+            if not target["short_log"]:
+                raise TooLong(
+                    "The full log exceeds the local context.",
+                    hint="Choose Shorter log or increase the local context in Settings.",
+                )
+            raise TooLong(
+                "The shorter log still exceeds the input budget.",
+                hint="Try reviewing one game at a time.",
+            )
         raise TooLong(
             "Too long for this model, even cut down.",
             hint="Raise the local model's context in Settings → AI provider, if your model allows it.",
@@ -624,7 +748,9 @@ def _run(
             local_reply_room = provider["context_tokens"] - ai_prompts.tokens_for(
                 prompt.input_chars, facts["chars_per_token"]
             )
-        with deck_llm.request_slot(provider["provider"]):
+        with deck_llm.request_slot(
+            provider["provider"], provider.get("model"), provider.get("base_url")
+        ):
             if cancel.is_set():
                 _finish(
                     job_id, "cancelled", error="Cancelled. Nothing was saved.", code="cancelled"
@@ -669,6 +795,16 @@ def _run(
             headline, hint, code = user_error(
                 completion.error, provider, timeout, finish_reason=completion.finish_reason
             )
+            if (
+                kind == "match"
+                and not target["short_log"]
+                and (
+                    completion.finish_reason == "model_context_window_exceeded"
+                    or (completion.error or "").startswith("HTTP 413")
+                )
+            ):
+                headline = "The full match was too long for this model"
+                hint = "Choose Shorter log or review one game at a time. Nothing was saved."
             _finish(job_id, "error", error=headline, hint=hint, code=code)
             return
         _set(job_id, step="saving")
@@ -679,7 +815,15 @@ def _run(
             total_turns=prompt.scope.get("total_turns"),
             known_cards=set(prompt.scope.get("opponent_cards" if sideboard else "cards") or []),
             decklist=prompt.scope.get("decklist") if sideboard else None,
-            letters=[letter(index) for index in range(len(prompt.scope.get("game_ids") or []))],
+            anchors=prompt.scope.get("anchors"),
+            kept_lands=prompt.scope.get("coverage", {}).get("kept_lands"),
+            metrics=prompt.scope.get("metrics"),
+            match_scope=prompt.scope if kind == "match" else None,
+            letters=[
+                letter(index)
+                for index in range(len(prompt.scope.get("game_ids") or []))
+                if letter(index) not in prompt.scope.get("excluded", [])
+            ],
         )
         if parsed is None:
             _finish(
@@ -693,7 +837,11 @@ def _run(
                 code="empty",
             )
             return
-        scope = {key: value for key, value in prompt.scope.items() if key not in PRIVATE_SCOPE}
+        scope = {
+            key: value
+            for key, value in prompt.scope.items()
+            if key not in (*PRIVATE_SCOPE, "checks", "original")
+        }
         scope.update(cut_text=prompt.cut_text, dropped=parsed.dropped)
         about: Dict[str, Any] = {"game_id": target.get("game_id")}
         if sideboard:
@@ -884,6 +1032,8 @@ def handle_get(
     if kind == "losses":
         names = [str(name) for name in query.get("opponent_deck") or [] if str(name).strip()]
         return losses_list(db_path, _first(query, "deck"), _first(query, "group"), names)
+    if kind == "match":
+        return ai_match.saved(db_path, _first(query, "game_id"), plans=_feature_on("sideboard"))
     return game_list(db_path, _first(query, "game_id"))
 
 

@@ -17,6 +17,7 @@ from .dashboard import DEFAULT_DB_PATH, create_dashboard_server
 from .deck_downloader_launcher import DECK_FINDER_FLAG
 from .log_parser import MTGALogParser
 from .single_instance import SingleInstanceGuard, acquire_with_retry
+from .state import ReviewEvent
 from .tracker import CardTracker
 
 
@@ -66,7 +67,8 @@ class UnifiedLauncher:
         log_path: Optional[Path] = None,
         output_stream: Optional[TextIO] = None,
         status_callback: Optional[StatusCallback] = None,
-        review_callback: Optional[Callable[[Optional[str]], None]] = None,
+        review_callback: Optional[Callable[[ReviewEvent], None]] = None,
+        reopen_review_callback: Optional[Callable[[str], None]] = None,
         use_colors: Optional[bool] = None,
         update_flags: Optional[dict] = None,
     ):
@@ -77,6 +79,7 @@ class UnifiedLauncher:
         self.output_stream = output_stream or sys.stdout
         self.status_callback = status_callback or (lambda _status: None)
         self.review_callback = review_callback
+        self.reopen_review_callback = reopen_review_callback
         self.use_colors = use_colors
         self.dashboard_server = None
         self.dashboard_thread: Optional[threading.Thread] = None

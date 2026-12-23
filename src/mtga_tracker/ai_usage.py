@@ -33,7 +33,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .ai_prices import ModelPrice
     from .deck_llm import Completion
 
-KINDS = ("deck_name", "game", "losses", "sideboard")
+KINDS = ("deck_name", "game", "losses", "sideboard", "match")
 #: Characters per token before a model has history (measured on real prompts).
 CHARS_PER_TOKEN = 3.8
 #: Reported rows a model needs before its own figures replace the defaults.

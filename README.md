@@ -27,9 +27,9 @@ A real-time tracker that tails Arena's `Player.log`, a SQLite analytics store,
 a full React dashboard, and an in-game overlay. No account, no cloud, no
 automatic game-history uploads: your games, your data, your disk.
 
-> **Feedback** is the speech bubble beside Settings. You can also choose **Send feedback**
+> **Feedback** is the speech bubble to the left of Stream Kit. You can also choose **Send feedback**
 > from the desktop menu. [Report a bug on GitHub](https://github.com/pattont/MTGA-Tapps/issues/new)
-> or [email questions, ideas and private feedback](mailto:feedback@tappstracker.com).
+> or [email questions, ideas and private feedback](mailto:admin@tappsai.dev?subject=%5BTapps%20Tracker%5D%20Feedback).
 > GitHub issues are public. The dashboard fills in the tracker version, operating system
 > and page when available. It never attaches logs or game data.
 >
@@ -79,12 +79,12 @@ length, and is not flood unless the land count was high too), a life-total chart
 complete event timeline. Scry totals for both seats show how many cards were
 kept on top or bottomed, with the choices recorded in the timeline.
 
-**Share a game.** Turn any game into a post for X, a YouTube upload or a PDF
+**Share a game.** Turn any game into a social post, replay clip or PDF
 report from the **Share** button on its page, with the opponent's name hidden
 unless you choose otherwise. See [Share a game](#share-a-game).
 
-**Share a deck.** Post a deck's record to X with a picture of the deck to paste
-in, or open its Deck Report, from the **Share** button on the deck page. See
+**Share a deck.** Share a deck’s record with a picture of the deck
+or open its Deck Report from the **Share** button on the deck page. See
 [Share a deck](#share-a-deck).
 
 **Replay (beta).** Watch a completed game on a 3D table with card art, both
@@ -179,6 +179,14 @@ events contain enough evidence; unavailable values remain blank.
 
 ### Explore your history
 
+- If the tracker or computer stops during a game, the next tracker launch
+  checks for unfinished games. It backs up the database before removing
+  partial events, turns and live bookmarks. Completed games stay in your
+  history, including earlier games in the same Best-of-3. An interruption
+  counts as neither a win nor a loss. **Settings → Database health** also
+  reports interrupted games. If the backup fails, the tracker leaves the
+  data in place and tries again at the next launch. It keeps the two latest
+  automatic recovery copies beside the database as `*.backup.*.interrupted`.
 - In **All Games → Advanced search**, combine a deck, opponent or commander
   name with outcome, play or draw, draw status, mulligans and a range of
   total turns. Both bounds count. Apply and bookmark the address to use
@@ -286,11 +294,16 @@ into one row, the sideboard is a row, and in Brawl the cards already drawn
 collapse into a **Drawn** group. When the game ends the final library stays
 up, marked **FINAL**, until you leave the results screen.
 
-Between the games of a Best-of-3, the panel shows your
-[sideboard plan](#sideboard-guide) for this deck against the opponent's deck in place of
-the library: cards in and out, your note, the games so far and who chooses play. With
-no plan saved it shows what you boarded in your last match against that deck, and with
-neither it stays as it is. The library comes back when the next game starts.
+When you open sideboarding in a constructed Best-of-3, a window centered on
+the overlay display shows your [saved plan](#sideboard-guide) for this matchup.
+It lists the swaps, your note, the game results and who chooses play or draw.
+Without a plan it shows what you swapped in the last matching series. If the
+opponent deck is still unidentified or there’s nothing to show, no window opens.
+
+Drag the title bar to move it or click **−** to minimize it. It disappears
+when you submit your deck, leave the match or start the next game. You can
+turn it off in **⚙ → Sideboard popup (Bo3)**. An open post-game review
+minimizes when sideboarding starts and keeps your draft.
 
 The foot of the panel shows today's record (every game since midnight):
 wins–losses, win rate, and your win rate on the play and on the draw. It stays
@@ -375,7 +388,13 @@ Twelve transparent widgets for OBS and Streamlabs:
 
 A card list too long for its source (a 100-card Brawl deck) scrolls itself slowly.
 
-On the **Stream Kit** page (the broadcast icon at the top right, next to Feedback),
+To record reasons and notes while streaming, use the desktop app’s **Post-game review**
+window. It opens by default after recorded wins and losses and has separate tabs
+for Best-of-3 games. The **Game result** widget never shows these entries.
+Capture only the Arena window in OBS and check the preview with the review open.
+Capturing the whole display can show the popup and anything you type.
+
+On the **Stream Kit** page (the broadcast icon at the top right, next to Settings),
 pick the options, copy a widget's link and paste it
 into a **Browser** source at the size shown; **Preview** shows it with sample data.
 Each widget has a **Show** list, so with several on screen you can turn off a
@@ -532,9 +551,15 @@ length includes a three-second hold on the last event. If the clip exceeds
 20 minutes, shorten it or increase the speed.
 
 Choose the pacing, size and quality, and include the action log beside the
-table if you want it. Playback controls lock during rendering. Finishing or
-cancelling returns you to the same spot and resumes playback if it was
-playing. The game stays on your computer.
+table if you want it. The default is constant 30 fps. **Faster export** uses
+a variable frame rate to store fewer copies of still images. Motion stays at
+30 fps and pauses keep their full length. Leave this off if your editor needs
+constant 30 fps. If the browser changes frame timing, the export automatically
+retries at constant 30 fps.
+
+Clips wait only for the artwork they show. Playback controls lock during
+rendering. Finishing or cancelling returns you to the same spot and resumes
+playback if it was playing. The game stays on your computer.
 
 ![Replay video export options](docs/images/replay-export.png)
 
@@ -544,31 +569,41 @@ desktop browser's graphics and encoder support.
 ## Share a game
 
 Every game page has a **Share** button beside **Watch replay**. It opens
-**Share this game** with three tabs:
+**Share this game**. In **Settings → Sharing → Share options**, choose the tabs
+you want in this browser. X, Bluesky, Instagram and YouTube start on. Threads
+starts off. PDF stays available even if you turn every social tab off.
 
 - **X**: up to three suggested posts written from the game (your note first), an
   editable box with X's character count, the `@tappstracker` line and
   `#MTGArena` as switches, **Copy text** and **Open X**. It shows how long the
   game's video runs at 1×, 2× and 4× against X's 2:20 limit and suggests a
   speed that fits; paste a YouTube link to add a `Full game:` line.
+- **Bluesky** and **Threads** open a draft with your edited post. Attach the
+  video there. **Instagram** offers **Copy caption**. On Instagram, choose
+  **Create → Post**, select your video and paste the caption.
+  On these three tabs, **Export clip** opens the replay with **Custom clip**
+  selected. Choose the start and end events and save the MP4. A clip’s file
+  name includes those event numbers. You can also select **Whole game**.
 - **YouTube**: a title and a description, each with **Copy**, and **Open
   YouTube** for the upload page.
 - **PDF**: a light or dark report of the game, downloaded as a file: the
   result and both decks, the opening hand, life by turn, the game's numbers and
-  your notes, then every turn.
+  your notes, then every turn. For Best-of-3 with at least two games recorded,
+  **Whole match** is selected by default. The report starts with a match
+  summary followed by each game in order. Choose **This game** to export just
+  the game you opened.
 
 **Hide opponent's name** is on each time the dialog opens and keeps their name
-out of the post, the YouTube text, the PDF and the video: out of your note
-("my opponent") and out of their deck's name too. Your own Arena name is never
+out of posts, captions, YouTube text, PDFs and videos. The tracker replaces it in your note
+with “my opponent” and removes it from their deck’s name too. Your own Arena name is never
 added to anything; it is taken out of your note and left in your own deck's
 name, which is yours. **Export video** opens the game's replay with the video
 export ready at the suggested speed, its own **Hide opponent's name** box
 ticked to match, so the video says "Opponent" wherever their name would show.
-The video and the report are saved under the same name, after both decks and
-the date. When a game's event log and its turn count disagree, nothing shared
+The video and the report use both decks and the date in their file names.
+A whole-match PDF adds `-match`. When a game's event log and its turn count disagree, nothing shared
 names a turn, and the report says where its turn table stops (or leaves out a
-table that belongs to another game). Nothing is posted for you: X and YouTube
-open in a new tab with the text ready, and you finish there. A link that ends
+table that belongs to another game). You finish the post or upload in a new tab. A link that ends
 in `?share=1` (`#/game/<id>?share=1`) opens a game page with the dialog showing.
 
 <table>
@@ -582,7 +617,8 @@ in `?share=1` (`#/game/<id>?share=1`) opens a game page with the dialog showing.
 ## Share a deck
 
 Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
-**Share this deck** with two tabs:
+**Share this deck**. The same Share options apply here, except that YouTube
+is for games only. Each social tab offers the deck picture and list.
 
 - **X**: up to three suggested posts written from the deck page's own figures
   and filters (your record with the deck, your best and toughest matchup, your
@@ -600,6 +636,9 @@ Every deck page has a **Share** button beside **Copy Arena Deck**. It opens
   **Save picture** downloads it, named after the deck and the day of its list,
   and **Copy deck list** copies the same Arena list as Copy Arena Deck. Cards
   whose image cannot be loaded are drawn as their name and cost.
+- **Bluesky** and **Threads** open with the post filled in. Attach the saved
+  picture there. For **Instagram**, save the picture and copy your caption,
+  then choose **Create → Post** on Instagram.
 - **PDF**: the [Deck Report](#deck-report-and-games-report) for this deck, with all its choices in the tab and **Download PDF** at the foot.
 
 The picture shows the deck's newest list among the games the page is filtered
@@ -1091,6 +1130,12 @@ menu or start another game while editing, use **Resume game review** in the
 tracker menu to finish your draft. Turn the window off in
 **Settings → Review → Post-game review**. It works independently of the overlay.
 
+In Best-of-3 you can skip the first prompt and review the series at the end.
+Click **−** to keep a small **Resume review** button at the bottom center
+while you play. The next result reopens the review on the latest game.
+After the second recorded win or loss, switch between game tabs to give each
+game its own reasons and note. **Save all** saves every edited tab together.
+
 **Review** in the dashboard's sidebar goes through your losses one at a time:
 each card shows what the tracker knows about the game, and one click on a
 reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words)
@@ -1101,7 +1146,7 @@ next to what the tracker saw on its own, against the period before. A
 **Losses | Wins** switch turns the page to your wins: never a backlog, it
 opens on the wins the tracker picks out as worth a look, with reasons of their
 own. An **Opp** color picker narrows either side to games against one color
-combination. Game Detail's **Your take** has the same reasons, and both list
+combination. Game Detail's **Review** section has the same reasons, and both list
 the moments you bookmarked live or during replay. Live bookmarks start as
 **To review**. Use **Open in replay** to revisit a moment, **Mark reviewed**
 to keep it as reviewed, or **Remove** to discard it. Every reason can be renamed,
@@ -1130,27 +1175,23 @@ automatic deck naming pause when this tracker's priced requests reach the limit.
 Local models still work. The last request can take you over, and unpriced requests
 do not count. See [how the limit works](docs/AI_COACH.md#monthly-spending-limit).
 
-- **On a game.** Game Detail's **AI Coach & Notes** section has the AI Coach
-  above your note. Write what you think happened or what you want to know
-  ("Should I have kept this hand?") and click **Ask the AI Coach**: the note is
-  saved and goes as your question. The answer opens with the short version and
-  the takeaways, then picks out the turns that decided the game, each with a
-  link to that turn in the timeline and in the replay, and is saved with the
-  game. The Review page's Game details shows the same answer.
-- **On your losses.** A deck's page (and an opponent deck's page, for your deck)
-  can read your last 5, 10 or 20 losses with it together and say what keeps
-  going wrong, which losses show it, and what was luck.
-- **A sideboard plan.** An opponent deck's **Sideboard guide** tab can suggest
-  cards in and out for your deck, checked against your list. It becomes your
-  plan only when you click **Use as my plan**.
+- **On a game.** In **AI Coach and Review**, leave the question blank for a general
+  review, pick a shortcut or ask about a decision. You can focus on bookmarked turns.
+  Notes, reasons and bookmark text are optional and start off. The saved answer
+  highlights key decisions, alternatives and tradeoffs. Open a moment to check
+  the evidence or jump to the timeline or replay. The Review page shows the same answer.
+- **On your losses.** Review the last 5, 10 or 20 losses for a deck or matchup.
+  Choose all history, the page's filters or the latest list. Compare patterns with
+  counts from recent wins and open the games behind each pattern.
+- **A sideboard plan.** The **Sideboard guide** checks suggested swaps against your
+  list. When the answer includes separate play and draw plans, choose one to save.
+  You can edit the swaps first.
 
-Before each click the page shows about what the request costs, how much it
-sends, and to which provider and model; **What is sent** shows the exact text.
-A model on your computer is free. Prices come from public price lists the app
-looks up itself, and **Settings → AI** shows this month's total and every
-request. The players are written as "You" and "Opponent": your name and your
-opponent's are taken out of your notes, reasons and deck names, and if one is
-still there nothing is sent.
+The page shows the destination, size and estimated cost before you ask.
+**What is sent** shows the exact text. Check any writing you include for personal details.
+The tracker removes known player names from free text and stops the request if its
+check still finds one. **Settings → AI** shows request history and estimated costs.
+For local providers, check the server address. The tracker records no hosted fee for them.
 
 It is optional. **Settings → AI** has one switch that turns every AI feature
 off (Deck AI included) and a switch for each feature; off, no AI button or
@@ -1159,7 +1200,7 @@ section is shown and nothing is sent to any provider.
 The [AI Coach guide](docs/AI_COACH.md) covers what is sent, what it
 costs, the checks on each answer and the settings.
 
-![AI Coach on a game: the short version, takeaways to add to your note, and Your take below](docs/images/ai-coach.png)
+![AI Coach with the short version, takeaways to add to your note, and your review below](docs/images/ai-coach.png)
 
 ![AI Coach on your losses: the ten newest losses as cards, the patterns across them, and what was luck](docs/images/ai-losses-review.png)
 
@@ -1302,13 +1343,13 @@ Network requests are limited to the features that use them:
   (or LiteLLM's) when you open Settings or pick a model, at most once a day for a
   price already known. Entering a key or picking a model in the form can start
   a price lookup before you save. **Settings → AI** turns all of it off.
-- Share a game sends nothing by itself. **Open X**, **Open YouTube** and X's
-  video help page open in a new tab only when you click them; the post's text
-  travels in the **Open X** link's address, so X receives it only then. The PDF
+- Share links open in a new tab on click. X, Bluesky and Threads receive
+  your draft text in the link's address when you open the composer. You
+  paste text yourself on Instagram and YouTube. Tapps never uploads files
+  or publishes posts. The PDF
   report fetches its card images from Scryfall by printing (set and number) or
   card name, nothing else about the game.
-- Share a deck sends nothing by itself either: **Open X** works the same way,
-  and the deck picture is drawn in your browser. Card images the tracker does
+- Deck sharing uses the same links. The deck picture is drawn in your browser. Card images the tracker does
   not already know are asked of Scryfall by card name, in batches, never one
   request a card.
 

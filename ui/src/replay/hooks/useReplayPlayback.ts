@@ -89,12 +89,11 @@ export function useReplayPlayback(
     [state, mirrorOpponent, hindsight, stream.player_seat, tableWidth, railWidth, handScale, opponentHandScale, commandZone],
   );
 
-  const [jump, setJump] = useState({ clock, index: snapshot.index, jumped: true });
-  if (jump.clock !== clock || jump.index !== snapshot.index) {
+  const [jump, setJump] = useState({ index: snapshot.index, jumped: true });
+  if (jump.index !== snapshot.index) {
     setJump({
-      clock,
       index: snapshot.index,
-      jumped: jump.clock !== clock || Math.abs(snapshot.index - jump.index) > SNAP_DISTANCE,
+      jumped: Math.abs(snapshot.index - jump.index) > SNAP_DISTANCE,
     });
   }
   return { timeline, clock, video, snapshot, state, layout, jumped: jump.jumped };

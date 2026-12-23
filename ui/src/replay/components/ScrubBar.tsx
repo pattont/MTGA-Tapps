@@ -171,7 +171,7 @@ export function ScrubBar({ stream, clock, snapshot, pins = [], onPin, moments, c
 
   const turnSegments = segments.filter((segment) => segment.turn !== null);
   const labelled = useMemo(() => visibleTurnLabels(segments, width), [segments, width]);
-  const markers = useMemo(() => moments?.length ? coachMarkers(segments, moments, width) : [], [moments, segments, width]);
+  const markers = useMemo(() => moments?.length ? coachMarkers(segments, moments, width,stream.events) : [], [moments, segments, width,stream.events]);
   const seekMarker = (seq: number) => {
     clock.pause();
     clock.seek(seq);

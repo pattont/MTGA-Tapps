@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AiCardImage, AiSideboardReply, AiSideboardReview, AiSwapLine } from '../api';
 import { CardLink } from '../components/CardLink';
 import { DeckModal } from '../components/DeckModal';
@@ -12,7 +13,7 @@ import { JobProgress } from './JobProgress';
 import { SETTINGS_AI_HASH } from './ProviderMissing';
 import { actualCostText, answeredBy } from './secondOpinion';
 import {
-  CONFIDENCE_WIDTH,
+  needsEdit,
   cardsAfter,
   confidenceOf,
   imageKey,
@@ -35,7 +36,8 @@ export function SuggestButton({ ai, label, small }: { ai: SideboardSuggestion; l
       </a>
     );
   }
-  const blocked = ai.estimate !== null && (!ai.estimate.fits || Boolean(ai.estimate.spending_pause));
+  const blocked =
+    !ai.estimate || !ai.estimate.provider_ready || !ai.estimate.fits || Boolean(ai.estimate.spending_pause);
   return (
     <button className={className} disabled={ai.starting || ai.job !== null || blocked} type="button" onClick={ai.start}>
       {ai.starting ? 'Starting…' : `✦ ${label}`}
@@ -56,10 +58,24 @@ export function SuggestCostLine({ ai }: { ai: SideboardSuggestion }) {
       </p>
     );
   }
+  return (
+    <>
+      <label className="sbg-hint">
+        <input type="checkbox" checked={ai.notes ?? false} onChange={(e) => ai.setNotes?.(e.target.checked)} /> Include
+        saved plan note
+      </label>
+      <PlanEstimate ai={ai} />
+    </>
+  );
+}
+function PlanEstimate({ ai }: { ai: SideboardSuggestion }) {
   if (ai.estimateError) {
     return (
       <p className="sbg-hint sbg-ai-cost" role="status">
-        {ai.estimateError}
+        {ai.estimateError}{' '}
+        <button type="button" className="so-link" onClick={ai.refresh}>
+          Refresh estimate
+        </button>
       </p>
     );
   }
@@ -75,8 +91,8 @@ export function SuggestCostLine({ ai }: { ai: SideboardSuggestion }) {
     return (
       <p className="sbg-hint sbg-ai-cost" role="alert">
         <b>Too long for this model.</b> Even cut down, it is about {ai.estimate.input_tokens.toLocaleString()} tokens
-        {ai.estimate.local ? `; your local model is set to ${ai.estimate.context_tokens.toLocaleString()}` : ''}. Raise the
-        context size in Settings → AI provider if your model allows it.
+        {ai.estimate.local ? `; your local model is set to ${ai.estimate.context_tokens.toLocaleString()}` : ''}. Raise
+        the context size in Settings → AI provider if your model allows it.
       </p>
     );
   }
@@ -84,7 +100,7 @@ export function SuggestCostLine({ ai }: { ai: SideboardSuggestion }) {
   return (
     <p className="sbg-hint sbg-ai-cost" role="status">
       <b>{money}</b>
-      {detail} Never your name or your opponent&apos;s.{' '}
+      {detail} Check personal details in the preview.{' '}
       <button className="so-link" type="button" onClick={ai.showSent}>
         What is sent
       </button>
@@ -184,15 +200,7 @@ function Head({ review, onHide }: { review: AiSideboardReview | null; onHide?: (
       ) : null}
       {confidence || review ? (
         <div className="sbg-ai-meta">
-          {confidence ? (
-            <span
-              className="so-confidence sbg-ai-confidence"
-              style={{ ['--so-confidence' as string]: CONFIDENCE_WIDTH[confidence.level] }}
-            >
-              <i aria-hidden="true" />
-              {confidence.text}
-            </span>
-          ) : null}
+          {confidence ? <span>{confidence.text}</span> : null}
           {review ? (
             <span className="sbg-ai-when">
               {formatDate(review.created_at)}
@@ -229,6 +237,7 @@ export function SuggestedPlan({
   onUse: (review: AiSideboardReview, reply: AiSideboardReply) => void;
   onEdit: (review: AiSideboardReview, reply: AiSideboardReply) => void;
 }) {
+  const [pick, setPick] = useState<{ id: number; key: 'base' | 'on_play' | 'on_draw' } | null>(null);
   const failure = ai.failure ? (
     <div className="so-error" role="alert">
       <b>{ai.failure.message}.</b> {ai.failure.hint ?? ''}
@@ -245,7 +254,13 @@ export function SuggestedPlan({
     return (
       <section aria-label="Suggested plan" className="sbg-box sbg-suggest">
         <Head review={null} />
-        <JobProgress cancelling={ai.cancelling} job={ai.job} leaveNote={LEAVE_NOTE} subject="the matchup" onCancel={ai.cancel} />
+        <JobProgress
+          cancelling={ai.cancelling}
+          job={ai.job}
+          leaveNote={LEAVE_NOTE}
+          subject="the matchup"
+          onCancel={ai.cancel}
+        />
       </section>
     );
   }
@@ -262,15 +277,28 @@ export function SuggestedPlan({
       </section>
     );
   }
-  const reply = review.status === 'structured' ? review.reply : null;
+  const base = review.status === 'structured' ? review.reply : null;
+  const selected = pick?.id === review.id ? pick.key : 'base';
+  const variant = selected === 'base' ? null : base?.[selected];
+  const reply =
+    variant && base
+      ? {
+          ...base,
+          in: variant.in,
+          out: variant.out,
+          in_total: variant.in_total,
+          out_total: variant.out_total,
+          dropped: variant.dropped,
+        }
+      : base;
   const images = ai.images ?? {};
   if (!reply) {
     return (
       <section aria-label="Suggested plan" className="sbg-box sbg-suggest">
         <Head review={review} onHide={ai.hide} />
         <p className="sbg-hint">
-          <span className="so-plain-tag">Plain text</span> The model didn&apos;t answer in the format Tapps asked for, so
-          here is what it wrote. Nothing in it can be used as a plan.
+          <span className="so-plain-tag">Plain text</span> The model didn&apos;t answer in the format Tapps asked for,
+          so here is what it wrote. Nothing in it can be used as a plan.
         </p>
         <div className="sbg-ai-plain">{review.text}</div>
         {failure}
@@ -283,7 +311,12 @@ export function SuggestedPlan({
   const [lead, rest] = splitSummary(reply.summary);
   const after = cardsAfter(evidence.decklist.main_count, reply);
   const diff = suggestionDiff(reply, lastBoardedGame(evidence));
-  const already = planMatches(plan, reply);
+  const check = needsEdit(
+    reply,
+    evidence.decklist,
+    review.stale || Boolean(review.scope?.decklist_digest && review.scope.decklist_digest !== evidence.decklist.digest),
+  );
+  const already = !check && planMatches(plan, reply);
   const empty = reply.in.length === 0 && reply.out.length === 0;
   return (
     <section aria-label="Suggested plan" className="sbg-box sbg-suggest">
@@ -293,6 +326,25 @@ export function SuggestedPlan({
           Your list changed after this was suggested. Ask again for a plan that fits it.
         </p>
       ) : null}
+      {base && (base.on_play || base.on_draw) && (
+        <div className="coach-options">
+          {(['base', 'on_play', 'on_draw'] as const).map((key) =>
+            key === 'base' || base[key] ? (
+              <button
+                className="sbg-btn"
+                type="button"
+                key={key}
+                aria-pressed={key === selected}
+                onClick={() => setPick({ id: review.id, key })}
+              >
+                {key === 'base' ? 'Common plan' : key === 'on_play' ? 'On the play' : 'On the draw'}
+              </button>
+            ) : null,
+          )}
+          <span>Save the selected swaps as your plan. Balanced variants appear in the plan note.</span>
+        </div>
+      )}
+      {check && <p className="so-notice">Check the list and quantities in Edit first before saving.</p>}
       {reply.summary ? (
         <p className="sbg-ai-summary">
           <b>{lead}</b>
@@ -346,14 +398,14 @@ export function SuggestedPlan({
           ) : (
             <button
               className="sbg-btn sbg-btn-primary"
-              disabled={saving || empty}
+              disabled={saving || empty || check}
               type="button"
               onClick={() => onUse(review, reply)}
             >
               {saving ? 'Saving…' : 'Use as my plan'}
             </button>
           )}
-          <button className="sbg-btn" disabled={saving || empty} type="button" onClick={() => onEdit(review, reply)}>
+          <button className="sbg-btn" disabled={saving} type="button" onClick={() => onEdit(review, reply)}>
             Edit first
           </button>
           <SuggestButton ai={ai} label="Ask again" />
@@ -386,7 +438,7 @@ export function WhatIsSent({ ai }: { ai: SideboardSuggestion }) {
       subtitle={
         <span className="so-fine">
           Exactly this text goes to {ai.estimate?.provider_label ?? 'your AI provider'}: your list, their cards seen and
-          your swaps, with no names, account or game ids.
+          your swaps and any selected note. Check for personal details.
         </span>
       }
       title="What is sent"

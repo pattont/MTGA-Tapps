@@ -55,7 +55,6 @@ export class MotionRegistry {
     return this.fadeFrames ? Math.max(0, this.fadeFrame) / this.fadeFrames : 1;
   }
 
-
   /** Lets exactly one fixed step through on the next frame (the export calls it per frame). */
   tick(): void {
     this.fixedPending = true;

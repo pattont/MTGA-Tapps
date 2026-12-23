@@ -409,6 +409,36 @@ describe('GameDetailPage: Change', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps Blue off after a color-only save even if a running tracker still sends the observed pips', async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/game/deck-name' && init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)));
+        return json({ game_id: 'g1', name: 'Mono-White Auras', source: 'user' });
+      }
+      if (url.startsWith('/api/game?')) {
+        return json(gameDetail({
+          colors: 'WU', color_label: 'Azorius', deck_label_type: 'Auras',
+          deck_label: posts.length ? 'Mono-White Auras' : 'Azorius Auras',
+          deck_label_source: posts.length ? 'user' : 'list',
+        }));
+      }
+      return json({ types: [], used_types: [] });
+    }));
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g1" />);
+    const pencil = () => screen.findByRole('button', { name: 'Change the opponent deck name' });
+    await user.click(await pencil());
+    await user.click(screen.getByRole('button', { name: 'Blue' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Mono-White Auras')).toBeInTheDocument();
+    expect(posts).toEqual([{ game_id: 'g1', colors: 'W', type: 'Auras' }]);
+    expect(screen.getByTitle('Mono-White · Named by you')).toContainElement(screen.getByRole('img', { name: 'Colors: W' }));
+    await user.click(await pencil());
+    expect(screen.getByRole('button', { name: 'White' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Blue' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('fetches the game again after a save and shows the new name', async () => {
     let saved = false;
     const gets: string[] = [];

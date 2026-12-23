@@ -226,13 +226,14 @@ function OptionsForm({
       ) : (
         <p className="replay-export-estimate" aria-live="polite">
           About {formatClock(plan.seconds)} of video at {variable ? 'up to 30 fps' : '30 fps'}, {estimate.layout.width}×{estimate.layout.height}
-          {qualityLocked ? '' : `, at most about ${formatBytes(estimate.bytes)}`}
+          {qualityLocked ? '' : `, estimated size ${formatBytes(estimate.bytes)}`}
           {plan.truncated ? ' (capped at 20 minutes; raise the speed for the whole game)' : ''}.
         </p>
       )}
       {variable && (
         <p className="replay-export-note">
-          Variable frame rate holds still images longer and keeps motion at 30 fps. Leave this off for editors that need constant 30 fps.
+          Variable frame rate saves fewer copies of still images. Motion stays at 30 fps and pauses keep their full length.
+          Leave this off for editors that need constant 30 fps.
         </p>
       )}
       <div className="replay-export-footer">
@@ -245,7 +246,7 @@ function OptionsForm({
             </p>
           ) : (
             <p className="replay-export-note">
-              File size is an upper estimate. Videos with long pauses or little movement usually take less space.
+              File size is an estimate. Videos with long pauses or little movement usually take less space.
             </p>
           )}
           <p className="replay-export-note">

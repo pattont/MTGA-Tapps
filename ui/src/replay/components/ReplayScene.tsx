@@ -7,10 +7,9 @@ import { Canvas } from '@react-three/fiber';
 import { Component, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { exportLayoutOptions } from '../export/exportArt';
-import { stateAt } from '../reducer';
 import { layoutBoard, type CardPlacement, type Layout } from '../layout';
 import type { ReplayPrefs } from '../prefs';
-import type { BoardState } from '../reducer';
+import { stateAt, type BoardState } from '../reducer';
 import { sceneArrows, sleeveNeon } from '../scene/arrows';
 import { DEFAULT_MARGINS, fitTableForView } from '../scene/cameraFit';
 import type { TableFit } from '../scene/cameraFit';
@@ -230,19 +229,21 @@ function TableScene({ handle, ...live }: SceneContentsProps & { handle: ExportHa
     [handle, snapshot, live.state],
   );
   const layout = useMemo(() => options ? layoutBoard(state, options) : live.layout, [state, options, live.layout]);
-  const [previous, setPrevious] = useState(handle);
-  const [returning, setReturning] = useState<BoardState | null>(null);
-  if (previous !== handle) {
-    setPrevious(handle);
-    setReturning(handle ? null : live.state);
-  }
-  const snap = handle ? snapshot?.index === handle.job.plan.fromIndex : live.snap || returning === live.state;
+  const snap = handle ? snapshot?.index === handle.job.plan.fromIndex : live.snap;
   return (
     <>
       <SceneContents {...live} state={state} layout={layout} snap={snap} exportFps={handle?.job.plan.fps} />
       {handle && (
-        <ExportDriver key={handle.job.id} {...handle} cards={cards} store={store} registry={registry}
-          prefs={prefs} layout={layout} state={state} />
+        <ExportDriver
+          key={handle.job.id}
+          {...handle}
+          cards={cards}
+          store={store}
+          registry={registry}
+          prefs={prefs}
+          layout={layout}
+          state={state}
+        />
       )}
     </>
   );

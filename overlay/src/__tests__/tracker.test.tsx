@@ -104,7 +104,7 @@ describe('Panel: the Deck tracker list', () => {
     const payload = inGamePayload();
     payload.state = { ...payload.state!, library_size: 21, unseen: 24, draw_pool: 45 };
     const { container } = render(<Panel {...panelProps({ payload })} />);
-    expect(container.querySelector('.note.warn')?.textContent).toMatch(/24 cards left your library/);
+    expect(container.querySelector('.note.warn')?.textContent).toMatch(/24 cards are unaccounted for/);
     const rage = Array.from(container.querySelectorAll('.dt-row')).find((row) => row.textContent?.includes('Monstrous Rage'))!;
     expect(rage.querySelector('.dt-count')?.textContent).toBe('≤4');
     expect(Array.from(container.querySelectorAll('.dt-row')).at(-1)?.querySelector('.dt-count')?.textContent).toBe('≤11');

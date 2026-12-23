@@ -41,13 +41,14 @@ interface ReplayViewerProps {
   returnHash: string | null;
   /** Open with the video export dialog at this speed (`?export=`). */
   exportSpeed?: PlaybackSpeed;
+  exportClip?: boolean;
   /** Hide opponent's name starts ticked in the export dialog (`&anon=1`). */
   exportHide?: boolean;
   /** The file's base name from the Share dialog (`&name=`). */
   exportName?: string | null;
 }
 
-export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, exportHide = false, exportName = null }: ReplayViewerProps) {
+export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, exportClip, exportHide = false, exportName = null }: ReplayViewerProps) {
   const prefs = usePrefs();
   // The felt's width and the hand scale follow the measured stage (ReplayScene reports them).
   const [tableFit, setTableFit] = useState<TableFit>(() => ({
@@ -68,7 +69,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
     stream, prefs, at, Boolean(exportSpeed) && !narrow, tableFit,
   );
   const exporting = video.state.status === 'running';
-  const editor = useReplayClip(stream, clock);
+  const editor = useReplayClip(stream, clock, exportClip && !narrow);
   const canClip = !narrow && stream.events.length > 0 && video.state.status === 'idle';
   // Narrow layouts unmount the canvas. Never leave a job locked without a renderer.
   const { cancel } = video;
@@ -263,7 +264,7 @@ export function ReplayViewer({ stream, gameId, at, returnHash, exportSpeed, expo
                 prefs={prefs}
                 currentIndex={snapshot.index}
                 stageSize={stageSize}
-                initialSpeed={editor.clip ? undefined : exportSpeed}
+                initialSpeed={editor.clip && !exportClip ? undefined : exportSpeed}
                 initialHideName={exportHide}
                 fileBase={exportName}
               />

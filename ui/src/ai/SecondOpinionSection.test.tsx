@@ -1,14 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  AiReviewEstimate,
-  AiReviewJob,
-  AiReviewStatus,
-  AiSavedReview,
-  GameDetail,
-  GameTimelineRow,
-} from '../api';
+import type { AiReviewEstimate, AiReviewJob, AiReviewStatus, AiSavedReview, GameDetail, GameTimelineRow } from '../api';
 import { resetCardImages } from './cardImages';
 import { SecondOpinionSection } from './SecondOpinionSection';
 import { VIEW_STORAGE_KEY } from './secondOpinion';
@@ -198,11 +191,18 @@ function stub(options: Stub = {}) {
     if (path === '/api/ai-review/estimate') return json(options.estimate ?? estimate());
     if (path.startsWith('/api/ai-review/job')) return json(options.job ?? job());
     if (path === '/api/ai-review/cancel') return json({ cancelled: true });
+    if (path === '/api/ai-review/preview') return json({ text: 'Preview of the selected log' });
     if (path === '/api/ai-review/start') return json(job(), { status: 202 });
     return json({});
   });
   vi.stubGlobal('fetch', fetchMock);
   return calls;
+}
+
+async function readyPreview() {
+  const button = await screen.findByRole('button', { name: 'What is sent' });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
 }
 
 function noteOf(text = '', overrides: Partial<CoachNote> = {}): CoachNote {
@@ -217,7 +217,15 @@ function noteOf(text = '', overrides: Partial<CoachNote> = {}): CoachNote {
 
 async function renderSection({ onShowTurn = vi.fn(), note = noteOf(), onAvailable = vi.fn() } = {}) {
   await act(async () => {
-    render(<SecondOpinionSection detail={DETAIL} note={note} returnHash="#/game/g1" onAvailable={onAvailable} onShowTurn={onShowTurn} />);
+    render(
+      <SecondOpinionSection
+        detail={DETAIL}
+        note={note}
+        returnHash="#/game/g1"
+        onAvailable={onAvailable}
+        onShowTurn={onShowTurn}
+      />,
+    );
   });
   return { onShowTurn, note, onAvailable };
 }
@@ -258,7 +266,7 @@ describe('AI Coach on Game Detail', () => {
     expect(screen.queryByRole('button', { name: /Ask the AI Coach/u })).not.toBeInTheDocument();
   });
 
-  it('is a part under an AI Coach eyebrow, with no text box of its own', async () => {
+  it('offers editable example questions under the AI Coach heading', async () => {
     stub();
     const { onAvailable } = await renderSection();
     const heading = await screen.findByRole('heading', { level: 4, name: 'AI Coach' });
@@ -266,16 +274,36 @@ describe('AI Coach on Game Detail', () => {
     expect(heading.closest('#game-second-opinion')).not.toBeNull();
     // No section of its own: the page's section holds it.
     expect(document.querySelector('section.dashboard-section')).toBeNull();
-    expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.getByText(/It reads your note below/u)).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: '✦ Ask the AI Coach' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Question for AI Coach' })).toHaveValue('');
+    expect(screen.queryByRole('group', { name: 'Example questions' })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Example questions' }));
+    expect(screen.getByRole('group', { name: 'Example questions' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: '✦ Ask the AI Coach' })).toBeEnabled());
     expect(onAvailable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('fills the question without sending and clears the selected example when edited', async () => {
+    const calls = stub();
+    await renderSection();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Example questions' }));
+    const example = await screen.findByRole('button', { name: 'Biggest mistake' });
+    const box = screen.getByRole('textbox', { name: 'Question for AI Coach' });
+    await user.click(example);
+    expect(example).toHaveAttribute('aria-pressed', 'true');
+    expect(box).toHaveDisplayValue(/turn.*cards I had seen up to that point.*Ignore later draws and reveals/);
+    await user.type(box, ' What about turn 4?');
+    expect(example).toHaveAttribute('aria-pressed', 'false');
+    expect(calls.some((call) => call.path.endsWith('/start'))).toBe(false);
   });
 
   it('pauses game reviews at the monthly limit', async () => {
     stub({ estimate: estimate({ spending_pause: 'Hosted AI paused.' }) });
     await renderSection();
-    expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toHaveAttribute('href', '#/settings?section=settings-ai-group');
+    expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toHaveAttribute(
+      'href',
+      '#/settings?section=settings-ai-group',
+    );
     expect(screen.getByRole('button', { name: '✦ Ask the AI Coach' })).toBeDisabled();
   });
 
@@ -283,7 +311,7 @@ describe('AI Coach on Game Detail', () => {
     stub();
     await renderSection();
     expect(await screen.findByText(/about 0\.1¢, at most 0\.3¢/iu)).toBeInTheDocument();
-    expect(screen.getByText(/about 3,700 tokens, to OpenAI \(gpt-6-luna\)/u)).toBeInTheDocument();
+    expect(screen.getByText(/≈3,700 tokens · OpenAI \(gpt-6-luna\)/u)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '✦ Ask the AI Coach' })).toBeEnabled();
   });
 
@@ -298,78 +326,86 @@ describe('AI Coach on Game Detail', () => {
       }),
     });
     await renderSection();
-    expect(await screen.findByText('Free, runs on this computer.')).toBeInTheDocument();
+    expect(await screen.findByText('Local provider · no hosted fee tracked')).toBeInTheDocument();
   });
 
-  it('saves the note, then asks with it as the question; the estimate uses the same question', async () => {
-    const calls = stub();
-    const order: string[] = [];
-    const note = noteOf('  Should I have kept this hand?\n', {
-      save: vi.fn(async () => {
-        order.push('save');
-        return true;
-      }),
-    });
-    await renderSection({ note });
-    await screen.findByText(/about 0\.1¢/iu);
-    expect(calls.find((call) => call.path === '/api/ai-review/estimate')?.body).toEqual({
-      kind: 'game',
-      game_id: 'g1',
-      question: 'Should I have kept this hand?',
-    });
-    const user = userEvent.setup();
-    const fetchMock = vi.mocked(fetch);
-    fetchMock.mockImplementationOnce(async (url, init) => {
-      order.push(String(url));
-      const body = init?.body ? JSON.parse(String(init.body)) : null;
-      calls.push({ path: String(url), body });
-      return json(job(), { status: 202 });
-    });
-    await user.click(screen.getByRole('button', { name: '✦ Ask the AI Coach' }));
-    await waitFor(() => expect(calls.some((call) => call.path === '/api/ai-review/start')).toBe(true));
-    expect(order.slice(0, 2)).toEqual(['save', '/api/ai-review/start']);
-    expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({
-      kind: 'game',
-      game_id: 'g1',
-      question: 'Should I have kept this hand?',
-    });
-  });
-
-  it('asks with no question when the note is empty or longer than the cap', async () => {
-    const calls = stub();
-    const long = 'x'.repeat(601);
-    await renderSection({ note: noteOf(long) });
-    expect(await screen.findByText(/Your note is over 600 characters/u)).toBeInTheDocument();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: '✦ Ask the AI Coach' }));
-    await waitFor(() => expect(calls.some((call) => call.path === '/api/ai-review/start')).toBe(true));
-    expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({ kind: 'game', game_id: 'g1' });
-    expect(calls.find((call) => call.path === '/api/ai-review/estimate')?.body).toEqual({ kind: 'game', game_id: 'g1' });
-  });
-
-  it('saves the note before showing what is sent, with the same question', async () => {
-    const calls = stub();
-    const note = noteOf('Was turn 3 right?');
-    vi.mocked(fetch).mockImplementation(async (url, init) => {
-      const path = String(url);
-      const body = init?.body ? JSON.parse(String(init.body)) : null;
-      calls.push({ path, body });
-      if (path === '/api/ai-review/status') return json(status());
-      if (path.startsWith('/api/ai-review?')) return json({ ready: true, reviews: [], images: {} });
-      if (path === '/api/ai-review/estimate') return json(estimate());
-      if (path === '/api/ai-review/preview') return json({ text: 'GAME\nQUESTION\nWas turn 3 right?' });
-      return json({});
-    });
+  it('keeps the question separate and binds preview and start to the estimate', async () => {
+    const calls = stub({ estimate: estimate({ estimate_id: 'quoted' }) });
+    const note = noteOf('Private annotation');
     await renderSection({ note });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'What is sent' }));
-    expect(await screen.findByText(/QUESTION/u)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Example questions' }));
+    await user.click(await screen.findByRole('button', { name: 'Opening hand' }));
+    expect(screen.getByRole('button', { name: '✦ Ask the AI Coach' })).toBeDisabled();
+    const preview = await readyPreview();
+    await user.click(preview);
+    const request = {
+      kind: 'game',
+      game_id: 'g1',
+      include_notes: false,
+      focus_bookmarks: false,
+      bookmark_notes: false,
+      question:
+        'Should I have kept this hand or taken a mulligan? Use only what I could see when I had to decide. If I needed to put cards on the bottom, which ones?',
+      estimate_id: 'quoted',
+    };
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/preview'))?.body).toEqual(request));
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await user.click(screen.getByRole('button', { name: '✦ Ask the AI Coach' }));
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/start'))?.body).toEqual(request));
     expect(note.save).toHaveBeenCalled();
-    expect(calls.find((call) => call.path === '/api/ai-review/preview')?.body).toEqual({
-      kind: 'game',
-      game_id: 'g1',
-      question: 'Was turn 3 right?',
+    expect(note.note).toBe('Private annotation');
+  });
+
+  it('bounds a custom question independently of a long saved note', async () => {
+    stub();
+    await renderSection({ note: noteOf('a'.repeat(3000)) });
+    const field = await screen.findByRole('textbox', { name: 'Question for AI Coach' });
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('maxlength', '600');
+  });
+
+  it('requires bookmark focus before sending bookmark text and keeps reasons separate', async () => {
+    const calls = stub();
+    await renderSection();
+    const user = userEvent.setup();
+    await user.click(await screen.findByText('Review options'));
+    const bookmarks = within(screen.getByRole('group', { name: 'Replay bookmarks' }));
+    await user.click(bookmarks.getByRole('button', { name: 'Turns only' }));
+    await readyPreview();
+    expect(calls.filter((c) => c.path.endsWith('/estimate')).at(-1)?.body).toMatchObject({
+      focus_bookmarks: true,
+      bookmark_notes: false,
+      include_notes: false,
     });
+    await user.click(bookmarks.getByRole('button', { name: 'Turns + notes' }));
+    await readyPreview();
+    expect(calls.filter((c) => c.path.endsWith('/estimate')).at(-1)?.body).toMatchObject({
+      focus_bookmarks: true,
+      bookmark_notes: true,
+      include_notes: false,
+    });
+    await user.click(bookmarks.getByRole('button', { name: 'Off' }));
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    await readyPreview();
+    expect(calls.filter((c) => c.path.endsWith('/estimate')).at(-1)?.body).toMatchObject({
+      focus_bookmarks: false,
+      bookmark_notes: false,
+      include_notes: true,
+    });
+  });
+
+  it('blocks previews and starts after a failed save', async () => {
+    const calls = stub();
+    await renderSection({ note: noteOf('Draft', { save: vi.fn(async () => false) }) });
+    const user = userEvent.setup();
+    await user.click(await readyPreview());
+    expect(await screen.findByText(/Save the note before continuing/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await readyPreview();
+    await user.click(screen.getByRole('button', { name: '✦ Ask the AI Coach' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Save the note');
+    expect(calls.some((c) => /preview|start/u.test(c.path))).toBe(false);
   });
 
   it('shows the short version, what you wrote and the takeaways; the rest folds', async () => {
@@ -386,14 +422,54 @@ describe('AI Coach on Game Detail', () => {
     expect(await screen.findByText(/about 0\.1¢, at most 0\.3¢/iu)).toBeInTheDocument();
     const toggle = screen.getByRole('button', { name: 'Show the full answer' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('What it could not see')).toBeNull();
+    expect(screen.getByText('The hand was hidden.')).not.toBeVisible();
     expect(screen.queryByRole('link', { name: '▶ Replay turn 3' })).toBeNull();
     const user = userEvent.setup();
     await user.click(toggle);
     expect(screen.getByRole('button', { name: 'Hide the full answer' })).toHaveAttribute('aria-expanded', 'true');
     expect(window.localStorage.getItem(FULL_ANSWER_STORAGE_KEY)).toBe('open');
-    expect(screen.getByText('What it could not see')).toBeInTheDocument();
+    await user.click(screen.getByText('Review notes'));
+    expect(screen.getByText('The hand was hidden.')).toBeVisible();
     expect(screen.getByRole('link', { name: '▶ Replay turn 3' })).toBeInTheDocument();
+  });
+
+  it('explains a filtered moment once and hides the empty views even when previously expanded', async () => {
+    window.localStorage.setItem(FULL_ANSWER_STORAGE_KEY, 'open');
+    const reason = 'Stock Up has no matching event on turn 6';
+    const limits = 'We cannot tell whether Stock Up would have found an answer.';
+    const reply = {
+      ...review().reply!,
+      moments: [],
+      takeaways: ['First tip', 'Second tip'],
+      limits,
+      dropped: [reason, reason],
+    };
+    stub({ reviews: [review({ reply }), review({ id: 6 })] });
+    await renderSection();
+    const notes = await screen.findByText('Review notes');
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+    expect(
+      screen.queryByText(/full answer|no turning moments|0 moments|not a ruling|what it could not see/iu),
+    ).toBeNull();
+    expect(screen.getByText('Second tip')).toBeVisible();
+    expect(screen.getByText(reason)).not.toBeVisible();
+    const user = userEvent.setup();
+    await user.click(notes);
+    expect(screen.getByText(limits)).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
+    await user.click(screen.getByText('Earlier answers (1)'));
+    await user.click(document.querySelector<HTMLButtonElement>('.so-earlier button')!);
+    expect(screen.getByText('The hand was hidden.')).not.toBeVisible();
+    expect(screen.getByRole('button', { name: 'Key moments' })).toBeVisible();
+  });
+
+  it('skips empty review notes and keeps the answer when no moments are supplied', async () => {
+    const reply = review().reply!;
+    stub({ reviews: [review({ reply: { ...reply, moments: [], limits: reply.answer } })] });
+    await renderSection();
+    expect(await screen.findByText(reply.verdict)).toBeVisible();
+    expect(screen.queryByText('Review notes')).toBeNull();
+    expect(screen.queryByText('Show the full answer')).toBeNull();
   });
 
   it('opens the full answer when it was left open, and links each moment to the replay and the timeline', async () => {
@@ -420,6 +496,8 @@ describe('AI Coach on Game Detail', () => {
     await user.click(await screen.findByRole('button', { name: 'Written' }));
     expect(window.localStorage.getItem(VIEW_STORAGE_KEY)).toBe('written');
     expect(screen.getByText('Turn 3: Elves on three.')).toBeInTheDocument();
+    await user.click(screen.getByText('Review notes'));
+    expect(screen.getByText('The hand was hidden.')).toBeVisible();
     // The answer and the takeaways are above the fold, not repeated as prose.
     expect(screen.queryByText('To what you wrote.')).toBeNull();
     expect(screen.queryByText('For next time.')).toBeNull();
@@ -485,5 +563,155 @@ describe('AI Coach on Game Detail', () => {
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('OpenAI did not accept the API key (401).')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('best-of-three coaching', () => {
+  async function renderMatch(overrides: Partial<AiReviewEstimate> = {}) {
+    const { bo3Match } = await import('../share/pdf/testGames');
+    const series = bo3Match();
+    const game = series.games[1].detail;
+    const calls = stub({
+      status: status({ features: { game: true, match: true, losses: true, sideboard: true } }),
+      estimate: estimate({
+        estimate_id: 'full',
+        match: {
+          game_ids: series.rows.map((g) => g.game_id),
+          history: true,
+          plan_group: 'Control',
+          games: 1,
+          bo3_matches: 1,
+        },
+        input_tokens: 20156,
+        cost: { ...estimate().cost, about_usd: 0.0032156, at_most_usd: 0.0100156 },
+        alternative: estimate({
+          estimate_id: 'short',
+          cut_level: 1,
+          cut_text: 'Key replay events and sideboard rules only',
+          input_tokens: 9467,
+          cost: { ...estimate().cost, about_usd: 0.0021467 },
+        }),
+        ...overrides,
+      }),
+    });
+    const detail = { ...game, opponent: { ...game.opponent, matchup_name: 'Control' }, match_games: series.rows };
+    render(<SecondOpinionSection detail={detail} note={noteOf()} returnHash="#/review" onShowTurn={vi.fn()} />);
+    if ('alternative' in overrides && !overrides.alternative) await screen.findByText(/Restart the tracker/u);
+    else await readyPreview();
+    return calls;
+  }
+
+  it('shows both prices and binds preview and send to the selected log without reloading', async () => {
+    const user = userEvent.setup();
+    const calls = await renderMatch();
+    expect(screen.getByRole('button', { name: /Full log.*0.32¢/u })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/at most 1.01¢/u)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sideboarding' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'What is sent' }));
+    await screen.findByText('Preview of the selected log');
+    expect(calls.find((c) => c.path.endsWith('/preview'))?.body).toMatchObject({
+      short_log: false,
+      estimate_id: 'full',
+    });
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await user.click(screen.getByRole('button', { name: /Shorter log.*0.21¢/u }));
+    expect(screen.getByText(/Key replay events and sideboard rules only/u)).toBeInTheDocument();
+    expect(screen.queryByText(/To fit the request/u)).toBeNull();
+    expect(calls.filter((c) => c.path.endsWith('/estimate'))).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'What is sent' }));
+    await screen.findByText('Preview of the selected log');
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await user.click(screen.getByRole('button', { name: /Review entire match/u }));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/start'))).toBe(true));
+    const selected = { short_log: true, estimate_id: 'short', kind: 'match' };
+    expect(calls.filter((c) => c.path.endsWith('/preview')).at(-1)?.body).toMatchObject(selected);
+    expect(calls.find((c) => c.path.endsWith('/start'))?.body).toMatchObject(selected);
+  });
+
+  it('keeps local context limits and lets the user choose a shorter log and expand details', async () => {
+    const user = userEvent.setup();
+    await renderMatch({ local: true, fits: false, context_tokens: 16384 });
+    const send = screen.getByRole('button', { name: /Review entire match/u });
+    expect(send).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose Shorter log');
+    await user.click(screen.getByRole('button', { name: /Shorter log/u }));
+    expect(send).toBeEnabled();
+    await user.click(screen.getByText('Review options'));
+    expect(screen.getByText(/1 completed match including this one/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Example questions' }));
+    await user.click(screen.getByRole('button', { name: 'Sideboarding' }));
+    expect(screen.getByRole('textbox')).toHaveDisplayValue(/bring in and cut/u);
+    expect(send).toBeDisabled();
+  });
+
+  it('keeps the selected log and both controls in place while updating sharing choices', async () => {
+    const user = userEvent.setup();
+    const calls = await renderMatch();
+    const full = screen.getByRole('button', { name: /Full log/u });
+    const short = screen.getByRole('button', { name: /Shorter log/u });
+    await user.click(short);
+    await user.click(screen.getByText('Review options'));
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    expect(short).toHaveAttribute('aria-pressed', 'true');
+    expect(full).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'What is sent' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Review entire match/u })).toBeDisabled();
+    await readyPreview();
+    expect(calls.filter((c) => c.path.endsWith('/estimate')).at(-1)?.body).toMatchObject({
+      kind: 'match',
+      history: true,
+      include_notes: true,
+      focus_bookmarks: false,
+      bookmark_notes: false,
+    });
+    expect(full).toBeVisible();
+    expect(short).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByText('Review options'));
+    expect(screen.getByText(/Sharing notes and reasons/u)).toBeVisible();
+    expect(calls.some((c) => c.path.endsWith('/start'))).toBe(false);
+  });
+
+  it('holds both choices disabled on a tracker without log selection during and after refresh', async () => {
+    const user = userEvent.setup();
+    await renderMatch({ alternative: undefined, cut_level: 1 });
+    const full = screen.getByRole('button', { name: 'Full log' });
+    const short = screen.getByRole('button', { name: 'Shorter log' });
+    await user.click(screen.getByText('Review options'));
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    expect(full).toBeDisabled();
+    expect(short).toBeDisabled();
+    expect(screen.getByText(/Restart the tracker/u)).toBeVisible();
+    expect(screen.getByRole('button', { name: /Review entire match/u })).toBeDisabled();
+  });
+
+  it('starts on the entire match, reads earlier answers and prices either scope without sending', async () => {
+    const { bo3Match } = await import('../share/pdf/testGames');
+    const series = bo3Match();
+    const detail = series.games[1].detail;
+    const user = userEvent.setup();
+    const calls = stub({
+      status: status({ features: { game: true, match: true, losses: true, sideboard: true } }),
+      estimate: estimate({ estimate_id: 'quoted' }),
+    });
+    render(
+      <SecondOpinionSection
+        detail={{ ...detail, match_games: series.rows }}
+        note={noteOf()}
+        returnHash="#/review"
+        onShowTurn={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'Entire match' })).toHaveAttribute('aria-pressed', 'true');
+    const latest = () => calls.filter((c) => c.path.endsWith('/estimate')).at(-1)?.body;
+    await waitFor(() =>
+      expect(latest()).toMatchObject({ kind: 'match', game_id: 'game-1', history: true, include_notes: false }),
+    );
+    expect(calls.some((c) => c.path.includes('?kind=match&game_id=game-1'))).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'This game' }));
+    expect(screen.getByRole('button', { name: 'Example questions' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('group', { name: 'Example questions' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Match log' })).toBeNull();
+    await waitFor(() => expect(latest()).toMatchObject({ kind: 'game', game_id: 'game-2' }));
+    expect(calls.some((c) => c.path.endsWith('/start'))).toBe(false);
   });
 });

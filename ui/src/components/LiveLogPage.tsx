@@ -2,6 +2,7 @@ import { LiveBookmarks } from './LiveBookmarks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchLiveStatus,
+  reopenGameReview,
   type LiveEventRow,
   type LiveGameRow,
   type LiveNow,
@@ -130,6 +131,30 @@ function CommanderCard({ name }: { name: string | null }) {
   );
 }
 
+function ReviewGameButton({ gameId }: { gameId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function open() {
+    setBusy(true);
+    setError('');
+    try {
+      await reopenGameReview(gameId);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : 'Could not open the game review.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button className="live-chip live-review-button" type="button" disabled={busy} onClick={open}>
+        {busy ? 'Opening…' : 'Review game'}
+      </button>
+      {error && <span className="live-error" role="alert">{error}</span>}
+    </>
+  );
+}
+
 function Scoreboard({
   now,
   clockMs,
@@ -137,6 +162,7 @@ function Scoreboard({
   previousOutcome = null,
   previousReason = null,
   previousGame = null,
+  reviewGameId,
 }: {
   now: LiveNow;
   clockMs: number;
@@ -148,6 +174,7 @@ function Scoreboard({
   previousReason?: string | null;
   /** The finished game's persisted row (absent for untracked games), for its replay link. */
   previousGame?: LiveGameRow | null;
+  reviewGameId?: string;
 }) {
   const isBrawl = now.player_commanders.length > 0 || now.opponent_commanders.length > 0;
   const clock = waiting ? null : gameClock(now.game_started_at, clockMs);
@@ -164,7 +191,7 @@ function Scoreboard({
         : 'Starting up…';
   const expected = expectedLands(now);
   const matchScore = matchScoreText(now);
-  const deckGuess = deckGuessLine(now);
+  const deckGuess = now.opponent_deck ? null : deckGuessLine(now);
 
   return (
     <div className="live-scoreboard">
@@ -190,6 +217,9 @@ function Scoreboard({
               Previous Game{previousOutcome ? ` — ${outcomeLabel(previousOutcome)}` : ''}
               {previousReason ? ` · ${previousReason}` : ''}
             </span>
+            {reviewGameId && reviewGameId === previousGame?.id ? (
+              <ReviewGameButton key={reviewGameId} gameId={reviewGameId} />
+            ) : null}
             {previousGame ? (
               <ReplayLink
                 availability={previousGame.replay}
@@ -276,6 +306,7 @@ function Scoreboard({
           <p className="live-side-name">{now.opponent_name ?? 'Opponent'}</p>
           {/* Opponent colors fill in the moment their cards reveal them. */}
           <p className="live-side-detail">
+            {now.opponent_deck && <strong>{now.opponent_deck}</strong>}
             <ColorPips colors={now.opponent_colors} />
           </p>
           {now.head_to_head ? (
@@ -451,11 +482,15 @@ export function LiveLogPage() {
           .reverse()
           .find((row) => row.player_life !== null || row.opponent_life !== null);
         setLastGameNow((previous) => {
-          if (!previous && after.last_game_frozen) {
-            // Fresh page load between games: adopt the server's frozen
-            // final snapshot so navigating away and back keeps the previous
-            // game's scoreboard instead of blanking it.
-            return after;
+          if (after.last_game_frozen) {
+            // The server refreshes deck names, colors and records after review.
+            // Keep any later life totals from the feed for this game alone.
+            const same = previous?.game_id === after.game_id ? previous : null;
+            return {
+              ...after,
+              player_life: tail?.player_life ?? same?.player_life ?? after.player_life,
+              opponent_life: tail?.opponent_life ?? same?.opponent_life ?? after.opponent_life,
+            };
           }
           if (!previous || (after.game_id !== null && after.game_id !== previous.game_id)) {
             return previous;
@@ -567,6 +602,7 @@ export function LiveLogPage() {
               clockMs={clockMs}
               now={lastGameNow}
               waiting
+              reviewGameId={payload?.review_game_id}
               previousOutcome={
                 payload?.games.find((game) => game.id === lastGameNow.game_id)?.outcome ?? null
               }

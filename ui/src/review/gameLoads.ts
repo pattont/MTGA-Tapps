@@ -9,6 +9,7 @@ import { fetchGameDetail, type GameDetail, type GameShare } from '../api';
 import { shareExtrasOf } from '../components/shareLauncher';
 
 export interface GameLoads {
+  update?: (id: string, patch: Partial<GameDetail>) => void;
   detail: (gameId: string) => Promise<GameDetail>;
   /** Never rejects: null when the extras could not be read in time. */
   extras: (gameId: string) => Promise<GameShare | null>;
@@ -18,6 +19,10 @@ export function createGameLoads(): GameLoads {
   const details = new Map<string, Promise<GameDetail>>();
   const extras = new Map<string, Promise<GameShare | null>>();
   return {
+    update(id, patch) {
+      const existing = details.get(id);
+      if (existing) details.set(id, existing.then((detail) => ({...detail,...patch})));
+    },
     detail(gameId) {
       let found = details.get(gameId);
       if (!found) {

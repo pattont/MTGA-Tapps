@@ -664,6 +664,19 @@ class TrackerStateLookupMixin:
             return
         if key is not None:
             g.library_seen_annotations.add(key)
+        # Arena can batch the London bottom with turn 1 upkeep. That Put
+        # is by the seat itself. A spell's put-back still counts on turn 1.
+        if (
+            entering
+            and g.turn_number == 1
+            and g.mulligan_count
+            and isinstance(src, dict)
+            and src.get("type") == "ZoneType_Hand"
+            and isinstance(annotation, dict)
+            and annotation.get("affectorId") == g.player_seat_id
+            and self._annotation_category(annotation) == "Put"
+        ):
+            return
         bucket = g.library_departures if leaving else g.library_returns
         bucket[name] = bucket.get(name, 0) + 1
 

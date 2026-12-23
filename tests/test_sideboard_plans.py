@@ -329,3 +329,24 @@ def test_a_deck_name_is_stored_and_found_exactly_as_the_games_carry_it(tmp_path)
     assert sideboard_plans.remove_plan(db_path, {"deck": name, "opponent": "Control"}) == {
         "removed": True
     }
+
+
+def test_one_click_plan_checks_digest_copies_and_balance_in_write(tmp_path, monkeypatch):
+    from mtga_tracker import matchup_sideboard
+
+    db = _db(tmp_path)
+    deck = dict(
+        digest="abc",
+        main=[dict(name="Requiting Hex", quantity=3)],
+        sideboard=[dict(name="Duress", quantity=2)],
+    )
+    monkeypatch.setattr(matchup_sideboard, "_newest_decklist", lambda *args: deck)
+    body = _plan(check_suggestion=True, cards_in=[dict(name="Duress", quantity=2)])
+    for change in (
+        dict(decklist_digest="old"),
+        dict(cards_in=[dict(name="Duress", quantity=3)]),
+        dict(cards_out=[dict(name="Requiting Hex", quantity=1)]),
+    ):
+        with pytest.raises(sideboard_plans.PlanRefused):
+            sideboard_plans.save_plan(db, dict(body, **change))
+    assert sideboard_plans.save_plan(db, body)["cards_in"][0]["quantity"] == 2

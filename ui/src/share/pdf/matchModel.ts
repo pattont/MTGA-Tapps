@@ -4,11 +4,12 @@
  * in game order. Pure: no React, no fetching. A game whose details could not
  * be read is listed in the summary and has no pages.
  */
-import type { AiSavedReview, GameDetail, MatchGameRow } from '../../api';
+import { gameReviewRow, type GameReviewRow } from './review';
+import type { AiSavedReview, AiSideboardReply, GameDetail, MatchGameRow } from '../../api';
 import { gameFileBase } from '../fileName';
 import { matchFileBase, matchGameLine, matchGameWord, matchResultText, type MatchResultText } from '../matchReport';
 import { fileFactsOf, turnFacts } from '../shareGame';
-import { buildReportModel, type GameShare, type ReportModel } from './model';
+import { buildReportModel, nameScrubber, type GameShare, type ReportModel } from './model';
 import { printable, queueText } from './text';
 import type { ReportPalette, ReportThemeName } from './theme';
 
@@ -22,6 +23,7 @@ export interface MatchGameInput {
 }
 
 export interface MatchReportOptions {
+  matchReview?: AiSavedReview | null;
   theme: ReportThemeName;
   /** Wins in blue with `colorblind`; left out, standard. */
   palette?: ReportPalette;
@@ -53,6 +55,7 @@ export interface MatchReportGame {
 }
 
 export interface MatchReportModel {
+  matchReview?: GameReviewRow;
   theme: ReportThemeName;
   palette: ReportPalette;
   title: string;
@@ -88,7 +91,8 @@ function numbers(list: number[]): string {
 function contentsOf(m: Pick<MatchReportModel, 'games' | 'summary'>): string {
   const reviews = m.games.filter((game) => game.report.review).map((game) => game.number);
   const parts = ['Each game follows in order: its result and decks, opening hand, life by turn and numbers'];
-  if (reviews.length) parts.push(`the AI Coach answer saved for ${reviews.length === 1 ? 'game' : 'games'} ${numbers(reviews)}`);
+  if (reviews.length)
+    parts.push(`the AI Coach answer saved for ${reviews.length === 1 ? 'game' : 'games'} ${numbers(reviews)}`);
   const text = `${parts.join(', ')}, then turn by turn.`;
   const missing = m.summary.filter((game) => !game.available).map((game) => game.number);
   if (!missing.length) return text;
@@ -104,7 +108,11 @@ function minutes(seconds: number | null | undefined): string | null {
  * game the dialog was opened on: its payloads must be among the inputs, and
  * the summary's decks, names and file name come from it.
  */
-export function buildMatchReportModel(inputs: MatchGameInput[], currentId: string, options: MatchReportOptions): MatchReportModel {
+export function buildMatchReportModel(
+  inputs: MatchGameInput[],
+  currentId: string,
+  options: MatchReportOptions,
+): MatchReportModel {
   const current = inputs.find((input) => input.row.game_id === currentId);
   if (!current?.detail || !current.share) throw new Error('The game the report was asked for is not among its inputs.');
   const games: MatchReportGame[] = [];
@@ -116,7 +124,12 @@ export function buildMatchReportModel(inputs: MatchGameInput[], currentId: strin
     const number = input.row.game_number ?? index + 1;
     const read = input.detail && input.share ? input : null;
     const report = read
-      ? buildReportModel(read.detail!, read.share!, { theme: options.theme, palette: options.palette, hideOpponentName: options.hideOpponentName, review: input.review ?? null })
+      ? buildReportModel(read.detail!, read.share!, {
+          theme: options.theme,
+          palette: options.palette,
+          hideOpponentName: options.hideOpponentName,
+          review: input.review ?? null,
+        })
       : null;
     if (report) {
       games.push({ number, report });
@@ -130,11 +143,17 @@ export function buildMatchReportModel(inputs: MatchGameInput[], currentId: strin
     const side = wentFirst === 1 ? 'play' : wentFirst === 0 ? 'draw' : null;
     const seconds = read?.detail?.game.duration_seconds ?? input.row.duration_seconds;
     if (typeof seconds === 'number' && seconds > 0) totalSeconds += seconds;
-    const life = report && report.ending.yourLife !== null && report.ending.theirLife !== null ? ([report.ending.yourLife, report.ending.theirLife] as [number, number]) : null;
+    const life =
+      report && report.ending.yourLife !== null && report.ending.theirLife !== null
+        ? ([report.ending.yourLife, report.ending.theirLife] as [number, number])
+        : null;
     const facts = { number, outcome, side, turns, available: Boolean(report) } as const;
     const changes = report ? read?.detail?.sideboard_changes : null;
     const swaps = changes
-      ? [...changes.added.map((entry) => `+${printable(entry)}`), ...changes.removed.map((entry) => `−${printable(entry)}`)]
+      ? [
+          ...changes.added.map((entry) => `+${printable(entry)}`),
+          ...changes.removed.map((entry) => `−${printable(entry)}`),
+        ]
       : [];
     summary.push({
       number,
@@ -152,6 +171,11 @@ export function buildMatchReportModel(inputs: MatchGameInput[], currentId: strin
   }
   const main: ReportModel | null = currentReport;
   if (!main) throw new Error('The game the report was asked for could not be drawn.');
+  const matchReview = options.matchReview;
+  const scrubbers = inputs.flatMap((input) =>
+    input.detail ? [nameScrubber(input.detail, options.hideOpponentName)] : [],
+  );
+  const scrub = (text: string) => scrubbers.reduce((value, clean) => clean(value), text);
   const length = [`${inputs.length} games`];
   const total = minutes(totalSeconds);
   if (total) length.push(total);
@@ -169,13 +193,52 @@ export function buildMatchReportModel(inputs: MatchGameInput[], currentId: strin
     oppDeckNote: main.oppDeckNote,
     formatText: queueText(current.detail.game.format_label),
     lengthText: length.join(' · '),
-    result: matchResultText(summary.map((game) => game.result), current.share.match_result),
+    result: matchResultText(
+      summary.map((game) => game.result),
+      current.share.match_result,
+    ),
     summary,
-    contents: contentsOf({ games, summary }),
+    ...(matchReview ? { matchReview: matchReviewRow(matchReview, scrub) } : {}),
+    contents: (matchReview ? 'The AI Coach match review follows this summary. ' : '') + contentsOf({ games, summary }),
     games,
     images: {
       cards: [...new Set(games.flatMap((game) => game.report.images.cards))],
       art: [...new Set(games.flatMap((game) => game.report.images.art))],
     },
   };
+}
+
+// Keep the game number beside every turn, and let long explanations flow over pages.
+function matchReviewRow(saved: AiSavedReview, scrub: (text: string) => string): GameReviewRow {
+  const r = saved.reply;
+  const lines = [r?.verdict, r?.answer];
+  function swaps(plan: AiSideboardReply, title: string) {
+    lines.push(title, plan.summary);
+    for (const side of ['in', 'out'] as const) {
+      for (const line of plan[side]) {
+        lines.push((side === 'in' ? 'In' : 'Out') + ' · ' + line.count + '× ' + line.card + ' — ' + line.why);
+      }
+    }
+  }
+  if (r) {
+    for (const b of r.boarding ?? []) {
+      lines.push('Into Game ' + b.game + ' · ' + b.assessment);
+      swaps(b, 'Suggested changes from Game 1');
+    }
+    for (const m of r.moments) {
+      lines.push('Game ' + m.game + ' · Turn ' + m.turn + ' · ' + m.title, m.what_happened, m.advice);
+    }
+    lines.push(...r.takeaways);
+    if (r.plan) {
+      swaps(r.plan, 'Next time');
+      if (r.plan.on_play) swaps(r.plan.on_play, 'On the play');
+      if (r.plan.on_draw) swaps(r.plan.on_draw, 'On the draw');
+    }
+    lines.push(r.limits, saved.scope?.cut_text, ...(r.dropped ?? []));
+  }
+  return gameReviewRow(
+    { ...saved, status: 'plain', reply: null, text: r ? lines.filter(Boolean).join('\n\n') : saved.text },
+    scrub,
+    () => null,
+  );
 }

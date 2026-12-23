@@ -115,7 +115,7 @@ describe('Panel', () => {
     const payload = inGamePayload();
     payload.state = { ...payload.state!, library_size: 21, unseen: 24, draw_pool: 45 };
     const { container } = render(<Panel {...panelProps({ payload })} />);
-    expect(container.querySelector('.note.warn')?.textContent).toContain('24 cards left your library');
+    expect(container.querySelector('.note.warn')?.textContent).toContain('24 cards are unaccounted for');
     // The note leads the list, where it cannot scroll out of sight.
     expect(container.querySelector('.list-body')?.firstElementChild?.className).toBe('note warn');
     expect(screen.getByRole('button', { name: /Lands, 11 of 20 left/ }).textContent).toContain('≤11/20');

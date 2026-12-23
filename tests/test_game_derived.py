@@ -537,7 +537,7 @@ def test_canonical_letters_keep_what_colour_normalisation_reads():
 
 
 #: draw_quality_metrics' answers for the fixed games below, at RULES_VERSION.
-EXPECTED_RULES_DIGEST = "ee339fce73d28576"
+EXPECTED_RULES_DIGEST = "f9180bb26cd48b42"
 
 
 def test_rules_version_is_bumped_when_draw_quality_changes():

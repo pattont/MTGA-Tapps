@@ -255,7 +255,7 @@ export type ReasonSuggestion =
   | { kind: 'new'; label: string; detail: string };
 
 /**
- * "+ Your own reason": what the typed text could be, an existing reason first
+ * What the typed text could be, an existing reason first
  * (a built-in one, one of your own, one switched off here), then a new reason
  * (left out when the text is a reason already).
  */
@@ -288,7 +288,7 @@ export function ownReasonSuggestions(
   }
   const clean = cleanOwnLabel(text);
   if ('label' in clean && !taken.has(fold(clean.label)) && !pickedKeys.has(fold(clean.label))) {
-    out.push({ kind: 'new', label: clean.label, detail: 'a new reason, offered on every loss' });
+    out.push({ kind: 'new', label: clean.label, detail: 'Use now and in future reviews' });
   }
   return out.slice(0, 6);
 }

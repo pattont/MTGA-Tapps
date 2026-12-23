@@ -10,7 +10,7 @@ const RESTORED = [
   'In-game overlay on: both panels, the Rail style',
   'Buy on Paper and Deck naming updates on',
   'Deck AI off',
-  'AI: Game review, Sideboard plan and Losses review back on, local model context and wait back to 4,096 tokens and 10 minutes; the AI switch and your key are not changed',
+  'Restore Game review, Match review, Sideboard plan and Losses review. Reset local context to 4,096 tokens and wait to 10 minutes. Keep the AI switch and your key.',
   'Post-game review on',
   'Review reasons: the built-in reasons get their names back and are shown again; a deleted one comes back without the games it was removed from',
 ];
@@ -20,7 +20,7 @@ const KEPT = [
   'AI provider, API keys and models',
   'Monthly AI spending limit',
   'Deck Finder creators',
-  'Stream Kit links and choices',
+  'Stream Kit links and Share options',
   'The review reasons you added, and the reasons picked on your games',
   'Backup folder and backup files',
   'Your games, stats and Deck Manager decks',

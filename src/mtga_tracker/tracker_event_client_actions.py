@@ -122,7 +122,23 @@ class TrackerClientActionsMixin:
         games 2+ would persist the match's original 60.
         """
         message_type = message.get("type")
+        if message_type == "GREMessageType_SubmitDeckConfirmation":
+            self._leave_sideboarding()
         if message_type == "GREMessageType_SubmitDeckReq":
+            # IntermissionReq and the other seat's pending messages can both
+            # mention sideboarding while we are still on the results screen.
+            g = self.game_state
+            if (
+                g.match_complete
+                and self._bo3_match_continues()
+                and not g.sideboarding
+                and not getattr(self, "_left_review_screen", False)
+                and not self._is_untracked_match()
+            ):
+                g.sideboarding = True
+                self._live_status_dirty = True
+                if not self._pending_game_summary:
+                    self._minimize_review_for_sideboarding()
             deck = (message.get("submitDeckReq") or {}).get("deck") or {}
             deck_cards = deck.get("deckCards")
             sideboard_cards = deck.get("sideboardCards")
@@ -143,6 +159,17 @@ class TrackerClientActionsMixin:
                 deck_cards,
                 sideboard_cards if isinstance(sideboard_cards, list) else [],
             )
+
+    def _leave_sideboarding(self) -> None:
+        if self.game_state.sideboarding:
+            self.game_state.sideboarding = False
+            self._live_status_dirty = True
+
+    def _minimize_review_for_sideboarding(self) -> None:
+        if getattr(self, "review_callback", None):
+            from .state import Sideboarding
+
+            self._notify_desktop_review(Sideboarding(self._current_game_id()))
 
     def _mode_text(self, ability_grp_id: int) -> Optional[str]:
         """Return concise display text for one selected modal ability."""
@@ -211,6 +238,8 @@ class TrackerClientActionsMixin:
         normalized = payload_event.get("normalized")
         normalized = normalized if isinstance(normalized, dict) else {}
         payload_type = str(payload.get("type", ""))
+        if payload_type in ("ClientMessageType_SubmitDeckResp", "ClientMessageType_ConcedeReq"):
+            self._leave_sideboarding()
 
         if payload_type == "ClientMessageType_CastingTimeOptionsResp":
             self._handle_casting_time_options_response(payload)

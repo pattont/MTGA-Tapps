@@ -102,13 +102,24 @@ Repo layout:
   and high-contrast values in the `[data-palette]` / `[data-contrast]` blocks at the end
   (keep 4.5:1 against `--panel`, dimmed rows included). The Stream Kit does not mirror these
   yet.
-  Between game 1 and 2, and 2 and 3, of an open Best-of-3 the payload's `sideboard_plan`
-  (`live_api._overlay_sideboard_plan`: the saved sideboard plan for the deck being played
-  against the opponent deck's group, else the last finished match's swaps with that deck
-  against it, else null; null during a game, in Bo1, after the match) takes the library's
-  place in the deck panel (`overlay/src/sideboardPlan.ts`, `components/PlanView.tsx`, in a
-  `.list-body` so the window follows its height; App counts it as active so the panel
-  does not fold away). The Stream Kit `overlay` widget mirrors it (`stream/overlayView.ts`
+  In an unfinished tracked Bo3, `tracker_event_client_actions` marks the local
+  editor open on GRE SubmitDeckReq after game end. Ignore IntermissionReq and
+  embedded pending messages. Clear on deck submission, confirmation, concession,
+  match end, menu return or new game. `Sideboarding(game_id)` minimizes the matching
+  post-game review, preserving drafts. `state.sideboarding` in /api/overlay holds
+  that finished game's id while open and null otherwise. Only a matching frozen
+  game can supply `sideboard_plan` (saved plan for this deck and opponent group,
+  else swaps from their last finished match, else null). No live AI request.
+  The deck poller forwards confirmed plans via `set_sideboard` regardless of panel
+  choice. `sideboardPopup` defaults on in the flyout. The separate Tauri window
+  (`sideboard.rs`, `SideboardApp.tsx`) centers on the overlay display for each
+  game, can move or minimize, and never persists its position. Keep it hidden
+  outside sideboarding and in preview. In the popup, `sideboardNotes.ts` extracts
+  up to four bullets locally from `suggestedNote` in `ui/src/ai/sideboardSuggestion.ts`.
+  Keep play/draw swaps together, the remaining points under Show all, and
+  the player's own note intact. Older trackers without an editor signal
+  retain the inline deck panel view (`sideboardPlan.ts`, `components/PlanView.tsx`).
+  The Stream Kit `overlay` widget mirrors that inline view (`stream/overlayView.ts`
   `showsPlan`/`gameChips`/`planFooter`, `OverlayWidget` `PlanView`, the `.sko .plan-*`
   CSS, its pips from the deck like the overlay's, `planColors`): change both. The memo
   key adds `_sideboard_inputs` (the frozen match's opponent rows,
@@ -291,6 +302,37 @@ Repo layout:
   Latest, its tag and status line, as up to date unless a newer release is published)
   show it. Labels only: the actual package version, update check and actions are unchanged.
 
+### Best-of-3 review
+
+- `match_context.py` adds batched, identity-free Review match summaries and
+  Game Detail's previous-game and Game 1 comparisons. Sideboard decisions
+  on Game Detail and in Review always uses consecutive games (match row
+  `changes`). Keep `from_first` available for the AI Coach. Use the stored result
+  first. Missing lists give null and equal lists give empty swaps. Review's
+  `MatchContext.tsx` selects games within the recap. Keep the queue anchored
+  to the original game and writes keyed to the displayed game.
+- `ai_match.py` is the fourth user-started Coach kind (`match`,
+  `ai.match_review`, default on). Both hosts default to Entire match for
+  completed consecutive Bo3 games starting at Game 1, at least two. One
+  request covers all games. Default to Full log (level 0). Only explicit
+  `short_log: true` uses levels 1–3 under the hosted input budget or the
+  configured local context. Enforce that context on full local logs too.
+  `estimate` prices both with one read. `alternative` has the other log's
+  own `estimate_id`. Keep preview and start tied to the selected option in
+  `SecondOpinionSection.tsx` and `MatchLogChoice.tsx`. Keep the log controls visible during
+  re-estimates. A server without `alternative` needs a restart before match
+  submissions. Never enable preview or send against a stale quote. Reuse the preview, usage, name
+  and spending guards. Store the answer once against Game 1 and read it
+  through any sibling. Keep game reviews, notes and reviewed flags separate.
+  The Whole match PDF offers the saved match answer once after the summary.
+- Check moments per game, retrospective swaps against Game 1, and future
+  swaps against the current registered list. The latter requires Sideboard
+  plan, with aggregate own-deck versus group history on by default. In
+  `MatchAnswer.tsx` save only the chosen, valid variant by explicit click.
+  Confirm replacement, check the suggestion digest and expected_updated_at
+  inside the plan write. Never overwrite a plan during a review. See
+  `docs/AI_COACH.md` and `docs/SIDEBOARD_GUIDE.md`.
+
 ### Deck and history features
 
 - Deck Finder's `ui/src/crafting` puts the wildcard cost and balance on one
@@ -331,12 +373,13 @@ Repo layout:
   (1px `--accent` over the existing border in `ui/src/styles.css`). Keep game notes,
   Timeline and Live Feed filters, and Settings review reasons on this rule.
   Filter hovers use `--control-hover-border`, the same 1px gold by default.
-  Reason chips always use the theme's gold `--reason-border` on hover, focus
-  and selection, even inside Review and Replay dialogs. Reuse `ReasonChips`
-  and keep the desktop post-game choices in sync. Nothing to learn stays red.
-  On `.review-page` use the sidebar tile's `--review` violet for hovers,
-  filter focus, navigation, the tags notice and selected games. Keep notes,
-  picked reasons and Share gold, Replay teal, and the result switch's win and loss colors.
+  Use the sidebar tile's `--review` violet for game notes and reasons across
+  Game Detail, Review, Replay and Settings. Reuse `ReasonChips` for hover,
+  keyboard focus and selection, and keep the desktop post-game choices in sync.
+  Review filters, navigation, the tags notice, progress and selected games
+  use the same violet. Keep Settings' From your tags badge, bookmarks and Share
+  gold, AI Coach blue, Replay teal, Nothing to learn red and the result switch
+  in its win and loss colors.
 - Dashboard tables share the base table styles in `ui/src/styles.css`. Headers
   start at 36px and body and total rows at 40px. Let artwork, controls and
   wrapping grow a row. Keep both Land Availability tables aligned when
@@ -351,6 +394,8 @@ Repo layout:
   with named choices for coverage and omit the field when there are none.
 - Game Detail memoizes its `TimelineList` and keeps the replay link callback
   stable so edits to notes and mana cost lookups can reuse the event list.
+  Keep the BO3 match description at the same size as the format line above
+  it. The match score retains its larger bold type.
 - Decklist Changes (`deck-versions`, `VersionComparison.tsx`) shows one table of
   registered versions and records. With two or more versions, Compare Versions
   in the header defaults to each row's previous version in play order. Picking
@@ -405,13 +450,36 @@ Primary code paths:
   desktop Post-game review prompt. Only the menu app supplies the launcher's
   `review_callback` (a queued Qt signal). `tracker_summary` sends the game id
   after a successful win/loss save, including each Bo3 game. Home, EventLanding,
-  Decks and a new game send None to close an untouched prompt or hide an
-  unfinished draft. Resume game review in the tray reopens the newest draft.
+  Decks and an unrelated game send None to close an untouched prompt or hide an
+  unfinished draft. A Bo3 continuation sends ContinuingMatch(match_id) instead.
+  Only a minimized review of that same match stays visible at bottom center.
+  The next recorded result opens the full review on its own tab. _GameTab
+  colors Win green and Loss red. Resume game review in the tray reopens the newest draft.
+  Live Scoreboard's Review game beside Watch replay uses the desktop-only
+  `review_game_id` on GET /api/live (omitted for events=0 and status=1).
+  Local JSON POST /api/live/review with game_id checks the same idle, frozen
+  win/loss again before queuing `reopen_review_callback`. An explicit reopen
+  works with automatic prompts off, reuses an open review or its hidden draft
+  and otherwise loads the saved game. DeckTypeList is a child of the dialog
+  so suggestions stay within the native panel on every display and Space.
+  For Best-of-3, post_game_review.series selects finished wins and losses with
+  the same match ID and opponent display name. Show tabs only for multiple
+  results, selecting the requested game. Each _ReviewPage owns its note and
+  reasons. Merge unfinished drafts from the same match into the next prompt
+  with their original conflict baselines. Save all uses one review_store._write
+  transaction for all edited games and one shared opponent correction.
   Ignore backfill scene changes. A return in the same log batch as the result
   suppresses the deferred prompt only. `arena_window.py` centers the frameless
   tool window on Arena using Core Graphics across macOS Spaces or Win32
-  window bounds adjusted for Qt screen scaling. Fall back to the pointer's
-  display when Arena can't be located. Never poll history or
+  window bounds adjusted for Qt screen scaling. Prefer a visible game over
+  other Spaces and exclude Unity helper windows. Select the Qt display before
+  show. Keep `_configure_mac_panel` in sync with the overlay's
+  `raise_above_fullscreen` in `overlay/src-tauri/src/lib.rs`. Qt.Tool already
+  provides an NSPanel. Preserve its subclass for text input, add the
+  nonactivating style, keep it visible on deactivation and apply the overlay's
+  Space behavior and CGShieldingWindowLevel before and after show, including
+  on resume. Recheck once after 500 ms on macOS and cancel on hide. Fall back to
+  the pointer's display only on initial placement or resume. Never poll history or
   open a browser automatically. Read the selected DB and the existing review
   reasons in the GUI. Save changes together through `review_store._write` and
   `change_reason`, preserving legacy tags and other picks, refusing conflicting
@@ -427,7 +495,12 @@ Primary code paths:
   Settings → Review → Post-game review (`settings.json` `review.post_game`,
   default on, restored by Restore defaults) uses GET `/api/settings`
   `post_game_review` and local JSON POST `/api/settings/post-game-review`
-  `{enabled}`, independently of overlay settings. Test the window with
+  `{enabled}`, independently of overlay settings. The same endpoint accepts
+  `{sleeves: [player, opponent]}` separately. Dashboard startup and Replay
+  sleeve changes mirror only those two keys to review.sleeves via
+  replay/reviewSleeves.ts. Keep settings.REVIEW_SLEEVE_INK aligned with
+  SLEEVE_COLORS. New dialogs use readable sleeve shades for You and Opponent
+  and dashboard teal and purple for play and draw. Test the window with
   `QT_QPA_PLATFORM=offscreen venv/bin/python -m pytest tests/test_menu_app.py -q`.
 - `src/mtga_tracker/paths.py`: cross-platform discovery of `Player.log`, the data dir, and
   Arena's raw card DB (macOS, Windows Steam libraries via `libraryfolders.vdf`, Epic,
@@ -482,6 +555,19 @@ Primary code paths:
   historical games from the `game_events` timeline (used by migration v19 — fills NULL
   columns only, never overwrites live-tracked values).
 - `src/mtga_tracker/db_audit.py`: SQLite consistency audit and safe repair CLI.
+- `src/mtga_tracker/interrupted_games.py` checks for interrupted games at tracker
+  startup after event reassignment and before reading Arena. Never run cleanup
+  from a generic database connection. Database health reports `INTERRUPTED_GAME`
+  through the same read-only scan. Skip the current and online sessions, saved
+  games, tombstones, ambiguous overlaps and evidence of a result (including
+  replay `game_end`). Preserve completed-game reconstruction. Startup and
+  `db_audit --repair` require a SQLite online backup before cleanup. Recheck
+  under `WRITE_LOCK` and `BEGIN IMMEDIATE`. Remove only the unfinished game's
+  events, turns, live bookmarks, keyed payloads and matching console block.
+  Keep the match and earlier games intact, preserve rank history and recalculate
+  the session's play time when durations are known. No tombstone or inferred
+  loss. Keep the newest two automatic `<db>.backup.<timestamp>.interrupted`
+  copies beside the database. See `tests/test_interrupted_games.py`.
 - `src/mtga_tracker/dashboard.py`: dependency-free local SQLite dashboard. Read paths are
   set-based on purpose: `_draw_quality_batch` classifies every game in a handful of queries
   (the overview and All Games use it — never call the per-game `_game_draw_quality` in a loop
@@ -800,14 +886,10 @@ Primary code paths:
   removal: the six that name a part of the game are on both sides, and a side's picks
   count only on that side), each alphabetical
   (`_alphabetical`) with the own reasons after them, alphabetical too, Sideboarding Bo3 only on both; own reasons (1 to 30 printable
-  characters, at most 50). `catalog(conn)` is the one list every reader takes its reasons
-  from (`Reason`: `label`, `builtin` (the built-in reason's name in the code, its key; None
-  for an own one), `sides`, `hidden_loss` / `hidden_win`, `deleted`, `origin`): the
-  built-in reasons as the player left them (`review_builtin_reasons`, one row per changed
-  one), alphabetical by their name now, then the own ones. An own reason is listed on both
-  sides, off (`hidden_<side>`) on a side it was never added to, except a side where a
-  built-in reason has its name (by `fold`): there the built-in one stands for it. Before
-  migration 51 the switches are read from `hidden` and `side` and the list cannot be
+  characters, at most 50 per outcome). `catalog(conn)` returns a separate
+  `Reason` (label, builtin, side, hidden, deleted, origin) per outcome, even
+  for shared built-in names. Compare labels by `fold` within one outcome.
+  Before migration 54 the legacy lists can be read and picked from but cannot be
   edited. `reason_options(conn, side)` (`hidden` is that side's switch; `builtin` only on
   a renamed built-in reason), `suggestions(conn)` (draw status to the reason's name now;
   none for a deleted reason or one off on losses), `fold` (case, spaces and punctuation
@@ -818,8 +900,8 @@ Primary code paths:
   `suggested` on a loss only, `nothing_to_learn`, added only with the tables), the writes
   and `merge_review`. Writes: `POST /api/game/reasons` (`{game_id, reason, on}`,
   `{game_id, nothing_to_learn}`, or `{game_ids, nothing_to_learn: true}` up to 500),
-  `POST /api/review/reasons` (`review_edits.save_own_reason`, below). An own reason can be
-  picked on either side, a built-in one only on its sides. Local-origin JSON of at most 64 KB (403 / 400), `WRITE_LOCK` + `BEGIN
+  `POST /api/review/reasons` (`review_edits.save_own_reason`, below). A game takes reasons only
+  from the list for its outcome. Local-origin JSON of at most 64 KB (403 / 400), `WRITE_LOCK` + `BEGIN
   IMMEDIATE` (503), 409 without the tables, 404 for an unknown game, 400 for a pick on a
   draw or unfinished game, for the other side's reason (a loss takes loss reasons, a win
   win reasons) and for Nothing to learn on a game that is neither a loss nor a win; each
@@ -833,13 +915,10 @@ Primary code paths:
   (`save_game_annotation(keep_tags=True)`), whatever a page sends: no page has a Tags box.
 - `src/mtga_tracker/review_edits.py`: editing the reason list and merging it (reference:
   `docs/REVIEW.md` Reasons). `POST /api/review/reasons`, `side` `loss` (default) or `win`,
-  one of: `{label}` (that reason shown on the side: a new own reason, off on the other
-  side; one already listed switched on there; a deleted built-in reason of the side
-  brought back; the other side's built-in reason is 400), `{label, hidden}` (the side's
+  one of `{label}` (creates, shows or restores on that list alone), `{label, hidden}` (the side's
   Shown switch, any reason), `{label, rename_to, merge?}` (a name another reason has
   answers 409 `error_code` `exists` with `target`, `losses`, `wins` unless `merge`: then
-  its games move to that reason and it leaves the list; 400 when it has games on a side
-  the target is not listed on, or for a deleted built-in reason's name), `{label, delete:
+  its games move to that reason and it leaves the list; 400 for a deleted built-in reason's name), `{label, delete:
   true}` (off the list and off its games; `removed.undo` is a token) and `{undo: token}`
   (puts it back with its games, switches and the rules as they were, for `UNDO_SECONDS`
   60; what was removed is kept in memory, `_UNDO`, so a restart ends it). `list: true`
@@ -852,28 +931,27 @@ Primary code paths:
   spellings by UPDATE) and adds a rule to `review_reason_renames` (`from_key` the `fold`
   of the old name, `to_label` NULL for a delete; no chains: what led to the old name
   leads to the new one, and adding a reason drops the rule that leads from its name). A
-  built-in reason that is as the code has it keeps no row (`_save_edit`). An own reason's
-  `hidden` and `side` are kept in step for an older build (`_sync_legacy`: hidden when
-  off on both; `side` the sides it is shown on). Every change needs migration 51
-  (`edits_ready`, else 409 "Restart the tracker to edit your reasons"); picking a reason
+  built-in reason that is as the code has it keeps no row (`_save_edit`). Each
+  entry has a singleton `sides` array. Count custom reasons per side for
+  `max_own`. The other outcome's count is zero. Edits need migration 54
+  (`independent`, else 409 "Restart the tracker to edit your reasons"). Picking a reason
   does not. `restore_builtin_defaults` (Settings → Restore defaults, step "Review
   reasons": names back with their games, switches on, deleted ones back without the games
   they were removed from; own reasons untouched). `merge_review`: built-in reasons this
   database has not edited take the backup's edits (a rename that would take a local name
   is left out, a delete only when no game here has the reason), its rules are added
-  unless a reason with that name lives here, an own reason is shown on a side when either
-  database shows it there (unless off on both here; one renamed or deleted here does not
-  come back), and the backup's picked reasons are read through this database's rules.
+  unless a reason with that name lives here. `review_merge.merge_catalog` keeps
+  local switches and resolves backup picks through each outcome's own rules.
 - `src/mtga_tracker/review_tags.py`: the old free-text game tags became reasons
-  (`convert(conn)`, inside the caller's transaction: migration 51, and
+  (`convert(conn)`, inside the caller's transaction after migration 54 splits the lists, and
   `backup.merge_snapshot_into` after `merge_review`; twice changes nothing). Per game with
   tags, on its side: a tag that is a reason of that side (by `fold`: a built-in one under
   its name now or its built-in name, an own one, or a name a rule leads from) gives the
-  game that reason; every other tag becomes an own reason grouped by `fold` over all
-  games (named by the spelling on the most games, the oldest on a tie; `origin` `tags`;
+  game that reason; every other tag becomes an own reason grouped by outcome and `fold`
+  (named by the spelling on the most games, the oldest on a tie; `origin` `tags`;
   on each side shown from `SHOWN_MIN_GAMES` 3 games of that side, off under that; the
   groups on the most games first, up to the 50 cap); what cannot be a reason (a draw or
-  unfinished game, the other side's built-in reason or a Bo3 reason on a Bo1 game, over
+  unfinished game, a Bo3 reason on a Bo1 game, over
   30 characters, past the cap) is added to the game's note as a last line `Tags: a, b`.
   A reason keeps the annotation's time (so Reviewed this week does not jump) and clears
   the nothing-to-learn flag, as a pick does. The `tags` column is never changed: the row
@@ -986,11 +1064,13 @@ Primary code paths:
   pure words in `ui/src/commanderNames.ts`, which the losses strip and the deck report
   share, and `worthTexts` says "Against the commander you lose to most"; a row without the
   keys renders as before), `ReasonChips.tsx` (the chips and the
-  "+ Your own reason" combobox, shared with Game Detail; from a win it adds the reason
-  on the wins side) and `GameReasons.tsx` (Game Detail's Your take on a loss or a win
+  Add loss reason / Add win reason button and picker shared with Game Detail
+  and Replay Notes. Keep creation inline and Replay edits staged until Save.
+  Keep dialog input margins off the picker so Cancel stays level with it.
+  On narrow screens expanded navigation stacks above Review and Game Detail) and `GameReasons.tsx` (Game Detail's Review on a loss or a win
   with `reason_options`, that side's: the chips and Nothing to learn, saved per click (Nothing to learn is a chip in the
   loss red, `.review-chip-nothing`: red text before the click, filled with a check once
-  marked, on the game page, the Review cards and Game details; "+ Your own reason" is a
+  marked, on the game page, the Review cards and Game details; the add button is a
   dashed chip, `.review-chip-add`);
   none on a draw). Picking games for a report: every card has a checkbox, top left
   (`.review-card-check` in a 44 px `.review-card-select` target; a ticked card gets the violet
@@ -1011,8 +1091,8 @@ Primary code paths:
   scrolls between a fixed head and foot; under 640 px the whole dialog scrolls). `.review-gd-body`
   is `position: relative` so visually hidden content stays in the scroller. Left to the
   dialog they made it scrollable under its hidden overflow, and a `scrollIntoView` inside
-  it moved the header away. Gold highlights
-  picked reasons, notes, bookmarks and Share, `--ai` only the AI
+  it moved the header away. Violet highlights picked reasons and notes,
+  gold highlights bookmarks and Share, `--ai` only the AI
   Coach badge, `--replay` only the replay link.
 - `src/mtga_tracker/replay_bookmarks.py`: replay bookmarks, the moments the player marks
   during play or in a replay with an optional note (table `replay_bookmarks`, migration 48; reference
@@ -1054,7 +1134,7 @@ Primary code paths:
   (pure: types, `cleanBookmarkNote`, words, `bookmarkReplayHash`), `bookmarksApi.ts`,
   `useGameBookmarks.ts` (one game's list, kept current by its writes; Remove offers Undo
   for `BOOKMARK_UNDO_MS`), `components/BookmarkList.tsx` (`BookmarkList`, and
-  `GameBookmarks`: Game Detail's "Bookmarks (N)" disclosure in Your take, a hint in its place when the game has a replay
+  `GameBookmarks`: Game Detail's "Bookmarks (N)" disclosure in Review, a hint in its place when the game has a replay
   and none, nothing without the table; Open in replay returns to `focus=game-notes`), the
   Review card's gold `BookmarkPill` and Game details' "Your bookmarks" above the
   timeline (read only when the row carries `bookmarks`; Open in replay in a new tab), and
@@ -1167,12 +1247,12 @@ Primary code paths:
   (`server.fs.allow`). Change the rule in both, with a shared case. Reference:
   `docs/AI_COACH.md` (Names).
 - `src/mtga_tracker/ai_settings.py`: Settings → AI, settings.json section `"ai"`
-  (`DEFAULTS`: `enabled`, `game_review`, `sideboard_plan`, `losses_review` on;
+  (`DEFAULTS`: `enabled`, `game_review`, `match_review`, `sideboard_plan`, `losses_review` on;
   `local_context_tokens` 4096 of `CONTEXT_CHOICES`, `local_timeout_seconds` 600 of
   `TIMEOUT_CHOICES`). `load` fills defaults and reads a bad value as its default; `save`
   takes any subset and raises ValueError on an unknown key or bad value (`POST
   /api/settings/ai`, local-origin JSON only, 400 otherwise). `master_enabled` and
-  `feature_enabled(kind)` (`"game"`/`"sideboard"`/`"losses"`: the master and its own
+  `feature_enabled(kind)` (`"game"`/`"match"`/`"sideboard"`/`"losses"`: the master and its own
   key). The provider, keys, models and Deck AI's own switch stay in `"deck_ai"`: nothing
   migrates, and a missing section means AI on. Restore defaults' "AI" step
   (`restore_defaults`) preserves `enabled` and `monthly_limit_cents` (integer
@@ -1229,7 +1309,7 @@ Primary code paths:
   scrolls to that element once Settings has loaded (the AI Coach's "Set up in Settings
   → AI" links to `settings-ai-group`). Pure helpers in
   `ui/src/ai/aiCost.ts` (`formatCost`: "under 0.1¢", "about 0.4¢", "about 2¢", "about
-  $1.25", ", at most …", "Free, runs on this computer") and `ui/src/ai/aiModel.ts`
+  $1.25", ", at most …", "Local provider · no hosted fee tracked") and `ui/src/ai/aiModel.ts`
   (`priceOf`, which matches as `ai_prices.price_for` does); requests in
   `ui/src/ai/aiApi.ts`. The Settings page's shared helpers live in
   `ui/src/components/settings/` (`settingsShared.ts`, `StatusBadge.tsx`), and
@@ -1279,7 +1359,7 @@ Primary code paths:
 - `src/mtga_tracker/ai_store.py` / `ai_usage.py`: the AI tables (migration 45, also in the
   schema baseline; `tables_ready(conn)` checks both) and the usage log. `log_usage(db,
   kind=, provider=, model=, local=, completion=, input_chars=, price=)` writes one
-  `ai_usage` row per request (kinds `deck_name`/`game`/`losses`/`sideboard`) under
+  `ai_usage` row per request (kinds `deck_name`/`game`/`match`/`losses`/`sideboard`) under
   `game_derived.WRITE_LOCK` with `BEGIN IMMEDIATE`, waiting at most
   `WRITE_WAIT_SECONDS`; it never raises (one stderr line, the row dropped) and writes
   nothing without the tables. A reported row stores the provider's counts; otherwise
@@ -1304,10 +1384,20 @@ Primary code paths:
   `_in_chunks`), `latest_losses(conn, deck)` (the deck's newest losses review against
   every opponent, `opponent IS NULL`; the deck report) and `counts` read only when the
   tables exist.
+- Coach v2 uses `ai_evidence.py` to merge observed moves, copy origins and combat facts
+  in row order. Never backfill an identity with a later reveal. Keep marked turns detailed.
+  `ai_comparison.py` reads scoped win and loss denominators and matches registered main
+  lists, carrying game 1 through a Bo3. Keep wins aggregate only and reject patterns with
+  fewer than two eligible letters. Scope selectors affect new requests. Saved answers
+  keep their own scope. The dashboard sends explicit note opt-ins (off initially) and
+  passes the estimate's `estimate_id` to preview and start. Changed inputs return 409.
+  A direct suggestion save checks list digest, copies and balance in the write transaction.
+  Validate play and draw variants separately. The selected swaps drive the overlay and
+  the note summarizes valid alternatives. See `docs/AI_COACH.md`.
 - `src/mtga_tracker/ai_prompts.py`: what a game review sends. `build_game_prompt(db,
   game_id, question, budget_tokens=, chars_per_token=, max_tokens=)` reads
   `dashboard.game_detail` and `game_deck_cards` into one user message (GAME, YOUR LIST with
-  the swaps from the game before in game 2 or 3, OPENING with hands, the kept hand,
+  the swaps from the recorded baseline, OPENING with hands, the kept hand,
   bottomed cards and draws by turn, MANA, OPPONENT CARDS SEEN, the LOG by turn with life
   after each turn, CARD TEXT, PLAYER'S NOTE, QUESTION) under `SYSTEM_GAME` (JSON reply:
   verdict, answer, moments with turn/title/card/what_happened/assessment/advice, takeaways,
@@ -1340,7 +1430,7 @@ Primary code paths:
   not known; the printed log and the game's ending are the tracker's own text and are not
   scrubbed. The question is capped at 600 (whitespace collapsed; stored as typed, sent
   scrubbed). A question that is the game's saved note (`question_is_note`: whitespace
-  collapsed, case ignored; the game page asks with the note's words) leaves the note out
+  collapsed, case ignored; legacy callers may reuse the note) leaves the note out
   of PLAYER'S NOTE (its tags stay; no tags, no block), so the words go once; the names
   check still reads the note, and every other prompt is byte for byte as before (the
   snapshots hold it).
@@ -1360,15 +1450,16 @@ Primary code paths:
   patterns asked) and `build_losses_prompt(db, deck, opponent, n, ...)` (`opponent` None
   for every opponent, a string for a group, a list for exact names), built in
   `ai_losses.py`; `preview_text` heads it "the losses". `budget_for(kind, local=,
-  context_tokens=, ...)` gives all three hosted reviews `HOSTED_COACH_TOKENS`
-  (16,000) each for input and output, including Claude. Settings prices the same
+  context_tokens=, ...)` gives hosted reviews `HOSTED_COACH_TOKENS`
+  (16,000) each for input and output, including Claude. Full hosted match
+  logs bypass the input budget only (`budget_tokens: null`). Settings prices the same
   reply cap. `ai_review_api._prompt` reserves each hosted system message through
   `hosted_user_budget` before building the user message. Local uses the context
   less `LOCAL_REPLY_RESERVE` (1,000) and
   `LOCAL_SYSTEM_RESERVE` (400), replies 1,000 / 800 / 1,000. A builder's `fits` compares
   the user message's tokens at the model's characters per token with that budget.
 - `src/mtga_tracker/ai_losses.py`: what a losses review sends. `scoped_games` picks the
-  deck's games (`_games_filter` on the deck, no page filter) and, against one opponent
+  deck's games (`_games_filter` on the deck, no page filter by default) and, against one opponent
   deck, only constructed games against it through `_matchup_scopes` (a group with no
   name among them raises LookupError); the record and the losses newest first. Under
   `MIN_LOSSES` (3) `TooFewLosses` (a ValueError, "needs 3 losses"; 422
@@ -1426,12 +1517,12 @@ Primary code paths:
   written back as the list spells it), adds up a card's lines and drops one over the
   list's copies, drops a card on both sides and a watch-for card they were never seen
   with, lists every drop in `dropped`, and keeps `in_total` / `out_total` as given (an
-  unbalanced plan is shown, never evened out); nothing usable is `plain`. A losses reply
+  unbalanced plan is shown, never evened out); unusable JSON is rejected. A losses reply
   (`letters=` the losses sent, A, B, ...) keeps a pattern's game letters only when they
   were sent (upper case, each once; "Game C" reads as C) and lists the others in
   `dropped`; a kind outside play / deck / matchup / luck becomes null; at most 5 patterns
   and 3 next steps. Every text field is cut to `MAX_FIELD_CHARS` (2,000); JSON with
-  nothing usable left after the checks is `plain`. Nothing retries.
+  nothing usable left after the checks is rejected. Nothing retries.
 - `src/mtga_tracker/ai_review_api.py`: the AI Coach's routes and its one job, for the
   kinds `game` (`{kind, game_id, question?}`), `sideboard` (`{kind, deck, group |
   opponent_deck}`) and `losses` (`{kind, deck, n?, group? | opponent_deck?}`, `n` 5, 10
@@ -1494,17 +1585,17 @@ Primary code paths:
   `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
   false`.
 - `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`; the Review page's
-  Game details hosts the same component, see `ui/src/review/`, with `start`, `lede`,
+  Game details hosts the same component, see `ui/src/review/`, with `start`,
   `replayInNewTab` and `onAnswerSaved`; on the game page it is the
-  first part of the section `game-notes`, titled "AI Coach & Notes" while the part is drawn
-  (`onAvailable`) and "Notes & Reasons" otherwise; sidebar entry "Coaching", same id; not
+  first part of the section `game-notes`, titled "AI Coach and Review" while the part is drawn
+  (`onAvailable`) and "Notes & Reasons" otherwise; sidebar entry "Coach & Review" uses
+  the same id and standard section navigation colors; not
   rendered while `status.features.game` is false). The section is one column at one width
   (`.coach-notes`, every part and state inside its 16 px inset): the AI Coach part
-  (`#game-second-opinion`, a small-caps "AI Coach" eyebrow in `--ai` like the Review page's
-  "You said", the saved line or the wait on its right), a rule, then **Your take**
-  (`components/YourTake.tsx`, its own gold eyebrow only while the AI part is drawn):
-  `GameReasons`, the note (the only free-text box: "Your note: what do you think happened?
-  The AI Coach reads this when you ask."), then one wrapping row of
+  (`#game-second-opinion`, a blue Sparkles icon and "AI Coach" heading,
+  the saved line or the wait on its right), a rule, then **Review**
+  (`components/YourTake.tsx`, violet SquarePen icon and heading only while the AI part is drawn):
+  `GameReasons`, the note (separate from the Coach question), then one wrapping row of
   `GameBookmarks` (a "Bookmarks (N)" disclosure, `aria-expanded`, closed unless the page was
   opened with `focus=game-notes`; its list takes a row of its own under the fields) and the
   save status. There is no Tags box: tags became reasons (`review_tags.py`), and an Edit
@@ -1514,19 +1605,22 @@ Primary code paths:
   keepalive `saveGameAnnotationOnLeave`; one save at a time; never per keystroke; "Saved" or
   the old "Save failed — ..." alert under the note; no Save button; the same
   `POST /api/game/annotation` with the note alone). Pure rules in `coachNote.ts`
-  (`questionFromNote`: the note trimmed when at most `QUESTION_MAX` 600, else no question;
-  `appendToNote`: a takeaway on its own line, never twice, never past `NOTE_MAX` 4,000;
-  `FULL_ANSWER_STORAGE_KEY` `tapps.aiCoach.fullAnswer`). Asking saves the note, then sends
-  `questionFromNote(note)`; the estimate (on arrival, 500 ms after the question changes and
-  after each save) and the preview use the same rule, and the tracker leaves the note out
-  of the prompt when the question is the saved note (`ai_prompts.question_is_note`).
+  (`appendToNote`: a takeaway on its own line, never twice, never past `NOTE_MAX` 4,000;
+  `FULL_ANSWER_STORAGE_KEY` `tapps.aiCoach.fullAnswer`). `CoachQuestion.tsx` holds an optional
+  question (600 characters). Both scopes start with Example questions closed.
+  Review options summarizes the choices when closed. Inside, show matchup
+  history for eligible matches, Notes and reasons (Private by default) and one
+  Replay bookmarks selector (Off / Turns only / Turns + notes). Only the last
+  sends bookmark text. Examples fill the question for editing. Use the same typography
+  for the question and note. The question and selected example use `--ai`, the note
+  uses `--review`. Save the note before preview and start. Keep note and reason sharing
+  separate from bookmark focus and bookmark text. Re-estimate after changes.
   States: no provider (`ProviderMissing`, one sentence and a link to
   `#/settings?section=settings-ai-group`; "To ask again ..." under a saved answer); ready
-  (one sentence, `CostLine` beside the button, "What is sent" opening the exact text,
-  `CutNotice` for a cut or too long prompt, a line when the note is over the question cap);
+  (Example questions, `CostLine` beside the button, "What is sent" opening the exact text,
+  `CutNotice` for a cut or too long prompt, an optional question and bookmark focus);
   running (`JobProgress`: steps, the wait, Cancel; `useAiJob` polls every 1.5 s while the
-  page is visible and picks up `status.job` on arrival); saved (the verdict card with its
-  confidence, `KeyMoments.QuestionAnswer` under "You wrote" with the hands as cards for an
+  page is visible and picks up `status.job` on arrival); saved (the verdict card with evidence coverage and decision links, `KeyMoments.QuestionAnswer` under "You wrote" with the hands as cards for an
   opener question, `CoachTakeaways.tsx` with "Add to my note" / "Added" per takeaway, then
   "Show the full answer" / "Hide the full answer" (`aria-expanded`, closed by default,
   remembered in `tapps.aiCoach.fullAnswer`) over Key moments (`KeyMoments.tsx`: `LifeRace`
@@ -1535,8 +1629,10 @@ Primary code paths:
   outlines the turn) and Replay turn N (`replayRouteHash(gameId, {row:
   turnHeaderRowId(...), returnHash})`, `replay-wide-only`)) or Written (`WrittenReview`,
   the moments as prose; the answer and takeaways are above), remembered in localStorage
-  `tapps.secondOpinion.view`, what it could not see and Earlier answers; Ask again with its
-  cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
+  `tapps.secondOpinion.view`. With no moments skip the fold and show all takeaways.
+  Separate closed disclosures hold Review notes (game-specific limits and omitted
+  moments through `secondOpinion.reviewNotes`) and Earlier answers, each only when
+  present. Ask again with its cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
   error (the job's message and hint, Try again). Pure helpers in
   `secondOpinion.ts`; card pictures in `cardImages.ts` (`useCardImage`: the local url,
   else `useBatchedCardImage` over `ui/src/cardImageBatch.ts`: the cards a page asks for
@@ -1733,8 +1829,9 @@ Primary code paths:
   `deck_name`, any provider) asks once more `_UNAVAILABLE_RETRY_SECONDS` (2 s) after an
   HTTP 503, which generated and billed nothing; a review reports the 503 (Try again is
   the player's click) and no other HTTP error is ever repeated.
-  The prompt lists each seen card's color identity (the live scoreboard's
-  `_live_card_identity`) and names no sample archetypes: models copied the old
+  The prompt lists the deck colors each card supports (the live scoreboard's
+  `_live_card_evidence`). Pure hybrid cards are marked `hybrid` and contribute
+  no fixed colors to `fits_seen_colors`. The prompt names no sample archetypes: models copied the old
   examples ("Selesnya Enchantments" for a W/U/R game). It asks for "<color word>
   <type>": `identify_deck(card_names, colors_by_name, types)` lists at most
   `MAX_PROMPT_TYPES` (40) of the format's types (`deck_names.deck_types`, looked up on
@@ -1811,7 +1908,10 @@ Primary code paths:
   Game Detail's payload carries `deck_label` / `deck_label_source`
   (`user`/`renamed`/`list`/`rule`/`ai`/`role`/`makeup`/`colors`), `deck_label_renamed_from`,
   `deck_label_type` (the editor's starting type) and `deck_name_editable` (a
-  constructed game in a database with the columns); replays use `shown_name` with the
+  constructed game in a database with the columns). Game Detail's opponent pips,
+  tooltip and editor follow the colors in a manual name or rename rule. A generic
+  4c name keeps the observed colors. Keep card-based color statistics unchanged.
+  Replays use `shown_name` with the
   rules (`load_replay_rows` adds `deck_name_renames` only when there are rules), and
   `/api/live` `now.deck_match` and `/api/overlay` `opponent.deck` name the live game from
   its current cards (`live_api._live_match`, a failure memoised as no name); both memo
@@ -1995,8 +2095,7 @@ Primary code paths:
   and skips empty phases. `useReplayCoach` reads the latest saved review
   through `readCoachStart` on a wide replay and when its tab becomes visible.
   Never start a review from Replay. `coachMarkers.ts` groups moments by turn,
-  `CoachTick` shows the advice above the timeline and jumps to the turn's
-  first event. The blue markers stay separate from gold bookmarks and out of
+  `CoachTick` shows the advice above the timeline and jumps to the matching event or the turn's start. The blue markers stay separate from gold bookmarks and out of
   the video. Replay Options remembers `coachMarkers` (default on) in the
   viewer's existing replay preferences.
   Replay Options (`components/TablePopover.tsx`, `prefs.ts`) keeps ten felt
@@ -2021,16 +2120,25 @@ Primary code paths:
   H.264 without a reported `decoderConfig` is skipped for VP9, whose config is filled in; the
   dialog's Format picks which codec is tried first (`candidatesFor`: H.264 default, VP9 the
   sharper choice, since Chrome's software OpenH264 ignores bitrate and every rate mode and
-  offers no quantizer mode); chunks are held until `finish` and muxed by `muxChunks` with
-  decode times from `decodeTimestamps` (sorted presentation times), because Windows
-  Firefox's Media Foundation H.264 emits B-frames in decode order; the
-  export driver waits for the canvas's own reconciler to commit each clock step
+  offers no quantizer mode)). The replay list requests `GET /api/replay/warm` for
+  the process's Arena card facts. `exportArt.exportFaces` selects the clip's visible
+  art, including its starting board. Only the canvas follows the export clock,
+  with its stage size fixed and its damage fades in video time. Constant 30 fps
+  is the default. Faster export extends only settled pictures within an event
+  (`frameTiming.frameDuration`), keeping every two-second keyframe and the last
+  two ticks. `FrameTiming` rejects dropped, reordered or retimed output and
+  `useVideoExport` retries that job once at constant 30 fps. `EncodedFrames` holds
+  compressed data in Blob batches and `Mp4Output` patches the fast-start header.
+  `muxChunks` uses decode times from `decodeTimestamps` (sorted presentation times)
+  because Windows Firefox's Media Foundation H.264 emits B-frames in decode order.
+  The export driver waits for the canvas's own reconciler to commit each clock step
   (`state.seq === clock.snapshot.seq`) before drawing, or frames lag an action and
-  the closing hold misses the ending card; Firefox's VP9 ignores bitrate, so sizes
-  are shown as upper limits, and its encoder can stamp the first chunk a frame late, so the
-  muxer uses `firstTimestampBehavior: 'offset'`; the dialog's size is the bitrate ceiling, so
+  the closing hold misses the ending card. Firefox's VP9 ignores bitrate and can
+  stamp the first chunk a frame late, so the muxer uses `firstTimestampBehavior: 'offset'`.
+  The dialog estimates file size from the target bitrate, so
   progress shows the encoded size so far and its projection, and `sizeNote` explains a smaller file; in Firefox only, the dialog probes the codec
-  (`encoderCodec`) and greys out Quality when it is VP9 (`qualityIgnored`)), and `components/` holding the `@react-three/fiber` scene (lazy-loaded
+  (`encoderCodec`) and greys out Quality when it is VP9 (`qualityIgnored`). The
+  `components/` folder holds the `@react-three/fiber` scene (lazy-loaded
   route `#/replay/<id>`, list at `#/replay`: `components/ReplayListPage.tsx` over the All
   Games rows, its rules in pure `ui/src/replayList.ts` (text over your deck, the
   opponent's name and a Brawl opponent's commander (`opponent_commanders`, any face; the
@@ -2063,7 +2171,7 @@ Primary code paths:
   name; the name truncates first and unknown turn order shows nothing.
   The Today box (`LiveTodayPanel.tsx`, pure view in `ui/src/liveToday.ts`) shows
   the record with a win/loss bar, On the play / On the draw tiles, streak, Flood and
-  Mana screw game counts and a Decks list for today (see Tracker Invariants: records
+  Mana screw game counts and the Our Decks list for today (see Tracker Invariants: records
   count calendar days). `/api/live`'s `today` (`live_api._today_record`) carries
   `decks` (`_deck_breakdown`, wins/losses per deck, most played first) and
   `flood_games` / `screw_games` (`_draw_luck`: the dashboard's `_draw_summary_batch`
@@ -2072,6 +2180,10 @@ Primary code paths:
   the box, "Today's Games" (`todayGames`), holds exactly the games the record counts:
   the payload's `games` also holds the most recent game of any day (the scoreboard's
   "Last game" line reads `games[0]`), which is not listed under Today.
+  The frozen constructed game reads `now.opponent_deck` via `shown_name` and
+  uses its named colors for the pips and color record. Fall back to the
+  overlay's live match and history guess from the frozen evidence. Refresh
+  the snapshot on every poll while retaining later life totals from the feed.
   During a game the scoreboard also shows a land meter on the player's side
   (`LiveLandMeter.tsx`; numbers in `ui/src/liveScoreboard.ts`, zones and status from
   the Stream Kit's `landZones`/`drawStatus`, so both read a game alike; a tracker
@@ -2091,8 +2203,21 @@ Primary code paths:
   `.game-header-row`, right-aligned on the bottom line of the game's details, and take no
   row of their own) opens a lazy `DeckModal`
   (`ShareDialog.tsx`, one fixed size, 700 px wide) with Hide opponent's name (on every
-  time it opens; never remembered) over three tabs, X / YouTube / PDF, starting on X
-  (arrow keys, Home and End move between them). `#/game/<id>?share=1` opens the page with
+  time it opens, never remembered) below the tabs. Settings → Sharing → Share options
+  (`SharingSettings.tsx`, `share/sharePrefs.ts`) saves each social tab in this browser
+  (`tapps.share.show.<id>`, on/off). Keep Settings and Share in `DESTINATIONS`
+  order, X, Bluesky, Threads, Instagram, YouTube (games only), then PDF.
+  Only Threads defaults off. PDF always comes last. Keep YouTube beside PDF
+  when tabs wrap. `ShareTabs.tsx` starts on the first enabled
+  choice and uses arrows, Home and End over visible tabs. Keyboard focus replaces
+  the selected tab's border with one inset gold outline. With PDF alone skip
+  the replay read and open the deck report immediately. Both dialogs keep
+  separate drafts in `usePostDrafts.ts`. Hiding names again must clear identifying
+  edits in inactive tabs too. Keep the X handle on X only. Bluesky and Threads
+  composer links include the text. Instagram gets a copied caption. Users
+  attach all media themselves. On those three game tabs, Export clip adds
+  `&clip=1` to a valid export route. `useReplayClip` starts with the full playable
+  range for trimming, preserving the Share privacy and speed choices. `#/game/<id>?share=1` opens the page with
   the dialog showing and is dropped from the address once it has opened; arriving at it
   again from the same game page opens the dialog (a `hashchange` listener, since the page
   is keyed by game). The Share button is busy (`aria-busy`, a spinner) until the dialog
@@ -2117,7 +2242,7 @@ Primary code paths:
     opponent's name, in every hostile form below, is in no template, title,
     description, report or file name while hidden; turning the switch back on resets a
     box that names them. The X product line and hashtag switches are the only
-    remembered choices (`tapps.share.brandLine` / `.hashtag`). Each switch's accessible
+    remembered composer choices (`tapps.share.brandLine` / `.hashtag`). Each switch's accessible
     name contains its visible text (`FeatureSwitch labelledBy`); the counters are not
     live regions; the over-limit line keeps one wording so it is announced once.
   - One rule each for the dialog, the report and the video, so a game reads the same in
@@ -2158,7 +2283,9 @@ Primary code paths:
     table when the log stops early and adds one line ("The log for this game stops at
     turn N."), and leaves the turn pages out when the log runs past the game's turns
     (another game's events filed under it), saying "Turn by turn is not available for
-    this game." The PDF tab's drawing follows.
+    this game." The PDF tab's drawing follows. Keep the solid Review purple
+    Download PDF button at the bottom right below the preview, alongside the
+    palette explanation and full width on phones.
   - The game payload merges older "conceded/disconnected" reasons into "conceded";
     `GET /api/game/share` (`game_share.py`, read-only, no network) gives the reason as
     stored, the last turn in the event log (`ended_turn`, no longer read by the report,
@@ -2170,7 +2297,7 @@ Primary code paths:
     `SHARE_EXTRAS_TIMEOUT_MS`, is null and the dialog uses the page's own wording) and the dialog
     waits for it with `use()` inside the page's Suspense, so its text starts from the
     stored reason. Tests render the dialog inside `await act(async () => render(...))`.
-  - Video: the replay is fetched only while a video tab is open; the lengths at 1×, 2×
+  - Video: only X and YouTube read the replay to estimate duration. The lengths at 1×, 2×
     and 4× come from `buildVideoPlan` with the export's defaults (whole game from turn
     1, the viewer's pacing), against X's 140 s. Export video opens
     `#/replay/<id>?export=<speed>&anon=1&name=<base>` in a new tab (the suggested speed
@@ -2203,10 +2330,11 @@ Primary code paths:
     @react-pdf.
     Whole match: for a game of a Bo3 with two or more recorded games (`match_games`;
     `share/matchReport.matchChoiceOf`, else nothing changes) the PDF tab has a This game
-    ("Game 2 of 3") | Whole match ("3 games") radio group, This game on every open, never
+    ("Game 2 of 3") | Whole match ("3 games") radio group, Whole match on every open, never
     remembered, disabled while a PDF is made, with "Saved as <file>" beside it. Whole
     match passes `wholeMatch: true` (and, while the AI Coach switch is on, `otherReviews`,
-    the other games' saved answers, read by the dialog only once Whole match is chosen;
+    the other games' saved answers, read once when the match PDF is first shown,
+    including when PDF is the only tab;
     the switch is offered when any game has one) and the file is `matchFileBase`:
     the game's `gameFileBase` + `-match`. `share/pdf/index.ts` then reads the other games'
     `/api/game` + `/api/game/share` four at a time (an unreadable game is null, never an
@@ -2227,11 +2355,10 @@ Primary code paths:
     no reply) is none, and the dialog works as before. With one, the PDF tab shows an
     **AI Coach** switch, on every time the dialog opens and never
     remembered; ticked, `downloadGameReport` gets `review` and the report adds
-    `ReviewPages.tsx` after page 1 and before the turn table (the verdict card with the
-    confidence meter, what the player wrote ("You wrote") and its answer, a card per moment with its turn chip,
+    `ReviewPages.tsx` after page 1 and before the turn table (the verdict card with evidence coverage, what the player wrote ("You wrote") and its answer, a card per moment with its turn chip,
     whose turn it was from the log's turn headers, and a good / mistake / unclear /
-    unlucky tag, the takeaways and what it could not see: the model's limits,
-    `ai/secondOpinion.LIMITS_TEXT` and `dropped`; a plain answer by paragraph), and the
+    unlucky tag, the takeaways and optional Review notes from `ai/secondOpinion.reviewNotes`,
+    skipping empty sections, a plain answer by paragraph), and the
     drawing adds the page. Unticked or with none, the options and the report are what
     they were before. `pdf/review.ts` (pure) shapes the row: every free-text part goes
     through the note's name scrubber in `model.ts` (`nameScrubber`: `scrubNames`, then
@@ -2266,8 +2393,9 @@ Primary code paths:
   the right; under a 1000 px window the columns stack and the body scrolls). A rule that
   shows a `.share-panel` must carry `:not([hidden])`, or the hidden tab is drawn under the
   open one. After changing either tab's content, measure both for overflow at 1366x768.
-  Tabs X | PDF (arrow keys, Home, End), focus back to the button. The X
-  composer is shared with the game dialog: `share/XPostField.tsx` (`XPostField`, `XGlyph`,
+  Tabs follow Share options without YouTube. Keep one picture canvas
+  across social tabs and focus back to the button. The post
+  composer is shared with the game dialog: `share/PostField.tsx` (`PostField`,
   `Counter`, `CopyButton`, `FieldWarning`; ids by `idPrefix`, the game's "share") and
   `share/useCopied.ts`; the game dialog's markup and behaviour are unchanged. The words come
   from the deck page's payload as loaded, read once (no request): `deckFacts.ts` (pure:
@@ -2533,7 +2661,7 @@ Primary code paths:
   transparent page (`stream/stream.css`, sized in em from `--sk-scale`). Every option
   lives in the URL (`stream/options.ts`: `streamUrl` writes only the widget's own
   non-default options), so the tracker stores nothing; the Stream Kit page
-  (`#/stream-kit`, a topbar icon between the theme toggle and Settings;
+  (`#/stream-kit`, a topbar icon between Feedback and Settings;
   `StreamKitSettings.tsx`, widgets grouped by `options.WIDGET_GROUPS`, headings on the
   page; its sidebar is only the way back) builds the links and keeps its choices in localStorage.
   Size, background and credit are set per widget (`readsOption`; the full overlay has its
@@ -2576,7 +2704,9 @@ Primary code paths:
   (`shows(options, part)`), so new parts show on old links, and Settings draws them as
   one Show list with the `opponent` name toggle. Recent games' 0.7.5 `record=0` still
   parses as `hide=record`. `result`
-  shows only games that finish while it is open. Card lists taller than the source
+  shows only games that finish while it is open. Its setup card links to the desktop
+  Post-game review setting for entering reasons and notes. Keep the editor and its
+  contents out of the OBS browser source. Card lists taller than the source
   (`overlay`, `deck`, `opponent`) fit the viewport and scroll themselves
   (`stream/autoScroll.ts`, `widgets/AutoScroll.tsx`; the loop runs only on overflow). The spotlight never replays history: `stream/spotlight.ts`
   catches up silently until a poll brings nothing newer, and resets on a new tracker
@@ -2606,11 +2736,12 @@ Primary code paths:
   section; only on the Overview does the click also write `#<section>` into the address
   (on a `#/...` page that would replace the page's own address).
 - `ui/src/components/FeedbackButton.tsx` opens the Feedback dialog from the top bar
-  beside Settings and from the desktop menu (`/?feedback=1`, removed on open).
+  between the theme toggle and Stream Kit and from the desktop menu (`/?feedback=1`, removed on open).
   The public GitHub draft uses the real `/api/version` version and platform key
   when available, plus App's static page name. Never include a personalized
   heading, URL, game data or logs. Questions and ideas use a mailto link to
-  feedback@tappstracker.com with a copy option. Star on GitHub opens the
+  admin@tappsai.dev with the subject `[Tapps Tracker] Feedback – <page>`.
+  Copy copies the address alone. Star on GitHub opens the
   repository. Nothing is posted or starred automatically.
 - `ui/src/supportLink.ts`: the Buy Me a Coffee username for the pink (`--coffee`) sidebar
   tile below Deck Manager (expanded and collapsed). Empty hides the tile; it opens
@@ -2641,7 +2772,8 @@ Primary code paths:
   `SavedGameModes.tsx`: one tile per mode with the feature cards' `FeatureSwitch`, three by
   two, saving each switch as it flips; labels in `ui/src/savedGameModes.ts`), Features (overlay, Buy on Paper, Deck naming, creators),
   AI (`components/settings/AiSettings.tsx`, see `ai_settings.py` below),
-  Review (Post-game review followed by the full-width Review reasons card, `settings-review-reasons`, `components/settings/ReviewReasons.tsx`, pure rules in `ui/src/review/reasonSettings.ts`: the Review page's Losses | Wins switch (`&side=win` in the address opens on wins), an All / Hidden / From your tags / Look alike filter shown only when one of the last three holds any, then the side's reasons under Built-in and Yours headings, each group two lists side by side read downwards (`inColumns`), a row its name, a tag beside it (From your tags, Best-of-3 games, Tracker suggests it), its games on that side with a bar against the side's most used, a Shown switch for that side alone, Rename (a box under the row; a name another reason has asks "Flood already exists. Move SUPERFLOOD's 1 loss to Flood?" before merging), Merge (a select of the side's other reasons, "Move its games to", a look-alike first, then the same question; it sends `rename_to` the target with `merge: true`) and Delete (a confirmation from `GET ?label=`: the games it comes off, how many go back to To review, that the tracker stops suggesting it; then Undo for `UNDO_VISIBLE_MS` 10 s); a reason of yours that looks like another of the side says so on a line under its row, "Similar to Flood" with Merge into Flood (`reasonSettings.similarTo`, worked out in the browser from the list: its name holds the other's, from 4 letters, or the two are a letter apart, two from 9 letters; only an own reason is pointed at another, a built-in target first, and of two of yours the one on fewer games; never merged without the confirmation); a long name wraps, never an ellipsis; deleted built-in reasons offered back under the list, an Add box, and what a change did (Undo, a status, an error) in a strip that sticks to the window's foot because the card is tall; every write sends `list: true` and the card takes the answer's list; read-only with a note until the tracker has run migration 51; Beside the card's collapse button a (?) (`ReviewReasonsHelp.tsx`, `Section`'s `headingAction`, the collapse button's look) opens "How review reasons work" in a `DeckModal` 920 px wide: what a reason is, a labelled row per control (Losses | Wins, Built-in and Yours, Shown, Rename, Merge, Delete, Add a reason), then "If you used the old Tags line" with four steps; it must not scroll at 1366x768 and no row may wrap to one word (measure after changing its words).),
+  Review (Post-game review followed by the full-width Review reasons card, `settings-review-reasons`, `components/settings/ReviewReasons.tsx`, pure rules in `ui/src/review/reasonSettings.ts`: the Review page's Losses | Wins switch (`&side=win` in the address opens on wins), an All / Hidden / From your tags / Look alike filter shown only when one of the last three holds any, then the side's reasons under Built-in and Yours headings, each group two lists side by side read downwards (`inColumns`), a row its name, a tag beside it (From your tags, Best-of-3 games, Tracker suggests it), its games on that side with a bar against the side's most used, a Shown switch for that side alone, Rename (a box under the row; a name another reason has asks "Flood already exists. Move SUPERFLOOD's 1 loss to Flood?" before merging), Merge (a select of the side's other reasons, "Move its games to", a look-alike first, then the same question; it sends `rename_to` the target with `merge: true`) and Delete (a confirmation from `GET ?label=`: the games it comes off, how many go back to To review, that the tracker stops suggesting it; then Undo for `UNDO_VISIBLE_MS` 10 s); a reason of yours that looks like another of the side says so on a line under its row, "Similar to Flood" with Merge into Flood (`reasonSettings.similarTo`, worked out in the browser from the list: its name holds the other's, from 4 letters, or the two are a letter apart, two from 9 letters; only an own reason is pointed at another, a built-in target first, and of two of yours the one on fewer games; never merged without the confirmation); a long name wraps, never an ellipsis; deleted built-in reasons offered back under the list, an Add box, and what a change did (Undo, a status, an error) in a strip that sticks to the window's foot because the card is tall; every write sends `list: true` and the card takes the answer's list; independent add drafts per side, read-only with a note until the tracker has run migration 54; Beside the card's collapse button a (?) (`ReviewReasonsHelp.tsx`, `Section`'s `headingAction`, the collapse button's look) opens "How review reasons work" in a `DeckModal` 920 px wide: what a reason is, a labelled row per control (Losses | Wins, Built-in and Yours, Shown, Rename, Merge, Delete, Add a reason), then "If you used the old Tags line" with four steps; it must not scroll at 1366x768 and no row may wrap to one word (measure after changing its words).),
+  Sharing (Share options for this browser, preserved by Restore defaults),
   Streaming (a Stream Kit card that only links to `#/stream-kit`) and
   Your data (Backup beside Export at 60/40, `columns="split"`, stacking under 1240px), then
   Defaults: Restore defaults (`RestoreDefaults.tsx`, a confirmation listing what goes back and
@@ -3255,6 +3387,10 @@ venv/bin/python scripts/dashboard_payloads.py diff <dir-before> <dir-after>    #
 (cd ui && npx tsc -b && npm run lint)
 (cd ui && npm run build)
 (cd ui && npm run dev)      # Vite proxies /api to 127.0.0.1:8765 for hot-reload work
+
+# Optional offline replay export check after build (Chrome and overlay Playwright).
+# Use a replay_dump stream outside git. Omit --verify to measure speed, add --vp9 for VP9.
+node scripts/benchmark_replay_export.mjs /path/to/stream.json --verify
 ```
 
 The full suite is fast; run it after tracker changes. It includes `tests/deck_downloader/`.
@@ -3313,7 +3449,7 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
   pushes never run it. The reusable `python-tests.yml` workflow runs on pull
   requests, manually and before each release build. It never uses live AI keys.
   For manual checks, `venv/bin/python scripts/check_ai_coach.py --provider claude --kind all`
-  estimates all three jobs on disposable test data. Only `--send` sends requests
+  estimates all four jobs on disposable test data. Only `--send` sends requests
   and can incur charges. See the hosted provider checks in `docs/AI_COACH.md`.
   See `docs/RELEASING.md`.
 
@@ -3396,10 +3532,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   with count and name under each (`sideboardRows`: one row up to 10 different cards,
   even rows past that; a row short of room overlaps its cards a little, and wraps under
   a 900 px container). In game 2 or 3 of a Bo3 the cards boarded in and out against the
-  match's first deck (`deckSwaps` over the payload's `deck_changes`) sit in a box of
+  previous game (`gameSideboarding`, shared with the game header) sit in a box of
   their own above the count line, the mulligan history's box and pills (`.mulligan-hand`,
   `.mulligan-card`): "Sideboard changes from game N", the deck's size and lands with what
-  they were (`swapTotalsText`: "61 cards, was 60 · 24 lands"), then In and Out rows of
+  they were only if `deck_changes` compares with the previous game
+  (`swapTotalsText`), then In and Out rows of
   green "+2 Name" / red "−2 Name" pills, each a hover preview; "No cards changed from
   game N." when none. Each card is its picture overlapped by the next so only its title bar
   shows (`--deck-strip`, a negative percent margin), the last whole; the count sits in a
@@ -3726,8 +3863,15 @@ Preserve these behaviors unless the user explicitly changes requirements:
   borrowed), so console output is unchanged. Control changes (`AnnotationType_ControllerChanged`,
   unhandled, diagnostics only) file nothing: only casts and land plays reach the lists. Games
   stored before this rule keep a stolen card under the caster (about 1 game in 130).
-- Opponent colors come from `cards.color_identity` (backfilled from Arena's local card DB
-  at startup and after each game). In Brawl, use the recorded opponent commander identity
+- Opponent colors use `colors.deck_color_evidence` over `cards.color_identity` and
+  `mana_cost` (backfilled from Arena's local card DB at startup and game end).
+  Omit colors supported only by hybrid or twobrid alternatives. Keep required
+  pips and independent evidence such as lands. A pure hybrid by itself is
+  inconclusive. Keep full printed identities on cards and commanders. The
+  tracker, deck matcher, dashboard, Deck AI and replay seats share this rule.
+  `game_derived.RULES_VERSION` 3 refreshes stored colors. A history guess with
+  a recognized color combination must match the live WUBRG colors when known.
+  In Brawl, use the recorded opponent commander identity
   from `participant_commanders` when known, including partner commanders; otherwise use
   revealed cards from `game_card_summary`. Other formats use revealed cards. Combo names
   come from `colors.py`; color summaries omit games with neither source available.
@@ -3810,6 +3954,10 @@ Preserve these behaviors unless the user explicitly changes requirements:
   scrying seat from the ability controller or observed card owners. Opponent card names
   stay hidden. Migration 29 backfills historical event counts only. Surveil columns remain
   NULL until a handler exists. The overlay does not condition odds on scry top/bottom order.
+- Key overlay deck, sideboard and land-count caches by the complete submitted
+  ID sequence. Sideboarding can change only the middle cards. A London mulligan
+  bottom can arrive with turn 1 upkeep. Skip the player's own hand-to-library
+  Put in that case because the kept hand already excludes it.
 - The overlay's copies left are the decklist minus the kept hand minus the moves the
   tracker saw leave the library (`_observe_library_zone_transfer`). A move Arena only
   summarized is never seen, so two things keep the counts honest. A message showing the
@@ -3831,6 +3979,8 @@ Preserve these behaviors unless the user explicitly changes requirements:
   per-row commit, and must never block live tracking.
 - Unhandled annotations go to the text diagnostics log, not SQLite.
 - Review reasons: a loss takes loss reasons and a win win reasons, a draw none. The
+  two lists are independent. Use the same name once per list and scope every
+  edit, including a built-in edit and its Undo, to that list. The
   tracker suggests a reason on a loss (Flood, Mana screw from the Draw Status) and never
   picks one; it suggests nothing on a win (it cannot see the opponent's draws); picking a
   reason clears the nothing-to-learn flag. The old free-text tags became reasons once
@@ -3859,7 +4009,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`shown_name`; a rename rule on it shows the rule's name), with the plain
   color label as fallback. Its usage is logged (`ai_usage`) after the name, on its thread;
   a failed log write never costs the name.
-  **User-started (the AI Coach: the game review, the sideboard plan and the losses
+  **User-started (the AI Coach: the game review, the match review, the sideboard plan and the losses
   review, `ai_review_api.py`):** only from a click while that feature's switch is on.
   One hosted generation per click. Only a rejected low-effort parameter (HTTP 400
   from OpenAI, Grok or Gemini) permits a resend without that parameter. Only a local
@@ -4178,16 +4328,15 @@ Important tables:
   also in the baseline; see `review.py` / `review_store.py` above). `game_reasons`
   `(game_id, reason COLLATE NOCASE)` primary key, indexed by reason; `game_review_state`
   one row per game while its nothing-to-learn flag is on; `review_reasons` the player's
-  own reasons (`label` unique `COLLATE NOCASE`, `hidden`, and `side` `loss` / `win` /
-  `both` from migration 47, also in the baseline, existing rows `loss`; readers work
-  without it). Migration 51 (also in the baseline; 50 is held for Drafts) adds
-  `review_reasons.hidden_loss` / `hidden_win` (each side's Shown switch, filled from
-  `hidden` and `side`, which are kept in step) and `origin` (`tags`),
-  `review_builtin_reasons` (`builtin` primary key `COLLATE NOCASE`, `label`,
-  `hidden_loss`, `hidden_win`, `deleted`: one row per built-in reason the player
-  changed), `review_reason_renames` (`from_key` primary key, `from_label`, `to_label`
-  NULL for a delete) and `game_annotations.tags_moved_at`, and turns the old tags into
-  reasons (`review_tags.convert`). The first two are in
+  own reasons. Migration 47 added side, 51 added per-side switches, origin,
+  built-in edits, rename rules and `game_annotations.tags_moved_at`.
+  Migration 54 (`review_sides.migrate`) rebuilds only the three catalog tables.
+  `review_reasons` is unique on (side, label COLLATE NOCASE),
+  `review_builtin_reasons` keyed by (side, builtin), `review_reason_renames`
+  by (side, from_key). Side is loss or win, each has its own hidden flag.
+  Split legacy custom reasons by visibility and game usage, keeping ambiguous
+  hidden unused entries hidden on both lists. Keep picks unchanged. Use the
+  same interpretation in older backup imports. The first two are in
   `RESET_TABLES`; `review_reasons`, `review_builtin_reasons` and `review_reason_renames`
   in `RESET_KEPT_TABLES` (the Reset page's lists must say so); all five in
   `MERGE_SKIP_TABLES`, merged by `review_edits.merge_review` (see above; then reasons and
@@ -4317,7 +4466,7 @@ Important tables:
   the same guard, 409 without the tables),
   `/api/game/reasons` and `/api/review/reasons` (the Review page's reasons and flags and
   the edits to the reason list; the same guard, 409 without the tables or, for an edit,
-  before migration 51),
+  before migration 54),
   `/api/replay-bookmarks` and its `/live`, `/review`, `/note` and `/remove` routes
   (replay bookmarks; the same guard, 409 without the table),
   `/api/games/delete`, `/api/decks/delete` and their `/preview` routes (deleting games
@@ -4339,12 +4488,14 @@ Important tables:
   only: safe to empty, never read without the live-compute fallback. See `game_derived.py` above.
 - `maintenance_state`: watermarks for startup repair passes that would otherwise re-check all
   history at every launch (`turn_time_recovery` by `games.rowid`, `event_reassignment` by
-  `game_events.id`; `deck_names_rematch` holds the `built` date of the deck-names file the
+  `game_events.id`, `interrupted_<table>` by the id of each stream in
+  `interrupted_games.STREAMS`, excluding bookmarks whose ids can be reused).
+  `deck_names_rematch` holds the `built` date of the deck-names file the
   last completed re-match used; `deck_names_colour_words` and `deck_names_type_aliases`
   the highest opponent `participants.rowid` the colour-word and type-alias passes covered;
   `own_deck_names` the highest player `participants.rowid` whose deck id followed its
-  newest name, and `own_deck_names_renamed` a counter of those renames, not a watermark),
-  stored as `"<pass version>:<watermark>"`.
+  newest name, and `own_deck_names_renamed` a counter of those renames.
+  Store each watermark as `"<pass version>:<watermark>"`.
   A pass resumes from its watermark while its version constant is unchanged (the
   `*_PASS_VERSION` constants in `tracker_analytics.py`; `REMATCH_STATE_VERSION` in
   `deck_names_games.py`; `STATE_VERSION` in `deck_names_colour_words.py` and
@@ -4370,7 +4521,7 @@ and is decklist-aware; the dashboard and CLI must both use it rather than reimpl
 
 Use `format_normalizer.py` for queue labels and best-of inference. Do not duplicate string-matching format logic in tracker mixins or reports.
 
-Run `mtga_tracker.db_audit` after suspected tracker inconsistencies. Safe repairs currently include format/queue mismatches, turn-count aggregate mismatches, reconstruction of completed games missing their core row, timestamp-based game-event reassignment, month/day-swapped log dates, and deletion of empty unknown-result game artifacts; unresolved deck names and `Card #...` labels are reported for manual follow-up.
+Run `mtga_tracker.db_audit` after suspected tracker inconsistencies. Safe repairs currently include format/queue mismatches, turn-count aggregate mismatches, reconstruction of completed games missing their core row, timestamp-based game-event reassignment, month/day-swapped log dates, interrupted-game cleanup and deletion of empty unknown-result game artifacts. Unresolved deck names and `Card #...` labels are reported for manual follow-up.
 
 The analytics writer uses WAL mode, a busy timeout, and bounded retries so dashboard reads or
 development-time reloads do not drop end-game writes. Missing exact turn timings are recovered
@@ -4381,6 +4532,11 @@ from persisted `Previous Turn` console headers at startup and by `db_audit --rep
 Add or update regression tests for every parser/state-machine bug. Prefer focused tests that build minimal game-state payloads rather than replaying huge logs.
 
 For dashboard UI changes, run both the Python tests and the frontend test/build commands. Keep the frontend app isolated under `ui/`; do not move tracker runtime behavior into the frontend.
+
+Render changed controls in a browser at desktop and narrow widths in both themes.
+Open the affected editors and dialogs, including states reached only after a click.
+Check adjacent control heights, text and arrow insets, hover and keyboard focus,
+wrapping and clipping with realistic labels before calling the UI complete.
 
 For overlay changes, run `cd overlay && npm test && npm run build` and `cargo test` in
 `overlay/src-tauri`; `node scripts/screenshots.mjs` renders the rail/panel/flyout states

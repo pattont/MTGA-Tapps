@@ -91,7 +91,7 @@ describe('VideoExportPanel', () => {
     const select = screen.getByRole('combobox', { name: 'Quality' }) as HTMLSelectElement;
     await waitFor(() => expect(select.disabled).toBe(true));
     expect(screen.getByText(/Quality can.t be changed here/)).toBeTruthy();
-    expect(screen.queryByText(/at most about/)).toBeNull();
+    expect(screen.queryByText(/estimated size/)).toBeNull();
   });
 
   it('keeps Quality for Firefox on H.264, which follows it', async () => {
@@ -101,7 +101,7 @@ describe('VideoExportPanel', () => {
     await waitFor(() => expect(encoder.encoderCodec).toHaveBeenCalled());
     await act(async () => {});
     expect((screen.getByRole('combobox', { name: 'Quality' }) as HTMLSelectElement).disabled).toBe(false);
-    expect(screen.getByText(/at most about/)).toBeTruthy();
+    expect(screen.getByText(/estimated size/)).toBeTruthy();
   });
 
   it('probes the chosen format and passes it to the export', async () => {

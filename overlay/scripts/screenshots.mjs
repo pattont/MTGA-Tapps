@@ -17,6 +17,9 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
   if (only.length && !only.some((part) => name.includes(part))) return;
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
+  if (path === '/?view=sideboard') await page.addInitScript(plan => {
+    window.__TAPPS_SIDEBOARD__ = { id: 'example', plan, scale: 100, palette: 'standard', highContrast: false };
+  }, payloads[fixture].sideboard_plan);
   if (name.includes('bookmark')) await page.addInitScript(() => {
     window.__TAPPS_BOOKMARK_RESULT__ = {created:true, bookmark:{id:42,turn:5}};
   });
@@ -110,7 +113,15 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
     });
     if (!fits) throw new Error(`${name}: clipped or highlighted deck name`);
   }
-  await page.screenshot({ path: `shots/${name}.png`, omitBackground: false });
+  if (path === '/?view=sideboard') {
+    const popup = page.locator('.sb-popup');
+    if (await popup.evaluate(el => el.scrollWidth > el.clientWidth || [...el.querySelectorAll('.sb-body, .sb-grip')].some(child => child.scrollWidth > child.clientWidth))) {
+      throw new Error(`${name}: clipped sideboard`);
+    }
+    await popup.screenshot({ path: `shots/${name}.png`, omitBackground: true });
+  } else {
+    await page.screenshot({ path: `shots/${name}.png`, omitBackground: false });
+  }
   const h = await page.evaluate(() => { const bs = document.querySelector('.bar-shell'); if (bs) { const row = bs.querySelector('.bar'); return { bar: `${bs.offsetWidth}x${bs.offsetHeight}`, row: row.offsetHeight, overflow: Array.from(bs.querySelectorAll('*')).filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== 'visible' && !el.classList.contains('bar-name')).length }; } const r = document.querySelector('.opp-rail'); if (r) { const kids = Array.from(r.children); const cs = getComputedStyle(r); return { oppRailNatural: kids.reduce((s, k) => s + k.offsetHeight, 0) + parseFloat(cs.rowGap || cs.gap || 0) * (kids.length - 1) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) }; } const op = document.querySelector('.panel.opp'); if (op) { let t = 0; for (const c of op.children) t += c.classList.contains('list') ? (c.querySelector('.list-body')?.offsetHeight ?? 0) : c.offsetHeight; return { oppNatural: t }; } const p = document.querySelector('.panel'); const l = p?.querySelector('.list'); const b = p?.querySelector('.list-body'); return p ? { panel: p.offsetHeight, list: l?.clientHeight, rows: b?.offsetHeight, natural: b ? p.offsetHeight - l.clientHeight + b.offsetHeight : null } : null; });
   console.log(name, JSON.stringify(h));
   await ctx.close();
@@ -169,6 +180,13 @@ await shot('panel-idle', 'idle', { width: 583, height: 200 }, openPanel);
 // Between the games of a Bo3: the plan in the library's place, and the last match's swaps without one.
 await shot('panel-plan', 'plan', { width: 583, height: 520 }, async (page) => { await board(page); await openPanel(page); });
 await shot('panel-plan-last', 'planLast', { width: 583, height: 480 }, async (page) => { await board(page); await openPanel(page); });
+await shot('sideboard-history', 'planLast', { width: 464, height: 640 }, null, '/?view=sideboard');
+await shot('sideboard-saved', 'plan', { width: 464, height: 640 }, null, '/?view=sideboard');
+await shot('sideboard-ai', 'planAi', { width: 464, height: 740 }, null, '/?view=sideboard');
+await shot('sideboard-mini', 'planLast', { width: 464, height: 640 }, async page => {
+  await page.getByRole('button', { name: 'Minimize sideboard' }).click();
+  await page.mouse.move(0, 0);
+}, '/?view=sideboard');
 await shot('panel-offline', 'offline', { width: 583, height: 200 }, openPanel);
 await shot('rail-nobg', 'game', { width: 58, height: 305 }, board);
 // The rail's own opacity slider: 0 leaves the rail bare while the panel keeps its default tint.
@@ -202,16 +220,28 @@ payloads.oppHistory = {
   ...payloads.game,
   state: { ...payloads.game.state, format_label: 'Standard Best-of-3 (Ranked)' },
   opponent: { ...payloads.game.opponent, opponent_history: [
-    { game: 1, cards: [payloads.game.opponent.seen[0], { name: 'Negate', type: 'Instant', mana_cost: '{1}{U}', mana_value: 2, count: 0 }] },
+    { game: 1, cards: [
+      payloads.game.opponent.seen[0],
+      { name: 'Island', type: 'Land', mana_cost: null, mana_value: 0, count: 0 },
+      { name: 'Negate', type: 'Instant', mana_cost: '{1}{U}', mana_value: 2, count: 0 },
+    ] },
     { game: 2, cards: payloads.game.opponent.seen.slice(1, 4) },
   ] },
 };
-await shot('opp-history', 'oppHistory', { width: 583, height: 470 }, async page => {
+async function opponentHistory(page) {
   await board(page);
   await openOpp(page);
   await page.click('.opp-games button:nth-child(2)');
   await page.mouse.move(10, 10);
-}, OPP);
+  const heights = await page.locator('.land-row, .revealed-row').evaluateAll(rows =>
+    rows.map(row => row.getBoundingClientRect().height));
+  // The first row after a heading has no 1px divider.
+  if (heights.length !== 3 || Math.max(...heights) - Math.min(...heights) > 1) {
+    throw new Error(`Uneven opponent land and reveal rows: ${heights}`);
+  }
+}
+await shot('opp-history', 'oppHistory', { width: 583, height: 470 }, opponentHistory, OPP);
+await shot('opp-history-compact', 'oppHistory', { width: 583, height: 470 }, opponentHistory, OPP, { density: 'compact' });
 await shot('opp-panel', 'game', { width: 583, height: 400 }, async (page) => { await board(page); await openOpp(page); }, OPP);
 await shot('opp-panel-hover', 'game', { width: 583, height: 393 }, async (page) => { await board(page); await openOpp(page); await page.hover('.list-body .row:nth-of-type(3)'); }, OPP);
 // Short lists make the window shorter than a full-sized card. Resize with the tooltip open too.

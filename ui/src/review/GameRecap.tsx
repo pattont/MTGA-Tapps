@@ -17,31 +17,30 @@ import { BookmarkList } from '../components/BookmarkList';
 import { useGameBookmarks } from '../useGameBookmarks';
 import { replayState } from '../replayAvailability';
 import { gameRouteHash, replayRouteHash } from '../routes';
+import { siblingLoss } from './siblingLoss';
+import { MatchContext } from './MatchContext';
+import { NOTE_MAX } from '../ai/coachNote';
 import { CommanderMatchup } from './CommanderMatchup';
 import type { GameLoads } from './gameLoads';
 import { arrowStepsRecap, gameRecap, type GameRecap as Recap, type TheirCard, type TheirCards } from './recapModel';
 import { LossFacts, SharePill, type LossCardActions, type LossCardLinks } from './LossCard';
 import { ReasonChips } from './ReasonChips';
 import type { ReasonOption, ReviewLoss } from './reviewApi';
-import { offeredChips, shortFormat, whenText } from './reviewModel';
+import { toggledReasons, offeredChips, shortFormat, whenText } from './reviewModel';
 
 type RecapLoad =
   | { status: 'loading'; gameId: string }
   | { status: 'error'; gameId: string; message: string }
   | { status: 'loaded'; gameId: string; detail: GameDetail; recap: Recap; coach: CoachStart | null };
 
-/** The sentence before a first answer: here the note is the card's, not a box below. */
-const COACH_LEDE =
-  'An AI opinion on what turned this game and what to try next. It reads your note for this game, if you wrote one.';
-
 /** The recap's read of one game: the payload, then the extras (which never fail it). */
-function useRecap(gameId: string, loads: GameLoads) {
+function useRecap(gameId: string, loads: GameLoads, bo3: boolean) {
   const [load, setLoad] = useState<RecapLoad>({ status: 'loading', gameId });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     // The AI Coach's reads come with the game, so the recap is whole on its first paint; they never fail it.
-    Promise.all([loads.detail(gameId), loads.extras(gameId), readCoachStart(gameId)])
+    Promise.all([loads.detail(gameId), loads.extras(gameId), readCoachStart(gameId, bo3)])
       .then(([detail, share, coach]) => {
         if (!cancelled) {
           setLoad({ status: 'loaded', gameId, detail, recap: gameRecap(detail, share as GameShare | null), coach });
@@ -59,7 +58,7 @@ function useRecap(gameId: string, loads: GameLoads) {
     return () => {
       cancelled = true;
     };
-  }, [gameId, loads, attempt]);
+  }, [gameId, loads, attempt, bo3]);
   const retry = useCallback(() => {
     setLoad({ status: 'loading', gameId });
     setAttempt((n) => n + 1);
@@ -69,7 +68,15 @@ function useRecap(gameId: string, loads: GameLoads) {
 }
 
 /** Their cards as pictures, each a hover preview, with its line under it. */
-function TheirCardGrid({ cards, images, label }: { cards: TheirCard[]; images: Record<string, string>; label: string }) {
+function TheirCardGrid({
+  cards,
+  images,
+  label,
+}: {
+  cards: TheirCard[];
+  images: Record<string, string>;
+  label: string;
+}) {
   return (
     <ul aria-label={label} className="review-gd-theirs">
       {cards.map((card) => (
@@ -139,6 +146,8 @@ function RecapBody({
   coach,
   returnHash,
   onSaveNote,
+  draft,
+  setDraft,
   onAnswerSaved,
 }: {
   loss: ReviewLoss;
@@ -146,6 +155,8 @@ function RecapBody({
   detail: GameDetail;
   coach: CoachStart | null;
   returnHash: string;
+  draft: string | null;
+  setDraft: (draft: string | null) => void;
   onSaveNote: (note: string) => Promise<void>;
   onAnswerSaved: () => void;
 }) {
@@ -157,6 +168,9 @@ function RecapBody({
           typeof row.id === 'number' ? replayRouteHash(loss.game_id, { row: row.id, returnHash }) : null;
   // The page's own copy of the note: it is current after an edit on the card.
   const note = loss.note.trim();
+
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   // The replay bookmarks, read when the game is shown; asked for only once the
   // tracker has the table (the row carries a count then).
   const marks = useGameBookmarks(loss.game_id, loss.bookmarks !== undefined);
@@ -167,16 +181,33 @@ function RecapBody({
   const coachDetail = useMemo(() => ({ ...detail, timeline: recap.timeline }), [detail, recap.timeline]);
   // The card's note is the AI Coach's note here: saved already, and a takeaway is added through the page's own write.
   const [noteVersion, setNoteVersion] = useState(0);
+  async function storeDraft() {
+    if (draft === null) return true;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onSaveNote(draft);
+      setDraft(null);
+      setNoteVersion((v) => v + 1);
+      return true;
+    } catch {
+      setFailed(true);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
   const coachNote: CoachNote = {
-    note: loss.note,
+    note: draft ?? loss.note,
     version: noteVersion,
-    save: () => Promise.resolve(true),
+    save: storeDraft,
     append: async (text) => {
-      const result = appendToNote(loss.note, text);
+      const result = appendToNote(draft ?? loss.note, text);
       if (result.kind === 'already' || result.kind === 'empty') return 'already';
       if (result.kind === 'too-long') return 'too-long';
       try {
         await onSaveNote(result.note);
+        setDraft(null);
         setNoteVersion((version) => version + 1);
         return 'added';
       } catch {
@@ -186,7 +217,11 @@ function RecapBody({
   };
   const mulliganHands = detail.mulligan_hands ?? [];
   // Shown with a saved answer, or when one can be asked for; never just to say no provider is set up.
-  const coachShown = coach !== null && (coach.status.provider_ready || coach.reviews.reviews.length > 0);
+  const coachShown =
+    coach !== null &&
+    (coach.status.provider_ready ||
+      coach.reviews.reviews.length > 0 ||
+      (detail.game.best_of === 3 && coach.status.features.match));
   return (
     <>
       {coach && coachShown ? (
@@ -194,7 +229,6 @@ function RecapBody({
           <SecondOpinionSection
             key={loss.game_id}
             detail={coachDetail}
-            lede={COACH_LEDE}
             note={coachNote}
             replayInNewTab
             returnHash={returnHash}
@@ -246,7 +280,14 @@ function RecapBody({
             onReview={(bookmark) => void marks.review(bookmark)}
             onRemove={(bookmark) => void marks.remove(bookmark).catch(() => undefined)}
           />
-          {marks.removed ? <p role="status">Bookmark removed. <button className="bookmark-undo" type="button" onClick={() => void marks.undo()}>Undo</button></p> : null}
+          {marks.removed ? (
+            <p role="status">
+              Bookmark removed.{' '}
+              <button className="bookmark-undo" type="button" onClick={() => void marks.undo()}>
+                Undo
+              </button>
+            </p>
+          ) : null}
           {marks.error ? <p role="alert">{marks.error}</p> : null}
         </section>
       ) : null}
@@ -272,7 +313,26 @@ function RecapBody({
         )}
       </section>
 
-      {note ? (
+      {loss.best_of === 3 ? (
+        <section className="review-gd-section">
+          <h4>Your Game {loss.game_number} note</h4>
+          <textarea
+            className="annotation-note"
+            aria-label="Game note"
+            rows={2}
+            maxLength={NOTE_MAX}
+            value={draft ?? note}
+            disabled={saving}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+          />
+          {draft !== null && (
+            <button type="button" className="review-button" disabled={saving} onClick={() => void storeDraft()}>
+              Save note
+            </button>
+          )}
+          {failed && <span role="alert">Note could not be saved.</span>}
+        </section>
+      ) : note ? (
         <section className="review-gd-section" aria-labelledby="review-gd-note">
           <h4 id="review-gd-note">Your note</h4>
           <p className="review-quote">{note}</p>
@@ -289,10 +349,10 @@ function RecapBody({
  * chips write as the card's do.
  */
 export function GameRecap({
-  gameId,
-  loss,
+  gameId: origin,
+  loss: original,
   ready,
-  options,
+  options: originalOptions,
   loads,
   step,
   returnHash,
@@ -302,7 +362,7 @@ export function GameRecap({
   onStep,
   onClose,
   onAnswerSaved,
-  wins = false,
+  wins: queueWins = false,
 }: {
   gameId: string;
   /** The loss as the page holds it now (with any pick made since the last read). */
@@ -322,7 +382,39 @@ export function GameRecap({
   /** A win: "Win over", "Won with". */
   wins?: boolean;
 }) {
-  const { load, retry } = useRecap(gameId, loads);
+  const [selection, setSelection] = useState({ origin, id: origin });
+  if (selection.origin !== origin) setSelection({ origin, id: origin });
+  const gameId = selection.origin === origin ? selection.id : origin;
+  const { load, retry } = useRecap(gameId, loads, original.best_of === 3);
+  const [drafts, setDrafts] = useState<Record<string, string | null>>({});
+  const other = gameId !== origin;
+  const detail = load.status === 'loaded' ? load.detail : null;
+  const [updates, setUpdates] = useState<Record<string, Partial<GameDetail>>>({});
+  const sibling = other && detail ? { ...detail, ...updates[gameId] } : null;
+  const loss = sibling ? siblingLoss(sibling) : original;
+  const wins = sibling ? sibling.game.outcome === 'win' : queueWins;
+  const options = sibling ? (sibling.reason_options ?? []) : originalOptions;
+  const [saving, setSaving] = useState(false);
+  async function persist(task: Promise<void>, patch: Partial<GameDetail>) {
+    setSaving(true);
+    try {
+      await task;
+      loads.update?.(gameId, patch);
+      setUpdates((all) => ({ ...all, [gameId]: { ...all[gameId], ...patch } }));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const saveNote = (note: string) =>
+    persist(actions.onSaveNote(loss, note), {
+      annotation: { game_id: gameId, tags: [], ...detail?.annotation, note: note.trim() },
+    });
+  const toggle = (label: string, on: boolean) =>
+    persist(actions.onToggleReason(loss, label, on), {
+      reasons: toggledReasons(loss.reasons, label, on, options),
+      ...(on ? { nothing_to_learn: false } : {}),
+    });
+  const nothing = (value: boolean) => persist(actions.onNothing(loss, value), { nothing_to_learn: value });
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const questionId = `recap-q-${useId().replace(/:/gu, '')}`;
   const [error, setError] = useState<{ gameId: string; text: string } | null>(null);
@@ -362,11 +454,11 @@ export function GameRecap({
   const shownError = error?.gameId === gameId ? error.text : null;
   const shareError = links.shareError(gameId);
   const commanderGame = hasCommanders(loss);
-  const noun = wins ? 'win' : 'loss';
-  const Noun = wins ? 'Win' : 'Loss';
+  const noun = queueWins ? 'win' : 'loss';
+  const Noun = queueWins ? 'Win' : 'Loss';
   const position = /^\d+ of \d+$/u.test(step.position) ? `${Noun} ${step.position}` : step.position;
   const stepper = (
-    <div aria-label={`Step between ${wins ? 'wins' : 'losses'}`} className="review-gd-step" role="group">
+    <div aria-label={`Step between ${queueWins ? 'wins' : 'losses'}`} className="review-gd-step" role="group">
       <button
         aria-keyshortcuts="ArrowLeft"
         aria-label={`Previous ${noun}`}
@@ -406,22 +498,25 @@ export function GameRecap({
     >
       <div ref={bodyRef} className="review-gd-body">
         {/* The game's line under the title, the full width of the dialog (the header holds the stepper). */}
-        <div className="review-gd-head">
-          <p className="review-gd-sub">
-            {commanderGame ? null : <ColorPips colors={loss.colors} size={15} />}
-            <span>
-              {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
-              {gameNumber} · <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
-            </span>
-          </p>
-          <CommanderMatchup
-            colors={loss.colors}
-            opponentDeck={opponentCommander(loss) ? loss.opponent_deck : null}
-            returnHash={returnHash}
-            row={loss}
-          />
-          <LossFacts loss={loss} wins={wins} />
-        </div>
+        {detail && <MatchContext detail={detail} origin={origin} select={(id) => setSelection({ origin, id })} />}
+        {(!other || sibling) && (
+          <div className="review-gd-head">
+            <p className="review-gd-sub">
+              {commanderGame ? null : <ColorPips colors={loss.colors} size={15} />}
+              <span>
+                {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
+                {gameNumber} · <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
+              </span>
+            </p>
+            <CommanderMatchup
+              colors={loss.colors}
+              opponentDeck={opponentCommander(loss) ? loss.opponent_deck : null}
+              returnHash={returnHash}
+              row={loss}
+            />
+            <LossFacts loss={loss} wins={wins} />
+          </div>
+        )}
         {load.status === 'loading' ? (
           <p className="review-gd-state" role="status">
             Reading the game…
@@ -434,81 +529,92 @@ export function GameRecap({
             <button className="review-button" type="button" onClick={retry}>
               Try again
             </button>
+            {other && (
+              <button className="review-link-button" type="button" onClick={() => setSelection({ origin, id: origin })}>
+                Back to review
+              </button>
+            )}
           </div>
         ) : (
           <RecapBody
+            key={gameId}
             coach={load.coach}
             detail={load.detail}
             loss={loss}
             recap={load.recap}
             returnHash={returnHash}
             onAnswerSaved={onAnswerSaved}
-            onSaveNote={(note) => actions.onSaveNote(loss, note)}
+            draft={drafts[gameId] ?? null}
+            setDraft={(value) => setDrafts((all) => ({ ...all, [gameId]: value }))}
+            onSaveNote={saveNote}
           />
         )}
       </div>
 
-      <div className="review-gd-foot">
-        {ready && loss.nothing_to_learn ? (
-          <div className="review-gd-decided">
-            <span className="review-saved-line">
-              <Check aria-hidden="true" />
-              Marked nothing to learn
-            </span>
-            <button
-              className="review-link-button"
-              type="button"
-              onClick={() => run(actions.onNothing(loss, false), 'Nothing to learn was not taken off.')}
-            >
-              Take it back
-            </button>
-          </div>
-        ) : null}
-        {ready && !loss.nothing_to_learn ? (
-          <div className="review-gd-decided">
-            <p className="review-question" id={questionId}>
-              What decided it?
-            </p>
-            <ReasonChips
-              chips={chips}
-              labelledBy={questionId}
-              small
-              onToggle={(label, on) => run(actions.onToggleReason(loss, label, on), `${label} was not saved and was put back.`)}
-            />
-            {loss.reasons.length === 0 ? (
+      {(!other || sibling) && (
+        <div className="review-gd-foot">
+          {ready && loss.nothing_to_learn ? (
+            <div className="review-gd-decided">
+              <span className="review-saved-line">
+                <Check aria-hidden="true" />
+                Marked nothing to learn
+              </span>
               <button
-                className="review-chip review-chip-small review-chip-nothing"
+                className="review-link-button"
                 type="button"
-                onClick={() => run(actions.onNothing(loss, true), 'Nothing to learn was not saved.')}
+                onClick={() => run(nothing(false), 'Nothing to learn was not taken off.')}
               >
-                Nothing to learn
+                Take it back
               </button>
-            ) : null}
+            </div>
+          ) : null}
+          {ready && !loss.nothing_to_learn ? (
+            <div className="review-gd-decided">
+              <p className="review-question" id={questionId}>
+                {loss.best_of === 3 ? `Game ${loss.game_number} · ${wins ? 'Win' : 'Loss'} · ` : ''}What decided it?
+              </p>
+              <ReasonChips
+                chips={chips}
+                disabled={saving}
+                labelledBy={questionId}
+                small
+                onToggle={(label, on) => run(toggle(label, on), `${label} was not saved and was put back.`)}
+              />
+              {loss.reasons.length === 0 ? (
+                <button
+                  className="review-chip review-chip-small review-chip-nothing"
+                  type="button"
+                  onClick={() => run(nothing(true), 'Nothing to learn was not saved.')}
+                >
+                  Nothing to learn
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {shownError || shareError ? (
+            <p className="review-error" role="alert">
+              {shownError ?? shareError}
+            </p>
+          ) : null}
+          <div className="review-gd-nav">
+            <span className="review-gd-links">
+              <a className="review-pill" href={gameRouteHash(gameId, returnHash)} rel="noreferrer" target="_blank">
+                <ExternalLink aria-hidden="true" />
+                Open game page
+              </a>
+              <SharePill busy={links.shareBusy(gameId)} onOpen={(opener) => links.onShare(loss, opener)} />
+              <ReplayLink
+                availability={loss.replay}
+                className="review-pill-replay"
+                gameId={gameId}
+                newTab
+                returnHash={returnHash}
+                variant="button"
+              />
+            </span>
           </div>
-        ) : null}
-        {shownError || shareError ? (
-          <p className="review-error" role="alert">
-            {shownError ?? shareError}
-          </p>
-        ) : null}
-        <div className="review-gd-nav">
-          <span className="review-gd-links">
-            <a className="review-pill" href={gameRouteHash(gameId, returnHash)} rel="noreferrer" target="_blank">
-              <ExternalLink aria-hidden="true" />
-              Open game page
-            </a>
-            <SharePill busy={links.shareBusy(gameId)} onOpen={(opener) => links.onShare(loss, opener)} />
-            <ReplayLink
-              availability={loss.replay}
-              className="review-pill-replay"
-              gameId={gameId}
-              newTab
-              returnHash={returnHash}
-              variant="button"
-            />
-          </span>
         </div>
-      </div>
+      )}
     </DeckModal>
   );
 }

@@ -5,19 +5,58 @@ ones worth a second look first. Open it from **Review** at the bottom of the
 sidebar (the violet tile above Replay), or at `#/review`. The page's sidebar
 holds only **Back to dashboard**; the Review tile stays lit while you are on it.
 
+## Best-of-3
+
+A loss still appears in Losses even if you won the match. Its card shows the match
+result and one mark per recorded game. The outline identifies the selected game.
+**Game details** opens on that game. Select another game to see its opening hand,
+opponent cards, timeline, note and reasons in the same window. Use the return link
+to go back. Previous and Next still move through the original Review list.
+
+On the game page and in **Game details**, **Sideboard decisions** shows how
+your main deck changed from Game 1 to Game 2 and from Game 2 to Game 3.
+If either decklist is missing, the comparison is unavailable. Identical lists show
+**No changes**. The tracker cannot see the opponent's actual swaps.
+
+For a completed match, the [AI Coach](AI_COACH.md#best-of-3-match-review)
+opens on **Entire match**. Switch to **This game** for a single log. Reading a
+saved answer leaves notes, reasons and review progress alone.
+
 ## Post-game review
 
 After each recorded win or loss, the Tapps Tracker desktop app opens a
 **Victory** or **Defeat** window. It shows your deck, turn count and play or
 draw when known. In Best-of-3 you get a prompt for each game, with its game
 number. Draws, unknown results and games the tracker skips get no prompt.
-The window centers over Arena. If the tracker can't locate Arena, it uses
-the display with your pointer.
+The window centers over Arena. On macOS it uses the same full-screen
+window behavior as the deck and opponent panels, even with the in-game
+overlay turned off. It checks the display again half a second after
+opening in case Arena was switching Spaces. If the tracker can't
+locate Arena when the window opens, it uses the display with your pointer.
+
+In a Best-of-3, click **−** beside the close button to minimize the review
+while you sideboard. **Resume review** stays at the bottom center of the
+screen during the next game. Click it to return to your draft, or wait for
+the next recorded win or loss to reopen the window on that game.
+
+You can also skip Game 1 and review it later. Once the same match
+has two recorded wins or losses, the window opens on the latest game with a
+tab for each result. Tabs show **Win** in green and **Loss** in red. An asterisk
+marks unsaved changes. If the next game starts while you’re writing, the next
+prompt brings your draft back on its game’s tab. **Save all** saves the edits
+together. **Skip all** discards unsaved edits across the tabs and leaves
+previously saved reviews intact.
+
+The header highlights **play** in teal and **draw** in purple. **You** and
+**Opponent** use readable shades of your Replay sleeve colors. Opening the
+dashboard syncs existing choices to the desktop app. Changes in Replay apply
+the next time a review opens.
 
 **You** shows the full Arena deck name and mana symbols from the decklist
 you played. **Opponent** shows their deck and its colors when known. For a
 constructed match, click the yellow pencil to adjust their colors and choose a deck
-type or type your own. The preview updates as you edit. The × beside the deck drops
+type or type your own. The arrow opens the choices inside the review window.
+The preview updates as you edit. The × beside the deck drops
 only the deck edit. In Best-of-3 the correction applies to the whole match.
 You can restore the automatic name in Game Detail.
 
@@ -25,9 +64,17 @@ Choose any number of reasons under **What decided it?** or write a note.
 **Save** records your changes together. You can also save just the deck
 correction, which leaves the game's review status unchanged. **Skip**, the
 top-right × and Escape close the window without saving. Returning to the Arena
-menu or starting a new game hides the window. If you made changes, choose
+menu hides the window. Starting a game hides it too, except for the
+minimized reminder during the same match. If you made changes, choose
 **Resume game review** in the tracker menu to finish the newest draft.
 Save drafts before quitting the tracker.
+
+While the last win or loss is still on the **Live Scoreboard**, choose
+**Review game** beside **Watch replay** to reopen the desktop window.
+It brings back an open review or a draft hidden by Arena. After Save, Skip
+or ×, it opens the game's saved details. You can use this button even when
+automatic prompts are off. The scoreboard updates the opponent's deck name
+and mana symbols when you save a correction.
 
 **Settings → Review → Post-game review** turns the prompt on or off for
 future games. It starts on and works without the in-game overlay or an open
@@ -46,7 +93,7 @@ reason editor. Changes to the list apply the next time the prompt opens.
   address (`#/review?result=wins&deck=...&format=...&days=7|90|all`; `result`
   is left out for the losses), so a link opens the same view.
 - **Your losses.** How many losses of the period are reviewed, one mark per
-  loss from the oldest to the newest (gold: a reason, note or bookmark; grey:
+  loss from the oldest to the newest (violet: a reason, note or bookmark; grey:
   Nothing to learn; outlined: to review; dashed: a quick concession), **Left to
   review** with the date of the oldest, and **Reviewed this week** (the last 7
   calendar days, whatever the period) with the date of your last review.
@@ -56,7 +103,7 @@ reason editor. Changes to the list apply the next time the prompt opens.
   final life, lands seen against expected, a mulligan, Flood / Mana screw /
   Land streak as the game page says, and a loss that came after two losses in
   a row). Under it, **What decided it?** with the reason chips, Add a note,
-  Your own reason, Nothing to learn, and three buttons: **Game details**,
+  Add loss reason, Nothing to learn, and three buttons: **Game details**,
   **Share** and **Watch replay**. A loss with a saved AI game review carries an
   **AI Coach** badge; Game details shows the answer.
   - **Game details** opens a recap of the game over the page, to help you
@@ -68,8 +115,8 @@ reason editor. Changes to the list apply the next time the prompt opens.
     date, the card's facts, the **AI Coach** (while Game review is on: the
     game's saved answer as the game page shows it, with Show the full answer,
     Add to my note and Ask again; or, with no answer yet and a provider set up,
-    **Ask the AI Coach** with its cost first, which reads the card's note; see
-    [AI Coach](AI_COACH.md)). **Opening hand** counts the cards you kept by
+    **Ask the AI Coach** with its cost first. You can include the note and reasons
+    when asking for a review (see [AI Coach](AI_COACH.md))). **Opening hand** counts the cards you kept by
     type above their pictures. If you took a mulligan, the hands you saw
     appear first, with the cards you bottomed crossed out. Older games without
     that history show the mulligan count when available.
@@ -138,7 +185,7 @@ never owed, so the wins side counts nothing as left to review.
   as nothing to learn**, and never flagged. With nothing flagged the tab says
   "No wins flagged in the last 30 days. All wins has every one."
 - **Cards.** "Won with <your deck>", the same facts (without "After two losses
-  in a row", a loss fact), the win reasons, Add a note, Your own reason,
+  in a row", a loss fact), the win reasons, Add a note, Add win reason,
   Nothing to learn, and Game details (headed "Win over <their deck>"), Share
   and Watch replay. Previous win and Next win ("Win 2 of 8") step through the wins of the list shown.
 - **What repeats.** You said counts your win reasons the same way. The tracker
@@ -198,8 +245,12 @@ changes the note and the cross removes it. Removing asks nothing and offers
 **Undo** for a few seconds. A game holds at most 50. The exported video never
 shows the pins or the button.
 
-The game page's **AI Coach & Notes** (or **Notes & Reasons** with the AI Coach
-off) folds a game's bookmarks into one **Bookmarks (N)** line in Your take; it
+Game notes and reasons use Review purple on the game page, in Game details,
+in Replay's Notes dialog and in the desktop post-game window. Blue marks the
+AI Coach's advice. Gold marks bookmarks tied to a moment in a replay.
+
+The game page's **AI Coach and Review** (or **Notes & Reasons** with the AI Coach
+off) folds a game's bookmarks into one **Bookmarks (N)** line below your note. It
 opens their list with their turn, time and note, each with **Open in replay**
 (it comes back to the section, with the list open) and **Remove**; a game with
 a replay and none says "Bookmark moments while watching the replay." in its
@@ -230,12 +281,14 @@ reasons after it, alphabetical too. A reason of your own that one of these now
 names is offered once, as the built-in one; the games you gave it keep it. The tracker suggests nothing on a win: it cannot see your opponent's
 draws.
 
-**Your own reason** adds one in your words (1 to 30 characters, at most 50 of
-them): as you type, the page offers a reason you already have before a new
-one. Two spellings that differ only in case, spaces or punctuation are the same
-reason ("Mana-Screw" is Mana screw). A reason added on a loss is shown on
-losses, one added on a win on wins; adding a loss reason from a win (or the
-other way round) shows it on both.
+**Add loss reason** or **Add win reason** lets you add a reason without
+leaving Review, Game Detail or Replay. The new reason is selected for this
+game and available for future games with the same result. Replay waits for
+**Save**. Each list holds up to 50 of your own reasons, 1 to 30 characters each.
+
+You can add “Great game” to both lists and later rename just the win reason.
+Within a list, the picker offers existing reasons first and ignores differences
+in case, spaces and punctuation. “Mana-Screw” matches “Mana screw”.
 
 ### Editing the reasons
 
@@ -247,10 +300,8 @@ of that side is a row with the games that have it:
 
 - **Shown** switches the reason on or off for that side only. A hidden reason
   stays on the games that have it and is still counted here; it is just no
-  longer offered. Your own reasons are listed for losses and for wins, off on a
-  side you never added them to. A built-in reason is listed on its own sides
-  (Flood is never a win reason).
-- **Rename** changes its name everywhere: the list, every game that has it and
+  longer offered.
+- **Rename** changes the name on the selected list, its games and in
   What repeats. A name another reason already has asks first ("Flood already
   exists. Move SUPERFLOOD's 1 loss to Flood?") and then merges the two.
 - **Merge** moves a reason's games onto another reason you pick from a list
@@ -259,7 +310,7 @@ of that side is a row with the games that have it:
   another's says so under its row ("Similar to Flood") with **Merge into
   Flood** beside it, and the **Look alike** filter lists those rows. Nothing is
   merged until you confirm.
-- **Delete** takes the reason off the list and off every game that has it. The
+- **Delete** takes the reason off the list and off its games on that side. The
   confirmation says how many games, and how many of them go back to To review.
   **Undo** is offered for ten seconds. Deleting Flood or Mana screw also stops
   the tracker suggesting it. A deleted built-in reason is listed under the rows
@@ -285,8 +336,7 @@ and the update turned every tag you wrote into a reason, once:
   hidden one is still on its games and still counted.
 - A tag that could not be a reason went into the game's note as a last line,
   "Tags: ...": a tag on a draw or an unfinished game, one over 30 characters,
-  one naming the other side's built-in reason, and any past the limit of 50
-  reasons of your own.
+  and any past the limit of 50 reasons of your own on that list.
 
 The Review page says once how many there are, with a link to Settings, where
 the **From your tags** filter lists them to rename, merge, show or delete,
@@ -299,12 +349,17 @@ See the [Review API](REVIEW_API.md) for the response fields and local edits.
 
 In the tracker's own database, on this computer: `game_reasons` (the reasons
 picked on each game), `game_review_state` (Nothing to learn) and
-`review_reasons` (your own reasons, each with a Shown switch per side),
-`review_builtin_reasons` (the built-in reasons you changed) and
-`review_reason_renames` (every rename and delete, so a backup from before it
-does not bring an old name or a deleted reason back). The last two and the
-switches come with the database update in migration 51: until the tracker has
-opened the database once, the reasons can be picked but not edited. A note saved here is the game's note, the
+`review_reasons` (your own reasons), `review_builtin_reasons` (the built-in
+reasons you changed) and `review_reason_renames` (rename and deletion history
+used when merging backups).
+
+Migration 54 separates the lists when the updated tracker opens the database.
+Your previous picks stay on their games. A reason shown or used for both
+results gets an independent entry on each list. If a hidden, unused reason
+has no reliable record of which list it belonged to, it stays hidden on both.
+Until the update runs, you can pick existing reasons but cannot edit the lists.
+
+A note saved here is the game's note, the
 same one Game Detail shows. The tables come with
 the tracker's database update (migration 46): on a database the tracker has
 not opened since, the page still shows your losses and the tracker's half, and
@@ -325,7 +380,7 @@ games, each found again among this database's event rows, and one already here
 is not added twice). **Reset tracker data** deletes the reasons, the Nothing to
 learn marks and the bookmarks with the games, and keeps your list of reasons
 (the ones you added and your changes to the built-in ones). Picked reasons
-also appear with a game's note in the deck report, the game's PDF and what the
-AI Coach reads. Saving reasons and notes keeps them in the local database.
+also appear with a game's note in the deck report and the game's PDF. The tracker
+saves reasons and notes locally. You choose whether to include them in a review.
 Asking the [AI Coach](AI_COACH.md) for a review sends the previewed prompt
 to your chosen provider.

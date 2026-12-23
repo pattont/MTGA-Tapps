@@ -23,7 +23,7 @@ function entry(label: string, changes: Partial<ReasonEntry> = {}): ReasonEntry {
 }
 
 const own = (label: string, changes: Partial<ReasonEntry> = {}) =>
-  entry(label, { builtin: null, own: true, sides: ['loss', 'win'], hidden_win: true, ...changes });
+  entry(label, { builtin: null, own: true, ...changes });
 
 function listOf(reasons: ReasonEntry[], changes: Partial<ReasonList> = {}): ReasonList {
   return {
@@ -40,10 +40,12 @@ function listOf(reasons: ReasonEntry[], changes: Partial<ReasonList> = {}): Reas
 const REASONS = () => [
   entry('Flood', { suggested: true, losses: 4 }),
   entry('Misplay', { losses: 12 }),
-  entry('Sideboarding', { sides: ['loss', 'win'], bo3_only: true }),
+  entry('Sideboarding', { bo3_only: true }),
+  entry('Sideboarding', { sides: ['win'], bo3_only: true }),
   entry('Tilted', { deleted: true }),
   entry('Great win', { sides: ['win'], wins: 2 }),
-  own('SBG', { origin: 'tags', losses: 3, wins: 1 }),
+  own('SBG', { origin: 'tags', losses: 3 }),
+  own('SBG', { sides: ['win'], origin: 'tags', hidden_win: true, wins: 1 }),
   own('SUPERFLOOD', { origin: 'tags', hidden_loss: true, losses: 1 }),
 ];
 
@@ -56,17 +58,20 @@ function stub(start: ReasonList, options: { fail?: [number, Record<string, unkno
   let list = start;
   const posts: Record<string, unknown>[] = [];
   const gets: string[] = [];
+  let currentSide: 'loss' | 'win' = 'loss';
   const change = (label: string, next: (reason: ReasonEntry) => ReasonEntry | null) => {
-    list = { ...list, reasons: list.reasons.flatMap((reason) => (reason.label === label ? (next(reason) ?? []) : reason)) };
+    list = { ...list, reasons: list.reasons.flatMap((reason) => (reason.sides.includes(currentSide) && reason.label === label ? (next(reason) ?? []) : reason)) };
   };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method !== 'POST') {
         gets.push(String(url));
-        const label = new URL(String(url), 'http://x').searchParams.get('label');
+        const params = new URL(String(url), 'http://x').searchParams;
+        const label = params.get('label');
+        currentSide = params.get('side') === 'win' ? 'win' : 'loss';
         if (!label) return json(list);
-        const found = list.reasons.find((reason) => reason.label === label);
+        const found = list.reasons.find((reason) => reason.sides.includes(currentSide) && reason.label === label);
         return json({
           ...list,
           detail: found
@@ -76,15 +81,16 @@ function stub(start: ReasonList, options: { fail?: [number, Record<string, unkno
       }
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       posts.push(body);
+      currentSide = body.side === 'win' ? 'win' : 'loss';
       if (options.fail) return json(options.fail[1], options.fail[0]);
       const label = String(body.label ?? '');
       const side = body.side === 'win' ? 'hidden_win' : 'hidden_loss';
       if ('undo' in body) {
-        list = { ...list, reasons: [...list.reasons, own('SBG', { origin: 'tags', losses: 3, wins: 1 })] };
-        return json({ restored: { label: 'SBG', games: 4 }, list });
+        list = { ...list, reasons: [...list.reasons, own('SBG', { origin: 'tags', losses: 3 })] };
+        return json({ restored: { label: 'SBG', games: 3 }, list });
       }
       if ('rename_to' in body) {
-        const target = list.reasons.find((reason) => reason.label.toLowerCase() === String(body.rename_to).toLowerCase());
+        const target = list.reasons.find((reason) => reason.sides.includes(currentSide) && reason.label.toLowerCase() === String(body.rename_to).toLowerCase());
         if (target && !body.merge) {
           return json({ error: `${target.label} already exists.`, error_code: 'exists', target: target.label, losses: 1, wins: 0 }, 409);
         }
@@ -93,15 +99,15 @@ function stub(start: ReasonList, options: { fail?: [number, Record<string, unkno
       }
       if (body.delete) {
         change(label, () => null);
-        return json({ removed: { label, games: 4, undo: 'token-1' }, list });
+        return json({ removed: { label, games: 3, undo: 'token-1' }, list });
       }
       if ('hidden' in body) {
         change(label, (reason) => ({ ...reason, [side]: body.hidden }));
         return json({ list });
       }
-      const known = list.reasons.find((reason) => reason.label === label);
+      const known = list.reasons.find((reason) => reason.sides.includes(currentSide) && reason.label === label);
       if (known) change(label, (reason) => ({ ...reason, deleted: false }));
-      else list = { ...list, reasons: [...list.reasons, own(label, side === 'hidden_win' ? { hidden_win: false, hidden_loss: true } : {})], own: list.own + 1 };
+      else list = { ...list, reasons: [...list.reasons, own(label, { sides: [currentSide] })], own: list.own + 1 };
       return json({ created: !known, reason: { label, own: !known, hidden: false, bo3_only: false }, list });
     }),
   );
@@ -132,7 +138,7 @@ describe('Settings → Review reasons', () => {
     expect(within(builtIn).getAllByRole('list').map((list) => names(list))).toEqual([['Flood', 'Misplay'], ['Sideboarding']]);
     const yours = screen.getByRole('region', { name: 'Yours 2' });
     expect(names(yours)).toEqual(['SBG', 'SUPERFLOOD']);
-    expect(yours).toHaveTextContent('Each is listed for losses and for wins');
+    expect(yours).toHaveTextContent('Changes here affect only losses.');
     expect(within(row('Flood')).getByText('Tracker suggests it')).toBeInTheDocument();
     expect(within(row('Sideboarding')).getByText('Best-of-3 games')).toBeInTheDocument();
     expect(within(row('SBG')).getByText('From your tags')).toBeInTheDocument();
@@ -150,9 +156,9 @@ describe('Settings → Review reasons', () => {
     const user = userEvent.setup();
     render(<ReviewReasons />);
     await user.click(await screen.findByRole('button', { name: 'Wins' }));
-    expect(names(document.body)).toEqual(['Sideboarding', 'Great win', 'SBG', 'SUPERFLOOD']);
+    expect(names(document.body)).toEqual(['Sideboarding', 'Great win', 'SBG']);
     expect(screen.getByRole('list', { name: 'Built-in reasons for wins' })).toBeInTheDocument();
-    // Your own reasons are listed on both sides, off on the side they were never added to.
+    expect(screen.getByText('1 of 50 reasons of your own')).toBeInTheDocument();
     const sbg = screen.getByRole('switch', { name: 'Show SBG on wins' });
     expect(sbg).toHaveAttribute('aria-checked', 'false');
     await user.click(sbg);
@@ -255,6 +261,26 @@ describe('Settings → Review reasons', () => {
     expect(document.querySelector('.reason-alike')).toBeNull();
   });
 
+  it('gives the merge picker the action buttons’ minimum height and space for text and arrow', async () => {
+    stub(listOf(REASONS()));
+    const user = userEvent.setup();
+    render(<ReviewReasons />);
+    await user.click(await screen.findByRole('button', { name: 'Merge SBG into another reason' }));
+    const picker = screen.getByRole('combobox', { name: 'Move its games to' });
+    const merge = screen.getByRole('button', { name: 'Merge…' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    // Vitest stubs stylesheet imports, so load the real rules for this check.
+    const moduleName = 'node:fs';
+    const fs = await import(/* @vite-ignore */ moduleName) as { readFileSync(path: string, encoding: 'utf8'): string };
+    render(<style>{fs.readFileSync('src/styles.css', 'utf8')}</style>);
+    const field = getComputedStyle(picker);
+    expect(parseFloat(field.minHeight)).toBeGreaterThanOrEqual(30);
+    expect(field.minHeight).toBe(getComputedStyle(merge).minHeight);
+    expect(field.minHeight).toBe(getComputedStyle(cancel).minHeight);
+    expect(parseFloat(field.paddingLeft)).toBeGreaterThanOrEqual(10);
+    expect(parseFloat(field.paddingRight)).toBeGreaterThanOrEqual(32);
+  });
+
   it('merges any reason into another picked from a list', async () => {
     const server = stub(listOf(REASONS()));
     const user = userEvent.setup();
@@ -273,7 +299,7 @@ describe('Settings → Review reasons', () => {
     await user.selectOptions(pick, 'Misplay');
     await user.click(screen.getByRole('button', { name: 'Merge…' }));
     const ask = screen.getByRole('group', { name: 'Merge SBG into Misplay' });
-    expect(ask).toHaveTextContent("Misplay already exists. Move SBG's 3 losses and 1 win to Misplay?");
+    expect(ask).toHaveTextContent("Misplay already exists. Move SBG's 3 losses to Misplay?");
     // Cancel goes back to the list, with the pick kept.
     await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('combobox', { name: 'Move its games to' })).toHaveValue('Misplay');
@@ -307,7 +333,7 @@ describe('Settings → Review reasons', () => {
     render(<ReviewReasons />);
     await user.click(await screen.findByRole('button', { name: 'Delete SBG' }));
     const ask = await screen.findByRole('group', { name: 'Delete SBG' });
-    expect(await within(ask).findByText('Removes SBG from 3 losses and 1 win. 1 of them goes back to To review.')).toBeInTheDocument();
+    expect(await within(ask).findByText('Removes SBG from 3 losses. 1 of them goes back to To review.')).toBeInTheDocument();
     expect(server.gets.at(-1)).toBe('/api/review/reasons?label=SBG&side=loss');
     expect(server.posts).toEqual([]);
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -315,10 +341,10 @@ describe('Settings → Review reasons', () => {
     await waitFor(() => expect(server.posts).toEqual([{ label: 'SBG', side: 'loss', delete: true, list: true }]));
     expect(screen.queryByText('SBG', { selector: '.reason-name' })).toBeNull();
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Deleted SBG from 4 games.');
+    expect(status).toHaveTextContent('Deleted SBG from 3 losses.');
     await user.click(within(status).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(server.posts.at(-1)).toEqual({ undo: 'token-1', list: true }));
-    expect(await screen.findByText('SBG is back, on the games it was on.')).toBeInTheDocument();
+    expect(await screen.findByText('SBG restored to losses.')).toBeInTheDocument();
     expect(row('SBG')).toBeInTheDocument();
   });
 
@@ -357,10 +383,30 @@ describe('Settings → Review reasons', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
     await user.type(box, 'Time Waster{Enter}');
     await waitFor(() => expect(server.posts).toEqual([{ label: 'Time Waster', side: 'loss', list: true }]));
-    expect(await screen.findByText('Time Waster added. It is shown on losses and off on wins.')).toBeInTheDocument();
+    expect(await screen.findByText('Time Waster added to losses.')).toBeInTheDocument();
     expect(row('Time Waster')).toBeInTheDocument();
     expect(box).toHaveValue('');
     expect(screen.getByText('3 of 50 reasons of your own')).toBeInTheDocument();
+  });
+
+  it('keeps drafts and same-name reasons separate when switching lists', async () => {
+    const server = stub(listOf(REASONS()));
+    const user = userEvent.setup();
+    render(<ReviewReasons />);
+    const loss = await screen.findByRole('textbox', { name: 'Add a reason for losses' });
+    await user.type(loss, 'Great game');
+    await user.click(screen.getByRole('button', { name: 'Wins' }));
+    const win = screen.getByRole('textbox', { name: 'Add a reason for wins' });
+    expect(win).toHaveValue('');
+    await user.type(win, 'Great game{Enter}');
+    expect(await screen.findByText('Great game added to wins.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Losses' }));
+    expect(names(document.body)).not.toContain('Great game');
+    const draft = screen.getByRole('textbox', { name: 'Add a reason for losses' });
+    expect(draft).toHaveValue('Great game');
+    await user.type(draft, '{Enter}');
+    expect(await screen.findByText('Great game added to losses.')).toBeInTheDocument();
+    expect(server.posts.map((post) => post.side)).toEqual(['win', 'loss']);
   });
 
   it('offers a deleted built-in reason back', async () => {

@@ -875,6 +875,7 @@ img {
 /* Above the list: the counts cannot be read as they stand (cards left the
    library unseen, or Arena's log skipped a move). */
 .note.warn {
+  text-wrap: balance;
   color: var(--accent-strong);
   line-height: 1.35;
   padding-top: 5px;
@@ -1655,6 +1656,14 @@ img {
   font-weight: 700;
 }
 .opp-games button:hover { color: var(--text); }
+/* Reveals share the Lands row height even when a card has no cost. */
+.row.revealed-row .body {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.revealed-row .mana { flex: none; }
+.revealed-row .mana:empty { display: none; }
 .opp-reveal { font-size: 10px; color: var(--muted); }
 
 .hover b {

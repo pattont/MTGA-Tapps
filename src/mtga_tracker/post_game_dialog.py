@@ -1,4 +1,4 @@
-"""A nonmodal desktop review for one newly saved game. GUI thread only."""
+"""A nonmodal desktop review for a saved game or Best-of-3 match. GUI thread only."""
 
 from __future__ import annotations
 
@@ -6,18 +6,20 @@ import logging
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
-from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPalette, QPen, QPixmap
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QCompleter,
+    QButtonGroup,
     QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +34,7 @@ from . import (
     settings,
 )
 from .colors import COLOR_NAMES
+from .state import ContinuingMatch, ReviewEvent, Sideboarding
 
 _STYLE = """
 QDialog, QWidget#choices { background: #171d23; }
@@ -39,12 +42,10 @@ QDialog { border: 1px solid #35424e; }
 QLabel, QPushButton, QPlainTextEdit, QLineEdit { color: #edf2f7; font-size: 14px; }
 QLabel#result { font-size: 25px; font-weight: bold; }
 QLabel#detail { color: #aab8c6; font-size: 13px; }
-QLabel#heading { font-weight: bold; }
+QLabel#heading { color: #b79df7; font-weight: bold; }
 QFrame#matchup { background: #11171d; border: 1px solid #303c47; border-radius: 9px; }
 QFrame#divider { background: #29343e; }
 QLabel#you, QLabel#them { font-weight: bold; font-size: 11px; letter-spacing: 0.7px; }
-QLabel#you { color: #62d8cb; }
-QLabel#them { color: #bfa6ff; }
 QLabel#deckName { font-size: 15px; font-weight: bold; }
 QLabel#error { color: #ffaba4; }
 QScrollArea { border: none; background: transparent; }
@@ -53,23 +54,36 @@ QPushButton, QPlainTextEdit, QLineEdit {
 }
 QPushButton:hover { background: #26313b; }
 QPushButton:checked { color: #ffd071; border-color: #ffc557; background: #392f1f; }
-QPlainTextEdit, QLineEdit { selection-background-color: #604a22; selection-color: #ffda93; }
-QPushButton:focus, QPlainTextEdit:focus, QLineEdit:focus { border-color: #ffc557; }
+QLineEdit { selection-background-color: #604a22; selection-color: #ffda93; }
+QListWidget#deckTypes {
+    background: #11171d; color: #edf2f7; font-size: 14px; border: 1px solid #ffc557;
+}
+QListWidget#deckTypes::item { padding: 6px 10px; }
+QListWidget#deckTypes::item:hover { background: #26313b; }
+QListWidget#deckTypes::item:selected { background: #392f1f; color: #ffd071; }
+QPushButton:focus, QLineEdit:focus { border-color: #ffc557; }
+QPlainTextEdit { selection-background-color: #51416e; selection-color: #f3ecff; }
+QPlainTextEdit:hover, QPlainTextEdit:focus,
 QWidget#choices QPushButton:hover, QWidget#choices QPushButton:focus,
-QWidget#choices QPushButton:checked { border-color: #d7aa49; }
-QWidget#choices QPushButton:checked { color: #f0c66c; }
+QWidget#choices QPushButton:checked { border-color: #b79df7; }
+QWidget#choices QPushButton:checked { color: #b79df7; background: #312c45; }
+QPushButton#restoreReview { color: #e0d4ff; background: #242032; border-color: #8873b9; font-weight: bold; }
+QPushButton#restoreReview:hover, QPushButton#restoreReview:focus { background: #39304d; border-color: #cfbaff; }
+QPushButton#gameTab { color: #b9c7d6; font-size: 13px; padding: 6px 8px; }
+QPushButton#gameTab:checked { background: #312c45; border-color: #b79df7; color: #edf2f7; }
+QPushButton#gameTab:focus { border-color: #ffc557; }
 QPushButton#mana { padding: 4px; }
 QPushButton#mana:!checked { border-color: transparent; }
-QPushButton#change, QPushButton#close {
+QPushButton#minimizeReview, QPushButton#change, QPushButton#close {
     padding: 0; border-color: transparent; background: transparent;
 }
-QPushButton#change:hover, QPushButton#close:hover { background: #303c47; }
-QPushButton#change:focus, QPushButton#close:focus { border-color: #ffc557; }
-QPushButton#save { background: #ffc557; color: #171d23; font-weight: bold; }
-QPushButton#save:hover { background: #ffd887; }
+QPushButton#minimizeReview:hover, QPushButton#change:hover, QPushButton#close:hover { background: #303c47; }
+QPushButton#minimizeReview:focus, QPushButton#change:focus, QPushButton#close:focus { border-color: #ffc557; }
+QPushButton#save { background: #b79df7; color: #171d23; font-weight: bold; }
+QPushButton#save:hover { background: #cfbaff; }
 QPushButton#save:disabled { background: #35424e; color: #b7c3ce; }
 QPushButton#settings { color: #aab8c6; border-color: transparent; background: transparent; }
-QPushButton#settings:hover, QPushButton#settings:focus { color: #ffd071; }
+QPushButton#settings:hover, QPushButton#settings:focus { color: #b79df7; }
 """
 
 
@@ -85,7 +99,7 @@ def _mana_icon(letter: str) -> QIcon:
     return QIcon(str(dashboard.DEFAULT_STATIC_DIR / "icons" / f"{letter}.svg"))
 
 
-def _action_icon(*, pencil: bool = False) -> QIcon:
+def _action_icon(*, pencil: bool = False, minimize: bool = False) -> QIcon:
     image = QPixmap(40, 40)
     image.setDevicePixelRatio(2)
     image.fill(Qt.GlobalColor.transparent)
@@ -94,7 +108,9 @@ def _action_icon(*, pencil: bool = False) -> QIcon:
     pen = QPen(QColor("#ffc557" if pencil else "#aab8c6"), 1.8)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     painter.setPen(pen)
-    if pencil:
+    if minimize:
+        painter.drawLine(4, 14, 16, 14)
+    elif pencil:
         for line in (
             (3, 17, 4, 13),
             (4, 13, 14, 3),
@@ -118,7 +134,7 @@ def _icon_button(name: str, label: str) -> QPushButton:
     button.setToolTip(label)
     button.setFixedSize(28, 28)
     button.setIconSize(QSize(20, 20))
-    button.setIcon(_action_icon(pencil=name == "change"))
+    button.setIcon(_action_icon(pencil=name == "change", minimize=name == "minimizeReview"))
     return button
 
 
@@ -164,6 +180,90 @@ class DeckRow(QHBoxLayout):
     def set_colors(self, colors: str) -> None:
         for letter, pip in self.pips.items():
             pip.setVisible(letter in colors)
+
+
+_TYPE_SCROLL = """
+QScrollBar:vertical { background: #11171d; width: 10px; margin: 0; }
+QScrollBar::handle:vertical {
+    background: #526171; min-height: 24px; border-radius: 4px;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical { background: transparent; }
+"""
+
+
+class DeckTypeList(QListWidget):
+    """Keep suggestions inside the review panel, even in a full-screen Space."""
+
+    def __init__(self, field, arrow, choices):
+        super().__init__(field.window())
+        self.setObjectName("deckTypes")
+        self.verticalScrollBar().setStyleSheet(_TYPE_SCROLL)
+        self.setAccessibleName("Deck types")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.field = field
+        self.arrow = arrow
+        self.choices = choices
+        self.hide()
+        field.textEdited.connect(self.open_list)
+        self.itemClicked.connect(self._choose)
+
+    def open_list(self, text=""):
+        self.clear()
+        self.addItems([name for name in self.choices if text.casefold() in name.casefold()])
+        if not self.count():
+            self.hide()
+            return
+        point = self.field.mapTo(self.window(), QPoint(0, self.field.height() + 2))
+        right = self.arrow.mapTo(self.window(), QPoint(self.arrow.width(), 0)).x()
+        height = self.sizeHintForRow(0) * min(7, self.count()) + 2
+        self.setGeometry(
+            point.x(),
+            point.y(),
+            right - point.x(),
+            min(height, self.window().height() - point.y() - 12),
+        )
+        current = self.findItems(self.field.text(), Qt.MatchFlag.MatchFixedString)
+        self.setCurrentRow(self.row(current[0]) if current else 0)
+        self.show()
+        self.raise_()
+
+    def _choose(self, item):
+        self.hide()
+        self.field.setText(item.text())
+        self.field.setFocus()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.field.installEventFilter(self)
+        self.window().installEventFilter(self)
+
+    def hideEvent(self, event):
+        self.field.removeEventFilter(self)
+        self.window().removeEventFilter(self)
+        super().hideEvent(event)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.MouseButtonPress and obj is self.window():
+            self.hide()
+        elif event.type() == QEvent.Type.KeyPress and obj is self.field:
+            key = event.key()
+            if key in (Qt.Key.Key_Down, Qt.Key.Key_Up):
+                step = 1 if key == Qt.Key.Key_Down else -1
+                self.setCurrentRow((self.currentRow() + step) % self.count())
+                return True
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._choose(self.currentItem())
+                return True
+            if key == Qt.Key.Key_Escape:
+                self.hide()
+                return True
+        elif event.type() == QEvent.Type.FocusOut and obj is self.field:
+            self.hide()
+        return super().eventFilter(obj, event)
 
 
 class OpponentEditor(QWidget):
@@ -214,6 +314,8 @@ class OpponentEditor(QWidget):
         self.kind.textChanged.connect(self._update)
         row.addWidget(self.kind, 1)
         self.suggest = QPushButton("▾")
+        self.suggest.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.types = None
         self.suggest.setAccessibleName("Show deck types")
         self.suggest.setToolTip("Show deck types")
         self.suggest.clicked.connect(self._suggest)
@@ -229,20 +331,18 @@ class OpponentEditor(QWidget):
         self.change.setIcon(_action_icon(pencil=not editing))
         self.fields.setVisible(editing)
         if editing:
-            if self.kind.completer() is None:
+            if self.types is None:
                 try:
                     types = post_game_review.type_suggestions(self.db_path, self.opponent.pool)
                 except Exception:
                     logging.exception("Could not read opponent deck suggestions")
                     types = ()
-                completer = QCompleter(list(types), self.kind)
-                completer.setFilterMode(Qt.MatchFlag.MatchContains)
-                completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-                self.kind.setCompleter(completer)
+                self.types = DeckTypeList(self.kind, self.suggest, types)
                 self.suggest.setVisible(bool(types))
             self.kind.setFocus()
             self.kind.selectAll()
         else:
+            self.types.hide()
             self.kind.setText(self.opponent.type_text)
             for letter, button in self.colors.items():
                 button.setChecked(letter in self.opponent.colors)
@@ -251,9 +351,15 @@ class OpponentEditor(QWidget):
 
     def _suggest(self) -> None:
         self.kind.setFocus()
-        completer = self.kind.completer()
-        completer.setCompletionPrefix("")
-        completer.complete()
+        if self.types.isVisible():
+            self.types.hide()
+        else:
+            self.types.open_list()
+
+    def hideEvent(self, event):
+        if self.types is not None:
+            self.types.hide()
+        super().hideEvent(event)
 
     def correction(self) -> Optional[Tuple[str, str]]:
         if self.change.isChecked():
@@ -272,77 +378,53 @@ class OpponentEditor(QWidget):
         self.changed.emit()
 
 
-class PostGameDialog(QDialog):
-    def __init__(
-        self,
-        db_path: Path,
-        game: post_game_review.GameReview,
-        icon: QIcon,
-        open_dashboard: Callable[[str], None],
-    ):
+def _result_color(won: bool) -> str:
+    return "#78d890" if won else "#ff9189"
+
+
+class _GameTab(QPushButton):
+    def __init__(self, game):
         super().__init__()
-        self.game = game
-        self.db_path = db_path
-        self.setWindowTitle("Tapps Tracker · Game review")
-        self.setWindowIcon(icon)
-        self.setWindowFlags(
-            Qt.WindowType.Tool
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setStyleSheet(_STYLE)
-        area, self.center = arena_window.placement()
-        self.area = area
-        self.setFixedWidth(min(564, area.width() - 24))
-        body = QVBoxLayout(self)
-        body.setContentsMargins(18, 16, 18, 16)
-        body.setSpacing(12)
-
-        header = QHBoxLayout()
+        self.setObjectName("gameTab")
+        self.setCheckable(True)
+        self.title = f"Game {game.game_number}"
         won = game.outcome == "win"
-        result = _label("Victory" if won else "Defeat", "result")
-        result.setStyleSheet("color: #78d890" if won else "color: #ff9189")
-        header.addWidget(result)
-        header.addStretch()
-        facts = []
-        if game.game_number:
-            facts.append(f"Game {game.game_number}")
-        if game.on_play is not None:
-            facts.append("On the play" if game.on_play else "On the draw")
-        if game.turns:
-            facts.append(f"{game.turns} turn" + ("s" if game.turns != 1 else ""))
-        header.addWidget(_label("  ·  ".join(facts), "detail"))
-        close = _icon_button("close", "Close without saving")
-        close.clicked.connect(self.reject)
-        header.addSpacing(6)
-        header.addWidget(close)
-        body.addLayout(header)
-        matchup = QFrame()
-        matchup.setObjectName("matchup")
-        decks = QVBoxLayout(matchup)
-        decks.setContentsMargins(12, 10, 12, 10)
-        decks.setSpacing(9)
-        decks.addLayout(DeckRow(game.deck or "Unknown deck", game.deck_colors, mine=True))
-        self.opponent = None
-        if game.opponent:
-            divider = QFrame()
-            divider.setObjectName("divider")
-            divider.setFixedHeight(1)
-            decks.addWidget(divider)
-            if game.opponent.pool:
-                self.opponent = OpponentEditor(db_path, game.opponent)
-                self.opponent.changed.connect(self._changed)
-                decks.addWidget(self.opponent)
-            else:
-                decks.addLayout(DeckRow(game.opponent.label, game.opponent.colors, mine=False))
-        body.addWidget(matchup)
+        self.outcome = "Win" if won else "Loss"
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 0, 6, 0)
+        layout.setSpacing(5)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title = _label(self.title + "  ·", "tabTitle")
+        title.setStyleSheet("font-size: 13px")
+        self.status = _label(self.outcome, "tabOutcome")
+        self.status.setStyleSheet(
+            f"color: {_result_color(won)}; font-size: 13px; font-weight: bold"
+        )
+        for label in (title, self.status):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            layout.addWidget(label)
+        self.setFixedHeight(32)
 
+    def mark_dirty(self, dirty):
+        self.status.setText(self.outcome + (" *" if dirty else ""))
+        self.setAccessibleName(
+            f"{self.title}, {self.outcome}" + (", unsaved changes" if dirty else "")
+        )
+
+
+class _ReviewPage(QWidget):
+    """Keep each game's selections, text and undo history while switching tabs."""
+
+    def __init__(self, parent, game, height, width, changed):
+        super().__init__(parent)
+        self.game = game
+        body = QVBoxLayout(self)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(12)
         self.chips = {}
         if game.options:
             body.addWidget(_label("What decided it?", "heading"))
-            body.addWidget(self._reasons(area.height() - (110 if self.opponent else 60)))
+            body.addWidget(self._reasons(height, width, changed))
         body.addWidget(_label("Your note", "heading"))
         self.note = QPlainTextEdit()
         self.note.setAccessibleName("Your note")
@@ -356,53 +438,10 @@ class PostGameDialog(QDialog):
         self.note.setTabChangesFocus(True)
         self.note.setFixedHeight(76)
         self.note.setPlainText(game.note)
-        self.note.textChanged.connect(self._changed)
+        self.note.textChanged.connect(changed)
         body.addWidget(self.note)
-        self.error = _label("", "error")
-        self.error.setWordWrap(True)
-        self.error.hide()
-        body.addWidget(self.error)
 
-        actions = QHBoxLayout()
-        preferences = QPushButton("Review settings")
-        preferences.setObjectName("settings")
-
-        def show_settings():
-            self.move_to_background()
-            open_dashboard("/#/settings?section=settings-post-game-review")
-
-        preferences.clicked.connect(show_settings)
-        actions.addWidget(preferences)
-        actions.addStretch()
-        skip = QPushButton("Skip")
-        skip.clicked.connect(self.reject)
-        actions.addWidget(skip)
-        self.save_button = QPushButton("Save")
-        self.save_button.setObjectName("save")
-        self.save_button.clicked.connect(self._save)
-        actions.addWidget(self.save_button)
-        body.addLayout(actions)
-        for button in self.findChildren(QPushButton):
-            button.setAutoDefault(False)
-        self._changed()
-        self.adjustSize()
-        self.move(arena_window.centered(area, self.center, self.size()))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.move(arena_window.centered(self.area, self.center, event.size()))
-
-    def present(self):
-        self.show()
-        arena_window.show_over_fullscreen(self)
-
-    def move_to_background(self) -> None:
-        # Changing the window flags hides a Qt window. Re-show without taking focus.
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, False)
-        self.show()
-        self.lower()
-
-    def _reasons(self, screen_height: int) -> QScrollArea:
+    def _reasons(self, screen_height: int, width: int, changed) -> QScrollArea:
         # Fit whole labels to each row. A large custom catalog scrolls separately.
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -411,7 +450,7 @@ class PostGameDialog(QDialog):
         layout = QVBoxLayout(choices)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        available = self.width() - 60
+        available = width - 60
         row = None
         remaining = 0
         for label in self.game.options:
@@ -419,7 +458,7 @@ class PostGameDialog(QDialog):
             button.setAutoDefault(False)
             button.setCheckable(True)
             button.setChecked(label in self.game.picked)
-            button.toggled.connect(self._changed)
+            button.toggled.connect(changed)
             self.chips[label] = button
             button.ensurePolished()
             if button.sizeHint().width() > available:
@@ -445,22 +484,280 @@ class PostGameDialog(QDialog):
     def _selected(self):
         return frozenset(label for label, chip in self.chips.items() if chip.isChecked())
 
-    def _changed(self):
-        self.save_button.setEnabled(
+    def dirty(self):
+        return (
             self._selected() != self.game.picked
             or self.note.toPlainText().strip() != self.game.note
+        )
+
+
+class PostGameDialog(QDialog):
+    def __init__(
+        self,
+        db_path: Path,
+        game: post_game_review.GameReview,
+        icon: QIcon,
+        open_dashboard: Callable[[str], None],
+        games: Tuple[post_game_review.GameReview, ...],
+        draft: Optional[PostGameDialog] = None,
+    ):
+        super().__init__()
+        self.game = game
+        self.db_path = db_path
+        self.setWindowTitle("Tapps Tracker · Game review")
+        self.setWindowIcon(icon)
+        self.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        mine, theirs = settings.review_label_colors()
+        self.setStyleSheet(
+            _STYLE + f"QLabel#you {{ color: {mine}; }} QLabel#them {{ color: {theirs}; }}"
+        )
+        area, self.center = arena_window.placement()
+        self.area = area
+        self.collapsed = False
+        self.setFixedWidth(min(564, area.width() - 24))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.full = QWidget(self)
+        outer.addWidget(self.full)
+        self.reminder = QPushButton("Resume review")
+        self.reminder.setObjectName("restoreReview")
+        self.reminder.clicked.connect(self.restore_review)
+        self.reminder.hide()
+        outer.addWidget(self.reminder)
+        body = QVBoxLayout(self.full)
+        body.setContentsMargins(18, 16, 18, 16)
+        body.setSpacing(12)
+
+        header = QHBoxLayout()
+        self.result = _label("", "result")
+        self.detail = _label("", "detail")
+        # Only fixed labels and integer counters enter this rich text.
+        self.detail.setTextFormat(Qt.TextFormat.RichText)
+        header.addWidget(self.result)
+        header.addStretch()
+        header.addWidget(self.detail)
+        if game.game_number:
+            minimize = _icon_button("minimizeReview", "Minimize review")
+            minimize.clicked.connect(self.minimize_review)
+            header.addWidget(minimize)
+        close = _icon_button("close", "Close without saving")
+        close.clicked.connect(self.reject)
+        header.addSpacing(6)
+        header.addWidget(close)
+        body.addLayout(header)
+        multi = len(games) > 1
+        self.tabs = {}
+        if multi:
+            tabs = QHBoxLayout()
+            group = QButtonGroup(self)
+            for item in games:
+                tab = _GameTab(item)
+                tab.clicked.connect(lambda _, key=item.game_id: self.select_game(key))
+                group.addButton(tab)
+                tabs.addWidget(tab, 1)
+                self.tabs[item.game_id] = tab
+            body.addLayout(tabs)
+
+        # The opponent correction applies once to the match. Keep the original
+        # conflict check if the player started editing before the latest game.
+        pending = draft.opponent.correction() if draft and draft.opponent else None
+        self.matchup_game = draft.matchup_game if pending else games[-1]
+        opponent = self.matchup_game.opponent
+        matchup = QFrame()
+        matchup.setObjectName("matchup")
+        decks = QVBoxLayout(matchup)
+        decks.setContentsMargins(12, 10, 12, 10)
+        decks.setSpacing(9)
+        self.player = DeckRow(game.deck or "Unknown deck", game.deck_colors, mine=True)
+        decks.addLayout(self.player)
+        self.opponent = None
+        if opponent:
+            divider = QFrame()
+            divider.setObjectName("divider")
+            divider.setFixedHeight(1)
+            decks.addWidget(divider)
+            if opponent.pool:
+                self.opponent = OpponentEditor(db_path, opponent)
+                self.opponent.changed.connect(self._changed)
+                decks.addWidget(self.opponent)
+            else:
+                decks.addLayout(DeckRow(opponent.label, opponent.colors, mine=False))
+        body.addWidget(matchup)
+
+        self.pages = {}
+        self.stack = QStackedWidget(self)
+        height = area.height() - (110 if self.opponent else 60) - (46 if multi else 0)
+        for item in games:
+            old = draft.pages.get(item.game_id) if draft else None
+            page = _ReviewPage(
+                self.stack,
+                old.game if old and old.dirty() else item,
+                height,
+                self.width(),
+                self._changed,
+            )
+            if old and old.dirty():
+                page.note.setPlainText(old.note.toPlainText())
+                for label, chip in page.chips.items():
+                    chip.setChecked(old.chips[label].isChecked())
+            self.pages[item.game_id] = page
+            self.stack.addWidget(page)
+        body.addWidget(self.stack)
+        self.error = _label("", "error")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        body.addWidget(self.error)
+
+        actions = QHBoxLayout()
+        preferences = QPushButton("Review settings")
+        preferences.setObjectName("settings")
+
+        def show_settings():
+            self.move_to_background()
+            open_dashboard("/#/settings?section=settings-post-game-review")
+
+        preferences.clicked.connect(show_settings)
+        actions.addWidget(preferences)
+        actions.addStretch()
+        skip = QPushButton("Skip all" if multi else "Skip")
+        skip.clicked.connect(self.reject)
+        actions.addWidget(skip)
+        self.save_button = QPushButton("Save all" if multi else "Save")
+        self.save_button.setObjectName("save")
+        self.save_button.clicked.connect(self._save)
+        actions.addWidget(self.save_button)
+        body.addLayout(actions)
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
+        self.select_game(game.game_id)
+        if pending and self.opponent:
+            self.opponent.change.setChecked(True)
+            self.opponent.kind.setText(draft.opponent.kind.text())
+            for letter, button in self.opponent.colors.items():
+                button.setChecked(letter in pending[0])
+        self._changed()
+        self.adjustSize()
+        self._placement_check = QTimer(self)
+        self._placement_check.setSingleShot(True)
+        self._placement_check.timeout.connect(self._settle_position)
+
+    def minimize_review(self):
+        self.collapsed = True
+        count = len(self.pages)
+        self.reminder.setText(
+            "Resume review  ·  "
+            + (f"Game {self.game.game_number}" if count == 1 else f"{count} games")
+        )
+        self.full.hide()
+        self.reminder.show()
+        self.setFixedWidth(self.reminder.sizeHint().width() + 4)
+        self.adjustSize()
+        self.reminder.setFocus()
+        self._position_panel()
+
+    def restore_review(self):
+        if not self.collapsed:
+            return
+        self.collapsed = False
+        self.reminder.hide()
+        self.full.show()
+        self.setFixedWidth(min(564, self.area.width() - 24))
+        self.adjustSize()
+        if self.isVisible():
+            self._position_panel()
+
+    def _top_left(self, size):
+        center = self.center
+        if self.collapsed:
+            center = QPoint(self.area.center().x(), self.area.bottom() - 8 - size.height() // 2)
+        return arena_window.centered(self.area, center, size)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.move(self._top_left(event.size()))
+
+    def _position_panel(self, *, before_show=False):
+        top_left = self._top_left(self.size())
+        arena_window.position_panel(self, top_left, before_show=before_show)
+
+    def present(self):
+        self._position_panel(before_show=True)
+        self.show()
+        self._position_panel()
+        # A fullscreen Space can still be sliding between screens at show time.
+        if QGuiApplication.platformName() == "cocoa":
+            self._placement_check.start(500)
+
+    def hideEvent(self, event):
+        self._placement_check.stop()
+        super().hideEvent(event)
+
+    def _settle_position(self):
+        if not self.isVisible() or not self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
+            return
+        target = arena_window.arena_placement()
+        if target:
+            self.area, self.center = target
+        self._position_panel()
+
+    def move_to_background(self) -> None:
+        # Changing the window flags hides a Qt window. Re-show without taking focus.
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, False)
+        self.show()
+        self.lower()
+
+    def select_game(self, key):
+        page = self.pages[key]
+        self.stack.setCurrentWidget(page)
+        self.game = game = page.game
+        self.chips, self.note = page.chips, page.note
+        if self.tabs:
+            self.tabs[key].setChecked(True)
+            self.player.name.setText(game.deck or "Unknown deck")
+            self.player.set_colors(game.deck_colors)
+            self.adjustSize()
+        won = game.outcome == "win"
+        self.result.setText("Victory" if won else "Defeat")
+        self.result.setStyleSheet(f"color: {_result_color(won)}")
+        facts = []
+        if game.game_number:
+            facts.append(f"Game {game.game_number}")
+        if game.on_play is not None:
+            word, ink = ("play", "#5fd4c4") if game.on_play else ("draw", "#b79df7")
+            facts.append(f'On the <b style="color:{ink}">{word}</b>')
+        if game.turns:
+            facts.append(f"{game.turns} turn" + ("s" if game.turns != 1 else ""))
+        self.detail.setText("&nbsp; · &nbsp;".join(facts))
+
+    def _changed(self):
+        if not hasattr(self, "save_button"):
+            return
+        for key, tab in self.tabs.items():
+            tab.mark_dirty(self.pages[key].dirty())
+        self.save_button.setEnabled(
+            any(page.dirty() for page in self.pages.values())
             or (self.opponent is not None and self.opponent.correction() is not None)
         )
 
     def _save(self):
         try:
-            post_game_review.save(
-                self.db_path,
-                self.game,
-                self._selected(),
-                self.note.toPlainText(),
-                self.opponent.correction() if self.opponent else None,
-            )
+            change = self.opponent.correction() if self.opponent else None
+            edits = []
+            for page in self.pages.values():
+                if page.dirty():
+                    edits.append(
+                        post_game_review.Edit(page.game, page._selected(), page.note.toPlainText())
+                    )
+            if change:
+                game = self.matchup_game
+                edits.append(post_game_review.Edit(game, game.picked, game.note, change))
+            post_game_review.save_all(self.db_path, tuple(edits))
         except (ValueError, review_store.ReviewRefused, deck_name_edits.EditRefused) as exc:
             self.error.setText(str(exc))
         except Exception:
@@ -508,17 +805,72 @@ class PostGamePrompts(QObject):
     def resume(self):
         if self.drafts and not (self.current and self.current.isVisible()):
             self.current = self.drafts.pop()
-            self.current.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
-            self.current.area, self.current.center = arena_window.placement()
-            self.current.move(
-                arena_window.centered(self.current.area, self.current.center, self.current.size())
+            self._present_current()
+
+    def _present_current(self):
+        self.current.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        self.current.area, self.current.center = arena_window.placement()
+        self.current.restore_review()
+        self.current.present()
+        self._update_resume()
+
+    def _open_saved(self, game_id):
+        game = post_game_review.load(self.db_path, game_id)
+        if game:
+            games = post_game_review.series(self.db_path, game)
+            draft = next(
+                (d for d in self.drafts if any(item.game_id in d.pages for item in games)), None
             )
+            self.current = PostGameDialog(
+                self.db_path, game, self.icon, self.open_dashboard, games, draft
+            )
+            if draft:
+                self.drafts.remove(draft)
+            self.current.finished.connect(self._update_resume)
             self.current.present()
             self._update_resume()
 
-    @pyqtSlot(object)
-    def game_changed(self, game_id: Optional[str]) -> None:
+    @pyqtSlot(str)
+    def reopen(self, game_id: str) -> None:
+        """An explicit scoreboard click can reopen a dismissed or saved review."""
         try:
+            if self.current and self.current.isVisible() and game_id in self.current.pages:
+                self.current.select_game(game_id)
+                self._present_current()
+                return
+            self._hide_current()
+            for index, draft in enumerate(self.drafts):
+                if game_id in draft.pages:
+                    draft.select_game(game_id)
+                    self.current = self.drafts.pop(index)
+                    self._present_current()
+                    return
+            self._open_saved(game_id)
+        except Exception:
+            logging.exception("Could not reopen post-game review")
+
+    @pyqtSlot(object)
+    def game_changed(self, game_id: ReviewEvent) -> None:
+        try:
+            if isinstance(game_id, Sideboarding):
+                if (
+                    self.current
+                    and self.current.isVisible()
+                    and not self.current.collapsed
+                    and game_id.game_id in self.current.pages
+                ):
+                    self.current.minimize_review()
+                return
+            if isinstance(game_id, ContinuingMatch):
+                if (
+                    self.current
+                    and self.current.collapsed
+                    and self.current.game.match_id == game_id.match_id
+                    and settings.post_game_review_enabled()
+                ):
+                    return
+                self._hide_current()
+                return
             if game_id and self.last_id == game_id:
                 return
             self._hide_current()
@@ -527,11 +879,6 @@ class PostGamePrompts(QObject):
             self.last_id = game_id
             if not settings.post_game_review_enabled():
                 return
-            game = post_game_review.load(self.db_path, game_id)
-            if game:
-                self.current = PostGameDialog(self.db_path, game, self.icon, self.open_dashboard)
-                self.current.finished.connect(self._update_resume)
-                self.current.present()
-                self._update_resume()
+            self._open_saved(game_id)
         except Exception:
             logging.exception("Could not open post-game review")

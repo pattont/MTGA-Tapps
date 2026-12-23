@@ -329,13 +329,13 @@ describe('Settings search', () => {
 });
 
 describe('Settings page layout', () => {
-  it('groups the cards under General, Tracking, Features, AI, Review, Streaming, Your data and Defaults after the Tracker card', async () => {
+  it('groups the cards under General, Tracking, Features, AI, Review, Sharing, Streaming, Your data and Defaults after the Tracker card', async () => {
     stubSettings();
     render(<SettingsPage />);
     await screen.findByText('Games captured');
 
     const groups = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent);
-    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Review', 'Streaming', 'Your data', 'Defaults']);
+    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Review', 'Sharing', 'Streaming', 'Your data', 'Defaults']);
     const cards = screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent);
     expect(cards).toEqual([
       'Tracker',
@@ -351,10 +351,12 @@ describe('Settings page layout', () => {
       'AI provider',
       'Deck AI',
       'Game review',
+      'Match review',
       'Sideboard plan',
       'Losses review',
       'Post-game review',
       'Review reasons',
+      'Share options',
       'Stream Kit',
       'Backup & restore',
       'Export MTGA Collection',
@@ -363,6 +365,24 @@ describe('Settings page layout', () => {
     // The Stream Kit card only points to the Stream Kit page.
     expect(screen.getByRole('link', { name: 'Open Stream Kit' })).toHaveAttribute('href', '#/stream-kit');
     expect(screen.queryByRole('article', { name: 'Full overlay' })).not.toBeInTheDocument();
+  });
+
+  it('remembers social destinations in this browser and always offers PDF', async () => {
+    stubSettings();
+    const view = render(<SettingsPage />);
+    const options = within(sectionOf(await screen.findByRole('heading', { name: 'Share options' })));
+    expect(options.getAllByRole('switch').map((item) => item.getAttribute('aria-checked')))
+      .toEqual(['true', 'true', 'false', 'true', 'true']);
+    expect(options.getByRole('switch', { name: 'Show Threads in Share' })).not.toBeChecked();
+    expect(options.getByText('Always on')).toBeVisible();
+    expect(options.queryByRole('switch', { name: /PDF/ })).toBeNull();
+    fireEvent.click(options.getByRole('switch', { name: 'Show X in Share' }));
+    fireEvent.click(options.getByRole('switch', { name: 'Show Threads in Share' }));
+    view.unmount();
+    render(<SettingsPage />);
+    expect(await screen.findByRole('switch', { name: 'Show X in Share' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Show Threads in Share' })).toBeChecked();
+    localStorage.clear();
   });
 
   it('puts Appearance under Startup in General, its two switches following the theme it is given', async () => {
@@ -861,7 +881,7 @@ describe('Settings page layout', () => {
     expect(within(dialog).getByText('AI provider, API keys and models')).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        'AI: Game review, Sideboard plan and Losses review back on, local model context and wait back to 4,096 tokens and 10 minutes; the AI switch and your key are not changed',
+        'Restore Game review, Match review, Sideboard plan and Losses review. Reset local context to 4,096 tokens and wait to 10 minutes. Keep the AI switch and your key.',
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/Deck naming updates/)).toBeInTheDocument();

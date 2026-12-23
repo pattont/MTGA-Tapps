@@ -97,11 +97,9 @@ describe('AI Coach helpers', () => {
     expect(turnOwnerLabel(TIMELINE, 2)).toBe("opponent's 1st turn");
   });
 
-  it("shows the turn's rows naming the moment's card, else its first rows", () => {
+  it("shows the turn's rows naming the moment's card, without showing unrelated lines", () => {
     expect(momentLogLines(TIMELINE, { turn: 3, card: 'Llanowar Elves' }).map((line) => line.id)).toEqual([31, 32]);
-    expect(momentLogLines(TIMELINE, { turn: 3, card: 'Not In The Log' }).map((line) => line.id)).toEqual([
-      31, 32, 33, 34,
-    ]);
+    expect(momentLogLines(TIMELINE, { turn: 3, card: 'Not In The Log' }).map((line) => line.id)).toEqual([]);
     expect(momentLogLines(TIMELINE, { turn: 3, card: null }, 2).map((line) => line.id)).toEqual([31, 32]);
   });
 
@@ -116,7 +114,7 @@ describe('AI Coach helpers', () => {
   it('words the cost before the click', () => {
     expect(costMoney(ESTIMATE)).toBe('About 0.1¢, at most 0.3¢.');
     expect(costMoney({ ...ESTIMATE, local: true, cost: { ...ESTIMATE.cost, local: true, about_usd: 0 } })).toBe(
-      'Free, runs on this computer.',
+      'Local provider · no hosted fee tracked.',
     );
     expect(costMoney({ ...ESTIMATE, cost: { ...ESTIMATE.cost, priced: false, about_usd: null } })).toBe(
       'About 3,674 tokens in and up to 16,000 out.',
@@ -131,7 +129,7 @@ describe('AI Coach helpers', () => {
     expect(actualCostText({ usage: { ...usage, reported: false }, local: false, provider_label: 'OpenAI' })).toBe(
       'cost about 0.1¢ (estimated)',
     );
-    expect(actualCostText({ usage: null, local: true, provider_label: 'LM Studio' })).toBe('free, ran on this computer');
+    expect(actualCostText({ usage: null, local: true, provider_label: 'LM Studio' })).toBe('local provider');
   });
 
   it('remembers the view, and survives storage that throws', () => {

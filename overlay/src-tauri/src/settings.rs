@@ -247,6 +247,7 @@ pub struct Settings {
     pub opponent_panel: bool,
     pub opponent_history: bool,
     pub show_bookmark_icon: bool,
+    pub sideboard_popup: bool,
     /// The opponent panel is "on" (open rather than folded to its rail),
     /// like `panel_open`; owned by its arrow, chevron and hotkey.
     pub opponent_open: bool,
@@ -303,6 +304,7 @@ impl Default for Settings {
             opponent_panel: true,
             opponent_history: true,
             show_bookmark_icon: true,
+            sideboard_popup: true,
             opponent_open: false,
             opponent_pinned: true,
             minimized: Minimized::Rail,
@@ -726,6 +728,7 @@ mod tests {
         assert_eq!(old.hotkeys_macos.toggle, "Alt+Shift+K");
         assert_eq!(old.hotkeys_macos.opponent, "Alt+Shift+O");
         assert!(old.show_bookmark_icon);
+        assert!(old.sideboard_popup);
         assert!(!serde_json::from_str::<Settings>(r#"{"showBookmarkIcon":false}"#).unwrap().show_bookmark_icon);
         assert_eq!(old.hotkeys_macos.bookmark, "Alt+Shift+B");
         assert_eq!(old.positions.left_y, Some(40));

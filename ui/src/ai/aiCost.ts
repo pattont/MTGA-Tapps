@@ -13,7 +13,7 @@ export interface CostOptions {
   freeTier?: boolean;
 }
 
-export const LOCAL_COST_TEXT = 'Free, runs on this computer';
+export const LOCAL_COST_TEXT = 'Local provider · no hosted fee tracked';
 export const FREE_TIER_TEXT = 'Free if your Google key has no billing';
 
 /** An amount without "about": "under 0.1¢", "0.4¢", "2¢", "$1.25". */
@@ -26,7 +26,7 @@ export function costAmount(usd: number): string {
 
 /**
  * "about 2¢", "under 0.1¢" (never "about under"), "about 0.1¢, at most 0.4¢",
- * or for a local model "Free, runs on this computer".
+ * or for a local model "Local provider · no hosted fee tracked".
  */
 export function formatCost(usd: number, options: CostOptions = {}): string {
   if (options.local) return LOCAL_COST_TEXT;
@@ -42,6 +42,16 @@ export function formatCost(usd: number, options: CostOptions = {}): string {
   return text;
 }
 
+// Show hundredths of a cent so the two options can be compared. Round a ceiling up.
+export function matchPrice(usd: number, ceiling = false) {
+  if (usd === 0) return '0¢';
+  if (!ceiling && usd < 0.0001) return '<0.01¢';
+  const scale = usd < 1 ? 100 : 1;
+  const value = ceiling ? Math.ceil(Number((usd * scale * 100).toPrecision(14))) / 100 : usd * scale;
+  const amount = scale === 100 ? `${value.toFixed(2)}¢` : `$${value.toFixed(2)}`;
+  return ceiling ? amount : `≈${amount}`;
+}
+
 /** A price per million tokens: "$0.10", "$2.50", "$0.075". */
 export function formatPerMillion(usd: number): string {
   if (usd === 0) return '$0';
@@ -52,6 +62,7 @@ export function formatPerMillion(usd: number): string {
 const KIND_WORDS: Record<string, [string, string]> = {
   deck_name: ['deck name', 'deck names'],
   game: ['game review', 'game reviews'],
+  match: ['match review', 'match reviews'],
   losses: ['losses review', 'losses reviews'],
   sideboard: ['sideboard plan', 'sideboard plans'],
 };
@@ -95,7 +106,7 @@ export function usageSummary(month: UsageMonthLike): string {
   const kinds = usageKinds(month);
   const head = `${plural(month.requests, ['request', 'requests'])}${kinds ? `: ${kinds}` : ''}`;
   const notes: string[] = [];
-  if (month.local) notes.push(`${month.local.toLocaleString()} on this computer`);
+  if (month.local) notes.push(`${month.local.toLocaleString()} local request${month.local===1?'':'s'}`);
   if (month.unpriced) notes.push(`${month.unpriced.toLocaleString()} without a price`);
   return notes.length ? `${head} (${notes.join(', ')})` : head;
 }

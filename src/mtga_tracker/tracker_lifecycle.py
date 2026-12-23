@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from .log_parser import tail_lines
 from .opening_hand import state_has_opening_hand_zone
-from .state import GameState
+from .state import ContinuingMatch, GameState
 
 #: Hours without a game after which a new match starts a new tracker session.
 SESSION_BREAK_HOURS = 4
@@ -692,9 +692,14 @@ class TrackerLifecycleMixin:
 
     def _reset_new_game_tracking(self, *, opening_mulligan_prompt_seen: bool) -> None:
         """Initialize tracking fields for a newly detected game."""
-        self._notify_desktop_review(None)
+        self._leave_sideboarding()
+        continuing = getattr(self, "_pending_bo3_continuation", None)
+        if continuing and getattr(self, "review_callback", None):
+            self._notify_desktop_review(ContinuingMatch(self._current_match_id()))
+        else:
+            self._notify_desktop_review(None)
         self._left_review_screen = False
-        if not getattr(self, "_pending_bo3_continuation", None):
+        if not continuing:
             self._start_new_session_after_break()
         self.game_state.format_str = "Unknown"
         self.game_state.match_type = "best_of_1"
@@ -1166,6 +1171,8 @@ class TrackerLifecycleMixin:
             return
         line_lower = line.lower()
         json_data, structured_match_complete = self._parse_line_winner_hint(line)
+        if self.game_state.arena_match_over:
+            self._leave_sideboarding()
 
         if self._handle_concede_end_line(line, line_lower, json_data):
             return

@@ -58,7 +58,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .colors import COLOR_NAMES, COMBO_NAMES, colors_from_label, normalize_colors
+from .colors import COLOR_NAMES, COMBO_NAMES, HYBRID, colors_from_label, normalize_colors
 from .deck_names import ROLE_TYPES, canonical_name
 
 _config: Any = None
@@ -439,19 +439,21 @@ def local_url(provider: str) -> str:
 
 
 def _get_gemini_model() -> str:
-    return _get_model("gemini")
+    return getattr(_calls, "destination", (None, None))[0] or _get_model("gemini")
 
 
 def _seen_colors(colors_by_name: Optional[Mapping[str, str]]) -> str:
-    """WUBRG letters across every card whose color identity is known."""
+    """WUBRG letters supported by the seen cards, excluding flexible mana."""
     return normalize_colors(
-        "".join(ch for value in (colors_by_name or {}).values() for ch in str(value or "")).replace(
-            "C", ""
-        )
+        "".join(
+            value for value in (colors_by_name or {}).values() if value and value != HYBRID
+        ).replace("C", "")
     )
 
 
 def _color_tag(identity: str) -> str:
+    if identity == HYBRID:
+        return HYBRID
     letters = normalize_colors(str(identity or "").replace("C", ""))
     return letters or "colorless"
 
@@ -514,7 +516,7 @@ def _build_prompt(
     if seen:
         seen_names = ", ".join(COLOR_NAMES[letter] for letter in seen)
         colors_line = (
-            f"\nColors seen: {seen_names} ({seen}). Each card's color identity is in brackets"
+            f"\nColors seen: {seen_names} ({seen}). Each card's deck color evidence is in brackets"
             " (W white, U blue, B black, R red, G green).\n"
         )
         color_rule = (
@@ -596,7 +598,7 @@ _CLAUDE_TIMEOUT = 15
 
 #: What each request is for. Deck AI's automatic call follows its own switch;
 #: the review features follow Settings → AI's switch for that feature.
-PURPOSES = ("deck_name", "game", "losses", "sideboard")
+PURPOSES = ("deck_name", "game", "losses", "sideboard", "match")
 
 #: Seconds Deck AI waits before its one retry after an HTTP 503.
 _UNAVAILABLE_RETRY_SECONDS = 2.0
@@ -951,10 +953,11 @@ def _openai_complete(
     or local reviews only, retry an empty length-limited reply with more room.
     """
     global _last_error
-    model = _get_model(provider)
+    pinned, base = getattr(_calls, "destination", (None, None))
+    model = pinned or _get_model(provider)
     info = _PROVIDER_BY_KEY[provider]
     if info.local:
-        url = f"{local_url(provider)}/chat/completions"
+        url = f"{base or local_url(provider)}/chat/completions"
     else:
         url = _CHAT_COMPLETIONS_URLS[provider]
     messages: List[Dict[str, str]] = []
@@ -1201,6 +1204,11 @@ def complete(
     # Settings can change between the budget check and calling the adapter.
     if getattr(_calls, "expected_provider", provider) != provider:
         return done(None, "provider changed")
+    expected_model, expected_url = getattr(_calls, "destination", (None, None))
+    if (expected_model and model != expected_model) or (
+        info.local and expected_url and expected_url != local_url(provider)
+    ):
+        return done(None, "provider changed")
     if not _purpose_allowed(purpose):
         return done(None, "deck LLM disabled" if purpose == "deck_name" else "disabled")
     api_key = _get_api_key(provider)
@@ -1324,16 +1332,17 @@ _HOSTED_LOCK = threading.Lock()
 
 
 @contextmanager
-def request_slot(provider: str):
+def request_slot(provider: str, model=None, base=None):
     """On worker threads only, serialize hosted spending checks through the
     usage write. A local job must never switch to a paid provider mid-flight."""
     local = _PROVIDER_BY_KEY[provider].local
     with nullcontext() if local else _HOSTED_LOCK:
         _calls.expected_provider = provider
+        _calls.destination = (model, base)
         try:
             yield local
         finally:
-            del _calls.expected_provider
+            del _calls.expected_provider, _calls.destination
 
 
 def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:
@@ -1558,9 +1567,9 @@ def identify_deck(
     request was sent (whatever came back), for the usage log; a failing
     ``on_usage`` never costs the name.
 
-    colors_by_name maps a card name to its WUBRG color identity ("" or "C"
-    for colorless, None when unknown); the prompt shows it and a reply that
-    names a color no card had is dropped (see fits_seen_colors). ``types``
+    colors_by_name maps a card name to its WUBRG deck color evidence ("" or "C"
+    for colorless, HYBRID for flexible mana alone, None when unknown).
+    The prompt shows it and fits_seen_colors drops unsupported colors. ``types``
     are the format's deck types, most played first (``deck_names.deck_types``):
     the prompt asks for "<color word> <type>" with one of them when one fits,
     else one of the six roles; a reply in that shape with another type is kept,

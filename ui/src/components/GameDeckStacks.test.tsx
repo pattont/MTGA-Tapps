@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { GameDeckCardRow } from '../api';
 import type { CardManaInfo } from '../manaCosts';
+import { gameSideboarding } from '../gameDeck';
 import { GameDeckStacks } from './GameDeckStacks';
 
 // No lookups in tests: a card without a local picture stays a name strip.
@@ -111,7 +112,7 @@ describe('Your Deck on the game page', () => {
       ],
       removed: [{ display_name: 'Charm', type_category: 'Instant', quantity: 0, delta: -2 }],
     };
-    render(<GameDeckStacks cards={deck} changes={changes} images={images} mana={mana} />);
+    render(<GameDeckStacks cards={deck} boarding={gameSideboarding(2, undefined, changes)} images={images} mana={mana} />);
 
     expect(
       within(screen.getByRole('list', { name: 'Cards boarded in' })).getAllByRole('listitem').map((item) => item.textContent),
@@ -138,7 +139,7 @@ describe('Your Deck on the game page', () => {
       cards: [{ display_name: 'Shock', type_category: 'Instant', quantity: 4, delta: 0 }],
       removed: [],
     };
-    const { unmount } = render(<GameDeckStacks cards={deck} changes={same} images={images} mana={mana} />);
+    const { unmount } = render(<GameDeckStacks cards={deck} boarding={gameSideboarding(2, undefined, same)} images={images} mana={mana} />);
     expect(screen.getByText('No cards changed from game 1.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Cards boarded in' })).toBeNull();
     unmount();

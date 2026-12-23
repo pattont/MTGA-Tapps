@@ -190,10 +190,17 @@ as the Stream Kit `deck` widget: a two-line header, one plain row a card
 after a gap and one footer line. `model.ts` `trackerSections` mirrors
 `ui/src/stream/deckRows.ts`, and the `.dt-*` rules the widget's `.sk-*`:
 change both. It has no sort row, sideboard, flood meter or today's record;
-the unseen-cards note, the hover card and the between-games sideboard plan
-are the full list's.
+the unseen-cards note and hover card are the full list's.
 
-The page polls `/api/overlay` every 300 ms in game, 2 s between games, and
+**Sideboard popup (Bo3)** (`sideboardPopup`, on by default) uses its own
+always-on-top window, `sideboard`. The deck page forwards the saved plan or
+previous swaps for a confirmed editor via `set_sideboard`. The window starts
+centered, supports native title-bar dragging and minimizes to a small restore
+button above the post-game review. Its position lasts for this editor only.
+It hides on submission, game start, match exit, loss of connection or overlay
+hide. Stream Kit and older trackers without the editor signal keep inline plans.
+
+The page polls `/api/overlay` every 300 ms in game or sideboarding, 2 s idle, and
 10 s while offline, with ETag/304 handling.
 
 The opponent panel is a second window, `opponent`, built while it is on and

@@ -97,7 +97,7 @@ export function LiveTodayPanel({ payload, nowMs }: LiveTodayPanelProps) {
           </div>
           {view.decks.length > 0 ? (
             <div className="live-today-decks">
-              <h4>Decks</h4>
+              <h4>Our Decks</h4>
               <ul>
                 {view.decks.slice(0, DECKS_SHOWN).map((deck) => (
                   <li key={deck.deck_name}>

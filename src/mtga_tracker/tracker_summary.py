@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from .deck_llm import is_deck_llm_enabled, diagnose as deck_llm_diagnose
-from .state import CardEvent
+from .state import CardEvent, ReviewEvent
 
 
 class TrackerSummaryMixin:
@@ -387,12 +387,12 @@ class TrackerSummaryMixin:
                 f"reached {top_creature['power']}/{top_creature['toughness']}"
             )
 
-    def _notify_desktop_review(self, game_id: Optional[str]) -> None:
+    def _notify_desktop_review(self, event: ReviewEvent) -> None:
         """Queue a saved result, or hide the prompt when leaving the game."""
         callback = getattr(self, "review_callback", None)
         if callback is not None:
             try:
-                callback(game_id)
+                callback(event)
             except Exception:
                 # The desktop may already be shutting down.
                 pass
@@ -435,6 +435,8 @@ class TrackerSummaryMixin:
             game_id = self._current_game_id()
             if outcome in ("win", "loss") and not getattr(self, "_left_review_screen", False):
                 self._notify_desktop_review(game_id)
+                if self.game_state.sideboarding:
+                    self._minimize_review_for_sideboarding()
             replay_url = self._replay_link(game_id)
             if replay_url:
                 self._print_line(f"Replay: {replay_url}")

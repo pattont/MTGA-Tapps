@@ -1,3 +1,4 @@
+import { SquarePen } from 'lucide-react';
 import type { GameDetail } from '../api';
 import { NOTE_MAX } from '../ai/coachNote';
 import { GameReasons } from '../review/GameReasons';
@@ -6,7 +7,7 @@ import type { GameNote } from '../useGameNote';
 import { GameBookmarks } from './BookmarkList';
 
 /**
- * Game Detail's "Your take": what decided it (the Review page's reasons), the
+ * Game Detail's "Review": what decided it (the Review page's reasons), the
  * note, and the game's replay bookmarks folded into one line. The note saves
  * on its own (see `useGameNote`); there is no Save button.
  */
@@ -26,7 +27,7 @@ export function YourTake({
   bookmarkReturnHash: string;
   /** Open the bookmark list at first (back from a bookmark's replay). */
   bookmarksOpen: boolean;
-  /** "Your take" over the part: drawn while the AI Coach part is above it. */
+  /** Show "Review" when the AI Coach appears above it. */
   eyebrow: boolean;
 }) {
   const gameId = detail.game.game_id;
@@ -37,7 +38,10 @@ export function YourTake({
     <div className={eyebrow ? 'coach-part coach-take coach-take-below' : 'coach-part coach-take'}>
       {eyebrow ? (
         <div className="coach-part-head">
-          <h4 className="coach-eyebrow coach-eyebrow-take">Your take</h4>
+          <h4 className="coach-eyebrow coach-eyebrow-take">
+            <SquarePen aria-hidden="true" size={17} />
+            Review
+          </h4>
         </div>
       ) : null}
       {showReasons && detail.reason_options ? (
@@ -57,8 +61,8 @@ export function YourTake({
           maxLength={NOTE_MAX}
           placeholder={
             eyebrow
-              ? 'Your note: what do you think happened? The AI Coach reads this when you ask.'
-              : 'Your note: what do you think happened?'
+              ? 'What do you think happened? Your note stays private unless you share it in Review options.'
+              : 'What do you think happened?'
           }
           rows={3}
           value={notes.note}

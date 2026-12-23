@@ -19,6 +19,7 @@ const keywords: Record<string, string> = {
   'settings-losses-review': 'coach loss patterns',
   'settings-post-game-review': 'postgame prompt popup dialog after game victory defeat notes',
   'settings-review-reasons': 'tags wins losses edit add hide rename merge delete custom',
+  'settings-sharing': 'social media export destinations clips video PDF',
   'settings-streaming': 'obs streamlabs widgets',
   'settings-backup': 'backups back up move transfer computer',
   'settings-collection-export': 'scan moxfield archidekt csv json card list',

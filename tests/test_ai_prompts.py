@@ -108,7 +108,10 @@ def test_budgets(kind, local_reply):
     for context in (4096, 8192):
         assert ai_prompts.budget_for(
             kind, local=True, context_tokens=context, chars_per_token=3.8
-        ) == (context - 1400, local_reply)
+        ) == (
+            min(context - 1400, ai_prompts.hosted_user_budget(kind, context - 1000, 3.8)),
+            local_reply,
+        )
 
 
 def test_no_display_name_is_ever_inserted(game):
@@ -803,7 +806,7 @@ def test_the_losses_prompt_reads_in_a_fixed_number_of_statements(tmp_path, monke
         game_derived.store(conn, ids)
     five, twenty = reads(5), reads(20)
     assert five == twenty
-    assert twenty[1] < 12, counted
+    assert twenty[1] <= 16, counted  # Includes matched win sample and early plays.
 
 
 # --- the mana curve -------------------------------------------------------------
@@ -1044,3 +1047,111 @@ def test_fifty_turn_game_with_a_large_deck(game, size):
         assert ("Commander: Test Commander" in prompt.user) == brawl
         assert prompt.scope["total_turns"] == 50
         assert "T1 Opp" in prompt.user and "T50 You" in prompt.user
+
+
+def test_private_bookmark_notes_and_focus_are_independent(game):
+    db, g = game
+    _note(db, g, "private note", "private reason")
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO replay_bookmarks(game_id,turn,note,created_at) VALUES(?,2,?,'2026')",
+            (g, f"{OPPONENT_NAME} marked moment"),
+        )
+
+    def build(**opts):
+        return ai_prompts.build_game_prompt(
+            db,
+            g,
+            "Which line?",
+            budget_tokens=16000,
+            chars_per_token=3.8,
+            max_tokens=16000,
+            include_notes=False,
+            **opts,
+        )
+
+    assert "PLAYER BOOKMARKS" not in build(bookmark_notes=True).user
+    prompt = build(focus_bookmarks=True)
+    assert prompt.scope["coverage"]["marked"] == [2]
+    assert "marked moment" not in prompt.user
+    assert "private" not in prompt.user
+    marked = build(focus_bookmarks=True, bookmark_notes=True)
+    assert "marked moment" in marked.user and OPPONENT_NAME not in marked.user
+
+
+def test_interleaved_replay_observations_never_look_ahead():
+    from mtga_tracker.ai_evidence import observations, interleave
+    import json
+
+    def row(i, obj, src, dst, **fields):
+        return dict(
+            id=i,
+            turn_number=7,
+            event_subtype="move",
+            object_id=obj,
+            target_object_id=None,
+            zone_from=src,
+            zone_to=dst,
+            visible=False,
+            payload_json=json.dumps(fields),
+            actor_role="opponent",
+            amount=None,
+        )
+
+    seen = observations(
+        [
+            row(1, 3, "library", "hand", name="Hidden draw"),
+            row(2, 4, "hand", "battlefield", name="Source"),
+            row(4, 5, "graveyard", "library", name="Looter", by=4),
+            row(6, 3, "hand", "battlefield", name="Later reveal"),
+        ]
+    )
+    together = interleave(
+        [dict(id=3, text="Activate"), dict(id=5, text="Copy other card")], seen, set(), 0
+    )
+    assert [x["id"] for x in together] == [2, 3, 4, 5, 6]
+    assert together[2]["text"] == "Replay: [Source] moved [Looter] from graveyard to library."
+    assert "Hidden draw" not in str(seen)
+
+
+def test_comparison_ignores_quick_results_and_respects_list_and_period(tmp_path, monkeypatch):
+    db = _losses_db(tmp_path, monkeypatch)
+    g = _newest_losses(db, 1)[0]
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE games SET total_turns=1 WHERE id=?", (g,))
+    prompt = _losses_prompt(db, 5)
+    assert "A" in prompt.scope["excluded"]
+    assert all(
+        "A" not in m["letters"] and m["loss"][1] <= 4 for m in prompt.scope["metrics"].values()
+    )
+    with pytest.raises(ai_losses.TooFewLosses):
+        ai_losses.losses_facts(db, LOSSES_DECK, None, 5, filters={"since": "2099-01-01"})
+
+
+def test_distinct_copies_from_hand_and_graveyard():
+    from mtga_tracker.ai_evidence import observations
+    import json
+
+    def row(i, obj, src, dst, **fields):
+        return dict(
+            id=i,
+            turn_number=1 if i == 1 else 7,
+            event_subtype="stack_push" if dst == "stack" else "move",
+            object_id=obj,
+            target_object_id=None,
+            zone_from=src,
+            zone_to=dst,
+            visible=False,
+            payload_json=json.dumps(dict(name="Looter", **fields)),
+            actor_role="player",
+            amount=None,
+        )
+
+    seen = observations(
+        [
+            row(1, 1, "library", "hand", opening=True),
+            row(2, 2, "graveyard", "library"),
+            row(3, 1, "hand", "stack"),
+        ]
+    )
+    assert "different copy" in seen[7][-1][0] and "opening hand" in seen[7][-1][0]

@@ -1978,3 +1978,24 @@ def test_bo3_public_history_is_scoped_by_match_game_and_owner(tmp_path):
         conn.execute("UPDATE matches SET best_of=1,format='Play' WHERE id='M1'")
     assert not opponent_history(conn, source, frozen=False)
     store.close()
+
+
+def test_frozen_scoreboard_keeps_overlay_match_without_a_saved_name(tmp_path, deck_file):
+    store = _named_store(tmp_path)
+    snapshot = _named_live(_AURAS, "W")
+    conn = store.connect()
+    with conn:
+        store._upsert_live_status(
+            conn,
+            {
+                "session_id": "S1",
+                "updated_at": datetime.now().isoformat(),
+                "in_game": 0,
+                "last_game_json": json.dumps(snapshot),
+                "overlay_json": json.dumps({"game_over": True}),
+            },
+        )
+    store.close()
+    now, opponent = _payloads(tmp_path / "tracker.sqlite3")
+    assert now["last_game_frozen"]
+    assert now["deck_match"]["name"] == opponent["deck"]["label"] == "Mono-White Auras"

@@ -124,7 +124,7 @@ describe('Game Detail: Notes & Reasons', () => {
     );
   });
 
-  it('puts the AI Coach first and Your take under it, in one section before the Timeline', async () => {
+  it('puts the AI Coach first and Review under it, in one section before the Timeline', async () => {
     const body = detail('loss', REVIEW);
     vi.stubGlobal(
       'fetch',
@@ -151,18 +151,20 @@ describe('Game Detail: Notes & Reasons', () => {
     );
     render(<GameDetailPage gameId="g1" />);
 
-    const heading = await screen.findByRole('heading', { level: 3, name: 'AI Coach & Notes' });
+    const heading = await screen.findByRole('heading', { level: 3, name: 'AI Coach and Review' });
     const section = heading.closest('section');
     expect(section).toHaveAttribute('id', 'game-notes');
     const coach = screen.getByRole('heading', { level: 4, name: 'AI Coach' });
-    const take = screen.getByRole('heading', { level: 4, name: 'Your take' });
+    const take = screen.getByRole('heading', { level: 4, name: 'Review' });
     expect(section).toContainElement(coach);
     expect(section).toContainElement(take);
+    expect(coach.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(take.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     // The AI's read first, then your own, with the note as the only text box.
     const note = screen.getByRole('textbox', { name: 'Note' });
     expect(coach.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(take.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note).toHaveAttribute('placeholder', expect.stringContaining('The AI Coach reads this when you ask.'));
+    expect(note).toHaveAttribute('placeholder', 'What do you think happened? Your note stays private unless you share it in Review options.');
     expect(within(section!).getAllByRole('textbox')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Save Notes' })).toBeNull();
     // Nothing of it is left at the top of the page, and the Timeline follows.
@@ -171,9 +173,9 @@ describe('Game Detail: Notes & Reasons', () => {
     expect(take.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('is Notes & Reasons with no Your take label while the AI Coach is not drawn', async () => {
+  it('shows Notes & Reasons without a Review subheading when the AI Coach is hidden', async () => {
     await open(detail('loss', REVIEW));
-    expect(screen.queryByRole('heading', { name: 'Your take' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 4, name: 'Review' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'AI Coach' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Note' })).not.toHaveAttribute(
       'placeholder',
@@ -221,8 +223,8 @@ describe('Game Detail: Notes & Reasons', () => {
     expect(screen.getByRole('button', { name: 'Played well' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Misplay' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Nothing to learn' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Your own reason' }));
-    expect(screen.getByText('a reason you add once shows on every win')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add win reason' }));
+    expect(screen.getByText('Available for wins only.')).toBeInTheDocument();
     await user.type(screen.getByRole('combobox'), 'Read their hand{Enter}');
     await waitFor(() =>
       expect(posts).toEqual([

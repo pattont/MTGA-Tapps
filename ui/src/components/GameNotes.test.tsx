@@ -207,13 +207,14 @@ describe('Game Detail: the note saves on its own', () => {
 });
 
 describe('Game Detail: the note and the AI Coach', () => {
-  it('saves the note before asking, then asks with its words', async () => {
+  it('saves the note before asking and keeps its words local by default', async () => {
     const sent = stub({ ai: true });
     const user = userEvent.setup();
     render(<GameDetailPage gameId="g1" />);
     const note = await screen.findByRole('textbox', { name: 'Note' });
     await user.clear(note);
     await user.type(note, 'Was the attack on 4 right?');
+    await screen.findByText('What is sent');
     await user.click(await screen.findByRole('button', { name: '✦ Ask the AI Coach' }));
     await waitFor(() => expect(sent.some((entry) => entry.path === '/api/ai-review/start')).toBe(true));
     const paths = sent.map((entry) => entry.path);
@@ -222,7 +223,9 @@ describe('Game Detail: the note and the AI Coach', () => {
     expect(sent.find((entry) => entry.path === '/api/ai-review/start')?.body).toEqual({
       kind: 'game',
       game_id: 'g1',
-      question: 'Was the attack on 4 right?',
+      include_notes: false,
+      focus_bookmarks: false,
+      bookmark_notes: false,
     });
   });
 
@@ -230,7 +233,7 @@ describe('Game Detail: the note and the AI Coach', () => {
     const sent = stub({ ai: true, reviews: [REVIEW] });
     const user = userEvent.setup();
     render(<GameDetailPage gameId="g1" />);
-    const coach = await screen.findByRole('heading', { level: 3, name: 'AI Coach & Notes' });
+    const coach = await screen.findByRole('heading', { level: 3, name: 'AI Coach and Review' });
     const section = coach.closest('section')!;
     await user.click(await within(section).findByRole('button', { name: 'Add to my note: Mulligan two-landers on the play.' }));
     await waitFor(() => expect(saves(sent)).toHaveLength(1));

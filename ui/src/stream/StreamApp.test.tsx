@@ -116,7 +116,7 @@ describe('full overlay widget', () => {
     const overlay = renderWidget('?widget=overlay');
     await flush();
     const note = overlay.container.querySelector('.note.warn');
-    expect(note).toHaveTextContent("24 cards left your library and Arena's log didn't name them.");
+    expect(note).toHaveTextContent("24 cards are unaccounted for. ≤3 means up to 3 copies remain.");
     expect(screen.getByRole('group', { name: 'Deck panel' })).toHaveTextContent('Land dropsup to 15 of 21 left');
     expect(overlay.container.querySelector('.row:not(.dim) .cnt')?.textContent).toMatch(/^≤\d+\/\d+$/);
     overlay.unmount();

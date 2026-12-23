@@ -92,7 +92,12 @@ export function App() {
   const [platform, setPlatform] = useState('windows');
   const [layout, setLayout] = useState<LayoutInfo>({ layout: 'rail', pinned: false, panelOpen: false, visible: true, dock: 'right' });
   const [livePayload, setPayload] = useState<OverlayPayload | null>(null);
-  const payload = layout.preview ? previewGame : livePayload;
+  // Only legacy trackers show a plan inside the panel.
+  const payload = layout.preview ? previewGame
+    : livePayload?.state?.sideboarding && livePayload.sideboard_plan
+      ? { ...livePayload, sideboard_plan: null } : livePayload;
+  const [editor, setEditor] = useState<OverlayPayload | null>(null);
+  const popupOpen = useRef(false);
   const [liveLink, setLink] = useState<Link>('connecting');
   const link = layout.preview ? 'online' : liveLink;
   const [sort, setSort] = useState<SortKey>('odds');
@@ -169,6 +174,7 @@ export function App() {
     if (!settings) return;
     if (!pollerRef.current) {
       pollerRef.current = new OverlayPoller(settings.apiUrl, {
+        onEditor: setEditor,
         onLiveGame: () => {
           if (layoutRef.current.preview) void tauri.invoke('end_preview');
         },
@@ -204,6 +210,18 @@ export function App() {
   }, [layout.visible, layout.preview, settings]);
 
   useEffect(() => () => pollerRef.current?.stop(), []);
+
+  useEffect(() => {
+    const id = editor?.state?.sideboarding;
+    if (id && layout.visible && !layout.preview && liveLink === 'online' && settings?.sideboardPopup && showsPlan(editor)) {
+      const { scale, palette, highContrast } = settings;
+      void tauri.invoke('set_sideboard', { view: { id, plan: editor.sideboard_plan, scale, palette, highContrast } });
+      popupOpen.current = true;
+    } else if (popupOpen.current) {
+      void tauri.invoke('set_sideboard', { view: null });
+      popupOpen.current = false;
+    }
+  }, [editor, settings, layout.visible, layout.preview, liveLink]);
 
   // The opponent panel or the bar just turned on: its new window needs the game so far.
   useEffect(() => {

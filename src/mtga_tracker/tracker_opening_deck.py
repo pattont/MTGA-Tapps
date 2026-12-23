@@ -1139,6 +1139,7 @@ class TrackerOpeningDeckMixin:
             # drops the finished game's library.
             self._overlay_left_results_screen()
             if scene_target in ("Home", "EventLanding", "Decks"):
+                self._leave_sideboarding()
                 # The result and the return to the menu can arrive in the
                 # same batch, before the deferred game summary runs.
                 if self.game_state.match_complete:

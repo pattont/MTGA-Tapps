@@ -16,6 +16,16 @@ beforeEach(() => {
 });
 
 describe('StreamKitSettings', () => {
+  it('links to desktop review separately from the public Game result source', () => {
+    render(<StreamKitSettings origin={ORIGIN} />);
+    const result = screen.getByRole('article', { name: 'Game result' });
+    expect(within(result).getByRole('link', { name: 'Post-game review' })).toHaveAttribute(
+      'href',
+      '#/settings?section=settings-post-game-review',
+    );
+    expect(link('Game result').value).toBe(`${ORIGIN}/stream.html?widget=result`);
+  });
+
   it('groups the widgets under the sidebar’s headings', () => {
     render(<StreamKitSettings origin={ORIGIN} />);
     const groups = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent);

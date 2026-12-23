@@ -140,6 +140,8 @@ describe('replay routes', () => {
     const hash = replayRouteHash('g1', { exportSpeed: 2, returnHash: back });
     expect(hash).toBe(`#/replay/g1?return=${encodeURIComponent(back)}&export=2`);
     expect(parseReplayRoute(hash)).toEqual({ gameId: 'g1', at: null, row: null, returnHash: back, exportSpeed: 2 });
+    expect(parseReplayRoute(replayRouteHash('g1', { exportSpeed: 1, exportClip: true }))).toMatchObject({ exportClip: true });
+    expect(parseReplayRoute('#/replay/g1?clip=1')).not.toHaveProperty('exportClip');
     expect(parseReplayRoute('#/replay/g1?export=0.5')?.exportSpeed).toBe(0.5);
     expect(parseReplayRoute('#/replay/g1?export=3')).not.toHaveProperty('exportSpeed');
     expect(parseReplayRoute('#/replay/g1')).not.toHaveProperty('exportSpeed');

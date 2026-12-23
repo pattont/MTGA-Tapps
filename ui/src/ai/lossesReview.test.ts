@@ -153,7 +153,7 @@ describe('the losses review', () => {
       detail: ' Sends short summaries of your 10 newest losses, about 1,810 tokens, to OpenAI (gpt-6-luna), billed to your key.',
     });
     const local = lossesCostText(estimate({ local: true, provider_label: 'LM Studio', model: 'qwen3-8b' }));
-    expect(local.money).toBe('Free, runs on this computer.');
+    expect(local.money).toBe('Local provider · no hosted fee tracked.');
     expect(lookAgainText(estimate())).toBe('about 0.1¢ (about 1,810 tokens to OpenAI, gpt-6-luna)');
   });
 

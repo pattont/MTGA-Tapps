@@ -1,30 +1,23 @@
-/**
- * The X post composer both Share dialogs use (a game's and a deck's): the
- * suggested posts, the text box with X's weighted counter, the product line
- * and hashtag switches, Copy text and Open X. The dialog owns the text and
- * the choices; this draws them. Nothing is sent anywhere: Open X is a link to
- * X's composer with the text in the address, opened only by the click.
- */
+/** Suggested posts and captions shared by game and deck exports. */
 import { Check, Copy } from 'lucide-react';
-import { useRef, type KeyboardEvent, type RefObject } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
+import { PRODUCT_NAME } from '../branding';
 import { FeatureSwitch } from '../components/FeatureSwitch';
-import { X_POST_LIMIT, xIntentUrl, xLength } from './xPost';
+import { ShareIcon } from './ShareTabs';
+import { SHARE_LABELS, type PostTab } from './sharePrefs';
+import { useCopied } from './useCopied';
+import type { PostDraft } from './usePostDrafts';
+import { X_POST_LIMIT, graphemes, xIntentUrl, xLength } from './xPost';
 
-/** A suggested post: its tag ("Recap", "Record") and its words. */
-export interface PostSuggestion {
-  tag: string;
-  text: string;
-}
+const limits = { x: X_POST_LIMIT, bluesky: 300, threads: 500, instagram: 2200 };
 
-const X_PATH =
-  'M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z';
-
-export function XGlyph({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={X_PATH} fill="currentColor" />
-    </svg>
-  );
+function destinationUrl(id: PostTab, text: string) {
+  switch (id) {
+    case 'x': return xIntentUrl(text);
+    case 'bluesky': return `https://bsky.app/intent/compose?text=${encodeURIComponent(text)}`;
+    case 'threads': return `https://www.threads.com/intent/post?text=${encodeURIComponent(text)}`;
+    case 'instagram': return 'https://www.instagram.com/';
+  }
 }
 
 /** A count against a limit, with X's ring when `ring` is set. Not a live region. */
@@ -78,38 +71,21 @@ export function FieldWarning({ id, text }: { id: string; text: string }) {
  * pick), the text box, the switches and the buttons. `idPrefix` keeps two
  * dialogs' ids apart ("share" is the game's).
  */
-export function XPostField({
-  idPrefix = 'share',
-  list,
-  pick,
-  onChoose,
-  text,
-  textRef,
-  onText,
-  brandLine,
-  hashtag,
-  onOption,
-  copied,
-  onCopy,
-}: {
-  idPrefix?: string;
-  list: readonly PostSuggestion[];
-  /** The suggestion the text is, or -1 once it was edited. */
-  pick: number;
-  onChoose: (index: number) => void;
-  text: string;
-  textRef: RefObject<HTMLTextAreaElement | null>;
-  onText: (value: string) => void;
-  brandLine: boolean;
-  hashtag: boolean;
-  onOption: (name: 'brandLine' | 'hashtag', on: boolean) => void;
-  copied: boolean;
-  onCopy: () => void;
-}) {
+type PostFieldProps = PostDraft & { idPrefix?: string };
+
+export function PostField({
+  idPrefix = 'share', id, list, pick, onChoose, text, onText, brandLine, hashtag, onOption,
+}: PostFieldProps) {
+  const [copied, copy] = useCopied();
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const caption = id === 'instagram';
+  const label = SHARE_LABELS[id];
+  const brandLabel = id === 'x' ? '@tappstracker line' : `${PRODUCT_NAME} line`;
+  const limit = limits[id];
+  const count = id === 'x' ? xLength(text) : id === 'bluesky' ? graphemes(text).length : Array.from(text).length;
   const pickRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const count = xLength(text);
   const labelId = `${idPrefix}-post-label`;
-  const overId = `${idPrefix}-x-over`;
+  const overId = `${idPrefix}-post-over`;
 
   function onPickKey(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -123,9 +99,9 @@ export function XPostField({
   return (
     <div className="share-post share-grow">
       <div className="share-field-head">
-        <h4 id={labelId}>Post</h4>
+        <h4 id={labelId}>{caption ? 'Caption' : 'Post'}</h4>
         <span className="share-field-right">
-          <Counter count={count} limit={X_POST_LIMIT} ring />
+          <Counter count={count} limit={limit} ring />
         </span>
       </div>
       <div className="share-picks" role="radiogroup" aria-label="Suggested posts" onKeyDown={onPickKey}>
@@ -152,27 +128,29 @@ export function XPostField({
         ref={textRef}
         className="share-area share-x-text"
         aria-labelledby={labelId}
-        aria-describedby={count > X_POST_LIMIT ? overId : undefined}
+        aria-describedby={count > limit ? overId : undefined}
         value={text}
         onChange={(event) => onText(event.target.value)}
       />
       <div className="share-x-row">
         <div className="share-x-options">
-          <FeatureSwitch label="@tappstracker line" checked={brandLine} busy={false} onChange={(on) => onOption('brandLine', on)} text="@tappstracker line" />
+          <FeatureSwitch label={brandLabel} checked={brandLine} busy={false} onChange={(on) => onOption('brandLine', on)} text={brandLabel} />
           <FeatureSwitch label="#MTGArena" checked={hashtag} busy={false} onChange={(on) => onOption('hashtag', on)} text="#MTGArena" />
         </div>
         <div className="share-x-buttons">
-          <CopyButton copied={copied} label="Copy text" onClick={onCopy} />
-          <a className="share-open-x" href={xIntentUrl(text)} target="_blank" rel="noopener noreferrer">
-            <XGlyph />
-            <span>Open X</span>
+          <CopyButton copied={copied === id} label={caption ? 'Copy caption' : 'Copy text'} onClick={() => copy(id, text, textRef.current)} />
+          <a className="share-open-x" href={destinationUrl(id, text)} target="_blank" rel="noopener noreferrer">
+            <ShareIcon id={id} />
+            <span>Open {label}</span>
           </a>
         </div>
       </div>
       <FieldWarning
         id={overId}
         // The same words for as long as it is over, so it is announced once, not on every key.
-        text={count > X_POST_LIMIT ? "Over X's 280-character limit: X opens, but asks you to shorten it before posting." : ''}
+        text={count <= limit ? '' : id === 'x'
+          ? "Over X's 280-character limit. Shorten the text before posting."
+          : `Over ${label}’s ${limit.toLocaleString('en-US')}-character limit. Shorten your ${caption ? 'caption' : 'post'} before sharing.`}
       />
     </div>
   );

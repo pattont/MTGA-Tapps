@@ -26,6 +26,8 @@ export interface OverlayState {
   game_active: boolean;
   /** The game ended but Arena is still on the results screen: the final library stays up. */
   game_over: boolean;
+  /** Finished game id while Arena has requested sideboarding, null outside it. */
+  sideboarding?: string | null;
   mid_game_attach: boolean;
   deck_name: string | null;
   format_label: string | null;
@@ -161,7 +163,7 @@ export interface OverlayPayload {
   opponent?: OverlayOpponent | null;
   /** The flood meter's numbers (the live game's, or the last game's between games); absent from older trackers. */
   draw_quality?: OverlayDrawQuality | null;
-  /** Between the games of a Bo3: the plan the panel shows in place of the library; absent from older trackers. */
+  /** Saved plan or previous swaps for the Bo3 sideboarding window. */
   sideboard_plan?: OverlaySideboardPlan | null;
 }
 
@@ -241,6 +243,7 @@ export interface Settings {
   opponentPanel: boolean;
   opponentHistory: boolean;
   showBookmarkIcon: boolean;
+  sideboardPopup: boolean;
   /** Owned by the shell (the opponent panel's arrow, chevron, pin, hotkey). */
   opponentOpen: boolean;
   opponentPinned: boolean;

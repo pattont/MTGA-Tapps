@@ -129,7 +129,7 @@ describe('the card’s lines', () => {
     const text = suggestionDiff(reply(), last);
     expect(text).toMatch(/^Compared with your game 2 on .+: both bring in 2 Duress and take out 2 Salt Vampire\./u);
     expect(text).toContain('You also brought in 1 Strategic Betrayal; this plan does not.');
-    expect(text).toContain('This plan also brings in 1 Torpor Orb.');
+    expect(text).toContain('This plan also brings in 1 Torpor Orb and takes out 1 Salt Vampire.');
     expect(suggestionDiff(reply(), null)).toBeNull();
     const same = { number: 3, date: null, in: [{ name: 'Duress', quantity: 2 }, { name: 'Torpor Orb', quantity: 1 }], out: [{ name: 'Salt Vampire', quantity: 3 }] };
     expect(suggestionDiff(reply(), same)).toBe('Compared with your game 3: the same swaps.');
@@ -139,7 +139,7 @@ describe('the card’s lines', () => {
     // The model said "high"; one match and two games are low whatever it says.
     expect(confidenceOf({ bo3_matches: 1, games: 2, cards_seen: 22 })).toEqual({
       level: 'low',
-      text: 'Low confidence: 1 match with this deck, 2 games against them, 22 cards of theirs seen',
+      text: '1 match with this deck, 2 games against them, 22 cards of theirs seen',
     });
     expect(confidenceOf({ bo3_matches: 3, games: 6, cards_seen: 30 }).level).toBe('medium');
     expect(confidenceOf({ bo3_matches: 0, games: 40, cards_seen: 90 }).level).toBe('medium');
@@ -207,7 +207,7 @@ describe('sideboardCostText', () => {
 
   it('is free on a local model and says when no price is known', () => {
     const local = sideboardCostText(estimate({ local: true, model: 'qwen3-8b' }));
-    expect(local.money).toBe('Free, runs on this computer');
+    expect(local.money).toBe('Local provider · no hosted fee tracked');
     expect(local.detail).toContain('May take a few minutes.');
     const unpriced = sideboardCostText(estimate({ cost: { ...estimate().cost, priced: false, about_usd: null } }));
     expect(unpriced.money).toBe('About 2,500 tokens');

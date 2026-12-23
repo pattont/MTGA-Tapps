@@ -419,7 +419,7 @@ describe('SideboardGuide', () => {
       expect(await screen.findByText(/your deck, sideboard and their 22 cards seen, about 2,500 tokens/)).toBeTruthy();
       fireEvent.click(button);
       expect(await screen.findByText('Use as my plan')).toBeTruthy();
-      expect(server.ai.started).toEqual([{ kind: 'sideboard', deck: 'Golgari Midrange', opponent_deck: 'Azorius Lifegain' }]);
+      expect(server.ai.started).toEqual([{ include_notes:false,kind: 'sideboard', deck: 'Golgari Midrange', opponent_deck: 'Azorius Lifegain' }]);
       // A suggestion is never saved as a plan on its own.
       expect(fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/sideboard-plans' && init?.method === 'POST')).toBe(false);
     });
@@ -441,7 +441,7 @@ describe('SideboardGuide', () => {
     });
 
     it('uses it as the plan with one post, and shows the saved plan', async () => {
-      server.ai = { status: aiStatus(), reviews: [suggestion()], started: [] };
+      server.ai = { status: aiStatus(), reviews: [suggestion({reply:{...suggestion().reply!,dropped:[]}})], started: [] };
       const posts: Record<string, unknown>[] = [];
       server.post = (path, body) => {
         expect(path).toBe('/api/sideboard-plans');
@@ -489,8 +489,10 @@ describe('SideboardGuide', () => {
       server.ai = { status: aiStatus(), reviews: [suggestion()], started: [] };
       open();
       const card = await screen.findByRole('region', { name: 'Suggested plan' });
-      expect(within(card).getByText('Low confidence: 1 match with this deck, 2 games against them, 22 cards of theirs seen')).toBeTruthy();
+      expect(within(card).getByText('1 match with this deck, 2 games against them, 22 cards of theirs seen')).toBeTruthy();
       expect(within(card).queryByText(/High confidence/)).toBeNull();
+      expect(within(card).getByRole('button',{name:'Use as my plan'})).toBeDisabled();
+      expect(within(card).getByRole('button',{name:'Edit first'})).toBeEnabled();
       expect(within(card).getByText(/Left out of this suggestion: 1 Fatal Push/)).toBeTruthy();
       expect(within(card).getByText('60 cards after swaps')).toBeTruthy();
     });

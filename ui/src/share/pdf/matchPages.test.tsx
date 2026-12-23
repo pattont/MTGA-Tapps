@@ -70,6 +70,16 @@ describe('the whole-match report pages', () => {
     expect(pages.join('')).not.toContain('GAME REPORT');
   });
 
+  it('prints the saved match answer once after the summary with names hidden', () => {
+    const match = bo3Match();
+    const saved = savedReview({ kind: 'match' }, 'PrivateOpponent');
+    match.games[2].detail.opponent.display_name = 'PrivateOpponent';
+    const { pages } = pagesOf(match, { theme: 'dark', hideOpponentName: true, matchReview: saved });
+    expect(pages).toHaveLength(8);
+    expect(pages[1]).toContain('Match review · AI Coach');
+    expect(pages.join('')).not.toContain('PrivateOpponent');
+  });
+
   it('sums the match up on its first page', () => {
     const [summary] = pagesOf(bo3Match(), { theme: 'dark', hideOpponentName: true }).pages;
     for (const text of [

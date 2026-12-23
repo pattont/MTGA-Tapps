@@ -212,3 +212,64 @@ def test_another_process_save_changes_the_key(tmp_path):
     with sqlite3.connect(db_path) as conn:
         stamp = conn.execute("select updated_at from sideboard_plans").fetchone()[0]
     assert len(stamp.split(".")[-1]) >= 6
+
+
+def test_current_tracker_requires_editor_for_the_frozen_game(tmp_path):
+    db = _db(tmp_path, [_game(1, "loss")])
+    _plan(db)
+    status = _status(updated=datetime.now())
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "insert or replace into live_status (id, session_id, updated_at, in_game, "
+            "last_game_json) values (1, 's', ?, 0, ?)",
+            (status["updated_at"], status["last_game_json"]),
+        )
+    previous = None
+    for editor, expected in [(None, False), ("other", False), ("cur-1", True), (None, False)]:
+        state = json.dumps({"game_over": True, "sideboarding": editor})
+        with sqlite3.connect(db) as conn:
+            conn.execute("update live_status set overlay_json=? where id=1", (state,))
+        body, etag = live_api.overlay_response(db)
+        assert etag != previous
+        assert bool(json.loads(body)["sideboard_plan"]) == expected
+        previous = etag
+
+
+@pytest.mark.parametrize("exit_message", ["SubmitDeckResp", "ConcedeReq", "SubmitDeckConfirmation"])
+def test_editor_uses_the_local_request_and_ends_on_submission_or_concession(exit_message):
+    from mtga_tracker.state import Sideboarding
+    from tests.test_tracker_combat_winner import make_tracker
+
+    tracker = make_tracker()
+    g = tracker.game_state
+    g.match_type = "best_of_3"
+    g.arena_match_id = "arena"
+    g.game_number = 1
+    events = []
+    tracker.review_callback = events.append
+
+    def editor():
+        raw = tracker._overlay_state_json(in_game=False, format_label=None, on_play=None)
+        return json.loads(raw)["sideboarding"]
+
+    request = {"type": "GREMessageType_SubmitDeckReq"}
+    tracker._capture_submitted_deck_message(request)
+    assert not editor()
+    g.match_complete = True
+    tracker._capture_submitted_deck_message(
+        {"type": "GREMessageType_IntermissionReq", "pendingMessage": request}
+    )
+    assert not editor() and not events
+    tracker._capture_submitted_deck_message(request)
+    tracker._capture_submitted_deck_message(request)
+    assert editor() == tracker._current_game_id()
+    assert events == [Sideboarding(editor())]
+    tracker._live_status_dirty = False
+    if exit_message == "SubmitDeckConfirmation":
+        tracker._capture_submitted_deck_message({"type": f"GREMessageType_{exit_message}"})
+    else:
+        tracker._handle_client_gre_payload({"data": {"type": f"ClientMessageType_{exit_message}"}})
+    assert not editor() and tracker._live_status_dirty
+    g.arena_match_over = True
+    tracker._capture_submitted_deck_message(request)
+    assert not editor()

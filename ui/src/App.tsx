@@ -966,6 +966,7 @@ export default function App() {
                   gameId={replayRoute.gameId}
                   returnHash={replayRoute.returnHash}
                   exportSpeed={replayRoute.exportSpeed}
+                  exportClip={replayRoute.exportClip}
                   exportHide={replayRoute.exportHide === true}
                   exportName={replayRoute.exportName ?? null}
                 />

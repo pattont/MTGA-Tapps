@@ -30,12 +30,12 @@ import {
   type LossesOpponent,
 } from './lossesReview';
 import { SETTINGS_AI_HASH } from './ProviderMissing';
-import { CONFIDENCE_WIDTH, actualCostText, answeredBy, confidenceText, formatClock } from './secondOpinion';
+import { actualCostText, answeredBy, formatClock } from './secondOpinion';
 import { useLossesReview, type LossesReview } from './useLossesReview';
 
 const LEAVE_NOTE = 'You can leave this page. The answer is saved with this deck when it arrives.';
 const LIMITS =
-  'Read from short summaries of each loss, not the full game logs: it cannot see the hands, the order of either library or your reasons. Check a game before you take a pattern as fact.';
+  'Coach reads short summaries and may see your kept cards. The opponent’s hidden hand and future draws are unknown. Check the linked games before changing how you play.';
 
 function isLossCount(value: number): value is LossCount {
   return (LOSS_COUNTS as readonly number[]).includes(value);
@@ -130,10 +130,23 @@ function LandChart({ cards }: { cards: LossCard[] }) {
           <g key={card.letter}>
             {bar ? (
               <>
-                <rect className="lr-chart-bar" height={y(0) - y(bar.seen)} rx={2} width={barWidth} x={x0} y={y(bar.seen)}>
+                <rect
+                  className="lr-chart-bar"
+                  height={y(0) - y(bar.seen)}
+                  rx={2}
+                  width={barWidth}
+                  x={x0}
+                  y={y(bar.seen)}
+                >
                   <title>{`${card.letter}: ${bar.seen} lands seen, ${bar.expected.toFixed(1)} expected`}</title>
                 </rect>
-                <line className="lr-chart-mark" x1={x0 - 2} x2={x0 + barWidth + 2} y1={y(bar.expected)} y2={y(bar.expected)} />
+                <line
+                  className="lr-chart-mark"
+                  x1={x0 - 2}
+                  x2={x0 + barWidth + 2}
+                  y1={y(bar.expected)}
+                  y2={y(bar.expected)}
+                />
               </>
             ) : null}
             <text className="lr-chart-letter" textAnchor="middle" x={x0 + barWidth / 2} y={height - 5}>
@@ -160,7 +173,7 @@ function Answer({
   const games = useMemo(() => patternGames(reply), [reply]);
   const [lit, setLit] = useState<number | null>(() => firstLitPattern(reply));
   const litLetters = lit === null ? null : (games[lit] ?? null);
-  const confidence = confidenceText(reply.confidence);
+  const metrics = review.scope?.metrics;
   return (
     <>
       <div className="lr-strip" style={{ ['--lr-cols' as string]: Math.min(10, Math.max(1, cards.length)) }}>
@@ -172,23 +185,33 @@ function Answer({
         <div className="so-kicker">The short version</div>
         <p className="so-verdict-text">{reply.summary || 'The model gave no short version.'}</p>
         <div className="so-verdict-meta">
-          {confidence ? (
-            <>
-              <span
-                className="so-confidence"
-                style={{ ['--so-confidence' as string]: CONFIDENCE_WIDTH[reply.confidence ?? 'low'] }}
-              >
-                <i aria-hidden="true" />
-                {confidence}
-              </span>
-              <span aria-hidden="true">·</span>
-            </>
-          ) : null}
+          <span>
+            {cards.length} losses · {reply.patterns.length} patterns
+          </span>
           <span>
             An opinion from {review.model} ({review.provider_label}), from game summaries, not full logs
           </span>
         </div>
       </div>
+      {metrics && (
+        <div>
+          <h4 className="lr-comparison-title">Compared with recent wins</h4>
+          <div className="lr-comparison">
+            {Object.entries(metrics).map(([key, m]) => (
+              <span key={key}>
+                <b>{m.label}</b>
+                {m.loss.join('/')} losses · {m.win[1] ? m.win.join('/') + ' wins' : 'No win data'}
+              </span>
+            ))}
+          </div>
+          <p className="so-fine">
+            Counts use games with recorded evidence for each measure.{' '}
+            {review.scope?.excluded?.length
+              ? 'Quick or incomplete losses excluded from patterns: ' + review.scope.excluded.join(', ')
+              : ''}
+          </p>
+        </div>
+      )}
       {reply.patterns.length ? (
         <div className="lr-patterns">
           {reply.patterns.map((pattern, index) => (
@@ -206,11 +229,30 @@ function Answer({
               </h4>
               <div className="lr-pattern-games">
                 {games[index].length ? (
-                  games[index].map((letter) => <b key={letter}>{letter}</b>)
+                  games[index].map((letter) => {
+                    const card = cards.find((c) => c.letter === letter);
+                    return card?.game ? (
+                      <a
+                        href={gameRouteHash(card.gameId, returnHash)}
+                        key={letter}
+                        aria-label={'Review loss ' + letter}
+                      >
+                        <b>{letter}</b>
+                      </a>
+                    ) : (
+                      <b key={letter}>{letter}</b>
+                    );
+                  })
                 ) : (
                   <span className="so-fine">No games singled out</span>
                 )}
               </div>
+              {pattern.metric && metrics?.[pattern.metric] && (
+                <p className="so-fine">
+                  {metrics[pattern.metric].label} · {metrics[pattern.metric].loss.join('/')} losses ·{' '}
+                  {metrics[pattern.metric].win[1] ? metrics[pattern.metric].win.join('/') + ' wins' : 'No win data'}
+                </p>
+              )}
               {pattern.explanation ? <p>{pattern.explanation}</p> : null}
               {pattern.advice ? (
                 <p className="lr-advice">
@@ -266,7 +308,8 @@ function Controls({
   saved: boolean;
 }) {
   if (ai.job) return null;
-  const blocked = ai.estimate !== null && (!ai.estimate.fits || Boolean(ai.estimate.spending_pause));
+  const blocked =
+    !ai.estimate || !ai.estimate.provider_ready || !ai.estimate.fits || Boolean(ai.estimate.spending_pause);
   return (
     <div className="lr-controls">
       <label className="lr-select">
@@ -316,7 +359,15 @@ function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
       </>
     );
   }
-  if (ai.estimateError) return <>{ai.estimateError}</>;
+  if (ai.estimateError)
+    return (
+      <>
+        {ai.estimateError}{' '}
+        <button type="button" className="so-link" onClick={ai.refresh}>
+          Refresh estimate
+        </button>
+      </>
+    );
   if (!ai.estimate) return <span aria-busy="true">Working out the size and cost…</span>;
   if (ai.estimate.spending_pause) return <SpendingPause message={ai.estimate.spending_pause} />;
   if (saved && ai.estimate.fits) {
@@ -342,7 +393,7 @@ function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
   return (
     <>
       <b>{money}</b>
-      {detail} Never your name or your opponents&apos;.{' '}
+      {detail} Check personal details in the preview.{' '}
       <button className="so-link" type="button" onClick={ai.showSent}>
         What is sent
       </button>
@@ -358,6 +409,7 @@ function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
  * than three losses.
  */
 export function LossesReviewSection({
+  filters,
   id,
   deck,
   group,
@@ -365,6 +417,7 @@ export function LossesReviewSection({
   opponentOptions,
   returnHash,
 }: {
+  filters?: import('../api').CoachFilters;
   id: string;
   deck: string;
   /** The matchup page's opponent: an archetype group by its name... */
@@ -384,12 +437,21 @@ export function LossesReviewSection({
   const target = useMemo<LossesTarget>(() => {
     if (group) return { deck, group };
     if (opponentDeck) return { deck, opponent_deck: opponentDeck };
-    if (pickedOpponent) return pickedOpponent.kind === 'group' ? { deck, group: pickedOpponent.value } : { deck, opponent_deck: pickedOpponent.value };
+    if (pickedOpponent)
+      return pickedOpponent.kind === 'group'
+        ? { deck, group: pickedOpponent.value }
+        : { deck, opponent_deck: pickedOpponent.value };
     return { deck };
   }, [deck, group, opponentDeck, pickedOpponent]);
   // Until the player picks, the number the saved review read (else 10).
   const [n, setN] = useState<LossCount>(DEFAULT_LOSSES);
-  const ai = useLossesReview(target, n);
+  const [scope, setScope] = useState('all');
+  const [notes, setNotes] = useState(false);
+  const page = { days: filters?.days, format: filters?.format, since: filters?.since, until: filters?.until };
+  const ai = useLossesReview(
+    { ...target, include_notes: notes, filters: scope === 'latest' ? { latest: true } : scope === 'page' ? page : {} },
+    n,
+  );
   const savedN = ai.shown?.scope?.n;
   const effective: LossCount = picked ?? (savedN && isLossCount(savedN) ? savedN : DEFAULT_LOSSES);
   if (effective !== n) setN(effective);
@@ -420,21 +482,22 @@ export function LossesReviewSection({
       ) : null}
     </>
   );
-  const headingAction = running && ai.job ? (
-    <span className="so-clock" aria-label="Waiting for">
-      {formatClock(ai.job.elapsed)}
-    </span>
-  ) : shown ? (
-    <Controls
-      ai={ai}
-      choice={chosen}
-      n={n}
-      options={fixed ? undefined : opponentOptions}
-      saved
-      onChoice={setChoice}
-      onN={setPicked}
-    />
-  ) : undefined;
+  const headingAction =
+    running && ai.job ? (
+      <span className="so-clock" aria-label="Waiting for">
+        {formatClock(ai.job.elapsed)}
+      </span>
+    ) : shown ? (
+      <Controls
+        ai={ai}
+        choice={chosen}
+        n={n}
+        options={fixed ? undefined : opponentOptions}
+        saved
+        onChoice={setChoice}
+        onN={setPicked}
+      />
+    ) : undefined;
 
   const failure = ai.failure ? (
     <div className="so-error" role="alert">
@@ -451,13 +514,33 @@ export function LossesReviewSection({
   let body;
   if (running && ai.job) {
     body = (
-      <JobProgress cancelling={ai.cancelling} job={ai.job} leaveNote={LEAVE_NOTE} subject="your losses" onCancel={ai.cancel} />
+      <JobProgress
+        cancelling={ai.cancelling}
+        job={ai.job}
+        leaveNote={LEAVE_NOTE}
+        subject="your losses"
+        onCancel={ai.cancel}
+      />
     );
   } else if (shown) {
     const scopeText = savedScopeText(shown);
+    const filter = shown.scope?.filters;
+    const savedFilter = [
+      filter?.format,
+      filter?.days ? filter.days + ' days at review time' : '',
+      filter?.since && 'From ' + filter.since,
+      filter?.until && 'Through ' + filter.until,
+    ]
+      .filter(Boolean)
+      .join(' · ');
     body = (
       <div className="lr-body">
         <p className="lr-desc" role="status">
+          {shown.scope?.filters?.latest
+            ? 'Latest registered main deck · '
+            : Object.keys(shown.scope?.filters ?? {}).length
+              ? savedFilter + ' · '
+              : 'All history · '}
           {scopeText ? `${scopeText} ` : ''}
           {reply && reply.patterns.length ? 'Point at a pattern to light up its games. ' : ''}
           <CostText ai={ai} saved />
@@ -498,8 +581,11 @@ export function LossesReviewSection({
         {failure}
         {ai.estimate && ai.estimate.fits && ai.estimate.cut_level > 0 && ai.estimate.cut_text ? (
           <div className="so-notice" role="note">
-            To fit {ai.estimate.local ? `your local model (${ai.estimate.context_tokens.toLocaleString()} tokens)` : 'the request'},
-            Tapps sends shorter summaries: {ai.estimate.cut_text.charAt(0).toLowerCase()}
+            To fit{' '}
+            {ai.estimate.local
+              ? `your local model (${ai.estimate.context_tokens.toLocaleString()} tokens)`
+              : 'the request'}
+            , Tapps sends shorter summaries: {ai.estimate.cut_text.charAt(0).toLowerCase()}
             {ai.estimate.cut_text.slice(1)}.
           </div>
         ) : null}
@@ -538,7 +624,31 @@ export function LossesReviewSection({
 
   return (
     <Section badge={badge} headingAction={headingAction} id={id} title={lossesTitle(opponent)}>
-      <div className="lr-wrap">{body}</div>
+      <div className="lr-wrap">
+        {ai.providerReady && !running && (
+          <div className="coach-options">
+            <label className="lr-select">
+              Next review{' '}
+              <select value={scope} onChange={(e) => setScope(e.target.value)}>
+                <option value="all">All history</option>
+                <option value="latest">Latest registered main deck</option>
+                {Object.values(page).some(Boolean) && <option value="page">Page dates and format</option>}
+              </select>
+            </label>
+            <label>
+              <input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> Include notes and
+              reasons
+            </label>
+            {ai.estimate?.losses && (
+              <span>
+                {ai.estimate.losses.losses_sent} of {ai.estimate.losses.losses_total} losses · recent wins as aggregate
+                counts
+              </span>
+            )}
+          </div>
+        )}
+        {body}
+      </div>
       {ai.sent ? (
         <DeckModal
           busy={false}
@@ -546,8 +656,9 @@ export function LossesReviewSection({
           returnFocus={null}
           subtitle={
             <span className="so-fine">
-              Exactly this text goes to {ai.estimate?.provider_label ?? 'your AI provider'}: a short summary of each loss,
-              with you and your opponents as &quot;You&quot; and &quot;Opponent&quot;. No names, account or game ids.
+              Exactly this text goes to {ai.estimate?.provider_label ?? 'your AI provider'}: a short summary of each
+              loss, with you and your opponents as &quot;You&quot; and &quot;Opponent&quot;. Check for other personal
+              details before sending.
             </span>
           }
           title="What is sent"

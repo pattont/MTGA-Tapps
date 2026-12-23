@@ -217,7 +217,7 @@ describe('AI Coach on your losses', () => {
       fireEvent.change(select, { target: { value: '20' } });
     });
     expect(calls.filter((call) => call.path === '/api/ai-review/estimate').at(-1)?.body).toEqual({
-      kind: 'losses',
+      include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',
       n: 20,
     });
@@ -284,7 +284,7 @@ describe('AI Coach on your losses', () => {
     );
     await userEvent.click(await screen.findByRole('button', { name: '✦ Ask the AI Coach' }));
     expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({
-      kind: 'losses',
+      include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',
       n: 10,
       group: 'Lifegain',
@@ -301,7 +301,7 @@ describe('AI Coach on your losses', () => {
     });
     expect(screen.getByText('AI Coach on your losses to Lifegain')).toBeInTheDocument();
     expect(calls.filter((call) => call.path === '/api/ai-review/estimate').at(-1)?.body).toEqual({
-      kind: 'losses',
+      include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',
       n: 10,
       group: 'Lifegain',

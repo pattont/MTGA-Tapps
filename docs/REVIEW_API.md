@@ -4,6 +4,21 @@ The [Review guide](REVIEW.md) explains the page, [win and loss reasons](REVIEW.m
 including Opponent Early Concede, and [bookmark states](REVIEW.md#bookmarks).
 The implementation lives in `review.py` and `ui/src/review/reviewApi.ts`.
 
+## Best-of-3 context
+
+A Bo3 row may have `match` with `result` (stored match result or null),
+`games` (ordered `number` and `outcome` pairs) and `review` (saved match
+answer available). Apply the usual two-win fallback when the result is absent.
+Game IDs and display names of the other players are absent from this summary.
+The list, counts and review states still refer to individual games.
+
+In `GET /api/game`, Bo3 games have `game.match_result` and each
+`match_games` row includes `went_first`, `mulligans`, `player_life` and
+`opponent_life`. Games after the first add `changes` (previous game) and
+`from_first` (Game 1). Each is null if unavailable, otherwise `in` and `out`
+arrays of `{name, quantity}`. Named constructed opponents also have
+`opponent.matchup_group` for checking a saved plan's target.
+
 ## GET /api/review
 
 Read losses by default. Pass `result=win` or `result=wins` for wins.
@@ -32,12 +47,12 @@ for all time; `by_week` aligned with `weeks`).
 | `oldest_unreviewed` | `{game_id, started_at}` \| null | |
 | `strip` | `[{game_id, started_at, state}]` | Every loss, oldest first. `state`: `reason`, `nothing`, `note` (note, unmigrated tag or reviewed bookmark), `quick`, `to_review`. Pending bookmarks move otherwise unreviewed quick games into `to_review`. |
 | `loss_games` | `[LossRow]` | Every loss, newest first. |
-| `reasons` | `[Option]` | The built-in reasons of the side as the player left them, then every own reason (hidden ones included, marked). |
+| `reasons` | `[Option]` | The built-in reasons of the side as the player left them, then custom reasons for that outcome (hidden ones included, marked). |
 | `you_said` | `[{label, own, hidden} & Count]` | Each reason given on a loss of the period or the period before; most losses first. A label no longer on the list shows as own and hidden. |
 | `tracker_saw` | object | Keys below. |
 | `filter_options` | `{decks, formats}` | Same choices as the Overview. |
 | `older_tags` | `[]` | Always empty since tags became reasons; kept for a page left open across the update. |
-| `tags_converted` | `{shown: int, hidden: int}` | The own reasons made from tags and not renamed since; left out at zero. |
+| `tags_converted` | `{shown: int, hidden: int}` | The custom reasons on this side made from tags and not renamed since; left out at zero. |
 | `notes_without_reason` | `[{game_id, started_at, note, deck, opponent_deck}]` | Losses in view with a note and no reason, newest first, at most 3. |
 
 `LossRow` is the deck report's loss row (`coach_report._loss_rows`) plus the
@@ -101,8 +116,17 @@ play/draw splits with wins and win rates.
 
 Use `POST /api/game/annotation` for notes and `POST /api/game/reasons` for
 picks and Nothing to learn. Manage the catalog with GET and POST on
-`/api/review/reasons`. The Shown switches are independent for wins and losses.
-Saving a note preserves stored tags. Migration 51 converts legacy tags once.
+`/api/review/reasons`. Pass `side` (`loss` by default or `win`) for edits and
+detail lookups. Undo uses the side saved with the token. Picks use the game's
+outcome. Migration 54 makes names, switches, merges, deletes and rename rules
+independent per outcome, including built-ins. Before migration the list is
+read-only (`editable: false`, HTTP 409 on edits).
+
+The list returns one row per outcome with a singleton `sides` array. The other
+outcome's game count is zero. Use the outcome and label together to identify a
+row. `own` counts custom entries across both lists. `max_own` applies separately
+to each. Saving a note preserves stored tags. Legacy tags already converted
+in migration 51 stay converted. Remaining tags convert after the split.
 
 A replay bookmark or a live bookmark explicitly marked reviewed counts like
 a note. Migration 53 tracks pending marks separately. Reviewed this week

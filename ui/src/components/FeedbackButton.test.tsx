@@ -45,7 +45,8 @@ it.each([['win32', 'Windows'], ['darwin', 'macOS'], ['linux', 'Linux']])(
     }
     const email = link('Email feedback');
     expect(email.protocol).toBe('mailto:');
-    expect(email.searchParams.get('subject')).toBe('Tapps Tracker Feedback – Deck Details');
+    expect(email.pathname).toBe('admin@tappsai.dev');
+    expect(email.searchParams.get('subject')).toBe('[Tapps Tracker] Feedback – Deck Details');
     expect(issue.href + email.href).not.toMatch(/Secret|PrivatePlayer|hidden|9\.9\.9|gb123/);
     expect(link('Star on GitHub').href).toBe('https://github.com/pattont/MTGA-Tapps');
     expect(fetch.mock.calls.every(([url]) => url.startsWith('/api/'))).toBe(true);
@@ -63,7 +64,7 @@ it('consumes the desktop request once and still works without version informatio
   const user = userEvent.setup();
   shell();
   expect(window.location.search + window.location.hash).toBe('?other=keep#trend');
-  expect(link('Email feedback').searchParams.get('subject')).toContain('Desktop menu');
+  expect(link('Email feedback').searchParams.get('subject')).toBe('[Tapps Tracker] Feedback – Desktop menu');
   fireEvent(dialog(), new Event('cancel', { cancelable: true }));
   expect(screen.queryByRole('dialog')).toBeNull();
 
@@ -72,5 +73,5 @@ it('consumes the desktop request once and still works without version informatio
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
   await user.click(screen.getByRole('button', { name: 'Copy email address' }));
   expect(await screen.findByText(/copy it manually/)).toBeVisible();
-  expect(screen.getByText('feedback@tappstracker.com')).toBeVisible();
+  expect(screen.getByText('admin@tappsai.dev')).toBeVisible();
 });

@@ -41,7 +41,7 @@ from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Se
 
 from . import deck_names, deck_names_file
 from .analytics import AnalyticsStore
-from .colors import normalize_colors
+from .colors import deck_color_evidence, normalize_colors
 from .deck_names import CardInfo, DeckFile, Match
 from .format_normalizer import deck_pool
 from .game_derived import WRITE_LOCK, _chunks
@@ -865,25 +865,27 @@ def _colours_of(conn: sqlite3.Connection, cards: Iterable[Tuple[Any, Optional[in
         key = deck_names.normalize_card(card_name)
         if key and names.get(key) is None:
             names[key] = card_id
-    known = _cards_by_name(conn, names)
+    known = _cards_by_name(conn, names, commander=True)
     return _letters(card.colours for card in known.values())
 
 
 def _cards_by_name(
-    conn: sqlite3.Connection, wanted: Dict[str, Optional[int]]
+    conn: sqlite3.Connection, wanted: Dict[str, Optional[int]], *, commander: bool = False
 ) -> Dict[str, "_Card"]:
     """The ``cards`` row for each normalized name: the row the summary linked
     (``card_id``) when it has that name, else every row whose name normalizes
     to it (another case, or both faces of a two-part card), colours joined."""
     if not wanted:
         return {}
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(cards)")}
+    cost = "mana_cost" if not commander and "mana_cost" in columns else "NULL"
+    fields = f"id, name, primary_type, color_identity, mana_value, {cost}"
     found: Dict[str, List[Tuple[Any, ...]]] = {}
     linked: Dict[str, Tuple[Any, ...]] = {}
     ids = {card_id: key for key, card_id in wanted.items() if card_id is not None}
     for placeholders, chunk in _chunks(ids):
         for card in conn.execute(
-            "SELECT id, name, primary_type, color_identity, mana_value FROM cards "
-            f"WHERE id IN ({placeholders})",
+            f"SELECT {fields} FROM cards " f"WHERE id IN ({placeholders})",
             chunk,
         ):
             key = ids.get(card[0])
@@ -898,7 +900,7 @@ def _cards_by_name(
             patterns.extend((escaped, escaped + " // %"))
         clause = " OR ".join("name LIKE ? ESCAPE '\\'" for _ in patterns)
         for card in conn.execute(
-            f"SELECT id, name, primary_type, color_identity, mana_value FROM cards WHERE {clause}",
+            f"SELECT {fields} FROM cards WHERE {clause}",
             patterns,
         ):
             key = deck_names.normalize_card(card[1])
@@ -915,7 +917,7 @@ def _cards_by_name(
 def _card(rows: Iterable[Tuple[Any, ...]]) -> "_Card":
     rows = list(rows)
     is_land = any(_is_land_type(row[2]) for row in rows)
-    colours = _letters(str(row[3] or "") for row in rows)
+    colours = _letters(deck_color_evidence(row[3], row[5]) or "" for row in rows)
     best = max(rows, key=lambda row: (row[2] is not None, row[4] is not None))
     mana_value = float(best[4]) if best[4] is not None else None
     return _Card(is_land, colours, CardInfo(str(best[2] or ""), mana_value))

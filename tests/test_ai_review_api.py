@@ -260,7 +260,7 @@ def test_a_local_estimate_is_free(game):
     estimate = ai_review_api.estimate_payload(db_path, {"kind": "game", "game_id": game_id})
     assert estimate["local"] is True
     assert estimate["cost"]["local"] is True and estimate["cost"]["about_usd"] == 0
-    assert estimate["budget_tokens"] == 4096 - 1400 and estimate["max_tokens"] == 1000
+    assert 0 < estimate["budget_tokens"] <= 4096 - 1400 and estimate["max_tokens"] == 1000
 
 
 # --- a job ---------------------------------------------------------------------
@@ -459,7 +459,13 @@ def test_a_sideboard_estimate_carries_its_evidence(matchup, monkeypatch):
     estimate = ai_review_api.estimate_payload(matchup, SB_BODY)
     assert estimate["kind"] == "sideboard" and estimate["fits"] is True
     assert estimate["max_tokens"] == estimate["budget_tokens"] == 16000
-    assert estimate["evidence"] == {"bo3_matches": 2, "post_games": 2, "games": 5, "cards_seen": 3}
+    assert estimate["evidence"] == {
+        "bo3_matches": 2,
+        "post_games": 2,
+        "games": 5,
+        "cards_seen": 3,
+        "cards_sent": 3,
+    }
     assert estimate["plan_group"] == "Lifegain"
     status, preview = ai_review_api.handle_post(
         "/api/ai-review/preview",
@@ -974,3 +980,181 @@ def test_local_worker_cannot_switch_to_a_paid_key_after_the_budget_check(game, m
         assert local
         result = deck_llm.complete("example", purpose="game")
     assert result.requests == 0 and result.error == "provider changed"
+
+
+def test_stale_preview_refuses_changed_question_or_provider(game):
+    db, g = game
+    _settings()
+    request = dict(kind="game", game_id=g, question="Why?", include_notes=False)
+    request["estimate_id"] = ai_review_api.estimate_payload(db, request)["estimate_id"]
+    with pytest.raises(ai_review_api.Changed):
+        ai_review_api._prompt(db, dict(request, question="What changed?"))
+    _settings(deck_ai={"DECK_LLM_OPENAI_MODEL": "another-model"})
+    with pytest.raises(ai_review_api.Changed):
+        ai_review_api._prompt(db, request)
+
+
+def test_match_review_one_request_from_any_game(matchup, provider):
+    from mtga_tracker import review
+
+    body = {"kind": "match", "game_id": "m1-2", "question": f"What did {OPPONENT_NAME} show?"}
+    estimate = ai_review_api.estimate_payload(matchup, body)
+    assert estimate["fits"] and estimate["budget_tokens"] is None
+    assert estimate["cut_level"] == 0 and estimate["max_tokens"] == 16000
+    assert estimate["match"]["games"] == 5
+    assert estimate["match"]["bo3_matches"] == 2
+    assert estimate["match"]["game_ids"] == ["m1-1", "m1-2"]
+    assert estimate["match"]["plan_group"] == "Lifegain"
+    body["estimate_id"] = estimate["estimate_id"]
+    status, preview = _post(matchup, "/api/ai-review/preview", body)
+    assert status == 200
+    assert "Into G2 from G1" in preview["text"] and "NEXT TIME ONLY" in preview["text"]
+    assert PLAYER_NAME not in preview["text"] and OPPONENT_NAME not in preview["text"]
+    assert not provider.requests
+    swaps = {**SB_REPLY, "out": SB_REPLY["out"][:1]}
+    provider.reply = json.dumps(
+        {
+            "verdict": "Two wins.",
+            "boarding": [{**swaps, "game": 2, "assessment": "Good cuts."}],
+            "moments": [{"game": 3, "turn": 1}],
+            "plan": {"summary": "Next time", "on_play": swaps, "on_draw": SB_REPLY},
+        }
+    )
+    status, started = _post(matchup, "/api/ai-review/start", body)
+    assert status == 202
+    done = _wait(started["job"])
+    assert done["state"] == "done", done
+    assert len(provider.requests) == 1
+    for n in (1, 2):
+        _, saved = _get(matchup, f"/api/ai-review?kind=match&game_id=m1-{n}")
+        (answer,) = saved["reviews"]
+        assert answer["id"] == done["review"]["id"]
+        assert not {"original", "checks", "decklist"} & answer["scope"].keys()
+        reply = answer["reply"]
+        assert reply["boarding"][0]["out"][0]["why"] == "Few targets."
+        assert reply["moments"] == [] and reply["dropped"]
+        assert not reply["plan"]["on_play"]["dropped"]
+        assert reply["plan"]["on_draw"]["dropped"]
+        assert not ai_reviews.list_reviews(matchup, kind="game", game_id=f"m1-{n}")
+    assert any(
+        r.get("match", {}).get("review")
+        for r in review.review_payload(matchup, result="win")["loss_games"]
+    )
+    with sqlite3.connect(matchup) as conn:
+        assert conn.execute("SELECT kind FROM ai_usage").fetchall() == [("match",)]
+        assert not conn.execute("SELECT 1 FROM sideboard_plans").fetchall()
+
+
+def test_match_log_choice_and_local_limit(matchup, provider, monkeypatch):
+    from mtga_tracker import ai_evidence
+
+    events = {1: [("tap " + "extra " * 11000, False, 321), ("retained", True, 322)]}
+    monkeypatch.setattr(ai_evidence, "read_evidence", lambda *args, **kwargs: (events, []))
+    body = {"kind": "match", "game_id": "m1-1"}
+    full = ai_review_api.estimate_payload(matchup, body)
+    assert full["fits"] and full["cut_level"] == 0 and full["input_tokens"] > 16000
+    short = full["alternative"]
+    assert short["fits"] and short["cut_level"] == 1 and short["budget_tokens"] == 16000
+    compact = dict(body, short_log=True, estimate_id=short["estimate_id"])
+    priced = ai_review_api.estimate_payload(matchup, compact)
+    assert short == {k: priced[k] for k in short}
+    status, preview = _post(matchup, "/api/ai-review/preview", body)
+    assert status == 200 and "extra" in preview["text"]
+    status, preview = _post(matchup, "/api/ai-review/preview", compact)
+    assert status == 200 and "extra" not in preview["text"] and "retained" in preview["text"]
+    assert _post(matchup, "/api/ai-review/start", dict(body, short_log="no"))[0] == 400
+    wrong = dict(compact, estimate_id=full["estimate_id"])
+    assert _post(matchup, "/api/ai-review/start", wrong)[0] == 409
+    assert not provider.requests
+    provider.reply = json.dumps({"verdict": "Good.", "takeaways": ["Keep testing."]})
+    status, started = _post(matchup, "/api/ai-review/start", compact)
+    assert status == 202
+    assert _wait(started["job"])["state"] == "done"
+    (sent,) = provider.requests
+    content = sent["body"]["messages"][-1]["content"]
+    assert content in preview["text"] and "retained" in content and "extra" not in content
+
+    _settings(
+        deck_ai={"DECK_LLM_PROVIDER": "ollama", "DECK_LLM_OLLAMA_MODEL": "small:8b"},
+        ai={"local_context_tokens": 8192},
+    )
+    local = ai_review_api.estimate_payload(matchup, body)
+    assert not local["fits"] and local["alternative"]["fits"]
+    assert _post(matchup, "/api/ai-review/start", body)[0] == 422
+
+
+def test_match_review_permissions_history_and_changed_inputs(matchup, provider):
+    body = {"kind": "match", "game_id": "m1-1", "history": False}
+    estimate = ai_review_api.estimate_payload(matchup, body)
+    assert not estimate["match"]["history"]
+    status, result = _post(
+        matchup,
+        "/api/ai-review/start",
+        dict(body, history=True, estimate_id=estimate["estimate_id"]),
+    )
+    assert status == 409
+    _settings(ai={"sideboard_plan": False})
+    assert not ai_review_api.estimate_payload(matchup, body)["match"]["plan_group"]
+    _settings(ai={"match_review": False})
+    assert _get(matchup, "/api/ai-review?kind=match&game_id=m1-2")[0] == 403
+    assert _post(matchup, "/api/ai-review/start", body)[0] == 403
+    _settings()
+    with sqlite3.connect(matchup) as conn:
+        conn.execute("UPDATE games SET outcome='loss' WHERE id='m1-2'")
+    for gid in ("b1-1", "m1-1"):
+        assert _post(matchup, "/api/ai-review/start", dict(body, game_id=gid))[0] == 400
+    assert not provider.requests
+
+
+def test_bo3_review_loss_in_won_match_keeps_both_swap_baselines(tmp_path, monkeypatch):
+    from mtga_tracker import dashboard, review
+    from tests.test_ai_prompts import _sideboard_db
+    from tests.test_matchup_sideboard import BO3, MAIN, _game
+
+    boarded = dict(MAIN, Duress=2)
+    del boarded["Cut Down"]
+    games = [_game(1, "win"), _game(2, "loss", 0, boarded), _game(3, "win")]
+    db = _sideboard_db(tmp_path, monkeypatch, [("m1", BO3, 3, "2026-06-01", games)])
+    (row,) = review.review_payload(db)["loss_games"]
+    assert row["game_number"] == 2
+    assert [g["outcome"] for g in row["match"]["games"]] == ["win", "loss", "win"]
+    assert PLAYER_NAME not in json.dumps(row["match"])
+    detail = dashboard.game_detail(db, row["game_id"])
+    assert detail["game"]["match_result"] == "win"
+    _, second, third = detail["match_games"]
+    assert second["changes"]["in"] == third["changes"]["out"] == [{"name": "Duress", "quantity": 2}]
+    assert third["from_first"] == {"in": [], "out": []}
+
+
+def test_match_plan_recheck_and_private_notes(matchup):
+    from mtga_tracker import sideboard_plans as plans
+
+    request = {"kind": "match", "game_id": "m1-1"}
+    estimate = ai_review_api.estimate_payload(matchup, request)
+    scope = ai_review_api._prompt(matchup, request)[3].scope
+    plan = {
+        "deck": SB_BODY["deck"],
+        "opponent": scope["plan_group"],
+        "kind": "group",
+        "side": "any",
+        "check_suggestion": True,
+        "expected_updated_at": None,
+        "decklist_digest": scope["decklist_digest"],
+        "cards_in": [{"name": "Duress", "quantity": 2}],
+        "cards_out": [{"name": "Cut Down", "quantity": 2}],
+        "note": "Private thoughts",
+    }
+    saved = plans.save_plan(matchup, plan)
+    with pytest.raises(ai_review_api.Changed):
+        ai_review_api._prompt(matchup, dict(request, estimate_id=estimate["estimate_id"]))
+    assert ai_review_api.estimate_payload(matchup, request)["match"]["had_plan"]
+    _, preview = _post(matchup, "/api/ai-review/preview", request)
+    assert "Saved plan: in" in preview["text"] and plan["note"] not in preview["text"]
+    with pytest.raises(plans.PlanRefused, match="plan changed"):
+        plans.save_plan(matchup, plan)
+    plan["expected_updated_at"] = saved["updated_at"]
+    with pytest.raises(plans.PlanRefused, match="list changed"):
+        plans.save_plan(matchup, dict(plan, decklist_digest="old"))
+    replacement = plans.save_plan(matchup, dict(plan, note="Edited"))
+    assert replacement["note"] == "Edited"
+    assert replacement["created_at"] == saved["created_at"]

@@ -18,7 +18,7 @@ describe('formatCost', () => {
     expect(formatCost(0.021, { atMost: 0.07 })).toBe('about 2¢, at most 7¢');
     expect(formatCost(0.0007, { atMost: 0.0009 })).toBe('under 0.1¢, at most 0.1¢');
     expect(formatCost(0.003, { atMost: null })).toBe('about 0.3¢');
-    expect(formatCost(0, { local: true })).toBe('Free, runs on this computer');
+    expect(formatCost(0, { local: true })).toBe('Local provider · no hosted fee tracked');
     expect(formatCost(0.004, { freeTier: true })).toBe('about 0.4¢ (free if your Google key has no billing)');
   });
 
@@ -47,7 +47,7 @@ describe('the month total', () => {
     expect(usageTotal({ requests: 3, by_kind: { deck_name: 3 }, cost_usd: null, local: 3 })).toBe('Free');
     expect(usageTotal({ requests: 3, by_kind: { deck_name: 3 }, cost_usd: null, unpriced: 3 })).toBe('No price found');
     expect(usageSummary({ requests: 3, by_kind: { deck_name: 3 }, cost_usd: null, unpriced: 2, local: 1 })).toBe(
-      '3 requests: 3 deck names (1 on this computer, 2 without a price)',
+      '3 requests: 3 deck names (1 local request, 2 without a price)',
     );
   });
 

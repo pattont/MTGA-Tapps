@@ -881,7 +881,7 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
         createdAt: review.created_at,
         earlierNote: plan?.note ?? null,
       });
-      keepSaved(await saveSideboardPlan(body));
+      keepSaved(await saveSideboardPlan({...body,check_suggestion:true}));
       setEditing(false);
     } catch (reason) {
       setUseError(reason instanceof Error ? reason.message : 'Saving failed');

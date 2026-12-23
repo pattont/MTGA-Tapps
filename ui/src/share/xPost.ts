@@ -2,7 +2,8 @@
  * A post for X: its weighted length, the lines the dialog adds under your
  * text (a YouTube link, the product line, the hashtag) and the composer link.
  */
-import { PRODUCT_DOMAIN, X_HANDLE } from '../branding';
+import { PRODUCT_DOMAIN, PRODUCT_NAME, X_HANDLE } from '../branding';
+import type { PostTab } from './sharePrefs';
 import { findLinks } from './links';
 
 export const HASHTAG = '#MTGArena';
@@ -31,7 +32,7 @@ const NARROW: ReadonlyArray<[number, number]> = [
   [8242, 8247],
 ];
 
-function graphemes(value: string): string[] {
+export function graphemes(value: string): string[] {
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
     const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
     return Array.from(segmenter.segment(value), (part) => part.segment);
@@ -72,7 +73,10 @@ export function validLink(value: string): string {
 
 export const linkLine = (url: string) => `Full game: ${url}`;
 
+const BRAND_LINE = `Tracked with ${PRODUCT_NAME} · ${PRODUCT_DOMAIN}`;
+
 export interface PostOptions {
+  destination?: PostTab;
   /** A YouTube (or any) link; '' for none. */
   link: string;
   brandLine: boolean;
@@ -80,7 +84,8 @@ export interface PostOptions {
 }
 
 function extras(options: PostOptions): string[] {
-  return [options.brandLine ? X_BRAND_LINE : null, options.hashtag ? HASHTAG : null].filter((line): line is string => !!line);
+  const brand = !options.destination || options.destination === 'x' ? X_BRAND_LINE : BRAND_LINE;
+  return [options.brandLine ? brand : null, options.hashtag ? HASHTAG : null].filter((line): line is string => !!line);
 }
 
 /** Your text, then the link line, then the product line and hashtag. */
@@ -95,7 +100,7 @@ export function composePost(core: string, options: PostOptions): string {
 /** The text without the lines the dialog added (any of them, on or off). */
 export function postCore(text: string, link: string): string {
   const lines = text.replace(/\s+$/, '').split('\n');
-  while (lines.length && [HASHTAG, X_BRAND_LINE, ''].includes(lines[lines.length - 1].trim())) lines.pop();
+  while (lines.length && [HASHTAG, X_BRAND_LINE, BRAND_LINE, ''].includes(lines[lines.length - 1].trim())) lines.pop();
   const body = lines.join('\n');
   if (!link) return body;
   return body

@@ -1790,7 +1790,10 @@ class RecordedBuilder:
                 for obj, card in self.card_of.items()
                 if card and self.owner_of.get(obj) == seat
             }
-            info["colors"] = seat_colors(self.cards.cards.get(key) for key in sorted(keys))
+            info["colors"] = seat_colors(
+                (self.cards.cards.get(key) for key in sorted(keys)),
+                commander=bool(info.get("commanders")),
+            )
 
 
 def build_recorded(rows: Dict[str, Any]) -> Dict[str, Any]:

@@ -159,8 +159,8 @@ describe('the Wins list', () => {
     await waitFor(() => expect(server.posts[0]).toEqual({ path: '/api/game/reasons', body: { game_id: 'w1', reason: 'Played well', on: true } }));
     // Kept on Worth a look with Undo, like To review keeps a loss.
     expect(within(card('Azorius Lifegain')).getByText('Saved. Moves to Reviewed.')).toBeInTheDocument();
-    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: 'Your own reason' }));
-    expect(screen.getByText('a reason you add once shows on every win')).toBeInTheDocument();
+    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: 'Add win reason' }));
+    expect(screen.getByText('Available for wins only.')).toBeInTheDocument();
     await user.type(within(card('Mono-Red Aggro')).getByRole('combobox'), 'Read their hand{Enter}');
     await waitFor(() =>
       expect(server.posts.slice(1).map((post) => post.body)).toEqual([

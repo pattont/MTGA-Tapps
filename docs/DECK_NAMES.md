@@ -40,9 +40,12 @@ and a read-only report on one history.
 The evidence is the opponent's nonland cards seen over every game of the match:
 each `game_card_summary` row of theirs (cards played, and cards milled, discarded or
 exiled in view), each name once, copies not counted. Lands and "Card #N" rows are
-left out. Their colours are the colour identity of those cards in the `cards` table;
-a card of unknown colour adds none. Card names are compared lower case, front face
-only.
+left out. Tapps starts with each card’s colour identity and removes colours
+that appear only as hybrid mana options in its cost. Skyward Spider costs
+`{W/U}{W/U}`, so it can fit a mono-white or mono-blue deck. It still counts
+as a creature for matching, and other cards determine the deck colours.
+An unknown identity adds no colours. Card names are compared lower case,
+front face only.
 
 With **fewer than three nonland cards** there is no name, and the colour name stays.
 
@@ -127,7 +130,9 @@ and the matchup records add up. During a game the live pages try the commander (
 name, then the guess from your own Deck AI-named history, then a role or makeup
 name, then the colours, and rename rules apply to those names too (the rules are kept
 in memory, so a poll makes no query). Live naming uses the current game's cards only;
-the stored name uses every game of the match.
+the stored name uses every game of the match. Once the opponent has shown
+colours, a guess from past games with a recognised colour combination must
+match the colours shown so far.
 
 ### Types, and Deck AI's vocabulary
 
@@ -253,7 +258,10 @@ one over 30 characters or one with a character that does not print is refused.
   the game page or the yellow pencil beside the opponent's deck in the desktop
   [post-game review](REVIEW.md#post-game-review). Saving sets the name on the
   opponent's row of every game of the match with source `user`, shown before
-  every other name. On the game page, **Use the automatic name again**
+  every other name. Game Detail shows the corrected mana symbols and opens the
+  editor with those colors selected. A **4c** name does not specify which four
+  colors, so the editor uses the colors seen in the game. The correction leaves
+  recorded cards and color statistics unchanged. On the game page, **Use the automatic name again**
   clears it and names the match again at once with the file in use (with no file, the
   next history pass names it). `POST /api/game/deck-name` `{game_id, colors, type}` or
   `{game_id, reset: true}`: 400 for bad colours or type and for Brawl or Limited games,

@@ -79,7 +79,7 @@ export function unseenCount(state: Pick<OverlayState, 'unseen'>): number {
 export function libraryNotice(state: Pick<OverlayState, 'unseen' | 'log_gap'>): string | null {
   const unseen = unseenCount(state);
   if (unseen > 0) {
-    return `${unseen} card${unseen === 1 ? '' : 's'} left your library and Arena's log didn't name ${unseen === 1 ? 'it' : 'them'}. Counts show the most that can be left.`;
+    return `${unseen} ${unseen === 1 ? 'card is' : 'cards are'} unaccounted for. ≤3 means up to 3 copies remain.`;
   }
   if (state.log_gap) return "Arena's log skipped a large move. Counts may be out of date until your next draw.";
   return null;

@@ -10,7 +10,7 @@ export interface DeckRoute {
 export interface GameRoute {
   id: string;
   returnHash: string;
-  /** A section to open at: the Timeline, or AI Coach & Notes (back from a bookmark's replay). */
+  /** A section to open at: the Timeline, or AI Coach and Review (back from a bookmark's replay). */
   focusId: GameFocus | null;
   /** `?share=1`: the page opens with its Share dialog open. */
   share?: true;
@@ -414,6 +414,7 @@ export interface ReplayRoute {
   exportSpeed?: PlaybackSpeed;
   /** `&anon=1` with `export`: the export dialog starts with Hide opponent's name ticked. */
   exportHide?: true;
+  exportClip?: true;
   /** `&name=<base>` with `export`: the file's base name the Share dialog shows (made safe where it is used). */
   exportName?: string;
 }
@@ -435,6 +436,7 @@ export function replayRouteHash(
     returnHash?: string | null;
     exportSpeed?: PlaybackSpeed | null;
     exportHide?: boolean;
+    exportClip?: boolean;
     exportName?: string | null;
   } = {},
 ): string {
@@ -459,6 +461,7 @@ export function replayRouteHash(
   }
   if (options.exportSpeed && EXPORT_SPEEDS.includes(options.exportSpeed)) {
     params.set('export', String(options.exportSpeed));
+    if (options.exportClip) params.set('clip', '1');
     if (options.exportHide) params.set('anon', '1');
     if (options.exportName) params.set('name', options.exportName);
   }
@@ -503,6 +506,7 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
   const exportParts = exportSpeed
     ? {
         exportSpeed,
+        ...(params.get('clip') === '1' ? { exportClip: true as const } : {}),
         ...(params.get('anon') === '1' ? { exportHide: true as const } : {}),
         ...(exportName ? { exportName } : {}),
       }

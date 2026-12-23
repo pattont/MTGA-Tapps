@@ -46,6 +46,7 @@ export interface ReviewPeriod {
 }
 
 export interface ReviewLoss {
+  match?: {result:string|null; games:{number:number|null;outcome:string|null}[]; review:boolean};
   game_id: string;
   started_at: string;
   deck: string;
@@ -278,8 +279,7 @@ export interface OwnReasonAnswer {
 }
 
 /**
- * Add a reason on a side: a new one of your own (shown there, off on the other
- * side), one already on the list switched on there again, or a deleted
+ * Add a reason on a side: a new one of your own for this outcome, one already on the list switched on there again, or a deleted
  * built-in reason of the side brought back.
  */
 export function addOwnReason(label: string, side: ReviewSide = 'loss'): Promise<OwnReasonAnswer> {
@@ -314,7 +314,7 @@ export interface ReasonList {
   /** False until the tracker has updated the database: the list can be read, not changed. */
   editable: boolean;
   reasons: ReasonEntry[];
-  /** How many reasons of your own there are, of `max_own`. */
+  /** Total across both lists. The limit applies independently to each list. */
   own: number;
   max_own: number;
   max_label: number;

@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react';
-import { Check, NotebookPen, Plus } from 'lucide-react';
+import { Check, NotebookPen } from 'lucide-react';
 import { NOTE_MAX } from '../../ai/coachNote';
 import { DeckModal } from '../../components/DeckModal';
-import { OwnReasonPicker, ReasonChips } from '../../review/ReasonChips';
+import { AddReasonButton, OwnReasonPicker, ReasonChips } from '../../review/ReasonChips';
 import { offeredChips, toggledReasons } from '../../review/reviewModel';
 import { readGameNotes, saveGameNotes, type GameNotes } from '../gameNotes';
 
@@ -118,9 +118,7 @@ function GameNotesForm({ saved, onSaved, onClose, saving, setSaving }: {
             <ReasonChips chips={chips} labelledBy={question} onToggle={toggle} small />
             <div className="review-actions">
               {!picking && (
-                <button className="review-chip review-chip-small review-chip-add" type="button" onClick={() => setPicking(true)}>
-                  <Plus aria-hidden="true" /> Your own reason
-                </button>
+                <AddReasonButton wins={side === 'win'} small onClick={() => setPicking(true)} />
               )}
               <button className={`review-chip review-chip-small review-chip-nothing${nothing ? ' review-chip-on' : ''}`}
                 aria-pressed={nothing} type="button" onClick={() => setDraft({ ...draft, nothing: !nothing })}>

@@ -148,6 +148,25 @@ def test_deck_only_correction_uses_shown_name_and_changes_one_match(tmp_path):
     assert "My Spells" in post_game_review.type_suggestions(db, "standard")
 
 
+def test_color_only_edit_round_trips_between_post_game_and_game_detail(tmp_path, monkeypatch):
+    db = _db(tmp_path, [_g("a", TIME, opp="Azorius Auras")])
+    monkeypatch.setattr(dashboard, "_opponent_color_letters", lambda *args: "WU")
+    game = post_game_review.load(db, "a")
+    assert game.opponent.colors == "WU"
+    post_game_review.save(db, game, game.picked, game.note, ("W", "Auras"))
+    opponent = dashboard.game_detail(db, "a")["opponent"]
+    assert opponent["deck_label"] == "Mono-White Auras"
+    assert (opponent["colors"], opponent["color_label"]) == ("W", "Mono-White")
+    assert post_game_review.load(db, "a").opponent.colors == "W"
+
+    deck_name_edits.set_game_name(db, "a", "", "Auras")
+    opponent = dashboard.game_detail(db, "a")["opponent"]
+    assert (opponent["colors"], opponent["color_label"]) == ("C", "Colorless")
+    assert post_game_review.load(db, "a").opponent.colors == "C"
+    deck_name_edits.reset_game_name(db, "a")
+    assert dashboard.game_detail(db, "a")["opponent"]["colors"] == "WU"
+
+
 def test_deck_edit_protects_a_newer_manual_correction_but_allows_a_note(tmp_path):
     db = _db(tmp_path, [_g("a", TIME)])
     game = post_game_review.load(db, "a")
@@ -218,3 +237,132 @@ def test_switch_is_local_persistent_and_independent_of_overlay(tmp_path):
     assert _request(db, "GET", "/api/settings")[1]["post_game_review"] is False
     assert _request(db, "POST", url, {"enabled": True})[0] == 200
     assert settings.read_settings_section("overlay") == {"enabled": False}
+
+
+def test_scoreboard_reopens_only_the_current_finished_game_and_refreshes_its_name(
+    tmp_path, monkeypatch
+):
+    import json
+    from types import SimpleNamespace
+
+    from mtga_tracker import live_api
+    from mtga_tracker.analytics import AnalyticsStore
+
+    db = _db(tmp_path, [_g("a", TIME, "win", opp="Azorius Enchantments")])
+    snapshot = {"session_id": "s", "game_id": "a", "format": "Ladder", "opponent_colors": "WU"}
+    with sqlite3.connect(db) as conn:
+        AnalyticsStore(db)._upsert_live_status(
+            conn,
+            {
+                "session_id": "s",
+                "updated_at": datetime.now().isoformat(),
+                "in_game": 0,
+                "last_game_json": json.dumps(snapshot),
+            },
+        )
+    path = "/api/live/review"
+    assert _request(db, "POST", path, {"game_id": "a"})[0] == 409
+    assert "review_game_id" not in _request(db, "GET", "/api/live")[1]
+    calls = []
+    control = SimpleNamespace(reopen_review_callback=calls.append)
+    monkeypatch.setattr(dashboard.DashboardHandler, "tracker_control", control, raising=False)
+    body = _request(db, "GET", "/api/live")[1]
+    assert body["review_game_id"] == "a"
+    assert body["now"]["opponent_deck"] == "Azorius Enchantments"
+    assert "review_game_id" not in _request(db, "GET", "/api/live?events=0")[1]
+    assert _request(db, "POST", path, {})[0] == 400
+    assert _request(db, "POST", path, {"game_id": "a"}, {"Origin": "https://example.org"})[0] == 403
+    assert _request(db, "POST", path, {"game_id": "other"})[0] == 409
+    assert not calls
+    assert _request(db, "POST", path, {"game_id": "a"})[0] == 202
+    assert calls == ["a"]
+    game = post_game_review.load(db, "a")
+    post_game_review.save(db, game, game.picked, "", ("W", "Auras"))
+    now = _request(db, "GET", "/api/live")[1]["now"]
+    assert now["opponent_deck"] == "Mono-White Auras" and now["opponent_colors"] == "W"
+    assert now["color_record"] is None or now["color_record"]["label"] == "Mono-White"
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE live_status SET in_game=1, game_id='new'")
+    assert _request(db, "POST", path, {"game_id": "a"})[0] == 409
+    assert calls == ["a"]
+    live_api.reset_poll_connections()
+
+
+def test_series_requires_same_bo3_match_opponent_and_decided_games(tmp_path):
+    db = _db(
+        tmp_path,
+        [
+            _g("a", TIME, match="series", best_of=3),
+            _g("b", TIME, match="series", number=2, outcome="win"),
+            _g("c", TIME, match="series", number=3),
+            _g("d", TIME, match="other", best_of=3),
+            _g("e", TIME, match="single"),
+            _g("f", TIME, match="single", number=2),
+        ],
+    )
+
+    def ids(key):
+        return [g.game_id for g in post_game_review.series(db, post_game_review.load(db, key))]
+
+    assert ids("c") == ["a", "b", "c"]
+    assert ids("d") == ["d"]
+    assert ids("f") == ["f"]
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE participants SET display_name='Other' WHERE id='o-a'")
+        conn.execute("UPDATE games SET outcome='draw' WHERE id='b'")
+    assert ids("c") == ["c"]
+
+
+def test_series_save_rolls_back_all_tabs_on_conflicting_note(tmp_path):
+    db = _db(
+        tmp_path,
+        [
+            _g("a", TIME, match="series", best_of=3),
+            _g("b", TIME, match="series", number=2, outcome="win"),
+        ],
+    )
+    a, b = post_game_review.series(db, post_game_review.load(db, "b"))
+    post_game_review.save(db, b, b.picked, "Dashboard edit")
+    with pytest.raises(ValueError, match="Game 2.*changed elsewhere"):
+        post_game_review.save_all(
+            db,
+            (
+                post_game_review.Edit(a, frozenset({"Bad keep"}), "First"),
+                post_game_review.Edit(b, b.picked, "Second"),
+            ),
+        )
+    assert post_game_review.load(db, "a") == a
+    assert post_game_review.load(db, "b").note == "Dashboard edit"
+
+
+def test_same_match_start_notifies_review_with_saved_match_id():
+    from mtga_tracker.state import ContinuingMatch
+
+    tracker = make_tracker()
+    events = []
+    tracker.review_callback = events.append
+    tracker.game_state.arena_match_id = "series"
+    tracker.game_state.match_type = "best_of_3"
+    tracker.game_state.game_number = 1
+    match_id = tracker._current_match_id()
+    tracker._prepare_next_match_game()
+    tracker._reset_new_game_tracking(opening_mulligan_prompt_seen=True)
+    assert events == [ContinuingMatch(match_id)]
+    tracker._reset_new_game_tracking(opening_mulligan_prompt_seen=True)
+    assert events[-1] is None
+
+
+def test_review_sleeves_are_local_and_independent_of_prompt(tmp_path):
+    db = _db(tmp_path, [])
+    url = "/api/settings/post-game-review"
+    settings.save_post_game_review(False)
+    assert settings.review_label_colors() == ("#91b6ff", "#ff8da2")
+    data = {"sleeves": ["forest", "gold"]}
+    assert _request(db, "POST", url, data, {"Origin": "https://example.org"})[0] == 403
+    assert _request(db, "POST", url, data)[0] == 200
+    for invalid in (["red", "navy"], ["gold"], [{}, "forest"], None):
+        assert _request(db, "POST", url, {"sleeves": invalid})[0] == 400
+    assert settings.review_label_colors() == ("#86d59e", "#edc662")
+    assert not settings.post_game_review_enabled()
+    settings.merge_settings_section("review", {"sleeves": "bad"})
+    assert settings.review_label_colors() == ("#91b6ff", "#ff8da2")

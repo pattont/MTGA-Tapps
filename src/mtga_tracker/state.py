@@ -1,7 +1,22 @@
 """Mutable tracker state and event models."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Union
+
+
+class ContinuingMatch(NamedTuple):
+    """A new game starts in this same Best-of-3 match."""
+
+    match_id: str
+
+
+class Sideboarding(NamedTuple):
+    """Arena has opened its deck editor for the next game."""
+
+    game_id: str
+
+
+ReviewEvent = Optional[Union[str, ContinuingMatch, Sideboarding]]
 
 
 class CardEvent:
@@ -312,6 +327,7 @@ class GameState:
         #: or a finalMatchResult) — distinguishes "game over, match continues"
         #: from "match over" for Bo3.
         self.arena_match_over = False
+        self.sideboarding = False
         self.player_display_name: Optional[str] = None
         self.opponent_display_name: Optional[str] = None
         self.player_deck_name: Optional[str] = None

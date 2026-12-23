@@ -52,21 +52,29 @@ describe('game report pages: the AI Coach answer', () => {
     expect(pages[1]).toContain('AI Coach');
     expect(pages[2]).toContain('Turn by Turn');
     const page = pages[1];
+    expect(page).not.toContain('Medium confidence');
     for (const text of [
       'AIAn AI opinion from the game log, gpt-6-luna, 1 Dec 2026',
-      'An opinion written from the game log, not a ruling',
       'THE SHORT VERSIONA clean race: the burn spell on turn 6 closed it before Garruk mattered.',
-      'Medium confidence  ·  2 key moments',
+      '2 key moments',
       'YOU WROTEShould I have kept the two-lander?THE ANSWERYes. Two lands and two cheap spells on the play is a keep.',
-      'Key Moments2 moments, in turn order',
+      'Key Moments',
       'T31.  Strike on the ElvesGOODYou spent the burn spell on a mana creature.',
       'T42.  Pierce on GarrukMISTAKESpell Pierce countered the planeswalker.Try: Hold it one more turn when they have spare mana.',
       'TAKE AWAY1Burn the mana creature early.2Count their open mana before a soft counter.',
-      "WHAT IT COULD NOT SEEThe log does not show the opponent's hand on turn 4.The opponent's hand and library order.",
-      'Left out of this answer: a moment at turn 9 (the game had 6 turns).',
+      "REVIEW NOTESThe log does not show the opponent's hand on turn 4.",
+      'Omitted from the review\n• a moment at turn 9 (the game had 6 turns)',
     ]) {
       expect(page).toContain(text);
     }
+  });
+
+  it('keeps the omission reason without an empty moments section', () => {
+    const review = savedReview();
+    review.reply!.moments = [];
+    const [, page] = pagesOf({ theme: 'dark', hideOpponentName: true, review });
+    expect(page).toContain('Omitted from the review');
+    expect(page).not.toMatch(/Key Moments|no turning moments|not a ruling/iu);
   });
 
   it('says whose turn a moment was when the log has its turn header', () => {
@@ -76,10 +84,11 @@ describe('game report pages: the AI Coach answer', () => {
     expect(page).toContain('T4their turn2.  Pierce on Garruk');
   });
 
-  it('prints a plain answer as written, with the question and the limits', () => {
+  it('prints a plain answer as written, with the question and no boilerplate', () => {
     const review = savedReview({ status: 'plain', reply: null, text: 'You won the race.\n\nTurn 4 was the risk.' });
     const [, page] = pagesOf({ theme: 'light', hideOpponentName: true, review });
-    expect(page).toContain('YOU WROTEShould I have kept the two-lander?THE ANSWER, AS WRITTENYou won the race.Turn 4 was the risk.WHAT IT COULD NOT SEE');
+    expect(page).toContain('YOU WROTEShould I have kept the two-lander?THE ANSWER, AS WRITTENYou won the race.Turn 4 was the risk.');
+    expect(page).not.toContain('REVIEW NOTES');
     expect(page).not.toContain('THE SHORT VERSION');
   });
 

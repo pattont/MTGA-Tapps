@@ -603,10 +603,10 @@ export function AppShell({
             >
               {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             </button>
+            <FeedbackButton pageName={pageName} build={build} />
             <a aria-label="Stream Kit" className="topbar-icon-link" href={STREAM_KIT_ROUTE_HASH} title="Stream Kit">
               <Radio aria-hidden="true" />
             </a>
-            <FeedbackButton pageName={pageName} build={build} />
             <a aria-label="Settings" className="topbar-icon-link" href="#/settings" title="Settings">
               <Settings aria-hidden="true" />
             </a>

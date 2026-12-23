@@ -5,10 +5,10 @@
 }
 
 .feedback-dialog .deck-manager-modal-heading { margin-bottom: 16px; }
-.feedback-dialog :is(a, button):focus-visible { outline: 2px solid var(--reason-border); outline-offset: 3px; }
+.feedback-dialog :is(a, button):focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .feedback-options { display: grid; gap: 12px; }
 .feedback-option {
-  --tone: var(--reason-text);
+  --tone: var(--gold-strong);
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -102,16 +102,16 @@
   gap: 8px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--reason-border) 10%, var(--panel));
-  border: 1px solid color-mix(in srgb, var(--reason-border) 60%, var(--border));
-  color: var(--reason-text);
+  background: color-mix(in srgb, var(--gold) 10%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--gold) 60%, var(--border));
+  color: var(--gold-strong);
   font-size: 0.88rem;
   font-weight: 700;
   text-decoration: none;
 }
 .feedback-star a:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--reason-border) 18%, var(--panel));
-  border-color: var(--reason-border);
+  background: color-mix(in srgb, var(--gold) 18%, var(--panel));
+  border-color: var(--gold);
 }
 .feedback-star a:is(:hover, :focus-visible) svg:first-child { fill: currentColor; }
 @media (max-width: 480px) {

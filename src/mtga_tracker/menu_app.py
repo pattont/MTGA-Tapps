@@ -154,6 +154,7 @@ def _set_tray_tooltip(tray: QSystemTrayIcon) -> None:
 
 class AppSignals(QObject):
     review_game = pyqtSignal(object)
+    reopen_review = pyqtSignal(str)
     log_text = pyqtSignal(str)
     status_changed = pyqtSignal(str)
     overlay_changed = pyqtSignal(dict)
@@ -312,6 +313,7 @@ class MenuBarController(QObject):
             output_stream=self.log_stream,
             status_callback=self.signals.status_changed.emit,
             review_callback=self.signals.review_game.emit,
+            reopen_review_callback=self.signals.reopen_review.emit,
             use_colors=True,
             update_flags=_update_flags(args),
         )
@@ -319,6 +321,7 @@ class MenuBarController(QObject):
             self.launcher.db_path, self.app_icon, self.open_dashboard
         )
         self.signals.review_game.connect(self.review_prompts.game_changed)
+        self.signals.reopen_review.connect(self.review_prompts.reopen)
         self._shutting_down = False
         self._update_state: Optional[str] = None
         self._last_update_status: dict = {}

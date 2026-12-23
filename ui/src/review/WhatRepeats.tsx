@@ -258,7 +258,7 @@ function TopDeck({
       <span className="review-top-opp-sub">
         {gamesWord(top.count, wins)}
         {top.before !== null && before ? `, ${top.before} in ${before}` : ''} ·{' '}
-        <a className="review-link review-link-gold" href={matchupHref(top.opponent_deck)}>
+        <a className="review-link review-link-primary" href={matchupHref(top.opponent_deck)}>
           Open matchup
         </a>
       </span>

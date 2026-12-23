@@ -8,7 +8,7 @@ import ShareDialog from './ShareDialog';
 
 // The report itself is never made here: the loader is a mock (share/pdf has its own tests).
 vi.mock('./pdfLoader', () => ({ downloadGameReport: vi.fn() }));
-import { SHARE_PREF_KEYS } from './sharePrefs';
+import { DESTINATIONS, saveDestination, SHARE_PREF_KEYS } from './sharePrefs';
 
 // Invented players: never real names.
 const OPPONENT = 'Quillfeather';
@@ -153,14 +153,83 @@ describe('ShareDialog', () => {
     await screen.findByText('suggested');
   });
 
+  it('groups social tabs before YouTube and PDF, with Threads opt-in', async () => {
+    await open();
+    expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(['X', 'Bluesky', 'Instagram', 'YouTube', 'PDF']);
+  });
+
+  it('keeps a single chosen social tab first, followed by YouTube and PDF', async () => {
+    saveDestination('x', false);
+    saveDestination('instagram', false);
+    await open();
+    expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(['Bluesky', 'YouTube', 'PDF']);
+    expect(screen.getByRole('tab', { name: 'Bluesky' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('opens PDF alone without reading the replay when every social option is off', async () => {
+    const fetchMock = stubFetch();
+    DESTINATIONS.forEach((id) => saveDestination(id, false));
+    await open();
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getByRole('tabpanel', { name: 'PDF' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+    expect(replayCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it('keeps separate drafts, skips hidden tabs and removes identifying edits on inactive tabs', async () => {
+    const fetchMock = stubFetch();
+    saveDestination('x', false);
+    saveDestination('youtube', false);
+    saveDestination('threads', true);
+    await open();
+    expect(replayCalls(fetchMock)).toHaveLength(0);
+    const sky = screen.getByRole('tab', { name: 'Bluesky' });
+    expect(sky).toHaveAttribute('aria-selected', 'true');
+    expect(postBox().value).not.toContain('@tappstracker');
+    const hide = screen.getByRole('switch', { name: /^Hide opponent/ });
+    fireEvent.click(hide);
+    expect(postBox().value).toContain(OPPONENT);
+    const edit = `GG & thanks, ${OPPONENT}! 👩‍💻`;
+    fireEvent.change(postBox(), { target: { value: edit } });
+    const skyUrl = screen.getByRole('link', { name: 'Open Bluesky' }).getAttribute('href');
+    expect(skyUrl).toMatch(/^https:\/\/bsky\.app\/intent\/compose\?text=/);
+    expect(decoded(skyUrl)).toBe(edit);
+    expect(screen.getByText(`${edit.indexOf('👩') + 1} / 300`)).toBeVisible();
+    fireEvent.keyDown(sky, { key: 'ArrowRight' });
+    const threadsTab = screen.getByRole('tab', { name: 'Threads' });
+    expect(threadsTab).toHaveFocus();
+    fireEvent.keyDown(threadsTab, { key: 'ArrowRight' });
+    const caption = screen.getByRole('textbox', { name: 'Caption' });
+    expect(caption).not.toHaveValue(edit);
+    fireEvent.change(caption, { target: { value: 'Clip caption' } });
+    expect(screen.getByRole('button', { name: 'Copy caption' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/');
+    fireEvent.click(hide);
+    expect(caption).toHaveValue('Clip caption');
+    expect(screen.getByRole('link', { name: 'Export clip' }).getAttribute('href')).toContain('export=1&clip=1&anon=1&name=');
+    fireEvent.click(sky);
+    expect(postBox().value).not.toContain(OPPONENT);
+    fireEvent.click(threadsTab);
+    fireEvent.change(postBox(), { target: { value: 'Try this #MTGArena & win' } });
+    const threads = screen.getByRole('link', { name: 'Open Threads' }).getAttribute('href');
+    expect(threads).toMatch(/^https:\/\/www\.threads\.com\/intent\/post\?text=/);
+    expect(decoded(threads)).toBe(postBox().value);
+    fireEvent.change(postBox(), { target: { value: 'w'.repeat(501) } });
+    expect(screen.getByRole('alert')).toHaveTextContent('500-character limit');
+  });
+
   it('moves between tabs with the arrow keys, Home and End', async () => {
     await open();
     const x = screen.getByRole('tab', { name: 'X' });
     x.focus();
     fireEvent.keyDown(x, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Bluesky' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'PDF' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
     expect(screen.getByRole('tab', { name: 'YouTube' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'YouTube' })).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'PDF' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(x).toHaveAttribute('aria-selected', 'true');
@@ -289,6 +358,8 @@ describe('ShareDialog', () => {
     await open();
     fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
     const preview = screen.getByRole('img', { name: /Preview of the dark report/ });
+    const download = screen.getByRole('button', { name: 'Download PDF' });
+    expect(preview.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(preview).toHaveTextContent('Gearwright Artifacts');
     expect(preview).toHaveTextContent('Opponent · Temur Battlecrier');
     expect(preview).not.toHaveTextContent(OPPONENT);
@@ -379,12 +450,12 @@ describe('ShareDialog', () => {
     expect(screen.getByRole('img', { name: /Preview/ })).toHaveTextContent('Opponent conceded or disconnected');
   });
 
-  it('puts the three tabs first, with Hide opponent\'s name under them', async () => {
+  it('puts the tabs first, with Hide opponent\'s name under them', async () => {
     await open();
     const tabs = screen.getByRole('tablist', { name: 'Share to' });
     const hide = screen.getByRole('switch', { name: /^Hide opponent's name/ });
     expect(tabs.compareDocumentPosition(hide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Still above every tab's content, since it applies to all three.
+    // Still above every tab's content, since it applies to all tabs.
     const panel = screen.getByRole('tabpanel', { name: 'X' });
     expect(hide.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -553,40 +624,42 @@ describe('ShareDialog', () => {
       expect(screen.getByRole('tabpanel', { name: 'PDF' })).not.toHaveTextContent('Whole match');
     });
 
-    it('starts on This game, and makes exactly the one game’s report there', async () => {
+    it('can switch to This game and download just the selected game', async () => {
       vi.mocked(downloadGameReport).mockResolvedValue(undefined);
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      });
       const thisGame = screen.getByRole('radio', { name: 'This game Game 2 of 3' });
+      fireEvent.keyDown(screen.getByRole('radio', { name: /^Whole match/ }), { key: 'ArrowLeft' });
+      expect(thisGame).toHaveFocus();
       expect(thisGame).toHaveAttribute('aria-checked', 'true');
       expect(screen.getByRole('radio', { name: 'Whole match 3 games' })).toHaveAttribute('aria-checked', 'false');
       expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-battlecrier-2026-10-27.pdf');
       expect(captions()).toEqual(['Page 1']);
-      act(() => {
+      await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
       expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true });
     });
 
-    it('moves with the arrow keys, names the -match file, draws every game and downloads the whole match', async () => {
+    it('previews and downloads the whole match by default, reading other games only on the PDF tab', async () => {
       let finish: () => void = () => {};
       vi.mocked(downloadGameReport).mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
       const fetchMock = stubWithReviews(() => Response.json({ ready: true, reviews: [] }));
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      // The other games' saved answers are not read before Whole match is chosen.
       const reviewReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/ai-review'));
       expect(reviewReads()).toEqual(['/api/ai-review?kind=game&game_id=game-7']);
       await act(async () => {
-        fireEvent.keyDown(screen.getByRole('radio', { name: /^This game/ }), { key: 'ArrowRight' });
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       });
       const whole = screen.getByRole('radio', { name: 'Whole match 3 games' });
       expect(whole).toHaveAttribute('aria-checked', 'true');
-      expect(whole).toHaveFocus();
       expect(reviewReads().sort()).toEqual([
         '/api/ai-review?kind=game&game_id=game-6',
         '/api/ai-review?kind=game&game_id=game-7',
         '/api/ai-review?kind=game&game_id=game-8',
+        '/api/ai-review?kind=match&game_id=game-7',
       ]);
       expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-battlecrier-2026-10-27-match.pdf');
       expect(screen.getByRole('tabpanel', { name: 'PDF' })).toHaveTextContent('A summary of the match, then each of its 3 games in order');
@@ -607,6 +680,9 @@ describe('ShareDialog', () => {
       // And back.
       fireEvent.click(screen.getByRole('radio', { name: /^This game/ }));
       expect(captions()).toEqual(['Page 1']);
+      fireEvent.keyDown(screen.getByRole('radio', { name: /^This game/ }), { key: 'ArrowRight' });
+      expect(whole).toHaveFocus();
+      expect(reviewReads()).toHaveLength(4);
     });
 
     it("prints every game's saved AI Coach answer with the switch on, and none with it off", async () => {
@@ -622,9 +698,8 @@ describe('ShareDialog', () => {
         return new Response('', { status: 404 });
       });
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       await act(async () => {
-        fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       });
       const panel = screen.getByRole('tabpanel', { name: 'PDF' });
       expect(panel).toHaveTextContent("The answers saved for games 2 and 3, each on its own page after that game's page 1");
@@ -662,7 +737,6 @@ describe('ShareDialog', () => {
       });
       await open(bo3Detail());
       fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
@@ -677,22 +751,23 @@ describe('ShareDialog', () => {
       });
     });
 
-    it('starts on This game every time the dialog opens', async () => {
+    it('defaults to Whole match again on reopen, even with PDF as the only tab', async () => {
+      for (const id of DESTINATIONS) saveDestination(id, false);
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+      fireEvent.click(screen.getByRole('radio', { name: /^This game/ }));
       cleanup();
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      expect(screen.getByRole('radio', { name: /^This game/ })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('radio', { name: /^Whole match/ })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('keeps the hidden name out of the file name and the drawing of the whole match', async () => {
       const detail = bo3Detail(2);
       detail.opponent.deck_label = `${OPPONENT}'s Temur`;
       await open(detail);
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      fireEvent.click(screen.getByRole('radio', { name: 'Whole match 2 games' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      });
+      expect(screen.getByRole('radio', { name: 'Whole match 2 games' })).toHaveAttribute('aria-checked', 'true');
       expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-2026-10-27-match.pdf');
       expect(pdfPreview()).not.toHaveTextContent(OPPONENT);
       expect(captions()).toEqual(['Summary', 'Game 1', 'Game 2']);

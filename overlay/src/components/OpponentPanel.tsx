@@ -41,7 +41,7 @@ const TOGGLE_LANDS = '\u0000lands';
     played where the deck panel has copies left and odds. */
 function CardRow({ card, hot, fresh, sub }: { card: OpponentCard; hot: boolean; fresh: boolean; sub?: boolean }) {
   return (
-    <div class={`row${sub ? ' sub' : ''}${hot ? ' hot' : ''}${fresh ? ' fresh' : ''}`} data-key={card.name}>
+    <div class={`row${card.count === 0 ? ' revealed-row' : ''}${sub ? ' sub' : ''}${hot ? ' hot' : ''}${fresh ? ' fresh' : ''}`} data-key={card.name}>
       <span class="body">
         <span class={`nm ${typeClass(card.type)}`} title={card.name}>
           {card.name.split(' // ')[0]}

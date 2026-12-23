@@ -129,7 +129,7 @@ function plural(value: number, word: string): string {
  * takes them (`share/names`): the player's own name always, the opponent's
  * while hidden. Then only what the font draws.
  */
-function nameScrubber(detail: GameDetail, hideName: boolean): (text: string) => string {
+export function nameScrubber(detail: GameDetail, hideName: boolean): (text: string) => string {
   const rules = {
     opponentName: detail.opponent.display_name,
     playerName: detail.player.display_name,

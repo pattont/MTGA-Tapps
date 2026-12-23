@@ -2,9 +2,31 @@
 
 ## Unreleased
 
+### Sharing
+
+- **Stream Kit → Game result** links to **Post-game review** for recording reasons and notes in the desktop app. The OBS widget keeps those entries off the result card.
+- In **Share → PDF**, the solid purple **Download PDF** button sits below the report preview.
+- **Share → PDF** defaults to **Whole match** for Best-of-3 matches with at least two recorded games. Choose **This game** to export only the game you opened.
+- Choose the tabs in **Settings → Sharing → Share options**. X, Bluesky, Instagram and YouTube start on. Threads starts off. Your social tabs come first, followed by YouTube for games and PDF for every report. Choices stay in this browser.
+- Share game clips and deck pictures on Bluesky, Instagram and Threads. **Export clip** opens the replay with start and end controls. Copy an Instagram caption or open a Bluesky or Threads draft, then add the file and publish it yourself.
+
+### AI Coach
+
+- **Review options** shows what the Coach will receive. Set matchup history, notes and reasons, and bookmark sharing in one place. Both views open with example questions collapsed, and the log buttons stay visible while estimates update.
+- Best-of-3 reviews now start with **Full log**. Choose **Shorter log** to save tokens and compare estimated costs before sending. Example questions and matchup details expand on demand.
+- **Entire match** is the default Coach view for a completed Best-of-3. Check the price and preview all games in one request, or choose **This game**. The saved match answer is available from every game and in the whole-match PDF.
+- Review your swaps and cuts, then compare next-time suggestions on the play and draw using your deck's history against that archetype. You choose whether to save a plan or replace existing swaps in the Sideboard Guide.
+
+- Game reviews now keep caveats and omitted moments under **Review notes**. Reviews without key moments show all takeaways directly. The game PDF also skips empty sections and repeated warnings.
+- Ask a question separately from your saved note. Pick a starting question or focus on bookmarked turns. Including notes, reasons or bookmark text is optional. Check **What is sent** before asking. If the prompt or provider changes after the estimate, Coach asks you to refresh.
+- Game reviews combine the printed timeline with recorded replay events, including which card moved and when a different copy was cast. See the answer, coverage, decision links and first takeaway up front. Expand a moment for supporting events, alternatives and tradeoffs. Replay links can jump straight to a matching event.
+- Compare recent losses with recent wins across all history, the current page filters or the newest registered main deck. Each comparison shows how many games have the relevant data. Quick games and games without supporting records are excluded from patterns.
+- Sideboard suggestions can include separate play and draw swaps. See the sample size, quantities that changed and any rejected cards. Edit an outdated, incomplete or unbalanced plan before saving.
+
 ### Feedback
 
-- Choose **Feedback** beside Settings or **Send feedback** in the desktop menu. Open a public GitHub bug report with the tracker version, operating system and page already filled in, or email questions and ideas. You can copy the email address and star the project on GitHub. No logs or game data are attached.
+- **Stream Kit** now sits next to **Settings** in the top bar.
+- Choose **Feedback** to the left of Stream Kit or **Send feedback** in the desktop menu. Open a public GitHub bug report with the tracker version, operating system and page already filled in, or email questions and ideas with the subject `[Tapps Tracker] Feedback` followed by the page name. You can copy the email address and star the project on GitHub. No logs or game data are attached.
 
 ### Dashboard performance
 
@@ -13,8 +35,18 @@
 
 ### Live bookmarks, post-game review and Personal Meta
 
+- **Add loss reason** and **Add win reason** keep you in Review, Game Detail or Replay. Wins and losses now have separate lists, each with room for 50 custom reasons. You can use the same name on both and edit, hide, merge or delete it on just one list. Existing picks stay on their games.
+- Post-game review highlights **play** in teal and **draw** in purple. **You** and **Opponent** follow the sleeve colors you choose in Replay.
+
+- In **Settings → Review reasons**, the Merge dropdown now matches the buttons’ height and gives the selected reason and placeholder room on both sides.
+
+- On the Live Scoreboard, **Review game** beside **Watch replay** reopens the last win or loss. The deck-type dropdown stays inside the review window. The scoreboard shows the saved opponent deck and colors, and Today lists **Our Decks**.
+
+- In a Best-of-3, review earlier games from the same match in the post-game popup. Switch between wins and losses, then choose **Save all** to save the reasons and notes for each game.
+- Minimize a Best-of-3 review during sideboarding to keep a small **Resume review** button at the bottom center of the screen. The next result reopens the review on the latest game with earlier drafts intact. Tabs show **Win** in green and **Loss** in red.
+
 - **Post-game review** opens a Victory or Defeat window after each recorded win or loss. See your full Arena deck name, the opponent's deck and both decks' mana symbols. Correct the opponent's deck type and colors for this constructed match, pick reasons and add a note. Save any of these together or skip the prompt. Turn it off in **Settings → Review**. It works with the overlay off.
-- The review window centers over Arena and hides when you return to the menu or start another game. Use **Resume game review** in the tracker menu to finish a draft. The yellow pencil edits the opponent's deck. **Opponent Early Concede** is now available as a win reason.
+- The expanded review window centers over Arena and hides when you return to the menu or start another game. On macOS it uses the same window level as the in-game panels to stay above full-screen Arena and rechecks the display after opening. Use **Resume game review** in the tracker menu to finish a draft. The yellow pencil edits the opponent's deck. **Opponent Early Concede** is now available as a win reason.
 - **Bookmark a live play** with the overlay button, Alt+Shift+B (Option+Shift+B on Mac) or **Bookmark now** beside the Live Feed filters on the Live Scoreboard. Open the bookmark count to see saved moments. The confirmation offers **Undo** for two seconds. Remove a bookmark later from the scoreboard, Review → Game details, Game Detail or Replay. Live bookmarks stay **To review** until you mark them reviewed.
 - **Matchups → Personal Meta** compares your record, win rate and share of games against each archetype with the previous period. Expand a row to see your decks’ records alongside opponent decks grouped by queue.
 - **Unnamed decks** open a list of games with the colors and cards you saw. Name a match directly from Decks or Personal Meta.
@@ -22,6 +54,9 @@
 
 ### Decks, games and backups
 
+- Hybrid mana costs no longer add both colors to an opponent’s deck. For example, Skyward Spider can be cast with two white mana, so it no longer turns a white deck blue on the scoreboard, in replays or in game history. Live guesses from past games now follow the colors shown so far. Commander identities stay the same.
+
+- After a crash, Tapps Tracker backs up the database and clears unfinished games at the next launch. **Database health** also flags interrupted games. Completed games in the same Best-of-3 match stay in your record.
 - **Deck Manager** and **Deck Finder** reuse local card data and one verified Arena refresh after creating a deck. The dashboard receives completion as soon as a waiting request wakes, skips unchanged deck tiles and pauses checks in hidden tabs.
 - **Back up changes** saves new and changed Arena decks and skips matching exact copies. **Find duplicates** can spot identical lists under different names, similar lists and repeated names. **Compare revisions** shows how one saved deck changed over time.
 - Trying to add a saved deck already in Arena keeps the existing backup intact. If the deck changes during final verification, Deck Manager asks you to reconcile it.
@@ -40,8 +75,12 @@
 - Damage averages and deck profiles use only games with reliable damage records. The dashboard and Deck Report show a dash for missing damage. Older games still count toward your record, life totals and combat activity.
 - **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
 - Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.
-- Game notes, Timeline and Live Feed filters use the same thin gold border as the top search field. Hovering over a reason shows the same gold edge as selecting it, including in **Review → Game details** and the post-game window.
-- **Review** filters, tabs, hover highlights and selected games now match the purple sidebar tile. The “Your tags are now reasons” notice uses the same purple and centers its text vertically beside the close button. Picked reasons stay gold.
+- The BO3 match summary now matches the text size of the game details above it. Long opponent names wrap within the summary.
+- Game notes and reasons now use **Review** purple in Game Detail, Review, Replay and the desktop post-game window. A purple pencil marks **Review** and blue sparkles mark **AI Coach**. **Coach & Review** uses the same sidebar highlight as other game sections.
+- In **AI Coach**, select an **Example question** to edit it before asking. Each example asks the coach to judge a decision using the information available at that point. The question and note use the same font, with blue highlights for the coach and purple for your note.
+- Game Detail now shows the opponent colors you saved in the post-game window or on the game page. Reopening the pencil keeps your color selection when the deck name identifies the colors.
+- **Review** filters, tabs, progress marks and selected games match the purple sidebar tile. The “Your tags are now reasons” notice uses the same purple and centers its text vertically beside the close button. In Settings, the **From your tags** badge stays gold.
+- Timeline and Live Feed filters use the same thin gold border as the top search field.
 - Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.
 - **Deck Finder** opens the newest dated deck first. Undated lists such as Untapped keep their ranking. Moxfield’s All creators list includes recent decks from every configured profile before applying the result limit.
 - **Deck Finder** puts the creator’s name in the heading once. All seven sites show larger deck titles with room for format and notes underneath. Dates stay on the right, and event and archetype lists use the full width until you open a deck. TCGplayer highlights only the selected section.
@@ -54,6 +93,13 @@
 - **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.
 
 ### In-game overlay
+
+- Saved AI suggestions in the sideboard popup now open as up to four key points. Play, Draw and Watch have separate labels. **Show all** reveals the remaining advice.
+- **Sideboard popup (Bo3)** opens when you enter sideboarding with a saved matchup plan or previous swaps. Drag the header or minimize it until you need it. It closes on submission or match exit. An open post-game review minimizes and keeps your draft. Turn the popup off in the overlay’s gear menu.
+- The overlay and Stream Kit now explain what ≤ means when the tracker can’t account for every card in your library.
+
+- Revealed opponent cards now use a single row with mana symbols beside the name.
+- Fixed stale deck and sideboard counts after same-size swaps. Drawing a card bottomed during a mulligan no longer triggers a false ≤ warning when Arena reports the bottom at the start of turn one.
 
 - The bookmark icon is larger on both rails, Bar and Minimal. The bars also have a larger click target.
 
@@ -177,6 +223,13 @@
 
 ### Replay
 
+- **Faster export** is an optional variable frame rate mode. It stores fewer
+  copies of still images while keeping the full timing of motion and pauses.
+  Constant 30 fps remains the default and the fallback if the browser changes
+  frame timing.
+- Clips wait only for artwork they show. Video export keeps the table framing
+  steady, times damage flashes to the video and assembles long MP4s in batches.
+  Opening the replay list also prepares the local card data for the first game.
 - **Notes** or **N** pauses the replay so you can pick reasons and write a note
   for the whole game. Save updates Review and Game Detail. The Notes button
   stays the same after saving. Bookmark and its navigation buttons sit at the
@@ -244,6 +297,7 @@
 
 ### Review
 
+- Best-of-3 review cards show the game results and match score. Switch games in **Game details**. Both the game page and Review show sideboard changes from Game 1 to Game 2 and from Game 2 to Game 3.
 - **Every reason can be edited.** Settings has a new **Review reasons** card. For losses
   and for wins you can rename any reason, hide it, delete it or add your own, the
   built-in ones included. Renaming one changes it on every game that has it. A new name
@@ -269,7 +323,7 @@
   and keeps the reasons you added.
 - The Wins list says what "Worth a look" holds: a win at 5 life or less, after a mulligan,
   or against the deck you lose to most.
-- The note box and the "Your own reason" box show one gold edge while you type, not two.
+- The note box and the "Your own reason" box show one thin purple edge while you type.
 
 ### Deck page
 
@@ -285,6 +339,9 @@
   original queue IDs and match lengths.
 
 ### AI Coach
+
+- **Entire match** is the default Coach view for a completed Best-of-3. Check the price and preview all games in one request, or choose **This game**. The saved match answer is available from every game and in the whole-match PDF.
+- Review your swaps and cuts, then compare next-time suggestions on the play and draw using your deck's history against that archetype. You choose whether to save a plan or replace existing swaps in the Sideboard Guide.
 
 - **Deck AI cost preview.** Enter your API key and pick a model to see the
   estimated cost of automatic deck naming for one game and 100 games.
@@ -363,6 +420,10 @@
 - Plans stay on your computer. Backups carry them and Reset tracker data keeps them.
 
 ### AI Coach
+
+- Best-of-3 review cards show the game results and match score. In **Game details**, switch games in place and compare sideboard changes with the previous game or Game 1.
+- **Entire match** is the default Coach view for a completed Best-of-3. Check the price and preview all games in one request, or choose **This game**. The saved match answer is available from every game and in the whole-match PDF.
+- Review your swaps and cuts, then compare next-time suggestions on the play and draw using your deck's history against that archetype. You choose whether to save a plan or replace existing swaps in the Sideboard Guide.
 
 Optional, with your own key (OpenAI, Anthropic, Google or xAI) or a model on your computer. Nothing is sent until you click, never your name or your opponent's, and the cost is shown first.
 

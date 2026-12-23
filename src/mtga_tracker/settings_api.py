@@ -6,7 +6,7 @@ deckfinder_config.json) are readable/writable from the web Settings page.
 
 Endpoints (all under /api/settings):
 - GET  /api/settings           -> tracker, startup, Deck AI/Finder, platform, overlay
-- POST /api/settings/post-game-review -> {enabled} show the desktop game review prompt
+- POST /api/settings/post-game-review -> {enabled} toggle the prompt or {sleeves} sync Replay colors
 - POST /api/settings/startup   -> save login and automatic-browser preferences
 - POST /api/settings/updates   -> save update preferences (partial booleans:
                                   check, auto_download, auto_install)
@@ -672,6 +672,9 @@ def handle_post(
 
             return 200, {"deck_finder": write_creator_config(payload)}
         if path == "/api/settings/post-game-review":
+            if set(payload) == {"sleeves"}:
+                settings.save_review_sleeves(payload["sleeves"])
+                return 200, {"ok": True}
             return 200, {"post_game_review": settings.save_post_game_review(payload.get("enabled"))}
         if path == "/api/settings/startup":
             return 200, {"startup": _save_startup(payload)}

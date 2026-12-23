@@ -3,7 +3,7 @@
  *
  * `If-None-Match` turns an unchanged library into a 304 that allocates and
  * parses nothing. The interval backs off with what is happening — every
- * 300 ms during a game, two seconds between games, ten when the tracker is
+ * 300 ms in game and sideboarding, two seconds idle, ten when the tracker is
  * unreachable — and stops entirely while the window is hidden (the caller
  * pauses it), so an idle overlay does no work at all.
  */
@@ -21,12 +21,14 @@ export interface PollHandlers {
   onLink: (link: Link) => void;
   /** Includes a 304 confirming a game that was live before preview began. */
   onLiveGame?: () => void;
+  /** A resume must confirm the editor is still open, even on a 304. */
+  onEditor?: (payload: OverlayPayload | null) => void;
 }
 
 export function intervalFor(link: Link, payload: OverlayPayload | null): number {
   if (link !== 'online') return INTERVALS.offline;
   if (payload?.tracker.state === 'offline') return INTERVALS.offline;
-  if (payload?.state?.game_active) return INTERVALS.inGame;
+  if (payload?.state?.game_active || payload?.state?.sideboarding) return INTERVALS.inGame;
   return INTERVALS.idle;
 }
 
@@ -61,6 +63,7 @@ export class OverlayPoller {
 
   stop(): void {
     this.running = false;
+    this.handlers.onEditor?.(null);
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -114,7 +117,10 @@ export class OverlayPoller {
         this.setLink('offline');
         return;
       }
-      if (base === this.baseUrl && (this.last?.tracker.state === 'live' || this.last?.state?.game_active)) {
+      if (base !== this.baseUrl || !this.running) return;
+      const editor = this.last?.state?.sideboarding;
+      this.handlers.onEditor?.(editor ? this.last : null);
+      if (this.last?.tracker.state === 'live' || this.last?.state?.game_active || editor) {
         this.handlers.onLiveGame?.();
       }
     } catch {

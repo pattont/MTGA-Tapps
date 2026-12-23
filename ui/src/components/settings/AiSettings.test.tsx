@@ -479,9 +479,9 @@ describe('Settings → AI', () => {
     stub();
     render(<Harness ai={aiSettings({ provider: 'ollama', local: true })} deckAi={{ ...DECK_AI, provider: 'ollama' }} />);
     const provider = card('AI provider');
-    expect(within(provider).getByText(/Free, runs on this computer/)).toBeInTheDocument();
+    expect(within(provider).getByText(/Local provider · no hosted fee tracked/)).toBeInTheDocument();
     expect(within(provider).queryByRole('table')).toBeNull();
-    expect(within(card('Deck AI')).getByText(/to Ollama on this computer/)).toBeInTheDocument();
+    expect(within(card('Deck AI')).getByText(/to your configured Ollama server/)).toBeInTheDocument();
   });
 
   it('switches Game review on its own, and deletes its saved answers', async () => {
