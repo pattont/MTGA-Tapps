@@ -4,6 +4,10 @@
 
 ### Gameplay capture, Live Feed and Timeline
 
+- The feed shows a permanent returning to hand even when Arena uses an unfamiliar category. When the revealed face changes, both names appear on one line.
+- New replays follow temporary copies, animated lands, ability changes and mana payments from public sources. A confirmed cast from exile can reconnect across a missing Arena update. Replay marks the inferred step.
+- Parser Validation compares submitted sideboards, checks public changes and returns by turn, and flags replay inconsistencies.
+
 - Abilities such as prowess now show as resolved when Arena sends only the completion. Parser Validation flags uncertain stack outcomes, including silent replay entries.
 - The feed names public cards returned to hand and counts repeat returns correctly. A matching hand reveal no longer appears as a second action.
 - Replay now shows cards Arena explicitly revealed to you, including hand reveals marked private to your seat.

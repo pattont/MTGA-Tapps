@@ -387,10 +387,20 @@ class ReplayCaptureState:
         "latest",
         "pending_phase",
         "observed",
+        "cast_request",
+        "cast_gap",
+        "resolving",
+        "faces",
+        "initial_abilities",
+        "payments",
     )
 
     def __init__(self, game_key: Any):
         self.game_key = game_key
+        self.cast_request = self.cast_gap = self.resolving = None
+        self.faces = {}
+        self.initial_abilities = {}
+        self.payments = {}
         self.stack_counter = 0
         self.stack_ids: Dict[int, str] = {}
         self.tapped: set = set()
@@ -828,6 +838,8 @@ class ReplayCaptureMixin:
         root = self._replay_root(instance_id)
         if root is not None:
             self._replay_state().latest[root] = int(instance_id)
+        if reason == "resolve" and zone_from == "stack":
+            self._replay_confirm_cast(instance_id, root, grp_id, controller, payload)
         if zone_to == "exile":
             host = self._replay_exile_host(annotation, instance_id, game_objects_by_id, zones_by_id)
             if host is not None:
@@ -971,6 +983,8 @@ class ReplayCaptureMixin:
         else:
             state.battlefield_arrivals.pop(fact.object_id, None)
             state.abilities.pop(fact.object_id, None)
+            state.faces.pop(fact.object_id, None)
+            state.initial_abilities.pop(fact.object_id, None)
             state.tapped.discard(fact.object_id)
             state.pt.pop(fact.object_id, None)
             state.sick.discard(fact.object_id)

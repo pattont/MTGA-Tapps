@@ -1702,3 +1702,89 @@ def test_brawl_free_mulligan_and_four_bottoms_preserve_the_hidden_kept_hand():
     assert [s["bottomed"] for s in steps] == [[], ["839"], ["837"], ["836"], ["834"]]
     hand = [e for e in stream["events"] if e.get("to") == "hand"]
     assert len(hand) == 7 and all(e["card"] is None for e in hand)
+
+
+def test_summarized_cast_keeps_same_object_through_trigger_and_death():
+    rows = _Rows()
+    rows.turn_row(3, PLAYER)
+    rows.move(8, "limbo", "battlefield", "play_land", PLAYER, 1001, "Forest")
+    for obj in (9, 10):
+        rows.move(obj, "limbo", "exile", "exile", PLAYER, 1004, "Grizzly Bears")
+    rows.add(
+        "untap",
+        seat_id=PLAYER,
+        payload={"object_ids": [8], "resolving": {"source": 123, "ability": 20, "text": "Untap."}},
+    )
+    rows.move(123, "stack", "battlefield", "resolve", PLAYER, 1004, "Grizzly Bears", cast_origin=10)
+    rows.move(123, "battlefield", "graveyard", "destroy", PLAYER, 1004, "Grizzly Bears")
+    stream = build_stream(_game_rows(rows.rows))
+    assert not validate_stream(stream)
+    events = stream["events"]
+    at = next(i for i, e in enumerate(events) if e["kind"] == "untap")
+    assert [e["kind"] for e in events[at - 3 : at + 4]] == [
+        "move",
+        "stack_push",
+        "stack_push",
+        "untap",
+        "stack_resolve",
+        "stack_resolve",
+        "move",
+    ]
+    assert events[at - 3]["inferred"] and events[at - 3]["from"] == "exile"
+    assert events[at - 1]["text"] == "Untap."
+    assert events[at - 1]["stack_id"] == events[at + 1]["stack_id"]
+    assert [
+        (e["obj"], e["to"]) for e in events if e["kind"] == "move" and e.get("card") == "a1004"
+    ] == [
+        ("9", "exile"),
+        ("10", "exile"),
+        ("10", "stack"),
+        ("10", "battlefield"),
+        ("10", "graveyard"),
+    ]
+
+
+def test_mismatched_cast_evidence_never_joins_another_card():
+    rows = _Rows()
+    rows.turn_row(3, PLAYER)
+    rows.move(9, "limbo", "exile", "exile", PLAYER, 1004, "Grizzly Bears")
+    rows.move(123, "stack", "battlefield", "resolve", PLAYER, 1002, "Llanowar Elves", cast_origin=9)
+    stream = build_stream(_game_rows(rows.rows))
+    assert not validate_stream(stream)
+    assert [e["to"] for e in stream["events"] if e.get("obj") == "9" and e["kind"] == "move"] == [
+        "exile"
+    ]
+
+
+def test_temporary_creature_stats_never_become_printed_or_survive_a_move():
+    rows = _Rows()
+    rows.turn_row(3, PLAYER)
+    rows.move(8, "limbo", "battlefield", "play_land", PLAYER, 1001, "Forest")
+    rows.add(
+        "identity",
+        object_id=8,
+        arena_id=1001,
+        seat_id=PLAYER,
+        payload={"name": "Forest", "types": ["Land", "Creature"], "power": 0, "toughness": 3},
+    )
+    rows.add(
+        "identity",
+        object_id=8,
+        arena_id=55555,
+        seat_id=PLAYER,
+        payload={
+            "name": "Copy",
+            "base_id": 1001,
+            "base_name": "Forest",
+            "types": ["Creature"],
+            "power": 9,
+            "toughness": 4,
+        },
+    )
+    rows.move(8, "battlefield", "graveyard", "destroy", PLAYER)
+    stream = build_recorded(_game_rows(rows.rows))
+    assert not validate_stream(stream)
+    assert stream["cards"]["a1001"]["power"] is None
+    assert stream["cards"]["a55555"]["power"] is None
+    assert [e["power"] for e in stream["events"] if e["kind"] == "identity"] == [0, 9]
+    assert [e["card"] for e in stream["events"] if e["kind"] == "move"][-1] == "a1001"

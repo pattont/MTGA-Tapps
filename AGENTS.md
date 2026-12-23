@@ -1902,6 +1902,14 @@ Primary code paths:
   the Studio up (venv, deploy key, clone, Pushover, first publish through the job with
   `--tries 1`, launchd job installed without a run), skipping what is done. `scripts/deck_names_report.py` names a database's matches read-only
   and prints the shares; `deck_rules/` holds our own rules and `aliases.json`.
+- `replay_fidelity.py` records public battlefield face and type changes,
+  ability changes and observed mana payments. Keep temporary stats and
+  mana options on the individual object. `replay_cast_recovery.py` links a
+  local exile request across an Arena summary to a confirmed matching
+  resolution. Preserve the original card root and mark the stack move
+  inferred. No invented taps. Unknown battlefield-to-hand categories use
+  the return handler. Only a public or locally visible reciprocal reveal
+  can supply a new face from a proxy. Match it once within that message.
 - `src/mtga_tracker/replay_capture.py` / `replay_capture_events.py`: live replay capture.
   Tracker mixins attach a `ReplayFact` to the lines they already print and write silent
   (`visible = 0`) `game_events` rows for facts the console never prints (taps, counters,
@@ -3363,6 +3371,8 @@ the candidate store and diagnostics isolated under `.parser-shadow/`, the
 normal single-instance guard unchanged and the test listener loopback only.
 Only test bookmarks may be written over HTTP. Disable AI, updates, native
 jobs and desktop UI. The separate raw reader also powers the archive checker.
+Use submitted Bo3 lists over offered lists. `replay_checks.py` compares
+public identity changes and returns by turn and validates each stream.
 Compare unknown stack outcomes across visible and silent rows. An uncertain
 exit on the candidate needs review even when both builds agree on the count.
 The validation launcher calls `paths.raise_open_file_limit()` like the

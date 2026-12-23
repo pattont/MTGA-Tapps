@@ -7,6 +7,8 @@ import os
 import re
 from collections import Counter, defaultdict
 
+from .replay_checks import BoardEvidence
+
 
 class Evidence:
     def __init__(self):
@@ -19,13 +21,62 @@ class Evidence:
     def reset(self):
         self.key = None
         self.submission = None
+        self.sideboard = None
+        self.response = ""
+        self.board = BoardEvidence()
         self.recipient = None
         self.seen = set()
         self.cast_attempts = {}
         self.phase = None
         self.combat = 0
 
+    def _client_response(self, line):
+        # Outgoing messages span physical lines and can cross polls. Buffer
+        # just the action or deck fragment, bounded even if the log ends mid-response.
+        if '"submitDeckResp"' in line or '"performActionResp"' in line:
+            self.action = '"performActionResp"' in line
+            field = '"performActionResp"' if self.action else '"submitDeckResp"'
+            self.response = line.split(field, 1)[1].partition(":")[2]
+        elif self.response:
+            if line.lstrip().startswith(("[Unity", "[Client", '{ "transactionId')):
+                self.response = ""
+                return
+            self.response += line
+        if not self.response:
+            return
+        if len(self.response) > 128 * 1024:
+            self.response = ""
+            self.errors += 1
+            return
+        if "}" not in line:
+            return
+        try:
+            response, _ = json.JSONDecoder().raw_decode(self.response.lstrip())
+        except ValueError:
+            return
+        self.response = ""
+        if self.action:
+            casts = [
+                a for a in response.get("actions", []) if a.get("actionType") == "ActionType_Cast"
+            ]
+            self.board.request = None
+            if self.key and len(casts) == 1 and casts[0].get("grpId"):
+                self.board.gap = None
+                self.board.request = casts[0]["grpId"], self.games[self.key]["turns"]
+            return
+        deck = response.get("deck") or {}
+        if deck.get("deckCards"):
+            self.submission = Counter(deck["deckCards"])
+            self.sideboard = Counter(deck.get("sideboardCards") or [])
+
     def line(self, line):
+        try:
+            self._client_response(line)
+            if "Message summarized because" in line:
+                self.board.summary()
+        except (TypeError, AttributeError, RecursionError):
+            self.errors += 1
+            self.response = ""
         recipient = re.search(r"Match to ([^:\s]+):", line)
         if recipient:
             self.recipient = recipient[1]
@@ -65,7 +116,9 @@ class Evidence:
         deck = (message.get("connectResp") or {}).get("deckMessage") or (
             message.get("submitDeckReq") or {}
         ).get("deck")
-        if deck and deck.get("deckCards"):
+        if message.get("connectResp"):
+            self.submission = self.sideboard = None
+        if self.sideboard is None and deck and deck.get("deckCards"):
             self.submission = Counter(deck["deckCards"])
         state = message.get("gameStateMessage") or {}
         info = state.get("gameInfo") or {}
@@ -73,11 +126,15 @@ class Evidence:
             key = info["matchID"], info.get("gameNumber", 1)
             if key != self.key:
                 self.key = key
+                self.board = BoardEvidence()
                 self.cast_attempts.clear()
                 self.combat = 0
                 self.phase = None
             if self.submission and "deck" not in self.games[key]:
                 self.games[key]["deck"] = self.submission
+                if self.sideboard is not None:
+                    self.games[key]["sideboard"] = self.sideboard
+                    self.sideboard = None
                 self.submission = None
             if info.get("stage") == "GameStage_Start" or "deck" in self.games[key]:
                 self.starts.add(key)
@@ -89,6 +146,7 @@ class Evidence:
         turn_info = state.get("turnInfo") or {}
         turn = turn_info.get("turnNumber") or counts["turns"]
         counts["turns"] = max(counts["turns"], turn)
+        self.board.observe(state, turn, counts)
         phase = turn_info.get("phase")
         if phase:
             if phase == "Phase_Combat" and self.phase != phase:

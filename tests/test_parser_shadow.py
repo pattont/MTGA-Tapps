@@ -373,3 +373,125 @@ def test_raw_cast_rollback_requires_restored_source_and_never_removes_committed_
     restore(173, 117)
     try_spell(167, 371, 288, 12)
     assert counts["CastSpell"] == 2
+
+
+def test_submitted_sideboard_overrides_offer_across_polls(tmp_path):
+    log = tmp_path / "Player.log"
+    log.write_text(game_state(1))
+    s = log.stat()
+    raw = RawTail(log, (s.st_dev, s.st_ino), 0)
+    raw.poll()
+    raw.evidence._message({"submitDeckReq": {"deck": {"deckCards": [10, 11]}}})
+    response = json.dumps(
+        {"payload": {"submitDeckResp": {"deck": {"deckCards": [11, 11], "sideboardCards": [10]}}}},
+        indent=2,
+    )
+    for line in response.splitlines() + [game_state(2)]:
+        with log.open("a") as f:
+            f.write(line + "\n")
+        raw.poll()
+    counts = raw.evidence.games["match", 2]
+    assert counts["deck"] == {11: 2} and counts["sideboard"] == {10: 1}
+    assert raw.evidence.errors == 0
+
+
+def test_board_evidence_only_compares_public_changes_and_clears_between_games():
+    from scripts.parser_validation.compare import source_facts
+
+    raw = Evidence()
+    land = dict(
+        instanceId=3,
+        zoneId=28,
+        visibility="Visibility_Public",
+        grpId=7,
+        cardTypes=["CardType_Land"],
+    )
+    copy = dict(
+        land, overlayGrpId=8, cardTypes=["CardType_Creature"], power={}, toughness={"value": 5}
+    )
+    for obj in [land, dict(copy, visibility="Visibility_Hidden"), copy, copy, land]:
+        raw.line(game_state(1, gameObjects=[obj], turnInfo={"turnNumber": 4}))
+    raw.line(game_state(2, gameObjects=[land]))
+    facts = source_facts(raw.games["match", 1])
+    key = "Replay change · T4 · #8 Creature 0/5"
+    assert facts[key] == 1 and facts["Replay change · T4 · #7 Land"] == 1
+    assert not any(k.startswith("Replay change") for k in raw.games["match", 2])
+    observed = dict(facts=facts, events=[], quality={})
+    missed = dict(observed, facts={})
+    assert compare(observed, missed, facts)["status"] == "regression"
+    assert (
+        next(r["status"] for r in compare(missed, observed, facts)["rows"] if r["label"] == key)
+        == "improved"
+    )
+
+
+@pytest.mark.parametrize(
+    "summary,known,grp,expected",
+    [(True, False, 8, 1), (False, False, 8, 0), (True, True, 8, 0), (True, False, 9, 0)],
+)
+def test_gap_needs_confirmed_unseen_resolution(summary, known, grp, expected):
+    raw = Evidence()
+    raw.line(game_state(1, turnInfo={"turnNumber": 7}))
+    raw.line(
+        json.dumps(
+            {"performActionResp": {"actions": [{"actionType": "ActionType_Cast", "grpId": 8}]}}
+        )
+    )
+    if summary:
+        raw.line("[Message summarized because of size]")
+
+    def move(src, dest, category):
+        return {
+            "type": ["AnnotationType_ZoneTransfer"],
+            "affectedIds": [5],
+            "details": [
+                {"key": "zone_src", "valueInt32": [src]},
+                {"key": "zone_dest", "valueInt32": [dest]},
+                {"key": "category", "valueString": [category]},
+            ],
+        }
+
+    if known:
+        raw.line(game_state(1, annotations=[move(29, 27, "Copy")]))
+    assert not raw.games["match", 1]["recovered_casts"]
+    raw.line(
+        game_state(
+            1,
+            annotations=[
+                move(27, 28, "Resolve"),
+                {
+                    "type": ["AnnotationType_ResolutionComplete"],
+                    "affectorId": 5,
+                    "affectedIds": [5],
+                    "details": [{"key": "grpid", "valueInt32": [grp]}],
+                },
+            ],
+        )
+    )
+    assert raw.games["match", 1]["recovered_casts"] == expected
+
+
+def test_unfamiliar_return_checked_from_zones_alone():
+    from scripts.parser_validation.compare import source_facts
+
+    raw = Evidence()
+    raw.line(
+        game_state(1, zones=[{"zoneId": 35, "type": "ZoneType_Hand"}], turnInfo={"turnNumber": 15})
+    )
+    raw.line(
+        game_state(
+            1,
+            annotations=[
+                {
+                    "type": ["AnnotationType_ZoneTransfer"],
+                    "affectedIds": [888],
+                    "details": [
+                        {"key": "category", "valueString": ["Unfamiliar"]},
+                        {"key": "zone_src", "valueInt32": [28]},
+                        {"key": "zone_dest", "valueInt32": [35]},
+                    ],
+                }
+            ],
+        )
+    )
+    assert source_facts(raw.games["match", 1])["Battlefield to hand · T15"] == 1

@@ -19,6 +19,17 @@ from .revealed_cards import is_known_card_name
 class TrackerRevealsMixin:
     """Console lines for revealed cards."""
 
+    def _movement_category(self, move, zones):
+        """A new category can still describe a known physical movement."""
+        category = move.category
+        if (
+            not self._known_zone_transfer_category(category)
+            and self._replay_zone_name(move.zone_src, zones) == "battlefield"
+            and self._replay_zone_name(move.zone_dest, zones) == "hand"
+        ):
+            return "Return"
+        return category
+
     def _return_departures(self, annotations, objects, zones) -> Dict[int, dict]:
         """Pair visible battlefield departures with their new hand ids for this batch only.
 
@@ -29,7 +40,7 @@ class TrackerRevealsMixin:
             a
             for a in annotations
             if "AnnotationType_ZoneTransfer" in (a.get("type") or [])
-            and self._annotation_category(a) == "Return"
+            and self._movement_category(AnnotationDetails.from_annotation(a), zones) == "Return"
             and a.get("affectedIds")
         ]
         if not returns:
@@ -41,6 +52,33 @@ class TrackerRevealsMixin:
                 departures[ids.new_instance_id] = objects.get(ids.orig_instance_id)
         cards = {}
         proxies = Counter()
+        # A double-faced permanent can return on its other face. Only a
+        # same-batch reveal to the local seat can identify that face.
+        faces = {}
+        for a in annotations:
+            if "AnnotationType_RevealedCardCreated" not in (a.get("type") or []):
+                continue
+            for proxy_id in a.get("affectedIds") or []:
+                proxy = objects.get(proxy_id) or {}
+                other = proxy.get("othersideGrpId")
+                if (
+                    other
+                    and proxy.get("grpId")
+                    and proxy.get("type") == "GameObjectType_RevealedCard"
+                    and not proxy.get("isFacedown")
+                    and (
+                        proxy.get("visibility") == "Visibility_Public"
+                        or (
+                            proxy.get("visibility") == "Visibility_Private"
+                            and self._is_tracked_seat(self.game_state.player_seat_id)
+                            and isinstance(proxy.get("viewers"), list)
+                            and self.game_state.player_seat_id in proxy["viewers"]
+                        )
+                    )
+                ):
+                    key = proxy.get("ownerSeatId"), proxy.get("zoneId"), other
+                    faces.setdefault(key, []).append((proxy_id, proxy))
+        paired = set()
         for ann in returns:
             move = AnnotationDetails.from_annotation(ann)
             new = ann["affectedIds"][0]
@@ -61,20 +99,44 @@ class TrackerRevealsMixin:
                 or old.get("type") != "GameObjectType_Card"
             ):
                 continue
-            if (objects.get(new) or {}).get("grpId") not in (None, 0, grp):
+            candidates = faces.get((owner, move.zone_dest, grp))
+            destination = (objects.get(new) or {}).get("grpId")
+            if (
+                candidates
+                and old.get("othersideGrpId") == candidates[-1][1]["grpId"]
+                and destination in (None, 0, old["othersideGrpId"])
+            ):
+                proxy_id, face = candidates.pop()
+                paired.add(proxy_id)
+                grp = face["grpId"]
+                # Keep the permanent's battlefield types for bounce statistics.
+                old = dict(
+                    old,
+                    grpId=grp,
+                    returned_from=old["grpId"],
+                    departure_types=old.get("cardTypes"),
+                    cardTypes=face.get("cardTypes"),
+                    power=face.get("power"),
+                    toughness=face.get("toughness"),
+                )
+            if destination not in (None, 0, grp):
                 continue
             cards[new] = dict(old, instanceId=new, zoneId=move.zone_dest, controllerSeatId=owner)
-            proxies[owner, move.zone_dest, grp] += 1
+            if "returned_from" not in old:
+                proxies[owner, move.zone_dest, grp] += 1
 
         # Consume at most one matching proxy per return, independent of order.
         # Keep unrelated hand reveals in the same message, including other copies.
-        if proxies:
+        if proxies or paired:
             for index in range(len(annotations) - 1, -1, -1):
                 ann = annotations[index]
                 if "AnnotationType_RevealedCardCreated" not in (ann.get("type") or []):
                     continue
                 ids = ann.get("affectedIds") or []
                 if len(ids) != 1:
+                    continue
+                if ids[0] in paired:
+                    annotations.pop(index)
                     continue
                 proxy = objects.get(ids[0]) or {}
                 key = (proxy.get("ownerSeatId"), proxy.get("zoneId"), proxy.get("grpId"))

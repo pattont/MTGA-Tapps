@@ -664,10 +664,15 @@ class TrackerZoneTransferMixin:
                 and item.get("kind") == "spell"
                 and item.get("status") == "pending"
             )
+            return_label = f"[{card_name}]"
+            if is_bounce and card_obj.get("returned_from"):
+                old_name = self.card_db.get_card_name(card_obj["returned_from"])
+                if is_known_card_name(old_name) and old_name != card_name:
+                    return_label = f"[{old_name}] as {return_label}"
             if is_bounce and not bounce_is_cost:
                 self._count_permanent_bounced(
                     card_obj.get("instanceId") or canonical_instance_id,
-                    card_obj.get("cardTypes") or [],
+                    card_obj.get("departure_types") or card_obj.get("cardTypes") or [],
                     determining_seat,
                 )
             # Arena also files recursion to the battlefield (Yuna, Hope of Spira
@@ -706,14 +711,14 @@ class TrackerZoneTransferMixin:
                 in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
             ):
                 if bounce_is_cost:
-                    message = f"returned [{card_name}] to hand as cost for [{source_name}]"
+                    message = f"returned {return_label} to hand as cost for [{source_name}]"
                 else:
                     hand_owner = (
                         "your"
                         if determining_seat == self.game_state.player_seat_id
                         else "opponent's"
                     )
-                    message = f"[{source_name}] returned [{card_name}] to {hand_owner} hand"
+                    message = f"[{source_name}] returned {return_label} to {hand_owner} hand"
                 self._print_event(
                     self._format_actor_event(
                         "↩️",
@@ -728,7 +733,7 @@ class TrackerZoneTransferMixin:
                     self._format_actor_event(
                         "↩️",
                         determining_seat,
-                        f"returned [{card_name}] to hand",
+                        f"returned {return_label} to hand",
                         turn_override=turn_for_display,
                     ),
                     "zone",

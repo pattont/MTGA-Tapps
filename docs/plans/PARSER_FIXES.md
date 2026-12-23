@@ -350,3 +350,75 @@ Keep individual causes and the trigger accessible inside the group.
 ### Regression checks to keep
 
 Use small anonymized fixtures from these cases. Compare raw facts to stored facts and visible rows separately. Test the same log whole, in ordinary bursts and split inside individual messages. Check seat, result, confirmed turns, card identities, blocks, scries and both players' totals. Compare fresh Game Detail with a client that followed deltas, including corrections, a hidden tab and a new game. A clean database audit and two matching screens are useful checks, but shared omissions require independent evidence from Arena.
+
+## Replay fidelity — December 21
+
+Use the nine archived Bo3 games and focused anonymous regressions. Keep live
+output familiar. Preserve observed changes independently of rules text and
+never guess hidden identities, missing costs or why an effect happened.
+
+- [x] Identity across summarized casts. Connect a confirmed spell to its
+  observed origin, preserve confirmed trigger/untaps, leave ambiguous gaps.
+- [x] Dynamic permanents. Follow temporary face, type and current stats on
+  the same battlefield object through changes and reversions.
+- [x] Abilities and mana. Keep observed changes on lands and other permanents
+  plus source payment detail in Replay. Keep routine details out of the feed.
+- [x] Generic movement (first fix). Check the battlefield-to-hand return
+  across a face change and matching reveal, including unknown categories.
+- [x] Board validation. Test actual zones, uniqueness, type, stats and
+  event order at checkpoints, including the deciding game's turns 9, 17
+  and 23. Run Python and UI checks and reprocess archived games in isolation.
+
+Also check the validation tool against submitted post-board lists. Record
+any additional fixes, evidence and remaining gaps here. Do not migrate
+history or restart the active trackers.
+
+### Replay verification and additional fixes
+
+- Game 8, turn 15. The unfamiliar category `BeamMeUp` is a confirmed
+  battlefield-to-hand return. Match the public departure and reciprocal
+  reveal once. Avatar Roku returns as The Legend of Roku on the same
+  object, with the enchantment face and no creature stats. Exclude this
+  cost from bounce totals. Check public and excluded viewers separately.
+- Game 9, turn 9. The Swamp gains a mana ability and pays two colorless.
+  The viewer keeps it separate from ordinary Swamps. The ability later
+  leaves. Payment detail stays in Replay.
+- Turn 17. Arena summarized the cast update. The request and resolution
+  reconnect the exiled card through the stack, eight confirmed untaps,
+  battlefield and graveyard. The inferred stack step is labeled. Exact
+  payment taps remain unknown. Turn 23 has three confirmed untaps and
+  Hall of Echoes in the creature row as a 12/12. Test reversion separately.
+- Additional fix. Parser Validation now uses outgoing sideboard submissions
+  ahead of Arena's offers. Nine main decks and five sideboards matched.
+  It checks public identity changes and battlefield returns by turn,
+  validates streams and flags suspected duplicate cards left in exile.
+- Two complete archives gave 18 games, 25 checked changes and 4,447
+  reducer steps without duplicate zone membership. The separate partial
+  archive ends during turn 5 and has no result to compare.
+- No card-specific rules, database migration, live history rewrite or
+  restart. Older rows may lack the evidence needed for these corrections.
+
+### December 21 test results
+
+- Full Python run in isolation passed 3,067 tests with two skips and the
+  standard environment deselection. The offscreen desktop run passed 21.
+  After the last refinements, all 431 targeted tests passed in this checkout.
+- All 2,247 frontend tests passed with four workers and a 20 second
+  timeout after six timing failures under concurrent load. TypeScript,
+  lint and production build passed. Verified both HTML entry points.
+- Final branch check of the Bo3 archive matched 2,263 stored events
+  between whole-file and burst ingestion. Live Feed and Timeline matched
+  on 1,005 visible lines and 144 details. Both complete archive databases
+  passed the read-only audit. No live game or fresh install was required.
+
+## Integration checkpoint — December 22
+
+1. Preserve the replay work on parser-fixes. Combine it with a source-only
+   snapshot of the current main worktree on parser-integration, using the
+   original pre-parser baseline to separate shared edits. Leave main alone.
+2. Preserve both existing migration 54 histories. Test a fresh install, a
+   pre-54 upgrade and copies of both real databases, including repeat startup.
+3. Distinguish unfinished archive tails from missing completed games.
+4. Run backend, UI and historical comparisons on the combined source.
+5. Keep the live comparison history. Review new captures toward 50 games
+   and verify installed builds on both platforms before release.

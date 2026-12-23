@@ -48,6 +48,9 @@ export interface ObjectState {
   /** On the battlefield: summoning sick (can't attack or use {T} abilities yet). */
   sick?: boolean;
   abilities?: string[];
+  currentTypes?: string[];
+  baseCard?: CardKey;
+  manaOptions?: string[];
 }
 
 export interface StackItem {

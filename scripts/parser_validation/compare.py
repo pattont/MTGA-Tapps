@@ -9,6 +9,8 @@ from collections import Counter
 from contextlib import contextmanager
 from difflib import SequenceMatcher
 
+from .replay_checks import BOARD_CHECKS, ORPHANS, PROBLEMS, replay_facts
+
 
 @contextmanager
 def read_db(path):
@@ -53,6 +55,8 @@ def snapshot(db, game):
         "Format": g["format"],
         "Best of": g["best_of"],
     }
+    if "replay_version" in g.keys() and g["replay_version"]:
+        facts.update(replay_facts(db, game))
     roles = {}
     for p in db.execute("SELECT * FROM participants WHERE game_id=?", (game,)):
         roles[p["seat_id"]] = p["role"]
@@ -160,6 +164,8 @@ def source_facts(counts):
             raw["Result"] = outcome
     if "deck" in counts:
         raw["Main deck"] = {str(k): v for k, v in counts["deck"].items()}
+    if "sideboard" in counts:
+        raw["Sideboard"] = {str(k): v for k, v in counts["sideboard"].items()}
     if "turns" in counts:
         raw["Turns"] = counts["turns"]
         for key, label in (
@@ -171,6 +177,8 @@ def source_facts(counts):
             ("scries", "Scries"),
         ):
             raw[label] = counts.get(key, 0)
+        raw["Casts"] += counts.get("recovered_casts", 0)
+        raw.update({k: v for k, v in counts.items() if k.startswith(BOARD_CHECKS)})
     return raw
 
 
@@ -253,7 +261,11 @@ def compare(old, new, raw):
     notes = []
     for name in dict.fromkeys([*raw, *left, *right]):
         a, b = left.get(name), right.get(name)
+        if name.startswith(BOARD_CHECKS):
+            a, b = a or 0, b or 0
         status = classify(name, a, b, raw)
+        if name in (PROBLEMS, ORPHANS):
+            status = "review" if b else ("improved" if a else "match")
         if name in ("Opening hand", "Main deck") and not b and status == "match":
             status = "review"
         if (name in ACTORS or name == "Unknown stack outcomes") and b:

@@ -23,6 +23,14 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .card_database import REPLAY_KEYWORD_ABILITY_IDS
+from .replay_cast_recovery import (
+    _int,
+    _named_objects,
+    _obj,
+    _payload,
+    _renamed,
+    _restore_summarized_casts,
+)
 from .replay_sickness import (
     SICKNESS_CAPTURE_VERSION,
     SICKNESS_ESTIMATE_LIMITATION,
@@ -175,29 +183,6 @@ def _load_cards(conn: sqlite3.Connection, rows: Dict[str, Any]) -> List[Dict[str
 
 
 # --- recorded builder -----------------------------------------------------
-
-
-def _payload(row: Dict[str, Any]) -> Dict[str, Any]:
-    raw = row.get("payload_json")
-    if not raw:
-        return {}
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def _int(value: Any) -> Optional[int]:
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _obj(value: Any) -> Optional[str]:
-    number = _int(value)
-    return str(number) if number is not None else None
 
 
 def _zone(value: Any) -> str:
@@ -637,60 +622,6 @@ LOST_ARRIVAL_LIMITATION = (
 )
 
 
-def _named_objects(row: Dict[str, Any]) -> List[str]:
-    """Every object id a row names, in any column or payload field."""
-    payload = _payload(row)
-    values: List[Any] = [
-        row.get("object_id"),
-        row.get("target_object_id"),
-        payload.get("target_object_id"),
-        payload.get("source_object_id"),
-        payload.get("by"),
-        payload.get("with"),
-        *(payload.get("object_ids") or []),
-        *(payload.get("targets") or []),
-    ]
-    for pair in payload.get("pairs") or []:
-        if isinstance(pair, dict):
-            values.extend((pair.get("blocker"), pair.get("attacker")))
-    return [obj for obj in (_obj(value) for value in values) if obj is not None]
-
-
-def _renamed(row: Dict[str, Any], old: str, new: str) -> Dict[str, Any]:
-    """``row`` with object id ``old`` replaced by ``new`` everywhere it appears."""
-
-    def swap(value: Any) -> Any:
-        return int(new) if _obj(value) == old else value
-
-    out = dict(row)
-    for column in ("object_id", "target_object_id"):
-        out[column] = swap(row.get(column))
-    payload = _payload(row)
-    if payload:
-        fixed = dict(payload)
-        for key in ("target_object_id", "source_object_id", "by", "with"):
-            if key in fixed:
-                fixed[key] = swap(fixed[key])
-        for key in ("object_ids", "targets"):
-            if isinstance(fixed.get(key), list):
-                fixed[key] = [swap(value) for value in fixed[key]]
-        if isinstance(fixed.get("pairs"), list):
-            fixed["pairs"] = [
-                (
-                    {
-                        **pair,
-                        "blocker": swap(pair.get("blocker")),
-                        "attacker": swap(pair.get("attacker")),
-                    }
-                    if isinstance(pair, dict)
-                    else pair
-                )
-                for pair in fixed["pairs"]
-            ]
-        out["payload_json"] = json.dumps(fixed)
-    return out
-
-
 def _lost_arrivals(rows: List[Dict[str, Any]]) -> Dict[str, Tuple[int, int, Dict[str, Any]]]:
     """Objects first named on the battlefield, never seen arriving there.
 
@@ -895,6 +826,7 @@ class RecordedBuilder:
         self.abilities: Dict[str, List[str]] = {}
         self.owner_of: Dict[str, int] = {}
         self.card_of: Dict[str, Optional[str]] = {}
+        self.base_of: Dict[str, str] = {}
         self.open_stack: Dict[str, Dict[str, Any]] = {}
         self.closed_stack: Set[str] = set()
         self.life: Dict[int, int] = {
@@ -973,6 +905,9 @@ class RecordedBuilder:
         moved_by: Optional[str] = None,
         chosen: Optional[str] = None,
     ) -> Dict[str, Any]:
+        if dest != "battlefield":
+            base = self.base_of.pop(obj, None)
+            card = card or base
         if card is not None:
             self.card_of[obj] = card
         self.zone_of[obj] = dest
@@ -1351,7 +1286,12 @@ class RecordedBuilder:
         rows = _drop_repeated_moves(rows)
         rows = _reassign_misread_draws(rows, self.player_seat)
         rows = _tuck_orphan_exiles(rows, self.rows.get("card_facts"))
-        rows, self.reconnected = _reconnect_lost_arrivals(rows)
+        restored = _restore_summarized_casts(rows)
+        if restored is not rows:
+            self.stream["limitations"].append(
+                "Arena omitted a cast update. Its position on the stack is inferred from the request and resolution. Payment taps may be missing."
+            )
+        rows, self.reconnected = _reconnect_lost_arrivals(restored)
         self.learned_arena = {obj: arena for obj, (_, arena, _) in _lost_arrivals(rows).items()}
         self.explicit_close = {
             str(_payload(row).get("stack_id")): row.get("event_subtype")
@@ -1515,19 +1455,49 @@ class RecordedBuilder:
             return None
         names = self._ability_names(payload)
         previous = self.abilities.get(obj)
-        if names is None or names == previous:
+        extra = {
+            k: payload[k]
+            for k in ("mana_options", "gained", "lost")
+            if isinstance(payload.get(k), list) and all(isinstance(v, str) for v in payload[k])
+        }
+        if names is None or (names == previous and not extra):
             return None
         self.abilities[obj] = names
-        return self.log.emit(
+        event = self.log.emit(
             "abilities", obj=obj, card=self.card_of.get(obj), previous=previous, abilities=names
         )
+        event.update(extra)
+        return event
 
     def _on_tap(self, row, payload, kind="tap"):
         objs = [str(value) for value in payload.get("object_ids") or [] if _int(value) is not None]
         seat = self._seat(row)
         for obj in objs:
             self._ensure(obj, "battlefield", seat)
-        return self.log.emit(kind, objs=objs)
+        event = self.log.emit(kind, objs=objs)
+        if kind == "tap" and payload.get("payments"):
+            event["payments"] = self._payments(payload)
+        return event
+
+    def _payments(self, payload):
+        colors = {1: "W", 2: "U", 3: "B", 4: "R", 5: "G", 12: "C"}
+        paid = payload.get("payments")
+        if not isinstance(paid, dict):
+            return []
+        return [
+            {
+                "obj": obj,
+                "card": self.card_of.get(obj),
+                "symbols": [colors.get(_int(c), "?") for c in units],
+            }
+            for obj, units in paid.items()
+            if obj in self.zone_of and isinstance(units, list) and units
+        ]
+
+    def _on_mana(self, row, payload):
+        payments = self._payments(payload)
+        if payments:
+            return self.log.emit("mana", payments=payments)
 
     def _on_untap(self, row, payload):
         return self._on_tap(row, payload, kind="untap")
@@ -1574,16 +1544,26 @@ class RecordedBuilder:
 
     def _on_identity(self, row, payload):
         obj = _obj(row.get("object_id"))
-        card = self._card(row.get("arena_id"), payload.get("name"), payload)
+        # Temporary types and totals apply to this object alone. Never seed
+        # another copy's printed stats from an animated permanent.
+        printed = None if "types" in payload else payload
+        card = self._card(row.get("arena_id"), payload.get("name"), printed)
         if obj is None or card is None:
             return None
         self._ensure(obj, "battlefield", self._seat(row))
         self.card_of[obj] = card
+        self.base_of.pop(obj, None)
         event = self.log.emit(
             "identity", obj=obj, card=card, face_down=bool(payload.get("face_down"))
         )
         if not event["face_down"]:
             self._apply_current_stats(event, payload)
+            if isinstance(payload.get("types"), list):
+                event["types"] = payload["types"]
+            if payload.get("base_id"):
+                base = self._card(payload["base_id"], payload.get("base_name"))
+                if base:
+                    event["base_card"] = self.base_of[obj] = base
         return event
 
     def _on_stack_push(self, row, payload):
@@ -1605,7 +1585,16 @@ class RecordedBuilder:
             elif obj not in self.zone_of and source not in CREATING_ZONES:
                 self._ensure(obj, source, seat, card)
             source = self.zone_of.get(obj, source)
-            self._emit_move(obj, card, source, "stack", seat, controller, "cast")
+            self._emit_move(
+                obj,
+                card,
+                source,
+                "stack",
+                seat,
+                controller,
+                "cast",
+                inferred=bool(payload.get("inferred")),
+            )
         elif stack_kind != "spell":
             self._ensure(obj, "battlefield", seat, card)
         targets = [str(value) for value in payload.get("targets") or [] if _int(value) is not None]

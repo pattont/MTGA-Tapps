@@ -228,6 +228,7 @@ class TrackerClientActionsMixin:
             return
 
         if payload_type == "ClientMessageType_PerformActionResp":
+            self._replay_cast_request(payload)
             self._note_client_activation(payload)
             return
 

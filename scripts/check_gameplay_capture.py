@@ -23,8 +23,10 @@ from mtga_tracker.live_api import _feed_page
 
 if __package__:
     from .parser_validation.evidence import Evidence
+    from .parser_validation.replay_checks import BOARD_CHECKS, PROBLEMS, ORPHANS, replay_facts
 else:
     from parser_validation.evidence import Evidence
+    from parser_validation.replay_checks import BOARD_CHECKS, PROBLEMS, ORPHANS, replay_facts
 
 
 def arena(log):
@@ -75,6 +77,27 @@ def check(log, database):
                 result["checked_lists"] += 1
                 if deck != counts["deck"]:
                     result["error_list"] += 1
+            if "sideboard" in counts:
+                board = Counter()
+                for card, quantity in conn.execute(
+                    "SELECT arena_id, quantity FROM game_deck_cards WHERE game_id=? AND deck_zone='sideboard'",
+                    (game,),
+                ):
+                    board[card] += quantity
+                result["checked_sideboards"] += 1
+                if board != counts["sideboard"]:
+                    result["error_sideboard"] += 1
+            replay = replay_facts(conn, game)
+            for key in (PROBLEMS, ORPHANS):
+                if replay.get(key):
+                    result["error_" + key] += replay[key]
+            for key in set(counts) | set(replay):
+                if key.startswith(BOARD_CHECKS):
+                    result["checked_changes"] += counts[key]
+                    if counts[key] != replay.get(key, 0):
+                        result["error_replay_change"] += 1
+            result["recovered_casts"] += counts["recovered_casts"]
+            counts["CastSpell"] += counts["recovered_casts"]
             detail = game_detail(database, game)
             for name in ("opening_hand", "deck_cards"):
                 if not detail.get(name):

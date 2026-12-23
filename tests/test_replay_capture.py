@@ -2530,3 +2530,134 @@ def test_modal_choice_waits_for_confirmed_cast_and_is_dropped_on_undo(tmp_path):
     rows = [r for r in event_rows(tmp_path / "analytics.sqlite3") if r["visible"]]
     assert [r["event_type"] for r in rows] == ["cast", "ability"]
     assert "Chosen mode" in rows[1]["text"] and rows[0]["event_subtype"] == "stack_push"
+
+
+def test_unknown_battlefield_return_matches_revealed_other_face(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event({"type": "game_state", "data": {"zones": list(_zone_defs().values())}})
+    tracker._handle_event(
+        message(
+            oic(295, 313),
+            ann("RevealedCardCreated", [314], 314),
+            zt(313, BF, HAND[O], "NewCategory"),
+            objects=[
+                obj(295, 1004, O, LIMBO, othersideGrpId=1005),
+                obj(
+                    314,
+                    1005,
+                    O,
+                    HAND[O],
+                    type="GameObjectType_RevealedCard",
+                    othersideGrpId=1004,
+                    visibility="Visibility_Private",
+                    viewers=[P],
+                ),
+            ],
+        )
+    )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    moves = [r for r in rows if r["zone_from"] == "battlefield" and r["zone_to"] == "hand"]
+    assert len(moves) == 1 and moves[0]["object_id"] == 295 and moves[0]["arena_id"] == 1005
+    payload = json.loads(moves[0]["payload_json"])
+    assert payload["type"] == "Enchantment" and "power" not in payload
+    assert "[Grizzly Bears] as [Rancor]" in moves[0]["text"]
+    assert tracker._seat_stats(O)["creatures_bounced"] == 1
+    assert "reveal" not in kinds(rows)
+
+
+def test_permanent_snapshots_payments_and_copy_reversion(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.card_db.get_ability_text = lambda aid: "{oT}: Add {oCoC}." if aid == 55 else None
+
+    def land(**kw):
+        return obj(250, 1001, P, BF, **kw)
+
+    tracker._handle_event(message(zt(250, HAND[P], BF, "PlayLand"), objects=[land(abilities=[12])]))
+    tracker._handle_event(message(objects=[land(abilities=[12, 55])]))
+    tracker._handle_event(
+        message(
+            ann("ManaPaid", [300], 250, color=12),
+            ann("ManaPaid", [300], 250, color=12),
+            objects=[land(abilities=[12, 55], isTapped=True)],
+        )
+    )
+    tracker._handle_event(message(objects=[land(abilities=[12])]))
+    for _ in range(2):
+        tracker._handle_event(
+            message(
+                objects=[
+                    land(
+                        overlayGrpId=1004,
+                        cardTypes=["CardType_Creature"],
+                        power={"value": 12},
+                        toughness={"value": 12},
+                        abilities=[8],
+                    )
+                ]
+            )
+        )
+    tracker._handle_event(message(objects=[land(overlayGrpId=1001, abilities=[12])]))
+    tracker._handle_event(
+        message(objects=[land(overlayGrpId=2003, visibility="Visibility_Hidden", abilities=[99])])
+    )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    identities = [r for r in rows if r["event_subtype"] == "identity"]
+    assert [r["arena_id"] for r in identities] == [1004, 1001]
+    assert identities[0]["payload"]["base_id"] == 1001
+    assert identities[0]["payload"]["power"] == 12
+    assert "power" not in identities[1]["payload"]
+    changes = [r["payload"] for r in rows if r["event_subtype"] == "abilities"]
+    assert changes[0]["mana_options"] == changes[1]["lost"] == ["tap: Add CC."]
+    assert not any(99 in r["ability_ids"] for r in changes)
+    assert [r["payload"]["payments"] for r in rows if r["event_subtype"] == "tap"] == [
+        {"250": [12, 12]}
+    ]
+
+
+def test_cast_request_requires_summary_and_matching_resolution(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event(
+        message(zt(222, HAND[P], EXILE, "Exile"), objects=[obj(222, 1004, P, EXILE)])
+    )
+    request = {
+        "performActionResp": {
+            "actions": [{"actionType": "ActionType_Cast", "grpId": 1004, "instanceId": 222}]
+        }
+    }
+    tracker._replay_cast_request(request)
+    tracker._handle_event(message(objects=[]))
+    tracker._replay_summary()
+    assert not tracker._replay_state().cast_gap
+    tracker._replay_cast_request(request)
+    tracker._replay_summary()
+    tracker._handle_event(message(zt(333, STACK, BF, "Resolve"), objects=[obj(333, 1004, P, BF)]))
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    assert [r["payload"].get("cast_origin") for r in rows if r["zone_from"] == "stack"] == [222]
+
+
+def test_unfamiliar_return_does_not_use_a_private_face_shown_only_to_owner(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event({"type": "game_state", "data": {"zones": list(_zone_defs().values())}})
+    tracker._handle_event(
+        message(
+            oic(295, 313),
+            ann("RevealedCardCreated", [314], 314),
+            zt(313, BF, HAND[O], "NewCategory"),
+            objects=[
+                obj(295, 1004, O, LIMBO, othersideGrpId=1005),
+                obj(
+                    314,
+                    1005,
+                    O,
+                    HAND[O],
+                    type="GameObjectType_RevealedCard",
+                    othersideGrpId=1004,
+                    visibility="Visibility_Private",
+                    viewers=[O],
+                ),
+            ],
+        )
+    )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    assert not any("Rancor" in str(row) for row in rows)
+    assert [row["arena_id"] for row in rows if row["zone_to"] == "hand"] == [1004]

@@ -73,6 +73,7 @@ EVENT_FIELDS: Dict[str, Tuple[str, ...]] = {
         "chosen",
     ),
     "tap": ("objs",),
+    "mana": ("payments",),
     "untap": ("objs",),
     "sick": ("objs",),
     "unsick": ("objs",),

@@ -317,7 +317,12 @@ function ReplaySceneImpl({
         const under = p.under.length
           ? p.under.map((u) => ({ card: u.card, name: u.card ? (cards[u.card]?.name ?? '') : '', zone: u.zone, grants: u.grants }))
           : undefined;
-        const note = p.sick ? SICK_NOTE : undefined;
+        const original = p.baseCard && cards[p.baseCard]?.name;
+        const note = [
+          original && `Original card · ${original}`,
+          ...(p.manaOptions ?? []),
+          p.sick && SICK_NOTE,
+        ].filter(Boolean).join(' · ') || undefined;
         const abilities = creatureAbilities(p, cards[p.card]);
         hover.set({ key: sceneKey(p), card: p.card, name: cards[p.card]?.name ?? '', under, note, abilities, x, y, source: 'scene' });
       },

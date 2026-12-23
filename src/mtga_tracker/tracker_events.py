@@ -161,6 +161,7 @@ class TrackerEventsMixin(
         }
         zones_by_id = self._zone_index(data)
         self._replay_learn_zones(zones_by_id)
+        self._replay_check_gap(data, zones_by_id, game_objects_by_id)
         if self.game_state.battlefield_zone_id is None:
             for zone_id, zone in zones_by_id.items():
                 if isinstance(zone, dict) and zone.get("type") == "ZoneType_Battlefield":
@@ -287,7 +288,11 @@ class TrackerEventsMixin(
             }
 
         parsed_details = AnnotationDetails.from_annotation(annotation)
-        category = parsed_details.category
+        category = (
+            self._movement_category(parsed_details, zones_by_id)
+            if "AnnotationType_ZoneTransfer" in ann_type
+            else parsed_details.category
+        )
         zone_src = parsed_details.zone_src
         zone_dest = parsed_details.zone_dest
         target_id = parsed_details.target_id
@@ -331,6 +336,9 @@ class TrackerEventsMixin(
                 )
             return
 
+        if "AnnotationType_ManaPaid" in ann_type:
+            self._replay_payment(affector_id, parsed_details.mana_color, game_objects_by_id)
+            return
         if "AnnotationType_TokenCreated" in ann_type:
             self._replay_token_created(affected_ids, game_objects_by_id)
             self._count_token_creations(affected_ids, game_objects_by_id)

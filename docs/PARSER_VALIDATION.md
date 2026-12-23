@@ -29,13 +29,20 @@ the metrics that agree. Open the two timelines or the new replay to check
 the underlying game. A dash in Arena means the independent reader has no
 answer. It checks confirmed seat and result from the final room, turns,
 submitted main deck IDs and quantities, attacks, blocks, scries, casts,
-lands and draws. Opening hand identities, draw order, sideboard and other
+lands and draws. For sideboarding it checks the outgoing main deck and
+sideboard when available. Opening hand identities, draw order and other
 stats are checked between the two databases. The action comparison uses
 visible rows, disregards elapsed prefixes and keeps repeated plays in order.
 **Unknown stack outcomes** also checks silent replay rows. An uncertain exit
 in the new capture needs review even if both trackers agree. A confirmed
 fizzle does not count as unknown.
-A match covers only what was checked. Some Arena records are summarized.
+Replay checks compare public face and type changes, including observed
+power and toughness, and battlefield-to-hand moves against Arena by turn.
+A replay stream error or a possible duplicate left in exile needs review.
+A cast request by itself never counts. If Arena summarizes a message, the
+checker also looks for a matching completed resolution from the stack
+without a recorded cast or copy. A match covers only what was checked.
+Some Arena records are summarized.
 
 - **Match** means the checked facts agree.
 - **Improved** means a metric agrees with Arena where the original did not,

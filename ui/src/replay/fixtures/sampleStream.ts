@@ -70,6 +70,7 @@ export function makeSampleStream(): ReplayStream {
   b.phaseTo('Phase_Main1');
   b.move('211', 'a1001', 'hand', 'battlefield', PLAYER, 'play_land');
   b.add('tap', { objs: ['211'] });
+  b.add('mana', { payments: [{ obj: '211', card: 'a1001', symbols: ['G'] }] }, { dt: 0 });
   b.cast('212', 'a1002', PLAYER, 's1');
   b.add('tap', { objs: ['101'] });
   b.cast('102', 'a1008', OPPONENT, 's2', ['212']);

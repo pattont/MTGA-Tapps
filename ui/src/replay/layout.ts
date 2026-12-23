@@ -307,6 +307,8 @@ export interface CardPlacement {
   /** On the battlefield and summoning sick: a purple sleep badge (`Zzz`) centered above its top edge. */
   sick?: boolean;
   abilities?: string[];
+  manaOptions?: string[];
+  baseCard?: CardKey;
   /** Removed this action: held dimmed in its battlefield slot (or, discarded, on the graveyard) with this chip. */
   removed: RemovalKind | null;
   /** The top card of a stack of identical tokens or lands: how many the stack holds (absent otherwise). */
@@ -431,6 +433,12 @@ function frameRotation(frame: Frame): number {
 export function rowOf(object: ObjectState, cards: Readonly<Record<CardKey, ReplayCard>>): BattlefieldRow {
   const card = object.card && !object.faceDown ? cards[object.card] : undefined;
   if (!card) return 'creatures';
+  if (object.currentTypes?.length) {
+    if (object.currentTypes.includes('Creature')) return 'creatures';
+    if (object.currentTypes.includes('Land')) return 'lands';
+    if (object.currentTypes.includes('Planeswalker')) return 'planeswalkers';
+    return 'other';
+  }
   const primary = (card.primary_type ?? '').toLowerCase();
   const typeLine = (card.type_line ?? '').toLowerCase();
   if (primary === 'land' || (!primary && typeLine.includes('land'))) return 'lands';
@@ -522,6 +530,7 @@ function isCommander(ctx: Context, object: ObjectState): boolean {
 }
 
 function printedStat(ctx: Context, object: ObjectState, key: 'power' | 'toughness'): string | null {
+  if (object.currentTypes && !object.currentTypes.includes('Creature')) return null;
   const value = object[key];
   if (value !== null) return String(value);
   const card = object.card ? ctx.state.cards[object.card] : undefined;
@@ -564,6 +573,8 @@ function placeObject(
     commander: isCommander(ctx, object),
     chosen: object.zone === 'battlefield' ? (object.chosen ?? null) : null,
     abilities: object.abilities,
+    manaOptions: object.manaOptions,
+    baseCard: object.baseCard,
     under,
     castable: row === 'castable' ? (ctx.castable.get(object.obj) ?? null) : null,
     damage: object.zone === 'battlefield' ? marks?.damage || null : null,
@@ -745,6 +756,8 @@ function stackKey(ctx: Context, object: ObjectState, row: BattlefieldRow): strin
     object.tapped,
     object.sick ?? false,
     object.abilities ?? null,
+    object.manaOptions ?? null,
+    object.baseCard ?? null,
     object.power,
     object.toughness,
     counters,

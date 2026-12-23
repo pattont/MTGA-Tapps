@@ -72,6 +72,7 @@ class TrackerHiddenActivationsMixin:
     def _note_summarized_reply(self) -> None:
         """The reply to the player's last request was only summarized."""
         g = self.game_state
+        self._replay_summary()
         if g.client_activation is not None and g.in_match and not g.match_complete:
             g.hidden_activation = g.client_activation
         g.client_activation = None
