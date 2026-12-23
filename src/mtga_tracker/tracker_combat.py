@@ -89,6 +89,11 @@ class TrackerCombatMixin:
     def _clear_combat_tracking(self) -> None:
         """Clear per-combat state while preserving aggregate match stats."""
         self.game_state.attackers = []
+        self.game_state.combat_roles.clear()
+        self.game_state.combat_hits.clear()
+        self.game_state.reported_attack_keys.clear()
+        self.game_state.counted_attack_turns.clear()
+        self._replay_state().blocks.clear()
         self.game_state.blockers = {}
         self.game_state.current_combat_attackers = {}
         self.game_state.current_combat_blockers = {}
@@ -111,16 +116,10 @@ class TrackerCombatMixin:
     def _handle_attack_state_objects(self, game_objects: List[Dict[str, Any]]) -> None:
         """Handle combat attacks emitted as gameObjects with attackState."""
         game_objects_by_id: Dict[int, Dict[str, Any]] = {}
-        blocking = False
         for obj in game_objects:
             instance_id = obj.get("instanceId")
             if instance_id is not None:
                 game_objects_by_id[instance_id] = obj
-            if obj.get("blockState") in ("BlockState_Declared", "BlockState_Blocking"):
-                blocking = True
-        if blocking:
-            # Replay: Arena often reports blocks only on the blocker objects.
-            self._replay_observe_block_states(game_objects)
 
         for obj in game_objects:
             attack_state = str(obj.get("attackState", ""))
@@ -133,13 +132,17 @@ class TrackerCombatMixin:
             self.game_state.attackers.append(instance_id)
 
             grp_id = obj.get("grpId")
-            owner_seat = obj.get("ownerSeatId")
+            owner_seat = obj.get("controllerSeatId") or obj.get("ownerSeatId")
             card_name = self.card_db.get_card_name(grp_id) if grp_id else "Unknown"
-            power = obj.get("power", {}).get("value", "?")
-            toughness = obj.get("toughness", {}).get("value", "?")
+            power = self._stat_label(obj, "power")
+            toughness = self._stat_label(obj, "toughness")
             target_id = (obj.get("attackInfo") or {}).get("targetId")
             target_label = self._resolve_target_label(target_id, game_objects_by_id)
 
+            self.game_state.combat_roles[self._canonical_instance_id(instance_id)] = (
+                "attackers_lost",
+                owner_seat,
+            )
             self._record_observed_creature_snapshot(obj)
             self.game_state.current_combat_attackers[instance_id] = {
                 "card_name": card_name,
@@ -151,7 +154,14 @@ class TrackerCombatMixin:
             }
 
             self._flush_pending_turn_header_for_seat(owner_seat)
-            player = "You" if owner_seat == self.game_state.player_seat_id else "Opponent"
+            player = (
+                {
+                    self.game_state.player_seat_id: "You",
+                    self.game_state.opponent_seat_id: "Opponent",
+                }.get(owner_seat, "Unknown")
+                if owner_seat
+                else "Unknown"
+            )
             turn_for_display = (
                 self.game_state.turn_number
                 if owner_seat == self.game_state.active_player and self.game_state.turn_number > 0
@@ -184,6 +194,14 @@ class TrackerCombatMixin:
                     attack_fact,
                 )
 
+        for blocker_id, obj in game_objects_by_id.items():
+            if obj.get("blockState") not in ("BlockState_Declared", "BlockState_Blocking"):
+                continue
+            info = obj.get("blockInfo")
+            ids = info.get("attackerIds") if isinstance(info, dict) else None
+            if isinstance(ids, list) and ids:
+                self._record_block(blocker_id, ids, game_objects_by_id)
+
     def _process_blocker_requests_from_line(self, line: str) -> None:
         """Handle GREMessageType_DeclareBlockersReq events from raw line JSON.
 
@@ -201,7 +219,6 @@ class TrackerCombatMixin:
         if not isinstance(gre_event, dict):
             return
 
-        game_objects_by_id: Dict[int, Dict[str, Any]] = {}
         for message in gre_event.get("greToClientMessages") or []:
             if not isinstance(message, dict):
                 continue
@@ -210,160 +227,18 @@ class TrackerCombatMixin:
                 game_state = message.get("gameStateMessage") or {}
                 game_objects = game_state.get("gameObjects") or []
                 self._snapshot_game_objects(game_objects)
-                for obj in game_objects:
-                    if not isinstance(obj, dict):
-                        continue
-                    instance_id = obj.get("instanceId")
-                    if instance_id is not None:
-                        game_objects_by_id[instance_id] = obj
-
-    def _handle_blockers_request(
-        self, blockers: List[Dict[str, Any]], game_objects_by_id: Dict[int, Dict[str, Any]]
-    ) -> None:
-        """Display blocker mappings from DeclareBlockersReq payloads."""
-        for block in blockers:
-            if not isinstance(block, dict):
-                continue
-            blocker_id = block.get("blockerInstanceId")
-            if blocker_id is None:
-                continue
-            attacker_ids = block.get("attackerInstanceIds") or []
-            if not isinstance(attacker_ids, list) or not attacker_ids:
-                continue
-
-            blocker_obj = self._lookup_object(blocker_id, game_objects_by_id)
-            blocker_name = self._object_display_name(blocker_obj, blocker_id)
-            blocker_owner_seat = blocker_obj.get("ownerSeatId")
-            blocker_pt = self._object_pt(blocker_obj)
-
-            self._flush_pending_turn_header_for_seat(blocker_owner_seat)
-            if blocker_owner_seat == self.game_state.player_seat_id:
-                player = "You"
-            elif blocker_owner_seat == self.game_state.opponent_seat_id:
-                player = "Opponent"
-            else:
-                player = "Unknown"
-            inferred_turn = (
-                self.game_state.turn_number
-                if self.game_state.turn_number > 0
-                else self._turn_for_seat(blocker_owner_seat)
-            )
-            for attacker_id in attacker_ids:
-                if attacker_id is None:
-                    continue
-                attacker_obj = self._lookup_object(attacker_id, game_objects_by_id)
-                attacker_owner_seat = attacker_obj.get("ownerSeatId")
-                if attacker_owner_seat in (
-                    self.game_state.player_seat_id,
-                    self.game_state.opponent_seat_id,
-                ):
-                    inferred_turn = self._turn_for_seat(attacker_owner_seat) or inferred_turn
-                    break
-            self._ensure_turn_header_for_event(blocker_owner_seat, inferred_turn)
-            turn_prefix = self._turn_prefix_for_number(inferred_turn)
-
-            blocker_targets = self.game_state.blockers.setdefault(blocker_id, [])
-            for attacker_id in attacker_ids:
-                dedupe_key = (self.game_state.turn_number, blocker_id, attacker_id)
-                if dedupe_key in self.game_state.reported_block_pairs:
-                    continue
-                self.game_state.reported_block_pairs.add(dedupe_key)
-
-                attacker_obj = self._lookup_object(attacker_id, game_objects_by_id)
-                attacker_name = self._object_display_name(attacker_obj, attacker_id)
-                if attacker_name.startswith("ID "):
-                    attacker_name = (
-                        self.game_state.current_combat_attackers.get(attacker_id) or {}
-                    ).get("card_name")
-                if not attacker_name:
-                    attacker_name = f"ID {attacker_id}"
-
-                turn_prefix = self._turn_prefix_for_number(inferred_turn)
-                self._print_event_fact(
-                    f"\t{turn_prefix}{player} blocking [{attacker_name}] with [{blocker_name} ({blocker_pt})]",
-                    "block",
-                    self._replay_block_fact(blocker_id, attacker_id, blocker_owner_seat),
-                )
-
-                if attacker_id not in blocker_targets:
-                    blocker_targets.append(attacker_id)
 
     def _handle_attacker_declared(
         self, affected_ids: List[int], game_objects: List[Dict[str, Any]]
     ):
-        """Handle attacker declarations."""
-        game_objects_by_id: Dict[int, Dict[str, Any]] = {}
-        for obj in game_objects:
-            instance_id = obj.get("instanceId")
-            if instance_id is not None:
-                game_objects_by_id[instance_id] = obj
-
-        for instance_id in affected_ids:
-            if instance_id not in self.game_state.attackers:
-                self.game_state.attackers.append(instance_id)
-
-                # Find the attacker
-                for obj in game_objects:
-                    if obj.get("instanceId") == instance_id:
-                        grp_id = obj.get("grpId")
-                        owner_seat = obj.get("ownerSeatId")
-                        card_name = self.card_db.get_card_name(grp_id) if grp_id else "Unknown"
-                        power = obj.get("power", {}).get("value", "?")
-                        toughness = obj.get("toughness", {}).get("value", "?")
-                        target_id = (obj.get("attackInfo") or {}).get("targetId")
-                        target_label = self._resolve_target_label(target_id, game_objects_by_id)
-
-                        # Store combat info for summary
-                        self.game_state.current_combat_attackers[instance_id] = {
-                            "card_name": card_name,
-                            "power": power,
-                            "toughness": toughness,
-                            "owner_seat": owner_seat,
-                            "target": target_label,
-                            "target_id": target_id,
-                        }
-
-                        self._flush_pending_turn_header_for_seat(owner_seat)
-                        player = (
-                            "You" if owner_seat == self.game_state.player_seat_id else "Opponent"
-                        )
-                        turn_for_display = (
-                            self.game_state.turn_number
-                            if owner_seat == self.game_state.active_player
-                            and self.game_state.turn_number > 0
-                            else self._turn_for_seat(owner_seat)
-                        )
-                        stats = self._seat_stats(owner_seat)
-                        if stats is not None:
-                            stats["attacking_creatures"] += 1
-                            attack_turn_key = (int(turn_for_display or 0), int(owner_seat))
-                            if (
-                                turn_for_display
-                                and attack_turn_key not in self.game_state.counted_attack_turns
-                            ):
-                                self.game_state.counted_attack_turns.add(attack_turn_key)
-                                stats["attacks"] += 1
-                        if not self._should_announce_attack(
-                            turn_for_display, instance_id, owner_seat
-                        ):
-                            break
-                        self._ensure_turn_header_for_event(owner_seat, turn_for_display)
-                        turn_prefix = self._turn_prefix_for_number(turn_for_display)
-
-                        attack_fact = self._replay_attack_fact(instance_id, owner_seat, target_id)
-                        if target_label:
-                            self._print_event_fact(
-                                f"{turn_prefix}{player} attacking [{target_label}] with [{card_name} ({power}/{toughness})]",
-                                "attack",
-                                attack_fact,
-                            )
-                        else:
-                            self._print_event_fact(
-                                f"{turn_prefix}{player} attacking with [{card_name} ({power}/{toughness})]",
-                                "attack",
-                                attack_fact,
-                            )
-                        break
+        """Route declarations and object diffs through one combat recorder."""
+        indexed = {obj.get("instanceId"): obj for obj in game_objects}
+        declared = []
+        for instance in affected_ids:
+            card = self._lookup_object(instance, indexed)
+            if card:
+                declared.append(dict(card, attackState="AttackState_Declared", instanceId=instance))
+        self._handle_attack_state_objects(declared)
 
     def _handle_blocker_declared(
         self,
@@ -406,18 +281,20 @@ class TrackerCombatMixin:
                 ids = detail.get("valueInt32", [])
                 if isinstance(ids, list):
                     attacker_ids.extend([i for i in ids if i is not None])
-        if not attacker_ids:
-            attacker_ids = [None]
+        objects = {obj.get("instanceId"): obj for obj in game_objects}
+        self._record_block(blocker_id, attacker_ids, objects)
 
-        game_objects_by_id: Dict[int, Dict[str, Any]] = {}
-        for obj in game_objects:
-            instance_id = obj.get("instanceId")
-            if instance_id is not None:
-                game_objects_by_id[instance_id] = obj
-
+    def _record_block(self, blocker_id, attacker_ids, game_objects_by_id):
+        """One announcement per confirmed pair, one defender per combat."""
         blocker_obj = self._lookup_object(blocker_id, game_objects_by_id)
+        if not attacker_ids:
+            info = game_objects_by_id.get(blocker_id, {}).get("blockInfo") or {}
+            attacker_ids = info.get("attackerIds") or []
+            if not attacker_ids and blocker_id in self.game_state.current_combat_blockers:
+                return
+            attacker_ids = attacker_ids or [None]
         blocker_name = self._object_display_name(blocker_obj, blocker_id)
-        blocker_owner_seat = blocker_obj.get("ownerSeatId")
+        blocker_owner_seat = blocker_obj.get("controllerSeatId") or blocker_obj.get("ownerSeatId")
         blocker_pt = self._object_pt(blocker_obj)
         if blocker_owner_seat in (self.game_state.player_seat_id, self.game_state.opponent_seat_id):
             if blocker_id not in self.game_state.current_combat_blockers:
@@ -425,6 +302,10 @@ class TrackerCombatMixin:
                     "owner_seat": blocker_owner_seat,
                     "name": blocker_name,
                 }
+                self.game_state.combat_roles[self._canonical_instance_id(blocker_id)] = (
+                    "blockers_lost",
+                    blocker_owner_seat,
+                )
                 stats = self._seat_stats(blocker_owner_seat)
                 if stats is not None:
                     stats["blocking_creatures"] += 1
@@ -449,22 +330,7 @@ class TrackerCombatMixin:
                 player = "Opponent"
             else:
                 player = "Unknown"
-            inferred_turn = (
-                self.game_state.turn_number
-                if self.game_state.turn_number > 0
-                else self._turn_for_seat(blocker_owner_seat)
-            )
-            for attacker_id in attacker_ids:
-                if attacker_id is None:
-                    continue
-                attacker_obj = self._lookup_object(attacker_id, game_objects_by_id)
-                attacker_owner_seat = attacker_obj.get("ownerSeatId")
-                if attacker_owner_seat in (
-                    self.game_state.player_seat_id,
-                    self.game_state.opponent_seat_id,
-                ):
-                    inferred_turn = self._turn_for_seat(attacker_owner_seat) or inferred_turn
-                    break
+            inferred_turn = self.game_state.turn_number or self._turn_for_seat(blocker_owner_seat)
             self._ensure_turn_header_for_event(blocker_owner_seat, inferred_turn)
             turn_prefix = self._turn_prefix_for_number(inferred_turn)
 
@@ -530,7 +396,12 @@ class TrackerCombatMixin:
         if source_id is None:
             source_id = annotation.get("affectorId")
         source_obj = (
-            self._lookup_object(source_id, game_objects_by_id) if source_id is not None else {}
+            (
+                self._lookup_object(source_id, game_objects_by_id)
+                or self.game_state.deleted_objects.get(source_id, {})
+            )
+            if source_id is not None
+            else {}
         )
         canonical_source_id = (
             self._canonical_instance_id(source_id) if source_id is not None else None
@@ -582,6 +453,11 @@ class TrackerCombatMixin:
                     if damage_fact is not None:
                         self._record_silent_event(damage_fact)
                     continue
+                root = self._canonical_instance_id(instance_id)
+                if arena_damage_type == 1:
+                    self.game_state.combat_hits.add(root)
+                else:
+                    self.game_state.combat_hits.discard(root)
                 # Damage to a permanent counts whether or not the permanent is
                 # in this payload (when it is not, no line prints).
                 self._record_damage_dealt(int(damage_amount), source_seat, to_player=False)
@@ -594,7 +470,7 @@ class TrackerCombatMixin:
                 for obj in game_objects:
                     if obj.get("instanceId") == instance_id:
                         grp_id = obj.get("grpId")
-                        owner_seat = obj.get("ownerSeatId")
+                        owner_seat = obj.get("controllerSeatId") or obj.get("ownerSeatId")
                         self._flush_pending_turn_header_for_seat(owner_seat)
                         card_name = self.card_db.get_card_name(grp_id) if grp_id else "Unknown"
                         target_label = self._object_display_label(obj, instance_id)

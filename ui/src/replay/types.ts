@@ -201,7 +201,17 @@ export interface MoveEvent extends ReplayEventBase {
   /** Current creature keywords. Missing means unknown, [] means none. */
   abilities?: string[];
 }
+export interface Payment {
+  obj: ObjId;
+  card: CardKey | null;
+  symbols: string[];
+}
+export interface ManaEvent extends ReplayEventBase {
+  kind: 'mana';
+  payments: Payment[];
+}
 export interface TapEvent extends ReplayEventBase {
+  payments?: Payment[];
   kind: 'tap';
   objs: ObjId[];
 }
@@ -221,6 +231,9 @@ export interface UnsickEvent extends ReplayEventBase {
 }
 export interface AbilitiesEvent extends ReplayEventBase {
   kind: 'abilities';
+  gained?: string[];
+  lost?: string[];
+  mana_options?: string[];
   obj: ObjId;
   card: CardKey | null;
   previous: string[] | null;
@@ -246,6 +259,8 @@ export interface AttachEvent extends ReplayEventBase {
 }
 export interface IdentityEvent extends ReplayEventBase {
   kind: 'identity';
+  types?: string[];
+  base_card?: CardKey;
   obj: ObjId;
   card: CardKey;
   face_down: boolean;
@@ -274,6 +289,11 @@ export interface StackResolveEvent extends ReplayEventBase {
 }
 export interface StackFizzleEvent extends ReplayEventBase {
   kind: 'stack_fizzle';
+  uncertain?: boolean;
+  stack_id: string;
+}
+export interface StackExiledEvent extends ReplayEventBase {
+  kind: 'stack_exiled';
   stack_id: string;
 }
 export interface StackCounteredEvent extends ReplayEventBase {
@@ -337,6 +357,7 @@ export type ReplayEvent =
   | MulliganEvent
   | MoveEvent
   | TapEvent
+  | ManaEvent
   | UntapEvent
   | SickEvent
   | UnsickEvent
@@ -348,6 +369,7 @@ export type ReplayEvent =
   | StackPushEvent
   | StackResolveEvent
   | StackFizzleEvent
+  | StackExiledEvent
   | StackCounteredEvent
   | AttackEvent
   | BlockEvent
@@ -369,6 +391,7 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'mulligan',
   'move',
   'tap',
+  'mana',
   'untap',
   'sick',
   'unsick',
@@ -380,6 +403,7 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'stack_push',
   'stack_resolve',
   'stack_fizzle',
+  'stack_exiled',
   'stack_countered',
   'attack',
   'block',

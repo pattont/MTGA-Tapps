@@ -1158,7 +1158,7 @@ describe('App', () => {
     expect(await screen.findByText('Villain#12345')).toBeInTheDocument();
     expect(screen.getByText('Turn 7 — Opponent')).toBeInTheDocument();
     expect(screen.getByText('Wilhelt, the Rotcleaver')).toBeInTheDocument();
-    expect(screen.getByText('Opponent: Casts Big Spell')).toBeInTheDocument();
+    expect(screen.getByText('Casts Big Spell')).toBeInTheDocument();
     const filters = within(screen.getByRole('group', { name: 'Timeline filters' }));
     expect(filters.getByRole('searchbox')).toBeVisible();
     expect(filters.getByRole('button', { name: 'Bookmark now' })).toBeVisible();
@@ -2326,7 +2326,8 @@ describe('App', () => {
     expect(timeline.queryByRole('link', { name: 'resolved' })).not.toBeInTheDocument();
     expect(timeline.queryByRole('link', { name: 'you' })).not.toBeInTheDocument();
     expect(timeline.queryByRole('link', { name: 'Skeleton Pirate' })).not.toBeInTheDocument();
-    expect(timelineSection).toHaveTextContent('[0:20] [Mouse Mentor]Creature2/1');
+    expect(timelineSection?.querySelector('.timeline-time')).toHaveTextContent('0:20');
+    expect(timelineSection).toHaveTextContent('[Mouse Mentor]Creature2/1');
     expect(screen.getByRole('link', { name: 'Boros Mouse' })).toHaveAttribute('href', '#/deck/Boros%20Mouse');
     expect(screen.getByRole('link', { name: 'Opponent' })).toHaveAttribute('href', '#/opponent/Opponent');
     // The fixture saved no decklist: Your Deck says so in one sentence.

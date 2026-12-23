@@ -1027,7 +1027,9 @@ class TrackerOpeningDeckMixin:
         if not force:
             self._metadata_backfilled = True
         try:
-            tail = tail_lines(self.parser.log_path, max_lines)
+            tail = tail_lines(
+                self.parser.log_path, max_lines, end=getattr(self.parser, "entry_end", None)
+            )
         except Exception:
             return
         end_markers = (
@@ -1065,7 +1067,9 @@ class TrackerOpeningDeckMixin:
         try:
             # Newest first, read from the file's end: the room event is a few
             # lines back at most, and the log may be hundreds of MB.
-            lines = iter_lines_reversed(self.parser.log_path)
+            lines = iter_lines_reversed(
+                self.parser.log_path, end=getattr(self.parser, "entry_end", None)
+            )
         except Exception:
             return False
 
@@ -1145,6 +1149,15 @@ class TrackerOpeningDeckMixin:
                 if self.game_state.match_complete:
                     self._left_review_screen = True
                 self._notify_desktop_review(None)
+        # A batch may include a new queue join before the deferred save.
+        # Only the completed game's own room can still refine its metadata.
+        # The next game's bounded backfill reads its own course and join.
+        if (
+            self.game_state.match_complete
+            and not from_backfill
+            and "matchGameRoomStateChangedEvent" not in data
+        ):
+            return
         if scene_target == "Home":
             # Entering Home abandons the previously visited event queue. Without
             # clearing this, a later Play match can inherit a stale Midweek label.

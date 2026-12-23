@@ -2289,8 +2289,9 @@ def test_deleted_pending_stack_item_is_reported_as_unresolved(capsys):
     tracker._reconcile_deleted_stack_items([811])
     out = capsys.readouterr().out
 
-    assert "\t[0:00] Stack: [Card1811 (Instant)] [left stack without resolving - inferred]" in out
-    assert tracker.game_state.stack_stats[1]["fizzled"] == 1
+    assert "\t[0:00] Stack: [Card1811 (Instant)] [resolution unknown]" in out
+    assert tracker.game_state.stack_stats[1]["unknown"] == 1
+    assert tracker.game_state.stack_stats[1]["fizzled"] == 0
 
 
 def test_deleted_mana_ability_stack_item_is_silently_cleared(capsys):
@@ -3092,10 +3093,7 @@ def test_block_is_not_reported_twice_across_block_sources(capsys):
         40: {"instanceId": 40, "grpId": 404, "ownerSeatId": 2},
     }
 
-    tracker._handle_blockers_request(
-        [{"blockerInstanceId": 30, "attackerInstanceIds": [40]}],
-        game_objects_by_id,
-    )
+    tracker._record_block(30, [40], game_objects_by_id)
     first = capsys.readouterr().out
     assert "blocking [Card404] with [Card303 (1/3)]" in first
 
@@ -3105,7 +3103,7 @@ def test_block_is_not_reported_twice_across_block_sources(capsys):
     assert second == ""
 
 
-def test_blockers_request_uses_object_snapshot_fallback(capsys):
+def test_confirmed_block_uses_object_snapshot_fallback(capsys):
     tracker = make_tracker()
     tracker.game_state.player_seat_id = 1
     tracker.game_state.opponent_seat_id = 2
@@ -3120,10 +3118,7 @@ def test_blockers_request_uses_object_snapshot_fallback(capsys):
     }
     tracker.game_state.object_snapshots[40] = {"instanceId": 40, "grpId": 404, "ownerSeatId": 2}
 
-    tracker._handle_blockers_request(
-        [{"blockerInstanceId": 30, "attackerInstanceIds": [40]}],
-        {},
-    )
+    tracker._record_block(30, [40], {})
     out = capsys.readouterr().out
     assert "blocking [Card404] with [Card303 (2/2)]" in out
 
@@ -8736,3 +8731,59 @@ def test_full_state_does_not_replay_annotations_a_diff_delivered(monkeypatch):
         {"type": "GameStateType_Full", "gameInfo": game_two, "annotations": [sacrifice]}
     )
     assert handled == [848, 860, 848, 848]
+
+
+def test_new_queue_join_does_not_relabel_a_game_awaiting_summary():
+    tracker = make_tracker()
+    tracker.game_state.in_match = tracker.game_state.match_complete = True
+    tracker.game_state.format_str = "Play"
+    tracker.game_state.player_deck_name = "First deck"
+    request = {
+        "EventName": "Play_Brawl_Historic",
+        "Summary": {"Name": "New deck", "DeckId": "other"},
+        "Deck": {"MainDeck": [{"cardId": 100501, "quantity": 1}]},
+    }
+    tracker._parse_match_metadata(
+        "[UnityCrossThreadLogger]==> EventSetDeckV3 " + json.dumps({"request": json.dumps(request)})
+    )
+    assert tracker.game_state.player_deck_name == "First deck"
+    assert tracker._starting_life_total_for_current_format() == 20
+
+
+def test_submission_only_belongs_to_one_game(tmp_path):
+    tracker = make_tracker()
+    tracker.parser.log_path = str(tmp_path / "Player.log")
+    tracker._store_submitted_deck([101], [102])
+    tracker._reset_new_game_tracking(opening_mulligan_prompt_seen=False)
+    assert tracker.game_state.submitted_deck_cards == [101]
+    tracker.game_state.reset()
+    tracker._reset_new_game_tracking(opening_mulligan_prompt_seen=False)
+    assert tracker.game_state.submitted_deck_cards == []
+    assert tracker.game_state.submitted_sideboard_cards == []
+
+
+def test_result_tail_does_not_borrow_winner_from_other_game(tmp_path):
+    tracker = make_tracker()
+    path = tmp_path / "Player.log"
+    tracker.parser.log_path = str(path)
+    tracker.game_state.arena_match_id = "current"
+    tracker.game_state.game_number = 2
+
+    def final(match, teams):
+        return json.dumps(
+            {
+                "finalMatchResult": {
+                    "matchId": match,
+                    "resultList": [
+                        {"scope": "MatchScope_Game", "winningTeamId": team} for team in teams
+                    ],
+                }
+            }
+        )
+
+    path.write_text(final("previous", [1, 1]) + "\n" + final("current", [1]))
+    tracker._try_resolve_winner_from_log_tail()
+    assert tracker.game_state.winner_seat is None
+    path.write_text(final("current", [1, 2, 1]))
+    tracker._try_resolve_winner_from_log_tail()
+    assert tracker.game_state.winner_seat == 2

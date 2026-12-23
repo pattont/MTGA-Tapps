@@ -1,7 +1,10 @@
 """Mutable tracker state and event models."""
 
 from datetime import datetime
-from typing import Any, Dict, List, NamedTuple, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set, Union
+
+if TYPE_CHECKING:
+    from .tracker_casts import ProposedCast
 
 
 class ContinuingMatch(NamedTuple):
@@ -130,6 +133,7 @@ class GameState:
             "resolved": 0,
             "countered": 0,
             "fizzled": 0,
+            "unknown": 0,
         }
         return {1: base.copy(), 2: base.copy()}
 
@@ -226,6 +230,9 @@ class GameState:
         # identity arrives, the recorded lines are patched in place.
         self.unresolved_target_ids: Dict[int, str] = {}
         self.pending_spell_roots: Dict[int, Dict[str, Any]] = {}
+        # A numbered cast can still be undone until Arena accepts the action.
+        self.provisional_casts: Dict[int, "ProposedCast"] = {}
+        self.cast_sources: Dict[int, int] = {}
         self.stack_items: Dict[int, Dict[str, Any]] = {}
         self.ability_instance_sources: Dict[int, int] = {}
         #: Sources of ability instances Arena has deleted, kept for the life
@@ -249,6 +256,10 @@ class GameState:
 
         self.attackers: List[int] = []
         self.blockers: Dict[int, List[int]] = {}
+        self.deleted_objects: Dict[int, Dict[str, Any]] = {}
+        self.combat_roles: Dict[int, tuple] = {}
+        self.combat_hits: Set[int] = set()
+        self.capture_counts: Dict[str, int] = {}
         self.combat_phase_active = False
         self.current_combat_attackers: Dict[int, Dict] = {}
         self.current_combat_blockers: Dict[int, Dict[str, Any]] = {}
@@ -258,7 +269,6 @@ class GameState:
         self.object_snapshots: Dict[int, Dict[str, Any]] = {}
         self.highest_creature_by_seat: Dict[int, Dict[str, Any]] = {}
         self.counted_attack_turns: Set[tuple] = set()
-        self.combat_loss_events_counted: Set[tuple] = set()
         self.match_stats = self._new_match_stats()
         self.stack_stats = self._new_stack_stats()
         #: Pending land-replacement watches per seat: global turn deadlines by

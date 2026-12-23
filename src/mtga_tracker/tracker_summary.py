@@ -181,6 +181,7 @@ class TrackerSummaryMixin:
             self._print_line(
                 f"      Stack: {stack_stats['put_on_stack']} put on stack, {stack_stats['resolved']} resolved, "
                 f"{stack_stats['countered']} countered, {stack_stats['fizzled']} left unresolved"
+                + (f", {stack_stats['unknown']} unknown" if stack_stats.get("unknown") else "")
             )
 
     def _starting_hand_heading(self) -> str:
@@ -400,6 +401,14 @@ class TrackerSummaryMixin:
     def _print_game_summary(self):
         """Print summary when game ends."""
         self._try_resolve_winner_from_log_tail()
+        # A deferred header can run on an idle poll or in the next
+        # game's opening message. Both clocks belong to the wrong game.
+        prior = getattr(self, "_current_event_time", None)
+        try:
+            self._current_event_time = self.game_state.game_end_time or prior
+            self._flush_pending_turn_header_for_seat(self.game_state.active_player)
+        finally:
+            self._current_event_time = prior
         self._finalize_turn_timing()
         duration_display = self._game_duration_display()
         outcome, reason = self._resolve_game_outcome()

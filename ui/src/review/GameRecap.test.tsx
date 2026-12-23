@@ -304,7 +304,7 @@ describe('Game details', () => {
     const filters = within(within(dialog).getByRole('group', { name: 'Timeline filters' }));
     expect(filters.getByPlaceholderText('Search Card or Text')).toBeInTheDocument();
     expect(filters.getByRole('button', { name: 'Everyone', pressed: true })).toBeInTheDocument();
-    expect(filters.getAllByRole('combobox')).toHaveLength(1);
+    expect(filters.getAllByRole('combobox')).toHaveLength(2);
     // Nothing in it leaves the page: card names are hover previews, replay links open a new tab.
     expect(dialog.querySelectorAll('.review-gd-timeline a[href^="#/card"]')).toHaveLength(0);
     const rowLinks = [...dialog.querySelectorAll('.review-gd-timeline a[href]')];

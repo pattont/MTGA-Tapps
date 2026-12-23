@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Parser validation · Tapps Tracker</title>
+  <link rel="icon" href="/favicon.png" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --ink: #eff4fa;
+      --muted: #a4b5c9;
+      --line: #2c394b;
+      --card: #152130;
+      --accent: #78e1ca;
+      --gold: #f8d08a;
+      --bad: #ff998f;
+    }
+    body {
+      margin: 0;
+      background: #0c1420;
+      color: var(--ink);
+      font:
+        14px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      width: min(1440px, 94%);
+      margin: 28px auto 50px;
+    }
+    header,
+    nav,
+    .line,
+    .health,
+    .intro {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    header,
+    .line {
+      justify-content: space-between;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(25px, 3vw, 34px);
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 19px;
+      letter-spacing: -0.25px;
+    }
+    small,
+    .muted,
+    p {
+      color: var(--muted);
+    }
+    small {
+      font-size: 12px;
+    }
+    .kicker,
+    th {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+    }
+    .kicker {
+      color: var(--gold);
+    }
+    button,
+    a,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: 1px solid #405064;
+      border-radius: 8px;
+      padding: 7px 12px;
+      background: transparent;
+      text-decoration: none;
+    }
+    button:hover,
+    a:hover,
+    select:hover {
+      border-color: var(--accent);
+    }
+    :focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+    a.primary {
+      color: #081a19;
+      background: var(--accent);
+      font-weight: 650;
+      border-color: transparent;
+    }
+    .health {
+      margin: 16px 0 18px;
+      gap: 12px 24px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .light {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      background: currentColor;
+      border-radius: 50%;
+      margin-right: 7px;
+    }
+    .match,
+    .improved,
+    .ok {
+      color: var(--accent);
+    }
+    .review,
+    .expected,
+    .waiting {
+      color: var(--gold);
+    }
+    .regression,
+    .bad {
+      color: var(--bad);
+    }
+    .excluded {
+      color: var(--muted);
+    }
+    #notice:not(:empty),
+    .notice {
+      padding: 11px 15px;
+      border-radius: 8px;
+      margin: 10px 0;
+      color: var(--gold);
+      background: #332c21;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .tile,
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--card);
+      min-width: 0;
+    }
+    .tile {
+      padding: 14px 18px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tile strong {
+      font-size: 26px;
+      line-height: 1.2;
+    }
+    .tile[aria-pressed='true'] {
+      border-color: var(--accent);
+      background: #182d35;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(290px, 29%) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .inset {
+      padding: 18px;
+    }
+    .bar {
+      padding: 15px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    #list {
+      max-height: calc(100vh - 340px);
+      min-height: 200px;
+      overflow: auto;
+    }
+    .game {
+      display: block;
+      border-radius: 0;
+      border: none;
+      border-bottom: 1px solid var(--line);
+      width: 100%;
+      padding: 14px 16px;
+      text-align: left;
+    }
+    .game:hover {
+      background: #1c2b3e;
+    }
+    .game[aria-current='true'] {
+      box-shadow: inset 3px 0 var(--accent);
+      background: #1c333c;
+    }
+    .game b {
+      display: block;
+      margin: 5px 0;
+      overflow-wrap: anywhere;
+    }
+    .tag {
+      font-size: 12px;
+      font-weight: 650;
+    }
+    #detail h2 {
+      overflow-wrap: anywhere;
+    }
+    nav {
+      margin-top: 14px;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .tabs {
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tabs button {
+      border: 0;
+      border-radius: 0;
+      border-bottom: 2px solid transparent;
+      font-size: 13px;
+      color: var(--muted);
+      padding: 10px 6px;
+    }
+    .tabs button[aria-pressed='true'] {
+      border-bottom-color: var(--accent);
+      color: var(--accent);
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      table-layout: fixed;
+      font-size: 13px;
+    }
+    th,
+    td {
+      border-bottom: 1px solid var(--line);
+      padding: 12px 15px;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+    td:first-child {
+      font-weight: 600;
+    }
+    th {
+      background: #111d2c;
+    }
+    tr:last-child td {
+      border-bottom: none;
+    }
+    td span {
+      display: block;
+    }
+    .empty {
+      padding: 46px 24px;
+      text-align: center;
+    }
+    .empty p {
+      max-width: 520px;
+      margin: 7px auto;
+    }
+    .explain {
+      margin-top: 18px;
+      font-size: 13px;
+    }
+    summary {
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .explain p {
+      margin: 6px 0;
+    }
+    @media (max-width: 1100px) {
+      .tile {
+        flex-direction: column-reverse;
+        align-items: start;
+        gap: 4px;
+        padding: 12px;
+      }
+      .cards {
+        gap: 6px;
+      }
+      .layout {
+        grid-template-columns: 260px minmax(0, 1fr);
+      }
+      th,
+      td {
+        padding: 10px;
+      }
+      .health {
+        gap: 8px 14px;
+      }
+    }
+    @media (max-width: 790px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      #list {
+        min-height: 0;
+        max-height: 240px;
+      }
+      .cards {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .tile {
+        font-size: 12px;
+      }
+      .tile strong {
+        font-size: 21px;
+      }
+      th,
+      td {
+        padding: 7px;
+        font-size: 12px;
+      }
+      th {
+        font-size: 10px;
+        letter-spacing: 0;
+      }
+      .tabs {
+        gap: 4px;
+        padding: 0 8px;
+      }
+      .tabs button {
+        font-size: 12px;
+      }
+      .inset {
+        padding: 12px;
+      }
+      main {
+        margin-top: 16px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <div class="kicker">Tapps Tracker &nbsp; / &nbsp; Local testing</div>
+        <h1>Parser validation</h1>
+      </div>
+      <div class="intro">
+        <a id="current" target="_blank" rel="noopener">Current live feed ↗</a>
+        <a class="primary" href="/#/live" target="_blank" rel="noopener">New live feed ↗</a>
+      </div>
+    </header>
+    <div id="health" class="health"></div>
+    <div id="notice" role="status">Connecting to the test reader…</div>
+    <div id="cards" class="cards"></div>
+    <div class="layout">
+      <section class="panel">
+        <div class="bar line">
+          <h2>Games</h2>
+          <small id="count"></small>
+        </div>
+        <div id="list"></div>
+      </section>
+      <section id="detail" class="panel" aria-label="Game comparison"></section>
+    </div>
+    <details class="explain">
+      <summary>How to read the comparison</summary>
+      <p>
+        Play in Arena with both readers running. Only games that finish while testing are compared. Allow 15
+        seconds for both databases to save. Each game in a best-of-three match has its own entry.
+      </p>
+      <p>
+        Arena is an independent count of visible log records. A dash means evidence is unavailable. Deck
+        comparisons use every submitted Arena ID and quantity. A match covers the facts checked here. Arena
+        can omit details.
+      </p>
+      <p>
+        Improved means the new value agrees with Arena or corrects missing combat attribution. Expected
+        changes include new defense statistics. A possible regression means an older value agreed with Arena,
+        or data the current parser saved is missing. Other differences need review.
+      </p>
+      <p>
+        Settings and edits in the normal app stay separate. Only bookmarks can be written through the test
+        dashboard. Stop the test with Ctrl+C in its own terminal. Local results remain for the next run.
+      </p>
+    </details>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id);
+    const escapeText = (text) =>
+      String(text ?? '—').replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+      );
+    const labels = {
+      match: 'Match',
+      improved: 'Improved',
+      expected: 'Expected',
+      waiting: 'Waiting',
+      regression: 'Possible regression',
+      review: 'Needs review',
+      excluded: 'Excluded',
+    };
+    const badge = (status) => `<span class="tag ${status}">${labels[status]}</span>`;
+    const niceDate = (at) =>
+      new Date(at).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    const empty = (title, body) => `<div class="empty"><h2>${title}</h2><p>${body}</p></div>`;
+    let selected = '',
+      filter = 'all',
+      tab = 'changes',
+      data,
+      request,
+      pinned = false;
+    const filters = [
+      ['all', 'All games'],
+      ['match', 'Matched'],
+      ['improved', 'Improvements'],
+      ['review', 'Needs review'],
+      ['regression', 'Possible regressions'],
+    ];
+    function matches(game, key) {
+      return key === 'all' || game.status === key || (key === 'improved' && game.status === 'expected');
+    }
+    function show(id, html) {
+      const node = el(id);
+      if (node.last !== html) {
+        node.last = html;
+        node.innerHTML = html;
+      }
+    }
+    function health() {
+      const h = data.health || {};
+      const findings = Object.entries(data.audit || {}).map(
+        ([key, n]) => escapeText(key.replaceAll('_', ' ')) + ' ' + n,
+      );
+      const audit = data.audit === null ? 'Pending' : findings.length ? findings.join(' · ') : 'No findings';
+      const status = (name, row) =>
+        `<span class="${row?.online ? 'ok' : 'bad'}"><i class="light"></i>${name} · ${row?.online ? (row.playing ? 'In game' : 'Online') : 'Offline'}</span>`;
+      show(
+        'health',
+        status('Current', h.old) +
+          status('New', h.new) +
+          `<span>Player.log · ${data.activity ? 'read at ' + new Date(data.activity * 1000).toLocaleTimeString() : 'waiting for activity'}</span><span class="${findings.length ? 'review' : ''}">Test database · ${audit}</span>`,
+      );
+      const warning =
+        data.warning ||
+        (data.starting
+          ? 'Starting the new parser…'
+          : data.detailed === false
+            ? 'Arena Detailed Logs are off. Enable them before playing.'
+            : data.waiting
+              ? 'A game was already underway. The next full game will be compared.'
+              : !h.old?.online
+                ? 'Current tracker offline. Start it before queuing to compare both captures.'
+                : !h.new?.online
+                  ? 'New reader offline. Check the validation terminal.'
+                  : data.errors
+                    ? `Arena records could not be decoded (${data.errors}). Check the affected games.`
+                    : '');
+      el('notice').textContent = warning;
+    }
+    function render() {
+      health();
+      const games = data.games;
+      const subset = games.filter((g) => matches(g, filter));
+      show(
+        'cards',
+        filters
+          .map(
+            ([k, title]) =>
+              `<button class="tile" data-filter="${k}" aria-pressed="${filter === k}">${title}<strong class="${k}">${games.filter((g) => matches(g, k)).length}</strong></button>`,
+          )
+          .join(''),
+      );
+      el('count').textContent = subset.length + ' of ' + games.length;
+      if (!subset.some((g) => g.key === selected) || (!pinned && selected !== subset[0]?.key)) {
+        selected = subset[0]?.key || '';
+        tab = 'changes';
+      }
+      show(
+        'list',
+        subset
+          .map(
+            (g) =>
+              `<button class="game" data-pick="${g.key}" aria-current="${g.key === selected}"><span class="line"><small>${niceDate(g.at)}</small>${badge(g.status)}</span><b>${escapeText(g.deck || g.format || 'Game report')}</b><small>${escapeText(g.format || 'Arena')} · Game ${escapeText(g.number)} · ${escapeText(g.result || 'Awaiting result')}</small></button>`,
+          )
+          .join('') ||
+          empty('No games here', games.length ? 'Choose another filter.' : 'Waiting for a completed game.'),
+      );
+      const g = subset.find((g) => g.key === selected);
+      if (!g) {
+        show(
+          'detail',
+          games.length
+            ? empty('Nothing in this view', 'Select All games to see the full run.')
+            : empty(
+                data.warning ||
+                  !data.health?.old?.online ||
+                  !data.health?.new?.online ||
+                  data.waiting ||
+                  data.detailed === false
+                  ? 'Waiting for both readers'
+                  : 'Ready for your next game',
+                'Keep the normal tracker and the test terminal open. Play in Arena as usual. Open both live feeds above to watch, or come back after the game.',
+              ),
+        );
+        return;
+      }
+      if (!g.rows) {
+        show('detail', empty('Loading game…', ''));
+        poll();
+        return;
+      }
+      const changed = g.rows.filter((r) => r.status !== 'match');
+      let html = `<div class="inset"><div class="line"><div class="kicker">Game ${escapeText(g.number)} · ${niceDate(g.at)}</div>${badge(g.status)}</div><h2>${escapeText(g.deck || g.format || 'Game report')}</h2><p>${escapeText(g.format)} · ${escapeText(g.result)} · ${g.sizes ? g.sizes.join(' → ') + ' visible actions' : 'Checking saved actions'}</p><small>Captured with ${escapeText(g.version)}</small><nav>`;
+      const link = (href, title) => `<a href="${href}" target="_blank" rel="noopener">${title} ↗</a>`;
+      if (g.old_id)
+        html += link(
+          currentBase() + '/#/game/' + encodeURIComponent(g.old_id) + '?focus=game-timeline',
+          'Current timeline',
+        );
+      if (g.new_id)
+        html +=
+          link('/#/game/' + encodeURIComponent(g.new_id) + '?focus=game-timeline', 'New timeline') +
+          link('/#/replay/' + encodeURIComponent(g.new_id), 'New replay');
+      html += '</nav>';
+      for (const note of g.notes) html += `<div class="notice">${escapeText(note)}</div>`;
+      const issues = Object.entries(g.quality)
+        .filter(([, v]) => v)
+        .map(([k, v]) => escapeText(k.replaceAll('_', ' ')) + ' ' + escapeText(v));
+      if (issues.length) html += `<div class="notice">Capture · ${issues.join(' · ')}</div>`;
+      html +=
+        '</div><div class="tabs">' +
+        [
+          ['changes', 'Differences', changed.length],
+          ['actions', 'Action changes', g.changes.length],
+          ['all', 'All checks', g.rows.length],
+        ]
+          .map(([k, t, n]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${t} (${n})</button>`)
+          .join('') +
+        '</div>';
+      const event = (r) =>
+        r
+          ? `<small>${escapeText(r[3] || 'Game')} · ${escapeText(r[1])}</small><span>${escapeText(r[2])}</span>`
+          : '—';
+      const table = (head, rows) =>
+        '<table><thead><tr>' +
+        head.map(([name, w]) => `<th style="width:${w}%">${name}</th>`).join('') +
+        '</tr></thead><tbody>' +
+        rows.join('') +
+        '</tbody></table>';
+      if (tab === 'actions') {
+        html += g.changes.length
+          ? table(
+              [
+                ['Turn', 12],
+                ['Current', 44],
+                ['New', 44],
+              ],
+              g.changes.map(
+                (c) =>
+                  `<tr><td>${escapeText((c.new || c.old)[0])}</td><td>${event(c.old)}</td><td>${event(c.new)}${badge(c.status)}</td></tr>`,
+              ),
+            )
+          : empty('No action changes', 'Repeated actions are compared individually, in order.');
+      } else {
+        const rows = tab === 'all' ? g.rows : changed;
+        html += rows.length
+          ? table(
+              [
+                ['Check', 34],
+                ['Current', 22],
+                ['New', 22],
+                ['Arena', 22],
+              ],
+              rows.map(
+                (r) =>
+                  `<tr><td>${escapeText(r.label)}${r.status === 'match' ? '' : badge(r.status)}</td><td>${escapeText(r.old)}</td><td>${escapeText(r.new)}</td><td>${escapeText(r.raw)}</td></tr>`,
+              ),
+            )
+          : empty(
+              g.status === 'waiting'
+                ? 'Waiting for a save'
+                : g.status === 'match'
+                  ? 'All checked facts agree'
+                  : 'No metric differences',
+              g.changes.length
+                ? 'See Action changes for the individual lines.'
+                : 'Open All checks for the underlying values.',
+            );
+      }
+      show('detail', html);
+    }
+    function currentBase() {
+      return 'http://127.0.0.1:' + data.primary_port;
+    }
+    async function poll() {
+      request?.abort();
+      const controller = (request = new AbortController());
+      try {
+        const response = await fetch('/api/validation?game=' + encodeURIComponent(selected), {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!response.ok) throw Error();
+        const body = await response.json();
+        if (controller !== request) return;
+        data = body;
+        el('current').href = currentBase() + '/#/live';
+        if (data.updated && Date.now() / 1000 - data.updated > 15)
+          data.warning = 'Comparison has paused. Check the validation terminal.';
+        render();
+      } catch (e) {
+        if (e.name !== 'AbortError')
+          el('notice').textContent = 'Validation disconnected. Start the test launcher to resume.';
+      }
+    }
+    document.addEventListener('click', (e) => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      const action = button.dataset;
+      if (action.filter) {
+        pinned = false;
+        filter = action.filter;
+        selected = '';
+        el('list').scrollTop = 0;
+      }
+      if (action.pick) {
+        pinned = true;
+        selected = action.pick;
+        tab = 'changes';
+      }
+      if (action.tab) {
+        pinned = true;
+        tab = action.tab;
+      }
+      render();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) poll();
+    });
+    poll();
+    setInterval(() => {
+      if (!document.hidden) poll();
+    }, 3000);
+  </script>
+</html>

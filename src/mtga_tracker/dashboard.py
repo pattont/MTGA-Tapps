@@ -19,6 +19,7 @@ import time
 from email.utils import formatdate, parsedate_to_datetime
 import traceback
 import sys
+from contextlib import closing
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +38,7 @@ from typing import (
     Union,
 )
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+from .combat_history import observed as _combat_observed, payload as _capture_payload
 
 from .draw_quality import (
     deck_land_stats,
@@ -2832,8 +2834,8 @@ def _combat_deck_rows(
               ROUND(AVG(CASE WHEN {marker} THEN g.player_turns END), 1) AS damage_player_turns,
               ROUND(AVG(s.attack_steps), 1) AS avg_attack_steps,
               ROUND(1.0 * SUM(s.attacking_creatures) / NULLIF(SUM(s.attack_steps), 0), 2) AS attackers_per_attack,
-              SUM(s.attackers_lost) AS attackers_lost,
-              SUM(s.blockers_lost) AS blockers_lost,
+              SUM({_combat_observed("attackers_lost", _table_columns(conn, "game_participant_stats"))}) AS attackers_lost,
+              SUM({_combat_observed("blockers_lost", _table_columns(conn, "game_participant_stats"))}) AS blockers_lost,
               ROUND(AVG(s.life_gained), 1) AS avg_life_gained,
               ROUND(AVG(g.player_turns), 1) AS avg_player_turns
             FROM games g
@@ -2933,6 +2935,8 @@ def _interaction_deck_profile(
         test = marker if alias == "s" else f"{marker} AND {_damage_marker(present, alias)}"
         for column in _INTERACTION_STAT_COLUMNS:
             value = f"{alias}.{column}" if column in present else "NULL"
+            if column in ("attackers_lost", "blockers_lost", "blocking_creatures"):
+                value = _combat_observed(column, present, alias)
             if column in _DAMAGE_STAT_COLUMNS:
                 # Both seats are recounted together. Guard partial records too.
                 value = f"CASE WHEN {test} THEN {value} END"
@@ -3193,7 +3197,7 @@ def _has_untracked_matches(db_path: Path, match_sql: str) -> bool:
     when it cannot be told."""
     try:
         db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(db_uri, uri=True) as conn:
+        with closing(sqlite3.connect(db_uri, uri=True)) as conn:
             conn.execute("PRAGMA query_only = ON")
             return (
                 conn.execute(f"SELECT 1 FROM matches mj WHERE {match_sql} LIMIT 1").fetchone()
@@ -3897,7 +3901,7 @@ def snapshot_trend(
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     where, params, limit = _trend_range(deck, fmt, trend_days, trend_games, db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         return _trend_rows(conn, where, params, limit)
 
@@ -3933,7 +3937,7 @@ def dashboard_snapshot(
     else:
         trend_where, trend_params, trend_limit = where, params, "LIMIT 200"
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn, _PageReads(db_uri, conn) as reads:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn, _PageReads(db_uri, conn) as reads:
         conn.execute("PRAGMA query_only = ON")
         summary = conn.execute(
             f"""
@@ -4764,7 +4768,7 @@ def deck_detail(
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     where, params = _games_filter(deck_name, fmt, days, since, until, db_path=db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         summary = _games_summary(conn, where, params)
         if not summary["games"]:
@@ -5649,7 +5653,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         game_rows = _dict_rows(
             conn.execute(
@@ -5941,12 +5945,15 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   opponent_life
                 FROM game_events
                 WHERE game_id = ?{_visible_events_clause(conn)}
-                ORDER BY event_time, id
+                ORDER BY id
                 LIMIT 10000
                 """,
                 (game_id,),
             )
         )
+        from .gameplay_feed import public_details
+
+        details = public_details(conn, game_id)
         played_turns, opponent_seen_turns = _timeline_card_turns(timeline)
         # Opponent draws revealed by name also count as a "seen" moment.
         for drawn_name, drawn_turn in conn.execute(
@@ -6004,9 +6011,9 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   p.deck_size,
                   s.attack_steps,
                   s.attacking_creatures,
-                  s.attackers_lost,
-                  s.blocking_creatures,
-                  s.blockers_lost,
+                  {_combat_observed("attackers_lost", stat_columns)} AS attackers_lost,
+                  {_combat_observed("blocking_creatures", stat_columns)} AS blocking_creatures,
+                  {_combat_observed("blockers_lost", stat_columns)} AS blockers_lost,
                   CASE WHEN {damage_known} THEN s.damage_dealt END AS damage_dealt,
                   CASE WHEN {damage_known} THEN s.damage_taken END AS damage_taken,
                   s.life_lost,
@@ -6181,6 +6188,12 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             conn, [game_id] + [row.get("game_id") for row in match_games]
         )
         game["replay"] = replay_states.get(str(game_id), dict(_REPLAY_UNAVAILABLE))
+        if "capture_json" in _table_columns(conn, "games"):
+            quality = _capture_payload(
+                conn.execute("SELECT capture_json FROM games WHERE id=?", (game_id,)).fetchone()[0]
+            )
+            if quality:
+                game["capture"] = quality
         for row in match_games:
             row["replay"] = replay_states.get(str(row.get("game_id")), dict(_REPLAY_UNAVAILABLE))
 
@@ -6248,6 +6261,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
         "opponent_cards": opponent_cards,
         "card_mana": game_card_mana,
         "timeline": timeline,
+        **({"timeline_details": details} if details else {}),
         "life_curve": life_curve,
     }
     # The kept hand's card pictures: only the ones known locally, so a game
@@ -6288,7 +6302,7 @@ def opponent_detail(
         raise LookupError("Opponent name is required")
     where, filter_params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         summary = conn.execute(
             f"""
@@ -6524,7 +6538,7 @@ def matchup_detail(
     group_text, wanted = _matchup_asked(opponent_deck, group)
     where, filter_params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         group_text, wanted, shown_sql, scopes = _matchup_scopes(
             conn, group_text, wanted, where, filter_params
@@ -7211,7 +7225,7 @@ def card_detail(
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     where, filter_params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         variants = _split_name_variants(conn, clean_name)
         canonical_name = next((v for v in variants if " // " in v), clean_name)
@@ -7383,7 +7397,7 @@ def opponents_list(db_path: Path = DEFAULT_DB_PATH) -> Dict[str, Any]:
     """Every opponent ever faced, with record and recency — the searchable
     Opponents page ("did I ever play a streamer without knowing?")."""
     db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         # Match-level record: a Bo3 counts once (one pairing), decided by
         # its games — see the snapshot's top_opponents for the same rule.
         has_results = match_rules.columns_ready(conn)
@@ -7460,7 +7474,7 @@ def deck_list(
         else:
             where = f"({where}) AND 0 = 1"
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         deck_rows = _dict_rows(
             conn.execute(
@@ -7530,7 +7544,7 @@ def all_games(
             f" (SELECT mc.id FROM matches mc WHERE {_DIRECT_CHALLENGE_MATCH_SQL})"
         )
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         rows = _dict_rows(
             conn.execute(
@@ -7710,7 +7724,7 @@ def game_annotation(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         # Tags that became review reasons (review_tags.py) are no longer tags.
         row = conn.execute(
@@ -7860,7 +7874,7 @@ def global_search(
         like = f"%{clean_query}%"
         db_path = Path(db_path).expanduser()
         db_uri = db_path.resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(db_uri, uri=True) as conn:
+        with closing(sqlite3.connect(db_uri, uri=True)) as conn:
             conn.execute("PRAGMA query_only = ON")
             decks = _dict_rows(
                 conn.execute(
@@ -8053,7 +8067,7 @@ def _card_search_index(db_path: Path) -> _CardSearchIndex:
         ):
             return entry[2]
         db_uri = db_path.resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(db_uri, uri=True) as conn:
+        with closing(sqlite3.connect(db_uri, uri=True)) as conn:
             conn.execute("PRAGMA query_only = ON")
             index = _build_card_search_index(conn)
         _card_search_memo.pop(key, None)
@@ -8466,7 +8480,7 @@ def _clock_valid_until(
     until = datetime.max
     try:
         db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(db_uri, uri=True) as conn:
+        with closing(sqlite3.connect(db_uri, uri=True)) as conn:
             game_time = _GAME_TIME_SQL.format(alias="")
             for days in windows:
                 start = _day_window_start(days, since)
@@ -8580,7 +8594,7 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
     newest_event = "(SELECT MAX(id) FROM game_events)" if event_log else "NULL"
     try:
         db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
-        with sqlite3.connect(db_uri, uri=True) as conn:
+        with closing(sqlite3.connect(db_uri, uri=True)) as conn:
             conn.execute("PRAGMA query_only = ON")
             deck_match = _FINGERPRINT_DECK_MATCH_SQL if deck_names_games.columns_ready(conn) else ""
             own_names = (

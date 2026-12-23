@@ -48,6 +48,9 @@ export interface ObjectState {
   /** On the battlefield: summoning sick (can't attack or use {T} abilities yet). */
   sick?: boolean;
   abilities?: string[];
+  currentTypes?: string[];
+  baseCard?: CardKey;
+  manaOptions?: string[];
 }
 
 export interface StackItem {
@@ -81,8 +84,8 @@ export interface BoardState {
    * and P/T changes with their sources, shown on the table until the next action.
    */
   effects: EffectWindow;
-  /** blocker -> attacker */
-  blocks: ReadonlyMap<ObjId, ObjId>;
+  /** blocker -> all assigned attackers */
+  blocks: ReadonlyMap<ObjId, readonly ObjId[]>;
   lastEvent: ReplayEvent | null;
   winnerSeat: number | null;
   ended: boolean;
@@ -123,7 +126,7 @@ export class BoardDraft {
   private objectsCopy: Map<ObjId, ObjectState> | null = null;
   private stackCopy: StackItem[] | null = null;
   private attackersCopy: Map<ObjId, ObjId | null> | null = null;
-  private blocksCopy: Map<ObjId, ObjId> | null = null;
+  private blocksCopy: Map<ObjId, readonly ObjId[]> | null = null;
   private lifeCopy: Record<number, number> | null = null;
   readonly patch: Partial<BoardState> = {};
 
@@ -188,7 +191,7 @@ export class BoardDraft {
     return this.attackersCopy;
   }
 
-  blocks(): Map<ObjId, ObjId> {
+  blocks(): Map<ObjId, readonly ObjId[]> {
     this.blocksCopy ??= new Map(this.base.blocks);
     return this.blocksCopy;
   }

@@ -81,8 +81,13 @@ function consumeHidden(draft: BoardDraft, event: MoveEvent): void {
 
 function leaveBattlefield(draft: BoardDraft, obj: ObjId): void {
   if (draft.base.attackers.has(obj)) draft.attackers().delete(obj);
-  for (const [blocker, attacker] of draft.base.blocks) {
-    if (blocker === obj || attacker === obj) draft.blocks().delete(blocker);
+  for (const [blocker, attackers] of draft.base.blocks) {
+    if (blocker === obj) draft.blocks().delete(blocker);
+    else if (attackers.includes(obj)) {
+      const remaining = attackers.filter((attacker) => attacker !== obj);
+      if (remaining.length) draft.blocks().set(blocker, remaining);
+      else draft.blocks().delete(blocker);
+    }
   }
   for (const seatId of Object.keys(draft.base.seats)) {
     for (const other of draft.base.seats[Number(seatId)].zones.battlefield) {
@@ -107,7 +112,7 @@ function applyMove(draft: BoardDraft, event: MoveEvent): void {
     const index = stack.findIndex((item) => item.kind === 'spell' && item.obj === event.obj);
     if (index >= 0) draft.stack().splice(index, 1);
   }
-  const card = event.card ?? prev?.card ?? null;
+  const card = stays && prev.baseCard ? prev.card : event.card ?? prev?.baseCard ?? prev?.card ?? null;
   const chosen = event.to === 'battlefield' ? (event.chosen ?? (stays ? prev.chosen : undefined)) : undefined;
   const next: ObjectState = {
     obj: event.obj,
@@ -128,6 +133,7 @@ function applyMove(draft: BoardDraft, event: MoveEvent): void {
     revealedAt: prev?.revealedAt ?? (card ? event.seq : null),
     ...(chosen ? { chosen } : {}),
     abilities: event.to === 'battlefield' ? (event.abilities ?? (stays ? prev.abilities : undefined)) : undefined,
+    ...(stays ? { currentTypes: prev.currentTypes, baseCard: prev.baseCard, manaOptions: prev.manaOptions } : {}),
     ...(stays && prev.sick ? { sick: true } : {}),
   };
   draft.set(next);
@@ -279,6 +285,8 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
     case 'move':
       applyMove(draft, event);
       break;
+    case 'mana':
+      break;
     case 'tap':
     case 'untap': {
       const tapped = event.kind === 'tap';
@@ -297,7 +305,7 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
       break;
     }
     case 'abilities':
-      if (draft.get(event.obj)?.zone === 'battlefield') draft.update(event.obj, { abilities: event.abilities });
+      if (draft.get(event.obj)?.zone === 'battlefield') draft.update(event.obj, { abilities: event.abilities, manaOptions: event.mana_options });
       break;
     case 'counter': {
       const current = draft.get(event.obj);
@@ -319,6 +327,8 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
       draft.update(event.obj, {
         card: event.card,
         faceDown: event.face_down,
+        currentTypes: event.types,
+        baseCard: event.base_card,
         power: event.power ?? null,
         toughness: event.toughness ?? null,
         revealedAt: draft.get(event.obj)?.revealedAt ?? event.seq,
@@ -344,6 +354,7 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
       break;
     case 'stack_resolve':
     case 'stack_fizzle':
+    case 'stack_exiled':
     case 'stack_countered':
       removeStackItem(draft, event.stack_id);
       break;
@@ -354,7 +365,10 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
     }
     case 'block': {
       const blocks = draft.blocks();
-      for (const pair of event.pairs) blocks.set(pair.blocker, pair.attacker);
+      for (const { blocker, attacker } of event.pairs) {
+        const current = blocks.get(blocker) ?? [];
+        if (!current.includes(attacker)) blocks.set(blocker, [...current, attacker]);
+      }
       break;
     }
     case 'scry':

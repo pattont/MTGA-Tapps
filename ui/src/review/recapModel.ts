@@ -47,6 +47,7 @@ export interface GameRecap {
   life: RecapLifePoint[];
   /** The game page's timeline rows with no player's name left in them. */
   timeline: GameTimelineRow[];
+  details?: GameTimelineRow[];
   theirCards: TheirCards;
   /** Picture urls by card name, from `/api/game/share` (empty when it did not answer). */
   images: Record<string, string>;
@@ -113,6 +114,9 @@ export function gameRecap(detail: GameDetail, share: GameShare | null): GameReca
     hand,
     life,
     timeline: timelineWithoutNames(timeline, player.display_name, opponent.display_name),
+    ...(detail.timeline_details
+      ? { details: timelineWithoutNames(detail.timeline_details, player.display_name, opponent.display_name) }
+      : {}),
     theirCards,
     images,
     note: (detail.annotation?.note ?? '').trim(),

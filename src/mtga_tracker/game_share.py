@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -153,7 +154,7 @@ def game_share(db_path: Path, game_id: str) -> Dict[str, Any]:
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(db_uri, uri=True) as conn:
+    with closing(sqlite3.connect(db_uri, uri=True)) as conn:
         conn.execute("PRAGMA query_only = ON")
         stored_result = (
             "(SELECT m.match_result FROM matches m WHERE m.id = g.match_id)"

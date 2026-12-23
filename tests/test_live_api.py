@@ -1013,6 +1013,48 @@ def test_games_list_always_has_the_most_recent_game(tmp_path):
     assert [game["id"] for game in payload["games"]] == ["SH:match:1:game:1"]
 
 
+def test_idle_polls_close_request_readers_even_on_error(monkeypatch, tmp_path):
+    """Hold references so garbage collection cannot hide an unclosed connection."""
+    store = _store(tmp_path)
+    path = tmp_path / "tracker.sqlite3"
+    opened = []
+    real_open = live_api._open_readonly
+
+    def record_open(*args, **kwargs):
+        conn = real_open(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    def failed_read(conn):
+        assert conn.in_transaction
+        raise sqlite3.OperationalError("read failed")
+
+    live_api.reset_poll_connections()
+    monkeypatch.setattr(live_api, "_open_readonly", record_open)
+    try:
+        for _ in range(10):
+            live_api.build_live_payload(path)
+            live_api.build_live_payload(path, include_events=False)
+            live_api.build_status_payload(path)
+            live_api.build_overlay_payload(path)
+        monkeypatch.setattr(live_api, "_live_status", failed_read)
+        with pytest.raises(sqlite3.OperationalError, match="read failed"):
+            live_api.build_live_payload(path)
+
+        # Exactly one shared data_version reader can survive between polls.
+        (shared,) = live_api._poll_connections.values()
+        assert shared in opened and shared.execute("SELECT 1").fetchone()[0] == 1
+        for conn in opened:
+            if conn is not shared:
+                with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                    conn.execute("SELECT 1")
+    finally:
+        live_api.reset_poll_connections()
+        store.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        shared.execute("SELECT 1")
+
+
 def test_readonly_open_retries_once_on_cantopen(monkeypatch, tmp_path):
     """A `mode=ro` open that loses the WAL-checkpoint race (or hits the
     open-file limit) says "unable to open database file"; one retry a

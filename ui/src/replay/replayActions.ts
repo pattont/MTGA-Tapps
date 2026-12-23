@@ -19,7 +19,19 @@ export function actionText(event: ReplayEvent, stream: ReplayStream): string {
       const action = event.reason === 'unknown' || event.reason === 'sba' ? `Moved to ${event.to}` : phaseLabel(event.reason);
       return [action, name].filter(Boolean).join(' · ');
     }
+    case 'tap':
+    case 'mana':
+      return event.payments?.map(payment => {
+        const source = payment.card && stream.cards[payment.card]?.name;
+        const mana = payment.symbols.map(symbol => `{${symbol}}`).join('');
+        return [source, `Paid ${mana}`].filter(Boolean).join(' · ');
+      }).join(', ') || 'Tap';
+    case 'untap':
+      return `Untap ${event.objs.length} permanent${event.objs.length === 1 ? '' : 's'}`;
     case 'stack_push':
+      if (event.text && event.stack_kind !== 'spell') {
+        return [event.card && stream.cards[event.card]?.name, event.text].filter(Boolean).join(' · ');
+      }
       return event.card ? stream.cards[event.card]?.name || 'Added to stack' : 'Ability added to stack';
     case 'life':
       return `${event.seat === stream.player_seat ? 'Your' : 'Opponent’s'} life ${event.life}`;
@@ -36,6 +48,11 @@ export function actionText(event: ReplayEvent, stream: ReplayStream): string {
     case 'abilities': {
       const name = event.card && stream.cards[event.card]?.name;
       const { previous, abilities } = event;
+      const changes = [
+        event.gained?.length && `Gained ${event.gained.join(', ')}`,
+        event.lost?.length && `Lost ${event.lost.join(', ')}`,
+      ].filter(Boolean);
+      if (changes.length) return [name, ...changes].filter(Boolean).join(' · ');
       if (!previous) return [name, abilities.join(', ') || 'No tracked abilities'].filter(Boolean).join(' · ');
       const gained = abilities.filter(key => !previous.includes(key));
       const lost = previous.filter(key => !abilities.includes(key));
@@ -44,8 +61,14 @@ export function actionText(event: ReplayEvent, stream: ReplayStream): string {
     }
     case 'pt':
       return 'Power or toughness changes';
-    case 'identity':
-      return 'Card changes face or identity';
+    case 'identity': {
+      if (event.face_down) return 'Card turned face down';
+      const original = event.base_card && stream.cards[event.base_card]?.name;
+      const name = stream.cards[event.card]?.name;
+      const stats = event.power != null && event.toughness != null ? `${event.power}/${event.toughness}` : null;
+      return [original ? `${original} became ${name ?? 'a copy'}` : name, event.types?.join(' '), stats]
+        .filter(Boolean).join(' · ') || 'Card changes face or identity';
+    }
     case 'game_end':
       return 'Game ends';
     default:
@@ -78,7 +101,8 @@ export function actionRows(stream: ReplayStream, items: LogItem[], fromIndex: nu
     const event = stream.events[i];
     let item = bySeq.get(event.seq);
     if (!item) {
-      if (!['phase', 'attack', 'block', 'damage', 'stack_push', 'abilities'].includes(event.kind)) continue;
+      const payment = event.kind === 'tap' && event.payments?.length;
+      if (!payment && !['phase', 'attack', 'block', 'damage', 'stack_push', 'abilities', 'mana', 'identity', 'untap'].includes(event.kind)) continue;
       item = stepRow(event, stream);
     }
     if (!term) {

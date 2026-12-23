@@ -4,6 +4,7 @@ import { StreamBuilder, card } from './fixtures/streamBuilder';
 import { OPPONENT, PLAYER, makeSampleStream } from './fixtures/sampleStream';
 import type { BoardState } from './reducer';
 import { applyEvent, buildTimeline, createInitialState, stateAt, turnAtSeq } from './reducer';
+import { stackExit } from './scene/stackView';
 import type { ReplayEvent, ReplayStream } from './types';
 
 function reduceTo(stream: ReplayStream, seq: number): BoardState {
@@ -152,7 +153,18 @@ describe('replay reducer', () => {
   it('marks attackers and blocks through combat and clears them after', () => {
     const blocked = reduceTo(stream, seqWhere(stream, (e) => e.kind === 'block'));
     expect([...blocked.attackers.keys()]).toEqual(['215']);
-    expect(blocked.blocks.get('104')).toBe('215');
+    expect(blocked.blocks.get('104')).toEqual(['215']);
+    const second = applyEvent(blocked, {
+      ...stream.events[blocked.seq],
+      kind: 'block',
+      seat: PLAYER,
+      pairs: [
+        { blocker: '104', attacker: '216' },
+        { blocker: '104', attacker: '215' },
+      ],
+    });
+    expect(second.blocks.get('104')).toEqual(['215', '216']);
+    expect(blocked.blocks.get('104')).toEqual(['215']);
     const transformed = reduceTo(stream, seqWhere(stream, (e) => e.kind === 'identity'));
     expect(transformed.objects.get('215')?.card).toBe('a1011');
     const died = reduceTo(stream, seqWhere(stream, (e) => e.kind === 'move' && e.reason === 'sba'));
@@ -320,4 +332,23 @@ describe('effect window', () => {
     expect(next.effects.exits).toHaveLength(0);
     expect(next.effects.objects.has('bear')).toBe(false);
   });
+});
+
+it('keeps an unconfirmed stack exit separate from a fizzle', () => {
+  const stream = makeSampleStream();
+  const exit = stream.events.find((e) => e.kind === 'stack_fizzle');
+  if (exit?.kind !== 'stack_fizzle') throw new Error('Missing fixture exit');
+  exit.uncertain = true;
+  const state = reduceTo(stream, exit.seq);
+  expect(state.effects.exits.at(-1)?.exit).toBe('unknown');
+});
+
+it('removes an exiled spell and stamps it Exiled in the stack preview', () => {
+  const stream = makeSampleStream();
+  const exit = stream.events.find((e) => e.kind === 'stack_exiled');
+  if (!exit) throw new Error('Missing fixture exit');
+  const state = reduceTo(stream, exit.seq);
+  expect(state.stack.some((item) => item.stackId === exit.stack_id)).toBe(false);
+  expect(state.effects.exits.at(-1)?.exit).toBe('exiled');
+  expect(stackExit(state, exit.stack_id)).toBe('exiled');
 });

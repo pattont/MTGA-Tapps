@@ -106,6 +106,12 @@ class TrackerTurnStateMixin:
 
     def _refresh_game_state_metadata(self, data: Dict[str, Any]) -> None:
         """Refresh non-turn metadata from a game-state payload."""
+        # Deleted abilities often supply the only public controller for a scry.
+        self.game_state.deleted_objects = {
+            key: self.game_state.object_snapshots[key]
+            for key in (data.get("diffDeletedInstanceIds") or [])
+            if isinstance(key, int) and key in self.game_state.object_snapshots
+        }
         self._remove_deleted_instances(data.get("diffDeletedInstanceIds"))
         self._snapshot_game_objects(data.get("gameObjects", []))
         self._observe_battlefield_creatures(data)
@@ -118,17 +124,7 @@ class TrackerTurnStateMixin:
 
     def _detect_turn_change(self, turn_num: Optional[int], active_player: Optional[int]) -> bool:
         """Return True when a turn payload should produce a new turn header."""
-        if turn_num and turn_num > self.game_state.turn_number:
-            if active_player is not None and active_player != self.game_state.active_player:
-                return True
-            if self.game_state.active_player is None:
-                return True
-        return bool(
-            turn_num == 1
-            and self.game_state.turn_number < 1
-            and self.game_state.last_turn_announced < 1
-            and active_player is not None
-        )
+        return bool(turn_num and turn_num > self.game_state.turn_number and active_player in (1, 2))
 
     def _warn_on_missing_initial_turns(self, turn_num: Optional[int], seats_known: bool) -> None:
         """Emit a diagnostic when tracking starts after the first turn."""
@@ -218,6 +214,9 @@ class TrackerTurnStateMixin:
         ) and self.game_state.opponent_seat_id in (1, 2)
         turn_changed = self._detect_turn_change(turn_num, active_player)
         if turn_changed:
+            if active_player == self.game_state.active_player:
+                # Extra turns can follow an otherwise empty turn by this seat.
+                self._flush_pending_turn_header_for_seat(active_player)
             self._finish_active_turn_timer(self._now())
 
         previous_phase = self.game_state.phase
@@ -233,6 +232,8 @@ class TrackerTurnStateMixin:
             self.game_state.phase = phase
         if step:
             self.game_state.step = step
+        if turn_num and active_player in (1, 2):
+            self.game_state.turns_taken_by_seat.setdefault(active_player, set()).add(int(turn_num))
         if turn_changed and turn_num:
             # Replay: an empty last phase of the previous turn is never written;
             # both kept hands, by instance id, precede the first turn.
@@ -249,7 +250,7 @@ class TrackerTurnStateMixin:
             self.game_state.first_player_seat = active_player
 
         self._warn_on_missing_initial_turns(turn_num, seats_known)
-        exited_combat_this_update = self._update_combat_phase(phase)
+        exited_combat_this_update = self._update_combat_phase(phase or self.game_state.phase)
 
         if turn_changed and turn_num:
             self.game_state.reported_attack_keys = {

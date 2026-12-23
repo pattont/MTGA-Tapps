@@ -193,3 +193,67 @@ def test_unchanged_log_is_not_reopened(tmp_path, monkeypatch):
     with real_open(log, "a", encoding="utf-8") as handle:
         handle.write("[UnityCrossThreadLogger]1/2/2026 1:00:01 PM\n{\"b\": 2}\n")
     assert len(list(parser.read_new_entries())) == 1
+
+
+def test_byte_tail_keeps_split_headers_unicode_crlf_and_multiple_messages(tmp_path):
+    path = tmp_path / "Player.log"
+    parser = MTGALogParser(str(path))
+    raw = (
+        "[Client GRE]12/18/2026 11:47:06 PM greToClientEvent\r\n"
+        '{"greToClientEvent":{"greToClientMessages":['
+        '{"type":"GREMessageType_GameStateMessage","gameStateMessage":{"id":1,"text":"é瑞"}},'
+        '{"type":"GREMessageType_QueuedGameStateMessage","queuedGameStateMessage":{"id":2}}]}}\r\n'
+    )
+    got = []
+    for byte in raw.encode():
+        with path.open("ab") as handle:
+            handle.write(bytes([byte]))
+        got.extend(parser.read_new_entries())
+        assert not list(parser.read_new_entries())
+    assert len(got) == 1
+    assert "é瑞" in got[0].body
+    assert [e["data"]["id"] for e in parser.extract_game_state_events(got[0].body)] == [1, 2]
+    assert not parser.incomplete_reads
+
+
+def test_truncated_message_resync_and_equal_size_rotation(tmp_path, monkeypatch):
+    path = tmp_path / "Player.log"
+    parser = MTGALogParser(str(path))
+    path.write_bytes(b'[Client GRE] greToClientEvent\n{"greToClientEvent":\n')
+    assert not list(parser.read_new_entries())
+    valid = b'[Client GRE] greToClientEvent\n{"gameStateMessage":{"id":3}}\n'
+    with path.open("ab") as handle:
+        handle.write(valid)
+    broken, good = parser.read_new_entries()
+    assert parser.route_entry(broken).malformed_json
+    assert parser.extract_game_state_events(good.body)[0]["data"]["id"] == 3
+    with path.open("ab") as handle:
+        handle.write(b"[Client GRE] another")
+    assert not list(parser.read_new_entries())
+    replacement = tmp_path / "other"
+    replacement.write_bytes(b"\n" * (path.stat().st_size - len(valid)) + valid.replace(b"3", b"4"))
+    replacement.replace(path)
+    (entry,) = parser.read_new_entries()
+    assert parser.extract_game_state_events(entry.body)[0]["data"]["id"] == 4
+    assert parser.incomplete_reads == 1
+    monkeypatch.setattr("mtga_tracker.log_parser.MAX_ENTRY_BYTES", 80)
+    with path.open("ab") as handle:
+        handle.write(b"[Client GRE] " + b"x" * 1000 + b"\n" + valid)
+    assert len(list(parser.read_new_entries())) == 1
+    assert parser.incomplete_reads == 2
+
+
+def test_metadata_tail_stops_at_entry_even_when_next_header_is_available(tmp_path):
+    from mtga_tracker.log_parser import tail_lines
+
+    path = tmp_path / "Player.log"
+    first = '[Client GRE] café\r\n{"turn":1}\r\n'
+    second = '[UnityCrossThreadLogger]==> EventSetDeckV3 {"future":true}\r\n'
+    path.write_bytes((first + second).encode())
+    parser = MTGALogParser(str(path))
+    entries = parser.read_new_entries()
+    assert "turn" in next(entries).body
+    assert parser.entry_end == len(first.encode())
+    assert "future" not in "".join(tail_lines(path, 8, end=parser.entry_end))
+    assert "future" in next(entries).body
+    assert parser.entry_end == path.stat().st_size

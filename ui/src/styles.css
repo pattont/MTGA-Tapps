@@ -10722,10 +10722,10 @@ a.settings-link-button {
 }
 
 /* Keep the count beside the bookmark controls when they need a second row. */
-@container live-feed (min-width: 425px) and (max-width: 735px) {
+@container live-feed (min-width: 510px) and (max-width: 735px) {
   .live-feed .timeline-filter:has(.live-bookmarks) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
   }
 
   .live-feed .timeline-filter:has(.live-bookmarks) input {
@@ -19560,3 +19560,56 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   text-underline-offset: 3px;
   font-weight: 500;
 }
+
+/* The feed and history keep the clock aligned even without replay links. */
+.timeline-wrap { container-type: inline-size; }
+.timeline .timeline-time {
+  flex: 0 0 4.5rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.timeline .timeline-actor { flex: 0 0 32px; }
+.timeline .timeline-chip { max-width: 100px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+@container (max-width: 380px) {
+  .timeline-wrap .timeline-filter :is(input, select) { min-width: 0; max-width: 100%; }
+  .timeline-wrap .timeline-actor-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 100%;
+  }
+  .timeline-wrap .timeline-actor-switch button { white-space: normal; overflow-wrap: anywhere; }
+  .timeline .timeline-time { font-size: 0.74rem; }
+}
+.timeline .timeline-chip-stack_unknown { color: var(--accent-strong); }
+.timeline-text { overflow-wrap: anywhere; min-width: 0; }
+.timeline-group summary {
+  cursor: pointer;
+  padding: 6px 12px;
+  border-left: 3px solid var(--border);
+  background: var(--panel-strong);
+  font-size: 0.84rem;
+  border-radius: 4px;
+}
+.timeline-group summary:is(:hover, :focus-visible) { color: var(--accent-strong); }
+.timeline-group summary .timeline-time { margin-right: 12px; }
+.timeline-capture {
+  margin: 4px 0 10px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  border-left: 2px solid var(--accent);
+}
+@container (max-width: 520px) {
+  .timeline .timeline-event {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    gap: 2px 8px;
+  }
+  .timeline .timeline-chip { justify-self: start; }
+  .timeline .timeline-text { grid-column: 1 / -1; }
+}
+.timeline-rules { display: inline; margin-left: 6px; }
+.timeline-rules summary { color: var(--muted); cursor: pointer; font-size: 0.8rem; }
+.timeline-rules[open] { display: block; margin: 4px 0 0; }

@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
+from .replay_capture import ActorLine, GameplayEvent
 from .log_sanitize import scrub_raw_log
 from .rendering import apply_style, display_path_without_username, should_use_colors
 
@@ -52,8 +53,11 @@ class TrackerRenderingMixin:
 
         ``fact`` carries the replay columns for the persisted row; the console
         text is never affected by it."""
-        self._print_line(text, style=style)
-        self._record_game_event(text, style=style, fact=fact)
+        event = GameplayEvent.create(
+            text, style, fact or getattr(self, "_replay_pending_fact", None)
+        )
+        self._print_line(event.text, style=event.style)
+        self._record_game_event(event)
 
     def _print_event_fact(
         self, text: str, style: Optional[str], fact: Optional["ReplayFact"]
@@ -124,7 +128,7 @@ class TrackerRenderingMixin:
         turn_num = self._event_turn_number(seat_id, turn_override)
         self._ensure_turn_header_for_event(seat_id, turn_num)
         turn_prefix = self._turn_prefix_for_number(turn_num)
-        return f"{turn_prefix}{self._seat_label(seat_id)}: {text}"
+        return ActorLine(f"{turn_prefix}{self._seat_label(seat_id)}: {text}", seat_id)
 
     @staticmethod
     def _format_mana_cost(mana_cost: Any) -> str:

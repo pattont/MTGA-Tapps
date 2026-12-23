@@ -525,7 +525,30 @@ Primary code paths:
 - `src/mtga_tracker/tracker_event_*.py`: focused event helpers for abilities, client actions, hidden (summarized) activations, life, reveals, targets, and turns.
 - `src/mtga_tracker/tracker_zone_transfers.py`: zone-transfer handling for draw/discard/mill/exile/destroy/return/play/cast.
 - `src/mtga_tracker/tracker_zone_transfer_extras.py`: the rarer categories (surveil, warp, manifest, copy, library to graveyard).
+- `src/mtga_tracker/tracker_casts.py` holds numbered CastSpell/PlaySpell transfers
+  while Arena asks for targets or payment. Accept once on the action, resolution
+  or stack departure. A full state restoring the source cancels the proposal.
+  Hold modal choices on that exact proposed stack instance until confirmation.
+  Cancellation discards them. Independent triggered choices remain immediate.
+  A terminal state directly following a public opposing cast listed on the stack
+  preserves it. A new source object after a return gets a new stack ID under the
+  same replay root. A stack copy resolving never adds a play to the deck.
 - `src/mtga_tracker/tracker_stack.py`: stack lifecycle tracking and resolution/fizzle/counter display.
+  ResolutionComplete alone closes a pending ability once. Preserve the usual
+  suppression of routine single resolutions. Spells keep their own exit rules.
+  An explicit exile from the stack closes a pending spell on the existing move.
+  The replay emits `stack_exiled` before that move unless a confirmed outcome exists.
+- `tracker_event_reveals._return_departures` pairs a public battlefield departure
+  with a same-message hand transfer through ObjectIdChanged. Consume only one
+  matching owner, zone and card proxy per return. Keep that identity local to
+  the move. Use the arrival ID to count repeat bounces and the root for replay.
+  Exclude self-returns paid for a pending spell. Preserve face-down moves silently.
+  Both feed and replay accept a private RevealedCardCreated only with an
+  explicit RevealedCard proxy and the local seat among this message's viewers.
+  Never recover the viewer list or the proxy face from a snapshot.
+- `tracker_event_life._explain_prevented_gain` requires a single DisqualifiedEffect
+  between matching spell resolution markers, public objects and unambiguous
+  local card text. Leave ambiguous effects in diagnostics. Never change totals.
 - `src/mtga_tracker/tracker_combat.py`: attack/block/combat damage handling.
 - `src/mtga_tracker/tracker_opening_deck.py`: opening hand, mulligan, format, commander, deck metadata.
 - `src/mtga_tracker/tracker_analytics.py`: SQLite persistence helpers.
@@ -709,6 +732,10 @@ Primary code paths:
   by Last-Modified; API responses stay `no-store`.
 - `src/mtga_tracker/live_api.py`: `/api/live` payload — current game, frozen previous-game
   scoreboard, records vs. deck / opponent / opponent commander, local archetype guess.
+  Close request-owned SQLite readers with `contextlib.closing` on every path.
+  The connection context manager only commits or rolls back. Live polls
+  can exhaust the macOS file limit before garbage collection. Keep just
+  one shared poll reader per database under `_poll_lock` until reset.
   Everything but the tracker block and the event feed is memoised per database on
   `PRAGMA data_version` (read on the poll connection before the live row, so a body is
   never older than its key), the live/idle/offline state and the local date, with a 30 s
@@ -1975,13 +2002,25 @@ Primary code paths:
   the Studio up (venv, deploy key, clone, Pushover, first publish through the job with
   `--tries 1`, launchd job installed without a run), skipping what is done. `scripts/deck_names_report.py` names a database's matches read-only
   and prints the shares; `deck_rules/` holds our own rules and `aliases.json`.
+- `replay_fidelity.py` records public battlefield face and type changes,
+  ability changes and observed mana payments. Keep temporary stats and
+  mana options on the individual object. `replay_cast_recovery.py` links a
+  local exile request across an Arena summary to a confirmed matching
+  resolution. Preserve the original card root and mark the stack move
+  inferred. No invented taps. Unknown battlefield-to-hand categories use
+  the return handler. Only a public or locally visible reciprocal reveal
+  can supply a new face from a proxy. Match it once within that message.
 - `src/mtga_tracker/replay_capture.py` / `replay_capture_events.py`: live replay capture.
   Tracker mixins attach a `ReplayFact` to the lines they already print and write silent
   (`visible = 0`) `game_events` rows for facts the console never prints (taps, counters,
   tokens, blocks, attachments, hidden-card moves, phases). Rows from one message go in one
   transaction; silent rows store `game_id` only. `games.replay_version >= 1` marks a recorded
-  game. Console text and the printed row set must stay byte-identical
-  (`tests/fixtures/replay_capture_baseline.json` guards this). Every hook called from a
+  game. Version 4 uses `GameplayEvent` with explicit actor and optional
+  `ReplayFact`. Keep established console wording for unchanged actions
+  (`tests/fixtures/replay_capture_baseline.json` guards this). Confirmed
+  assignments print one row per pair. Replay keeps a list of attackers per
+  blocker. A missing resolution is unknown, with `uncertain` on the close.
+  The printed batch, console lines and live snapshot share the message commit. Every hook called from a
   mixin is wrapped in `@replay_safe()` (a failure logs one diagnostics line and drops the
   fact), and a failed batch never loses its printed rows.
 - `src/mtga_tracker/replay_stream.py` / `replay_builder.py` / `replay_reconstruct.py`
@@ -2066,6 +2105,9 @@ Primary code paths:
   A draw whose card next leaves the other seat's hand was that seat's
   (`_reassign_misread_draws`, older rows from the reused-id bug), and a
   mulligan's bottomed cards are dealt into the opening hand (`_add_bottomed`).
+  Use the total drops across a seat's mulligan rows. With a full seven,
+  `_mulligan_steps` allocates observed bottoms from the last step back so
+  a free first mulligan preserves the entire hand.
 - `ui/src/replay/`: The timeline shows keyboard focus on the playhead only
   (`replay-controls.css`). Keep `scrubSegments` boundaries at the same midpoints where
   `indexAtFraction` changes turns. In `ReplayControls` the event count excludes the
@@ -3374,6 +3416,10 @@ venv/bin/python -m mtga_tracker.db_audit
 venv/bin/python -m mtga_tracker.db_audit --repair
 venv/bin/python -m mtga_tracker.draw_quality --card "Llanowar Elves"
 venv/bin/python -m mtga_tracker.payload_dump "<game_id>"
+venv/bin/python scripts/check_gameplay_capture.py "<archived Player.log>"
+# Development only. Keep the normal tracker running, use a separate database.
+venv/bin/python scripts/parser_shadow.py --open
+venv/bin/python -m pytest tests/test_parser_shadow.py -q
 
 # Large-history checks (docs/PERFORMANCE.md); outputs hold real names, keep out of git
 venv/bin/python scripts/build_scaled_db.py --factor 10 --out <copy.sqlite3>   # reads the source read-only
@@ -3452,6 +3498,22 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
   estimates all four jobs on disposable test data. Only `--send` sends requests
   and can incur charges. See the hosted provider checks in `docs/AI_COACH.md`.
   See `docs/RELEASING.md`.
+
+### Parallel parser validation
+
+`scripts/parser_shadow.py` and `scripts/parser_validation/` are source-only.
+See `docs/PARSER_VALIDATION.md`. Keep the primary SQLite handle read-only,
+the candidate store and diagnostics isolated under `.parser-shadow/`, the
+normal single-instance guard unchanged and the test listener loopback only.
+Only test bookmarks may be written over HTTP. Disable AI, updates, native
+jobs and desktop UI. The separate raw reader also powers the archive checker.
+Use submitted Bo3 lists over offered lists. `replay_checks.py` compares
+public identity changes and returns by turn and validates each stream.
+Compare unknown stack outcomes across visible and silent rows. An uncertain
+exit on the candidate needs review even when both builds agree on the count.
+The validation launcher calls `paths.raise_open_file_limit()` like the
+desktop app. Test idle refreshes without relying on garbage collection
+or a raised limit. Do not commit local reports, logs, settings or test game history.
 
 ## Local Paths
 
@@ -3860,8 +3922,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the live opponent lists. An unknown owner files it under the caster, as before. The console
   line still prints for the caster, and every console summary, `cards_played`, the session
   play counters and the scoreboard's land count use `_cards_played(player=...)` (own plus
-  borrowed), so console output is unchanged. Control changes (`AnnotationType_ControllerChanged`,
-  unhandled, diagnostics only) file nothing: only casts and land plays reach the lists. Games
+  borrowed), so console output is unchanged. A public battlefield
+  `AnnotationType_ControllerChanged` prints a control change and preserves the
+  owner. Only casts and land plays reach the lists. Games
   stored before this rule keep a stolen card under the caster (about 1 game in 130).
 - Opponent colors use `colors.deck_color_evidence` over `cards.color_identity` and
   `mana_cost` (backfilled from Arena's local card DB at startup and game end).
@@ -3973,8 +4036,11 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`_live_draw_quality` drops `lands_left`). The Stream Kit `overlay` and `deck` widgets
   mirror the note and the "≤".
 - Replay: readers of printed history (`game_detail` timeline, `live_api` events, backfills,
-  audit) filter `game_events.visible = 1`; silent rows never reach the console or the
-  timeline. Every game with events gets a replay (recorded or reconstructed); mid-game
+  audit) filter `game_events.visible = 1`. Keep silent rows out of the console and
+  printed history. Only `gameplay_feed.public_details` projects selected public
+  facts to Game Detail's optional `timeline_details` and `/api/live?details=1`.
+  Use original row IDs, only previously public faces and no raw payloads.
+  The detail cursor can advance over silent rows. Every game with events gets a replay (recorded or reconstructed); mid-game
   attaches and untracked modes get none. The capture hook adds no parsing pass and no
   per-row commit, and must never block live tracking.
 - Unhandled annotations go to the text diagnostics log, not SQLite.
@@ -4274,14 +4340,29 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   acted is that seat's life paid. A loss whose source stays unknown sets
   `life_paid_unknown`, and the seat's `life_paid` is saved as NULL, never 0. Never add
   damage from a life change.
-- Arena's SBA death annotations reference instance ids that do NOT match declared
-  attacker/blocker ids (verified against real logs) — combat deaths cannot be told apart
-  from burn kills at SBA time, which is why lethal-damage deaths are excluded from
-  "lost to removal" and why attackers_lost/blockers_lost membership checks miss.
+- Link combat damage and SBA deaths through canonical instance IDs in the
+  same combat. Require combat damage and a matching lethal or deathtouch
+  death. A cast, participation or burn alone cannot establish a combat death.
+  Count a blocker once per combat, including an extra combat on the same turn.
+- The binary reader holds incomplete bytes and dated headers across idle
+  polls. Keep reverse metadata lookups bounded by `parser.entry_end`. Next
+  queue joins must never update a game pending its deferred save. Consume a
+  submitted list once. A Bo3 intermission can supply the next list.
+- A scry may outlive its ability in the same diff. Retain the controller.
+  Unknown destination counts leave the seat's top and bottom stats NULL.
+  Only local scry cards carry replay identities.
 
 ## Analytics DB
 
 Keep schema changes backward-compatible. Use nullable columns and migration helpers when possible.
+
+Migration 55 upgrades the review lists first when an early parser build used
+54 for capture instead of review. It adds nullable `games.capture_json`, `live_status.capture_json`
+and `game_participant_stats.combat_evidence`. Quality flags and counts contain
+no log text. `combat_history.recover` restores recorded v1–3 combat evidence
+and controller attribution in place. Use `combat_history.observed` when
+reading the three defense and combat loss columns. Keep unknown zeros out
+of averages and preserve positive observations. See `docs/MTGA_LOG_FORMAT.md`.
 
 Important tables:
 

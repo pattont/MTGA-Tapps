@@ -9,6 +9,7 @@ feature is usually a check on Windows 11 and in an installed build.
 
 | Detailed plan | Remaining work |
 | --- | --- |
+| [Gameplay capture](PARSER_FIXES.md) | Use the [parallel test launcher](../PARSER_VALIDATION.md) for real gameplay. Installed macOS and Windows checks remain before release. |
 | [Portable replays and coach feedback](PORTABLE_REPLAYS.md) | Proposed. Open one interactive game without adding it to history, return notes and bookmarks in a reviewed copy, then evaluate saving feedback on the original game. |
 | [Deck and history features](DECK_AND_HISTORY.md) | First versions built, including Personal Meta. Remaining work includes affordability filters, card queries, more detailed version comparisons, source detection and backup notifications. |
 | [Linux support](linux_implementation.md) | Discovery, controller, overlay, packaging and desktop validation. |

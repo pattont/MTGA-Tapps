@@ -305,6 +305,8 @@ function RecapBody({
               replayHref={replayHref}
               replayInNewTab
               rows={recap.timeline}
+              details={recap.details}
+              capture={detail.game.capture}
               timings={detail.turns}
             />
           </div>

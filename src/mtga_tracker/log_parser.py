@@ -15,7 +15,7 @@ from .event_router import EventRouter, RoutedLogEvent
 from .client_actions import parse_client_action
 
 
-def iter_lines_reversed(path, chunk_size: int = 1 << 20):
+def iter_lines_reversed(path, chunk_size: int = 1 << 20, *, end=None):
     """Yield the file's lines last to first, reading it from the end in
     chunks, so a caller that wants the newest match-room line or the last
     few hundred lines never loads a whole Player.log (tens to hundreds of
@@ -25,13 +25,13 @@ def iter_lines_reversed(path, chunk_size: int = 1 << 20):
     the caller's try, not from inside its loop.
     """
     handle = open(path, "rb")  # noqa: SIM115 - handed to the generator below
-    return _lines_reversed(handle, chunk_size)
+    return _lines_reversed(handle, chunk_size, end)
 
 
-def _lines_reversed(handle, chunk_size: int):
+def _lines_reversed(handle, chunk_size: int, end=None):
     with handle:
         handle.seek(0, 2)
-        position = handle.tell()
+        position = handle.tell() if end is None else min(handle.tell(), end)
         carry = b""
         newest = True
         while position > 0:
@@ -53,15 +53,18 @@ def _lines_reversed(handle, chunk_size: int):
             yield line if newest else line + "\n"
 
 
-def tail_lines(path, count: int) -> List[str]:
+def tail_lines(path, count: int, *, end=None) -> List[str]:
     """The last `count` lines of the file, oldest first (readlines()[-count:])."""
     lines: List[str] = []
-    for line in iter_lines_reversed(path):
+    for line in iter_lines_reversed(path, end=end):
         lines.append(line)
         if len(lines) >= count:
             break
     lines.reverse()
     return lines
+
+
+MAX_ENTRY_BYTES = 16 * 1024 * 1024
 
 
 class MTGALogParser:
@@ -76,7 +79,13 @@ class MTGALogParser:
         """
         self.log_path = log_path or self._find_log_path()
         self.last_position = 0
+        self.entry_end = None
         self._line_buffer = LineBuffer()
+        self._identity = None
+        self._partial = bytearray()
+        self._pending_size = 0
+        self._discard_line = False
+        self.incomplete_reads = 0
         self.event_router = EventRouter()
 
     def route_entry(self, entry: LogEntry) -> RoutedLogEvent:
@@ -136,31 +145,63 @@ class MTGALogParser:
     def _read_new_entries(self) -> Generator[LogEntry, None, None]:
         """Read complete entries from the log file since last read."""
         try:
-            # The live loop asks four times a second; when Arena has written
-            # nothing one stat answers it (the buffer is always flushed at the
-            # end of a read, so an unchanged size means nothing is pending).
-            if os.path.getsize(self.log_path) == self.last_position:
+            stat = os.stat(self.log_path)
+            if self._identity == (stat.st_dev, stat.st_ino) and stat.st_size == self.last_position:
                 return
-            with open(self.log_path, "r", encoding="utf-8", errors="ignore") as f:
-                # If file was truncated or rotated (e.g. new match, MTGA restart), start from beginning
-                file_size = f.seek(0, 2)
-                if file_size < self.last_position:
+            with open(self.log_path, "rb") as f:
+                stat = os.fstat(f.fileno())
+                identity = (stat.st_dev, stat.st_ino)
+                if stat.st_size < self.last_position or self._identity not in (None, identity):
+                    self._reset_tail()
                     self.last_position = 0
-                    self._line_buffer.reset()
+                self._identity = identity
                 f.seek(self.last_position)
-
-                for raw_line in f:
-                    for entry in self._line_buffer.push_line(raw_line):
+                while True:
+                    chunk = f.readline(65536)
+                    if not chunk:
+                        break
+                    self.last_position = f.tell()
+                    if not self._discard_line:
+                        self._partial.extend(chunk)
+                        if len(self._partial) > MAX_ENTRY_BYTES:
+                            self.incomplete_reads += 1
+                            self._partial.clear()
+                            self._discard_line = True
+                    if not chunk.endswith(b"\n"):
+                        continue
+                    if self._discard_line:
+                        self._discard_line = False
+                        self._pending_size = 0
+                        self._line_buffer.reset()
+                        continue
+                    size = len(self._partial)
+                    line = self._partial.decode("utf-8", "replace")
+                    self._partial.clear()
+                    if self._line_buffer.detect_header(line):
+                        self._pending_size = 0
+                    self._pending_size += size
+                    if self._pending_size > MAX_ENTRY_BYTES:
+                        self.incomplete_reads += 1
+                        self._line_buffer.reset()
+                        self._pending_size = 0
+                        continue
+                    # Metadata backfills must see only the log through this
+                    # entry. The next header can release two entries at once.
+                    pending = self._line_buffer.pending
+                    for index, entry in enumerate(self._line_buffer.push_line(line)):
+                        self.entry_end = (
+                            self.last_position - size
+                            if pending and index == 0
+                            else self.last_position
+                        )
                         yield entry
-
-                for entry in self._line_buffer.flush():
+                for entry in self._line_buffer.drain_ready():
+                    self.entry_end = self.last_position - len(self._partial)
                     yield entry
-
-                # Update position
-                self.last_position = f.tell()
         except FileNotFoundError:
             print(f"Warning: Log file not found at {self.log_path}")
         except Exception as e:
+            self.incomplete_reads += 1
             print(f"Error reading log file: {e}")
 
     @staticmethod
@@ -315,6 +356,15 @@ class MTGALogParser:
         events = self.extract_game_state_events(line)
         return events[0] if events else None
 
+    def _reset_tail(self):
+        self.entry_end = None
+        if self._partial or self._line_buffer.pending:
+            self.incomplete_reads += 1
+        self._line_buffer.reset()
+        self._partial.clear()
+        self._pending_size = 0
+        self._discard_line = False
+
     def reset_position(self):
         """Reset the read position to the end of the file.
 
@@ -322,6 +372,9 @@ class MTGALogParser:
         """
         try:
             with open(self.log_path, "r", encoding="utf-8") as f:
+                self._reset_tail()
+                stat = os.fstat(f.fileno())
+                self._identity = (stat.st_dev, stat.st_ino)
                 f.seek(0, 2)  # Seek to end
                 self.last_position = f.tell()
         except Exception as e:

@@ -51,6 +51,7 @@ import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
 import { MatchChanges } from '../review/MatchContext';
 import { matchResultText } from '../share/matchReport';
+import { timelineEnding } from '../timelineActions';
 import { SecondOpinionSection } from '../ai/SecondOpinionSection';
 import { TypeChip } from './TypeChip';
 
@@ -592,6 +593,7 @@ export function GameDetailPage({
   // The server decides flood: a land streak alone is not flood (it is shown
   // as its own Land streak finding unless the land count was also high).
   const isFlood = detail.draw_quality.is_flood;
+  const ending = timelineEnding(detail.game.outcome_reason, detail.game.outcome);
   const floodReasons = detail.draw_quality.flood_reasons ?? [];
   const streakReasons = detail.draw_quality.streak_reasons ?? [];
   const isLandStreak = Boolean(detail.draw_quality.is_land_streak);
@@ -1391,6 +1393,8 @@ export function GameDetailPage({
           cardReturnHash={timelineReturnHash}
           highlightTurn={timelineTurn}
           rows={detail.timeline}
+          details={detail.timeline_details}
+          capture={detail.game.capture}
           timings={detail.turns}
           replayHref={replayAvailable ? timelineReplayHref : undefined}
         />
@@ -1405,7 +1409,7 @@ export function GameDetailPage({
                   ? 'Draw'
                   : 'Result unknown'}
           </strong>
-          {detail.game.outcome_reason ? <span>{detail.game.outcome_reason}</span> : null}
+          {ending ? <span>{ending}</span> : null}
           <span>
             {formatDuration(detail.game.duration_seconds)} · {formatNumber(detail.game.total_turns)}{' '}
             turns

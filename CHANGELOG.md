@@ -23,6 +23,28 @@
 - Compare recent losses with recent wins across all history, the current page filters or the newest registered main deck. Each comparison shows how many games have the relevant data. Quick games and games without supporting records are excluded from patterns.
 - Sideboard suggestions can include separate play and draw swaps. See the sample size, quantities that changed and any rejected cards. Edit an outdated, incomplete or unbalanced plan before saving.
 
+### Gameplay capture, Live Feed and Timeline
+
+- The feed shows a permanent returning to hand even when Arena uses an unfamiliar category. When the revealed face changes, both names appear on one line.
+- New replays follow temporary copies, animated lands, ability changes and mana payments from public sources. A confirmed cast from exile can reconnect across a missing Arena update. Replay marks the inferred step.
+- Parser Validation compares submitted sideboards, checks public changes and returns by turn, and flags replay inconsistencies.
+
+- Abilities such as prowess now show as resolved when Arena sends only the completion. Parser Validation flags uncertain stack outcomes, including silent replay entries.
+- The feed names public cards returned to hand and counts repeat returns correctly. A matching hand reveal no longer appears as a second action.
+- Replay now shows cards Arena explicitly revealed to you, including hand reveals marked private to your seat.
+- The feed explains prevented life gain when Arena and local card text identify the cause and amount. Life totals stay as Arena reported them.
+- Chosen modes appear after the confirmed spell. Undoing the cast also drops its choices.
+
+- The feed counts a spell again when it is returned and recast. Cancelled attempts and resolving spell copies no longer count as extra casts. A public opponent spell on the stack just before a concession stays in the feed.
+- Spells exiled from the stack show **Exiled** in replay and video. The feed keeps the exile line without a later “Resolution unknown”.
+- Replays keep the correct hand size after multiple mulligans, including a free first mulligan in Brawl.
+- Fixed a “Too many open files” error that could stop the Live Feed and parser comparison from loading while waiting for a game.
+- Developers can run [Parser Validation](docs/PARSER_VALIDATION.md) alongside the normal tracker. It compares each new game against the existing history and Arena log in an isolated test dashboard.
+- See who blocked whom, who dealt damage and which creatures died in combat. The tracker also records opponent scries, commander returns, changes of control and turns that end before anyone acts.
+- The tracker waits for incomplete log entries, keeps adjacent matches separate and flags missing detail. Unconfirmed stack exits read “Resolution unknown”.
+- Live Feed and Timeline keep the turn's life totals while filtering. Choose Highlights, Standard or Detailed, or expand a group to see each action. Returning to a hidden tab refreshes the game and scoreboard together.
+- Recorded replays supply historical combat corrections where the evidence survives. Older games with insufficient evidence show a dash for unsupported zeros.
+
 ### Feedback
 
 - **Stream Kit** now sits next to **Settings** in the top bar.

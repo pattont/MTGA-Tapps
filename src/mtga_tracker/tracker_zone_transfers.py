@@ -68,27 +68,7 @@ class TrackerZoneTransferMixin:
         )
 
         card_types = (card_obj or {}).get("cardTypes") or []
-        if "CardType_Creature" in card_types:
-            stats = self._seat_stats(owner_seat)
-            if stats is not None:
-                combat_loss_key = (int(instance_id), str(category))
-                if combat_loss_key not in self.game_state.combat_loss_events_counted:
-                    if instance_id in self.game_state.current_combat_attackers:
-                        stats["attackers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-                    elif instance_id in self.game_state.current_combat_blockers:
-                        stats["blockers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-        # Zero-toughness deaths (-X/-X removal and wipes) are removal-style
-        # losses. Lethal-damage deaths are deliberately NOT counted: Arena's
-        # SBA annotations reference instance ids that never match the declared
-        # attacker/blocker ids (verified against real logs), so a burn kill
-        # cannot be told apart from a combat death — counting them all would
-        # turn every combat trade into "removal".
-        if str(category) == "SBA_ZeroToughness" and not (
-            instance_id in self.game_state.current_combat_attackers
-            or instance_id in self.game_state.current_combat_blockers
-        ):
+        if str(category) == "SBA_ZeroToughness":
             self._count_permanent_removed(instance_id, card_types, owner_seat)
         self._count_token_loss(card_obj, instance_id, category, owner_seat)
         return True
@@ -375,21 +355,6 @@ class TrackerZoneTransferMixin:
             formatted_event = "\t" + formatted_event
         self._print_event(formatted_event, "zone")
 
-        if "CardType_Creature" in card_types and owner_seat in (
-            self.game_state.player_seat_id,
-            self.game_state.opponent_seat_id,
-        ):
-            stats = self._seat_stats(owner_seat)
-            if stats is not None:
-                combat_loss_key = (int(instance_id), str(category))
-                if combat_loss_key not in self.game_state.combat_loss_events_counted:
-                    if instance_id in self.game_state.current_combat_attackers:
-                        stats["attackers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-                    elif instance_id in self.game_state.current_combat_blockers:
-                        stats["blockers_lost"] += 1
-                        self.game_state.combat_loss_events_counted.add(combat_loss_key)
-
         self._count_token_loss(card_obj, instance_id, category, owner_seat)
         if category == "Destroy" and "CardType_Land" in card_types:
             self._count_enemy_land_destruction(
@@ -633,6 +598,17 @@ class TrackerZoneTransferMixin:
         self.game_state.pending_spell_roots.pop(canonical_instance_id, None)
         if not card_obj:
             return
+        # The silent replay move retains owner and face-down state. Its
+        # identity is already filtered by _replay_card_payload.
+        if category == "Return" and (
+            card_obj.get("isFacedown")
+            or card_obj.get("visibility") == "Visibility_Hidden"
+            or (
+                card_obj.get("visibility") == "Visibility_Private"
+                and card_obj.get("ownerSeatId") != self.game_state.player_seat_id
+            )
+        ):
+            return
 
         grp_id = card_obj.get("grpId")
         owner_seat = card_obj.get("ownerSeatId")
@@ -655,6 +631,21 @@ class TrackerZoneTransferMixin:
                 source_obj = self._lookup_object(int(candidate_id), game_objects_by_id)
                 if source_obj:
                     break
+            is_bounce = (
+                self._replay_zone_name(zone_src, zones_by_id) == "battlefield"
+                and self._replay_zone_name(zone_dest, zones_by_id) == "hand"
+            )
+            if is_bounce and not source_obj and affector_id is not None:
+                # A resolving trigger can be deleted in this very message.
+                # Use the same permanent as the replay's move source.
+                _, permanent = self._replay_affector(affector_id, game_objects_by_id)
+                if (
+                    permanent.get("visibility") == "Visibility_Public"
+                    and not permanent.get("isFacedown")
+                    and permanent.get("grpId")
+                    and is_known_card_name(self.card_db.get_card_name(permanent["grpId"]))
+                ):
+                    source_obj = permanent
             source_seat = source_obj.get("controllerSeatId") if source_obj else None
             if source_seat is None and source_obj:
                 source_seat = source_obj.get("ownerSeatId")
@@ -666,25 +657,22 @@ class TrackerZoneTransferMixin:
             # Bounce stats: only battlefield → hand returns count (Return also
             # fires for graveyard recursion); self-bounce paid as a cost of a
             # spell still on the stack is excluded below.
-            return_src_zone = (
-                (zones_by_id or {}).get(int(zone_src)) if zone_src is not None else None
+            source_key = self._stack_key(source_obj.get("instanceId") or affector_id)
+            item = self.game_state.stack_items.get(source_key) or {}
+            bounce_is_cost = (
+                source_seat == determining_seat
+                and item.get("kind") == "spell"
+                and item.get("status") == "pending"
             )
-            return_src_type = (
-                return_src_zone.get("type") if isinstance(return_src_zone, dict) else None
-            )
-            bounce_is_cost = False
-            if source_obj and source_seat in (
-                self.game_state.player_seat_id,
-                self.game_state.opponent_seat_id,
-            ):
-                cost_stack_key = self._stack_key(source_obj.get("instanceId") or affector_id)
-                bounce_is_cost = source_seat == determining_seat and isinstance(
-                    self.game_state.stack_items.get(cost_stack_key), dict
-                )
-            if return_src_type == "ZoneType_Battlefield" and not bounce_is_cost:
+            return_label = f"[{card_name}]"
+            if is_bounce and card_obj.get("returned_from"):
+                old_name = self.card_db.get_card_name(card_obj["returned_from"])
+                if is_known_card_name(old_name) and old_name != card_name:
+                    return_label = f"[{old_name}] as {return_label}"
+            if is_bounce and not bounce_is_cost:
                 self._count_permanent_bounced(
                     card_obj.get("instanceId") or canonical_instance_id,
-                    card_obj.get("cardTypes") or [],
+                    card_obj.get("departure_types") or card_obj.get("cardTypes") or [],
                     determining_seat,
                 )
             # Arena also files recursion to the battlefield (Yuna, Hope of Spira
@@ -722,17 +710,15 @@ class TrackerZoneTransferMixin:
                 and source_seat
                 in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
             ):
-                source_stack_key = self._stack_key(source_obj.get("instanceId") or affector_id)
-                source_pending = isinstance(self.game_state.stack_items.get(source_stack_key), dict)
-                if source_seat == determining_seat and source_pending:
-                    message = f"returned [{card_name}] to hand as cost for [{source_name}]"
+                if bounce_is_cost:
+                    message = f"returned {return_label} to hand as cost for [{source_name}]"
                 else:
                     hand_owner = (
                         "your"
                         if determining_seat == self.game_state.player_seat_id
                         else "opponent's"
                     )
-                    message = f"[{source_name}] returned [{card_name}] to {hand_owner} hand"
+                    message = f"[{source_name}] returned {return_label} to {hand_owner} hand"
                 self._print_event(
                     self._format_actor_event(
                         "↩️",
@@ -747,7 +733,7 @@ class TrackerZoneTransferMixin:
                     self._format_actor_event(
                         "↩️",
                         determining_seat,
-                        f"returned [{card_name}] to hand",
+                        f"returned {return_label} to hand",
                         turn_override=turn_for_display,
                     ),
                     "zone",
@@ -1017,8 +1003,8 @@ class TrackerZoneTransferMixin:
     ) -> str:
         """Return summary/display track name for a played card."""
         if "CardType_Creature" in card_types:
-            power = card_obj.get("power", {}).get("value", "?")
-            toughness = card_obj.get("toughness", {}).get("value", "?")
+            power = self._stat_label(card_obj, "power")
+            toughness = self._stat_label(card_obj, "toughness")
             return f"{card_name} ({type_str} {power}/{toughness})"
         return f"{card_name} ({type_str})"
 
@@ -1136,8 +1122,8 @@ class TrackerZoneTransferMixin:
                 "land",
             )
         elif "CardType_Creature" in card_types:
-            power = card_obj.get("power", {}).get("value", "?")
-            toughness = card_obj.get("toughness", {}).get("value", "?")
+            power = self._stat_label(card_obj, "power")
+            toughness = self._stat_label(card_obj, "toughness")
             self._print_event(
                 self._format_actor_event(
                     ">",
@@ -1185,6 +1171,8 @@ class TrackerZoneTransferMixin:
         """
         if category == "Resolve":
             status = "resolved"
+        elif category == "Exile":
+            status = "exiled"
         elif category in (None, "", "nil"):
             status = "fizzled_targets"
         else:
@@ -1196,7 +1184,11 @@ class TrackerZoneTransferMixin:
             return
         if self._replay_zone_name(zone_src, zones_by_id) != "stack":
             return
-        self._emit_stack_item_status(canonical_instance_id, status)
+        if status == "exiled":
+            # The move already explains the departure in the feed and replay.
+            item["status"] = status
+        else:
+            self._emit_stack_item_status(canonical_instance_id, status)
 
     def _known_zone_transfer_category(self, category: Optional[str]) -> bool:
         """Return True when the zone-transfer category is intentionally handled."""
@@ -1245,6 +1237,15 @@ class TrackerZoneTransferMixin:
                 game_objects_by_id,
                 user_action_instance_ids,
             )
+            return True
+        if "AnnotationType_ResolutionComplete" in ann_type:
+            # Prowess and other triggers may complete without a ResolutionStart.
+            # The status handler accepts only pending items. Spell exits have
+            # their own zone-transfer evidence, including counters and exiles.
+            for instance in affected_ids or []:
+                item = self.game_state.stack_items.get(self._stack_key(instance))
+                if item and item.get("kind") == "ability":
+                    self._emit_stack_item_status(instance, "resolved")
             return True
         if "AnnotationType_AbilityInstanceDeleted" in ann_type:
             self._handle_ability_instance_deleted(affected_ids)
@@ -1342,8 +1343,39 @@ class TrackerZoneTransferMixin:
     ) -> bool:
         """Route one zone transfer to its category handler."""
         canonical_instance_id = self._canonical_instance_id(instance_id) or int(instance_id)
+        if self._replay_zone_name(zone_src, zones_by_id) == "battlefield":
+            role = self.game_state.combat_roles.pop(canonical_instance_id, None)
+            if (
+                role
+                and category in ("SBA_Damage", "SBA_Deathtouch")
+                and canonical_instance_id in self.game_state.combat_hits
+            ):
+                stats = self._seat_stats(role[1])
+                if stats is not None:
+                    stats[role[0]] += 1
+            self.game_state.combat_hits.discard(canonical_instance_id)
         self._observe_library_zone_transfer(card_obj, annotation, zones_by_id, zone_src, zone_dest)
         self._note_spell_left_stack(category, canonical_instance_id, zone_src, zones_by_id)
+        if category == "Copy" and self._replay_zone_name(zone_dest, zones_by_id) == "stack":
+            # The Copy line records the spell. Its Resolve must not synthesize a deck play.
+            self.game_state.seen_instance_ids.add(canonical_instance_id)
+        if (
+            self._replay_zone_name(zone_dest, zones_by_id) == "command"
+            and self.game_state.turn_number
+        ):
+            owner = card_obj.get("ownerSeatId")
+            if (
+                owner in (1, 2)
+                and card_obj.get("grpId")
+                and not card_obj.get("isFacedown")
+                and card_obj.get("visibility") not in ("Visibility_Private", "Visibility_Hidden")
+            ):
+                name = self._object_display_name(card_obj, instance_id)
+                action = f"[{name}] returned to the command zone"
+            else:
+                action = "A card moved to the command zone"
+            self._print_event(self._format_actor_event("", owner, action), "zone")
+            return True
 
         if (
             category in ["CastSpell", "PlaySpell", "PlayLand", "Resolve"]

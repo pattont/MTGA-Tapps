@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Set
 
+from .replay_capture import ReplayFact
 from .annotations import AnnotationDetails
+from .tracker_casts import confirmed_annotations
 from .tracker_event_abilities import TrackerAbilitiesMixin
 from .tracker_event_client_actions import TrackerClientActionsMixin
 from .tracker_event_hidden_activations import TrackerHiddenActivationsMixin
@@ -60,7 +62,6 @@ class TrackerEventsMixin(
             "AnnotationType_MultistepEffectComplete",
             "AnnotationType_MultistepEffectStarted",
             "AnnotationType_PlayerSelectingTargets",
-            "AnnotationType_ResolutionComplete",
             "AnnotationType_ShouldntPlay",
             "AnnotationType_SyntheticEvent",
         }
@@ -160,6 +161,7 @@ class TrackerEventsMixin(
         }
         zones_by_id = self._zone_index(data)
         self._replay_learn_zones(zones_by_id)
+        self._replay_check_gap(data, zones_by_id, game_objects_by_id)
         if self.game_state.battlefield_zone_id is None:
             for zone_id, zone in zones_by_id.items():
                 if isinstance(zone, dict) and zone.get("type") == "ZoneType_Battlefield":
@@ -180,7 +182,7 @@ class TrackerEventsMixin(
         self._capture_target_specs(data.get("persistentAnnotations"))
 
         # Process annotations for high-level events
-        if "annotations" in data:
+        if "annotations" in data or self.game_state.provisional_casts:
             annotations = self._unprocessed_annotations(data)
             pending_seat = None
             if self.game_state.pending_player_turn_header:
@@ -200,6 +202,10 @@ class TrackerEventsMixin(
                 and annotation.get("affectedIds")[0] is not None
             }
             replay_state.user_action_ids = user_action_instance_ids
+            annotations = confirmed_annotations(
+                self, data, annotations, game_objects_by_id, zones_by_id, user_action_instance_ids
+            )
+            return_cards = self._return_departures(annotations, game_objects_by_id, zones_by_id)
             target_selecting_instance_ids = {
                 int(annotation["affectedIds"][0])
                 for annotation in annotations
@@ -217,7 +223,8 @@ class TrackerEventsMixin(
                 and player.get("systemSeatNumber") is not None
                 and player.get("lifeTotal") is not None
             }
-            annotations.sort(
+            ordered = sorted(
+                annotations,
                 key=lambda annotation: (
                     (
                         self._annotation_actor_seat(annotation, game_objects_by_id) == pending_seat
@@ -228,9 +235,13 @@ class TrackerEventsMixin(
                     self._annotation_processing_priority(
                         annotation, user_action_instance_ids, game_objects_by_id
                     ),
-                )
+                ),
             )
-            for annotation in annotations:
+            for annotation in ordered:
+                if "AnnotationType_DisqualifiedEffect" in (
+                    annotation.get("type") or []
+                ) and self._explain_prevented_gain(annotation, annotations, game_objects_by_id):
+                    continue
                 self._process_annotation(
                     annotation,
                     game_objects,
@@ -239,8 +250,9 @@ class TrackerEventsMixin(
                     life_total_seats_in_payload=life_total_seats_in_payload,
                     user_action_instance_ids=deferred_ability_instance_ids,
                     deferred_spell_instance_ids=target_selecting_instance_ids,
+                    return_cards=return_cards,
                 )
-            self._count_life_paid(annotations, game_objects_by_id)
+            self._count_life_paid(ordered, game_objects_by_id)
 
         self._observe_library_reveal(game_objects)
         self._flush_deferred_life_updates()
@@ -258,6 +270,7 @@ class TrackerEventsMixin(
         life_total_seats_in_payload: Optional[Set[int]] = None,
         user_action_instance_ids: Optional[Set[int]] = None,
         deferred_spell_instance_ids: Optional[Set[int]] = None,
+        return_cards: Optional[Dict[int, dict]] = None,
     ):
         """Process a single annotation (game event)."""
         ann_type = annotation.get("type", [])
@@ -275,7 +288,11 @@ class TrackerEventsMixin(
             }
 
         parsed_details = AnnotationDetails.from_annotation(annotation)
-        category = parsed_details.category
+        category = (
+            self._movement_category(parsed_details, zones_by_id)
+            if "AnnotationType_ZoneTransfer" in ann_type
+            else parsed_details.category
+        )
         zone_src = parsed_details.zone_src
         zone_dest = parsed_details.zone_dest
         target_id = parsed_details.target_id
@@ -288,6 +305,40 @@ class TrackerEventsMixin(
             self._record_object_id_change(orig_instance_id, new_instance_id, game_objects_by_id)
             return
 
+        if "AnnotationType_ControllerChanged" in ann_type:
+            for instance_id in affected_ids:
+                obj = game_objects_by_id.get(instance_id) or {}
+                controller = obj.get("controllerSeatId")
+                owner = obj.get("ownerSeatId")
+                if (
+                    controller not in (1, 2)
+                    or owner not in (1, 2)
+                    or obj.get("zoneId") != (self.game_state.battlefield_zone_id or 28)
+                    or obj.get("isFacedown")
+                    or not obj.get("grpId")
+                    or obj.get("visibility") in ("Visibility_Private", "Visibility_Hidden")
+                ):
+                    continue
+                name = self._object_display_name(obj, instance_id)
+                self._print_event_fact(
+                    self._format_actor_event("", controller, f"gained control of [{name}]"),
+                    "zone",
+                    ReplayFact(
+                        "move",
+                        object_id=self._canonical_instance_id(instance_id),
+                        arena_id=obj["grpId"],
+                        seat_id=owner,
+                        controller_seat=controller,
+                        zone_from="battlefield",
+                        zone_to="battlefield",
+                        payload={"reason": "control", "owner": owner, "name": name},
+                    ),
+                )
+            return
+
+        if "AnnotationType_ManaPaid" in ann_type:
+            self._replay_payment(affector_id, parsed_details.mana_color, game_objects_by_id)
+            return
         if "AnnotationType_TokenCreated" in ann_type:
             self._replay_token_created(affected_ids, game_objects_by_id)
             self._count_token_creations(affected_ids, game_objects_by_id)
@@ -295,6 +346,7 @@ class TrackerEventsMixin(
 
         if "AnnotationType_RevealedCardCreated" in ann_type:
             self._note_revealed_cards(affected_ids, game_objects_by_id)
+            return
         if self._process_replay_annotation(
             ann_type, annotation, affected_ids, affector_id, details, game_objects_by_id
         ):
@@ -337,7 +389,13 @@ class TrackerEventsMixin(
         instance_id = affected_ids[0]
 
         # Find the card object for this instance
-        card_obj = self._lookup_object(instance_id, game_objects_by_id)
+        if category == "Return" and return_cards and instance_id in return_cards:
+            card_obj = return_cards[instance_id]
+        else:
+            card_obj = self._lookup_object(instance_id, game_objects_by_id)
+        if category in ("CastSpell", "PlaySpell") and not target_ids:
+            target_ids = self._target_ids_for_instance(instance_id)
+            target_id = target_ids[0] if target_ids else target_id
         target_obj = self._lookup_object(target_id, game_objects_by_id) if target_id else None
         target_objs = (
             self._target_objects_for_annotation(target_ids, game_objects_by_id)

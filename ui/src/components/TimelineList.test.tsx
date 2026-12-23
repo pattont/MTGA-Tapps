@@ -2,6 +2,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { GameTimelineRow } from '../api';
 import { TimelineList } from './TimelineList';
+import { timelineEnding } from '../timelineActions';
+
+it('uses the same plain language as shared games for endings', () => {
+  expect(timelineEnding('You lost to DrawFromEmptyLib', 'loss')).toBe('You drew from an empty library');
+  expect(timelineEnding('Winning seat: 2', 'win')).toBeNull();
+  expect(timelineEnding('Opponent conceded/disconnected', 'win')).toBe('Opponent conceded or disconnected');
+});
 
 const timelineRows: GameTimelineRow[] = [
   {
@@ -108,7 +115,9 @@ describe('TimelineList card references', () => {
     expect((islandEvent as HTMLElement).querySelector('.type-chip')).toBeNull();
     expect(within(timeline as HTMLElement).queryByText('(Enchantment)')).not.toBeInTheDocument();
     expect(within(timeline as HTMLElement).queryByText('(Creature 2/2)')).not.toBeInTheDocument();
-    expect(within(timeline as HTMLElement).getByText('[0:25] You: cast')).toBeInTheDocument();
+    expect(caseLink.closest('li')?.querySelector('.timeline-time')).toHaveTextContent('0:25');
+    expect(caseLink.closest('li')?.querySelector('.timeline-actor')).toHaveTextContent('You');
+    expect(caseLink.closest('li')?.querySelector('.timeline-text')).toHaveTextContent(/^cast /);
   });
 
   it('searches the lines by card name or any other words, and with the other filters', () => {
@@ -236,7 +245,7 @@ describe('TimelineList replay deep links', () => {
     // The time is not repeated in the text; narrow screens get a plain fallback.
     const item = link.closest('li') as HTMLElement;
     expect(within(item).getByText('[1:14]', { exact: false })).toHaveClass('replay-narrow-only');
-    expect(item.querySelector('.timeline-text')?.textContent).toBe('1:14[1:14] Opponent: played [Island]');
+    expect(item.querySelector('.timeline-text')?.textContent).toBe('played [Island]');
     expect(screen.getByRole('link', { name: 'Watch the replay from 0:25' })).toHaveAttribute('href', '#/replay/g?row=701');
   });
 
@@ -246,7 +255,7 @@ describe('TimelineList replay deep links', () => {
     unmount();
     render(<TimelineList rows={timelineRows} replayHref={(row) => (row.id ? `#/replay/g?row=${row.id}` : null)} />);
     expect(screen.queryByRole('link', { name: /Watch the replay/ })).not.toBeInTheDocument();
-    expect(screen.getAllByText(/\[1:14\] Opponent: played/).length).toBeGreaterThan(0);
+    expect(screen.getByText('1:14')).toBeInTheDocument();
   });
 
   it('links the time of indented stack lines too', () => {
@@ -263,7 +272,7 @@ describe('TimelineList replay deep links', () => {
     };
     render(<TimelineList rows={[stackRow]} replayHref={() => '#/replay/g?row=12'} />);
     const link = screen.getByRole('link', { name: 'Watch the replay from 0:37' });
-    expect(link.closest('li')?.querySelector('.timeline-text')?.textContent).toBe('0:37[0:37] Stack: [Opt]Instant');
+    expect(link.closest('li')?.querySelector('.timeline-text')?.textContent).toBe('Stack: [Opt]Instant');
   });
 
   it('puts an icon link at the end of rows that have no elapsed time', () => {
@@ -271,4 +280,42 @@ describe('TimelineList replay deep links', () => {
     render(<TimelineList rows={[untimed]} replayHref={() => '#/replay/g?row=9'} />);
     expect(screen.getByRole('link', { name: 'Watch the replay from this event' })).toHaveClass('timeline-replay-link-icon');
   });
+});
+
+it('retains turn ownership, duration and final life while filtering', () => {
+  const late = {...timelineRows[2],player_life:16,opponent_life:6};
+  render(<TimelineList rows={[timelineRows[1],late]} timings={[{turn_number:2, role:'player',seat_id:1, duration_seconds:41, started_at:null, ended_at:null,timing_source:'live'}]} />);
+  const header = document.querySelector('.timeline-turn-header');
+  const original = header?.textContent;
+  expect(original).toContain('16 – 6');
+  expect(original).toContain('41');
+  fireEvent.change(screen.getByLabelText('Event Type'),{target:{value:'cast'}});
+  expect(document.querySelector('.timeline-turn-header')?.textContent).toBe(original);
+  expect(document.querySelectorAll('.timeline-event')).toHaveLength(1);
+});
+
+it('keeps uncertain resolutions distinct in labels, search and filtering', () => {
+  const row = {...timelineRows[1],text_segments:[],event_type:'stack_fail',text:'[1:02] Stack: [Opt] [left stack without resolving - inferred]'};
+  render(<TimelineList rows={[row]} />);
+  fireEvent.change(screen.getByLabelText('Event Type'),{target:{value:'stack_unknown'}});
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'resolution unknown'}});
+  expect(document.querySelector('.timeline-chip')).toHaveTextContent('Resolution unknown');
+  expect(screen.queryByText(/Stack Resolve/)).toBeNull();
+});
+
+it('preserves every grouped row and exposes additional facts through search and density', () => {
+  const draw = {...timelineRows[1],event_type:'draw',text:'[0:32] You: drew a card',text_segments:[]};
+  const detail = {...draw,id:3,detail:true,event_type:'shuffle',text:'[0:34] Shuffled library'};
+  render(<TimelineList rows={[{...draw,id:1},{...draw,id:2}]} details={[detail]} capture={{summarized:1}}/>);
+  expect(screen.getByText(/Arena omitted details/)).toBeInTheDocument();
+  const group = document.querySelector('.timeline-group details')!;
+  expect(group.querySelectorAll('[data-event-id]')).toHaveLength(2);
+  expect(screen.queryByText('Shuffled library')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'library'}});
+  expect(screen.getByText('Shuffled library')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:''}});
+  fireEvent.change(screen.getByLabelText('Timeline detail'),{target:{value:'detailed'}});
+  expect(document.querySelectorAll('.timeline-event')).toHaveLength(3);
+  fireEvent.change(screen.getByLabelText('Timeline detail'),{target:{value:'highlights'}});
+  expect(document.querySelectorAll('.timeline-event')).toHaveLength(0);
 });

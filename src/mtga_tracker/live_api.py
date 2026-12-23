@@ -30,6 +30,7 @@ import sqlite3
 import sys
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -1182,6 +1183,36 @@ def _events_payload(
     return events, events[-1]["id"]
 
 
+def _feed_page(
+    conn: sqlite3.Connection,
+    feed_game_id: Optional[str],
+    since: int,
+    db_uri: Optional[str] = None,
+    *,
+    include_details: bool,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Read one Live Feed page in the caller's snapshot, including its correction tail."""
+    events, seq = _events_payload(conn, feed_game_id, since, db_uri)
+    if include_details:
+        from .gameplay_feed import public_details
+
+        # Advance over silent facts too, but never past a full page.
+        if feed_game_id and len(events) < MAX_EVENT_LINES:
+            last = conn.execute(
+                "SELECT MAX(id) FROM game_events WHERE game_id=?", (feed_game_id,)
+            ).fetchone()[0]
+            seq = max(seq, last or 0)
+        seq = max(since, seq)
+        details = (
+            public_details(conn, feed_game_id, since=since, through=seq)
+            if seq > since
+            else []
+        )
+        if details:
+            events = sorted(events + details, key=lambda row: row["id"])
+    return events, seq
+
+
 def _linkable_cards(
     conn: sqlite3.Connection, cache_scope: Optional[str]
 ) -> Dict[str, Optional[str]]:
@@ -1224,7 +1255,7 @@ def _linkable_cards(
 
 
 def build_live_payload(
-    db_path: Path, since: int = 0, include_events: bool = True
+    db_path: Path, since: int = 0, include_events: bool = True, include_details: bool = False
 ) -> Dict[str, Any]:
     """The Live Scoreboard payload. include_events=False skips the event feed
     (stream widgets that show only the scoreboard ask for that)."""
@@ -1233,8 +1264,11 @@ def build_live_payload(
     # Read the version BEFORE the row: a commit landing in between makes the
     # body newer than its key, never older, and the next poll rebuilds.
     data_version = _poll_data_version(db_uri)
-    with _open_readonly(db_uri) as conn:
+    # Connection.__exit__ ends the snapshot but leaves the file open. Live
+    # polls can exhaust Finder's file limit before cyclic garbage collection.
+    with closing(_open_readonly(db_uri)) as conn, conn:
         conn.execute("PRAGMA query_only = ON")
+        conn.execute("BEGIN")  # Scoreboard and events from one committed batch.
         status = _live_status(conn)
         state = _tracker_state(status, now)
         session_id = status.get("session_id") if status else None
@@ -1272,7 +1306,9 @@ def build_live_payload(
                         time.monotonic() + LIVE_MEMO_TTL_SECONDS,
                     )
         if include_events:
-            events, seq = _events_payload(conn, feed_game_id, since, db_uri)
+            events, seq = _feed_page(
+                conn, feed_game_id, since, db_uri, include_details=include_details
+            )
         else:
             events, seq = [], since
             # Scoreboard-only Stream Kit clients never need private bookmark
@@ -1390,6 +1426,7 @@ def _live_body(
             **({"opponent_deck": saved_name} if saved_name else {}),
             "in_game": bool(status.get("in_game")),
             "last_game_frozen": frozen is not None,
+            "capture": _json_value(source.get("capture_json"), dict),
             "match_id": source.get("match_id"),
             "game_id": feed_game_id,
             "live_bookmark": bool(
@@ -1486,7 +1523,7 @@ def build_status_payload(db_path: Path) -> Dict[str, Any]:
     """Cheap tracker-state-only payload for the sidebar's Live Log light."""
     db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
     now = datetime.now()
-    with _open_readonly(db_uri) as conn:
+    with closing(_open_readonly(db_uri)) as conn:
         conn.execute("PRAGMA query_only = ON")
         status = _live_status(conn)
     return {
@@ -1574,13 +1611,23 @@ _poll_connections: Dict[str, sqlite3.Connection] = {}
 _poll_lock = threading.Lock()
 
 
+def _poll_connection(db_uri: str) -> sqlite3.Connection:
+    """Accessed only under _poll_lock. Cache a reader only after setup succeeds."""
+    conn = _poll_connections.get(db_uri)
+    if conn is None:
+        conn = _open_readonly(db_uri, check_same_thread=False)
+        try:
+            conn.execute("PRAGMA query_only = ON")
+        except sqlite3.Error:
+            conn.close()
+            raise
+        _poll_connections[db_uri] = conn
+    return conn
+
+
 def _poll_live_status(db_uri: str) -> Optional[Dict[str, Any]]:
     with _poll_lock:
-        conn = _poll_connections.get(db_uri)
-        if conn is None:
-            conn = _open_readonly(db_uri, check_same_thread=False)
-            conn.execute("PRAGMA query_only = ON")
-            _poll_connections[db_uri] = conn
+        conn = _poll_connection(db_uri)
         try:
             return _live_status(conn)
         except sqlite3.Error:
@@ -1620,15 +1667,8 @@ def _poll_data_version(db_uri: str) -> Optional[int]:
     whenever another connection commits, so it is an exact "anything new?"
     for the memos. None when it cannot be read (the memo is then skipped)."""
     with _poll_lock:
-        conn = _poll_connections.get(db_uri)
-        if conn is None:
-            try:
-                conn = _open_readonly(db_uri, check_same_thread=False)
-                conn.execute("PRAGMA query_only = ON")
-            except sqlite3.Error:
-                return None
-            _poll_connections[db_uri] = conn
         try:
+            conn = _poll_connection(db_uri)
             row = conn.execute("PRAGMA data_version").fetchone()
         except sqlite3.Error:
             return None
@@ -2112,7 +2152,7 @@ def build_overlay_payload(
     footer shows (with the rank and this deck's record today)."""
     db_uri = Path(db_path).expanduser().resolve().as_uri() + "?mode=ro"
     now = now or datetime.now()
-    with _open_readonly(db_uri) as conn:
+    with closing(_open_readonly(db_uri)) as conn:
         conn.execute("PRAGMA query_only = ON")
         if status is None:
             status = _live_status(conn)
@@ -2209,7 +2249,12 @@ def handle_get(
         except (TypeError, ValueError):
             since = 0
         include_events = query.get("events", ["1"])[0] != "0"
-        return 200, build_live_payload(db_path, since, include_events=include_events)
+        return 200, build_live_payload(
+            db_path,
+            since,
+            include_events=include_events,
+            include_details=query.get("details", ["0"])[0] == "1",
+        )
     except FileNotFoundError as exc:
         return 404, {"error": str(exc)}
     except Exception as exc:  # pragma: no cover - defensive surface

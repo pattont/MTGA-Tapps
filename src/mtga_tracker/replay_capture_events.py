@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from .replay_fidelity import ReplayFidelityMixin
 from .replay_capture import (
     ReplayCaptureMixin,
     ReplayFact,
@@ -27,7 +28,6 @@ _REPLAY_ANNOTATIONS = frozenset(
         "AnnotationType_AttachmentCreated",
         "AnnotationType_TokenDeleted",
         "AnnotationType_Shuffle",
-        "AnnotationType_RevealedCardCreated",
         "AnnotationType_RevealedCardDeleted",
         "AnnotationType_PowerToughnessModCreated",
         "AnnotationType_PlayerSubmittedTargets",
@@ -36,16 +36,19 @@ _REPLAY_ANNOTATIONS = frozenset(
 )
 
 
-def _creature_abilities(obj: Dict[str, Any]) -> Optional[Tuple[int, ...]]:
+def _permanent_abilities(obj: Dict[str, Any]) -> Optional[Tuple[int, ...]]:
     """Arena omits the empty repeated field on a full creature snapshot.
 
     An absent creature or a partial update says nothing about ability loss.
     Unique ability instance ids can change even when the keywords don't.
     """
     types = obj.get("cardTypes")
-    if not isinstance(types, list) or "CardType_Creature" not in types:
+    if not isinstance(types, list) or not types:
         return None
-    if obj.get("isFacedown") or obj.get("visibility") == "Visibility_Private":
+    if obj.get("isFacedown") or obj.get("visibility") in (
+        "Visibility_Private",
+        "Visibility_Hidden",
+    ):
         return None
     if "uniqueAbilities" in obj:
         entries = obj["uniqueAbilities"]
@@ -54,7 +57,7 @@ def _creature_abilities(obj: Dict[str, Any]) -> Optional[Tuple[int, ...]]:
         ids = [a.get("grpId") for a in entries]
     elif "abilities" in obj:
         ids = obj["abilities"]
-    elif "power" in obj and "toughness" in obj:
+    elif "CardType_Creature" in types and "power" in obj and "toughness" in obj:
         return ()
     else:
         return None
@@ -63,7 +66,7 @@ def _creature_abilities(obj: Dict[str, Any]) -> Optional[Tuple[int, ...]]:
     return tuple(sorted(set(ids)))
 
 
-class ReplayEventsMixin(ReplayCaptureMixin):
+class ReplayEventsMixin(ReplayFidelityMixin, ReplayCaptureMixin):
     """Silent-row producers and combat fact builders."""
 
     # -- objects ----------------------------------------------------------
@@ -89,24 +92,30 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 state.pt.pop(root, None)
                 state.sick.discard(root)
                 state.abilities.pop(root, None)
+                state.faces.pop(root, None)
+                state.initial_abilities.pop(root, None)
             return
         seat = self._normalize_seat_id(obj.get("controllerSeatId") or obj.get("ownerSeatId"))
-        ids = _creature_abilities(obj)
+        self._replay_face(state, root, obj, seat)
+        ids = _permanent_abilities(obj)
         if ids is not None and ids != state.abilities.get(root) and self._replay_capturing():
+            detail = {"ability_ids": ids}
+            previous = state.abilities.get(root)
+            self._replay_ability_detail(state, root, ids, previous, detail)
             state.abilities[root] = ids
             # The entry is still buffered in this GRE message. Enrich it in
             # place so resolving a creature doesn't add a playback step.
             arrival = state.battlefield_arrivals.get(root)
             if arrival is not None:
-                arrival["ability_ids"] = ids
-            else:
+                arrival.update(detail)
+            elif previous is not None or "CardType_Creature" in obj.get("cardTypes", []):
                 self._record_silent_event(
                     ReplayFact(
                         "abilities",
                         object_id=root,
                         seat_id=seat,
                         controller_seat=seat,
-                        payload={"ability_ids": ids},
+                        payload=detail,
                     )
                 )
         tapped = bool(obj.get("isTapped"))
@@ -149,8 +158,10 @@ class ReplayEventsMixin(ReplayCaptureMixin):
             state.observed = []
             for instance_id, obj in observed:
                 self._replay_diff_object(state, instance_id, obj)
+        payments, state.payments = state.payments, {}
         if not (
-            state.pending_taps
+            payments
+            or state.pending_taps
             or state.pending_untaps
             or state.pending_pt
             or state.pending_sick
@@ -166,15 +177,24 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 ("sick", state.pending_sick),
             ):
                 for seat, ids in pending.items():
+                    detail = {"object_ids": ids}
+                    if kind == "untap" and state.resolving:
+                        detail["resolving"] = state.resolving
+                    if kind == "tap":
+                        paid = {str(i): payments.pop(i) for i in ids if i in payments}
+                        if paid:
+                            detail["payments"] = paid
                     self._record_silent_event(
                         ReplayFact(
                             kind,
                             seat_id=seat,
                             controller_seat=seat,
                             amount=len(ids),
-                            payload={"object_ids": ids},
+                            payload=detail,
                         )
                     )
+            if payments:
+                self._record_silent_event(ReplayFact("mana", payload={"payments": payments}))
             for root, (power, toughness) in state.pending_pt.items():
                 self._record_silent_event(
                     ReplayFact(
@@ -361,8 +381,6 @@ class ReplayEventsMixin(ReplayCaptureMixin):
                 and self._replay_capturing()
             ):
                 self._record_silent_event(ReplayFact("shuffle", seat_id=seat))
-        elif "AnnotationType_RevealedCardCreated" in ann_type:
-            self._replay_reveal(affected_ids, game_objects_by_id)
 
     @replay_safe()
     def _replay_counter(self, affected_ids: List[Any], details: Any, sign: int) -> None:
@@ -467,38 +485,37 @@ class ReplayEventsMixin(ReplayCaptureMixin):
             )
             state.zone_of[root] = "limbo"
             state.abilities.pop(root, None)
+            state.initial_abilities.pop(root, None)
+            state.faces.pop(root, None)
             state.battlefield_arrivals.pop(root, None)
             state.tapped.discard(root)
             state.pt.pop(root, None)
 
     @replay_safe()
-    def _replay_reveal(
-        self, affected_ids: List[Any], game_objects_by_id: Dict[int, Dict[str, Any]]
-    ) -> None:
+    def _replay_reveal(self, instance_id: int, obj: Dict[str, Any]) -> None:
+        """Record exactly the proxy accepted by the feed's visibility check."""
         if not self._replay_capturing():
             return
-        for raw_id in affected_ids or []:
-            obj = self._lookup_object(raw_id, game_objects_by_id)
-            payload: Dict[str, Any] = {}
-            grp_id = self._replay_card_payload(obj, payload)
-            payload.pop("token", None)
-            if grp_id is None:
-                continue
-            seat = self._normalize_seat_id(obj.get("ownerSeatId"))
-            # Arena's proxy sits in the zone of the card it shows; the builder
-            # needs it to give a hand reveal to a card in that hand.
-            zone = self._replay_zone_name(obj.get("zoneId"))
-            self._record_silent_event(
-                ReplayFact(
-                    "reveal",
-                    object_id=self._replay_root(raw_id),
-                    arena_id=grp_id,
-                    seat_id=seat,
-                    controller_seat=seat,
-                    zone_from=zone if zone and zone != "limbo" else None,
-                    payload=payload or None,
-                )
+        payload: Dict[str, Any] = {}
+        grp_id = self._replay_card_payload(obj, payload)
+        payload.pop("token", None)
+        if grp_id is None:
+            return
+        seat = self._normalize_seat_id(obj.get("ownerSeatId"))
+        # Arena's proxy sits in the zone of the card it shows; the builder
+        # needs it to give a hand reveal to a card in that hand.
+        zone = self._replay_zone_name(obj.get("zoneId"))
+        self._record_silent_event(
+            ReplayFact(
+                "reveal",
+                object_id=self._replay_root(instance_id),
+                arena_id=grp_id,
+                seat_id=seat,
+                controller_seat=seat,
+                zone_from=zone if zone and zone != "limbo" else None,
+                payload=payload or None,
             )
+        )
 
     # -- life -------------------------------------------------------------
     @replay_safe()
@@ -564,47 +581,6 @@ class ReplayEventsMixin(ReplayCaptureMixin):
         )
 
     @replay_safe()
-    def _replay_observe_block_states(self, game_objects: List[Dict[str, Any]]) -> None:
-        """Blocks Arena reports only as ``blockState``/``blockInfo`` on objects."""
-        if not self._replay_capturing():
-            return
-        state = self._replay_state()
-        by_seat: Dict[Optional[int], List[Dict[str, int]]] = {}
-        for obj in game_objects:
-            if not isinstance(obj, dict):
-                continue
-            block_state = str(obj.get("blockState") or "")
-            if block_state not in ("BlockState_Declared", "BlockState_Blocking"):
-                continue
-            info = obj.get("blockInfo") or {}
-            attacker_ids = info.get("attackerIds") if isinstance(info, dict) else None
-            if not isinstance(attacker_ids, list) or not attacker_ids:
-                # Without blockInfo the pair is unknown; BlockerDeclared covers it.
-                continue
-            blocker = self._replay_root(obj.get("instanceId"))
-            for attacker_id in attacker_ids:
-                attacker = self._replay_root(attacker_id)
-                key = (self.game_state.turn_number, blocker, attacker)
-                if key in state.blocks:
-                    continue
-                state.blocks.add(key)
-                seat = self._normalize_seat_id(
-                    obj.get("controllerSeatId") or obj.get("ownerSeatId")
-                )
-                by_seat.setdefault(seat, []).append({"blocker": blocker, "attacker": attacker})
-        for seat, pairs in by_seat.items():
-            self._record_silent_event(
-                ReplayFact(
-                    "block",
-                    object_id=pairs[0]["blocker"],
-                    target_object_id=pairs[0]["attacker"],
-                    seat_id=seat,
-                    controller_seat=seat,
-                    payload={"pairs": pairs},
-                )
-            )
-
-    @replay_safe()
     def _replay_damage_fact(
         self,
         source_id: Any,
@@ -619,7 +595,16 @@ class ReplayEventsMixin(ReplayCaptureMixin):
         payload: Dict[str, Any] = {"combat": bool(combat)}
         if target_seat is not None:
             payload["target_seat"] = int(target_seat)
-        source_obj = self._lookup_object(source_id) if source_id is not None else {}
+        if target_object_id is not None:
+            target = self._lookup_object(target_object_id)
+            affected = target.get("controllerSeatId") or target.get("ownerSeatId")
+            if affected in (1, 2):
+                payload["affected_seat"] = affected
+        source_obj = (
+            (self._lookup_object(source_id) or self.game_state.deleted_objects.get(source_id, {}))
+            if source_id is not None
+            else {}
+        )
         source_seat = self._normalize_seat_id(
             source_obj.get("controllerSeatId") or source_obj.get("ownerSeatId")
         )
