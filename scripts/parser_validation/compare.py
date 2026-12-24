@@ -9,7 +9,7 @@ from collections import Counter
 from contextlib import contextmanager
 from difflib import SequenceMatcher
 
-from .replay_checks import BOARD_CHECKS, ORPHANS, PROBLEMS, replay_facts
+from .replay_checks import BOARD_CHECKS, ORPHANS, PROBLEMS, only_game_end, replay_facts
 
 
 @contextmanager
@@ -140,7 +140,14 @@ def snapshot(db, game):
         (game,),
     ).fetchone()[0]
     quality = json.loads(g["capture_json"] or "{}") if "capture_json" in g.keys() else {}
-    return dict(id=game, at=g["started_at"], facts=facts, events=events, quality=quality)
+    return dict(
+        id=game,
+        at=g["started_at"],
+        facts=facts,
+        events=events,
+        quality=quality,
+        end_only=not events and g["total_turns"] == 0 and only_game_end(db, game),
+    )
 
 
 EVENT_FIELDS = {
@@ -157,6 +164,8 @@ ACTORS = {"Missing or incorrect attack actor", "Missing or incorrect damage acto
 
 def source_facts(counts):
     raw = {}
+    if counts.get("before_deal"):
+        raw["Ended before deal"] = True
     if "seat" in counts:
         raw["Local seat"] = counts["seat"]
     for outcome in ("win", "loss", "draw"):
@@ -256,6 +265,14 @@ def display(value):
 
 def compare(old, new, raw):
     left, right = old["facts"], new["facts"]
+    raw = raw.copy()
+    before_deal = (
+        raw.pop("Ended before deal", False)
+        and raw.get("Turns") == 0
+        and raw.get("Result") in ("win", "loss")
+        and new.get("end_only")
+        and not right.get("Opening hand")
+    )
     rows = []
     checks = {}
     notes = []
@@ -266,7 +283,8 @@ def compare(old, new, raw):
         status = classify(name, a, b, raw)
         if name in (PROBLEMS, ORPHANS):
             status = "review" if b else ("improved" if a else "match")
-        if name in ("Opening hand", "Main deck") and not b and status == "match":
+        required = name == "Main deck" or (name == "Opening hand" and not before_deal)
+        if required and not b and status == "match":
             status = "review"
         if (name in ACTORS or name == "Unknown stack outcomes") and b:
             status = "review"
@@ -305,7 +323,9 @@ def compare(old, new, raw):
     if not {"Turns", "Result", "Local seat", "Main deck"} <= raw.keys():
         notes.append("Incomplete Arena evidence. Check the result, seat, turns and deck.")
         results.add("review")
-    if not new["events"]:
+    if before_deal and not old["events"] and not new["events"]:
+        notes.append("The game ended by concession before either hand was dealt.")
+    elif not new["events"]:
         notes.append("No visible actions were saved.")
         results.add("regression" if old["events"] else "review")
     if "regression" in results:

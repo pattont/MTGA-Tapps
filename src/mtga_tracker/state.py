@@ -1,7 +1,7 @@
 """Mutable tracker state and event models."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set, Tuple, Union
 
 if TYPE_CHECKING:
     from .tracker_casts import ProposedCast
@@ -230,6 +230,9 @@ class GameState:
         # identity arrives, the recorded lines are patched in place.
         self.unresolved_target_ids: Dict[int, str] = {}
         self.pending_spell_roots: Dict[int, Dict[str, Any]] = {}
+        # Trigger ID -> seat and label while Arena decides what reaches the stack.
+        self.pending_zone_id: Optional[int] = None
+        self.pending_triggers: Dict[int, Tuple[int, str]] = {}
         # A numbered cast can still be undone until Arena accepts the action.
         self.provisional_casts: Dict[int, "ProposedCast"] = {}
         self.cast_sources: Dict[int, int] = {}

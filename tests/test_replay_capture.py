@@ -2661,3 +2661,108 @@ def test_unfamiliar_return_does_not_use_a_private_face_shown_only_to_owner(tmp_p
     rows = event_rows(tmp_path / "analytics.sqlite3")
     assert not any("Rancor" in str(row) for row in rows)
     assert [row["arena_id"] for row in rows if row["zone_to"] == "hand"] == [1004]
+
+
+def test_unrelated_return_reuses_proposed_spell_id_before_real_cast(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker._handle_event(
+        message(
+            oic(220, 230),
+            zt(230, HAND[P], STACK, "CastSpell"),
+            ann("PlayerSelectingTargets", [230]),
+            objects=[obj(230, 1003, P, STACK)],
+            gameStateId=42,
+            prevGameStateId=41,
+        )
+    )
+    # The rollback is summarized. A different card returns under the same ID.
+    tracker._handle_event(
+        message(
+            oic(310, 230),
+            zt(230, GY[O], HAND[O], "Return"),
+            objects=[obj(310, 2003, O, GY[O])],
+            gameStateId=44,
+            prevGameStateId=43,
+        )
+    )
+    assert not tracker.game_state.provisional_casts
+    assert tracker._canonical_instance_id(230) == 310
+    assert not tracker.player_cards
+    assert not tracker.game_state.stack_items
+    tracker.game_state.turn_number = tracker.game_state.last_player_turn_number = 5
+    tracker._handle_event(
+        message(
+            oic(220, 240),
+            zt(240, HAND[P], STACK, "CastSpell"),
+            objects=[obj(240, 1003, P, STACK)],
+            gameStateId=52,
+            prevGameStateId=51,
+        )
+    )
+    tracker._handle_event(
+        message(
+            ann("UserActionTaken", [240]),
+            persistentAnnotations=[ann("TargetSpec", [245], 240)],
+            objects=[obj(245, 1004, P, BF)],
+        )
+    )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    casts = [r for r in rows if r["event_type"] == "cast" or r["zone_to"] == "stack"]
+    assert len(casts) == 1
+    assert (casts[0]["turn_number"], casts[0]["target_object_id"]) == (5, 245)
+    assert len(tracker.player_cards) == 1
+
+
+def test_pending_triggers_require_stack_or_resolution_evidence(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.card_db.ability_texts[(2100, 456)] = "Prowess"
+    ids = [371, 372, 373, 374, 375]
+    event = message(
+        *(ann("AbilityInstanceCreated", [iid], 348) for iid in ids),
+        objects=[obj(348, 2100, O, BF)]
+        + [
+            obj(iid, 456, O, 93, type="GameObjectType_Ability", objectSourceGrpId=2100)
+            for iid in ids
+        ],
+    )
+    event["data"]["zones"].append(
+        {"type": "ZoneType_Pending", "zoneId": 93, "objectInstanceIds": ids}
+    )
+    tracker._handle_event(event)
+    assert not tracker.game_state.stack_items
+    assert tracker.game_state.stack_stats[O]["put_on_stack"] == 0
+    # No annotations, only a deletion and a stack listing in reverse order.
+    tracker._handle_event(
+        {
+            "type": "game_state",
+            "data": {
+                "zones": [
+                    {"zoneId": STACK, "type": "ZoneType_Stack", "objectInstanceIds": [373, 372]}
+                ],
+                "diffDeletedInstanceIds": [371],
+            },
+        }
+    )
+    assert list(tracker.game_state.stack_items) == [372, 373]
+    assert 371 not in tracker.game_state.ability_instance_sources
+    tracker._handle_event(
+        message(
+            ann("ResolutionComplete", [373], 373, grpid=456),
+            diffDeletedInstanceIds=[373, 372],
+        )
+    )
+    # Another pending trigger resolves without a stack snapshot.
+    tracker._handle_event(
+        message(
+            ann("ResolutionComplete", [374], 374, grpid=456),
+            ann("AbilityInstanceDeleted", [375], 348),
+            diffDeletedInstanceIds=[374, 375],
+        )
+    )
+    assert not tracker.game_state.pending_triggers
+    stats = tracker.game_state.stack_stats[O]
+    assert (stats["put_on_stack"], stats["resolved"]) == (3, 2)
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    assert sum(r["event_subtype"] == "stack_push" for r in rows) == 3
+    unknown = [r["payload"] for r in rows if r["event_subtype"] == "stack_fizzle"]
+    assert unknown == [{"stack_id": "s1", "uncertain": True}]

@@ -39,6 +39,13 @@ fizzle does not count as unknown.
 Replay checks compare public face and type changes, including observed
 power and toughness, and battlefield-to-hand moves against Arena by turn.
 A replay stream error or a possible duplicate left in exile needs review.
+An unconfirmed cast attempt is cancelled if Arena reassigns its stack ID
+to a different card. A trigger that Arena drops from the pending zone before
+it reaches the stack does not count as an unknown exit. The checker accepts
+an empty feed and no opening hand when Arena goes directly from a full
+start with both hands empty to a concession and the only saved event is
+the game ending. It still checks the deck and result.
+
 A cast request by itself never counts. If Arena summarizes a message, the
 checker also looks for a matching completed resolution from the stack
 without a recorded cast or copy. A match covers only what was checked.

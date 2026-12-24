@@ -27,6 +27,7 @@ class Evidence:
         self.recipient = None
         self.seen = set()
         self.cast_attempts = {}
+        self.empty_start = None
         self.phase = None
         self.combat = 0
 
@@ -112,6 +113,35 @@ class Evidence:
                     counts["win" if winner == local["teamId"] else "loss" if winner else "draw"] = 1
         self.recipient = None
 
+    def _observe_deal(self, state, info, counts):
+        # Only adjacent GRE states prove there was no deal. A zero turn
+        # count alone also occurs when a log stops during mulligans.
+        previous, self.empty_start = self.empty_start, None
+        if counts["turns"] or state.get("annotations") or state.get("gameObjects"):
+            return
+        hands = [z for z in state.get("zones", []) if z.get("type") == "ZoneType_Hand"]
+        if any(z.get("objectInstanceIds") for z in hands):
+            return
+        if (
+            info.get("stage") == "GameStage_Start"
+            and state.get("type") == "GameStateType_Full"
+            and {z.get("ownerSeatId") for z in hands} == {1, 2}
+        ):
+            self.empty_start = state.get("gameStateId")
+        elif (
+            isinstance(previous, int)
+            and state.get("prevGameStateId") == previous
+            and state.get("gameStateId") == previous + 1
+            and info.get("stage") == "GameStage_GameOver"
+        ):
+            results = [r for r in info.get("results", []) if r.get("scope") == "MatchScope_Game"]
+            if (
+                results
+                and len(results) == self.key[1]
+                and results[-1].get("reason") == "ResultReason_Concede"
+            ):
+                counts["before_deal"] = 1
+
     def _message(self, message):
         deck = (message.get("connectResp") or {}).get("deckMessage") or (
             message.get("submitDeckReq") or {}
@@ -128,6 +158,7 @@ class Evidence:
                 self.key = key
                 self.board = BoardEvidence()
                 self.cast_attempts.clear()
+                self.empty_start = None
                 self.combat = 0
                 self.phase = None
             if self.submission and "deck" not in self.games[key]:
@@ -157,6 +188,8 @@ class Evidence:
         turn_info = state.get("turnInfo") or {}
         turn = turn_info.get("turnNumber") or counts["turns"]
         counts["turns"] = max(counts["turns"], turn)
+        if self.empty_start is not None or info.get("stage") == "GameStage_Start":
+            self._observe_deal(state, info, counts)
         self.board.observe(state, turn, counts)
         phase = turn_info.get("phase")
         if phase:
@@ -198,7 +231,11 @@ class Evidence:
         for ann in state.get("annotations", []):
             if any(
                 kind in ann.get("type", [])
-                for kind in ("AnnotationType_UserActionTaken", "AnnotationType_ResolutionStart")
+                for kind in (
+                    "AnnotationType_UserActionTaken",
+                    "AnnotationType_ResolutionStart",
+                    "AnnotationType_ResolutionComplete",
+                )
             ):
                 committed.update(ann.get("affectedIds") or [])
             if "AnnotationType_ObjectIdChanged" in ann.get("type", []):
@@ -209,6 +246,14 @@ class Evidence:
                 }
                 if "orig_id" in ids and "new_id" in ids:
                     originals[ids["new_id"]] = ids["orig_id"]
+        # A missing rollback snapshot can leave a tentative cast behind.
+        # An ID assigned from a different source is now a different object.
+        for obj, origin in originals.items():
+            attempt = self.cast_attempts.get(obj)
+            if attempt and attempt[1][1] != origin:
+                counts["CastSpell"] -= 1
+                self.seen.discard(attempt[0])
+                del self.cast_attempts[obj]
         for ann in state.get("annotations", []):
             if "AnnotationType_Scry" in ann.get("type", []):
                 counts["scries"] += 1
@@ -218,6 +263,11 @@ class Evidence:
                         for category in detail.get("valueString", []):
                             if category == "PlaySpell":
                                 category = "CastSpell"
+                            if category != "CastSpell" and self.cast_attempts:
+                                # Even without an action annotation, a move off
+                                # the stack commits the original spell.
+                                for obj in ann.get("affectedIds", []):
+                                    committed.add(originals.get(obj, obj))
                             if category in ("PlayLand", "CastSpell", "Draw"):
                                 for obj in ann.get("affectedIds", []):
                                     origin = (

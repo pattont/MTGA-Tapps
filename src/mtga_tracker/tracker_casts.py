@@ -108,7 +108,10 @@ def confirmed_annotations(
         restored = data.get("type") == "GameStateType_Full" and proposal.origin in (
             zones.get(proposal.source_zone, {}).get("objectInstanceIds") or []
         )
-        if restored:
+        # A rollback can be summarized. Arena may already be assigning this
+        # number to a different card, whose move cannot confirm our spell.
+        reassigned = stack_id in originals and originals[stack_id] != proposal.origin
+        if restored or reassigned:
             _discard(tracker, stack_id, proposal)
         elif stack_id in confirmed or proposal.on_final_stack(data, game.opponent_seat_id):
             pending.pop(stack_id)

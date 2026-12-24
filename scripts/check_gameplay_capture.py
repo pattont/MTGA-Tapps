@@ -23,10 +23,22 @@ from mtga_tracker.live_api import _feed_page
 
 if __package__:
     from .parser_validation.evidence import Evidence
-    from .parser_validation.replay_checks import BOARD_CHECKS, PROBLEMS, ORPHANS, replay_facts
+    from .parser_validation.replay_checks import (
+        BOARD_CHECKS,
+        PROBLEMS,
+        ORPHANS,
+        only_game_end,
+        replay_facts,
+    )
 else:
     from parser_validation.evidence import Evidence
-    from parser_validation.replay_checks import BOARD_CHECKS, PROBLEMS, ORPHANS, replay_facts
+    from parser_validation.replay_checks import (
+        BOARD_CHECKS,
+        PROBLEMS,
+        ORPHANS,
+        only_game_end,
+        replay_facts,
+    )
 
 
 def arena(log):
@@ -100,9 +112,13 @@ def check(log, database):
             result["recovered_casts"] += counts["recovered_casts"]
             counts["CastSpell"] += counts["recovered_casts"]
             detail = game_detail(database, game)
-            for name in ("opening_hand", "deck_cards"):
-                if not detail.get(name):
-                    result["error_" + name] += 1
+            if not detail.get("deck_cards"):
+                result["error_deck_cards"] += 1
+            if not detail.get("opening_hand"):
+                if counts["before_deal"] and turns == 0 and only_game_end(conn, game):
+                    result["before_deal"] += 1
+                else:
+                    result["error_opening_hand"] += 1
             for name, query in (
                 (
                     "pairs",

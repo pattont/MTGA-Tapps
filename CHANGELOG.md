@@ -41,6 +41,10 @@
 
 ### Gameplay capture, Live Feed and Timeline
 
+- Cancelling a spell and casting it later keeps the actual cast on its correct turn, even if Arena reuses the first attempt’s ID for another card.
+- Abilities that disappear before reaching the stack no longer appear as unresolved triggers in replays.
+- Parser Validation recognizes a concession before either player receives a hand when Arena confirms the sequence.
+
 - The feed shows a permanent returning to hand even when Arena uses an unfamiliar category. When the revealed face changes, both names appear on one line.
 - New replays follow temporary copies, animated lands, ability changes and mana payments from public sources. A confirmed cast from exile can reconnect across a missing Arena update. Replay marks the inferred step.
 - Parser Validation compares submitted sideboards, checks public changes and returns by turn, and flags replay inconsistencies.

@@ -106,6 +106,14 @@ class BoardEvidence:
         self.known_spells.update(resolved)
 
 
+def only_game_end(db, game):
+    """Positive evidence of a saved ending with no intervening gameplay."""
+    rows = db.execute(
+        "SELECT event_subtype, visible FROM game_events WHERE game_id=? LIMIT 2", (game,)
+    ).fetchall()
+    return len(rows) == 1 and tuple(rows[0]) == ("game_end", 0)
+
+
 def replay_facts(db, game):
     # The launcher selects the isolated data directory before importing tracker modules.
     from mtga_tracker.replay_builder import build_recorded, load_replay_rows

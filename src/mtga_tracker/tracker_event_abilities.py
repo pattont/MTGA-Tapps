@@ -23,6 +23,8 @@ class TrackerAbilitiesMixin:
         if not affected_ids or affector_id is None:
             return
         ability_instance_id = int(affected_ids[0])
+        # A fresh creation may reuse an ID after an omitted deletion.
+        self.game_state.pending_triggers.pop(ability_instance_id, None)
         self.game_state.ability_instance_sources[ability_instance_id] = int(affector_id)
         if ability_instance_id in (user_action_instance_ids or set()):
             return
@@ -53,22 +55,51 @@ class TrackerAbilitiesMixin:
             self.game_state.ability_instance_action_texts[ability_instance_id] = (
                 normalized_ability_text
             )
-            active_turn_override = self._flush_pending_active_turn_header()
-            turn_override = active_turn_override or self._ability_turn_override(owner_seat)
             label = f"[{card_name}] - {normalized_ability_text}"
-            if active_turn_override is None:
-                self._flush_pending_turn_header_for_seat(owner_seat)
-            self._print_event(
-                self._format_actor_event("", owner_seat, label, turn_override=turn_override),
-                "ability",
-            )
-            self._register_stack_item(
-                ability_instance_id,
-                seat_id=owner_seat,
-                label=label,
-                kind="ability",
-                turn_override=turn_override,
-            )
+            pending_zone = self.game_state.pending_zone_id
+            if pending_zone is not None and ability_obj.get("zoneId") == pending_zone:
+                # Arena can discard a trigger before it ever reaches the stack.
+                self.game_state.pending_triggers[ability_instance_id] = (owner_seat, label)
+                return
+            self._emit_trigger(ability_instance_id, owner_seat, label)
+
+    def _emit_trigger(self, ability_instance_id: int, owner_seat: int, label: str) -> None:
+        active_turn_override = self._flush_pending_active_turn_header()
+        turn_override = active_turn_override or self._ability_turn_override(owner_seat)
+        if active_turn_override is None:
+            self._flush_pending_turn_header_for_seat(owner_seat)
+        self._print_event(
+            self._format_actor_event("", owner_seat, label, turn_override=turn_override),
+            "ability",
+        )
+        self._register_stack_item(
+            ability_instance_id,
+            seat_id=owner_seat,
+            label=label,
+            kind="ability",
+            turn_override=turn_override,
+        )
+
+    def _promote_trigger(self, instance_id: int) -> None:
+        trigger = self.game_state.pending_triggers.pop(instance_id, None)
+        if trigger:
+            self._emit_trigger(instance_id, *trigger)
+
+    def _observe_trigger_stack(self, zones: dict, objects: dict) -> None:
+        game = self.game_state
+        for zone_id, zone in zones.items():
+            if zone.get("type") == "ZoneType_Pending":
+                game.pending_zone_id = zone_id
+            elif zone.get("type") == "ZoneType_Stack" and game.pending_triggers:
+                # Arena lists the top first. Replay pushes from the bottom up.
+                for instance in reversed(zone.get("objectInstanceIds") or []):
+                    self._promote_trigger(instance)
+        if not game.pending_triggers:
+            return
+        for instance in list(game.pending_triggers):
+            obj = objects.get(instance) or {}
+            if self._replay_zone_name(obj.get("zoneId")) == "stack":
+                self._promote_trigger(instance)
 
     def _ability_text_for(self, source_grp_id: Any, ability_grp_id: Any) -> Optional[str]:
         """Return an ability's text, looked up on its source card first.
@@ -107,6 +138,7 @@ class TrackerAbilitiesMixin:
         if not affected_ids:
             return
         ability_instance_id = int(affected_ids[0])
+        self.game_state.pending_triggers.pop(ability_instance_id, None)
         source = self.game_state.ability_instance_sources.pop(ability_instance_id, None)
         if source is not None:
             self.game_state.deleted_ability_sources[ability_instance_id] = source

@@ -180,6 +180,7 @@ class TrackerEventsMixin(
         if game_objects:
             self._handle_attack_state_objects(game_objects)
         self._capture_target_specs(data.get("persistentAnnotations"))
+        self._observe_trigger_stack(zones_by_id, game_objects_by_id)
 
         # Process annotations for high-level events
         if "annotations" in data or self.game_state.provisional_casts:
@@ -257,6 +258,10 @@ class TrackerEventsMixin(
         self._observe_library_reveal(game_objects)
         self._flush_deferred_life_updates()
         self._flush_revealed_cards(zones_by_id)
+        if self.game_state.pending_triggers:
+            for instance in data.get("diffDeletedInstanceIds") or []:
+                if instance in self.game_state.pending_triggers:
+                    self._handle_ability_instance_deleted([instance])
         self._reconcile_deleted_stack_items(data.get("diffDeletedInstanceIds"))
         self._reconcile_hidden_hand_changes(data, game_objects_by_id, zones_by_id)
         self._replay_flush_object_changes()
@@ -286,6 +291,14 @@ class TrackerEventsMixin(
                 for obj in game_objects
                 if isinstance(obj, dict) and obj.get("instanceId") is not None
             }
+
+        if self.game_state.pending_triggers and (
+            "AnnotationType_ResolutionStart" in ann_type
+            or "AnnotationType_ResolutionComplete" in ann_type
+        ):
+            # Arena may skip the intervening stack listing.
+            for instance in affected_ids or []:
+                self._promote_trigger(instance)
 
         parsed_details = AnnotationDetails.from_annotation(annotation)
         category = (

@@ -38,6 +38,11 @@ in the stream immediately before the existing move. The move itself records
 the evidence, with no redundant printed or silent close row. Explicit counters
 and resolutions retain their own outcomes. A recast gets a new stack ID for
 the same card object. Cancelled provisional casts produce no replay rows.
+A proposed stack ID reassigned from another origin cannot confirm the proposal.
+An ability in Arena's pending zone becomes a trigger row only once observed
+on the stack or confirmed by resolution. A deletion before either signal
+produces no stack rows. A deletion after entry without a known outcome
+still carries the uncertainty flag.
 Feed-only details use
 public projections and never expose hidden object snapshots. Scry rows keep the
 number looked at independent of observed order. Only the local player has

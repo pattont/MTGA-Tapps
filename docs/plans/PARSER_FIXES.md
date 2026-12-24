@@ -513,3 +513,49 @@ history or restart the active trackers.
   input. Include Best-of-3 and a longer game. Keep the normal app running.
 - Python passed 3,155 tests and five subtests with one skip and one
   environment-specific deselection. All 28 offscreen menu tests passed.
+
+## December 24 live review
+
+Nine games across five matches met the live sample target. Both databases
+passed audit. Check these fixes on the same input before merging.
+
+1. Cancel an unconfirmed spell when Arena assigns its proposed stack ID to
+   a different object. Verify the retry's turn, target and cost, and correct
+   the independent cast count.
+2. Keep pending triggers out of the feed, replay and stack stats until Arena
+   puts them on the stack or reports their resolution. Keep unknown exits
+   for actual stack entries.
+3. Distinguish a confirmed concession before either hand was dealt from a
+   missing opening hand or timeline. Test the live and archive checks.
+4. Recheck individual casts and replays in the nine games, run archived
+   log comparisons and the backend and desktop suites. Keep saved games
+   and prior comparison reports unchanged.
+
+### Verification against Arena and the previous build
+
+- All 104 confirmed spells in the nine live games now agree with Arena by
+  player, turn and card. Break Under Pressure has one cast and resolution
+  on turn 15, the opponent target and payments from two lands. The skipped
+  rollback on turn 14 no longer makes the unrelated return confirm a cast.
+- Both pending Nova Hellkite triggers disappeared before reaching the stack.
+  The other two reached the stack and resolved against named targets. The
+  nine replays validate with zero uncertain exits. The six-second win has
+  both empty hands followed immediately by a concession and one saved ending.
+  It compares as a match. Partial hand evidence, a skipped state or no saved
+  ending still requires review.
+- In the offline comparison to the regular tracker, six games still ask for
+  review, two match and one improved. No regressions. The remaining flags
+  cover changed actions and card counts, including actual recasts and an
+  undone removal attempt. Preserve those differences for review.
+- Replayed 12 archived logs in one pass and in 24,573-byte chunks. All 65
+  complete games and 15,201 event rows agreed, including 6,517 visible rows
+  and 1,524 details. One unfinished tail was excluded. No missing games.
+  Compared with the prior build, every result, game length, turn count,
+  submitted list and opening hand stayed the same. Six unconfirmed exits
+  disappeared. Three pending triggers were still waiting at game end and
+  never entered the stack. The three remaining uncertain exits in older
+  games have no resolution annotation. Keep them uncertain.
+- Both replay databases for the nine games passed the tracker audit.
+  Python passed 3,159 tests and five subtests with one skip and the
+  documented deselection. All 28 offscreen desktop tests passed. Black
+  and whitespace checks passed. No UI or database schema changes.

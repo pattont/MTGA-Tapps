@@ -520,3 +520,121 @@ def test_archive_only_exempts_the_open_tail(tmp_path, terminal):
     counts = check(log, db)
     assert counts["incomplete_tail"] == 0
     assert counts["error_missing"] == 2
+
+
+def test_raw_cast_reassigned_to_unrelated_move():
+    reader = Evidence()
+
+    def transfer(origin, target, turn, category, committed=False):
+        annotations = [
+            {
+                "type": ["AnnotationType_ObjectIdChanged"],
+                "details": [
+                    {"key": "orig_id", "valueInt32": [origin]},
+                    {"key": "new_id", "valueInt32": [target]},
+                ],
+            },
+            {
+                "type": ["AnnotationType_ZoneTransfer"],
+                "affectedIds": [target],
+                "details": [
+                    {"key": "category", "valueString": [category]},
+                    {"key": "zone_src", "valueInt32": [31]},
+                ],
+            },
+        ]
+        if committed:
+            annotations.append(
+                {"type": ["AnnotationType_UserActionTaken"], "affectedIds": [target]}
+            )
+        reader.line(
+            game_state(
+                1, gameStateId=turn * 2, turnInfo={"turnNumber": turn}, annotations=annotations
+            )
+        )
+
+    transfer(101, 201, 3, "CastSpell")
+    counts = reader.games["match", 1]
+    assert counts["CastSpell"] == 1
+    transfer(102, 201, 3, "Return")
+    assert counts["CastSpell"] == 0
+    transfer(101, 202, 4, "CastSpell", True)
+    transfer(103, 202, 4, "Return")
+    assert counts["CastSpell"] == 1
+    transfer(110, 210, 5, "CastSpell")
+    transfer(210, 211, 5, "Resolve")
+    transfer(111, 210, 6, "Return")
+    assert counts["CastSpell"] == 2
+
+
+def test_confirmed_pre_deal_concession_requires_intact_evidence(tmp_path):
+    from scripts.check_gameplay_capture import arena, check
+    from scripts.parser_validation.compare import source_facts
+
+    db = store(tmp_path / "test.db")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO matches(id,session_id,raw_match_id) VALUES('m','s','match')")
+        conn.execute(
+            """INSERT INTO games(id,session_id,match_id,game_number,outcome,total_turns)
+                     VALUES('g','s','m',1,'win',0)"""
+        )
+        conn.execute("INSERT INTO participants(id,game_id,role,seat_id) VALUES('p','g','player',1)")
+        conn.execute(
+            """INSERT INTO game_deck_cards(game_id,participant_id,arena_id,display_name,deck_zone,quantity)
+                     VALUES('g','p',7,'Forest','deck',1)"""
+        )
+        conn.execute(
+            """INSERT INTO game_events(session_id,game_id,event_time,event_subtype,text,visible)
+                     VALUES('s','g','t','game_end','game_end',0)"""
+        )
+
+    log = tmp_path / "Player.log"
+    hands = [{"zoneId": 30 + seat, "type": "ZoneType_Hand", "ownerSeatId": seat} for seat in (1, 2)]
+    end = game_state(
+        1,
+        gameStateId=2,
+        prevGameStateId=1,
+        gameInfo={
+            "stage": "GameStage_GameOver",
+            "results": [{"scope": "MatchScope_Game", "reason": "ResultReason_Concede"}],
+        },
+    )
+    room = {
+        "gameRoomConfig": {
+            "reservedPlayers": [{"userId": "local", "systemSeatId": 1, "teamId": 1}]
+        },
+        "finalMatchResult": {
+            "matchId": "match",
+            "resultList": [{"scope": "MatchScope_Game", "winningTeamId": 1}],
+        },
+    }
+
+    def assess(zones, terminal=end):
+        start = game_state(1, type="GameStateType_Full", gameStateId=1, zones=zones)
+        log.write_text(
+            start
+            + terminal
+            + "Match to local:\n"
+            + json.dumps({"matchGameRoomStateChangedEvent": {"gameRoomInfo": room}})
+        )
+        raw = source_facts(arena(log).games["match", 1])
+        raw["Main deck"] = {"7": 1}
+        with read_db(db) as conn:
+            data = snapshot(conn, "g")
+        return compare(data, data, raw), check(log, db)
+
+    result, archive = assess(hands)
+    assert result["status"] == "match"
+    assert "before either hand" in result["notes"][0]
+    assert archive["before_deal"] == 1 and not archive["error_opening_hand"]
+    for zones, terminal in [
+        (hands[:1], end),
+        ([hands[0], dict(hands[1], objectInstanceIds=[34])], end),
+        (hands, end.replace('"prevGameStateId": 1', '"prevGameStateId": 0')),
+    ]:
+        result, archive = assess(zones, terminal)
+        assert result["status"] == "review" and archive["error_opening_hand"] == 1
+    with sqlite3.connect(db) as conn:
+        conn.execute("DELETE FROM game_events")
+    result, archive = assess(hands)
+    assert result["status"] == "review" and archive["error_opening_hand"] == 1

@@ -3564,6 +3564,12 @@ Only test bookmarks may be written over HTTP. Disable AI, updates, native
 jobs and desktop UI. The separate raw reader also powers the archive checker.
 Use submitted Bo3 lists over offered lists. `replay_checks.py` compares
 public identity changes and returns by turn and validates each stream.
+Discard unconfirmed casts when Arena assigns the proposed stack ID to a
+different origin, including in the independent evidence reader. Hold eligible
+ZoneType_Pending triggers until a stack listing, stack object or resolution
+confirms them. A pending deletion alone creates no play or stack outcome.
+Exempt empty feeds and openers only for adjacent empty-hand start and
+concession states with a single silent game_end saved. Keep deck checks.
 Compare unknown stack outcomes across visible and silent rows. An uncertain
 exit on the candidate needs review even when both builds agree on the count.
 The validation launcher calls `paths.raise_open_file_limit()` like the
