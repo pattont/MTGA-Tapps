@@ -5,7 +5,7 @@
  * Lazy-loaded by the game page, so none of this is in the main bundle.
  */
 import { Download, FileText } from 'lucide-react';
-import { use, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { use, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ReplayUnavailableError, fetchReplay, type AiSavedReview, type GameDetail, type GameShare } from '../api';
 import { fetchGameReviews } from '../ai/aiApi';
 import { DeckModal } from '../components/DeckModal';
@@ -59,13 +59,18 @@ const REVIEW_READ_TIMEOUT_MS = 4000;
  * an AI provider), or null. Any failure counts as none: the route answers 403
  * while Settings → AI or Game review is off, 404 from a tracker without it.
  */
-function readSavedReview(gameId: string): { promise: Promise<AiSavedReview | null>; cancel: () => void } {
+interface MatchReviews {
+  reviews: Record<string, AiSavedReview>;
+  coach: AiSavedReview | null;
+}
+
+function readSavedReview(gameId: string, kind: 'match' | 'game' = 'game'): { promise: Promise<AiSavedReview | null>; cancel: () => void } {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), REVIEW_READ_TIMEOUT_MS);
-  const promise = fetchGameReviews(gameId, controller.signal)
+  const promise = (kind === 'match' ? fetchGameReviews(gameId, controller.signal, kind) : fetchGameReviews(gameId, controller.signal))
     .then((body) => {
       const review = Array.isArray(body?.reviews) ? body.reviews[0] : undefined;
-      if (!review || review.kind !== 'game') return null;
+      if (!review || review.kind !== kind) return null;
       const usable = review.status === 'structured' ? Boolean(review.reply) : Boolean(String(review.text ?? '').trim());
       return usable ? review : null;
     })
@@ -207,18 +212,19 @@ export default function ShareDialog({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const mounted = useRef(true);
   const cancelReads = useRef<Array<() => void>>([]);
+  const matchReviewsRead = useRef<Promise<MatchReviews> | null>(null);
   useEffect(() => {
     mounted.current = true;
     // The same array the reads push their cancels onto.
     const cancels = cancelReads.current;
     return () => {
       mounted.current = false;
-      for (const cancel of cancels) cancel();
+      matchReviewsRead.current = null;
+      for (const cancel of cancels.splice(0)) cancel();
     };
   }, []);
 
-  // This game | Whole match: This game every time the dialog opens.
-  const [scope, setScope] = useState<Scope>('game');
+  const [scope, setScope] = useState<Scope>(extras.match ? 'match' : 'game');
   const wholeMatch = scope === 'match' && extras.match !== null;
   const scopeRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const numberOf = (gameId: string) => {
@@ -226,29 +232,32 @@ export default function ShareDialog({
     const index = games.findIndex((row) => row.game_id === gameId);
     return games[index]?.game_number ?? index + 1;
   };
-  // The other games' saved AI Coach answers, read once, when Whole match is first chosen.
-  const [matchReviews, setMatchReviews] = useState<{ done: boolean; reviews: Record<string, AiSavedReview> }>({ done: false, reviews: {} });
-  const matchReviewsRead = useRef<Promise<Record<string, AiSavedReview>> | null>(null);
-  function readMatchReviews(): Promise<Record<string, AiSavedReview>> {
+  // Read the other games' saved answers once, only when the match PDF is shown.
+  const [withMatchReview, setWithMatchReview] = useState(true);
+  const [matchReviews, setMatchReviews] = useState<MatchReviews & { done: boolean }>({ done: false, reviews: {}, coach: null });
+  const readMatchReviews = useCallback(() => {
     if (matchReviewsRead.current) return matchReviewsRead.current;
     const others = (extras.match?.games ?? []).map((row) => row.game_id).filter((id) => id !== game.gameId);
-    const reads = others.map((id) => readSavedReview(id));
+    const reads = [readSavedReview(game.gameId, 'match'), ...others.map((id) => readSavedReview(id))];
     cancelReads.current.push(...reads.map((read) => read.cancel));
-    const all = Promise.all(reads.map((read) => read.promise)).then((found) => {
+    const all = Promise.all(reads.map((read) => read.promise)).then(([coach, ...found]) => {
       const reviews: Record<string, AiSavedReview> = {};
       found.forEach((saved, index) => {
         if (saved) reviews[others[index]] = saved;
       });
-      return reviews;
+      return { reviews, coach };
     });
     matchReviewsRead.current = all;
     all.then((reviews) => {
-      if (mounted.current) setMatchReviews({ done: true, reviews });
+      if (matchReviewsRead.current === all) setMatchReviews({ done: true, ...reviews });
     });
     return all;
-  }
+  }, [extras.match, game.gameId]);
+  useEffect(() => {
+    if (tab === 'pdf' && wholeMatch) readMatchReviews();
+  }, [tab, wholeMatch, readMatchReviews]);
+
   function chooseScope(next: Scope, focus = false) {
-    if (next === 'match') readMatchReviews();
     setScope(next);
     if (focus) scopeRefs.current[SCOPES.indexOf(next)]?.focus();
   }
@@ -370,9 +379,10 @@ export default function ShareDialog({
     // Unticked, or with no saved review, the report is made exactly as it was before the AI Coach.
     const make = (found: AiSavedReview | null) => downloadGameReport(game.gameId, found && withIt ? { ...base, review: found } : base);
     // The whole match: every game's saved answer while the switch is on.
-    const makeMatch = (found: AiSavedReview | null, others: Record<string, AiSavedReview>) => {
+    const makeMatch = (found: AiSavedReview | null, {reviews: others, coach}: MatchReviews) => {
       const options: GameReportOptions = { ...base, wholeMatch: true };
       if (withIt && found) options.review = found;
+      if (withMatchReview && coach) options.matchReview = coach;
       if (withIt && Object.keys(others).length) options.otherReviews = others;
       return downloadGameReport(game.gameId, options);
     };
@@ -382,7 +392,7 @@ export default function ShareDialog({
         ? make(review.review)
         : reviewRead.current.then(make)
       : review.done && matchReviews.done
-        ? makeMatch(review.review, matchReviews.reviews)
+        ? makeMatch(review.review, matchReviews)
         : Promise.all([reviewRead.current, readMatchReviews()]).then(([found, others]) => makeMatch(found, others));
     made.then(
       () => {
@@ -399,6 +409,7 @@ export default function ShareDialog({
   const matchPreview: PdfPreviewMatch | null =
     wholeMatch && extras.match
       ? {
+          coach: !!matchReviews.coach && withMatchReview,
           games: extras.match.games.map((row, index) => ({
             number: row.game_number ?? index + 1,
             outcome: row.outcome,
@@ -655,6 +666,15 @@ export default function ShareDialog({
               {pdfBusy ? 'Preparing PDF…' : 'Download PDF'}
             </button>
           </div>
+          {wholeMatch && matchReviews.coach && (
+            <div className="share-pdf-opinion">
+              <div className="share-pdf-opinion-text">
+                <b id="share-match-review-label">AI Coach · Match review</b>
+                <small>{withMatchReview ? reviewByline(matchReviews.coach) : 'Left out of the PDF'}</small>
+              </div>
+              <FeatureSwitch label="Match review" labelledBy="share-match-review-label" checked={withMatchReview} busy={pdfBusy} onChange={setWithMatchReview} />
+            </div>
+          )}
           {savedFor.length ? (
             <div className="share-pdf-opinion">
               <div className="share-pdf-opinion-text">

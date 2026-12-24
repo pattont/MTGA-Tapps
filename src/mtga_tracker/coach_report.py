@@ -832,7 +832,7 @@ def _saved_reviews(
                         "title": clean(moment.get("title")),
                         "what_happened": clean(moment.get("what_happened")),
                         "assessment": moment.get("assessment"),
-                        "advice": clean(moment.get("advice")) or None,
+                        "advice": " ".join(clean(moment.get(k)) for k in ("advice","alternative","tradeoff") if moment.get(k)) or None,
                     }
                     for moment in (reply.get("moments") or [] if structured else [])
                 ],

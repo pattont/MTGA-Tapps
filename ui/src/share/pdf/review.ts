@@ -5,7 +5,7 @@
  * through the caller's name rule and `printable`; this module only shapes.
  */
 import type { AiSavedReview } from '../../api';
-import { LIMITS_TEXT } from '../../ai/secondOpinion';
+import { highlightLabel, reviewNotes } from '../../ai/secondOpinion';
 import { printable } from './text';
 import type { ReportTheme } from './theme';
 
@@ -25,6 +25,7 @@ export interface ReviewMomentRow {
 
 /** One saved game review as a report prints it: always marked AI. */
 export interface GameReviewRow {
+  coverage?:string;
   mark: 'AI';
   /** "An AI opinion from the game log, gpt-6-luna, 1 Dec 2026". */
   label: string;
@@ -41,13 +42,6 @@ export interface GameReviewRow {
   /** A reply that was not in the asked format, as written, by paragraph; null for a structured one. */
   text: string[] | null;
 }
-
-/** The deck report's note over its AI Coach pages, and the game report's under its heading. */
-export const OPINION_NOTE =
-  "An opinion written from the game log, not a ruling: it cannot see the opponent's hand, the library or the player's reasons, and it can misread a card.";
-
-/** What no game review can see, as Game Detail's section says it. */
-export const STANDING_LIMITS = LIMITS_TEXT;
 
 const ASSESSMENT_WORDS: Record<ReviewAssessment, string> = { good: 'Good', mistake: 'Mistake', unclear: 'Unclear', unlucky: 'Unlucky' };
 
@@ -133,8 +127,10 @@ export function gameReviewRow(
       text: paragraphsOf(String(review.text ?? ''), clean),
     };
   }
+  const notes = reviewNotes(reply);
   return {
     ...base,
+    ...(review.scope?.coverage ? {coverage:[review.scope.coverage.turns+' turns',review.scope.coverage.replay?'Replay + log':'Log only',review.scope.coverage.rules+' card texts',review.cut_level?'Shortened input':''].filter(Boolean).join(' · ')}:{}),
     verdict: text(reply.verdict),
     answer: text(reply.answer),
     confidence: confidenceOf(reply.confidence),
@@ -145,14 +141,14 @@ export function gameReviewRow(
         owner: owner(moment.turn),
         title: text(moment.title) ?? `Turn ${moment.turn}`,
         assessment,
-        tag: assessmentWord(assessment),
+        tag: highlightLabel(moment) ?? assessmentWord(assessment),
         whatHappened: text(moment.what_happened) ?? '',
-        advice: text(moment.advice),
+        advice: [moment.advice,moment.alternative,moment.tradeoff].map(text).filter(Boolean).join(' ') || null,
       };
     }),
     takeaways: (reply.takeaways ?? []).map((item) => text(item)).filter((item): item is string => Boolean(item)),
-    limits: text(reply.limits),
-    dropped: (reply.dropped ?? []).map((item) => text(item)).filter((item): item is string => Boolean(item)),
+    limits: text(notes.limits),
+    dropped: notes.dropped.map((item) => text(item)).filter((item): item is string => Boolean(item)),
     text: null,
   };
 }

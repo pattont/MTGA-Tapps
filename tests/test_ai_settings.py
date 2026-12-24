@@ -201,3 +201,21 @@ def test_no_model_list_is_asked_for_while_ai_is_off(settings_file, monkeypatch):
     monkeypatch.setattr(deck_llm.urllib.request, "urlopen", fail)
     status, body = settings_api.handle_post("/api/settings/deck-ai/models", {"provider": "openai"})
     assert status == 400 and "AI is off" in body["error"]
+
+
+def test_limit_follows_the_tracker_across_keys_and_restore(settings_file):
+    path, write = settings_file
+    write({})
+    settings_api._save_deck_ai({"provider": "openai", "keys": {"openai": "test-key"}})
+    assert settings_api._ai_payload()["monthly_limit_cents"] is None
+    assert deck_llm.deck_ai_switch() is False
+    assert deck_llm.diagnose()["missing"] is None
+    assert settings_api.handle_post("/api/settings/ai", {"monthly_limit_cents": 125})[0] == 200
+    settings_api._save_deck_ai({"provider": "claude", "keys": {"claude": "other-test-key"}})
+    ai_settings.restore_defaults(path)
+    assert settings_api._ai_payload()["monthly_limit_cents"] == 125
+    for bad in (True, -1, 0.5, "10", 100_000_000):
+        assert settings_api.handle_post("/api/settings/ai", {"monthly_limit_cents": bad})[0] == 400
+    assert ai_settings.load(path)["monthly_limit_cents"] == 125
+    assert settings_api.handle_post("/api/settings/ai", {"monthly_limit_cents": None})[0] == 200
+    assert ai_settings.load(path)["monthly_limit_cents"] is None

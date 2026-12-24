@@ -33,7 +33,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .ai_prices import ModelPrice
     from .deck_llm import Completion
 
-KINDS = ("deck_name", "game", "losses", "sideboard")
+KINDS = ("deck_name", "game", "losses", "sideboard", "match")
 #: Characters per token before a model has history (measured on real prompts).
 CHARS_PER_TOKEN = 3.8
 #: Reported rows a model needs before its own figures replace the defaults.
@@ -289,6 +289,35 @@ def month_summary(
         conn.close()
 
 
+def spending_pause(db_path: Optional[Path], *, local: bool) -> Optional[str]:
+    """Use the same local calendar month and recorded USD as Settings.
+    A request already sent can cross the threshold. Unpriced rows carry no USD.
+    """
+    if local:
+        return None
+    from . import ai_settings, deck_llm
+
+    cents = ai_settings.load(deck_llm.settings_path())["monthly_limit_cents"]
+    if cents is None:
+        return None
+    unavailable = "Hosted AI paused because Tapps could not read this month's spending."
+    if db_path is None:
+        return unavailable
+    try:
+        month = month_summary(db_path, include_rows=False)
+    except (OSError, sqlite3.Error):
+        return unavailable
+    if not month["ready"]:
+        return unavailable
+    # Sum fractional cents before comparing. Ignore only float summation noise.
+    if round((month["cost_usd"] or 0) * 100, 8) >= cents:
+        return (
+            f"Hosted AI paused at the ${cents / 100:,.2f} monthly limit. "
+            "Raise the limit in Settings → AI or wait until next month."
+        )
+    return None
+
+
 def calibration(db_path: Path, provider: str, model: str, kind: str) -> Dict[str, Optional[float]]:
     """A model's own figures for a kind of request, from its reported rows:
     characters per token, the median visible reply and the median reasoning.
@@ -356,6 +385,11 @@ def calibrations(db_path: Path, kind: str) -> Dict[Tuple[str, str], Dict[str, Op
         figures["median_input"] = (
             float(statistics.median(inputs)) if len(inputs) >= CALIBRATION_MIN_ROWS else None
         )
+        if kind == "deck_name":
+            # Providers do not always break out reasoning. Use the billed total.
+            outputs = [out for _c, _i, out, _r in values if out is not None]
+            if len(outputs) >= CALIBRATION_MIN_ROWS:
+                figures["median_billed_output"] = float(statistics.median(outputs))
         found[key] = figures
     return found
 

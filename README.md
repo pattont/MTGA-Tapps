@@ -1004,27 +1004,30 @@ The AI Coach reads your games and tells you what it sees, using the same provide
 Deck AI: your own key (OpenAI, Anthropic, Google or xAI) or a model on your
 computer (Ollama or LM Studio). Nothing is sent until you click.
 
-- **On a game.** Game Detail's **AI Coach & Notes** section has the AI Coach
-  above your note. Write what you think happened or what you want to know
-  ("Should I have kept this hand?") and click **Ask the AI Coach**: the note is
-  saved and goes as your question. The answer opens with the short version and
-  the takeaways, then picks out the turns that decided the game, each with a
-  link to that turn in the timeline and in the replay, and is saved with the
-  game. The Review page's Game details shows the same answer.
-- **On your losses.** A deck's page (and an opponent deck's page, for your deck)
-  can read your last 5, 10 or 20 losses with it together and say what keeps
-  going wrong, which losses show it, and what was luck.
-- **A sideboard plan.** An opponent deck's **Sideboard guide** tab can suggest
-  cards in and out for your deck, checked against your list. It becomes your
-  plan only when you click **Use as my plan**.
+Start with an inexpensive model. **Settings → AI** shows what a typical review
+costs. You can **Set a monthly limit** across all hosted keys. The field starts
+at $10 and the limit takes effect only when you save it. Hosted reviews and
+automatic deck naming pause when this tracker's priced requests reach the limit.
+Local models still work. The last request can take you over, and unpriced requests
+do not count. See [how the limit works](docs/AI_COACH.md#monthly-spending-limit).
 
-Before each click the page shows about what the request costs, how much it
-sends, and to which provider and model; **What is sent** shows the exact text.
-A model on your computer is free. Prices come from public price lists the app
-looks up itself, and **Settings → AI** shows this month's total and every
-request. The players are written as "You" and "Opponent": your name and your
-opponent's are taken out of your notes, reasons and deck names, and if one is
-still there nothing is sent.
+- **On a game.** In **AI Coach and Review**, leave the question blank for a general
+  review, pick a shortcut or ask about a decision. You can focus on bookmarked turns.
+  Notes, reasons and bookmark text are optional and start off. The saved answer
+  highlights key decisions, alternatives and tradeoffs. Open a moment to check
+  the evidence or jump to the timeline or replay. The Review page shows the same answer.
+- **On your losses.** Review the last 5, 10 or 20 losses for a deck or matchup.
+  Choose all history, the page's filters or the latest list. Compare patterns with
+  counts from recent wins and open the games behind each pattern.
+- **A sideboard plan.** The **Sideboard guide** checks suggested swaps against your
+  list. When the answer includes separate play and draw plans, choose one to save.
+  You can edit the swaps first.
+
+The page shows the destination, size and estimated cost before you ask.
+**What is sent** shows the exact text. Check any writing you include for personal details.
+The tracker removes known player names from free text and stops the request if its
+check still finds one. **Settings → AI** shows request history and estimated costs.
+For local providers, check the server address. The tracker records no hosted fee for them.
 
 It is optional. **Settings → AI** has one switch that turns every AI feature
 off (Deck AI included) and a switch for each feature; off, no AI button or
@@ -1033,7 +1036,7 @@ section is shown and nothing is sent to any provider.
 The [AI Coach guide](docs/AI_COACH.md) covers what is sent, what it
 costs, the checks on each answer and the settings.
 
-![AI Coach on a game: the short version, takeaways to add to your note, and Your take below](docs/images/ai-coach.png)
+![AI Coach with the short version, takeaways to add to your note, and your review below](docs/images/ai-coach.png)
 
 ![AI Coach on your losses: the ten newest losses as cards, the patterns across them, and what was luck](docs/images/ai-losses-review.png)
 

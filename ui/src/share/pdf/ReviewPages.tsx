@@ -7,8 +7,8 @@ import { TEXT_FONT } from './fonts';
 import { MARGIN, PAGE_BOTTOM, PAGE_TOP } from './layout';
 import type { ReportModel } from './model';
 import { Footer, Header, SectionHead } from './parts';
-import { OPINION_NOTE, STANDING_LIMITS, type GameReviewRow } from './review';
-import { AiMark, LimitsCard, Moments, PlainAnswer, QuestionCard, TakeawaysAndLimits, VerdictCard } from './reviewParts';
+import type { GameReviewRow } from './review';
+import { AiMark, Moments, PlainAnswer, QuestionCard, TakeawaysAndLimits, VerdictCard } from './reviewParts';
 import type { ReportTheme } from './theme';
 
 function Body({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
@@ -17,7 +17,6 @@ function Body({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
       <View style={{ gap: 10 }}>
         <QuestionCard t={t} row={row} />
         <PlainAnswer t={t} paragraphs={row.text} />
-        <LimitsCard t={t} row={row} standing={STANDING_LIMITS} />
       </View>
     );
   }
@@ -26,15 +25,13 @@ function Body({ t, row }: { t: ReportTheme; row: GameReviewRow }) {
     <View style={{ gap: 10 }}>
       <VerdictCard t={t} row={row} />
       <QuestionCard t={t} row={row} />
-      <View>
-        <SectionHead t={t} title="Key Moments" right={moments ? `${moments} ${moments === 1 ? 'moment' : 'moments'}, in turn order` : null} />
-        {moments ? (
+      {moments > 0 && (
+        <View>
+          <SectionHead t={t} title="Key Moments" />
           <Moments t={t} row={row} />
-        ) : (
-          <Text style={{ fontSize: 9, color: t.muted }}>The model named no turning moments it could back with this game.</Text>
-        )}
-      </View>
-      <TakeawaysAndLimits t={t} row={row} standing={STANDING_LIMITS} />
+        </View>
+      )}
+      <TakeawaysAndLimits t={t} row={row} />
     </View>
   );
 }
@@ -62,11 +59,10 @@ export function ReviewPages({
           render={({ subPageNumber }) => (subPageNumber > 1 ? `${heading}, continued` : heading)}
         />
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -3, marginBottom: 3 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -3, marginBottom: 11 }}>
         <AiMark t={t} />
         <Text style={{ fontSize: 8.5, fontWeight: 600, color: t.muted }}>{row.label}</Text>
       </View>
-      <Text style={{ fontSize: 7.5, color: t.subtle, lineHeight: 1.35, marginBottom: 11 }}>{OPINION_NOTE}</Text>
       <Body t={t} row={row} />
       <Footer t={t} />
       <Header t={t} dateText={m.dateText} label={label} />

@@ -44,7 +44,7 @@ def test_check_ai_coach(mode, monkeypatch, capsys):
     lines = [json.loads(line) for line in captured.out.splitlines() if line.startswith("{")]
     if mode == "estimate":
         assert not bodies
-        assert {line["kind"] for line in lines} == {"game", "sideboard", "losses"}
+        assert {line["kind"] for line in lines} == {"game", "match", "sideboard", "losses"}
     else:
         assert len(bodies) == 1
         assert lines[-1]["output_tokens"] == 150

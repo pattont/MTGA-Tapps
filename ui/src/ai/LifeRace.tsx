@@ -15,11 +15,13 @@ const BOTTOM = 22;
  */
 export function LifeRace({
   points,
+  onPin,
   moments = [],
   titled = true,
   height = TALL,
 }: {
   points: LifePoint[];
+  onPin?: (index: number) => void;
   moments?: AiReviewMoment[];
   /** False where a heading above already says "Life by turn". */
   titled?: boolean;
@@ -40,6 +42,8 @@ export function LifeRace({
   const step = span > 24 ? Math.ceil(span / 12) : 1;
   const ticks: number[] = [];
   for (let turn = firstTurn; turn <= lastTurn; turn += step) ticks.push(turn);
+  const groups = new Map<number, number[]>();
+  moments.forEach((m, i) => groups.set(m.turn, [...(groups.get(m.turn) ?? []), i]));
   return (
     <figure className="so-race">
       <figcaption className="so-race-head">
@@ -51,7 +55,7 @@ export function LifeRace({
       <svg
         aria-label={`Life by turn, turns ${firstTurn} to ${lastTurn}`}
         className="so-race-chart"
-        role="img"
+        role={onPin ? 'group' : 'img'}
         viewBox={`0 0 ${W} ${H}`}
       >
         {grid.map((value) => (
@@ -79,14 +83,33 @@ export function LifeRace({
         ))}
         <polyline className="so-race-opp" points={line('opp')} />
         <polyline className="so-race-you" points={line('you')} />
-        {moments.map((moment, index) => (
-          <g key={`pin-${index}`} className={`so-race-pin so-tone-${moment.assessment}`}>
-            <circle cx={x(moment.turn)} cy={TOP - 10} r={9} />
-            <text textAnchor="middle" x={x(moment.turn)} y={TOP - 6.5}>
-              {index + 1}
-            </text>
-          </g>
-        ))}
+        {Array.from(groups, ([turn, indices]) => {
+          const index = indices[0];
+          const label = indices.map((i) => i + 1).join(', ');
+          const cx = Math.max(26, Math.min(W - 26, x(turn)));
+          return (
+            <g
+              key={turn}
+              className={'so-race-pin so-tone-' + moments[index].assessment}
+              role={onPin ? 'button' : undefined}
+              tabIndex={onPin ? 0 : undefined}
+              aria-label={'Turn ' + turn + ' · moments ' + label}
+              onClick={() => onPin?.(index)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPin?.(index);
+                }
+              }}
+            >
+              <rect x={cx - 12} y={1} width={24} height={24} fill="transparent" />
+              <circle cx={cx} cy={TOP - 10} r={10} />
+              <text textAnchor="middle" x={cx} y={TOP - 6.5}>
+                {indices.length === 1 ? index + 1 : indices.length + '×'}
+              </text>
+            </g>
+          );
+        })}
       </svg>
     </figure>
   );

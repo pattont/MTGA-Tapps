@@ -212,9 +212,11 @@ def _ai_prices_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
         return {"looked_up": None, "source": None, "error": None, "running": False, "models": {}}
     typical = ai_prices.TYPICAL_GAME_REVIEW
     measured: Dict[Any, Dict[str, Optional[float]]] = {}
+    deck_names: Dict[Any, Dict[str, Optional[float]]] = {}
     if db_path is not None:
         try:
             measured = ai_usage.calibrations(Path(db_path), "game")
+            deck_names = ai_usage.calibrations(Path(db_path), "deck_name")
         except Exception:  # pragma: no cover - no history means the measured sizes
             measured = {}
     for provider, entries in status["models"].items():
@@ -236,6 +238,14 @@ def _ai_prices_payload(db_path: Optional[Path] = None) -> Dict[str, Any]:
             entry["typical_usd"] = cost.about_usd
             entry["typical_at_most_usd"] = cost.at_most_usd
             entry["counts_reasoning"] = ai_prices.counts_reasoning(provider, model, price)
+            history = deck_names.get((provider, model)) or {}
+            entry["deck_name_usd"] = ai_prices.deck_name_cost(
+                price, entry["counts_reasoning"], history
+            )
+            entry["deck_name_calibrated"] = (
+                history.get("median_input") is not None
+                and history.get("median_billed_output") is not None
+            )
     status["typical"] = dict(typical)
     return status
 
@@ -253,16 +263,16 @@ def _start_price_lookup(
         pass
 
 
-def _save_ai(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _save_ai(payload: Dict[str, Any], db_path: Optional[Path] = None) -> Dict[str, Any]:
     from . import ai_settings, deck_llm
 
     ai_settings.save(payload, deck_llm.settings_path())
     if payload.get("enabled") is True:
         _start_price_lookup("ai on")
-    return _ai_payload()
+    return _ai_payload(db_path)
 
 
-def _lookup_model_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _lookup_model_prices(payload: Dict[str, Any], db_path: Optional[Path] = None) -> Dict[str, Any]:
     """A model picked in Settings: look its price up (in the background) and
     answer with the prices as they are now; the page asks again while
     ``running``."""
@@ -272,7 +282,7 @@ def _lookup_model_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
     model = str(payload.get("model") or "").strip()
     if provider in ai_prices.CLOUD_PROVIDERS and model and len(model) <= 200:
         _start_price_lookup("model", {provider: {model}}, asked=True)
-    return _ai_prices_payload()
+    return _ai_prices_payload(db_path)
 
 
 def _tilde(value: Any) -> Optional[str]:
@@ -644,9 +654,9 @@ def handle_post(
         if path == "/api/settings/deck-ai":
             return 200, {"deck_ai": _save_deck_ai(payload)}
         if path == "/api/settings/ai":
-            return 200, {"ai": _save_ai(payload)}
+            return 200, {"ai": _save_ai(payload, db_path)}
         if path == "/api/settings/ai/prices":
-            return 200, {"prices": _lookup_model_prices(payload)}
+            return 200, {"prices": _lookup_model_prices(payload, db_path)}
         if path == "/api/settings/deck-ai/models":
             return 200, _list_deck_ai_models(payload)
         if path == "/api/settings/deck-finder":

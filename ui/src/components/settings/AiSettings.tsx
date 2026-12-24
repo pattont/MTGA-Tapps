@@ -16,6 +16,7 @@ import { formatDateTime } from '../../format';
 import { FeatureSwitch } from '../FeatureSwitch';
 import { LocalModelNotice } from '../LocalModelNotice';
 import { Section } from '../Section';
+import { AiSpendingLimit } from './AiSpendingLimit';
 import { AiUsageDialog } from './AiUsageDialog';
 import { AI_OFF_TEXT, modelsByCost, priceOf } from '../../ai/aiModel';
 import { providerHelp } from '../../ai/providerHelp';
@@ -60,6 +61,8 @@ export function AiSettingsGroup({
   const [deckAiBusy, setDeckAiBusy] = useState(false);
   const [deckAiError, setDeckAiError] = useState<string | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [matchBusy,setMatchBusy]=useState(false);
+  const [matchError,setMatchError]=useState<string|null>(null);
   const [gameBusy, setGameBusy] = useState(false);
   const [gameError, setGameError] = useState<string | null>(null);
   const [sideboardBusy, setSideboardBusy] = useState(false);
@@ -90,7 +93,7 @@ export function AiSettingsGroup({
   }
 
   async function deleteReviews(
-    kind: 'game' | 'sideboard' | 'losses',
+    kind: 'match' | 'game' | 'sideboard' | 'losses',
     setBusy: (busy: boolean) => void,
     setError: (error: string | null) => void,
   ) {
@@ -113,7 +116,6 @@ export function AiSettingsGroup({
     setMasterError(null);
     try {
       const next = await saveAiSettings({ enabled });
-      // A save does not read the usage log: keep this month's figures.
       onAiChange({
         ...next,
         usage_month: next.usage_month ?? ai.usage_month,
@@ -228,11 +230,17 @@ export function AiSettingsGroup({
           >
             {body(
               () => (
-                <AiMasterBody
-                  ai={ai!}
-                  error={masterError}
-                      onSeeRequests={() => setUsageOpen(true)}
-                />
+                <>
+                  <AiMasterBody ai={ai!} error={masterError} onSeeRequests={() => setUsageOpen(true)} />
+                  {aiOn && ai?.monthly_limit_cents !== undefined ? (
+                    <AiSpendingLimit
+                      key={ai.monthly_limit_cents ?? 'off'}
+                      cents={ai.monthly_limit_cents}
+                      month={ai.usage_month}
+                      onSave={(cents, busy, error) => void changeAi({ monthly_limit_cents: cents }, busy, error)}
+                    />
+                  ) : null}
+                </>
               ),
               ai !== null,
             )}
@@ -287,13 +295,13 @@ export function AiSettingsGroup({
                     </>
                   ) : undefined
                 }
-                description="Names your opponent's deck after each game, shown as the game's Opponent Deck."
+                description="Automatically identifies your opponent’s deck after a tracked game."
               >
                 {off ? <AiOffNote /> : null}
                 <div className="settings-ai-card-body" inert={off}>
                   {body(
                     () => (
-                      <DeckAiDetails error={deckAiError} month={ai?.usage_month ?? null} provider={provider} />
+                      <DeckAiDetails error={deckAiError} month={ai?.usage_month ?? null} provider={provider} prices={ai?.prices} />
                     ),
                     deckAi !== null,
                   )}
@@ -325,6 +333,36 @@ export function AiSettingsGroup({
                       kind="game"
                       provider={provider}
                       onDelete={() => void deleteReviews('game', setGameBusy, setGameError)}
+                    />
+                  </div>
+                </Section>
+              </AiCard>
+            ) : null}
+            {ai ? (
+              <AiCard off={off} label="Match review">
+                <Section
+                  id="settings-match-review"
+                  title="Match review"
+                  badge={
+                    <FeatureSwitch
+                      busy={matchBusy}
+                      checked={ai.match_review ?? true}
+                      disabled={off}
+                      label="Match review"
+                      onChange={(next) => void changeAi({ match_review: next }, setMatchBusy, setMatchError)}
+                    />
+                  }
+                  description="Review a finished Best-of-3 together, including your sideboard decisions."
+                >
+                  {off ? <AiOffNote /> : null}
+                  <div className="settings-ai-card-body" inert={off}>
+                    <ReviewDetails
+                      ai={ai}
+                      busy={matchBusy}
+                      error={matchError}
+                      kind="match"
+                      provider={provider}
+                      onDelete={() => void deleteReviews('match', setMatchBusy, setMatchError)}
                     />
                   </div>
                 </Section>
@@ -478,6 +516,7 @@ function AiMasterBody({
 
 /** What each review card says about its saved answers. */
 const REVIEW_WORDS = {
+  match: {one:'match review',many:'match reviews'},
   game: { one: 'game review', many: 'game reviews' },
   sideboard: { one: 'suggested plan', many: 'suggested plans' },
   losses: { one: 'losses review', many: 'losses reviews' },
@@ -492,7 +531,7 @@ function ReviewDetails({
   onDelete,
 }: {
   ai: AiSettings;
-  kind: 'game' | 'sideboard' | 'losses';
+  kind: 'match' | 'game' | 'sideboard' | 'losses';
   provider: DeckAiProviderSettings | undefined;
   busy: boolean;
   error: string | null;
@@ -503,26 +542,28 @@ function ReviewDetails({
   const saved = ai.review_counts ? (ai.review_counts[kind] ?? 0) : null;
   const month = ai.usage_month?.ready ? (ai.usage_month.by_kind[kind] ?? 0) : null;
   const cost = ai.usage_month?.cost_by_kind?.[kind];
-  const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
+  const where = provider?.local ? `to your configured ${localServerName(provider.label)} server` : 'to your AI provider';
   return (
     <div className="feature-body">
       <p className="feature-text">
         {kind === 'game' ? (
           <>
             Only when you click Ask the AI Coach on a game&apos;s page: one request {where}, with the game&apos;s log,
-            its size and cost shown first. Never your name or your opponent&apos;s.
+            replay evidence when available and any text you choose to include. Preview the request and cost first.
           </>
+        ) : kind === 'match' ? (
+          <>One request {where} per click. Check the estimate and preview first. With Sideboard plan on, Coach can compare your saved swaps and suggest a plan using matchup history.</>
         ) : kind === 'losses' ? (
           <>
             Only when you click Ask the AI Coach under a deck&apos;s Matchups, or on a matchup page with your deck:
             one request {where}, with a short summary of each of your last 5, 10 or 20 losses with it, its size and cost
-            shown first. Never your name or your opponents&apos;.
+            shown first. The comparison uses aggregate figures from wins.
           </>
         ) : (
           <>
             Only when you click Suggest a plan on a matchup&apos;s Sideboard guide: one request {where}, with your list,
             the cards they showed and your earlier swaps, its size and cost shown first. It never saves a plan for you:
-            Use as my plan does. Never your name or your opponent&apos;s.
+            Use as my plan does. Check personal details before sending.
           </>
         )}
       </p>
@@ -572,30 +613,52 @@ function ReviewDetails({
   );
 }
 
+/** The provider form previews the pending choice. The switch always uses the saved one. */
+function deckAiEstimate(provider: DeckAiProviderSettings, model: string, prices?: AiPrices | null) {
+  const id = model.trim() || provider.default_model;
+  const price = priceOf(prices, provider.key, id);
+  const usd = price?.deck_name_usd;
+  if (usd == null) {
+    return prices?.running
+      ? `Checking the price for ${id}…`
+      : `Price unavailable for ${id}. Check your provider’s rates before enabling automatic requests.`;
+  }
+  const basis = price?.deck_name_calibrated ? 'your recent Deck AI usage' : 'a sample request';
+  return `Deck AI with ${id} costs ${formatCost(usd)} per game or ${formatCost(usd * 100)} for 100 games, based on ${basis}.`;
+}
+
 function DeckAiDetails({
   month,
   provider,
+  prices,
   error,
 }: {
   month: AiUsageMonth | null;
   provider: DeckAiProviderSettings | undefined;
+  prices?: AiPrices | null;
   error: string | null;
 }) {
   const names = month?.ready ? (month.by_kind.deck_name ?? 0) : null;
   const cost = month?.cost_by_kind?.deck_name;
-  const where = provider?.local ? `to ${localServerName(provider.label)} on this computer` : 'to your AI provider';
+  const where = provider?.local ? `to your configured ${localServerName(provider.label)} server` : 'to your AI provider';
   return (
     <div className="feature-body">
       <p className="feature-text">
-        Automatic: one small request after each finished game, in the background, {where}. It carries only the names
-        of the cards your opponent revealed (at least three), never your deck, account or log.
+        When enabled, Deck AI sends card names, colors and deck types {where} after a game
+        if you saw at least three distinct opponent cards. Your deck, account and log stay private.
       </p>
+      {provider?.local ? <p className="feature-text">{LOCAL_COST_TEXT}.</p> : provider?.api_key.trim() ? (
+        <p className="feature-text">
+          {deckAiEstimate(provider, provider.model, prices)} Usually one request per qualifying game.
+          Retries and longer responses can cost more.
+        </p>
+      ) : null}
       {names !== null ? (
         <p className="feature-keys">
           {names === 0
             ? 'No decks named this month.'
             : `This month: ${names.toLocaleString()} deck ${names === 1 ? 'name' : 'names'}${
-                provider?.local ? ', free' : cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''
+                cost != null && cost > 0 ? `, ${formatCost(cost)}` : ''
               }.`}
         </p>
       ) : null}
@@ -779,6 +842,8 @@ export function DeckAiForm({
     setStatus('saving');
     try {
       await saveDeckAiSettings({ enabled, provider, keys, models, urls });
+      // A previously saved local provider keeps public price lookups off until this save.
+      if (savedProvider?.local && !isLocal && key) onPriceLookup?.(provider, model.trim() || active?.default_model || '');
       onSaved?.({
         enabled,
         provider,
@@ -824,6 +889,12 @@ export function DeckAiForm({
 
   return (
     <div className="settings-form settings-ai-form">
+      {!isLocal ? (
+        <p className="settings-hint">
+          Start with a low-cost model. You don’t need a flagship model for game reviews.
+          {active?.key === 'grok' ? ' Grok needs an xAI API key and separate API billing, even with a chat subscription.' : null}
+        </p>
+      ) : null}
       <label className="settings-field">
         <span>Provider</span>
         <div className="settings-key-row">
@@ -872,8 +943,8 @@ export function DeckAiForm({
         </label>
       ) : null}
 
-      <label className="settings-field">
-        <span>{isLocal ? 'API key (optional)' : 'API key'}</span>
+      <label className="settings-field" data-setting="API key" data-keywords="keys how to get a key">
+        <span>{isLocal ? 'API key (optional)' : `${shortLabel(active?.label ?? '')} API key`}</span>
         <div className="settings-key-row">
           <input
             autoComplete="off"
@@ -882,7 +953,13 @@ export function DeckAiForm({
             type={showKey ? 'text' : 'password'}
             value={keys[provider] ?? ''}
             onBlur={fieldCommitted}
-            onChange={(event) => setKeys((current) => ({ ...current, [provider]: event.target.value }))}
+            onChange={(event) => {
+              const value = event.target.value;
+              setKeys((current) => ({ ...current, [provider]: value }));
+              if (aiOn && !isLocal && !key && value.trim()) {
+                onPriceLookup?.(provider, model.trim() || active?.default_model || '');
+              }
+            }}
           />
           <button className="quick-filter" type="button" onClick={() => setShowKey((current) => !current)}>
             {showKey ? 'Hide' : 'Show'}
@@ -890,7 +967,7 @@ export function DeckAiForm({
         </div>
       </label>
 
-      <label className="settings-field">
+      <label className="settings-field" data-setting="Model" data-keywords="models">
         <span>Model</span>
         <div className="settings-key-row">
           {showList ? (
@@ -955,8 +1032,19 @@ export function DeckAiForm({
         </p>
       )}
 
+      {aiOn && !isLocal && key && active ? (
+        <div className="ai-deck-preview" role="status">
+          <strong>{enabled ? 'Deck AI is on' : 'Deck AI is off'}</strong>
+          <p>
+            {enabled ? 'Saving applies this key to automatic deck naming.' : 'Saving this key leaves Deck AI off.'}
+            {' '}When enabled, it automatically asks for a deck name after each tracked game where you saw at least three distinct opponent cards.
+          </p>
+          <p>{deckAiEstimate(active, model, prices)} AI Coach runs only when you ask and has its own estimate.</p>
+        </div>
+      ) : null}
+
       {isLocal && limits && onLimitsChange ? (
-        <div className="settings-ai-local-limits">
+        <div className="settings-ai-local-limits" data-setting="Local model limits" data-keywords="context tokens timeout wait">
           <label className="settings-field">
             <span>Local model context</span>
             <select
@@ -1093,7 +1181,7 @@ function ModelPriceTable({
   const fromXai = ids.some((id) => priceOf(prices, provider.key, id)?.source === 'xai');
 
   return (
-    <div className="settings-ai-prices">
+    <div className="settings-ai-prices" data-setting="Model prices" data-keywords="cost estimates">
       <div className="settings-ai-price-scroll" style={rest ? { marginBottom: rest } : undefined}>
         <table
           ref={table}

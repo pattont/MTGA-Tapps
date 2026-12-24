@@ -1,15 +1,14 @@
-import type { DeckChanges, GameDeckCardRow } from '../api';
+import type { GameDeckCardRow } from '../api';
 import { useCardImage } from '../ai/cardImages';
 import { typeToneClass } from '../cardTypes';
 import {
   cardLabel,
   deckStacks,
   deckSummary,
-  deckSwaps,
+  type gameSideboarding,
   sideboardRows,
   stackHeading,
   swapText,
-  swapTotalsText,
   type DeckStack,
   type DeckSwap,
 } from '../gameDeck';
@@ -34,7 +33,7 @@ export function GameDeckStacks({
   images,
   mana,
   returnHash,
-  changes,
+  boarding: swaps,
 }: {
   cards: GameDeckCardRow[];
   /** Local picture urls by display name (the game payload's `deck_card_images`). */
@@ -42,26 +41,24 @@ export function GameDeckStacks({
   /** The page's mana costs by display name (payload costs, then Scryfall). */
   mana: Map<string, CardManaInfo | null>;
   returnHash?: string;
-  /** Bo3 game 2 or 3: this game's main deck against the deck that started the match. */
-  changes?: DeckChanges | null;
+  boarding?: ReturnType<typeof gameSideboarding>;
 }) {
   if (cards.length === 0) {
     return <p className="game-deck-empty">No decklist was saved for this game.</p>;
   }
   const { main, sideboard } = deckStacks(cards, (name) => mana.get(name)?.cmc);
   const summary = deckSummary(cards);
-  const swaps = deckSwaps(changes);
   const props = { images, mana, returnHash };
   return (
     <div className="game-deck">
-      {swaps && changes ? (
+      {swaps ? (
         <section aria-label="Sideboard changes" className="mulligan-hand game-deck-swaps">
           <div className="mulligan-hand-head">
-            <span className="mulligan-hand-title">Sideboard changes from game {changes.base_game_number}</span>
-            <span className="mulligan-hand-verdict">{swapTotalsText(changes)}</span>
+            <span className="mulligan-hand-title">Sideboard changes from game {swaps.base}</span>
+            {swaps.totals && <span className="mulligan-hand-verdict">{swaps.totals}</span>}
           </div>
           {swaps.in.length + swaps.out.length === 0 ? (
-            <p className="game-deck-swaps-none">No cards changed from game {changes.base_game_number}.</p>
+            <p className="game-deck-swaps-none">No cards changed from game {swaps.base}.</p>
           ) : (
             <div className="game-deck-swap-rows">
               <SwapRow direction="in" label="In" swaps={swaps.in} />

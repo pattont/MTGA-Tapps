@@ -7,14 +7,10 @@
 import { Page, Text, View } from '@react-pdf/renderer';
 import { TEXT_FONT } from '../../share/pdf/fonts';
 import { MARGIN } from '../../share/pdf/layout';
-import { OPINION_NOTE } from '../../share/pdf/review';
 import { AiMark, Moments, PlainAnswer, QuestionCard, TakeawaysCard, VerdictCard } from '../../share/pdf/reviewParts';
 import type { ReportTheme } from '../../share/pdf/theme';
 import { CoachChrome, FOOTER_SPACE, RUNNING_TOP } from './chrome';
 import type { CoachLossesReviewRow, CoachReportModel, CoachReviewRow } from './model';
-
-const OPINION_NOTE_WITH_LOSSES =
-  "Opinions written from the game logs (the losses review from a short summary of each loss), not rulings: they cannot see the opponent's hand, the library or the player's reasons, and they can misread a card.";
 
 function Heading({ t, row }: { t: ReportTheme; row: Pick<CoachReviewRow, 'heading' | 'label'> }) {
   return (
@@ -136,13 +132,10 @@ export function CoachReviews({ t, m }: { t: ReportTheme; m: CoachReportModel }) 
       size="LETTER"
       style={{ backgroundColor: t.bg, color: t.text, fontFamily: TEXT_FONT, paddingTop: RUNNING_TOP, paddingBottom: FOOTER_SPACE, paddingHorizontal: MARGIN }}
     >
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 4 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10 }}>
         <Text style={{ fontSize: 15, fontWeight: 800, color: t.text, letterSpacing: -0.2 }}>AI Coach</Text>
         <Text style={{ fontSize: 8, color: t.muted }}>{`${count} saved · newest first`}</Text>
       </View>
-      <Text style={{ fontSize: 7.5, color: t.subtle, marginBottom: 10 }}>
-        {m.lossesReview ? OPINION_NOTE_WITH_LOSSES : OPINION_NOTE}
-      </Text>
       {m.lossesReview ? <LossesReview t={t} row={m.lossesReview} /> : null}
       {m.reviews.map((row) => (
         <Review key={row.gameId} t={t} row={row} />

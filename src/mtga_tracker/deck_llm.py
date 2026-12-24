@@ -53,6 +53,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -595,7 +596,7 @@ _CLAUDE_TIMEOUT = 15
 
 #: What each request is for. Deck AI's automatic call follows its own switch;
 #: the review features follow Settings → AI's switch for that feature.
-PURPOSES = ("deck_name", "game", "losses", "sideboard")
+PURPOSES = ("deck_name", "game", "losses", "sideboard", "match")
 
 #: Seconds Deck AI waits before its one retry after an HTTP 503.
 _UNAVAILABLE_RETRY_SECONDS = 2.0
@@ -950,10 +951,11 @@ def _openai_complete(
     or local reviews only, retry an empty length-limited reply with more room.
     """
     global _last_error
-    model = _get_model(provider)
+    pinned, base = getattr(_calls, "destination", (None, None))
+    model = pinned or _get_model(provider)
     info = _PROVIDER_BY_KEY[provider]
     if info.local:
-        url = f"{local_url(provider)}/chat/completions"
+        url = f"{base or local_url(provider)}/chat/completions"
     else:
         url = _CHAT_COMPLETIONS_URLS[provider]
     messages: List[Dict[str, str]] = []
@@ -1197,6 +1199,14 @@ def complete(
             input_chars=input_chars,
         )
 
+    # Settings can change between the budget check and calling the adapter.
+    if getattr(_calls, "expected_provider", provider) != provider:
+        return done(None, "provider changed")
+    expected_model, expected_url = getattr(_calls, "destination", (None, None))
+    if (expected_model and model != expected_model) or (
+        info.local and expected_url and expected_url != local_url(provider)
+    ):
+        return done(None, "provider changed")
     if not _purpose_allowed(purpose):
         return done(None, "deck LLM disabled" if purpose == "deck_name" else "disabled")
     api_key = _get_api_key(provider)
@@ -1316,6 +1326,21 @@ def complete(
 #: The Completion behind the last _complete_raw call on this thread, so
 #: identify_deck can report its usage (tests replace _complete_raw itself).
 _calls = threading.local()
+_HOSTED_LOCK = threading.Lock()
+
+
+@contextmanager
+def request_slot(provider: str, model=None, base=None):
+    """On worker threads only, serialize hosted spending checks through the
+    usage write. A local job must never switch to a paid provider mid-flight."""
+    local = _PROVIDER_BY_KEY[provider].local
+    with nullcontext() if local else _HOSTED_LOCK:
+        _calls.expected_provider = provider
+        _calls.destination = (model, base)
+        try:
+            yield local
+        finally:
+            del _calls.expected_provider, _calls.destination
 
 
 def _complete_raw(prompt: str, max_tokens: int = 1024) -> Optional[str]:

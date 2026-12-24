@@ -1251,7 +1251,7 @@ export function DeckDetailPage({
         }
       />
 
-      <LossesReviewSection
+      <LossesReviewSection filters={filters}
         deck={deckName}
         id="deck-losses-review"
         opponentOptions={lossOpponents(detail.matchups ?? [], detail.matchup_decks)}

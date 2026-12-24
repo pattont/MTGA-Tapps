@@ -39,8 +39,8 @@ holds only **Back to dashboard**; the Review tile stays lit while you are on it.
     date, the card's facts, the **AI Coach** (while Game review is on: the
     game's saved answer as the game page shows it, with Show the full answer,
     Add to my note and Ask again; or, with no answer yet and a provider set up,
-    **Ask the AI Coach** with its cost first, which reads the card's note; see
-    [AI Coach](AI_COACH.md)). **Opening hand** counts the cards you kept by
+    **Ask the AI Coach** with its cost first. You can include the note and reasons
+    when asking for a review (see [AI Coach](AI_COACH.md))). **Opening hand** counts the cards you kept by
     type above their pictures. If you took a mulligan, the hands you saw
     appear first, with the cards you bottomed crossed out. Older games without
     that history show the mulligan count when available.
@@ -143,8 +143,8 @@ changes the note and the cross removes it. Removing asks nothing and offers
 **Undo** for a few seconds. A game holds at most 50. The exported video never
 shows the pins or the button.
 
-The game page's **AI Coach & Notes** (or **Notes & Reasons** with the AI Coach
-off) folds a game's bookmarks into one **Bookmarks (N)** line in Your take; it
+The game page's **AI Coach and Review** (or **Notes & Reasons** with the AI Coach
+off) folds a game's bookmarks into one **Bookmarks (N)** line below your note. It
 opens their list with their turn, time and note, each with **Open in replay**
 (it comes back to the section, with the list open) and **Remove**; a game with
 a replay and none says "Bookmark moments while watching the replay." in its
@@ -267,5 +267,7 @@ games, each found again among this database's event rows, and one already here
 is not added twice). **Reset tracker data** deletes the reasons, the Nothing to
 learn marks and the bookmarks with the games, and keeps your list of reasons
 (the ones you added and your changes to the built-in ones). Picked reasons
-also appear with a game's note in the deck report, the game's PDF and what the
-AI Coach reads. Nothing on this page is sent anywhere.
+also appear with a game's note in the deck report and the game's PDF. The tracker
+saves reasons and notes locally. You choose whether to include them in a review.
+Asking the [AI Coach](AI_COACH.md) for a review sends the previewed prompt
+to your chosen provider.

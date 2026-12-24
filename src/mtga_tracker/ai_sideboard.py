@@ -134,10 +134,10 @@ def _opponent_side(
                 pools[pool] = pools.get(pool, 0) + int(count or 0)
             if name:
                 shown[str(name)] = shown.get(str(name), 0) + int(count or 0)
-        for raw_format, display_name, type_category, game_rowids, plays in conn.execute(
+        for raw_format, display_name, type_category, game_rowids, plays, post, last in conn.execute(
             f"""
             SELECT m.format, s.display_name, s.type_category,
-                   GROUP_CONCAT(DISTINCT g.rowid), SUM(s.played_count)
+                   GROUP_CONCAT(DISTINCT g.rowid), SUM(s.played_count), COUNT(DISTINCT CASE WHEN g.game_number>1 THEN g.id END), MAX(g.started_at)
             FROM games g
             CROSS JOIN matches m ON m.id = g.match_id
             CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
@@ -156,14 +156,25 @@ def _opponent_side(
                 card_name, {"name": card_name, "type": None, "games": set(), "plays": 0}
             )
             card["games"].update(str(game_rowids or "").split(","))
+            card.setdefault("pools", set()).add(deck_pool(raw_format))
+            card["last"] = max(card.get("last", ""), str(last or "")[:10])
+            card["post"] = card.get("post", 0) + int(post)
             card["plays"] += int(plays or 0)
             if type_category and card["type"] in (None, "Other"):
                 card["type"] = str(type_category)
             if "(Land)" in str(display_name) and card["type"] in (None, "Other"):
                 card["type"] = "Land"
+    pool = max(pools, key=pools.get) if pools else None
     ranked = sorted(
         cards.values(),
-        key=lambda card: (-len(card["games"]), -card["plays"], card["name"].casefold()),
+        key=lambda card: (
+            pool not in card["pools"],
+            -card["post"],
+            -len(card["games"]),
+            tuple(-ord(c) for c in card["last"].ljust(10)),
+            -card["plays"],
+            card["name"].casefold(),
+        ),
     )
     return {
         "games": games,
@@ -177,6 +188,9 @@ def _opponent_side(
                 "type": card["type"],
                 "games": len(card["games"]),
                 "plays": card["plays"],
+                "post": card["post"],
+                "last": card["last"],
+                "same": pool in card["pools"],
             }
             for card in ranked
         ],
@@ -337,7 +351,12 @@ def _seen_line(card: Dict[str, Any]) -> str:
     kind = f" ({card['type']})" if card["type"] and card["type"] != "Other" else ""
     games = f"{card['games']} game{'s' if card['games'] != 1 else ''}"
     plays = f"{card['plays']} play{'s' if card['plays'] != 1 else ''}"
-    return f"{card['name']}{kind}: {games}, {plays}"
+    return f"{card['name']}{kind}: {games}, {plays}" + (
+        f", post-board {card['post']}, last {card['last']}"
+        + ("" if card["same"] else " (other pool)")
+        if "post" in card
+        else ""
+    )
 
 
 def _short(line: str) -> str:
@@ -405,10 +424,13 @@ def build_sideboard_prompt(
     chars_per_token: float,
     max_tokens: int,
     level: Optional[int] = None,
+    include_notes=True,
 ) -> Prompt:
     """The prompt for ``deck`` against the opponent deck, cut until it fits
     ``budget_tokens``; ``level`` builds that cut level only."""
     facts = sideboard_facts(db_path, deck, group_or_names)
+    if not include_notes and facts["plan"]:
+        facts["plan"] = dict(facts["plan"], note="")
     return sideboard_prompt_from_facts(
         facts,
         budget_tokens=budget_tokens,
@@ -443,6 +465,11 @@ def sideboard_prompt_from_facts(
     own_deck = free(facts["deck"], "your deck's name")
     opponent_label = facts["group"] or ", ".join(facts["names"])
     opp_deck = free(opponent_label, "the opponent's deck name")
+    if plan:
+        plan = dict(plan)
+        for direction, zone in (("cards_in", "sideboard"), ("cards_out", "main")):
+            allowed = {_plain(c["name"]) for c in decklist[zone]}
+            plan[direction] = [line for line in plan.get(direction, []) if line["name"] in allowed]
     note = free((plan or {}).get("note") or "", "your plan's note") if plan else ""
     _check_names(parts, opponent_names + player_names)
 
@@ -503,7 +530,8 @@ def sideboard_prompt_from_facts(
             "\n".join(matchup),
             lists,
             f"OPPONENT CARDS SEEN in {side['games']} games against this deck "
-            "(games seen in, times played)\n" + ("\n".join(seen) if seen else "none recorded"),
+            f"(games seen in, times played) — {len(listed)} of {len(cards)} distinct cards\n"
+            + ("\n".join(seen) if seen else "none recorded"),
             "SWAPS YOU MADE BEFORE (each later game against game 1 of its match)\n"
             + ("\n".join(swaps) if swaps else "none recorded"),
         ]
@@ -530,6 +558,7 @@ def sideboard_prompt_from_facts(
                 "post_games": int(evidence["post_games"]),
                 "games": int(side["games"]),
                 "cards_seen": len(cards),
+                "cards_sent": len(listed),
                 "swap_matches_sent": sent,
                 "had_plan": bool(plan),
                 # Read by the reply check, never stored.
@@ -543,7 +572,7 @@ def sideboard_prompt_from_facts(
                         for line in decklist["sideboard"]
                     ],
                 },
-                "opponent_cards": [card["name"] for card in cards],
+                "opponent_cards": [card["name"] for card in listed],
             },
         )
         if fits:
@@ -553,7 +582,7 @@ def sideboard_prompt_from_facts(
 
 
 #: Scope keys the reply check reads that are not stored with the answer.
-PRIVATE_SCOPE = ("cards", "decklist", "opponent_cards")
+PRIVATE_SCOPE = ("anchors", "cards", "decklist", "opponent_cards")
 
 __all__ = [
     "MAX_CUT_LEVEL",

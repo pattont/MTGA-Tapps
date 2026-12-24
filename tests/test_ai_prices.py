@@ -301,6 +301,25 @@ def test_refresh_runs_in_the_background_when_allowed(ai_on):
     assert again.asked == []
 
 
+def test_model_list_arriving_during_key_preview_keeps_both_prices(ai_on):
+    fetch = _fetch()
+
+    def with_model_list(url):
+        if not fetch.asked:
+            ai_prices.refresh_async(
+                "model list", models={"openai": {"gpt-6-luna", "gpt-5-mini"}}, asked=True
+            )
+        return fetch(url)
+
+    assert ai_prices.refresh_async(
+        "key preview", models={"openai": {"gpt-6-luna"}}, asked=True, fetch=with_model_list
+    )
+    assert _ran(fetch) == [ai_prices.MODELS_DEV_URL] * 2
+    assert ai_prices.price_for("openai", "gpt-6-luna").input == 0.1
+    assert ai_prices.price_for("openai", "gpt-5-mini").input == 0.25
+    assert not ai_prices.running()
+
+
 def test_without_a_key_only_the_players_own_pick_looks_a_price_up(ai_on):
     # AI is on by default; an install that never set a provider up fetches nothing.
     assert ai_prices.provider_set_up() is False

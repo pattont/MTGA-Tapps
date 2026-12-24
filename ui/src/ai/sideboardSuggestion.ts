@@ -8,13 +8,14 @@ import type { AiReviewEstimate, AiSideboardReply, AiSideboardScope, AiSwapLine }
 import { formatDate } from '../format';
 import type { PlanLine, PlanSave, SideboardDecklist } from '../sideboardApi';
 import type { BoardedGame, PlanDraft } from '../sideboardGuide';
+import { combinedPlan } from './combinedPlan';
 import { LOCAL_COST_TEXT, formatCost } from './aiCost';
 
 /** `sideboard_plans.MAX_NOTE_LENGTH`: the longest note a plan keeps. */
 export const MAX_NOTE_LENGTH = 2000;
 export const SUGGESTED_PREFIX = 'Suggested by AI';
 
-function trimTo(text: string, limit: number): string {
+export function trimTo(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const cut = text.slice(0, limit - 1);
   const space = cut.lastIndexOf(' ');
@@ -28,8 +29,22 @@ function trimTo(text: string, limit: number): string {
  */
 export function suggestedNote(reply: AiSideboardReply, createdAt: string, earlierNote?: string | null): string {
   const parts = [`${SUGGESTED_PREFIX}, ${formatDate(createdAt)}.`];
+  const combined = combinedPlan(reply);
+  const add = (label: string, plan?: AiSideboardReply) => {
+    if (plan && !plan.dropped?.length && plan.in_total === plan.out_total) {
+      const lines = (side: AiSwapLine[]) => side.map((c) => c.count + ' ' + c.card).join(', ');
+      parts.push(label + ' — in ' + lines(plan.in) + '. Out ' + lines(plan.out) + '.');
+    }
+  };
+  if (combined) add('Play and draw', combined.shared);
+  else {
+    add('Play', reply.on_play);
+    add('Draw', reply.on_draw);
+  }
   if (reply.summary) parts.push(reply.summary);
   if (reply.on_play_vs_draw) parts.push(reply.on_play_vs_draw);
+  if (combined?.shared.summary) parts.push(combined.shared.summary);
+  if (combined?.shared.on_play_vs_draw) parts.push(combined.shared.on_play_vs_draw);
   // Between games the overlay has little room: the cards to watch for by name
   // (a note without a card keeps its words).
   const watch = reply.watch_for
@@ -132,8 +147,12 @@ function compare(suggested: readonly AiSwapLine[], made: readonly { name: string
     both: suggested
       .filter((line) => mine.has(key(line.card)))
       .map((line) => ({ name: line.card, quantity: Math.min(line.count, mine.get(key(line.card))!.quantity) })),
-    yours: made.filter((line) => !theirs.has(key(line.name))),
-    theirs: suggested.filter((line) => !mine.has(key(line.card))).map((line) => ({ name: line.card, quantity: line.count })),
+    yours: made
+      .map((l) => ({ ...l, quantity: l.quantity - (theirs.get(key(l.name))?.count ?? 0) }))
+      .filter((l) => l.quantity > 0),
+    theirs: suggested
+      .map((l) => ({ name: l.card, quantity: l.count - (mine.get(key(l.card))?.quantity ?? 0) }))
+      .filter((l) => l.quantity > 0),
   };
 }
 
@@ -148,12 +167,7 @@ export function suggestionDiff(reply: Pick<AiSideboardReply, 'in' | 'out'>, last
   const head = `Compared with your game ${last.number ?? 2}${shortDate(last.date)}`;
   const cardsIn = compare(reply.in, last.in);
   const cardsOut = compare(reply.out, last.out);
-  if (
-    !cardsIn.yours.length &&
-    !cardsIn.theirs.length &&
-    !cardsOut.yours.length &&
-    !cardsOut.theirs.length
-  ) {
+  if (!cardsIn.yours.length && !cardsIn.theirs.length && !cardsOut.yours.length && !cardsOut.theirs.length) {
     return `${head}: the same swaps.`;
   }
   const sentences: string[] = [];
@@ -190,10 +204,10 @@ export function confidenceOf(scope: AiSideboardScope | null | undefined): { leve
   const games = scope?.games ?? 0;
   const cards = scope?.cards_seen ?? 0;
   const level: ConfidenceLevel = matches >= 8 && games >= 15 ? 'high' : matches >= 3 || games >= 10 ? 'medium' : 'low';
-  const word = { low: 'Low', medium: 'Medium', high: 'High' }[level];
+
   return {
     level,
-    text: `${word} confidence: ${plural(matches, 'match', 'matches')} with this deck, ${plural(games, 'game', 'games')} against them, ${plural(cards, 'card', 'cards')} of theirs seen`,
+    text: `${plural(matches, 'match', 'matches')} with this deck, ${plural(games, 'game', 'games')} against them, ${scope?.cards_sent == null ? '' : scope.cards_sent + ' of '}${plural(cards, 'card', 'cards')} of theirs seen`,
   };
 }
 
@@ -205,30 +219,57 @@ export function splitSummary(summary: string): [string, string] {
   return match ? [match[1], match[2]] : [summary.trim(), ''];
 }
 
-/**
- * The cost line before the click: "About 0.1¢ with gpt-6-luna: your deck,
- * sideboard and their 22 cards seen, about 2,500 tokens."
- */
-export function sideboardCostText(estimate: AiReviewEstimate): { money: string; detail: string } {
-  const cards = estimate.evidence?.cards_seen ?? 0;
-  const tokens = Math.round(estimate.input_tokens).toLocaleString();
-  const what = `your deck, sideboard and ${cards === 1 ? 'the 1 card' : `their ${cards.toLocaleString()} cards`} seen, about ${tokens} tokens`;
-  const model = estimate.model ?? estimate.provider_label ?? 'your AI provider';
+/** Keep the quote visible and put the evidence breakdown with the exact preview. */
+export function sideboardCostText(estimate: AiReviewEstimate) {
+  const tokens = `≈${Math.round(estimate.input_tokens).toLocaleString()} tokens`;
+  const model = [estimate.provider_label, estimate.model, tokens].filter(Boolean).join(' · ');
   const cost = estimate.cost;
   if (estimate.local || cost.local) {
-    return { money: `${LOCAL_COST_TEXT}`, detail: ` with ${model}: ${what}. May take a few minutes.` };
+    return {
+      money: LOCAL_COST_TEXT,
+      model,
+      notice: `Runs at ${estimate.destination ?? 'your configured server'}. May take a few minutes.`,
+    };
   }
   if (!cost.priced || cost.about_usd == null) {
     return {
-      money: `About ${tokens} tokens`,
-      detail: ` to ${estimate.provider_label ?? 'your AI provider'} (${model}): ${what}. No price found for this model in the public price lists.`,
+      money: 'No price found for this model',
+      model,
+      notice: 'Unpriced requests won’t count toward an optional spending limit.',
     };
   }
   const money = formatCost(cost.about_usd, { atMost: cost.at_most_usd, freeTier: cost.free_tier });
-  return { money: `${money.charAt(0).toUpperCase()}${money.slice(1)}`, detail: ` with ${model}: ${what}, billed to your key.` };
+  return {
+    money: `${money.charAt(0).toUpperCase()}${money.slice(1)}`,
+    model,
+    billing: 'Billed to your key',
+  };
+}
+
+export function sideboardPreviewText(estimate: AiReviewEstimate, notes: boolean) {
+  const seen = estimate.evidence?.cards_seen;
+  const sent = estimate.evidence?.cards_sent;
+  const count = seen == null ? '' : `${sent != null && sent < seen ? sent.toLocaleString() + ' of ' : ''}${seen.toLocaleString()} `;
+  const cards = `${count}opponent ${seen === 1 ? 'card' : 'cards'}`;
+  const items = ['your deck', 'sideboard', cards, 'swaps'];
+  if (notes) items.push('saved plan note');
+  const list = new Intl.ListFormat('en').format(items);
+  return `This request includes ${list}. Check for personal details before sending to ${estimate.provider_label ?? 'your AI provider'}.`;
 }
 
 /** A card name as the tracker keys its images (no trailing "(Type)"). */
 export function imageKey(name: string): string {
   return name.replace(/\s+\([^()]*\)$/u, '').trim();
+}
+
+export function needsEdit(reply: AiSideboardReply, deck: SideboardDecklist, stale = false) {
+  const valid = (lines: AiSwapLine[], pool: SideboardDecklist['main']) =>
+    lines.every((l) => l.count > 0 && pool.some((c) => c.name === l.card && c.quantity >= l.count));
+  return (
+    stale ||
+    Boolean(reply.dropped?.length) ||
+    reply.in_total !== reply.out_total ||
+    !valid(reply.in, deck.sideboard) ||
+    !valid(reply.out, deck.main)
+  );
 }

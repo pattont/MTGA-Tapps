@@ -553,40 +553,42 @@ describe('ShareDialog', () => {
       expect(screen.getByRole('tabpanel', { name: 'PDF' })).not.toHaveTextContent('Whole match');
     });
 
-    it('starts on This game, and makes exactly the one game’s report there', async () => {
+    it('can switch to This game and download just the selected game', async () => {
       vi.mocked(downloadGameReport).mockResolvedValue(undefined);
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      });
       const thisGame = screen.getByRole('radio', { name: 'This game Game 2 of 3' });
+      fireEvent.keyDown(screen.getByRole('radio', { name: /^Whole match/ }), { key: 'ArrowLeft' });
+      expect(thisGame).toHaveFocus();
       expect(thisGame).toHaveAttribute('aria-checked', 'true');
       expect(screen.getByRole('radio', { name: 'Whole match 3 games' })).toHaveAttribute('aria-checked', 'false');
       expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-battlecrier-2026-10-27.pdf');
       expect(captions()).toEqual(['Page 1']);
-      act(() => {
+      await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
       expect(downloadGameReport).toHaveBeenLastCalledWith('game-7', { theme: 'dark', palette: 'standard', hideOpponentName: true });
     });
 
-    it('moves with the arrow keys, names the -match file, draws every game and downloads the whole match', async () => {
+    it('previews and downloads the whole match by default, reading other games only on the PDF tab', async () => {
       let finish: () => void = () => {};
       vi.mocked(downloadGameReport).mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
       const fetchMock = stubWithReviews(() => Response.json({ ready: true, reviews: [] }));
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      // The other games' saved answers are not read before Whole match is chosen.
       const reviewReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/ai-review'));
       expect(reviewReads()).toEqual(['/api/ai-review?kind=game&game_id=game-7']);
       await act(async () => {
-        fireEvent.keyDown(screen.getByRole('radio', { name: /^This game/ }), { key: 'ArrowRight' });
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       });
       const whole = screen.getByRole('radio', { name: 'Whole match 3 games' });
       expect(whole).toHaveAttribute('aria-checked', 'true');
-      expect(whole).toHaveFocus();
       expect(reviewReads().sort()).toEqual([
         '/api/ai-review?kind=game&game_id=game-6',
         '/api/ai-review?kind=game&game_id=game-7',
         '/api/ai-review?kind=game&game_id=game-8',
+        '/api/ai-review?kind=match&game_id=game-7',
       ]);
       expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-battlecrier-2026-10-27-match.pdf');
       expect(screen.getByRole('tabpanel', { name: 'PDF' })).toHaveTextContent('A summary of the match, then each of its 3 games in order');
@@ -607,6 +609,9 @@ describe('ShareDialog', () => {
       // And back.
       fireEvent.click(screen.getByRole('radio', { name: /^This game/ }));
       expect(captions()).toEqual(['Page 1']);
+      fireEvent.keyDown(screen.getByRole('radio', { name: /^This game/ }), { key: 'ArrowRight' });
+      expect(whole).toHaveFocus();
+      expect(reviewReads()).toHaveLength(4);
     });
 
     it("prints every game's saved AI Coach answer with the switch on, and none with it off", async () => {
@@ -622,9 +627,8 @@ describe('ShareDialog', () => {
         return new Response('', { status: 404 });
       });
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       await act(async () => {
-        fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
       });
       const panel = screen.getByRole('tabpanel', { name: 'PDF' });
       expect(panel).toHaveTextContent("The answers saved for games 2 and 3, each on its own page after that game's page 1");
@@ -662,7 +666,6 @@ describe('ShareDialog', () => {
       });
       await open(bo3Detail());
       fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
       act(() => {
         fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
       });
@@ -677,22 +680,24 @@ describe('ShareDialog', () => {
       });
     });
 
-    it('starts on This game every time the dialog opens', async () => {
+    it('defaults to Whole match again on reopen', async () => {
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      fireEvent.click(screen.getByRole('radio', { name: /^Whole match/ }));
+      await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'PDF' })); });
+      fireEvent.click(screen.getByRole('radio', { name: /^This game/ }));
       cleanup();
       await open(bo3Detail());
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      expect(screen.getByRole('radio', { name: /^This game/ })).toHaveAttribute('aria-checked', 'true');
+      await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'PDF' })); });
+      expect(screen.getByRole('radio', { name: /^Whole match/ })).toHaveAttribute('aria-checked', 'true');
     });
 
     it('keeps the hidden name out of the file name and the drawing of the whole match', async () => {
       const detail = bo3Detail(2);
       detail.opponent.deck_label = `${OPPONENT}'s Temur`;
       await open(detail);
-      fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
-      fireEvent.click(screen.getByRole('radio', { name: 'Whole match 2 games' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name: 'PDF' }));
+      });
+      expect(screen.getByRole('radio', { name: 'Whole match 2 games' })).toHaveAttribute('aria-checked', 'true');
       expect(scopeRow()).toHaveTextContent('Saved as gearwright-artifacts-vs-temur-2026-10-27-match.pdf');
       expect(pdfPreview()).not.toHaveTextContent(OPPONENT);
       expect(captions()).toEqual(['Summary', 'Game 1', 'Game 2']);

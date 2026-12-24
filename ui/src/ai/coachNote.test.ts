@@ -2,28 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   FULL_ANSWER_STORAGE_KEY,
   NOTE_MAX,
-  QUESTION_MAX,
   appendToNote,
   noteHolds,
   noteChanged,
-  questionFromNote,
   storedNote,
   readFullAnswer,
   writeFullAnswer,
 } from './coachNote';
-
-describe('questionFromNote', () => {
-  it('sends the note, trimmed, as the question when it fits the cap', () => {
-    expect(questionFromNote('  Should I have kept this hand?\n')).toBe('Should I have kept this hand?');
-    expect(questionFromNote('x'.repeat(QUESTION_MAX))).toHaveLength(QUESTION_MAX);
-  });
-
-  it('sends no question for an empty note or one past the cap', () => {
-    expect(questionFromNote('')).toBe('');
-    expect(questionFromNote('   \n ')).toBe('');
-    expect(questionFromNote('x'.repeat(QUESTION_MAX + 1))).toBe('');
-  });
-});
 
 describe('the note as saved', () => {
   it('tells a change from the same text with other spacing around it', () => {

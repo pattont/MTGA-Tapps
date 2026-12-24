@@ -10,8 +10,9 @@ export interface DeckRoute {
 export interface GameRoute {
   id: string;
   returnHash: string;
-  /** A section to open at: the Timeline, or AI Coach & Notes (back from a bookmark's replay). */
+  /** A section to open at: the Timeline, or AI Coach and Review (back from a bookmark's replay). */
   focusId: GameFocus | null;
+  turn?: number;
   /** `?share=1`: the page opens with its Share dialog open. */
   share?: true;
 }
@@ -89,7 +90,7 @@ export function gameRouteHash(
   gameId: string,
   returnHash?: string,
   focusId?: GameFocus,
-  options: { share?: boolean } = {},
+  options: { share?: boolean; turn?: number } = {},
 ): string {
   const params = new URLSearchParams();
   if (returnHash?.startsWith('#')) {
@@ -98,6 +99,7 @@ export function gameRouteHash(
   if (focusId === 'game-timeline' || focusId === 'game-notes') {
     params.set('focus', focusId);
   }
+  if (focusId === 'game-timeline' && options.turn) params.set('turn', String(options.turn));
   if (options.share) {
     params.set('share', '1');
   }
@@ -238,16 +240,21 @@ export function parseGameRoute(hash: string): GameRoute | null {
   if (!encoded) {
     return null;
   }
-  const returnParam = new URLSearchParams(query).get('return');
+  const params = new URLSearchParams(query);
+  const returnParam = params.get('return');
   const requestedReturnHash = returnParam?.startsWith('#') ? returnParam : '#overview';
   const returnHash = requestedReturnHash === '#draw-quality' ? '#recent-games' : requestedReturnHash;
-  const focus = new URLSearchParams(query).get('focus');
+  const focus = params.get('focus');
   const focusId: GameFocus | null = focus === 'game-timeline' || focus === 'game-notes' ? focus : null;
-  const share = new URLSearchParams(query).get('share') === '1' ? ({ share: true } as const) : {};
+  const turn = Number(params.get('turn'));
+  const options = {
+    ...(params.get('share') === '1' ? { share: true as const } : {}),
+    ...(focusId === 'game-timeline' && Number.isSafeInteger(turn) && turn > 0 ? { turn } : {}),
+  };
   try {
-    return { id: decodeURIComponent(encoded), returnHash, focusId, ...share };
+    return { id: decodeURIComponent(encoded), returnHash, focusId, ...options };
   } catch {
-    return { id: encoded, returnHash, focusId, ...share };
+    return { id: encoded, returnHash, focusId, ...options };
   }
 }
 

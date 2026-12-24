@@ -969,6 +969,7 @@ export default function App() {
             key={gameRoute.id}
             backHref={gameRoute.returnHash}
             focusId={gameRoute.focusId}
+            focusTurn={gameRoute.turn}
             gameId={gameRoute.id}
             openShare={gameRoute.share === true}
           />

@@ -3024,12 +3024,85 @@ a.opponent-grid-tile:hover {
 
 .sbg-note {
   margin: 10px 0 0;
+  overflow-wrap: anywhere;
   padding: 9px 11px;
   border-left: 3px solid var(--accent);
   border-radius: 0 6px 6px 0;
   background: color-mix(in srgb, var(--accent) 8%, var(--panel));
   font-size: 0.9rem;
   white-space: pre-wrap;
+}
+
+.sbg-coach-note {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ai) 25%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ai) 5%, var(--panel));
+  font-size: 0.9rem;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+
+.sbg-coach-head,
+.sbg-coach-source,
+.sbg-note-row,
+.sbg-coach-head button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sbg-coach-head { gap: 6px 12px; }
+.sbg-coach-source { color: var(--ai); font-weight: 700; }
+.sbg-coach-source span { color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+.sbg-coach-head button {
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ai);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sbg-coach-head button:hover { background: color-mix(in srgb, var(--ai) 12%, transparent); }
+.sbg-coach-head button:focus-visible { outline: 2px solid var(--ai); }
+.sbg-coach-head button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sbg-coach-note ul { display: grid; gap: 5px; margin: 0; padding-left: 18px; }
+.sbg-coach-note li { padding-left: 2px; text-wrap: pretty; }
+.sbg-coach-note li::marker { color: var(--ai); }
+
+.sbg-note-row { font-size: 0.82rem; }
+.sbg-note-pill {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--ai);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.sbg-note-play { color: var(--on-play); }
+.sbg-note-draw { color: var(--on-draw); }
+.sbg-note-in { color: var(--success); }
+.sbg-note-out { color: var(--danger); }
+
+@container (max-width: 380px) {
+  .sbg-record { overflow-x: auto; }
+  .sbg-split { min-width: 312px; }
+  .sbg-plan-row:not(.sbg-plan-edit) { grid-template-columns: 24px minmax(0, 1fr); }
+  .sbg-plan-made { grid-column: 2; }
+  .sbg-plan-name { overflow-wrap: anywhere; }
+  .sbg-coach-source { display: grid; grid-template-columns: auto 1fr; font-size: 0.8rem; }
+  .sbg-coach-source span { grid-column: 2; }
+  .sbg-note-pill { border-radius: 8px; }
 }
 
 .sbg-changed {
@@ -3127,6 +3200,54 @@ a.opponent-grid-tile:hover {
 .sbg-btn-ai:hover:not(:disabled) {
   border-color: var(--ai);
 }
+
+.sbg-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  width: 100%;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sbg-plan-empty .sbg-request { margin-top: 0; }
+.sbg-quote { display: grid; gap: 3px; }
+.sbg-quote > div,
+.sbg-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.sbg-quote > div { gap: 2px 10px; }
+.sbg-quote b { color: var(--text); font-size: 0.88rem; }
+.sbg-request-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--text);
+}
+.sbg-request-actions input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ai);
+  cursor: pointer;
+}
+.sbg-request-actions .sbg-btn { gap: 7px; min-height: 32px; font-size: inherit; font-weight: 600; }
+.sbg-request-actions .sbg-btn:hover:not(:disabled) { border-color: var(--ai); }
+.sbg-request-actions :focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
 
 .sbg-ai-cost {
   max-width: 70ch;
@@ -3343,6 +3464,7 @@ a.opponent-grid-tile:hover {
   display: grid;
   place-items: center;
   padding: 2px;
+  overflow-wrap: anywhere;
   overflow: hidden;
   color: var(--subtle);
   font-size: 0.56rem;
@@ -7303,14 +7425,6 @@ span.sidebar-update-mini {
   color: var(--danger);
 }
 
-/* ---- Bo3 sideboard changes line (game header) ---- */
-
-.sideboard-changes {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
 /* ---- Multi-account flag (deck + game pages) ---- */
 
 .account-flag {
@@ -9213,6 +9327,41 @@ a.match-game-pill:hover {
   align-items: center;
   margin: 8px 16px 14px;
 }
+
+.ai-spending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  margin: 0 16px 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.ai-spending > div:last-child { flex: 1 1 380px; }
+.ai-spending label { font-weight: 600; }
+.ai-spending-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.ai-spending input {
+  width: 100px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+}
+.ai-spending [role='alert'] { color: var(--danger); }
+.ai-deck-preview {
+  border-left: 3px solid var(--ai);
+  padding-left: 12px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ai-deck-preview strong { color: var(--ai); }
+.ai-spending p, .ai-deck-preview p { color: var(--muted); margin: 2px 0 0; }
 
 .settings-ai-master-text {
   display: grid;
@@ -14540,6 +14689,11 @@ select:not([multiple]):not([size]) {
   min-width: 0;
 }
 
+.so-turnchip + .so-moment-main,
+.so-turnchip + .so-moment-main > h4 {
+  grid-column: 2 / -1;
+}
+
 .so-moment h4 {
   display: flex;
   flex-wrap: wrap;
@@ -14690,26 +14844,8 @@ select:not([multiple]):not([size]) {
   white-space: pre-wrap;
 }
 
-.so-plain .so-fine {
-  margin: 0;
-}
-
-.so-card {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-}
-
-.so-card h5 {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 0.78rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
 .so-takeaways {
+  --step-size: 22px;
   display: grid;
   gap: 9px;
   margin: 0;
@@ -14720,7 +14856,7 @@ select:not([multiple]):not([size]) {
 
 .so-takeaways li {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: var(--step-size) minmax(0, 1fr);
   gap: 8px;
   font-size: 0.85rem;
 }
@@ -14730,8 +14866,8 @@ select:not([multiple]):not([size]) {
   counter-increment: so-takeaway;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--step-size);
+  height: var(--step-size);
   border-radius: 50%;
   background: color-mix(in srgb, var(--ai) 18%, var(--panel));
   color: var(--ai);
@@ -14739,19 +14875,36 @@ select:not([multiple]):not([size]) {
   font-weight: 800;
 }
 
-.so-limits p {
-  margin: 0 0 6px;
+.coach-disclosure {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.so-limits .so-limits-model {
+.coach-disclosure summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--ai);
+  font-weight: 600;
+}
+
+.coach-disclosure summary:hover {
+  text-decoration: underline;
+}
+
+.coach-disclosure > :is(p, div, ul) {
+  max-width: 88ch;
+  margin: 6px 0 0 15px;
+}
+
+.coach-disclosure p {
   color: var(--text);
 }
 
-.so-limits .so-dropped {
-  color: var(--subtle);
-  font-size: 0.74rem;
+.coach-disclosure div ul {
+  padding-left: 18px;
+  margin: 2px 0 0;
 }
 
 .so-earlier ul {
@@ -14786,11 +14939,20 @@ select:not([multiple]):not([size]) {
 }
 
 .timeline-turn-highlight {
+  /* Use the timeline's gutters so the event columns stay aligned. */
+  margin: 0 -9px -6px;
+  padding: 0 9px 6px;
   border-radius: 8px;
   outline: 2px solid color-mix(in srgb, var(--ai) 55%, transparent);
-  outline-offset: 2px;
   background: color-mix(in srgb, var(--ai) 7%, transparent);
   scroll-margin-top: 80px;
+}
+
+.timeline-turn-highlight > .timeline-turn-header {
+  margin-inline: -9px;
+  padding-inline: 9px;
+  border-top-color: transparent;
+  border-radius: 8px 8px 0 0;
 }
 
 @media (max-width: 900px) {
@@ -14812,20 +14974,37 @@ select:not([multiple]):not([size]) {
 }
 
 /* ---------- AI Coach on your losses (deck and matchup pages) ---------- */
+:is(#deck-losses-review, #matchup-losses-review) > .section-heading {
+  flex-wrap: wrap;
+  padding-inline: 16px;
+  row-gap: 8px;
+}
+
+:is(#deck-losses-review, #matchup-losses-review) .section-heading-actions {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
 /* Nothing in a section touches its box: every state of the body sits in this. */
 .lr-wrap {
+  container: losses / inline-size;
   padding: 8px 16px 16px;
 }
 
 .lr-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  overflow-wrap: anywhere;
 }
 
 .lr-desc {
   margin: 0;
   color: var(--muted);
   font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .lr-desc b {
@@ -14847,9 +15026,20 @@ select:not([multiple]):not([size]) {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  min-width: 0;
+}
+
+.lr-controls .so-button-small {
+  min-height: 30px;
+  white-space: normal;
+}
+
+.lr-select {
+  min-width: 0;
 }
 
 .lr-select select {
+  max-width: 100%;
   min-height: 30px;
   padding: 4px 28px 4px 10px;
   border: 1px solid var(--border);
@@ -14869,6 +15059,7 @@ select:not([multiple]):not([size]) {
 
 .lr-chip {
   display: grid;
+  grid-template-rows: auto 1fr;
   gap: 4px;
   align-content: start;
   min-width: 0;
@@ -14878,7 +15069,7 @@ select:not([multiple]):not([size]) {
   background: var(--panel);
   color: var(--text);
   text-decoration: none;
-  transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .lr-chip:hover,
@@ -14886,11 +15077,12 @@ select:not([multiple]):not([size]) {
   border-color: color-mix(in srgb, var(--text) 35%, var(--border));
 }
 
-.lr-chip-dim {
-  opacity: 0.32;
+.lr-chip-dim:not(:hover, :focus-visible) {
+  color: var(--muted);
 }
 
 .lr-chip-hot {
+  background: color-mix(in srgb, var(--ai) 6%, var(--panel));
   border-color: color-mix(in srgb, var(--ai) 70%, var(--border));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent);
 }
@@ -14921,7 +15113,6 @@ select:not([multiple]):not([size]) {
 
 .lr-chip-opp {
   display: -webkit-box;
-  min-height: 2.4em;
   overflow: hidden;
   font-size: 0.72rem;
   font-weight: 700;
@@ -14983,6 +15174,8 @@ select:not([multiple]):not([size]) {
 }
 
 .lr-verdict .so-verdict-text {
+  max-width: none;
+  text-wrap: pretty;
   font-size: 1.02rem;
 }
 
@@ -14997,7 +15190,12 @@ select:not([multiple]):not([size]) {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
+  line-height: 1.45;
   outline: none;
+}
+
+.lr-pattern:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .lr-pattern-on {
@@ -15074,8 +15272,19 @@ select:not([multiple]):not([size]) {
 }
 
 .lr-luck-text p {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lr-luck-text p + .so-label {
+  margin: 12px 0 8px;
+}
+
+/* Center the number on the first line even if a step wraps. */
+.lr-luck-text .so-takeaways li {
+  align-items: start;
+  line-height: var(--step-size);
 }
 
 .lr-luck-label {
@@ -15118,26 +15327,32 @@ select:not([multiple]):not([size]) {
   margin: 0;
 }
 
-@media (max-width: 1100px) {
+@container losses (max-width: 1160px) {
   .lr-strip {
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
   }
 }
 
-@media (max-width: 900px) {
+@container losses (max-width: 720px) {
   .lr-patterns,
   .lr-luck {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lr-chart {
+    justify-self: center;
   }
 }
 
 /* ---------- Review page (#/review) and Game Detail's reasons ---------- */
 /* Every part of a section's body sits in its own padded wrapper: nothing
-   touches its box. Gold is what the player picked or wrote, --ai only the
+   touches its box. Violet marks what the player picked or wrote, --ai only the
    AI Coach badge, --replay only the replay link. */
 .review-page {
   container-name: review;
   container-type: inline-size;
+  --control-hover-border: var(--review);
+  --review-hover: color-mix(in srgb, var(--review) 12%, transparent);
   /* The page keeps the cards still itself when the stuck filter row changes
      height (ReviewPage's useStickyFilters); the browser's own scroll
      anchoring would correct a second time. */
@@ -17318,8 +17533,8 @@ select:not([multiple]):not([size]) {
   }
 }
 
-/* --- Game Detail's AI Coach & Notes: one column at one width. The AI Coach
-   part first, a rule, then Your take. Every part, state and row shares the
+/* --- Game Detail's AI Coach and Review: one column at one width. The AI Coach
+   part first, a rule, then Review. Every part, state and row shares the
    section's 16 px inset; nothing is narrower or wider than its siblings. --- */
 .coach-notes {
   display: grid;
@@ -17349,7 +17564,7 @@ select:not([multiple]):not([size]) {
   min-height: 22px;
 }
 
-/* The Review page's "You said" eyebrow: small caps beside a square. */
+/* Both icons inherit their heading's color. */
 .coach-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -17360,27 +17575,12 @@ select:not([multiple]):not([size]) {
   text-transform: uppercase;
 }
 
-.coach-eyebrow::before {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  content: '';
-}
-
 .coach-eyebrow-ai {
   color: var(--ai);
 }
 
-.coach-eyebrow-ai::before {
-  background: var(--ai);
-}
-
 .coach-eyebrow-take {
-  color: var(--accent-strong);
-}
-
-.coach-eyebrow-take::before {
-  background: var(--accent);
+  color: var(--review);
 }
 
 .coach-part-meta {
@@ -17396,12 +17596,6 @@ select:not([multiple]):not([size]) {
   font-size: 0.74rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-}
-
-.coach-lede {
-  margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.45;
 }
 
 .coach-part-body .so-error,
@@ -17432,17 +17626,6 @@ select:not([multiple]):not([size]) {
 .coach-ask {
   display: grid;
   gap: 8px;
-}
-
-.coach-ask-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.coach-ask-row .so-cost-line {
-  flex: 1 1 320px;
   min-width: 0;
 }
 
@@ -17473,6 +17656,13 @@ select:not([multiple]):not([size]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
+}
+
+#game-notes .section-collapse-button:is(:hover, :focus-visible),
+.coach-add:is(:hover, :focus-visible):enabled {
+  border-color: var(--review);
+  outline-color: var(--review);
+  color: var(--review);
 }
 
 .coach-add svg,
@@ -17551,26 +17741,21 @@ select:not([multiple]):not([size]) {
   }
 }
 
-.coach-full,
-.coach-full-block {
+.coach-full {
   display: grid;
   gap: 12px;
   min-width: 0;
 }
 
-.coach-full-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+.coach-full > .so-seg {
+  justify-self: start;
 }
 
 .coach-full .so-race {
   margin-top: 0;
 }
 
-/* Your take: the reasons, the note at full width, then Bookmarks and the
+/* Review: the reasons, the note at full width, then Bookmarks and the
    save status on one wrapping row; the open list takes a row of its own. */
 .coach-take .game-reasons {
   padding: 0;
@@ -17578,15 +17763,30 @@ select:not([multiple]):not([size]) {
 
 .coach-note-label {
   display: grid;
+  min-width: 0;
 }
 
+.coach-question,
 .coach-note {
   width: 100%;
-  min-height: 76px;
+  min-width: 0;
   resize: vertical;
   font: inherit;
   font-size: 0.88rem;
   line-height: 1.45;
+}
+
+.coach-note {
+  min-height: 76px;
+}
+
+/* An expanded sidebar leaves very little room on a phone. */
+@media (max-width: 560px) {
+  .coach-ask .so-button,
+  .coach-notes .review-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .coach-take-row {
@@ -17612,6 +17812,7 @@ select:not([multiple]):not([size]) {
 
 .game-reasons {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -18926,4 +19127,266 @@ tr.table-row-selected > td { background: color-mix(in srgb, var(--danger) 7%, tr
   flex: 1 1 200px;
   min-width: 0;
   font-size: 0.88rem;
+}
+
+/* AI Coach questions, decision links and supporting evidence */
+.coach-query {
+  --accent: var(--ai);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.coach-examples .so-button:is(:hover, :focus-visible, [aria-pressed='true']),
+.coach-question:hover,
+.coach-query:has(.coach-examples [aria-pressed='true']) .coach-question {
+  border-color: var(--ai);
+}
+
+.coach-examples .so-button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ai) 14%, var(--panel));
+  color: var(--ai);
+}
+
+.coach-question::selection {
+  background: color-mix(in srgb, var(--ai) 32%, var(--surface));
+  color: var(--text);
+}
+
+.coach-options,.coach-jump { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; color:var(--muted); font-size:13px }
+.coach-options input {accent-color:var(--ai); vertical-align:middle}
+.coach-options button[aria-pressed=true] {color:var(--ai);border-color:var(--ai)}
+.coach-options label, .coach-proof summary,.so-race-pin[role=button] {cursor:pointer}
+.bo3-why small, .bo3-why p, .sbg-ai-summary, .sbg-ai-why { white-space: pre-line; }
+.coach-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 10px;
+}
+.bo3-decisions .coach-highlights { margin-bottom: 16px; }
+.coach-highlights button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 11px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: color-mix(in srgb, var(--so-tone) 5%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--so-tone) 32%, var(--border));
+  border-radius: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.coach-highlights button:hover { border-color: var(--so-tone); }
+.coach-highlights button:focus-visible {
+  outline: 2px solid var(--so-tone);
+  outline-offset: -2px;
+  border-color: transparent;
+}
+.coach-highlights button > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  color: var(--so-tone);
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.coach-highlights small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  margin-left: auto;
+}
+.coach-highlights strong { font-size: 0.92rem; }
+.coach-highlights button > svg {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  color: var(--muted);
+}
+.coach-jump {padding:6px 10px;border:1px solid var(--border);border-radius:8px;gap:10px}
+.so-moment .so-moment-body {display:block}
+.so-moment:focus-visible,.so-race-pin:focus-visible {outline:2px solid var(--ai);outline-offset:2px}
+.coach-proof {color:var(--muted);margin:10px 0;font-size:13px}
+.coach-proof summary {color:var(--ai);font-weight:600}
+.coach-proof .so-log {margin-top:6px}
+.coach-options select {max-width:100%}
+.lr-comparison-title { margin: 6px 0 10px; font-size: 0.95rem; }
+.lr-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; margin: 8px 0; }
+.lr-comparison span { align-content: space-between; }
+.lr-comparison span {display:grid;gap:4px;padding:10px;color:var(--muted);font-size:13px;border:1px solid var(--border);border-radius:8px}
+.lr-comparison b {color:var(--text)}
+.lr-pattern-games a {text-decoration:none}
+.coach-observations { margin: 4px 0 0; padding-left: 1.5em; line-height: 1.65; }
+.coach-observations li::marker { font-weight: 700; color: var(--ai); }
+.so-moment .so-opinion { line-height: 1.5; overflow-wrap: anywhere; }
+.so-opinion p { margin: 6px 0 0; }
+.so-opinion .coach-advice b { color: var(--ai); }
+
+/* AI Coach review composer */
+.coach-heading, .coach-example-toggle, .coach-log-row,
+.coach-review-options summary, .coach-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.coach-heading, .coach-log-row {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.coach-example-toggle {
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.coach-example-toggle:is(:hover, :focus-visible),
+.coach-review-options summary:is(:hover, :focus-visible) strong {
+  color: var(--ai);
+}
+
+.coach-example-toggle[aria-expanded=true] svg,
+.coach-review-options[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.coach-review-options {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.coach-review-options summary {
+  flex-wrap: wrap;
+  list-style: none;
+  cursor: pointer;
+  padding: 3px 0;
+}
+
+.coach-review-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.coach-review-options strong {
+  color: var(--text);
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+.coach-option-list {
+  margin-top: 6px;
+  padding: 0 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.coach-option {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  gap: 8px 16px;
+}
+
+.coach-option + .coach-option {
+  border-top: 1px solid var(--border);
+}
+
+.coach-option > :first-child {
+  flex: 1 1 410px;
+  overflow-wrap: anywhere;
+}
+
+.coach-option strong {
+  display: block;
+}
+
+.coach-option .so-seg {
+  max-width: 100%;
+}
+
+.coach-option .so-seg button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 6px 11px;
+}
+
+.coach-option .so-seg button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--ai) 13%, var(--panel));
+}
+
+.coach-log button:disabled,
+.coach-log-row .so-seg[aria-busy=true] span {
+  opacity: .6;
+  cursor: default;
+}
+
+.coach-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-log {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.coach-log-row .so-seg {
+  max-width: 100%;
+}
+
+.coach-log-row .so-seg button {
+  padding: 7px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.coach-log-row .so-seg button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--ai) 13%, var(--panel));
+}
+
+.coach-log-row .so-seg button:hover {
+  color: var(--text);
+}
+
+.coach-log-row .so-seg span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-log-meta {
+  flex: 1 1 360px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.coach-log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+}
+
+.coach-log-actions .so-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
 }

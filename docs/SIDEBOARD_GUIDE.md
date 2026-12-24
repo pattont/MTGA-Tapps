@@ -1,15 +1,43 @@
 # Sideboard guide
 
 What the matchup page's **Sideboard guide** tab and the overlay's between-games plan
-do, and how they are stored and read. The design and its decisions are in
-[the plan](plans/sideboard_guide_design.md).
+do, and how they are stored and read. See [opponent deck names](DECK_NAMES.md) for group matching.
+
+## From a match review
+
+With Match review and Sideboard plan on, **Entire match** can suggest a
+plan for the same deck and opponent group. The Coach evaluates past swaps
+with the original game lists. The actual changes compare consecutive games.
+A checked alternative always starts from Game 1 and includes a reason for
+each card. The Coach can also recommend keeping the submitted list.
+**Next time** uses the latest registered list
+and compares any saved swaps. Matchup history is on by default. Turn it off
+to leave out aggregate results, opposing cards and swaps across matches.
+
+Identical, complete play and draw swaps appear once, even when the cards
+were listed in a different order. Expand **Why these swaps?** for the
+reasoning on each side. The guide also combines matching recommendations
+and keeps any distinct common plan available. If the cards or quantities
+differ, choose the play or draw version to compare with your current plan.
+**Save to Sideboard Guide** saves the displayed configuration for both sides.
+**Replace saved swaps** requires confirmation and preserves an existing note.
+Changing a plan in another window invalidates a pending replacement. A stale
+decklist or incomplete suggestion cannot be applied directly. Open the guide
+to edit your plan. The overlay reads this same saved plan.
 
 ## What you see
 
 On an opponent deck's page (`#/matchup/<name>`, heading **Matchup**), a tab row sits
-under the header: **Overview** (the page as it was) and **Sideboard guide**. The tab is
+under the header with **Overview** and **Sideboard guide**. The tab is
 part of the address (`tab=sideboard`), so a link opens it cold; switching tabs
 replaces the address, so Back still leaves the page.
+
+**Overview** compares Game 1 with Games 2 and 3 when both sides of that
+comparison have games. With a deck selected, it previews up to four cards
+in each direction from your saved plan for the opponent group. **Open guide**
+shows every swap, notes and the editor. Viewing the preview uses no AI.
+
+**Sideboard guide** includes the following sections.
 
 - **Your deck.** A picker of your decks with constructed games against this opponent
   deck (under the page's filters, not its deck filter), then any deck with a saved plan
@@ -25,6 +53,11 @@ replaces the address, so Back still leaves the page.
   plan" shows when the list's digest differs from the one saved. A plan is keyed by
   the opponent deck's archetype group, so on an exact name's page the card says
   "Plan for every <group> deck".
+- **Saved AI notes.** All advice opens as bullet points, with cards to watch
+  for highlighted. **Show less** keeps up to two key points. **Show all** brings
+  back the full advice. A single pill marks identical play and draw swaps when
+  they match your saved plan. Different swaps have separate labels and counts.
+  Personal notes stay separate, and **Edit plan** opens the original text.
 - **Editing.** Steppers (1 to the copies in the list), × to remove, chip pickers for
   the newest list's sideboard and main deck (lands last; used chips dimmed), a note of
   up to 2,000 characters, Save plan, Cancel and Remove plan behind a confirmation.
@@ -51,17 +84,19 @@ has a sideboard, the tab can ask your AI provider for a plan (see
 [AI Coach](AI_COACH.md); the provider, prices and usage log are
 shared with the game review).
 
-- **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan;
-  **✦ Suggest changes** in the plan's header when there is one. Under the plan, the cost
-  before the click: "About 0.1¢ with <model>: your deck, sideboard and their N cards
-  seen, about N tokens", or "Free, runs on this computer" for a local model, with **What
-  is sent** opening the exact text. Without a provider the button links to Settings →
-  AI. One request per click, one at a time; nothing is sent otherwise.
+- **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan.
+  **✦ Suggest changes** appears in the header when there is one. The footer shows
+  the estimated cost, provider, model and token count. If your plan has a note,
+  **Include saved plan note** lets you share it. It starts unchecked and resets
+  when you save a new version. Open **What is sent** to see the opponent card
+  count and check the exact text for personal details before asking.
+  Without a provider the button links to Settings → AI. Only asking for a
+  suggestion sends a request to the provider.
 - **What is sent** (`ai_sideboard.py`): the deck's newest list (main deck and sideboard
   with counts), the Best-of-3 record before and after boarding with this deck, the swaps
   of each finished match with their results, the opponent deck's cards seen across every
   constructed game against it (with any of your decks: games seen in and plays), your
-  saved plan when there is one, and the rules text of your nonland cards, your sideboard
+  saved swaps and optionally the saved plan note, and the rules text of your nonland cards, your sideboard
   and their cards from Arena's own card database. It reads all your games, not the page's
   filters. The players are "You" and "Opponent"; the deck names and the plan's note have
   every display name of those games taken out, and if one is still there nothing is
@@ -79,13 +114,12 @@ shared with the game review).
   main deck, never more copies than the list holds; a card on both sides and a watch-for
   card they were never seen with are dropped. Dropped lines are listed on the card. An
   unbalanced plan is shown as it is ("3 in, 2 out"), never evened out.
-- **Using it.** Nothing becomes your plan on its own. **Use as my plan** saves it through
-  `POST /api/sideboard-plans` (replacing the plan saved now) with the note "Suggested by
-  AI, <date>." followed by its summary, its play/draw line and the cards to watch for
-  (your own earlier note kept after it), within 2,000 characters. **Edit first** opens
-  the editor with those lines and that note. **Ask again** sends a new request; × hides
-  the card until the next one. A suggestion made from an older list says "Your list
-  changed after this was suggested."
+- **Using it.** Choose the common plan or a play or draw variant when available.
+  Each set of swaps is checked separately. **Use as my plan** rechecks the list,
+  quantities and balance before replacing the saved plan. The overlay shows the
+  selected swaps between games. The note summarizes valid variants within the
+  2,000-character limit. Use **Edit first** when the list has changed, the checks
+  dropped lines or the swaps are unbalanced. **Ask again** makes a new request.
 - **Saved** with the deck and the plan group (`ai_reviews`, kind `sideboard`), like a
   game review: backups carry them, a reset deletes them, the usage log keeps their cost.
   Settings → AI → **Sideboard plan** turns the feature off (the routes answer 403 and the
@@ -93,21 +127,34 @@ shared with the game review).
 
 ## In the overlay
 
-Between game 1 and game 2, and between game 2 and game 3, of a Best-of-3 match, the
-deck panel shows, in the library's place, the saved plan for the deck being played
-against the opponent deck's group; with no plan, the swaps of the last finished match
-with that deck against that group (its game for the next game number, or its game 2);
-with neither, the panel is unchanged. The header names the opponent deck with the
-match's game chips; "Game N next" says who chooses play (the loser of the last game).
-It goes back to the library when the next game starts. The Stream Kit `overlay` widget
-shows the same view.
+When Arena opens the sideboard editor before game 2 or 3 of a constructed
+Best-of-3, a separate overlay window shows your saved plan for this deck and
+the opponent's archetype group. With no plan it shows swaps from the last
+finished match with that pairing, using the upcoming game number when possible
+and game 2 otherwise. A color alone cannot identify the group. With neither
+a plan nor previous swaps, nothing opens. The popup makes no AI request.
+
+For a saved AI suggestion, the popup picks up to four bullet points from the
+saved note. Look for **Play**, **Draw** and **Watch** when the plan includes
+those details. Choose **Show all** to read the remaining advice, then **Key
+points** to return. Your own notes stay visible and the saved plan stays intact.
+
+The plan opens beside an expanded review when space allows. If the review
+is closed or minimized, the plan opens in the center. It works even with the
+deck panel folded or disabled. Drag the header to move it. The minus button minimizes
+it above the post-game review reminder. Restoring brings it back to where you
+left it. Each sideboarding period starts fresh. Submitting the deck, leaving
+the match or starting the next game closes it. Turn it off with
+**⚙ → Sideboard popup (Bo3)**. To minimize the review and keep your draft
+automatically between games, turn on **Start minimized while sideboarding (Bo3)**
+in **Settings → Review → Post-game review**. The Stream Kit `overlay`
+widget displays the same plan inline in place of the library.
 
 ## Rules
 
 - **Finished match.** A Bo3 match counts when it is over by `match_results`' one rule:
   its stored result, else two game wins. A conceded game does not end a Best-of-3:
-  Arena plays game 2 after an opponent concedes game 1 (in the owner's history 7 of the
-  8 times a Bo3 game was followed by another, it followed a concession). A conceded
+  Arena can start game 2 after an opponent concedes game 1. A conceded
   match does, and Arena says so once per match (a `MatchGameRoomStateChangedEvent` in
   state `MatchCompleted` with `finalMatchResult`, whose `MatchScope_Match` entry names
   the winning team). The tracker stores it on the match row (`matches.match_result`,
@@ -132,6 +179,11 @@ shows the same view.
 - **Group.** `deck_names.group_of` over the shown name, as the Matchups grid groups.
 
 ## Storage
+
+The plan applies across date filters. The evidence follows the selected
+period. If an opponent rename changes its archetype group, the saved plan
+remains under the original group. The new group needs its own plan.
+
 
 Migration 43 (and the schema baseline) add two tables, written only by the dashboard:
 
@@ -166,7 +218,8 @@ the local plan winning a clash (`sideboard_plans.merge_plans`).
   `GET /api/ai-review?kind=sideboard&deck=&group=` (each saved suggestion with `stale`).
   See `ai_review_api.py`.
 - `GET /api/overlay` carries `sideboard_plan` (`live_api._overlay_sideboard_plan`), null
-  outside the games of an open Bo3. Its memo key adds the frozen match's opponent rows
+  unless `state.sideboarding` matches the frozen game of an open Bo3. Older trackers
+  without the field use the previous between-games rule. Its memo key adds the frozen match's opponent rows
   and, so that every save shows, the process's plan-write counter
   (`sideboard_plans.generation`) with the plan table's newest `updated_at` (stored to
   the microsecond) and row count.

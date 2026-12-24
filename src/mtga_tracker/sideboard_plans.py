@@ -420,10 +420,34 @@ def save_plan(db_path: Path, payload: Any) -> Dict[str, Any]:
     def work(conn: sqlite3.Connection) -> Dict[str, Any]:
         if not table_ready(conn):
             raise PlanRefused(409, NOT_READY)
+        if payload.get("check_suggestion") is True:
+            from .dashboard import _table_columns
+            from .matchup_sideboard import _newest_decklist
+
+            deck = _newest_decklist(
+                conn, plan["deck"], "deck_id" in _table_columns(conn, "participants")
+            )
+            if not deck.get("digest") or deck["digest"] != plan["decklist_digest"]:
+                raise PlanRefused(
+                    409, "The list changed. Reopen the guide and edit the suggestion."
+                )
+            totals = []
+            for direction, zone in (("cards_in", "sideboard"), ("cards_out", "main")):
+                pool = {line["name"]: line["quantity"] for line in deck[zone]}
+                for line in plan[direction]:
+                    if line["quantity"] > pool.get(line["name"], 0):
+                        raise PlanRefused(409, "Check the available copies in Edit first.")
+                totals.append(sum(line["quantity"] for line in plan[direction]))
+            if not totals[0] or totals[0] != totals[1]:
+                raise PlanRefused(409, "Check the swap totals in Edit first.")
         now = _now()
         row = _find_row(
             conn, plan["deck"], plan["opponent"], plan["kind"], plan["side"], plan["deck_id"]
         )
+        if "expected_updated_at" in payload and payload["expected_updated_at"] != (
+            row[-1] if row else None
+        ):
+            raise PlanRefused(409, "Your plan changed. Reopen the review to compare it again.")
         values = (
             plan["deck"],
             plan["opponent"],

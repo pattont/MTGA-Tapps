@@ -655,6 +655,9 @@ def review_payload(
         suggest = review_store.suggestions(conn)
         converted = review_edits.tags_converted(conn)
         rows = _loss_rows(conn, where, params, True, with_reasons=False, outcome=result)
+        from .match_context import add_review_context
+
+        add_review_context(conn, rows)
         current = _loss_facts(conn, where, params, result)
         before = _loss_facts(conn, *before_where, result) if before_where else None
         oldest_day = period["before"]["first"] if period["before"] else period["first"]

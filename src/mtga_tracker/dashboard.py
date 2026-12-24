@@ -6125,6 +6125,10 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                     (game["match_id"],),
                 )
             )
+        if match_games and game.get("best_of") == 3:
+            from .match_context import add_details
+
+            add_details(conn, game, match_games)
         if len(match_games) < 2 and int(game.get("best_of") or 1) <= 1:
             match_games = []
         replay_states = _replay_availability(
@@ -6169,6 +6173,8 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
     opponent_payload["matchup_name"] = (
         shown if opponent and shown is not None and pool is not None and pool != "brawl" else None
     )
+    if game.get("best_of") == 3 and opponent_payload["matchup_name"]:
+        opponent_payload["matchup_group"] = _deck_group(shown, shown_source)
     opponent_payload.setdefault("deck_match", None)
     opponent_payload.setdefault("deck_match_source", None)
     payload = {

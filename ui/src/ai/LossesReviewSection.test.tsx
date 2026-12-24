@@ -143,6 +143,7 @@ function job(overrides: Partial<AiReviewJob> = {}): AiReviewJob {
 }
 
 interface Stub {
+  pause?: string;
   status?: AiReviewStatus;
   reviews?: AiLossesReview[];
   lossCount?: number;
@@ -167,7 +168,7 @@ function stub(options: Stub = {}) {
           loss_games: options.games ?? GAMES,
         });
       }
-      if (path === '/api/ai-review/estimate') return json(estimate());
+      if (path === '/api/ai-review/estimate') return json({ ...estimate(), spending_pause: options.pause });
       if (path === '/api/ai-review/start') return json(job(), { status: 202 });
       if (path.startsWith('/api/ai-review/job')) return json(job());
       return json({});
@@ -216,7 +217,7 @@ describe('AI Coach on your losses', () => {
       fireEvent.change(select, { target: { value: '20' } });
     });
     expect(calls.filter((call) => call.path === '/api/ai-review/estimate').at(-1)?.body).toEqual({
-      kind: 'losses',
+      include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',
       n: 20,
     });
@@ -265,6 +266,14 @@ describe('AI Coach on your losses', () => {
     expect(document.querySelector('.lr-chip[data-letter="B"] .lr-chip-opp')).toHaveTextContent('Boros Tokens');
   });
 
+  it('keeps the saved answer when more reviews are paused', async () => {
+    stub({ reviews: [saved()], pause: 'Hosted AI paused.' });
+    await renderSection();
+    expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toBeInTheDocument();
+    expect(screen.getByText('Control decks outlast you.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look again' })).toBeDisabled();
+  });
+
   it('the matchup variant sends its opponent deck', async () => {
     const calls = stub();
     await renderSection({ group: 'Lifegain', id: 'matchup-losses-review' });
@@ -275,7 +284,7 @@ describe('AI Coach on your losses', () => {
     );
     await userEvent.click(await screen.findByRole('button', { name: '✦ Ask the AI Coach' }));
     expect(calls.find((call) => call.path === '/api/ai-review/start')?.body).toEqual({
-      kind: 'losses',
+      include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',
       n: 10,
       group: 'Lifegain',
@@ -292,7 +301,7 @@ describe('AI Coach on your losses', () => {
     });
     expect(screen.getByText('AI Coach on your losses to Lifegain')).toBeInTheDocument();
     expect(calls.filter((call) => call.path === '/api/ai-review/estimate').at(-1)?.body).toEqual({
-      kind: 'losses',
+      include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',
       n: 10,
       group: 'Lifegain',

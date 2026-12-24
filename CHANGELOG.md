@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### AI Coach
+
+- **Best decision** and **Biggest mistake** in new game and match reviews jump to the exact play. The Coach can leave either out when the evidence is unclear.
+- Matching play and draw swaps now appear once in match reviews, the Sideboard guide, new plan notes and match PDFs. **Why these swaps?** marks separate advice with teal **Play** and purple **Draw** pills.
+- New game and match reviews check that cited evidence came before the decision, even within a turn. Tapps checks the log against the recorded final turn and reports gaps separately from deliberate cuts.
+- Best-of-3 reviews show changes from the previous game, including unchanged lists. Suggested alternatives must balance against Game 1 and explain each card. Matchup history counts every game of a completed match even when opponent labels differ.
+- In **Sideboard guide → Your plan**, saved AI notes open with all advice in bullets and pills for play, draw and cards to watch for. Matching swaps appear once. **Show less** switches to key points. The cost estimate, optional saved note checkbox and **What is sent** now share a compact footer. The **What you boarded** table lines up with its heading.
+- **Show in timeline** gives the highlighted turn more space around its events and keeps the header inside the rounded outline.
+- Saved Best-of-3 reviews now group decisions and sideboarding by game. Each tab uses the single-game cards with turn numbers, art, assessment badges, evidence and replay links. Match takeaways and swap counts are easier to scan, and **Why these swaps?** opens the reasons behind each card choice.
+- **Review options** shows what the Coach will receive. Set matchup history, notes and reasons, and bookmark sharing in one place. Both views open with example questions collapsed, and the log buttons stay visible while estimates update.
+- Best-of-3 reviews now start with **Full log**. Choose **Shorter log** to save tokens and compare estimated costs before sending. Example questions and matchup details expand on demand.
+- **Entire match** is the default Coach view for a completed Best-of-3. Check the price and preview all games in one request, or choose **This game**. The saved match answer is available from every game and in the whole-match PDF.
+- Review your swaps and cuts, then compare next-time suggestions on the play and draw using your deck's history against that archetype. You choose whether to save a plan or replace existing swaps in the Sideboard Guide.
+
+- Game reviews now keep caveats and omitted moments under **Review notes**. Reviews without key moments show all takeaways directly. The game PDF also skips empty sections and repeated warnings.
+- Ask a question separately from your saved note. Pick a starting question or focus on bookmarked turns. Including notes, reasons or bookmark text is optional. Check **What is sent** before asking. If the prompt or provider changes after the estimate, Coach asks you to refresh.
+- Game reviews combine the printed timeline with recorded replay events, including which card moved and when a different copy was cast. See the answer, coverage, decision links and first takeaway up front. Expand a moment for supporting events, alternatives and tradeoffs. Replay links can jump straight to a matching event.
+- Compare recent losses with recent wins across all history, the current page filters or the newest registered main deck. Each comparison shows how many games have the relevant data. Quick games and games without supporting records are excluded from patterns.
+- Sideboard suggestions can include separate play and draw swaps. See the sample size, quantities that changed and any rejected cards. Edit an outdated, incomplete or unbalanced plan before saving.
+
 ### Decks, games and backups
 
 - Dashboard tables use consistent header and row spacing. All three **Habits & Schedule** tables now have the same inset from the panel edges. The two **Land Availability** tables stay aligned even when you select **Custom sources**.
@@ -175,6 +195,16 @@
   original queue IDs and match lengths.
 
 ### AI Coach
+
+- **Deck AI cost preview.** Enter your API key and pick a model to see the
+  estimated cost of automatic deck naming for one game and 100 games.
+  Deck AI stays off by default. AI Coach runs only when you ask.
+  The Grok instructions explain how to check API funding separately from chat access.
+- **Optional monthly AI spending limit.** Settings → AI offers $10 as a starting
+  amount. Choose your own amount and save to enable it. At the limit, hosted
+  Coach and automatic Deck AI pause until next month or until you raise or remove
+  the limit. Local models keep working. Only priced requests in this tracker count.
+  The last request can take you over the limit.
 
 - **More room for long games and large decks.** Hosted game reviews, sideboard
   plans and losses reviews now allow 16,000 estimated input tokens and request

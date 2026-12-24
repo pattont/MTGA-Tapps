@@ -36,7 +36,14 @@ function post(path: string, body: unknown): Promise<Response> {
 export type AiSettingsChange = Partial<
   Pick<
     AiSettings,
-    'enabled' | 'game_review' | 'sideboard_plan' | 'losses_review' | 'local_context_tokens' | 'local_timeout_seconds'
+    | 'enabled'
+    | 'game_review'
+    | 'match_review'
+    | 'sideboard_plan'
+    | 'losses_review'
+    | 'monthly_limit_cents'
+    | 'local_context_tokens'
+    | 'local_timeout_seconds'
   >
 >;
 
@@ -104,36 +111,56 @@ export async function fetchReviewStatus(signal?: AbortSignal): Promise<AiReviewS
 }
 
 /** A game's saved answers, newest first, with the local images of their cards. */
-export async function fetchGameReviews(gameId: string, signal?: AbortSignal): Promise<AiGameReviews> {
-  const query = new URLSearchParams({ kind: 'game', game_id: gameId });
+export async function fetchGameReviews(gameId: string, signal?: AbortSignal, kind: 'game'|'match' = 'game'): Promise<AiGameReviews> {
+  const query = new URLSearchParams({ kind, game_id: gameId });
   return reviewJson<AiGameReviews>(await fetch(`/api/ai-review?${query.toString()}`, { signal, cache: 'no-store' }));
 }
 
+interface RequestOptions {
+  kind?: 'match';
+  history?: boolean;
+  short_log?: boolean;
+  include_notes?: boolean;
+  estimate_id?: string;
+  focus_bookmarks?: boolean;
+  bookmark_notes?: boolean;
+}
 function reviewBody(gameId: string, question: string): { kind: 'game'; game_id: string; question?: string } {
   const trimmed = question.trim();
   return trimmed ? { kind: 'game', game_id: gameId, question: trimmed } : { kind: 'game', game_id: gameId };
 }
 
 /** What a review of this game would send and cost; the tracker makes no request for it. */
-export async function estimateGameReview(gameId: string, question: string, signal?: AbortSignal): Promise<AiReviewEstimate> {
+export async function estimateGameReview(
+  gameId: string,
+  question: string,
+  signal?: AbortSignal,
+  options?: RequestOptions,
+): Promise<AiReviewEstimate> {
   const response = await fetch('/api/ai-review/estimate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(reviewBody(gameId, question)),
+    body: JSON.stringify({ ...reviewBody(gameId, question), ...options }),
     signal,
   });
   return reviewJson<AiReviewEstimate>(response);
 }
 
 /** Exactly what would be sent. */
-export async function previewGameReview(gameId: string, question: string): Promise<string> {
-  const body = await reviewJson<{ text: string }>(await post('/api/ai-review/preview', reviewBody(gameId, question)));
+export async function previewGameReview(gameId: string, question: string, options?: RequestOptions): Promise<string> {
+  const body = await reviewJson<{ text: string }>(
+    await post('/api/ai-review/preview', { ...reviewBody(gameId, question), ...options }),
+  );
   return body.text;
 }
 
 /** Start a review; the job as it starts. */
-export async function startGameReview(gameId: string, question: string): Promise<AiReviewJob> {
-  return reviewJson<AiReviewJob>(await post('/api/ai-review/start', reviewBody(gameId, question)));
+export async function startGameReview(
+  gameId: string,
+  question: string,
+  options?: RequestOptions,
+): Promise<AiReviewJob> {
+  return reviewJson<AiReviewJob>(await post('/api/ai-review/start', { ...reviewBody(gameId, question), ...options }));
 }
 
 export async function fetchReviewJob(jobId: string, signal?: AbortSignal): Promise<AiReviewJob | null> {
@@ -158,9 +185,10 @@ export async function removeReviews(
 }
 
 /** What a sideboard suggestion is about: one of your decks against an opponent group or exact name. */
-export type SideboardTarget = { deck: string; group: string } | { deck: string; opponent_deck: string };
+export type SideboardTarget = RequestOptions &
+  ({ deck: string; group: string } | { deck: string; opponent_deck: string });
 
-function sideboardBody(target: SideboardTarget): Record<string, string> {
+function sideboardBody(target: SideboardTarget) {
   return { kind: 'sideboard', ...target };
 }
 
@@ -171,7 +199,9 @@ export async function fetchSideboardSuggestions(
   signal?: AbortSignal,
 ): Promise<AiSideboardReviews> {
   const query = new URLSearchParams({ kind: 'sideboard', deck, group });
-  return reviewJson<AiSideboardReviews>(await fetch(`/api/ai-review?${query.toString()}`, { signal, cache: 'no-store' }));
+  return reviewJson<AiSideboardReviews>(
+    await fetch(`/api/ai-review?${query.toString()}`, { signal, cache: 'no-store' }),
+  );
 }
 
 /** What a suggestion would send and cost; the tracker makes no request for it. */
@@ -195,18 +225,16 @@ export async function startSideboard(target: SideboardTarget): Promise<AiReviewJ
 }
 
 /** What a losses review reads: one of your decks, against every opponent or one opponent deck. */
-export interface LossesTarget {
+export interface LossesTarget extends RequestOptions {
+  filters?: import('../api').CoachFilters;
   deck: string;
   /** An archetype group by its name, or an exact opponent deck name; neither for every opponent. */
   group?: string;
   opponent_deck?: string;
 }
 
-function lossesBody(target: LossesTarget, n: number): Record<string, string | number> {
-  const body: Record<string, string | number> = { kind: 'losses', deck: target.deck, n };
-  if (target.group) body.group = target.group;
-  else if (target.opponent_deck) body.opponent_deck = target.opponent_deck;
-  return body;
+function lossesBody(target: LossesTarget, n: number) {
+  return { kind: 'losses', ...target, n };
 }
 
 /** The losses reviews for a deck (and opponent deck), newest first, with the losses they read. */

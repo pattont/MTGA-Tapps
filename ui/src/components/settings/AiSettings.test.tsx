@@ -30,6 +30,7 @@ function aiSettings(overrides: Partial<AiSettings> = {}): AiSettings {
     game_review: true,
     sideboard_plan: true,
     losses_review: true,
+    monthly_limit_cents: null,
     local_context_tokens: 4096,
     local_timeout_seconds: 600,
     provider_ready: true,
@@ -59,10 +60,11 @@ function aiSettings(overrides: Partial<AiSettings> = {}): AiSettings {
           'gpt-6-luna': price(0.1, 0.5, {
             reasoning: true,
             typical_usd: 0.001,
+            deck_name_usd: 0.000366,
             typical_at_most_usd: 0.0034,
             counts_reasoning: true,
           }),
-          'gpt-5-mini': price(0.25, 2, { typical_usd: 0.0035, typical_at_most_usd: null }),
+          'gpt-5-mini': price(0.25, 2, { typical_usd: 0.0035, typical_at_most_usd: null, deck_name_usd: 0.0012, deck_name_calibrated: true }),
         },
       },
     },
@@ -198,6 +200,72 @@ afterEach(() => {
 });
 
 describe('Settings → AI', () => {
+  it('turns a limit on only after Save and allows removing it', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    const open = () => user.click(screen.getByRole('button', { name: 'Set a monthly limit' }));
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await open();
+    expect(calls.ai).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Save limit' }));
+    expect(await screen.findByText(/left this month/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove limit' }));
+    expect(await screen.findByText(/No spending limit is set/u)).toBeInTheDocument();
+    expect(calls.ai).toEqual([{ monthly_limit_cents: 1000 }, { monthly_limit_cents: null }]);
+  });
+
+  it('previews automatic costs for the draft key and model without enabling Deck AI', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    const fresh = { ...DECK_AI, enabled: false, providers: DECK_AI.providers.map(p => ({ ...p, api_key: '' })) };
+    render(<Harness ai={aiSettings({ provider_ready: false })} deckAi={fresh} />);
+    const form = within(card('AI provider'));
+    expect(form.queryByText(/for 100 games/u)).toBeNull();
+    const field = form.getByPlaceholderText('API key');
+    await user.click(field);
+    await user.paste('fake-key');
+    expect(form.getByText(/Saving this key leaves Deck AI off/u)).toBeInTheDocument();
+    expect(form.getByText(/gpt-6-luna costs under 0.1¢ per game or about 4¢ for 100 games/u)).toBeInTheDocument();
+    expect(calls.modelLists).toEqual([]);
+    expect(calls.prices).toEqual([{ provider: 'openai', model: 'gpt-6-luna' }]);
+    await user.tab();
+    const select = await form.findByRole('combobox', { name: /^Model/ });
+    await user.selectOptions(select, 'gpt-6-luna-preview');
+    expect(form.getByText(/Price unavailable for gpt-6-luna-preview/u)).toBeInTheDocument();
+    await user.selectOptions(select, 'gpt-5-mini');
+    expect(form.getByText(/about 12¢ for 100 games, based on your recent Deck AI usage/u)).toBeInTheDocument();
+    expect(calls.deckAi).toEqual([]);
+    await user.click(form.getByRole('button', { name: 'Save AI Provider' }));
+    expect(calls.deckAi).toEqual([expect.objectContaining({ enabled: false })]);
+    expect(calls.ai).toEqual([]);
+    expect(within(card('Deck AI')).getByText(/about 12¢ for 100 games/u)).toBeInTheDocument();
+  });
+
+  it('saves whole cents, keeps an invalid draft local and lets a user raise a reached limit', async () => {
+    const calls = stub();
+    const user = userEvent.setup();
+    render(<Harness ai={aiSettings()} />);
+    await user.click(screen.getByRole('button', { name: 'Set a monthly limit' }));
+    const input = screen.getByLabelText('Monthly AI spending limit (USD)');
+    expect(input).toHaveValue('10.00');
+    await user.clear(input);
+    await user.type(input, '0.001');
+    expect(screen.getByRole('button', { name: 'Save limit' })).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, '0.02');
+    await user.click(screen.getByRole('button', { name: 'Save limit' }));
+    expect(await screen.findByText(/Hosted AI paused/u)).toBeInTheDocument();
+    const next = screen.getByLabelText('Monthly AI spending limit (USD)');
+    await user.clear(next);
+    await user.type(next, '3.25');
+    await user.click(screen.getByRole('button', { name: 'Save limit' }));
+    expect(await screen.findByText(/left this month/u)).toBeInTheDocument();
+    expect(calls.ai).toEqual([{ monthly_limit_cents: 2 }, { monthly_limit_cents: 325 }]);
+    expect(calls.deckAi).toEqual([]);
+  });
+
   it("shows this month's total from the usage log, and its requests on demand", async () => {
     const calls = stub();
     const user = userEvent.setup();
@@ -275,6 +343,7 @@ describe('Settings → AI', () => {
     const user = userEvent.setup();
     render(<Harness ai={aiSettings()} />);
     const provider = card('AI provider');
+    expect(within(provider).getByText(/Saving applies this key to automatic deck naming/u)).toBeInTheDocument();
     expect(within(provider).getByText('OpenAI · gpt-6-luna', { selector: '.settings-badge' })).toBeInTheDocument();
     const table = await within(provider).findByRole('table');
     await within(table).findByText('gpt-5-mini');
@@ -300,6 +369,8 @@ describe('Settings → AI', () => {
 
     await user.selectOptions(within(provider).getByRole('combobox', { name: /^Model/ }), 'gpt-5-mini');
     expect(calls.prices).toContainEqual({ provider: 'openai', model: 'gpt-5-mini' });
+    expect(within(provider).getByText(/gpt-5-mini costs/u)).toBeInTheDocument();
+    expect(within(card('Deck AI')).getByText(/gpt-6-luna costs/u)).toBeInTheDocument();
   });
 
   it('says a price was not looked up yet before any lookup has run', async () => {
@@ -365,6 +436,8 @@ describe('Settings → AI', () => {
     render(<Harness ai={aiSettings({ provider: 'claude' })} deckAi={{ ...DECK_AI, provider: 'claude', providers }} />);
     await user.click(within(card('AI provider')).getByRole('button', { name: 'How to get a key' }));
     const dialog = screen.getByRole('dialog', { name: 'How to get an API key' });
+    expect(screen.getByText(/You don’t need a flagship model/u)).toBeInTheDocument();
+    expect(screen.getByText('Anthropic API key')).toBeInTheDocument();
     expect(within(dialog).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'OpenAI (ChatGPT)',
       'Anthropic (Claude)',
@@ -385,6 +458,7 @@ describe('Settings → AI', () => {
     expect(within(within(dialog).getByRole('tabpanel', { name: 'Google (Gemini)' })).getByText('Yes.')).toBeInTheDocument();
     await user.keyboard('{End}');
     expect(within(dialog).getByRole('tab', { name: 'xAI (Grok)' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByText(/Even with a paid Grok plan/u)).toBeInTheDocument();
   });
 
   it('gives the Delete confirmation two buttons of one shape', async () => {
@@ -405,9 +479,9 @@ describe('Settings → AI', () => {
     stub();
     render(<Harness ai={aiSettings({ provider: 'ollama', local: true })} deckAi={{ ...DECK_AI, provider: 'ollama' }} />);
     const provider = card('AI provider');
-    expect(within(provider).getByText(/Free, runs on this computer/)).toBeInTheDocument();
+    expect(within(provider).getByText(/Local provider · no hosted fee tracked/)).toBeInTheDocument();
     expect(within(provider).queryByRole('table')).toBeNull();
-    expect(within(card('Deck AI')).getByText(/to Ollama on this computer/)).toBeInTheDocument();
+    expect(within(card('Deck AI')).getByText(/to your configured Ollama server/)).toBeInTheDocument();
   });
 
   it('switches Game review on its own, and deletes its saved answers', async () => {

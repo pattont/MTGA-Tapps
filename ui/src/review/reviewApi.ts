@@ -46,6 +46,7 @@ export interface ReviewPeriod {
 }
 
 export interface ReviewLoss {
+  match?: {result:string|null; games:{number:number|null;outcome:string|null}[]; review:boolean};
   game_id: string;
   started_at: string;
   deck: string;

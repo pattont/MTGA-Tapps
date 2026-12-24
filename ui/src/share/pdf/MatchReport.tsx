@@ -184,6 +184,10 @@ export function MatchReport({ model, images }: { model: MatchReportModel; images
   const t = reportTheme(model.theme, model.palette);
   // Pages, not fragments: the Document lays out its direct children.
   const pages: ReactElement[] = [<SummaryPage key="summary" t={t} m={model} />];
+  if (model.matchReview) {
+    const report = { ...model.games[0].report, review: model.matchReview };
+    pages.push(<ReviewPages key="match-review" t={t} m={report} heading="Match review · AI Coach" label={LABEL} />);
+  }
   for (const { number, report } of model.games) {
     const hasTurns = report.turns.length > 0;
     pages.push(<PageOne key={`${number}-1`} t={t} m={report} images={images} withEnding={!hasTurns} label={LABEL} />);

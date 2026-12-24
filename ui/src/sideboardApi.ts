@@ -208,6 +208,8 @@ export async function fetchSideboardPlans(group: string, signal?: AbortSignal): 
 }
 
 export interface PlanSave {
+  check_suggestion?:boolean;
+  expected_updated_at?: string | null;
   deck: string;
   deck_id: string | null;
   opponent: string;

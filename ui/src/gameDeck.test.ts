@@ -5,6 +5,7 @@ import {
   deckStacks,
   deckSummary,
   deckSwaps,
+  gameSideboarding,
   MAX_STRIPS_PER_COLUMN,
   sideboardRows,
   splitColumns,
@@ -130,6 +131,21 @@ describe('what was boarded in and out', () => {
   it('has no comparison for game 1 or a Bo1 game', () => {
     expect(deckSwaps(null)).toBeNull();
     expect(deckSwaps(undefined)).toBeNull();
+  });
+
+  it('shows the Game 3 swaps even when they restore the original list', () => {
+    const reverted = { in: [{ name: 'Opt', quantity: 2 }], out: [{ name: 'Negate', quantity: 2 }] };
+    expect(gameSideboarding(3, reverted, null)).toEqual({
+      base: 2, in: [{ name: 'Opt', count: 2 }], out: [{ name: 'Negate', count: 2 }], totals: null,
+    });
+  });
+
+  it('never repeats Game 1 changes or totals for an unchanged or missing Game 2 list', () => {
+    expect(gameSideboarding(3, { in: [], out: [] }, { ...changes, base_lands: 23 })).toEqual({
+      base: 2, in: [], out: [], totals: '60 cards · 24 lands',
+    });
+    expect(gameSideboarding(3, null, changes)).toBeNull();
+    expect(gameSideboarding(3, undefined, changes)).toBeNull();
   });
 
   it('lists the cards in and out, most copies first, unchanged cards left out', () => {

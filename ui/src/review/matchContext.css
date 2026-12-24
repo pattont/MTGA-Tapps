@@ -1,0 +1,392 @@
+.bo3-record,
+.bo3-title,
+.bo3-swaps > div,
+.bo3-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bo3-record {
+  margin-top: 8px;
+  font-size: 0.8rem;
+  gap: 6px;
+}
+.bo3-record b {
+  margin-left: 4px;
+}
+:is(.bo3-record, .bo3-context, .bo3-swaps, .bo3-answer, .bo3-title) [data-result='win'] {
+  color: var(--success);
+}
+:is(.bo3-record, .bo3-context, .bo3-swaps, .bo3-answer, .bo3-title) [data-result='loss'] {
+  color: var(--danger);
+}
+.bo3-mark {
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 12px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.bo3-mark[aria-current='true'] {
+  outline: 2px solid var(--review);
+  outline-offset: 1px;
+}
+.bo3-context,
+.bo3-answer,
+.bo3-boarding,
+.bo3-games,
+.bo3-swaps {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.bo3-context {
+  margin: 10px 0 -6px;
+  font-size: 0.92rem;
+}
+.bo3-title {
+  justify-content: space-between;
+}
+.bo3-games {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr));
+}
+.bo3-games button,
+.bo3-box {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  padding: 12px 14px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.bo3-games button {
+  font: inherit;
+  cursor: pointer;
+}
+.bo3-games button span,
+.bo3-boarding {
+  font-size: 0.84rem;
+}
+.bo3-games button > span {
+  color: var(--muted);
+}
+.bo3-games button:disabled {
+  cursor: default;
+}
+.bo3-games button:hover:enabled {
+  border-color: var(--review);
+}
+.bo3-games button[aria-pressed='true']:enabled {
+  box-shadow: inset 3px 0 var(--review);
+  border-color: var(--review);
+  background: color-mix(in srgb, var(--review) 8%, var(--surface));
+}
+.bo3-games button:focus-visible {
+  outline: 2px solid var(--review);
+  outline-offset: 2px;
+}
+.bo3-boarding {
+  border-block-start: 1px solid var(--border);
+  padding: 10px 0 2px;
+  gap: 8px;
+}
+.bo3-change {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.bo3-change > strong {
+  min-width: 85px;
+}
+.bo3-swaps {
+  gap: 5px;
+  flex: 1 1 220px;
+}
+.bo3-swaps b {
+  width: 32px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.bo3-swaps > div > span {
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.bo3-swaps .card-link {
+  color: inherit;
+}
+.bo3-answer {
+  container: match-answer / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  line-height: 1.5;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.bo3-answer :where(p, h5, ul) {
+  margin: 0;
+}
+.bo3-answer h5 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.98rem;
+}
+.bo3-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 375px), 1fr));
+  gap: 16px 24px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--ai) 30%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ai) 5%, var(--panel));
+}
+.bo3-overview section, .bo3-guide {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.bo3-result {
+  border-radius: 20px;
+  font-size: 0.75rem;
+  padding: 2px 9px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.bo3-verdict {
+  font-weight: 600;
+}
+.bo3-list {
+  padding-left: 1.2em;
+  display: grid;
+  gap: 6px;
+}
+.bo3-list li::marker {
+  color: var(--ai);
+}
+.bo3-tabs, .bo3-tabs button, .bo3-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bo3-tabs {
+  flex-wrap: wrap;
+}
+.bo3-tabs button {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font: inherit;
+  color: var(--text);
+  font-weight: 600;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.bo3-tabs button:hover {
+  background: var(--panel-strong);
+}
+.bo3-tabs button[aria-selected='true'] {
+  color: var(--ai);
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--ai) 13%, var(--panel));
+}
+.bo3-answer :is(button, summary, [role='tabpanel'], a):focus-visible {
+  outline: 2px solid var(--ai);
+  outline-offset: 2px;
+}
+.bo3-answer .bo3-tabs button:focus-visible {
+  border-color: transparent;
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.bo3-meta {
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.bo3-meta span + span::before {
+  content: '·';
+  margin-right: 7px;
+}
+.bo3-empty {
+  margin-top: 10px;
+  color: var(--muted);
+}
+.bo3-decisions .bo3-title {
+  justify-content: flex-start;
+  gap: 8px 18px;
+}
+.bo3-decisions .bo3-meta {
+  margin-left: auto;
+}
+.bo3-box {
+  padding: 14px 16px;
+  gap: 10px;
+}
+.bo3-decisions .bo3-box {
+  margin-top: 12px;
+}
+.bo3-answer .bo3-swaps b {
+  width: 52px;
+}
+.bo3-answer .bo3-swaps > div > span {
+  border-radius: 16px;
+  padding-inline: 10px;
+  max-width: 100%;
+}
+.bo3-answer .bo3-swaps .card-link {
+  white-space: normal;
+}
+.bo3-why > .bo3-sides {
+  margin: 10px 0 0;
+  max-width: none;
+}
+.bo3-why .card-link {
+  color: inherit;
+}
+.bo3-side-reason {
+  display: grid;
+  grid-template-columns: 3.3rem minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.bo3-side-reason + .bo3-side-reason {
+  margin-top: 6px;
+}
+.bo3-side-reason .badge {
+  justify-content: center;
+  min-height: 1.3rem;
+  padding: 0 6px;
+  line-height: 1.2;
+}
+.bo3-guide {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  justify-items: start;
+}
+@container match-answer (max-width: 760px) {
+  .bo3-decisions .bo3-meta {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+@container match-answer (max-width: 500px) {
+  .bo3-tabs {
+    width: 100%;
+    gap: 4px;
+  }
+  .bo3-tabs button {
+    justify-content: center;
+    flex: 1;
+    padding-inline: 3px;
+    font-size: 0.8rem;
+    gap: 4px;
+  }
+  .bo3-overview, .bo3-box {
+    padding: 12px;
+  }
+  .bo3-box .bo3-meta span + span::before {
+    content: none;
+  }
+  .bo3-box .bo3-meta {
+    display: grid;
+    gap: 2px;
+  }
+  .bo3-answer .so-moment {
+    grid-template-columns: 48px auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  .bo3-answer .so-moment-main {
+    display: contents;
+  }
+  .bo3-answer .so-moment .so-thumb {
+    display: block;
+    width: 58px;
+    height: 46px;
+  }
+  .bo3-answer .so-moment .so-thumb-empty {
+    visibility: hidden;
+    width: 0;
+  }
+  .bo3-answer .so-moment h4 {
+    align-content: start;
+    column-gap: 5px;
+  }
+  .bo3-answer .so-moment-body {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+  .bo3-answer .so-log-line {
+    flex-wrap: wrap;
+  }
+}
+.bo3-sides {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.bo3-sides > div {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.bo3-sides small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.bo3-answer .so-seg,
+.bo3-context .so-seg {
+  justify-self: start;
+}
+
+/* The shared modal makes text fields full width. Keep checkboxes inline. */
+.coach-options input[type='checkbox'] {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0 4px 0 0;
+  padding: 0;
+}
+.bo3-context .review-link-button {
+  color: var(--review);
+  background: none;
+  border: 0;
+  padding: 4px;
+  cursor: pointer;
+  font: inherit;
+}
+.bo3-context .review-link-button:hover {
+  text-decoration: underline;
+}
+.bo3-boarding {
+  text-align: left;
+}
+.bo3-box,
+.bo3-sides > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bo3-box .so-seg,
+.bo3-box .so-button,
+.bo3-box .so-link {
+  max-width: 100%;
+  white-space: normal;
+}
+.bo3-box .so-seg button {
+  min-width: 0;
+  padding-inline: 6px;
+}
+.coach-part-head .so-seg button:focus-visible,
+.bo3-answer .so-seg button:focus-visible {
+  outline: 2px solid var(--ai);
+  outline-offset: -2px;
+}

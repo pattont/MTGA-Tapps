@@ -31,6 +31,7 @@ export interface LossesReview {
   record: AiLossesReviews['record'] | null;
   lossGames: AiLossesReviews['loss_games'];
   estimate: AiReviewEstimate | null;
+  refresh?: () => void;
   estimateError: string | null;
   /** The newest saved review for this deck and opponent. */
   shown: AiLossesReview | null;
@@ -59,9 +60,12 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
   const [status, setStatus] = useState<AiReviewStatus | null | undefined>(undefined);
   const [list, setList] = useState<{ key: string; value: AiLossesReviews | null } | null>(null);
   const [listToken, setListToken] = useState(0);
-  const [estimate, setEstimate] = useState<{ key: string; value: AiReviewEstimate | null; error: string | null } | null>(
-    null,
-  );
+  const [refresh, reprice] = useState(0);
+  const [estimate, setEstimate] = useState<{
+    key: string;
+    value: AiReviewEstimate | null;
+    error: string | null;
+  } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [startedJob, setStartedJob] = useState<AiReviewJob | null>(null);
   const [failure, setFailure] = useState<{ key: string; value: SuggestionFailure } | null>(null);
@@ -71,8 +75,10 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
   const [sent, setSent] = useState<SentText | null>(null);
   const deck = target?.deck ?? null;
   const opponent = targetOpponent(target);
-  const listKey = target ? JSON.stringify(target) : '';
-  const estimateKey = target ? `${listKey}\u0000${n}` : '';
+  const listKey = target
+    ? JSON.stringify({ deck: target.deck, group: target.group, opponent_deck: target.opponent_deck })
+    : '';
+  const estimateKey = target ? JSON.stringify({ target, n }) : '';
 
   // The switches and provider; read again for each deck and opponent, so a
   // review already being written for them is followed.
@@ -122,15 +128,15 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
   useEffect(() => {
     if (!enabled || !providerReady || jobId || !estimateKey || !listKey || lossCount < 3) return undefined;
     const controller = new AbortController();
-    estimateLosses(JSON.parse(listKey) as LossesTarget, n, controller.signal)
+    estimateLosses(JSON.parse(estimateKey).target as LossesTarget, n, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setEstimate({ key: estimateKey, value, error: null });
+        if (!controller.signal.aborted) setEstimate({ key: refresh + estimateKey, value, error: null });
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setEstimate({ key: estimateKey, value: null, error: failureOf(error).message });
+        if (!controller.signal.aborted) setEstimate({ key: refresh + estimateKey, value: null, error: failureOf(error).message });
       });
     return () => controller.abort();
-  }, [enabled, providerReady, jobId, estimateKey, listKey, n, lossCount]);
+  }, [enabled, providerReady, jobId, refresh, estimateKey, listKey, n, lossCount]);
 
   const polled = useAiJob(jobId, (finished) => {
     setJobId(null);
@@ -145,7 +151,11 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
     } else {
       setFailure({
         key: listKey,
-        value: { message: finished.error ?? 'The request failed', hint: finished.error_hint, code: finished.error_code },
+        value: {
+          message: finished.error ?? 'The request failed',
+          hint: finished.error_hint,
+          code: finished.error_code,
+        },
       });
     }
   });
@@ -153,15 +163,16 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
   const saved = current?.reviews ?? [];
 
   async function start() {
-    if (!target) return;
+    if (!target || !shownEstimate?.value) return;
     setStarting(true);
     setFailure(null);
     setNotice(null);
     try {
-      const next = await startLosses(target, n);
+      const next = await startLosses({ ...target, estimate_id: shownEstimate.value.estimate_id }, n);
       setStartedJob(next);
       setJobId(next.id);
     } catch (error: unknown) {
+      reprice((i) => i + 1);
       setFailure({ key: listKey, value: failureOf(error) });
     } finally {
       setStarting(false);
@@ -179,18 +190,19 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
   }
 
   async function showSent() {
-    if (!target) return;
+    if (!target || !shownEstimate?.value) return;
     setSent('loading');
     try {
-      const text = await previewLosses(target, n);
+      const text = await previewLosses({ ...target, estimate_id: shownEstimate.value.estimate_id }, n);
       setSent((value) => (value ? { text } : value));
     } catch (error: unknown) {
+      reprice((i) => i + 1);
       const message = failureOf(error).message;
       setSent((value) => (value ? { error: message } : value));
     }
   }
 
-  const shownEstimate = estimate && estimate.key === estimateKey ? estimate : null;
+  const shownEstimate = estimate && estimate.key === refresh + estimateKey ? estimate : null;
   return {
     enabled,
     loaded: current !== null,
@@ -200,6 +212,7 @@ export function useLossesReview(target: LossesTarget | null, n: number): LossesR
     record: current?.record ?? null,
     lossGames: current?.loss_games ?? {},
     estimate: shownEstimate?.value ?? null,
+    refresh: () => reprice((i) => i + 1),
     estimateError: shownEstimate?.error ?? null,
     shown: saved[0] ?? null,
     saved,

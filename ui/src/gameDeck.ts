@@ -3,7 +3,7 @@
  * cards by type. Pure rules here (groups, order, columns, words); the drawing
  * is `components/GameDeckStacks.tsx`.
  */
-import type { DeckChanges, GameDeckCardRow } from './api';
+import type { DeckChanges, GameDeckCardRow, MatchSwaps } from './api';
 import { TYPE_GROUPS } from './deckCardGroups';
 import { handSizeText, handTypeCounts, primaryType, type HandTypeCount } from './openingHand';
 
@@ -111,7 +111,7 @@ export function cardLabel(card: GameDeckCardRow): string {
   return `${card.quantity} ${card.display_name}, ${primaryType(card.type_category)}`;
 }
 
-/** One card boarded in or out for this game: how many copies, against the deck that started the match. */
+/** One card boarded in or out for this game: how many copies changed. */
 export interface DeckSwap {
   name: string;
   count: number;
@@ -133,18 +133,34 @@ export function deckSwaps(changes: DeckChanges | null | undefined): { in: DeckSw
   return { in: side((delta) => delta > 0), out: side((delta) => delta < 0) };
 }
 
+/** Match rows compare consecutive games. Older payloads only compare with the first recorded list. */
+export function gameSideboarding(
+  gameNumber: number | null | undefined,
+  previous: MatchSwaps | null | undefined,
+  changes: DeckChanges | null | undefined,
+) {
+  if (!gameNumber || gameNumber <= 1 || previous === null) return null;
+  const base = gameNumber - 1;
+  const sameBase = changes?.base_game_number === base;
+  const asSwap = ({ name, quantity }: MatchSwaps['in'][number]) => ({ name, count: quantity });
+  const swaps = previous
+    ? { in: previous.in.map(asSwap), out: previous.out.map(asSwap) }
+    : deckSwaps(sameBase ? changes : null);
+  if (!swaps) return null;
+  return { base, ...swaps, totals: changes ? swapTotalsText(changes, sameBase) : null };
+}
+
 /** "+2 Negate" / "−2 Opt" (a real minus sign). */
 export function swapText(swap: DeckSwap, direction: 'in' | 'out'): string {
   return `${direction === 'in' ? '+' : '−'}${swap.count} ${swap.name}`;
 }
 
 /**
- * The deck's size and lands for this game, with what they were in the match's
- * first deck when sideboarding changed them: "61 cards, was 60 · 24 lands".
+ * Only show "was" counts when the totals refer to the preceding game.
  */
-export function swapTotalsText(changes: DeckChanges): string {
+export function swapTotalsText(changes: DeckChanges, showPrevious = true): string {
   const part = (now: number, before: number, one: string, many: string) =>
-    `${now} ${now === 1 ? one : many}${now !== before ? `, was ${before}` : ''}`;
+    `${now} ${now === 1 ? one : many}${showPrevious && now !== before ? `, was ${before}` : ''}`;
   return `${part(changes.deck_total, changes.base_deck_total, 'card', 'cards')} · ${part(changes.lands, changes.base_lands, 'land', 'lands')}`;
 }
 

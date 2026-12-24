@@ -124,6 +124,16 @@ def _decklists(
     return decks, types
 
 
+def list_digest(zones: Dict[str, Dict[str, int]]) -> str:
+    """The same cleaned main and sideboard quantities identify a list on both pages."""
+    text = "\n".join(
+        f"{zone}|{name}|{quantity}"
+        for zone in ("deck", "sideboard")
+        for name, quantity in sorted(zones[zone].items())
+    )
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
 def _newest_decklist(conn: sqlite3.Connection, deck: str, has_deck_id: bool) -> Dict[str, Any]:
     """The deck's newest submitted list, from any game with it (filters do
     not apply): a game 1 first, since a later game's main deck is boarded.
@@ -177,17 +187,16 @@ def _newest_decklist(conn: sqlite3.Connection, deck: str, has_deck_id: bool) -> 
             cost = costs.get(name) or {}
             line["mana_cost"] = cost.get("mana_cost")
             line["mana_value"] = cost.get("mana_value")
-    text = "\n".join(
-        f"{zone}|{name}|{line['quantity']}"
-        for zone in ("deck", "sideboard")
-        for name, line in sorted(grouped[zone].items())
-    )
+    quantities = {
+        zone: {name: line["quantity"] for name, line in lines.items()}
+        for zone, lines in grouped.items()
+    }
     main = list(grouped["deck"].values())
     return {
         "main": main,
         "sideboard": list(grouped["sideboard"].values()),
         "main_count": sum(line["quantity"] for line in main),
-        "digest": hashlib.sha1(text.encode("utf-8")).hexdigest()[:16],
+        "digest": list_digest(quantities),
         "deck_id": str(source[1]) if source[1] else None,
     }
 

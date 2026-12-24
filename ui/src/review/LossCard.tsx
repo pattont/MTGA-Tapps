@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Bookmark, Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
 import { bookmarkCountText } from '../bookmarks';
 import { commanderMatchup } from '../commanderNames';
+import { MatchResult } from './MatchContext';
 import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
@@ -140,9 +141,11 @@ export function LossCard({
             {wins ? 'Won' : 'Lost'} with <b>{loss.deck}</b> · {shortFormat(loss.format_label)}
             {gameNumber}
           </p>
+          {loss.match && <MatchResult match={loss.match} current={loss.game_number} />}
         </div>
         <div className="review-card-when">
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
+          {loss.match?.review ? <span className="review-ai-badge">Match review</span> : null}
           {loss.has_second_opinion ? <span className="review-ai-badge">AI Coach</span> : null}
           {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} /> : null}
         </div>

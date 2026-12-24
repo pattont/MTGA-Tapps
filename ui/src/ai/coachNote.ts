@@ -1,25 +1,10 @@
-/**
- * The game page's AI Coach & Notes: the pure rules that tie the note to the
- * AI Coach. The note is the only free-text box; when the player asks, its
- * text goes as the question when it fits the question cap, and a takeaway can
- * be added to it as a line of its own.
- */
+/** Notes and takeaways stay separate from the optional Coach question. */
 
 /** The note's cap, as the textarea and the tracker keep it. */
 export const NOTE_MAX = 4000;
 
 /** The longest question the tracker sends (`ai_prompts.QUESTION_MAX`). */
 export const QUESTION_MAX = 600;
-
-/**
- * What a click on Ask sends as the question: the note's text (trimmed) when
- * it is at most the question cap; nothing when the note is empty or longer
- * (the model still reads the saved note as the player's note).
- */
-export function questionFromNote(note: string): string {
-  const text = note.trim();
-  return text.length > 0 && text.length <= QUESTION_MAX ? text : '';
-}
 
 /** The note as a save would store it, to tell whether anything changed. */
 export function storedNote(note: string): string {

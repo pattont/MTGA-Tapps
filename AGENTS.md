@@ -231,6 +231,49 @@ Repo layout:
   Latest, its tag and status line, as up to date unless a newer release is published)
   show it. Labels only: the actual package version, update check and actions are unchanged.
 
+### Best-of-3 review
+
+- `match_context.py` adds batched, identity-free Review match summaries and
+  Game Detail's previous-game and Game 1 comparisons. Sideboard decisions
+  on Game Detail and in Review always uses consecutive games (match row
+  `changes`). Keep `from_first` available for the AI Coach. Use the stored result
+  first. Missing lists give null and equal lists give empty swaps. Review's
+  `MatchContext.tsx` selects games within the recap. Keep the queue anchored
+  to the original game and writes keyed to the displayed game.
+- `ai_match.py` is the fourth user-started Coach kind (`match`,
+  `ai.match_review`, default on). Both hosts default to Entire match for
+  completed consecutive Bo3 games starting at Game 1, at least two. One
+  request covers all games. Default to Full log (level 0). Only explicit
+  `short_log: true` uses levels 1–3 under the hosted input budget or the
+  configured local context. Enforce that context on full local logs too.
+  `estimate` prices both with one read. `alternative` has the other log's
+  own `estimate_id`. Keep preview and start tied to the selected option in
+  `SecondOpinionSection.tsx` and `MatchLogChoice.tsx`. Keep the log controls visible during
+  re-estimates. A server without `alternative` needs a restart before match
+  submissions. Never enable preview or send against a stale quote. Reuse the preview, usage, name
+  and spending guards. Store the answer once against Game 1 and read it
+  through any sibling. Keep game reviews, notes and reviewed flags separate.
+  The Whole match PDF offers the saved match answer once after the summary.
+- `MatchDecisions.tsx` starts on the displayed game. Its tabs change only
+  the decision cards and sideboarding in the saved answer. Keep one visible
+  tab border on keyboard focus and consume tab arrows inside Review. Reuse
+  `KeyMoments` with that game's evidence. Read sibling timelines on demand
+  through `fetchGameDetail` and `timelineWithoutNames`. A sibling timeline
+  opens in a new tab with `focus=game-timeline&turn=N`. The initial highlight
+  uses token 0 to scroll immediately. Replay links use that game's row and turn.
+  Hide empty alternatives and avoid repeating saved swaps that match the chosen plan.
+- Check moments per game, retrospective swaps against Game 1, and future
+  swaps against the current registered list. Show actual changes from the
+  previous game. Require explicit keep or a complete checked alternative
+  per comparable transition. For matchup history combine matching games
+  with every sibling from the guide's completed matches, once per game.
+  The future plan requires Sideboard plan, with aggregate own-deck versus
+  group history on by default. In
+  `MatchAnswer.tsx` save only the chosen, valid variant by explicit click.
+  Confirm replacement, check the suggestion digest and expected_updated_at
+  inside the plan write. Never overwrite a plan during a review. See
+  `docs/AI_COACH.md` and `docs/SIDEBOARD_GUIDE.md`.
+
 ### Deck and history features
 
 - Deck Finder's `ui/src/crafting` puts the wildcard cost and balance on one
@@ -1005,19 +1048,29 @@ Primary code paths:
   (`server.fs.allow`). Change the rule in both, with a shared case. Reference:
   `docs/AI_COACH.md` (Names).
 - `src/mtga_tracker/ai_settings.py`: Settings → AI, settings.json section `"ai"`
-  (`DEFAULTS`: `enabled`, `game_review`, `sideboard_plan`, `losses_review` on;
+  (`DEFAULTS`: `enabled`, `game_review`, `match_review`, `sideboard_plan`, `losses_review` on;
   `local_context_tokens` 4096 of `CONTEXT_CHOICES`, `local_timeout_seconds` 600 of
   `TIMEOUT_CHOICES`). `load` fills defaults and reads a bad value as its default; `save`
   takes any subset and raises ValueError on an unknown key or bad value (`POST
   /api/settings/ai`, local-origin JSON only, 400 otherwise). `master_enabled` and
-  `feature_enabled(kind)` (`"game"`/`"sideboard"`/`"losses"`: the master and its own
+  `feature_enabled(kind)` (`"game"`/`"match"`/`"sideboard"`/`"losses"`: the master and its own
   key). The provider, keys, models and Deck AI's own switch stay in `"deck_ai"`: nothing
   migrates, and a missing section means AI on. Restore defaults' "AI" step
-  (`restore_defaults`) never touches `enabled`. `GET /api/settings` carries `ai`: the
-  section plus `provider_ready` / `provider_missing` (`deck_llm.diagnose()`), this month's
-  `usage_month` (`ai_usage.month_summary` without rows) and `prices`
-  (`ai_prices.status()`, each entry with `typical_usd` / `typical_at_most_usd` for a
-  typical game review, `TYPICAL_GAME_REVIEW`). While AI is off `POST
+  (`restore_defaults`) preserves `enabled` and `monthly_limit_cents` (integer
+  0–99,999,999 across hosted keys, null by default for no limit, zero pauses hosted use).
+  `AiSpendingLimit.tsx` offers $10 on opt-in. Save sends whole cents, Remove sends null.
+  `GET /api/settings` carries `ai`, the section plus `provider_ready` / `provider_missing`
+  (`deck_llm.diagnose()`), this month's `usage_month` (`ai_usage.month_summary` without
+  rows) and `prices` (`ai_prices.status()`, each entry with `typical_usd` /
+  `typical_at_most_usd` for a typical game review, `TYPICAL_GAME_REVIEW`).
+  `deck_name_usd` is the separate per-game Deck AI estimate (`ai_prices.deck_name_cost`,
+  600 input and 12 output plus 600 if reasoning, replaced by the model's median input
+  and billed output after five successful reported deck names, `deck_name_calibrated`).
+  The provider form previews the selected model when a hosted key is entered. The
+  Deck AI switch card shows the saved model's rate. Both show one and 100 games.
+  Saving a key preserves the Deck AI switch (off by default). Price refreshes pass
+  the dashboard database to retain both calibrations. When requests overlap, the
+  price worker checks any additional models in `_PENDING` after its current lookup. While AI is off `POST
   /api/settings/deck-ai/models` answers 400 (a model list is a request to the provider).
   The page: `components/settings/AiSettings.tsx` (`AiSettingsGroup`: the master card
   "AI in Tapps Tracker" with the month's total and See requests,
@@ -1057,7 +1110,7 @@ Primary code paths:
   scrolls to that element once Settings has loaded (the AI Coach's "Set up in Settings
   → AI" links to `settings-ai-group`). Pure helpers in
   `ui/src/ai/aiCost.ts` (`formatCost`: "under 0.1¢", "about 0.4¢", "about 2¢", "about
-  $1.25", ", at most …", "Free, runs on this computer") and `ui/src/ai/aiModel.ts`
+  $1.25", ", at most …", "Local provider · no hosted fee tracked") and `ui/src/ai/aiModel.ts`
   (`priceOf`, which matches as `ai_prices.price_for` does); requests in
   `ui/src/ai/aiApi.ts`. The Settings page's shared helpers live in
   `ui/src/components/settings/` (`settingsShared.ts`, `StatusBadge.tsx`), and
@@ -1107,7 +1160,7 @@ Primary code paths:
 - `src/mtga_tracker/ai_store.py` / `ai_usage.py`: the AI tables (migration 45, also in the
   schema baseline; `tables_ready(conn)` checks both) and the usage log. `log_usage(db,
   kind=, provider=, model=, local=, completion=, input_chars=, price=)` writes one
-  `ai_usage` row per request (kinds `deck_name`/`game`/`losses`/`sideboard`) under
+  `ai_usage` row per request (kinds `deck_name`/`game`/`match`/`losses`/`sideboard`) under
   `game_derived.WRITE_LOCK` with `BEGIN IMMEDIATE`, waiting at most
   `WRITE_WAIT_SECONDS`; it never raises (one stderr line, the row dropped) and writes
   nothing without the tables. A reported row stores the provider's counts; otherwise
@@ -1118,7 +1171,8 @@ Primary code paths:
   `rows`; `ready: false` without the tables), served read-only at `GET
   /api/ai-usage?month=`. `calibration(db, provider, model, kind)`: characters per token,
   median visible reply and median reasoning from reported rows, None under 5;
-  `calibrations(db, kind)` is the same for every model at once, plus `median_input`.
+  `calibrations(db, kind)` is the same for every model at once, plus `median_input`
+  and, for Deck AI, `median_billed_output` including reasoning.
 - `src/mtga_tracker/ai_reviews.py`: saved AI Coach answers (`ai_reviews`).
   `save_review`, `remove` (one id, a kind, or all; the usage log keeps its rows) and
   `merge_reviews` (a backup merge adds answers it lacks by `(kind, game_id, own_deck,
@@ -1131,14 +1185,40 @@ Primary code paths:
   `_in_chunks`), `latest_losses(conn, deck)` (the deck's newest losses review against
   every opponent, `opponent IS NULL`; the deck report) and `counts` read only when the
   tables exist.
+- Coach prompt v4 adds optional `highlight` on checked moments. Keep at
+  most one titled good play and one mistake highlighted across the whole
+  review. Ignore ambiguous picks. Never infer rankings for older answers.
+  `DecisionHighlights.tsx` opens the exact article through `useDecisionFocus`.
+  `combinedPlan.ts` compares complete play and draw swaps by card and count
+  per direction. Share that rule across match answers, guide, saved notes
+  and match PDF. Preserve different reasons and independent save checks.
+  In Why these swaps, use the shared Play and Draw badges for side-specific
+  advice in both the summary and the individual card explanations.
+  The overlay keeps shared swaps together in Show all and prioritizes
+  other advice in Key points when available.
+  Coach numbers detailed events within each game after cuts and merging.
+  Keep `_log_text` and `ai_replies._decision` aligned. A prior citation must
+  precede the action even within a turn. Map recorded opening choices to
+  turn 1. Derive log gaps from the original timeline via `ai_evidence.log_gap`
+  before shortening. Keep the event map private to the request.
+  The Coach uses `ai_evidence.py` to merge observed moves, copy origins and combat facts
+  in row order. Never backfill an identity with a later reveal. Keep marked turns detailed.
+  `ai_comparison.py` reads scoped win and loss denominators and matches registered main
+  lists, carrying game 1 through a Bo3. Keep wins aggregate only and reject patterns with
+  fewer than two eligible letters. Scope selectors affect new requests. Saved answers
+  keep their own scope. The dashboard sends explicit note opt-ins (off initially) and
+  passes the estimate's `estimate_id` to preview and start. Changed inputs return 409.
+  A direct suggestion save checks list digest, copies and balance in the write transaction.
+  Validate play and draw variants separately. The selected swaps drive the overlay and
+  the note summarizes valid alternatives. See `docs/AI_COACH.md`.
 - `src/mtga_tracker/ai_prompts.py`: what a game review sends. `build_game_prompt(db,
   game_id, question, budget_tokens=, chars_per_token=, max_tokens=)` reads
   `dashboard.game_detail` and `game_deck_cards` into one user message (GAME, YOUR LIST with
-  the swaps from the game before in game 2 or 3, OPENING with hands, the kept hand,
+  the swaps from the recorded baseline, OPENING with hands, the kept hand,
   bottomed cards and draws by turn, MANA, OPPONENT CARDS SEEN, the LOG by turn with life
   after each turn, CARD TEXT, PLAYER'S NOTE, QUESTION) under `SYSTEM_GAME` (JSON reply:
-  verdict, answer, moments with turn/title/card/what_happened/assessment/advice, takeaways,
-  confidence, limits), and cuts it level by level until it fits (`MAX_CUT_LEVEL` 6: resolved
+  verdict, answer, moments with turn/decision/prior/highlight/title/card/what_happened,
+  assessment and advice, takeaways, confidence), and cuts it level by level until it fits (`MAX_CUT_LEVEL` 6: resolved
   lines and rules text out of the log, the opponent's draws out and repeats merged, less
   card text, the middle turns one line each (first 4, last 6 and any 5-life swing kept),
   card text only for cast cards, no draws by turn); over budget at 6, `fits` is False.
@@ -1167,7 +1247,7 @@ Primary code paths:
   not known; the printed log and the game's ending are the tracker's own text and are not
   scrubbed. The question is capped at 600 (whitespace collapsed; stored as typed, sent
   scrubbed). A question that is the game's saved note (`question_is_note`: whitespace
-  collapsed, case ignored; the game page asks with the note's words) leaves the note out
+  collapsed, case ignored; legacy callers may reuse the note) leaves the note out
   of PLAYER'S NOTE (its tags stay; no tags, no block), so the words go once; the names
   check still reads the note, and every other prompt is byte for byte as before (the
   snapshots hold it).
@@ -1187,15 +1267,16 @@ Primary code paths:
   patterns asked) and `build_losses_prompt(db, deck, opponent, n, ...)` (`opponent` None
   for every opponent, a string for a group, a list for exact names), built in
   `ai_losses.py`; `preview_text` heads it "the losses". `budget_for(kind, local=,
-  context_tokens=, ...)` gives all three hosted reviews `HOSTED_COACH_TOKENS`
-  (16,000) each for input and output, including Claude. Settings prices the same
+  context_tokens=, ...)` gives hosted reviews `HOSTED_COACH_TOKENS`
+  (16,000) each for input and output, including Claude. Full hosted match
+  logs bypass the input budget only (`budget_tokens: null`). Settings prices the same
   reply cap. `ai_review_api._prompt` reserves each hosted system message through
   `hosted_user_budget` before building the user message. Local uses the context
   less `LOCAL_REPLY_RESERVE` (1,000) and
   `LOCAL_SYSTEM_RESERVE` (400), replies 1,000 / 800 / 1,000. A builder's `fits` compares
   the user message's tokens at the model's characters per token with that budget.
 - `src/mtga_tracker/ai_losses.py`: what a losses review sends. `scoped_games` picks the
-  deck's games (`_games_filter` on the deck, no page filter) and, against one opponent
+  deck's games (`_games_filter` on the deck, no page filter by default) and, against one opponent
   deck, only constructed games against it through `_matchup_scopes` (a group with no
   name among them raises LookupError); the record and the losses newest first. Under
   `MIN_LOSSES` (3) `TooFewLosses` (a ValueError, "needs 3 losses"; 422
@@ -1253,12 +1334,12 @@ Primary code paths:
   written back as the list spells it), adds up a card's lines and drops one over the
   list's copies, drops a card on both sides and a watch-for card they were never seen
   with, lists every drop in `dropped`, and keeps `in_total` / `out_total` as given (an
-  unbalanced plan is shown, never evened out); nothing usable is `plain`. A losses reply
+  unbalanced plan is shown, never evened out); unusable JSON is rejected. A losses reply
   (`letters=` the losses sent, A, B, ...) keeps a pattern's game letters only when they
   were sent (upper case, each once; "Game C" reads as C) and lists the others in
   `dropped`; a kind outside play / deck / matchup / luck becomes null; at most 5 patterns
   and 3 next steps. Every text field is cut to `MAX_FIELD_CHARS` (2,000); JSON with
-  nothing usable left after the checks is `plain`. Nothing retries.
+  nothing usable left after the checks is rejected. Nothing retries.
 - `src/mtga_tracker/ai_review_api.py`: the AI Coach's routes and its one job, for the
   kinds `game` (`{kind, game_id, question?}`), `sideboard` (`{kind, deck, group |
   opponent_deck}`) and `losses` (`{kind, deck, n?, group? | opponent_deck?}`, `n` 5, 10
@@ -1321,17 +1402,17 @@ Primary code paths:
   `tables_ready(db)` opens read-only; without the tables every list is empty with `ready:
   false`.
 - `ui/src/ai/`: Game Detail's AI Coach (`SecondOpinionSection.tsx`; the Review page's
-  Game details hosts the same component, see `ui/src/review/`, with `start`, `lede`,
+  Game details hosts the same component, see `ui/src/review/`, with `start`,
   `replayInNewTab` and `onAnswerSaved`; on the game page it is the
-  first part of the section `game-notes`, titled "AI Coach & Notes" while the part is drawn
-  (`onAvailable`) and "Notes & Reasons" otherwise; sidebar entry "Coaching", same id; not
+  first part of the section `game-notes`, titled "AI Coach and Review" while the part is drawn
+  (`onAvailable`) and "Notes & Reasons" otherwise; sidebar entry "Coach & Review" uses
+  the same id and standard section navigation colors; not
   rendered while `status.features.game` is false). The section is one column at one width
   (`.coach-notes`, every part and state inside its 16 px inset): the AI Coach part
-  (`#game-second-opinion`, a small-caps "AI Coach" eyebrow in `--ai` like the Review page's
-  "You said", the saved line or the wait on its right), a rule, then **Your take**
-  (`components/YourTake.tsx`, its own gold eyebrow only while the AI part is drawn):
-  `GameReasons`, the note (the only free-text box: "Your note: what do you think happened?
-  The AI Coach reads this when you ask."), then one wrapping row of
+  (`#game-second-opinion`, a blue Sparkles icon and "AI Coach" heading,
+  the saved line or the wait on its right), a rule, then **Review**
+  (`components/YourTake.tsx`, violet SquarePen icon and heading only while the AI part is drawn):
+  `GameReasons`, the note (separate from the Coach question), then one wrapping row of
   `GameBookmarks` (a "Bookmarks (N)" disclosure, `aria-expanded`, closed unless the page was
   opened with `focus=game-notes`; its list takes a row of its own under the fields) and the
   save status. There is no Tags box: tags became reasons (`review_tags.py`), and an Edit
@@ -1341,19 +1422,22 @@ Primary code paths:
   keepalive `saveGameAnnotationOnLeave`; one save at a time; never per keystroke; "Saved" or
   the old "Save failed — ..." alert under the note; no Save button; the same
   `POST /api/game/annotation` with the note alone). Pure rules in `coachNote.ts`
-  (`questionFromNote`: the note trimmed when at most `QUESTION_MAX` 600, else no question;
-  `appendToNote`: a takeaway on its own line, never twice, never past `NOTE_MAX` 4,000;
-  `FULL_ANSWER_STORAGE_KEY` `tapps.aiCoach.fullAnswer`). Asking saves the note, then sends
-  `questionFromNote(note)`; the estimate (on arrival, 500 ms after the question changes and
-  after each save) and the preview use the same rule, and the tracker leaves the note out
-  of the prompt when the question is the saved note (`ai_prompts.question_is_note`).
+  (`appendToNote`: a takeaway on its own line, never twice, never past `NOTE_MAX` 4,000;
+  `FULL_ANSWER_STORAGE_KEY` `tapps.aiCoach.fullAnswer`). `CoachQuestion.tsx` holds an optional
+  question (600 characters). Both scopes start with Example questions closed.
+  Review options summarizes the choices when closed. Inside, show matchup
+  history for eligible matches, Notes and reasons (Private by default) and one
+  Replay bookmarks selector (Off / Turns only / Turns + notes). Only the last
+  sends bookmark text. Examples fill the question for editing. Use the same typography
+  for the question and note. The question and selected example use `--ai`, the note
+  uses `--review`. Save the note before preview and start. Keep note and reason sharing
+  separate from bookmark focus and bookmark text. Re-estimate after changes.
   States: no provider (`ProviderMissing`, one sentence and a link to
   `#/settings?section=settings-ai-group`; "To ask again ..." under a saved answer); ready
-  (one sentence, `CostLine` beside the button, "What is sent" opening the exact text,
-  `CutNotice` for a cut or too long prompt, a line when the note is over the question cap);
+  (Example questions, `CostLine` beside the button, "What is sent" opening the exact text,
+  `CutNotice` for a cut or too long prompt, an optional question and bookmark focus);
   running (`JobProgress`: steps, the wait, Cancel; `useAiJob` polls every 1.5 s while the
-  page is visible and picks up `status.job` on arrival); saved (the verdict card with its
-  confidence, `KeyMoments.QuestionAnswer` under "You wrote" with the hands as cards for an
+  page is visible and picks up `status.job` on arrival); saved (the verdict card with evidence coverage and decision links, `KeyMoments.QuestionAnswer` under "You wrote" with the hands as cards for an
   opener question, `CoachTakeaways.tsx` with "Add to my note" / "Added" per takeaway, then
   "Show the full answer" / "Hide the full answer" (`aria-expanded`, closed by default,
   remembered in `tapps.aiCoach.fullAnswer`) over Key moments (`KeyMoments.tsx`: `LifeRace`
@@ -1362,8 +1446,10 @@ Primary code paths:
   outlines the turn) and Replay turn N (`replayRouteHash(gameId, {row:
   turnHeaderRowId(...), returnHash})`, `replay-wide-only`)) or Written (`WrittenReview`,
   the moments as prose; the answer and takeaways are above), remembered in localStorage
-  `tapps.secondOpinion.view`, what it could not see and Earlier answers; Ask again with its
-  cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
+  `tapps.secondOpinion.view`. With no moments skip the fold and show all takeaways.
+  Separate closed disclosures hold Review notes (game-specific limits and omitted
+  moments through `secondOpinion.reviewNotes`) and Earlier answers, each only when
+  present. Ask again with its cost line stays outside the fold); plain (`PlainReview`, turns linked by `linkTurns`);
   error (the job's message and hint, Try again). Pure helpers in
   `secondOpinion.ts`; card pictures in `cardImages.ts` (`useCardImage`: the local url,
   else `useBatchedCardImage` over `ui/src/cardImageBatch.ts`: the cards a page asks for
@@ -1386,13 +1472,21 @@ Primary code paths:
   endpoint cannot be asked by) and the Stream Kit are unchanged. `src/test/setup.ts`
   makes an unstubbed Scryfall request fail as offline. `--ai` (soft blue,
   both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
+  The Sideboard guide’s **Your plan** uses `components/SavedPlanNote.tsx` and
+  `ai/planNote.ts` to summarize notes saved by `suggestedNote`. Show all bullets
+  by default, with Show less for the brief view. Collapse play
+  and draw into a single pill only when both match the saved cards and counts.
+  Preserve earlier personal notes, and keep the original note for editing and
+  optional Coach requests. The ledger table aligns with its heading.
   The Sideboard guide's suggestion (`useSideboardSuggestion.ts`: the status per deck and
   group, the saved suggestions, the estimate, the job; `SuggestedPlan.tsx`; pure
   `sideboardSuggestion.ts`): with Sideboard plan on and a list with a sideboard,
   "✦ Suggest a plan" sits beside Start empty (no plan) and "✦ Suggest changes" in the plan
-  header, the cost line under the plan ("About 0.1¢ with <model>: your deck, sideboard and
-  their N cards seen, about N tokens", What is sent), a link to Settings → AI without a
-  provider. The Suggested plan card (running, failed, plain or the newest suggestion, with
+  header. Keep the cost, provider, model and tokens visible in the footer.
+  Show Include saved plan note only with a note, unchecked for each new save.
+  What is sent includes the card breakdown and privacy reminder with the exact
+  preview. Link to Settings → AI without a provider.
+  The Suggested plan card (running, failed, plain or the newest suggestion, with
   × to hide it) sits beside the evidence: the guide then lays out plan, record and ledger
   on the left and the card on the right (`.sbg-with-ai`, one column under a 1000 px
   container). The card: confidence from the evidence sent (`confidenceOf`, never the
@@ -1420,8 +1514,9 @@ Primary code paths:
   loss whose row carries `opponent_commanders` names the commander there instead,
   `chipOpponent`, its deck name only in the tooltip), the short
   version with the confidence, the pattern cards (kind tag, game letters, explanation,
-  Try:) whose hover or focus lights their cards and dims the rest (`patternGames`,
-  `cardTone`; the first pattern with games lit at first), the luck card with next steps
+  Try:) whose hover or focus lights their cards and gives the rest muted text (`patternGames`,
+  `cardTone`, the first pattern with games lit at first), the luck card with Next steps
+  (each number centers on the first line even for a wrapped step)
   and a lands-seen-against-expected chart per letter, and what it cannot see with what the
   checks left out.
 - `src/mtga_tracker/match_results.py` + `tracker_match_result.py`: how a match ended.
@@ -3561,7 +3656,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   (`shown_name`; a rename rule on it shows the rule's name), with the plain
   color label as fallback. Its usage is logged (`ai_usage`) after the name, on its thread;
   a failed log write never costs the name.
-  **User-started (the AI Coach: the game review, the sideboard plan and the losses
+  **User-started (the AI Coach: the game review, the match review, the sideboard plan and the losses
   review, `ai_review_api.py`):** only from a click while that feature's switch is on.
   One hosted generation per click. Only a rejected low-effort parameter (HTTP 400
   from OpenAI, Grok or Gemini) permits a resend without that parameter. Only a local
@@ -3571,6 +3666,13 @@ Preserve these behaviors unless the user explicitly changes requirements:
   size and estimated cost are shown before the click, and the reported usage is logged after.
   A suggested sideboard plan never becomes the player's plan on its own:
   only their click saves it, through `POST /api/sideboard-plans`.
+- The optional monthly limit uses `ai_usage.spending_pause` and the same local calendar
+  month as Settings. Without a limit, skip the check. With one, at or above the limit
+  or without a readable usage log, pause hosted
+  Coach and automatic Deck AI. Local models and saved answers stay available.
+  Estimates carry `spending_pause`, start checks again, and both workers check
+  under `deck_llm.request_slot` through the usage write. Only workers take the lock.
+  A final request can exceed the limit. Unpriced requests have no recorded cost.
 - The AI Coach's answers and usage: a reply is checked before it is saved (turns, cards,
   the decklist, the losses' letters; `ai_replies.py`) and what the check drops is listed
   with it; a page never shows a fact the model wrote where the database has it (a moment's
@@ -3592,6 +3694,7 @@ Preserve these behaviors unless the user explicitly changes requirements:
   | Master on, feature off | that feature's section or button gone | no option for that kind | no switch (Game review off) | its own switch | that kind's routes 403 (remove by id or all, and cancel, still answer) |
   | Feature on, no provider | the section explains the feature and links to Settings → AI (the plan's button is that link) | offered when saved answers exist | offered when the game has one | "No API key" tag when on | lists and estimate 200 (`provider_ready: false`); start 409 `no_provider` |
   | Feature on, provider ready | the cost line and the button | offered when saved answers exist | offered when the game has one | its own switch | start 202, or 409 `busy` / 422 refusals |
+  | Hosted spending paused | disabled buttons and Settings link | saved answers available | saved answers available | no request | estimate 200, start 409 `spending_paused` |
 
   The Sideboard guide shows the AI parts only when the deck's newest list has a sideboard,
   and the losses section only with 3 or more losses in scope.

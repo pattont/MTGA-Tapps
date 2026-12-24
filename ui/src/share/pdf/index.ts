@@ -37,6 +37,7 @@ export interface GameReportOptions {
   /** Every recorded game of the game's best-of-three match in one file; left out, the one game. */
   wholeMatch?: boolean;
   /** With `wholeMatch`: the other games' saved AI Coach answers, by game id; a game left out has none. */
+  matchReview?: AiSavedReview | null;
   otherReviews?: Record<string, AiSavedReview>;
 }
 
@@ -111,7 +112,7 @@ async function downloadMatchReport(read: GameRead, options: GameReportOptions): 
     const other = byId.get(row.game_id) ?? null;
     return { row, detail: other?.detail ?? null, share: other?.share ?? null, review: options.otherReviews?.[row.game_id] ?? null };
   });
-  const model = buildMatchReportModel(inputs, read.detail.game.game_id, { theme: options.theme, palette: options.palette, hideOpponentName: options.hideOpponentName });
+  const model = buildMatchReportModel(inputs, read.detail.game.game_id, { matchReview: options.matchReview, theme: options.theme, palette: options.palette, hideOpponentName: options.hideOpponentName });
   const shares = inputs.map((input) => input.share).filter((share): share is GameShare => share !== null);
   const images = await loadReportImages(
     { cards: model.images.cards, art: options.theme === 'dark' ? model.images.art : [] },

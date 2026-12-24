@@ -426,6 +426,7 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
     assert document["ai"] == {
         "enabled": False,
         "game_review": True,
+        "match_review": True,
         "sideboard_plan": True,
         "losses_review": True,
         "local_context_tokens": 4096,

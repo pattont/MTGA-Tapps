@@ -119,9 +119,9 @@ def test_more_than_six_moments_are_cut_to_six_and_three_takeaways():
     assert parsed.data["takeaways"] == ["a", "b", "c"]
 
 
-def test_json_with_nothing_usable_is_kept_as_plain_text():
+def test_json_with_nothing_usable_is_rejected():
     parsed = _parse('{"note": "nothing here"}')
-    assert parsed.status == "plain"
+    assert parsed is None
 
 
 # --- sideboard plans -------------------------------------------------------------
@@ -260,9 +260,9 @@ def test_a_card_on_both_sides_and_an_unseen_watch_card_are_dropped():
     ]
 
 
-def test_a_sideboard_reply_with_nothing_usable_is_plain():
+def test_a_sideboard_reply_with_nothing_usable_is_rejected():
     parsed = _parse_plan(json.dumps({"confidence": "low", "in": [], "out": []}))
-    assert parsed.status == "plain"
+    assert parsed is None
     assert _parse_plan("Bring in Torpor Orb, take out Salt Vampire.").status == "plain"
 
 
@@ -344,12 +344,208 @@ def test_a_pattern_kind_outside_the_list_has_none_and_limits_hold():
     assert "2 patterns past the first 5" in parsed.dropped
 
 
-def test_a_losses_reply_with_nothing_usable_is_plain():
+def test_a_losses_reply_with_nothing_usable_is_rejected():
     parsed = parse_reply('{"patterns": []}', "losses", letters=LETTERS)
-    assert parsed.status == "plain"
+    assert parsed is None
 
 
 def test_unfinished_object_is_never_plain_but_mana_symbols_are():
     assert _parse('Here is my review:\n```json\n{"moments":[{"turn":1}') is None
     assert _parse('{"verdict": "Lost on turn') is None
     assert _parse("{2}{R} would have been enough.").status == "plain"
+
+
+def test_moment_must_match_this_turn_and_uses_recorded_lands():
+    moment = dict(
+        turn=1,
+        card="Looter",
+        title="Strong one-land opening",
+        decision=1,
+        alternative="Wait",
+        tradeoff="Less pressure",
+    )
+    raw = json.dumps(dict(verdict="Close", moments=[moment, dict(moment, turn=2)]))
+    result = parse_reply(
+        raw,
+        "game",
+        known_cards={"Looter"},
+        total_turns=2,
+        anchors={1: [("Replay: [Looter] moved", 42)], 2: [("[Other] cast", 44)]},
+        kept_lands=2,
+    )
+    assert len(result.data["moments"]) == 1 and result.dropped
+    saved = result.data["moments"][0]
+    assert saved["title"] == "Opening hand · 2 lands"
+    assert saved["observations"] == ["[Looter] moved"] and saved["row_id"] == 42
+    assert saved["alternative"] == "Wait" and saved["tradeoff"] == "Less pressure"
+
+
+def test_sideboard_variants_are_checked_independently():
+    variant = json.loads(_plan())
+    parsed = _parse_plan(
+        _plan(on_draw=variant, on_play={**variant, "in": [{"card": "Unknown", "count": 1}]})
+    )
+    assert parsed.data["on_draw"]["in_total"] == 2
+    assert parsed.data["on_play"]["in_total"] == 0 and parsed.data["on_play"]["dropped"]
+
+
+def test_metric_patterns_need_two_supporting_letters():
+    pattern = dict(title="Flood", metric="flood", games=["A", "B", "C"])
+    raw = json.dumps(dict(summary="Review", patterns=[pattern]))
+    for games in (["A"], ["A", "C"]):
+        result = parse_reply(
+            raw, "losses", letters=["A", "B", "C"], metrics={"flood": dict(letters=games)}
+        )
+        assert [p["games"] for p in result.data["patterns"]] == ([games] if len(games) > 1 else [])
+
+
+def test_empty_play_draw_variants_do_not_make_a_match_review():
+    scope = {"checks": {}, "decklist": {"main": [], "sideboard": []}}
+    raw = json.dumps({"plan": {"on_play": {}, "on_draw": {"in": [], "out": []}}})
+    assert parse_reply(raw, "match", match_scope=scope) is None
+
+
+def test_decision_uses_prior_reveal_not_later_response_even_on_same_turn():
+    anchors = {
+        9: [("Opponent: revealed [Mortify]", 80)],
+        17: [
+            ("You: played [Swamp]", 90),
+            ("You: cast [Emrakul]", 91),
+            ("Opponent: cast [Mortify] -> [Emrakul]", 92),
+        ],
+    }
+    play = dict(turn=17, decision="E3", card="Emrakul", prior=1, advice="Consider removal.")
+    raw = _reply(
+        moments=[
+            play,
+            dict(play, prior="E2"),
+            dict(play, prior=4),
+            dict(play, prior=3),
+            dict(play, decision=2),
+            dict(play, decision=1),
+            dict(play, decision=None),
+            dict(play, prior=700),
+        ]
+    )
+    for kind in ("game", "match"):
+        scope = {
+            "checks": {1: dict(anchors=anchors, cards=["Emrakul"], turns=17, can_compare=False)}
+        }
+        body = json.loads(raw)
+        for item in body["moments"]:
+            item["game"] = 1
+        body["limits"] = "No full turn-by-turn log after turn 17."
+        parsed = parse_reply(json.dumps(body), kind, anchors=anchors, match_scope=scope)
+        assert parsed.data["limits"] is None
+        assert len(parsed.dropped) == 6
+        assert [
+            (m["row_id"], m["prior_row_id"], m["prior_turn"]) for m in parsed.data["moments"]
+        ] == [(91, 80, 9), (91, 90, 17)]
+
+
+def test_match_assesses_unchanged_list_and_never_shows_unchecked_alternatives():
+    scope = {
+        "checks": {n: dict(can_compare=n > 1) for n in (1, 2, 3)},
+        "original": {"main": {"Cut Down": 2}, "sideboard": {"Duress": 2}},
+        "log_gaps": ["Game 2 · The log ends on turn 8 of 10."],
+    }
+    line = {"card": "Duress", "count": 2, "why": "Disruption."}
+    cut = {"card": "Cut Down", "count": 2, "why": "Few targets."}
+    valid = {"game": 2, "assessment": "Adapt.", "in": [line], "out": [cut]}
+    keep = {"game": 3, "assessment": "Keep the same list.", "keep": True, "in": [], "out": []}
+
+    def checked(*items):
+        raw = _reply(moments=[], boarding=items, limits="Missing log after game 3.")
+        return parse_reply(raw, "match", match_scope=scope).data
+
+    result = checked(valid, keep)
+    assert not result["dropped"]
+    assert result["limits"] == scope["log_gaps"][0]
+    assert result["boarding"][0]["in_total"] == 2
+    assert result["boarding"][1]["keep"]
+    for bad in [
+        {"game": 2, "assessment": "Alternative: in 4 Duress, out 4 Cut Down."},
+        dict(valid, keep=True),
+        dict(valid, **{"in": [dict(line, count=3)]}),
+        dict(valid, **{"in": [dict(line, why="")]}),
+        dict(valid, **{"in": [line, "3 extra"]}),
+        dict(valid, out=[dict(cut, count=1)]),
+        dict(valid, out=[dict(cut, card="Unknown")]),
+    ]:
+        result = checked(bad)
+        assert not result["boarding"]
+        assert any("G2" in reason for reason in result["dropped"])
+        assert any("G3" in reason for reason in result["dropped"])
+
+
+def test_only_recorded_openers_can_use_turn_zero_without_an_event():
+    keep = {"turn": 0, "title": "Keep the four-land opener", "decision": None, "card": None}
+    raw = _reply(moments=[keep, dict(keep, title="Cast a spell"), dict(keep, prior=2)])
+    checked = parse_reply(raw, "game", anchors={}, opener=True, kept_lands=4)
+    assert len(checked.data["moments"]) == 1
+    assert checked.data["moments"][0]["opener"] and checked.data["moments"][0]["turn"] == 1
+    assert not parse_reply(raw, "game", anchors={}, opener=False).data["moments"]
+
+
+def test_assessment_does_not_repeat_an_unchecked_list_alongside_checked_swaps():
+    scope = {
+        "checks": {2: {"can_compare": True}},
+        "original": {"main": {"Cut Down": 2}, "sideboard": {"Duress": 2}},
+    }
+    item = {
+        "game": 2,
+        "assessment": "Your plan diluted the deck. A balanced alternative is to bring in four Duress and cut four Cut Down. That would help.",
+        "in": [dict(card="Duress", count=2, why="Disrupt.")],
+        "out": [dict(card="Cut Down", count=2, why="Few targets.")],
+    }
+    result = parse_reply(_reply(moments=[], boarding=[item]), "match", match_scope=scope)
+    assert result.data["boarding"][0]["assessment"] == "Your plan diluted the deck."
+    assert result.data["boarding"][0]["in_total"] == 2
+    item["assessment"] = "Few targets. There is no need to remove every Cut Down."
+    result = parse_reply(_reply(moments=[], boarding=[item]), "match", match_scope=scope)
+    assert result.data["boarding"][0]["assessment"] == "Few targets."
+
+
+def test_highlights_only_rank_valid_decisions_across_the_entire_review():
+    def pick(game, assessment, highlight=True, decision=1):
+        return dict(
+            game=game,
+            turn=1,
+            title="Keep pressure",
+            assessment=assessment,
+            highlight=highlight,
+            decision=decision,
+        )
+
+    anchors = {1: [("Attack", 10)]}
+    moments = [
+        pick(1, "good", False),
+        pick(2, "good"),
+        pick(1, "mistake"),
+        pick(1, "unclear"),
+        pick(1, "unlucky"),
+        pick(1, "good", "true"),
+        pick(2, "mistake", decision=5),
+    ]
+    scope = {
+        "checks": {i: dict(anchors=anchors, cards=[], turns=1, can_compare=False) for i in (1, 2)}
+    }
+    for kind in ("game", "match"):
+
+        def highlights(items):
+            result = parse_reply(_reply(moments=items), kind, anchors=anchors, match_scope=scope)
+            return [
+                (m.get("game"), m["assessment"])
+                for m in result.data["moments"]
+                if m.get("highlight")
+            ]
+
+        match = kind == "match"
+        assert highlights(moments) == [
+            (2 if match else None, "good"),
+            (1 if match else None, "mistake"),
+        ]
+        assert highlights([pick(1, "good"), pick(2, "good"), pick(2, "mistake")]) == [
+            (2 if match else None, "mistake")
+        ]
+        assert not highlights([pick(1, "unclear"), pick(2, "unlucky"), pick(1, "good", False)])

@@ -920,6 +920,7 @@ export interface DeckDetail {
 }
 
 export interface GameHeader {
+  match_result?: string | null;
   game_id: string;
   match_id: string;
   game_number: number | null;
@@ -970,6 +971,7 @@ export interface GameParticipant {
   /** The name the matchup page counts this game under (constructed, with a shown deck
    * name); null for Brawl, limited and a colour label, absent from an older tracker. */
   matchup_name?: string | null;
+  matchup_group?: string | null;
   went_first?: number | null;
   mulligans?: number | null;
   opening_hand_size?: number | null;
@@ -1196,7 +1198,15 @@ export interface AuditReport {
   by_code: { code: string; count: number }[];
 }
 
+export type MatchSwaps = Record<'in' | 'out', {name: string; quantity: number}[]>;
 export interface MatchGameRow {
+  replay?: ReplayAvailability;
+  went_first?: number | null;
+  mulligans?: number | null;
+  player_life?: number | null;
+  opponent_life?: number | null;
+  changes?: MatchSwaps | null;
+  from_first?: MatchSwaps | null;
   game_id: string;
   game_number: number | null;
   outcome: string | null;
@@ -1231,7 +1241,7 @@ export interface GameDetail {
   multi_account?: boolean;
   /** Bo3 games 2+: the deck taken into this game vs the match's original deck. */
   deck_changes?: DeckChanges | null;
-  /** Bo3 games 2+: maindeck changes vs the previous game of the match. */
+  /** Bo3 games 2+: maindeck changes vs the earliest recorded game of the match. */
   sideboard_changes?: { added: string[]; removed: string[] } | null;
   player: GameParticipant;
   opponent: GameParticipant;
@@ -2335,6 +2345,9 @@ export interface AiModelPrice {
   looked_up: string;
   /** What a typical game review would cost with it (see `AiPrices.typical`). */
   typical_usd?: number | null;
+  /** Automatic identification, independent of the much larger game review. */
+  deck_name_usd?: number;
+  deck_name_calibrated?: boolean;
   /** A reasoning model's ceiling for that review. */
   typical_at_most_usd?: number | null;
   counts_reasoning?: boolean;
@@ -2386,9 +2399,12 @@ export interface AiUsageRow {
 
 /** Settings → AI (settings.json "ai", plus the provider's state). */
 export interface AiSettings {
+  /** null leaves spending unrestricted. Zero pauses all hosted requests. */
+  monthly_limit_cents?: number | null;
   /** The master switch: off sends nothing to any AI provider. */
   enabled: boolean;
   game_review: boolean;
+  match_review?: boolean;
   sideboard_plan: boolean;
   losses_review: boolean;
   local_context_tokens: number;
@@ -2406,7 +2422,17 @@ export interface AiSettings {
 }
 
 /** One turning point of a game review (ai_replies.py, checked against the game). */
+export interface CoachCoverage { turns:number; replay:boolean; opener:boolean; kept_lands?:number|null; rules:number; marked:number[] }
 export interface AiReviewMoment {
+  highlight?: boolean;
+  game?:number;
+  row_id?:number;
+  prior_row_id?: number;
+  prior_turn?: number;
+  opener?: boolean;
+  observations?:string[];
+  alternative?:string;
+  tradeoff?:string;
   turn: number;
   title: string;
   card: string | null;
@@ -2417,6 +2443,8 @@ export interface AiReviewMoment {
 
 /** A game review's answer as the model gave it, after the checks. */
 export interface AiGameReviewReply {
+  boarding?: (AiSideboardReply & {game:number; assessment:string | null; keep?: boolean})[];
+  plan?: AiSideboardReply;
   verdict: string;
   answer: string | null;
   moments: AiReviewMoment[];
@@ -2451,7 +2479,7 @@ export interface AiSavedReview {
   status: 'structured' | 'plain';
   reply: AiGameReviewReply | null;
   text: string;
-  scope: { total_turns?: number | null; folded_turns?: number[]; cut_text?: string | null } | null;
+  scope: AiSideboardScope & { history?:boolean; game_ids?:string[]; coverage?:CoachCoverage; total_turns?: number | null; folded_turns?: number[]; cut_text?: string | null } | null;
   created_at: string;
   usage: AiReviewUsage | null;
 }
@@ -2477,6 +2505,7 @@ export interface AiSwapLine {
 
 /** A suggested sideboard plan as the model gave it, after the checks (ai_replies.py). */
 export interface AiSideboardReply {
+  on_play?:AiSideboardReply; on_draw?:AiSideboardReply;
   summary: string;
   in: AiSwapLine[];
   out: AiSwapLine[];
@@ -2498,7 +2527,7 @@ export interface AiSideboardScope {
   bo3_matches?: number;
   post_games?: number;
   games?: number;
-  cards_seen?: number;
+  cards_seen?: number; cards_sent?:number;
   had_plan?: boolean;
   cut_text?: string | null;
   dropped?: string[];
@@ -2524,6 +2553,7 @@ export interface AiSideboardReviews {
 
 /** One pattern of a losses review: the games (by letter) that show it. */
 export interface AiLossPattern {
+  metric?:string;
   title: string;
   /** Letters of the losses sent (A, B, ...); unknown letters were dropped. */
   games: string[];
@@ -2545,6 +2575,9 @@ export interface AiLossesReply {
 
 /** What a losses review read: the losses' game ids, newest first (A, B, ...). */
 export interface AiLossesScope {
+  metrics?:Record<string,{label:string; loss:number[]; win:number[]; letters:string[]}>;
+  excluded?:string[];
+  filters?:CoachFilters;
   opponent?: string | null;
   n?: number;
   game_ids?: string[];
@@ -2616,13 +2649,23 @@ export interface AiReviewStatus {
 }
 
 /** POST /api/ai-review/estimate: what a request would send and cost (no network). */
+export interface CoachFilters { format?:string; days?:number; since?:string; until?:string; latest?:boolean }
 export interface AiReviewEstimate {
+  match?: {marked?:string[]; game_ids:string[]; history:boolean; games?:number; bo3_matches?:number; plan_group?:string; had_plan?:boolean};
+  coverage?:CoachCoverage;
+  estimate_id?:string;
+  destination?:string | null;
+  spending_pause?: string | null;
   input_tokens: number;
   input_chars: number;
   cut_level: number;
   cut_text: string | null;
   fits: boolean;
-  budget_tokens: number;
+  budget_tokens: number | null;
+  /** The other log option for this same match, with its own preview and send stamp. */
+  alternative?: Pick<AiReviewEstimate,
+    'estimate_id' | 'input_tokens' | 'input_chars' | 'cost' | 'fits' | 'budget_tokens' | 'cut_level' | 'cut_text'
+  >;
   max_tokens: number;
   folded_turns: number[];
   provider: string | null;
@@ -2633,7 +2676,7 @@ export interface AiReviewEstimate {
   provider_missing: string | null;
   context_tokens: number;
   /** A sideboard plan's evidence (the card's confidence line) and the group it is saved under. */
-  evidence?: { bo3_matches: number; post_games: number; games: number; cards_seen: number };
+  evidence?: { bo3_matches: number; post_games: number; games: number; cards_seen: number; cards_sent?:number };
   plan_group?: string | null;
   /** A losses review: how many losses it reads, of how many, over the games in scope. */
   losses?: { n: number; losses_sent: number; losses_total: number; games: number; wins: number };

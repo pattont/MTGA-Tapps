@@ -28,7 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from . import ai_store
 from .game_derived import WRITE_LOCK
 
-KINDS = ("game", "losses", "sideboard")
+KINDS = ("game", "losses", "sideboard", "match")
 STATUSES = ("structured", "plain")
 #: How long a write waits for the database before it gives up (503).
 WRITE_WAIT_SECONDS = 5.0

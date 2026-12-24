@@ -6,14 +6,25 @@
 import type { AiGameReviewReply, AiReviewEstimate, AiReviewMoment, AiSavedReview, GameTimelineRow } from '../api';
 import { LOCAL_COST_TEXT, formatCost } from './aiCost';
 
+/** Only the Coach can rank a checked decision. Older answers have no ranking. */
+export function highlightLabel(moment: AiReviewMoment) {
+  if (!moment.highlight) return null;
+  if (moment.assessment === 'good') return 'Best decision';
+  if (moment.assessment === 'mistake') return 'Biggest mistake';
+  return null;
+}
+
 export const VIEW_STORAGE_KEY = 'tapps.secondOpinion.view';
 export type ReviewView = 'moments' | 'written';
 
-export const OPINION_NOTE =
-  "An opinion written from the game log, not a ruling. It cannot see the opponent's hand, your library or your reasons, and it can misread a card. Check a moment in the replay before you take it as fact.";
-
-export const LIMITS_TEXT =
-  "The opponent's hand and library order. Whether a creature was tapped, unless the log says so. Why you made each play. It read card text from Arena's card database; it may still misread a rule.";
+/* Keep only context that adds to the answer. Older saved reviews can repeat
+ * the verdict or answer in the limits field, or list the same omission twice. */
+export function reviewNotes(reply: Pick<AiGameReviewReply, 'limits' | 'answer' | 'verdict' | 'dropped' | 'takeaways'>) {
+  const limits = reply.limits?.trim();
+  const repeated = [reply.answer, reply.verdict, ...reply.takeaways].some((line) => line?.trim() === limits);
+  const dropped = [...new Set((reply.dropped ?? []).map((reason) => reason.trim()).filter(Boolean))];
+  return { limits: limits && !repeated ? limits : null, dropped };
+}
 
 /** The view last picked (Key moments by default); storage may be unavailable. */
 export function readView(): ReviewView {
@@ -92,7 +103,10 @@ export function turnOwnerLabel(timeline: GameTimelineRow[], turn: number): strin
 
 function cardWords(name: string | null): string[] {
   if (!name) return [];
-  const clean = name.replace(/\s+\([^()]*\)$/u, '').trim().toLocaleLowerCase();
+  const clean = name
+    .replace(/\s+\([^()]*\)$/u, '')
+    .trim()
+    .toLocaleLowerCase();
   return [clean, ...clean.split(' // ').map((face) => face.trim())].filter(Boolean);
 }
 
@@ -112,7 +126,7 @@ export function momentLogLines(
       const text = (row.text ?? '').toLocaleLowerCase();
       return words.some((word) => text.includes(`[${word}`));
     });
-    if (naming.length) return naming.slice(0, max);
+    return naming.slice(0, max);
   }
   return rows.slice(0, max);
 }
@@ -167,8 +181,14 @@ export function writtenParagraphs(reply: AiGameReviewReply, question: string | n
   const out: WrittenParagraph[] = [];
   if (question && reply.answer) out.push({ title: 'To what you wrote.', text: reply.answer });
   for (const moment of reply.moments) {
-    const advice = moment.advice ? ` ${moment.advice}` : '';
-    out.push({ title: `Turn ${moment.turn}: ${moment.title || 'a moment'}.`, text: `${moment.what_happened}${advice}`.trim() });
+    const advice = [moment.advice, moment.alternative, moment.tradeoff]
+      .filter(Boolean)
+      .map((s) => ' ' + s)
+      .join('');
+    out.push({
+      title: `Turn ${moment.turn}: ${moment.title || 'a moment'}.`,
+      text: `${moment.what_happened}${advice}`.trim(),
+    });
   }
   if (reply.takeaways.length) out.push({ title: 'For next time.', text: reply.takeaways.join(' ') });
   return out;
@@ -188,8 +208,8 @@ export function actualCostText(review: Pick<AiSavedReview, 'usage' | 'local' | '
   const usage = review.usage;
   if (review.local) {
     return usage?.reported && usage.input_tokens != null && usage.output_tokens != null
-      ? `free, ran on this computer (${tokens(usage.input_tokens)} tokens in, ${tokens(usage.output_tokens)} out)`
-      : 'free, ran on this computer';
+      ? `local provider (${tokens(usage.input_tokens)} tokens in, ${tokens(usage.output_tokens)} out)`
+      : 'local provider';
   }
   if (!usage) return null;
   const money = usage.cost_usd != null ? formatCost(usage.cost_usd) : 'no price found';
@@ -203,7 +223,7 @@ function capital(text: string): string {
   return text ? `${text[0].toUpperCase()}${text.slice(1)}` : text;
 }
 
-/** The money half of the cost line: "About 0.1¢, at most 0.3¢." or "Free, runs on this computer." */
+/** The money half of the cost line: "About 0.1¢, at most 0.3¢." or "Local provider · no hosted fee tracked." */
 export function costMoney(estimate: AiReviewEstimate): string {
   const cost = estimate.cost;
   if (estimate.local || cost.local) return `${LOCAL_COST_TEXT}.`;
@@ -211,19 +231,6 @@ export function costMoney(estimate: AiReviewEstimate): string {
     return `About ${tokens(estimate.input_tokens)} tokens in and up to ${tokens(estimate.max_tokens)} out.`;
   }
   return `${capital(formatCost(cost.about_usd, { atMost: cost.at_most_usd, freeTier: cost.free_tier }))}.`;
-}
-
-/** What is sent and where: the cost line's second half. */
-export function costDetail(estimate: AiReviewEstimate): string {
-  const size = tokens(estimate.input_tokens);
-  const where = `${estimate.provider_label ?? 'your AI provider'}${estimate.model ? ` (${estimate.model})` : ''}`;
-  if (estimate.local) {
-    return `Sends this game's log, about ${size} tokens, to ${where} on this computer; may take a few minutes. Never your name or your opponent's.`;
-  }
-  if (!estimate.cost.priced) {
-    return `Sends this game's log to ${where}, billed to your key; no price found for this model in the public price lists. Never your name or your opponent's.`;
-  }
-  return `Sends this game's log, about ${size} tokens, to ${where}, billed to your key. Never your name or your opponent's.`;
 }
 
 /** A wait as "2:14". */

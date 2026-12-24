@@ -685,7 +685,7 @@ export function MatchupFocus({
             <CardsPanel detail={detail} />
           </div>
           {filters.deck && tabHash ? (
-            <LossesReviewSection
+            <LossesReviewSection filters={filters}
               key={`${filters.deck}\u0000${group ? 'group' : 'name'}\u0000${opponentDeck}`}
               deck={filters.deck}
               group={group ? opponentDeck : undefined}

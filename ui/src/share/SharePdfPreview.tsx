@@ -61,6 +61,7 @@ export interface PdfPreviewMatchGame {
 
 /** The whole match's file: its summary page, then every game's pages. */
 export interface PdfPreviewMatch {
+  coach?: boolean;
   games: PdfPreviewMatchGame[];
   result: MatchResultText;
 }
@@ -407,7 +408,7 @@ export function SharePdfPreview({
     const names: MatchNames = { yourDeck: cleanDeckName(game.yourDeck) || 'Unknown deck', opponent, theirDeck, format: formatInfo(game.formatLabel).short };
     // Each game's first page number: the summary is page 1.
     const sizes = match.games.map((entry) => 1 + (entry.review ? 1 : 0) + (entry.turns ? 1 : 0));
-    const starts = sizes.map((_, index) => 2 + sizes.slice(0, index).reduce((sum, size) => sum + size, 0));
+    const starts = sizes.map((_, index) => (match.coach ? 3 : 2) + sizes.slice(0, index).reduce((sum, size) => sum + size, 0));
     return (
       <div
         className={`share-pdf-pages share-pdf-${theme} share-pdf-match share-pdf-cols-${match.games.length + 1}`}
@@ -419,7 +420,7 @@ export function SharePdfPreview({
           <div className="share-pdf-sheet">
             <MatchSheet game={game} match={match} names={names} />
           </div>
-          <figcaption>Summary</figcaption>
+          <figcaption>Summary{match.coach ? ' · AI Coach' : ''}</figcaption>
         </figure>
         {match.games.map((entry, index) => (
           <figure key={entry.number}>

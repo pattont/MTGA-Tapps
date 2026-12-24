@@ -681,6 +681,9 @@ def lookup_now(models: Dict[str, Set[str]], fetch: Optional[Fetch] = None) -> Di
 
 
 _RUNNING = threading.Event()
+# A key preview, the provider's model list and a new selection can overlap.
+# Keep only model IDs for the public price lists. No AI requests are queued.
+_PENDING: Dict[str, Set[str]] = {}
 _WORKER: Optional[threading.Thread] = None
 _THREAD: Optional[threading.Thread] = None
 _STOP: Optional[threading.Event] = None
@@ -760,6 +763,9 @@ def refresh_async(
     wanted = models if models is not None else wanted_models()
     with _LOCK:
         if _RUNNING.is_set():
+            if asked:
+                for provider, ids in wanted.items():
+                    _PENDING.setdefault(provider, set()).update(ids)
             return False
         due = _due(wanted)
         if not due:
@@ -767,19 +773,30 @@ def refresh_async(
         _RUNNING.set()
 
     def work() -> None:
+        batch = due
         try:
-            lookup_now(due, fetch)
+            while True:
+                lookup_now(batch, fetch)
+                with _LOCK:
+                    batch = _due(_PENDING) if _PENDING and allowed() else {}
+                    _PENDING.clear()
+                    if not batch:
+                        _RUNNING.clear()
+                        return
         except Exception as exc:  # noqa: BLE001 - never raises out of the thread
             print(f"AI prices: lookup failed ({reason}: {exc})", file=sys.stderr)
-        finally:
-            _RUNNING.clear()
+            with _LOCK:
+                _PENDING.clear()
+                _RUNNING.clear()
 
     global _WORKER
     try:
         _WORKER = threading.Thread(target=work, name="ai-prices", daemon=True)
         _WORKER.start()
     except RuntimeError:
-        _RUNNING.clear()
+        with _LOCK:
+            _PENDING.clear()
+            _RUNNING.clear()
         return False
     return True
 
@@ -877,6 +894,20 @@ def cost_usd(price: ModelPrice, input_tokens: int, output_tokens: int) -> float:
     """Dollars for a request's tokens (output includes any hidden reasoning)."""
     rate_in, rate_out = rates(price, input_tokens)
     return (max(0, input_tokens) * rate_in + max(0, output_tokens) * rate_out) / 1_000_000
+
+
+def deck_name_cost(
+    price: ModelPrice, reasoning: bool, history: Optional[Dict[str, Optional[float]]] = None
+) -> float:
+    """One automatic identification, in USD. The sample allows for ten cards,
+    a format's type list and a short label. Reported output includes thinking
+    and any billed retry, so never add the allowance to measured output."""
+    history = history or {}
+    inputs = history.get("median_input")
+    output = history.get("median_billed_output")
+    if inputs is not None and output is not None:
+        return cost_usd(price, round(inputs), round(output))
+    return cost_usd(price, 600, 12 + (600 if reasoning else 0))
 
 
 def estimate(

@@ -36,6 +36,7 @@ import {
   withScryShare,
 } from './CombatGroupColumns';
 import { CardLink } from './CardLink';
+import { gameSideboarding } from '../gameDeck';
 import { GameDeckStacks } from './GameDeckStacks';
 import { MulliganHistory, OpeningHandCards } from './OpeningHandCards';
 import { ColorPips } from './ColorPips';
@@ -47,6 +48,8 @@ import { isNewDamageCount } from '../damageCount';
 import { OpponentLink } from './OpponentLink';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
+import { MatchChanges } from '../review/MatchContext';
+import { matchResultText } from '../share/matchReport';
 import { SecondOpinionSection } from '../ai/SecondOpinionSection';
 import { TypeChip } from './TypeChip';
 
@@ -377,11 +380,13 @@ export function GameDetailPage({
   gameId,
   backHref = '#overview',
   focusId,
+  focusTurn,
   openShare = false,
 }: {
   gameId: string;
   backHref?: string;
   focusId?: GameFocus | null;
+  focusTurn?: number;
   /** `?share=1`: open with the Share dialog showing. */
   openShare?: boolean;
 }) {
@@ -407,9 +412,9 @@ export function GameDetailPage({
   const [shareReady, setShareReady] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
   const [shareAttempt, setShareAttempt] = useState(0);
-  // The game's replay bookmarks (Your take): read once, kept current by Remove.
+  // The game's replay bookmarks (Review): read once, kept current by Remove.
   const bookmarks = useGameBookmarks(gameId);
-  // Whether the AI Coach part is drawn above Your take (Game review on): names the section.
+  // Whether the AI Coach appears above Review determines the section title.
   const [secondOpinionShown, setSecondOpinionShown] = useState(false);
   const markShareReady = useCallback(() => setShareReady(true), []);
   const openShareDialog = (opener: HTMLElement | null) => {
@@ -435,7 +440,9 @@ export function GameDetailPage({
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
   // The AI Coach's "Show in timeline": the Timeline scrolls to the turn and highlights it.
-  const [timelineTurn, setTimelineTurn] = useState<{ turn: number; token: number } | null>(null);
+  const [timelineTurn, setTimelineTurn] = useState<{ turn: number; token: number } | null>(
+    focusTurn ? { turn: focusTurn, token: 0 } : null,
+  );
   const showTimelineTurn = useCallback(
     (turn: number) => setTimelineTurn((current) => ({ turn, token: (current?.token ?? 0) + 1 })),
     [],
@@ -455,10 +462,10 @@ export function GameDetailPage({
   }, [loadState]);
 
   useEffect(() => {
-    if (loadState.status === 'loaded' && focusId) {
+    if (loadState.status === 'loaded' && focusId && !focusTurn) {
       document.getElementById(focusId)?.scrollIntoView?.({ block: 'start' });
     }
-  }, [focusId, loadState.status]);
+  }, [focusId, focusTurn, loadState.status]);
 
   useEffect(() => {
     let ignore = false;
@@ -865,9 +872,15 @@ export function GameDetailPage({
   const currentGameHash = gameRouteHash(gameId, backHref);
   const replayAvailable = replayState(detail.game.replay) !== 'unavailable';
   const matchGames = detail.match_games ?? [];
+  const boarding = gameSideboarding(
+    detail.game.game_number,
+    matchGames.find((game) => game.game_id === detail.game.game_id)?.changes,
+    detail.deck_changes,
+  );
   const matchWins = matchGames.filter((game) => game.outcome === 'win').length;
   const matchLosses = matchGames.filter((game) => game.outcome === 'loss').length;
-  const matchOutcome = matchWins > matchLosses ? 'win' : matchLosses > matchWins ? 'loss' : 'split';
+  const match = matchResultText(matchGames.map(g=>g.outcome), detail.game.match_result);
+  const matchOutcome = match.result;
   const matchDurationSeconds = matchGames.reduce(
     (total, game) => total + (game.duration_seconds ?? 0),
     0,
@@ -935,15 +948,6 @@ export function GameDetailPage({
                 : ''}
               {(detail.game.game_number ?? 1) > 1 ? ` · Game ${detail.game.game_number}` : ''}
             </p>
-            {detail.sideboard_changes ? (
-              <p className="sideboard-changes">
-                Sideboarded:{' '}
-                {[
-                  ...detail.sideboard_changes.added.map((entry) => `+${entry}`),
-                  ...detail.sideboard_changes.removed.map((entry) => `−${entry}`),
-                ].join(' · ')}
-              </p>
-            ) : null}
             {detail.opponent.display_name ? (
               <p>
                 vs. <OpponentLink opponentName={detail.opponent.display_name} />
@@ -1010,10 +1014,10 @@ export function GameDetailPage({
         <div className="match-strip" aria-label="BO3 match overview">
           <div className="match-strip-head">
             <Badge tone={matchOutcome === 'win' ? 'win' : matchOutcome === 'loss' ? 'loss' : 'draw'}>
-              Match {matchOutcome === 'win' ? 'Win' : matchOutcome === 'loss' ? 'Loss' : 'Split'}
+              Match {matchOutcome === 'win' ? 'Win' : matchOutcome === 'loss' ? 'Loss' : matchOutcome === 'draw' ? 'Draw' : 'pending'}
             </Badge>
             <span className="match-strip-record">
-              {matchWins}–{matchLosses}
+              {match.note ?? `${matchWins}–${matchLosses}`}
             </span>
             <span className="match-strip-desc">
               BO{detail.game.best_of ?? 3}
@@ -1052,6 +1056,7 @@ export function GameDetailPage({
               );
             })}
           </div>
+          <MatchChanges games={matchGames} />
         </div>
       ) : null}
 
@@ -1211,7 +1216,7 @@ export function GameDetailPage({
       >
         <GameDeckStacks
           cards={detail.deck_cards ?? []}
-          changes={detail.deck_changes}
+          boarding={boarding}
           images={detail.deck_card_images ?? {}}
           mana={manaCosts}
           returnHash={gameRouteHash(detail.game.game_id, backHref)}
@@ -1334,11 +1339,13 @@ export function GameDetailPage({
 
       <Section
         id="game-notes"
-        title={secondOpinionShown ? 'AI Coach & Notes' : 'Notes & Reasons'}
+        title={secondOpinionShown ? 'AI Coach and Review' : 'Notes & Reasons'}
         description={
-          secondOpinionShown
+          secondOpinionShown && detail.game.best_of === 3
+            ? undefined
+            : secondOpinionShown
             ? "The AI Coach's read of this game, then your own. Reasons, notes and bookmarks count on the Review page."
-            : 'Your own notes for this game. Tags are comma-separated (e.g. misplay, flood, great game).'
+            : 'Reasons, notes and bookmarks count on the Review page.'
         }
       >
         <div className="coach-notes">

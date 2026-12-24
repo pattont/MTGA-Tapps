@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AiReviewEstimate, AiSideboardReply } from '../api';
-import type { SideboardDecklist } from '../sideboardApi';
+import { combinedPlan } from './combinedPlan';
+import { planNote } from './planNote';
+import type { SideboardDecklist, SideboardPlan } from '../sideboardApi';
 import {
   MAX_NOTE_LENGTH,
   cardsAfter,
@@ -9,6 +11,7 @@ import {
   planFromSuggestion,
   planMatches,
   sideboardCostText,
+  sideboardPreviewText,
   splitSummary,
   suggestedNote,
   suggestionDiff,
@@ -129,7 +132,7 @@ describe('the card’s lines', () => {
     const text = suggestionDiff(reply(), last);
     expect(text).toMatch(/^Compared with your game 2 on .+: both bring in 2 Duress and take out 2 Salt Vampire\./u);
     expect(text).toContain('You also brought in 1 Strategic Betrayal; this plan does not.');
-    expect(text).toContain('This plan also brings in 1 Torpor Orb.');
+    expect(text).toContain('This plan also brings in 1 Torpor Orb and takes out 1 Salt Vampire.');
     expect(suggestionDiff(reply(), null)).toBeNull();
     const same = { number: 3, date: null, in: [{ name: 'Duress', quantity: 2 }, { name: 'Torpor Orb', quantity: 1 }], out: [{ name: 'Salt Vampire', quantity: 3 }] };
     expect(suggestionDiff(reply(), same)).toBe('Compared with your game 3: the same swaps.');
@@ -139,7 +142,7 @@ describe('the card’s lines', () => {
     // The model said "high"; one match and two games are low whatever it says.
     expect(confidenceOf({ bo3_matches: 1, games: 2, cards_seen: 22 })).toEqual({
       level: 'low',
-      text: 'Low confidence: 1 match with this deck, 2 games against them, 22 cards of theirs seen',
+      text: '1 match with this deck, 2 games against them, 22 cards of theirs seen',
     });
     expect(confidenceOf({ bo3_matches: 3, games: 6, cards_seen: 30 }).level).toBe('medium');
     expect(confidenceOf({ bo3_matches: 0, games: 40, cards_seen: 90 }).level).toBe('medium');
@@ -199,18 +202,59 @@ function estimate(overrides: Partial<AiReviewEstimate> = {}): AiReviewEstimate {
 
 describe('sideboardCostText', () => {
   it('says what a click sends and costs', () => {
-    expect(sideboardCostText(estimate())).toEqual({
-      money: 'About 0.1¢',
-      detail: ' with gpt-6-luna: your deck, sideboard and their 22 cards seen, about 2,500 tokens, billed to your key.',
+    expect(sideboardCostText(estimate({ cost: { ...estimate().cost, at_most_usd: 0.009 } }))).toEqual({
+      money: 'About 0.1¢, at most 0.9¢',
+      billing: 'Billed to your key',
+      model: 'OpenAI · gpt-6-luna · ≈2,500 tokens',
     });
+    expect(sideboardPreviewText(estimate(), false)).toContain('22 opponent cards');
+    expect(sideboardPreviewText(estimate(), false)).not.toContain('saved plan note');
+    const reduced = estimate({ evidence: { ...estimate().evidence!, cards_sent: 10 } });
+    expect(sideboardPreviewText(reduced, true)).toContain('10 of 22 opponent cards, swaps, and saved plan note');
   });
 
   it('is free on a local model and says when no price is known', () => {
     const local = sideboardCostText(estimate({ local: true, model: 'qwen3-8b' }));
-    expect(local.money).toBe('Free, runs on this computer');
-    expect(local.detail).toContain('May take a few minutes.');
+    expect(local.money).toBe('Local provider · no hosted fee tracked');
+    expect(local.notice).toContain('May take a few minutes.');
     const unpriced = sideboardCostText(estimate({ cost: { ...estimate().cost, priced: false, about_usd: null } }));
-    expect(unpriced.money).toBe('About 2,500 tokens');
-    expect(unpriced.detail).toContain('No price found');
+    expect(unpriced.money).toContain('No price found');
+    expect(unpriced.model).toContain('≈2,500 tokens');
+    expect(unpriced.notice).toContain('spending limit');
+  });
+});
+
+
+describe('shared play and draw swaps', () => {
+  const play = reply({ summary: 'Take the initiative.' });
+  const draw = reply({
+    summary: 'Hold up interaction.',
+    in: [play.in[1], { ...play.in[0], why: 'Check for a fast start.' }],
+  });
+
+  it('matches by name and count, retaining distinct reasons in one list and one saved note', () => {
+    const base = reply({ on_play: play, on_draw: draw });
+    const merged = combinedPlan(base)!;
+    expect(merged.includesBase).toBe(true);
+    expect(merged.shared.in[0].why).toContain('Takes their tricks.');
+    expect(merged.shared.in[0].why).toContain('Draw — Check for a fast start.');
+    expect(merged.shared.out[0].why).toBe('Trades badly.');
+    const draft = draftFromSuggestion(base, DECKLIST, '2026-12-01');
+    expect(draft.note.match(/2 Duress/gu)).toHaveLength(1);
+    expect(draft.note).toContain('Play — Take the initiative.');
+    expect(draft.note).toContain('Draw — Hold up interaction.');
+    const parsed = planNote({ note: draft.note, cards_in: draft.in, cards_out: draft.out } as SideboardPlan);
+    expect(parsed?.variants).toMatchObject([{ orders: ['Play', 'Draw'], matches: true }]);
+    expect(play.in[0].why).toBe('Takes their tricks.');
+  });
+
+  it('keeps differing, partial or invalid lists separate', () => {
+    for (const other of [
+      undefined, { ...draw, dropped: ['bad card'] }, { ...draw, out_total: 2 },
+      { ...draw, in: [{ ...draw.in[0], count: 2 }, { ...draw.in[1], count: 1 }] },
+      { ...draw, out: [{ ...draw.out[0], card: 'Forest' }] },
+    ]) {
+      expect(combinedPlan(reply({ on_play: play, on_draw: other }))).toBeNull();
+    }
   });
 });

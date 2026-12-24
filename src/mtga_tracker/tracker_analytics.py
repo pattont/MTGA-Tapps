@@ -2044,28 +2044,33 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         raw_format = getattr(self.game_state, "format_str", None)
 
         def _worker() -> None:
-            requests: list = []
-            try:
-                # Colors tell the model which colors it may name, and the
-                # format's deck types what it may call the deck; both looked
-                # up here, off the tracking thread (Arena's DB may be queried,
-                # the deck-names file read).
-                archetype = identify_deck(
-                    card_names,
-                    self._card_colors_by_name(events),
-                    _deck_ai_types(raw_format),
-                    on_usage=requests.append,
-                )
-            except Exception:
-                archetype = None
-            try:
-                if archetype:
-                    _store_archetype(archetype)
-            finally:
-                # The usage log comes after the name, on this same thread, so
-                # a slow or failing write never costs or delays the name.
-                for completion in requests:
-                    _log_deck_ai_usage(db_path, completion)
+            from . import ai_usage, deck_llm
+
+            with deck_llm.request_slot(deck_llm._get_provider()) as local:
+                if ai_usage.spending_pause(db_path, local=local):
+                    return
+                requests: list = []
+                try:
+                    # Colors tell the model which colors it may name, and the
+                    # format's deck types what it may call the deck; both looked
+                    # up here, off the tracking thread (Arena's DB may be queried,
+                    # the deck-names file read).
+                    archetype = identify_deck(
+                        card_names,
+                        self._card_colors_by_name(events),
+                        _deck_ai_types(raw_format),
+                        on_usage=requests.append,
+                    )
+                except Exception:
+                    archetype = None
+                try:
+                    if archetype:
+                        _store_archetype(archetype)
+                finally:
+                    # The usage log comes after the name, on this same thread, so
+                    # a slow or failing write never costs or delays the name.
+                    for completion in requests:
+                        _log_deck_ai_usage(db_path, completion)
 
         def _store_archetype(archetype: str) -> None:
             cache[game_id] = archetype

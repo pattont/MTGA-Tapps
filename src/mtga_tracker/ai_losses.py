@@ -121,7 +121,7 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 
 
 def scoped_games(
-    conn: sqlite3.Connection, db_path: Path, deck: str, opponent: Any
+    conn: sqlite3.Connection, db_path: Path, deck: str, opponent: Any, filters=None
 ) -> Dict[str, Any]:
     """The deck's games in scope: ``{games, wins, losses, loss_ids}`` with the
     losses newest first. Against one opponent deck only constructed games
@@ -130,6 +130,20 @@ def scoped_games(
     from .dashboard import _games_filter, _matchup_scopes
 
     where, params = _games_filter(deck, None, None, None, None, db_path=Path(db_path))
+    from .ai_comparison import latest_games
+
+    filters = filters or {}
+    latest = latest_games(conn, where, params) if filters.get("latest") else None
+    if filters:
+        where, params = _games_filter(
+            deck,
+            filters.get("format"),
+            filters.get("days"),
+            filters.get("since"),
+            filters.get("until"),
+            db_path=Path(db_path),
+        )
+    win_ids = []
     group, names = asked(opponent)
     constructed_only = bool(group or names)
     scopes = [(where, params)]
@@ -159,12 +173,17 @@ def scoped_games(
             """,
             scope_params,
         ):
-            if game_id in seen or not keeps(raw_format):
+            if (
+                game_id in seen
+                or not keeps(raw_format)
+                or (latest is not None and game_id not in latest)
+            ):
                 continue
             seen.add(game_id)
             games += 1
             if outcome == "win":
                 wins += 1
+                win_ids.append((str(started or ""), str(game_id)))
             elif outcome == "loss":
                 losses.append((str(started or ""), str(game_id)))
     losses.sort(reverse=True)
@@ -172,6 +191,7 @@ def scoped_games(
         "games": games,
         "wins": wins,
         "losses": len(losses),
+        "win_ids": [g for _, g in sorted(win_ids, reverse=True)],
         "loss_ids": [game_id for _started, game_id in losses],
     }
 
@@ -180,6 +200,7 @@ def loss_rows(
     conn: sqlite3.Connection,
     game_ids: Sequence[str],
     names: Optional[Dict[str, Tuple[List[str], List[str]]]] = None,
+    outcome="loss",
 ) -> List[Dict[str, Any]]:
     """The deck report's loss rows for these games, in their order (names
     hidden, as the report's default does)."""
@@ -188,7 +209,9 @@ def loss_rows(
 
     found: Dict[str, Dict[str, Any]] = {}
     for marks, chunk in _in_chunks(list(game_ids)):
-        for row in _loss_rows(conn, f"g.id IN ({marks})", list(chunk), True, names):
+        for row in _loss_rows(
+            conn, f"g.id IN ({marks})", list(chunk), True, names, outcome=outcome
+        ):
             found[row["game_id"]] = row
     return [found[game_id] for game_id in game_ids if game_id in found]
 
@@ -315,7 +338,7 @@ def newest_list_curve(conn: sqlite3.Connection, db_path: Path, deck: str) -> Opt
     )
 
 
-def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, Any]:
+def losses_facts(db_path: Path, deck: str, opponent: Any, n: int, filters=None) -> Dict[str, Any]:
     """Everything the prompt is made of. Raises ``TooFewLosses`` under
     ``MIN_LOSSES`` losses in scope and LookupError for an opponent group
     with no name among the deck's games."""
@@ -327,7 +350,7 @@ def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, A
         raise ValueError(f"n must be one of {', '.join(str(c) for c in LOSS_COUNTS)}")
     conn = _connect(db_path)
     try:
-        scope = scoped_games(conn, db_path, deck, opponent)
+        scope = scoped_games(conn, db_path, deck, opponent, filters)
         if scope["losses"] < MIN_LOSSES:
             raise TooFewLosses(
                 f"A losses review needs {MIN_LOSSES} losses; there "
@@ -336,6 +359,9 @@ def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, A
         ids = scope["loss_ids"][:count]
         names: Dict[str, Tuple[List[str], List[str]]] = {}
         rows = loss_rows(conn, ids, names)
+        from .ai_comparison import compare
+
+        metrics, excluded = compare(conn, rows, scope["win_ids"][: len(ids)])
         cards, events = _cards_and_events(conn, [row["game_id"] for row in rows])
         curve = newest_list_curve(conn, db_path, deck)
     finally:
@@ -389,6 +415,9 @@ def losses_facts(db_path: Path, deck: str, opponent: Any, n: int) -> Dict[str, A
         "opponent_names": list(opponents),
         "player_names": list(players),
         "curve": curve,
+        "metrics": metrics,
+        "excluded": excluded,
+        "filters": filters or {},
     }
 
 
@@ -445,6 +474,12 @@ def _loss_block(index: int, row: Dict[str, Any], free: Dict[str, Any], level: in
     else:
         head = f"Game {letter(index)} ({date}, {fmt}) vs {opp}" + (f" [{colors}]" if colors else "")
     lines = [head]
+    if row.get("limited"):
+        lines.append("Short or missing record. Exclude from patterns.")
+    if row.get("kept") and level < 2:
+        lines.append("Kept: " + ", ".join(map(_plain, row["kept"])))
+    if row.get("development"):
+        lines.append(", ".join(row["development"]))
     if mine:
         lines.append(f"Your commander: {' / '.join(mine)}.")
     lines += [
@@ -508,11 +543,16 @@ def build_losses_prompt(
     chars_per_token: float,
     max_tokens: int,
     level: Optional[int] = None,
+    include_notes=True,
+    filters=None,
 ) -> Prompt:
     """The prompt for the newest ``n`` losses with ``deck`` (against every
     opponent when ``opponent`` is None), cut until it fits ``budget_tokens``;
     ``level`` builds that cut level only."""
-    facts = losses_facts(db_path, deck, opponent, n)
+    facts = losses_facts(db_path, deck, opponent, n, filters)
+    if not include_notes:
+        for row in facts["losses"]:
+            row.update(note="", tags=[])
     return losses_prompt_from_facts(
         facts,
         budget_tokens=budget_tokens,
@@ -578,6 +618,14 @@ def losses_prompt_from_facts(
         f"The {sent} most recent loss{'es' if sent != 1 else ''} of {facts['losses_total']}, "
         "newest first. Opponent deck names come from the tracker and may be wrong."
     )
+    if facts.get("metrics"):
+        header.append(
+            "Comparison with up to the same number of newest wins in scope. Excludes quick games and missing evidence per measure."
+        )
+        for key, m in facts["metrics"].items():
+            header.append(
+                f"{key} {m['label']}: losses {m['loss'][0]}/{m['loss'][1]} ({','.join(m['letters']) or 'none'}), wins {m['win'][0]}/{m['win'][1]}."
+            )
     if any(row.get("commanders") or row.get("opponent_commanders") for row in facts["losses"]):
         header.append(BRAWL_NOTE)
     game_ids = [row["game_id"] for row in facts["losses"]]
@@ -607,6 +655,9 @@ def losses_prompt_from_facts(
                 ),
                 "n": facts["n"],
                 "game_ids": game_ids,
+                "metrics": facts.get("metrics"),
+                "excluded": facts.get("excluded", []),
+                "filters": facts.get("filters", {}),
                 "losses_sent": sent,
                 "losses_total": facts["losses_total"],
                 "games": facts["games"],

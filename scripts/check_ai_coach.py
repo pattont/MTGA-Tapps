@@ -36,8 +36,10 @@ def example(folder, kind, overrides):
         use_card_db(overrides, folder / "Raw")
         game = load_replay_fixture(db, fixtures.RECORDED)
         return db, {"kind": kind, "game_id": game}
-    if kind == "sideboard":
+    if kind in ("sideboard", "match"):
         db = fixtures._sideboard_db(folder, overrides)
+        if kind == "match":
+            return db, {"kind": kind, "game_id": "m1-2"}
         return db, {"kind": kind, "deck": fixtures.SIDEBOARD_DECK, "group": "Lifegain"}
     db = fixtures._losses_db(folder, overrides)
     return db, {"kind": kind, "deck": fixtures.LOSSES_DECK, "n": 10}

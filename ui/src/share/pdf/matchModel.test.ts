@@ -14,6 +14,23 @@ function inputs(match = bo3Match(), changes: { unreadable?: string; reviews?: Re
 const hidden = { theme: 'light' as const, hideOpponentName: true };
 
 describe('the whole-match report model', () => {
+  it('prints one set of shared swaps with both explanations and the checked callout', () => {
+    const review = savedReview({ kind: 'match' });
+    const swaps = {
+      summary: 'Protect the lead.', in_total: 1, out_total: 1, on_play_vs_draw: null, watch_for: [], confidence: null,
+      in: [{ card: 'Negate', count: 1, why: 'Protect the board.' }],
+      out: [{ card: 'Opt', count: 1, why: 'Trim a cantrip.' }],
+    };
+    review.reply!.plan = { ...swaps, summary: 'Use counters.', on_play: swaps, on_draw: { ...swaps, summary: 'Catch up.' } };
+    review.reply!.moments = [{ ...review.reply!.moments[0], game: 2, assessment: 'good', highlight: true }];
+    const model = buildMatchReportModel(inputs(), 'game-2', { ...hidden, matchReview: review });
+    const text = model.matchReview?.text?.join(' ');
+    expect(text?.match(/Negate/gu)).toHaveLength(1);
+    expect(text).toContain('Protect the lead.');
+    expect(text).toContain('Catch up.');
+    expect(text).toContain('Best decision');
+  });
+
   it('sums the match up and holds every game’s own report, in game order', () => {
     const review = savedReview({ game_id: 'game-2' });
     const m = buildMatchReportModel(inputs(bo3Match(), { reviews: { 'game-2': review } }), 'game-2', hidden);
