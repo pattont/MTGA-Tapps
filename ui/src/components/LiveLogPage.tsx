@@ -1,6 +1,6 @@
 import { frozenScoreboard, mergeEvents } from '../liveFeed';
-import { LiveBookmarks } from './LiveBookmarks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { timelineEnding } from '../timelineActions';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   fetchLiveStatus,
   reopenGameReview,
@@ -9,11 +9,14 @@ import {
   type LiveNow,
   type LivePayload,
 } from '../api';
-import { formatDuration, outcomeLabel, outcomeShortLabel, outcomeTone, rankText, shortFormatLabel } from '../format';
+import { formatDuration, formatTurnDuration, outcomeLabel, outcomeShortLabel, outcomeTone, rankText, shortFormatLabel } from '../format';
 import { Badge } from './Badge';
 import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 import { DeckLink } from './DeckLink';
+import { useNow } from '../stream/useNow';
+import { usePageVisible } from '../usePageVisible';
+import { LiveBookmarks } from './LiveBookmarks';
 import { LiveLandMeter } from './LiveLandMeter';
 import { LiveOpponentCards } from './LiveOpponentCards';
 import { LiveTodayPanel } from './LiveTodayPanel';
@@ -21,7 +24,6 @@ import { deckGuessLine, matchScoreText } from '../liveScoreboard';
 import { NO_GAMES_TEXT, todayGames } from '../liveToday';
 import { ReplayLink } from './ReplayLink';
 import { TimelineList } from './TimelineList';
-import { timelineEnding } from '../timelineActions';
 import { gameRouteHash, gamesRouteHash } from '../routes';
 import { useCommanderArt } from '../commanderArt';
 import { onBookmarksChanged } from '../bookmarksApi';
@@ -31,17 +33,19 @@ import { onBookmarksChanged } from '../bookmarksApi';
    pauses entirely while the tab is hidden. Much lower than this buys
    nothing — Arena flushes its log in bursts anyway. */
 const POLL_MS = 500;
+const IDLE_POLL_MS = 2000;
+// Keep the faster cadence while the last events, result and review action arrive.
+const RESULT_GRACE_MS = 3000;
 const MAX_FEED_ROWS = 600;
 
-function gameClock(startedAt: string | null, nowMs: number): string | null {
-  if (!startedAt) {
-    return null;
-  }
+/** Tick only this text, independently of the feed and card lists. */
+function LiveClock({ startedAt, turn = false }: { startedAt: string; turn?: boolean }) {
+  const visible = usePageVisible();
+  const nowMs = useNow(visible);
   const started = Date.parse(startedAt);
-  if (Number.isNaN(started)) {
-    return null;
-  }
-  return formatDuration(Math.max(0, Math.floor((nowMs - started) / 1000)));
+  if (Number.isNaN(started)) return null;
+  const elapsed = Math.max(0, Math.floor((nowMs - started) / 1000));
+  return (turn ? ' · ' : '') + formatTurnDuration(elapsed);
 }
 
 function recordText(wins: number, losses: number): string {
@@ -130,41 +134,40 @@ function ReviewGameButton({ gameId }: { gameId: string }) {
   );
 }
 
+function ResultBar({ game, reviewGameId }: { game: LiveGameRow; reviewGameId?: string }) {
+  const details = [
+    timelineEnding(game.outcome_reason, game.outcome) ?? game.outcome_reason,
+    game.total_turns != null && `${game.total_turns} ${game.total_turns === 1 ? 'turn' : 'turns'}`,
+    game.duration_seconds != null && formatTurnDuration(game.duration_seconds),
+  ].filter(Boolean).join(' · ');
+  return (
+    <div className={`live-scoreboard-meta live-result live-result-${outcomeTone(game.outcome)}`}>
+      <strong>{outcomeLabel(game.outcome)}</strong>
+      <span className="live-result-detail">{details}</span>
+      <div className="live-result-actions">
+        {reviewGameId === game.id && <ReviewGameButton key={game.id} gameId={game.id} />}
+        <ReplayLink availability={game.replay} gameId={game.id} returnHash="#/live" variant="button" />
+      </div>
+    </div>
+  );
+}
+
 function Scoreboard({
   now,
-  clockMs,
   waiting,
-  previousOutcome = null,
-  previousReason = null,
-  previousGame = null,
+  previousGame,
   reviewGameId,
 }: {
   now: LiveNow;
-  clockMs: number;
-  /** Game over: keep showing the final scoreboard, flagged as waiting. */
   waiting: boolean;
-  /** Outcome of the finished game shown while waiting ('win' | 'loss' | 'draw'). */
-  previousOutcome?: string | null;
-  /** How that game ended (e.g. "Opponent conceded"). */
-  previousReason?: string | null;
   /** The finished game's persisted row (absent for untracked games), for its replay link. */
   previousGame?: LiveGameRow | null;
   reviewGameId?: string;
 }) {
-  const previousEnding = timelineEnding(previousReason, previousOutcome);
   const isBrawl = now.player_commanders.length > 0 || now.opponent_commanders.length > 0;
-  const clock = waiting ? null : gameClock(now.game_started_at, clockMs);
-  // Time spent on the current turn, ticking off the same clock as the game
-  // timer; resets whenever the tracker stamps a new turn_started_at.
-  const turnTimer = waiting ? null : gameClock(now.turn_started_at ?? null, clockMs);
-  const turnChip =
-    now.turn_number && now.active_role
-      ? `Turn ${now.turn_number} — ${now.active_role === 'player' ? 'You' : 'Opponent'}${
-          turnTimer ? ` · ${turnTimer}` : ''
-        }`
-      : now.turn_number
-        ? `Turn ${now.turn_number}${turnTimer ? ` · ${turnTimer}` : ''}`
-        : 'Starting up…';
+  const turnChip = now.turn_number
+    ? `Turn ${now.turn_number}${now.active_role ? ` — ${now.active_role === 'player' ? 'You' : 'Opponent'}` : ''}`
+    : 'Starting up…';
   const expected = expectedLands(now);
   const matchScore = matchScoreText(now);
   const deckGuess = now.opponent_deck ? null : deckGuessLine(now);
@@ -183,35 +186,14 @@ function Scoreboard({
             ) : null}
           </span>
         ) : null}
-        {waiting ? (
-          <>
-            <span
-              className={`live-chip live-chip-previous${
-                previousOutcome ? ` live-chip-previous-${previousOutcome}` : ''
-              }`}
-            >
-              Previous Game{previousOutcome ? ` — ${outcomeLabel(previousOutcome)}` : ''}
-              {previousEnding ? ` · ${previousEnding}` : ''}
-            </span>
-            {reviewGameId && reviewGameId === previousGame?.id ? (
-              <ReviewGameButton key={reviewGameId} gameId={reviewGameId} />
-            ) : null}
-            {previousGame ? (
-              <ReplayLink
-                availability={previousGame.replay}
-                gameId={previousGame.id}
-                returnHash="#/live"
-                variant="button"
-              />
-            ) : null}
-          </>
-        ) : (
+        {!waiting && (
           <span
             className={
               now.active_role === 'opponent' ? 'live-chip live-chip-turn live-chip-pulse' : 'live-chip live-chip-turn'
             }
           >
             {turnChip}
+            {now.turn_number && now.turn_started_at ? <LiveClock startedAt={now.turn_started_at} turn /> : null}
           </span>
         )}
         <span className="live-chips-right">
@@ -224,6 +206,8 @@ function Scoreboard({
           ) : null}
         </span>
       </div>
+
+      {waiting && previousGame && <ResultBar game={previousGame} reviewGameId={reviewGameId} />}
 
       <div className="live-versus">
         <div className="live-side">
@@ -341,7 +325,9 @@ function Scoreboard({
             <span className="live-scoreboard-footnote">{now.deck_name}</span>
           ) : null}
         </span>
-        {clock ? <span className="live-scoreboard-clock">{clock}</span> : null}
+        {!waiting && now.game_started_at && (
+          <span className="live-scoreboard-clock"><LiveClock startedAt={now.game_started_at} /></span>
+        )}
       </div>
     </div>
   );
@@ -378,10 +364,21 @@ function GamesList({ games, emptyText }: { games: LiveGameRow[]; emptyText: stri
             </Badge>
             <span className="live-game-main">
               <span className="live-game-deck-line">
-                <span className="live-game-deck">{game.deck_name ?? '(unknown deck)'}</span>
+                <span className="live-game-deck" title={game.deck_name ?? undefined}>{game.deck_name ?? '(unknown deck)'}</span>
                 <TurnOrderTag wentFirst={game.went_first} />
               </span>
+              {game.opponent_deck && (
+                <span className="live-game-matchup" title={game.opponent_deck}>
+                  <ColorPips colors={game.opponent_colors} size={13} />
+                  <span>{game.opponent_deck}</span>
+                </span>
+              )}
               <span className="live-game-meta">
+                {game.started_at && (
+                  <span className="live-game-time">
+                    {new Date(game.started_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </span>
+                )}
                 {[
                   game.opponent_name ? `vs ${game.opponent_name}` : null,
                   game.total_turns ? `${game.total_turns} turns` : null,
@@ -390,11 +387,6 @@ function GamesList({ games, emptyText }: { games: LiveGameRow[]; emptyText: stri
                   .filter(Boolean)
                   .join(' · ')}
               </span>
-            </span>
-            <span className="live-game-time">
-              {game.started_at
-                ? new Date(game.started_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-                : ''}
             </span>
           </a>
           <ReplayLink availability={game.replay} gameId={game.id} returnHash="#/live" variant="icon" />
@@ -409,43 +401,41 @@ export function LiveLogPage() {
   // The last in-game snapshot: kept on screen between games so players can
   // study the final board state while they queue.
   const [lastGameNow, setLastGameNow] = useState<LiveNow | null>(null);
-  const [{events, clipped}, setFeed] = useState<{events: LiveEventRow[]; clipped: boolean}>({events: [], clipped: false});
-  const [error, setError] = useState<string | null>(null);
-  const [following, setFollowing] = useState(true);
-  const [clockMs, setClockMs] = useState(() => Date.now());
-  const seqRef = useRef(0);
-  const playing = useRef(false);
+  const [{ events, clipped }, setFeed] = useState<{ events: LiveEventRow[]; clipped: boolean }>({
+    events: [], clipped: false,
+  });
+  const wasPlaying = useRef(false);
   const refresh = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pausedAt, setPausedAt] = useState<number | null>(null);
+  const [dayClock, setDayClock] = useState(() => Date.now());
+  const visible = usePageVisible();
+  const lastSnapshot = useRef('');
+  const fastUntil = useRef(0);
+  const seqRef = useRef(0);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const gameKeyRef = useRef<string | null>(null);
   const bookmarkEpoch = useRef(0);
   useEffect(() => onBookmarksChanged(() => { bookmarkEpoch.current += 1; }), []);
 
-  const poll = useCallback(async () => {
+  const poll = useCallback(async (signal: AbortSignal) => {
     try {
       const epoch = bookmarkEpoch.current;
       const since = refresh.current ? 0 : seqRef.current;
-      refresh.current = false;
-      const next = await fetchLiveStatus(since);
-      // Target names and seat attribution can be corrected beyond the patch tail.
-      // Re-read once on game end, and once when a hidden tab returns.
-      if (playing.current && next.now?.last_game_frozen && since) refresh.current = true;
-      playing.current = Boolean(next.now?.in_game);
+      const next = await fetchLiveStatus(since, signal);
+      if (signal.aborted) return;
+      // Re-read older target and actor corrections once on game end.
+      refresh.current = Boolean(since && wasPlaying.current && next.now?.last_game_frozen);
+      wasPlaying.current = Boolean(next.now?.in_game);
+      const received = Date.now();
+      if (next.tracker.state === 'live') fastUntil.current = received + RESULT_GRACE_MS;
       seqRef.current = next.seq;
-      setPayload((previous) => {
-        // A poll already in flight when a bookmark write completed may have
-        // read its old list. Keep the current list until the next poll.
-        if (epoch !== bookmarkEpoch.current && next.now && previous?.now?.game_id === next.now.game_id) {
-          return { ...next, now: { ...next.now, bookmarks: previous.now.bookmarks } };
-        }
-        return next;
-      });
       setError(null);
       // A new game clears the previous one — the finished game lives in the
       // rail's game list; the feed is the current game only.
       const gameKey = next.now?.game_id ?? null;
       const isNewGame = gameKey !== null && gameKey !== gameKeyRef.current;
-      if (isNewGame) setFollowing(true);
+      if (isNewGame) setPausedAt(null);
       if (gameKey !== null) {
         gameKeyRef.current = gameKey;
       } else if (gameKeyRef.current !== null && next.tracker.state !== 'offline') {
@@ -455,99 +445,106 @@ export function LiveLogPage() {
         gameKeyRef.current = null;
         setLastGameNow(null);
         setFeed({ events: [], clipped: false });
+        setPausedAt(null);
       }
-      if (next.now?.in_game) {
-        setLastGameNow(next.now);
-      } else if (next.now) {
-        // Game over: the frozen scoreboard keeps the last in-game snapshot,
-        // but the endgame log lines land after that snapshot — fold in the
-        // final life totals and the persisted deck colors as they arrive.
-        const after = next.now;
-        setLastGameNow(previous => frozenScoreboard(previous, after, next.events));
-      }
+      // The server repeats a short tail for corrections even when the sequence
+      // doesn't advance. Merge it independently of the scoreboard snapshot.
       if (isNewGame || next.events.length > 0) {
         setFeed((current) => {
           const base = isNewGame || !since ? next.events : mergeEvents(current.events, next.events);
-          if (base === current.events) {
-            return current;
-          }
-          return { events: base.length > MAX_FEED_ROWS ? base.slice(-MAX_FEED_ROWS) : base,
-            clipped: (!isNewGame && current.clipped) || base.length > MAX_FEED_ROWS };
+          if (base === current.events) return current;
+          return {
+            events: base.length > MAX_FEED_ROWS ? base.slice(-MAX_FEED_ROWS) : base,
+            clipped: (!isNewGame && since > 0 && current.clipped) || base.length > MAX_FEED_ROWS,
+          };
         });
       }
+      const tail = next.now?.in_game ? null : [...next.events].reverse()
+        .find(row => row.player_life !== null || row.opponent_life !== null);
+      // Ignore heartbeat timestamps, but never skip a correction, a bookmark
+      // response, or the midnight rollover just because the feed is quiet.
+      const snapshot = JSON.stringify([
+        next.tracker.state, next.tracker.session_id, next.now, next.today, next.games,
+        next.review_game_id, tail?.player_life, tail?.opponent_life, epoch, new Date(received).toDateString(),
+      ]);
+      if (snapshot === lastSnapshot.current) return;
+      lastSnapshot.current = snapshot;
+      setDayClock(received);
+      const staleBookmarks = epoch !== bookmarkEpoch.current;
+      setPayload(previous => {
+        if (staleBookmarks && next.now && previous?.now?.game_id === next.now.game_id) {
+          return { ...next, now: { ...next.now, bookmarks: previous.now.bookmarks } };
+        }
+        return next;
+      });
+      if (next.now?.in_game) {
+        setLastGameNow(next.now);
+      } else if (next.now) {
+        const after = next.now;
+        setLastGameNow(previous => frozenScoreboard(previous, after, next.events));
+      }
     } catch (exc: unknown) {
+      if (signal.aborted) return;
       setError(exc instanceof Error ? exc.message : 'Live feed unavailable');
     }
   }, []);
 
   useEffect(() => {
-    let timer: number | null = null;
-    let cancelled = false;
-
-    async function tick() {
-      if (!cancelled && !document.hidden) {
-        await poll();
-      }
-      if (!cancelled) {
-        timer = window.setTimeout(() => void tick(), POLL_MS);
-      }
-    }
-
-    const onVisibility = () => { if (!document.hidden) refresh.current = true; };
-    document.addEventListener('visibilitychange', onVisibility);
-    void tick();
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      cancelled = true;
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-    };
-  }, [poll]);
-
-  // A ticking clock for the game timer without waiting on polls.
-  useEffect(() => {
-    const id = window.setInterval(() => setClockMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  // Auto-follow the feed unless the user scrolled up.
-  useEffect(() => {
-    const feed = feedRef.current;
-    if (feed && following) {
-      feed.scrollTop = feed.scrollHeight;
-    }
-  }, [events, following]);
-
-  const onFeedScroll = useCallback(() => {
-    const feed = feedRef.current;
-    if (!feed) {
+    if (!visible) {
+      refresh.current = true;
       return;
     }
-    const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
-    setFollowing(atBottom);
-  }, []);
+    let timer: number | undefined;
+    const controller = new AbortController();
+    async function tick() {
+      await poll(controller.signal);
+      if (!controller.signal.aborted) {
+        timer = window.setTimeout(tick, Date.now() < fastUntil.current ? POLL_MS : IDLE_POLL_MS);
+      }
+    }
+    void tick();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [poll, visible]);
 
   const state = payload?.tracker.state ?? 'offline';
   const now = payload?.now ?? null;
   const lastGame = payload?.games[0] ?? null;
   // The game on the scoreboard: the live one, or between games the last one.
   const shownNow = state === 'live' && now?.in_game ? now : state !== 'offline' ? lastGameNow : null;
-  // The finished game the feed is still showing (it persists the moment the
-  // match ends) — drives the /game-style end-of-game banner under the feed.
   const endedGame =
     state !== 'offline' && now && !now.in_game && now.game_id
       ? (payload?.games.find((game) => game.id === now.game_id) ?? null)
       : null;
 
-  const ending = timelineEnding(endedGame?.outcome_reason, endedGame?.outcome);
+  const playing = state === 'live' && !!now?.in_game;
+  const lastId = events.at(-1)?.id ?? 0;
+  const unread = pausedAt === null ? 0 : events.filter(row => row.id > pausedAt && row.event_type !== 'turn').length;
+  // The result can arrive one refresh after the final event and resize the feed.
+  useLayoutEffect(() => {
+    const feed = feedRef.current;
+    if (feed && pausedAt === null) feed.scrollTop = feed.scrollHeight;
+  }, [events, pausedAt, playing, endedGame?.id]);
+
+  const onFeedScroll = () => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+    setPausedAt(previous => atBottom ? null : previous ?? lastId);
+  };
+
+  const opponentCards = shownNow && (
+    <LiveOpponentCards key={`cards-${shownNow.game_id}-${playing}`} now={shownNow} cards={shownNow.opponent_seen ?? []} />
+  );
 
   return (
     <div className="live-layout">
       <div className="live-main">
         <section className="dashboard-section" id="live-scoreboard">
           {state === 'live' && now?.in_game ? (
-            <Scoreboard clockMs={clockMs} now={now} waiting={false} />
+            <Scoreboard now={now} waiting={false} />
           ) : state === 'offline' ? (
             <div className="live-waiting">
               <p className="live-waiting-title">Tracker is not running</p>
@@ -560,18 +557,10 @@ export function LiveLogPage() {
             // Between games: the previous game's final scoreboard stays up,
             // flagged as waiting, so a break doesn't blank the page.
             <Scoreboard
-              clockMs={clockMs}
               now={lastGameNow}
               waiting
               reviewGameId={payload?.review_game_id}
-              previousOutcome={
-                payload?.games.find((game) => game.id === lastGameNow.game_id)?.outcome ?? null
-              }
-              previousReason={
-                payload?.games.find((game) => game.id === lastGameNow.game_id)?.outcome_reason ??
-                null
-              }
-              previousGame={payload?.games.find((game) => game.id === lastGameNow.game_id) ?? null}
+              previousGame={endedGame}
             />
           ) : (
             <div className="live-waiting">
@@ -595,16 +584,17 @@ export function LiveLogPage() {
         <section className="dashboard-section live-feed-section" id="live-feed">
           <div className="section-heading">
             <h3>Live Feed</h3>
-            {state !== 'offline' && !now?.in_game && events.length > 0 ? (
-              <span className="live-chip live-chip-turn">
-                <span aria-hidden="true" className="live-pulse-dot" /> Waiting for next match…
-              </span>
-            ) : null}
           </div>
           <div className="live-feed-wrap">
             {/* The exact same Timeline the /game page renders, live. */}
             <div className="live-feed" ref={feedRef} onScroll={onFeedScroll}>
-              {clipped && events.length ? <p className="timeline-capture">Showing the latest {MAX_FEED_ROWS} events. {endedGame ? <a href={gameRouteHash(endedGame.id, '#/live', 'game-timeline')}>Full timeline</a> : 'Full timeline available after the game.'}</p> : null}
+              {clipped && events.length > 0 && (
+                <p className="timeline-capture">
+                  Showing the latest {MAX_FEED_ROWS} events. {endedGame
+                    ? <a href={gameRouteHash(endedGame.id, '#/live', 'game-timeline')}>Full timeline</a>
+                    : 'Full timeline available after the game.'}
+                </p>
+              )}
               <TimelineList
                 key={now?.game_id ?? 'idle'}
                 capture={now?.capture}
@@ -637,59 +627,30 @@ export function LiveLogPage() {
                   </p>
                 ) : undefined}
               />
-              {/* Same closing banner the /game timeline shows, once the
-                  finished game has persisted. */}
-              {endedGame && events.length > 0 ? (
-                <div className={`timeline-end timeline-end-${endedGame.outcome ?? 'unknown'}`}>
-                  <strong>
-                    Game ended —{' '}
-                    {endedGame.outcome === 'win'
-                      ? 'You won'
-                      : endedGame.outcome === 'loss'
-                        ? 'You lost'
-                        : endedGame.outcome === 'draw'
-                          ? 'Draw'
-                          : 'Result unknown'}
-                  </strong>
-                  {ending ? <span>{ending}</span> : null}
-                  <span>
-                    {endedGame.duration_seconds ? `${formatDuration(endedGame.duration_seconds)} · ` : ''}
-                    {endedGame.total_turns ?? '?'} turns
-                  </span>
-                  <ReplayLink
-                    availability={endedGame.replay}
-                    gameId={endedGame.id}
-                    returnHash="#/live"
-                    variant="button"
-                  />
-                </div>
-              ) : null}
+              {endedGame && !shownNow && <ResultBar game={endedGame} reviewGameId={payload?.review_game_id} />}
             </div>
-            {!following && events.length > 0 ? (
+            {pausedAt !== null && events.length > 0 ? (
               <button
                 className="live-jump"
                 type="button"
                 onClick={() => {
-                  setFollowing(true);
+                  setPausedAt(null);
                   const feed = feedRef.current;
                   if (feed) {
                     feed.scrollTop = feed.scrollHeight;
                   }
                 }}
               >
-                ↓ Jump to latest
+                ↓ Jump to latest{unread ? ` · ${unread} new` : ''}
               </button>
             ) : null}
           </div>
         </section>
       </div>
 
-      <div className="live-rail" id="live-today">
-        <LiveTodayPanel payload={payload} nowMs={clockMs} />
-        {shownNow && (shownNow.opponent_seen?.length ?? 0) > 0 ? (
-          <LiveOpponentCards cards={shownNow.opponent_seen ?? []} />
-        ) : null}
-
+      <div className={playing ? 'live-rail is-playing' : 'live-rail'} id="live-today">
+        <LiveTodayPanel key={playing ? `today-${now?.game_id}` : 'idle'} compact={playing} payload={payload} nowMs={dayClock} />
+        {playing && opponentCards}
         {/* The games the Today box counts. */}
         <section className="dashboard-section live-games-section">
           <div className="section-heading">
@@ -698,8 +659,9 @@ export function LiveLogPage() {
               All games →
             </a>
           </div>
-          <GamesList games={todayGames(payload, clockMs)} emptyText={NO_GAMES_TEXT} />
+          <GamesList games={todayGames(payload, dayClock)} emptyText={NO_GAMES_TEXT} />
         </section>
+        {!playing && opponentCards}
       </div>
     </div>
   );

@@ -173,7 +173,7 @@ for log-header paths, overrides and missing-card behavior.
 
 The tracker publishes buffered console lines, the live status snapshot and
 the event rows in a message transaction. An insert failure prioritizes
-printed history. Migration 55 adds optional capture counts on games and
+printed history. Migration 56 adds optional capture counts on games and
 live status. These distinguish missing Arena detail, incomplete input, retries,
 dropped facts and storage errors. Live-only games explain their exclusion.
 A game without counters has no known issue flag. Arena can still omit facts.
@@ -191,7 +191,7 @@ damage, power/toughness and shuffles and expands repeated actions. Search
 and type filters can reach additional rows. Turn life and timing use the
 whole available turn. Only faces known by the time of the action may be shown.
 
-Migration 55 corrects combat roles and recovers defense and loss counts on
+Migration 56 corrects combat roles and recovers defense and loss counts on
 recorded v1–3 games with ending and usable combat evidence. Event IDs and
 printed history stay in place. Readers exclude unsupported zeros for blocking
 creatures, attackers lost and blockers lost. Older text-only games lack the

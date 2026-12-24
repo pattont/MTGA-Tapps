@@ -459,6 +459,33 @@ describe('Settings page layout', () => {
     expect(await screen.findByText('Up to date', { selector: '.settings-badge' })).toBeInTheDocument();
   });
 
+  it('keeps other settings usable when the overlay status check fails', async () => {
+    const { state } = stubSettings();
+    state.overlay = {
+      enabled: null, available: null, running: null, binary: null, log: null,
+      error: 'Could not check the overlay. Reload Settings to try again.',
+    };
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
+    expect(await within(card).findByText('Status unavailable')).toBeInTheDocument();
+    expect(within(card).getByRole('status')).toHaveTextContent(/Reload Settings/);
+    expect(within(card).queryByRole('switch')).toBeNull();
+    expect(within(card).queryByRole('radio')).toBeNull();
+    expect(within(card).queryByRole('button', { name: /Start now|Preview overlay/ })).toBeNull();
+    await user.click(screen.getByRole('switch', { name: 'Post-game review' }));
+    await waitFor(() => expect(state.postGameReview).toBe(false));
+  });
+
+  it('keeps a normal overlay quit distinct from an unavailable status', async () => {
+    const { state } = stubSettings();
+    state.overlay.error = 'The overlay exited with code 23.';
+    render(<SettingsPage />);
+    const toggle = await screen.findByRole('switch', { name: 'In-game overlay' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByText(/exited with code|Status unavailable/)).toBeNull();
+  });
+
   it('starts and stops a sample preview without changing panel settings', async () => {
     const api = stubSettings();
     Object.assign(api.state.overlay, { enabled: true, running: true, panels: 'both' });

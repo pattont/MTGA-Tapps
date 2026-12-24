@@ -13,7 +13,7 @@ def payload(raw):
 
 
 def recover(conn):
-    """Migration 55. Only recorded games contain stable root IDs.
+    """Migration 56. Only recorded games contain stable root IDs.
 
     Do not infer a combat death from participation. Require an observed hit
     followed by an SBA death of the same permanent in the same combat.

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { LOW_SAMPLE } from '../matchups';
 import {
   cellRate,
@@ -15,6 +16,8 @@ import {
 } from '../opponentGrid';
 import { ColorPips } from './ColorPips';
 import { TablePagination } from './TablePagination';
+import { MatchupArt, PlanLink } from './MatchupGridTools';
+import type { OverviewOpponent, PlanState } from '../useMatchupOverview';
 
 export interface OpponentGridProps {
   /** Visually hidden table caption. */
@@ -22,6 +25,7 @@ export interface OpponentGridProps {
   /** "Opponent deck" / "Opponent colors". */
   rowHeader: string;
   model: OpponentGridModel;
+  detail?: (row: GridRow) => ReactNode;
   /** Filtered rows; defaults to model.rows. */
   rows?: GridRow[];
   pageSize?: number;
@@ -29,6 +33,8 @@ export interface OpponentGridProps {
   paginationKey?: string;
   /** Rows with opensFocus link here (their opponent deck's page): the label and every cell. */
   rowHref?: (row: GridRow) => string | undefined;
+  deckHref?: (row: GridRow, deck: string, tab?: 'sideboard') => string;
+  overview?: Map<string, OverviewOpponent>;
   onUnnamed?: (button: HTMLButtonElement) => void;
   /** Keeps the sort and page for the tab's session under this name (sessionStorage),
    * so the grid is as it was left when the page shows it again. */
@@ -174,6 +180,8 @@ function RateCellView({
   cell,
   className,
   href,
+  deckLink,
+  plan,
 }: {
   row: GridRow;
   /** What the cell's title says after the row's label (" vs Boros Mouse"). */
@@ -182,6 +190,8 @@ function RateCellView({
   className?: string;
   /** The row's page; absent for rows that open nothing. */
   href?: string;
+  deckLink?: boolean;
+  plan?: { state: PlanState; href: string };
 }) {
   const title = cellTitle(row, phrase, cell);
   const classes = ['opponent-grid-cell', className];
@@ -200,6 +210,7 @@ function RateCellView({
   }
   const style = tint.tone === 'none' ? undefined : ({ '--tint-strength': String(tint.strength) } as CSSProperties);
   const rate = cellRate(cell);
+  if (plan) classes.push('grid-has-plan');
   const content = (
     <>
       <span className={rate?.low ? 'opponent-grid-rate low-sample' : 'opponent-grid-rate'}>{rate ? rate.text : '—'}</span>
@@ -211,11 +222,11 @@ function RateCellView({
   return (
     <td className={classes.filter(Boolean).join(' ')} style={style} title={title}>
       {href ? (
-        // One tab stop a row (its label); a cell is still a link for the pointer.
+        // Only the deck links have a destination distinct from the row label.
         <a
           className="opponent-grid-tile opponent-grid-open"
           href={href}
-          tabIndex={-1}
+          tabIndex={deckLink ? undefined : -1}
           aria-label={`${title}${rate ? `, ${rate.text.replace(/[()]/g, '')} win rate` : ''}`}
         >
           {content}
@@ -223,17 +234,22 @@ function RateCellView({
       ) : (
         <span className="opponent-grid-tile">{content}</span>
       )}
+      {plan && <PlanLink state={plan.state} href={plan.href} label={row.label + phrase} />}
     </td>
   );
 }
 
 function RowLabel({
   row,
+  card,
+  expander,
   openHref,
   onUnnamed,
   labelHref,
 }: {
   row: GridRow;
+  card?: string | null;
+  expander?: ReactNode;
   /** The row's page; absent for rows that open nothing. */
   openHref?: string;
   onUnnamed?: OpponentGridProps['onUnnamed'];
@@ -269,8 +285,10 @@ function RowLabel({
   }
   const source = row.source ? SOURCE_LABELS[row.source] : undefined;
   return (
-    <th scope="row" className="opponent-grid-label">
+    <th scope="row" className={card ? 'opponent-grid-label grid-has-art' : 'opponent-grid-label'}>
+      {card && <MatchupArt card={card} />}
       <span className="opponent-grid-label-inner">
+        {expander}
         {row.colors ? <ColorPips colors={row.colors} size={14} /> : null}
         {label}
         {source ? (
@@ -319,9 +337,12 @@ export function OpponentGrid({
   rowHeader,
   model,
   rows,
+  detail,
   pageSize = 12,
   paginationKey = '',
   rowHref,
+  deckHref,
+  overview,
   onUnnamed,
   memoryKey,
   labelHref,
@@ -331,6 +352,7 @@ export function OpponentGrid({
   cellPhrase = defaultPhrase,
   single = false,
 }: OpponentGridProps) {
+  const [expanded, setExpanded] = useState<string>();
   const shownRows = rows ?? model.rows;
   const [memory] = useState(() => readMemory(memoryKey));
   const [requestedSort, setRequestedSortState] = useState<GridSort>(memory?.sort ?? DEFAULT_SORT);
@@ -412,28 +434,42 @@ export function OpponentGrid({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row) => (
-              <tr key={row.key} className={row.notNamed ? 'opponent-grid-not-named' : undefined}>
-                <RowLabel row={row} onUnnamed={onUnnamed} openHref={row.opensFocus ? rowHref?.(row) : undefined} labelHref={labelHref} />
+            {visibleRows.map((row) => {
+              const content = detail?.(row);
+              const open = expanded === row.key;
+              return <Fragment key={row.key}>
+              <tr className={row.notNamed ? 'opponent-grid-not-named' : undefined}>
+                <RowLabel row={row} card={overview?.get(row.names[0])?.card}
+                  expander={content && <button type="button" className="row-expander color-expander"
+                    aria-expanded={open} aria-label={(open ? 'Hide' : 'Show') + ' archetypes for ' + row.label}
+                    onClick={() => setExpanded(open ? undefined : row.key)}><ChevronRight size={15} /></button>}
+                  onUnnamed={onUnnamed} openHref={row.opensFocus ? rowHref?.(row) : undefined} labelHref={labelHref} />
                 <FacedCell row={row} model={model} />
                 <RateCellView
                   row={row}
                   phrase={cellPhrase(totalHeader, true)}
                   cell={row.total}
                   className="opponent-grid-total"
-                  href={row.opensFocus ? rowHref?.(row) : undefined}
+                  href={row.opensFocus ? rowHref?.(row) : !row.notNamed ? labelHref?.(row) : undefined}
                 />
-                {model.columns.map((deck) => (
-                  <RateCellView
+                {model.columns.map((deck) => {
+                  const plans = overview?.get(row.names[0])?.plans;
+                  const state = plans && Object.hasOwn(plans, deck) ? plans[deck] : undefined;
+                  const link = (row.opensFocus || labelHref) && deckHref && row.cells[deck] ? deckHref : undefined;
+                  return <RateCellView
                     key={deck}
                     row={row}
                     phrase={cellPhrase(deck, false)}
                     cell={row.cells[deck]}
-                    href={row.opensFocus ? rowHref?.(row) : undefined}
-                  />
-                ))}
+                    deckLink={!!link}
+                    href={link ? link(row, deck) : row.opensFocus ? rowHref?.(row) : undefined}
+                    plan={link && state ? { state, href: link(row, deck, 'sideboard') } : undefined}
+                  />;
+                })}
               </tr>
-            ))}
+              {content && open && <tr className="color-detail"><td colSpan={model.columns.length + 3}>{content}</td></tr>}
+              </Fragment>;
+            })}
           </tbody>
         </table>
       </div>

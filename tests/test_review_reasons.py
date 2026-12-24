@@ -2,6 +2,7 @@
 (review_store.py's list edits, review_tags.py, migrations 51 and 54), over small
 hand-built histories with made-up names."""
 
+import json
 import sqlite3
 
 import pytest
@@ -395,6 +396,39 @@ def _notes(db_path):
                 "SELECT game_id, note, tags, tags_moved_at FROM game_annotations"
             )
         }
+
+
+def test_what_repeats_counts_each_game_once_after_merging_a_converted_tag(tmp_path):
+    db_path = _week(tmp_path)
+    _tag(db_path, [(game, "Superflood", None) for game in ("a1", "b2", "c1", "a4")])
+    _convert(db_path)
+    for game in ("a1", "a2", "d1"):
+        _pick(db_path, game, "Flood")
+
+    def read_week():
+        status, body = review.handle_get("/api/review", {"days": ["7"]}, db_path)
+        assert status == 200
+        return json.loads(body)
+
+    original = read_week()
+    assert {row["label"] for row in original["you_said"]} == {"Superflood", "Flood"}
+    _edit(db_path, {"label": "Superflood", "rename_to": "Flood", "merge": True})
+
+    merged = read_week()
+    (row,) = merged["you_said"]
+    assert (row["label"], row["count"], row["before"]) == ("Flood", 3, 2)
+    assert review.review_payload(db_path, days=14)["you_said"][0]["by_week"] == [2, 3]
+    assert merged["tracker_saw"] == original["tracker_saw"]
+    assert review.review_payload(db_path, result="win")["you_said"][0]["label"] == "Superflood"
+
+    _edit(db_path, {"label": "Flood", "rename_to": "Too many lands"})
+    renamed = read_week()
+    assert renamed["you_said"] == [{**row, "label": "Too many lands"}]
+    assert {g["game_id"] for g in renamed["loss_games"] if g["reasons"] == ["Too many lands"]} == {
+        "a1",
+        "a2",
+        "b2",
+    }
 
 
 def test_tags_become_reasons(tmp_path):

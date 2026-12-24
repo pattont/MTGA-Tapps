@@ -1991,7 +1991,9 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                     display_name = excluded.display_name,
                     deck_name = excluded.deck_name,
                     deck_id = excluded.deck_id,
-                    deck_archetype = excluded.deck_archetype,
+                    deck_ai_original = CASE WHEN excluded.deck_archetype IS NULL
+                        THEN participants.deck_ai_original END,
+                    deck_archetype = COALESCE(excluded.deck_archetype, participants.deck_archetype),
                     deck_size = excluded.deck_size,
                     deck_size_source = excluded.deck_size_source,
                     opening_hand_size = excluded.opening_hand_size,
@@ -2126,10 +2128,14 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                         try:
                             with conn:
                                 cursor = conn.execute(
-                                    "UPDATE participants SET deck_archetype = ? "
+                                    "UPDATE participants SET deck_archetype = ?, deck_ai_original = NULL "
                                     "WHERE game_id = ? AND role = 'opponent'",
                                     (archetype, game_id),
                                 )
+                                if cursor.rowcount:
+                                    from .match_archetype import reconcile
+
+                                    reconcile(conn, game_id)
                             if cursor.rowcount > 0:
                                 break
                         finally:

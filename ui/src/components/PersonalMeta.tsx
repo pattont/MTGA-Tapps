@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import { matchesSearch, opponentDeckHref } from '../opponentGrid';
+import { Info } from 'lucide-react';
+import { useMatchupLoader } from '../useMatchupOverview';
+import { matchesSearch } from '../opponentGrid';
 import { deckRouteHashWithFilters, matchupRouteHash } from '../routes';
-import { metaScope, rateChange, comparable, metaRate, strongestDeck, type RecordCount, type DeckRecord, type FieldRow, type MetaResponse } from '../personalMeta';
+import { fieldHref, metaScope, rateChange, comparable, metaRate, strongestDeck, type RecordCount, type DeckRecord, type FieldRow, type MetaResponse } from '../personalMeta';
 import type { SnapshotFilters, MatchupRow } from '../api';
 import { SortableTable, type Column } from './SortableTable';
+import { MetaCoverage, MetaHighlights } from './MetaInsights';
+import { ColorPips } from './ColorPips';
 import './personalMeta.css';
 
 const pct = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`;
@@ -68,10 +72,9 @@ function Variants({ row }: { row: FieldRow }) {
   return <small className="meta-secondary">{names.join(' · ')}</small>;
 }
 
-function DeckLinks({ deck, data, compact = false }: { deck: DeckRecord; data: MetaResponse; compact?: boolean }) {
+function DeckLinks({ deck, data }: { deck: DeckRecord; data: MetaResponse }) {
   const filters = { since: data.period.first, until: data.period.last };
   if (deck.deck === '(unknown)') return <span>{deck.deck}</span>;
-  if (compact && deck.formats.length > 1) return <span>{deck.deck}</span>;
   return (
     <>
       {deck.formats.length > 1 && <span>{deck.deck}</span>}
@@ -158,6 +161,8 @@ function Result({ record, minimum }: { record: RecordCount; minimum: number }) {
 }
 
 function fieldColumns(data: MetaResponse, inspect: Inspect, filters: SnapshotFilters, narrowed: boolean): Column<FieldRow>[] {
+  // All shares have the same denominator. Use unrounded counts across the
+  // whole period so searching, sorting and paging never rescale the bars.
   const largest = Math.max(1, ...data.rows.map((row) => row.current.games));
   const columns: Column<FieldRow>[] = [
     {
@@ -169,15 +174,16 @@ function fieldColumns(data: MetaResponse, inspect: Inspect, filters: SnapshotFil
             Unnamed opponent decks
           </button>
         );
-        const active = row.matchups.filter((item) => item.previous === previous);
-        const formats = new Set(active.map((item) => item.format));
-        const format = formats.size === 1 ? [...formats][0] : filters.format;
-        const names = [...new Set(active.map((item) => item.name))];
-        const href = opponentDeckHref(row.group, names, { ...dates(data, previous), format, deck: filters.deck });
+        const href = fieldHref(data, row, filters);
+        const isNew = !row.previous.games && data.previous.games > 0;
         return (
           <div className="meta-name">
-            <a href={href} title={narrowed ? 'Open the full matchup for this period' : undefined}>{row.group}</a>
-            {previous && <small className="meta-secondary">Previous period only</small>}
+            <span className="meta-group"><ColorPips colors={row.colors} />
+              <a href={href} title={narrowed ? 'Open the full matchup for this period' : undefined}>{row.group}</a>
+              {isNew && <span className="meta-change-tag">New</span>}
+              {previous && data.current.games > 0 && <span className="meta-change-tag meta-gone">Disappeared</span>}
+            </span>
+            {previous && !data.current.games && <small className="meta-secondary">Previous period only</small>}
             <Variants row={row} />
           </div>
         );
@@ -188,9 +194,9 @@ function fieldColumns(data: MetaResponse, inspect: Inspect, filters: SnapshotFil
       render: (row) => (
         <div className="meta-share">
           <span>{pct(row.share)} <small>({row.current.games})</small></span>
-          <div className="meta-track" aria-hidden="true">
+          {row.share !== null && <div className="meta-track" aria-hidden="true">
             <i style={{ width: `${100 * row.current.games / largest}%` }} />
-          </div>
+          </div>}
         </div>
       ),
     },
@@ -229,7 +235,7 @@ function fieldColumns(data: MetaResponse, inspect: Inspect, filters: SnapshotFil
         const best = row.group ? strongestDeck(row.decks, data.min_decided) : undefined;
         return best ? (
           <>
-            <DeckLinks deck={best} data={data} compact />
+            <a className="table-link" href={fieldHref(data, row, filters, best)}>{best.deck}</a>
             <small className="meta-secondary">{pct(metaRate(best))} · {recordText(best)}</small>
           </>
         ) : <span className="meta-muted">—</span>;
@@ -276,32 +282,32 @@ export function PersonalMeta({ filters, refresh, search = '', onUnnamed }: Perso
   const [data, setData] = useState<MetaResponse | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [help, setHelp] = useState(false);
+  const loadNear = useMatchupLoader();
 
-  useEffect(() => {
-    const controller = new AbortController();
+  useEffect(() => loadNear((signal) => {
     try {
       sessionStorage.setItem(memoryKey, query);
     } catch {
       // Remembering these filters is optional.
     }
-    fetch(`/api/personal-meta?${query}`, { signal: controller.signal })
+    fetch(`/api/personal-meta?${query}&insights=1`, { signal })
       .then(async (response) => {
         if (response.status === 400) throw new Error('Check the dates in the page filters.');
         if (!response.ok) throw new Error('Could not read your personal meta.');
         return await response.json() as MetaResponse;
       })
       .then((body) => {
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           setError('');
           setData(body);
           setFormats(body.formats);
         }
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load data.');
+        if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load data.');
       });
-    return () => controller.abort();
-  }, [query, memoryKey, retry, refresh]);
+  }), [loadNear, query, memoryKey, retry, refresh]);
 
   function update(setter: (value: string) => void, value: string) {
     setData(null);
@@ -324,8 +330,8 @@ export function PersonalMeta({ filters, refresh, search = '', onUnnamed }: Perso
   }
 
   return (
-    <div className="personal-meta">
-      <div className="filter-bar">
+    <>
+      <div className="filter-bar meta-filters">
         {!customPeriod && <label className="filter-field">
           <span className="filter-field-label">Period</span>
           <select value={days} onChange={(e) => update(setDays, e.target.value)}>
@@ -370,35 +376,47 @@ export function PersonalMeta({ filters, refresh, search = '', onUnnamed }: Perso
           </select>
         </label>
       </div>
-      {queue === 'ranked' && <p className="meta-note">
-        Your rank is the last one recorded before the game during that run of the tracker. Games without a reading are Unknown.
-      </p>}
-      {error ? (
-        <p className="meta-note" role="alert">{error} <button onClick={() => { setError(''); setRetry(retry + 1); }}>Retry</button></p>
-      ) : data ? (
-        <>
-          <PeriodSummary data={data} inspect={inspect} />
-          {search && !rows.length ? (
-            <p className="meta-empty">No opponent decks match this search.</p>
-          ) : data.rows.length === 0 ? (
-            <p className="meta-empty">No constructed games in either period match these filters.</p>
-          ) : (
-            <>
-              <p className="meta-note">
-                Field share is how often you faced each archetype. Changes are in percentage points (pp).
-                Parentheses flag fewer than {data.min_decided} decided games.
-                {narrowed && ' Matchup pages include all ranks and match types. Expand a row for individual queues.'}
-              </p>
-              <SortableTable caption="Personal meta field" rows={rows} columns={fieldColumns(data, inspect, filters, narrowed)}
-                getRowKey={(row) => row.group ?? ''} initialSort={{ key: 'share', direction: 'desc' }}
-                pageSize={12} paginationControls="full" fit paginationKey={query + search}
-                expanderLabels={{ show: 'Show deck performance', hide: 'Hide deck performance' }}
-                renderDetailRow={(row) => row.group ? <FieldDetail row={row} data={data} deck={filters.deck} dataFormat={filters.format} /> : null}
-              />
-            </>
-          )}
-        </>
-      ) : <p className="meta-note" role="status">Reading your games…</p>}
-    </div>
+      <div className="personal-meta">
+        {queue === 'ranked' && <p className="meta-note">
+          Your rank is the last one recorded before the game during that run of the tracker. Games without a reading are Unknown.
+        </p>}
+        {error ? (
+          <p className="meta-note" role="alert">{error} <button onClick={() => { setError(''); setRetry(retry + 1); }}>Retry</button></p>
+        ) : data ? (
+          <>
+            <PeriodSummary data={data} inspect={inspect} />
+            <MetaHighlights data={data} filters={filters} />
+            <div className="meta-tools">
+              <MetaCoverage key={query} data={data} filters={filters} />
+              {rows.length > 0 && <button className="matchup-help" type="button" aria-expanded={help}
+                onClick={() => setHelp(!help)}>
+                <Info size={15} aria-hidden="true" /> How to read this table
+              </button>}
+            </div>
+            {search && !rows.length ? (
+              <p className="meta-empty">No opponent decks match this search.</p>
+            ) : data.rows.length === 0 ? (
+              <p className="meta-empty">No constructed games in either period match these filters.</p>
+            ) : (
+              <>
+                {help && <p className="meta-note">
+                  Field share is the percentage of your games against each archetype.
+                  Gold bars compare current shares. The largest share fills the bar, even if a search hides that row.
+                  Changes are in percentage points (pp).
+                  Parentheses around win rates flag fewer than {data.min_decided} decided games.
+                  {narrowed && ' Matchup pages include all ranks and match types. Expand a row for individual queues.'}
+                </p>}
+                <SortableTable caption="Personal meta field" rows={rows} columns={fieldColumns(data, inspect, filters, narrowed)}
+                  getRowKey={(row) => row.group ?? ''} initialSort={{ key: 'share', direction: 'desc' }}
+                  pageSize={12} paginationControls="full" fit paginationKey={query + search}
+                  expanderLabels={{ show: 'Show deck performance', hide: 'Hide deck performance' }}
+                  renderDetailRow={(row) => row.group ? <FieldDetail row={row} data={data} deck={filters.deck} dataFormat={filters.format} /> : null}
+                />
+              </>
+            )}
+          </>
+        ) : <p className="meta-note" role="status">Reading your games…</p>}
+      </div>
+    </>
   );
 }

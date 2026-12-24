@@ -593,6 +593,7 @@ a {
 .filter-bar select:hover,
 .table-filter select:hover,
 .table-filter input:hover,
+.people-matchups input[type='search']:hover,
 .opponents-section-toolbar input[type='search']:hover,
 .timeline-wrap .timeline-filter :is(input, select):hover,
 .deck-select-popup input:hover,
@@ -2256,15 +2257,14 @@ a.opponent-grid-tile:hover {
   grid-template-areas: "identity stats summary";
   align-items: center;
   gap: 12px 24px;
-  /* Every box on the page (names, record cards, panels) has this padding. */
-  padding: 12px;
+  padding: clamp(14px, 2cqi, 26px);
+  min-height: 144px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel-strong) 55%, var(--panel));
 }
 
-/* The most played card's art behind the header (Best Deck's .best-deck-art),
-   dimmer and fading out before the figures, which sit above it. */
+/* Center the crop between the identity and the game record. */
 .matchup-focus-header-art {
   position: relative;
   overflow: hidden;
@@ -2277,15 +2277,15 @@ a.opponent-grid-tile:hover {
 }
 
 .best-deck-art.matchup-focus-art {
-  width: min(55%, 620px);
-  background-position: center 25%;
-  opacity: 0.26;
-  mask-image: linear-gradient(to right, transparent, black 70%);
-  -webkit-mask-image: linear-gradient(to right, transparent, black 70%);
+  width: 62%;
+  right: min(26%, 350px);
+  background-position: center 32%;
+  opacity: 0.72;
+  mask-image: linear-gradient(to right, transparent, #0003 30%, black 55%, transparent 98%);
 }
 
 :root[data-theme="light"] .best-deck-art.matchup-focus-art {
-  opacity: 0.18;
+  opacity: 0.55;
 }
 
 .matchup-focus-identity {
@@ -2306,7 +2306,7 @@ a.opponent-grid-tile:hover {
 .matchup-focus-name {
   margin: 0;
   color: var(--text);
-  font-size: 1.5rem;
+  font-size: clamp(1.5rem, 2.7cqi, 2.15rem);
   overflow-wrap: anywhere;
 }
 
@@ -2420,8 +2420,7 @@ a.opponent-grid-tile:hover {
   grid-area: stats;
   display: grid;
   grid-template-columns: repeat(2, auto);
-  /* Bottoms line up with the overall rate's bar. */
-  align-self: end;
+  align-self: center;
   gap: 4px 28px;
   padding-right: 24px;
   border-right: 1px solid var(--border);
@@ -2479,13 +2478,13 @@ a.opponent-grid-tile:hover {
     border-right: 0;
   }
 
-  /* The header grows taller here: keep the art fainter behind the rate. */
   .best-deck-art.matchup-focus-art {
-    opacity: 0.16;
+    right: 0;
+    opacity: 0.32;
   }
 
   :root[data-theme="light"] .best-deck-art.matchup-focus-art {
-    opacity: 0.12;
+    opacity: 0.22;
   }
 }
 
@@ -2503,7 +2502,7 @@ a.opponent-grid-tile:hover {
   }
 
   .matchup-focus-headstats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
     justify-self: stretch;
     gap: 4px 12px;
   }
@@ -2517,7 +2516,7 @@ a.opponent-grid-tile:hover {
   grid-area: summary;
   display: grid;
   justify-items: end;
-  align-self: end;
+  align-self: center;
   gap: 4px;
   font-variant-numeric: tabular-nums;
 }
@@ -2663,7 +2662,7 @@ a.opponent-grid-tile:hover {
 .matchup-card-bo3-body {
   display: grid;
   height: 100%;
-  grid-template-columns: minmax(0, 1fr) minmax(196px, 330px);
+  grid-template-columns: minmax(0, 1fr) min(60%, 330px);
   align-items: stretch;
   gap: 12px 16px;
 }
@@ -2727,7 +2726,7 @@ a.opponent-grid-tile:hover {
 }
 
 /* The game strip drops under the summary when it no longer fits beside it. */
-@container (max-width: 340px) {
+@container (max-width: 480px) {
   .matchup-card-bo3-body {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2767,18 +2766,12 @@ a.opponent-grid-tile:hover {
   }
 }
 
-/* Without your decks the cards take the row: two columns of cards when it is wide. */
+/* The cards take the whole row on a single deck's page. */
 .matchup-focus-columns-single {
   grid-template-columns: minmax(0, 1fr);
 }
 
-@container (min-width: 901px) {
-  .matchup-focus-columns-single .matchup-focus-cards {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 28px;
-  }
-}
+
 
 /* --- the matchup page's tabs and its Sideboard guide ---------------------- */
 .matchup-tabs {
@@ -2822,6 +2815,7 @@ a.opponent-grid-tile:hover {
   --sbg-in: var(--success);
   --sbg-out: var(--danger);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
@@ -3107,12 +3101,85 @@ a.opponent-grid-tile:hover {
 
 .sbg-note {
   margin: 10px 0 0;
+  overflow-wrap: anywhere;
   padding: 9px 11px;
   border-left: 3px solid var(--accent);
   border-radius: 0 6px 6px 0;
   background: color-mix(in srgb, var(--accent) 8%, var(--panel));
   font-size: 0.9rem;
   white-space: pre-wrap;
+}
+
+.sbg-coach-note {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ai) 25%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ai) 5%, var(--panel));
+  font-size: 0.9rem;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+
+.sbg-coach-head,
+.sbg-coach-source,
+.sbg-note-row,
+.sbg-coach-head button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sbg-coach-head { gap: 6px 12px; }
+.sbg-coach-source { color: var(--ai); font-weight: 700; }
+.sbg-coach-source span { color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+.sbg-coach-head button {
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ai);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sbg-coach-head button:hover { background: color-mix(in srgb, var(--ai) 12%, transparent); }
+.sbg-coach-head button:focus-visible { outline: 2px solid var(--ai); }
+.sbg-coach-head button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sbg-coach-note ul { display: grid; gap: 5px; margin: 0; padding-left: 18px; }
+.sbg-coach-note li { padding-left: 2px; text-wrap: pretty; }
+.sbg-coach-note li::marker { color: var(--ai); }
+
+.sbg-note-row { font-size: 0.82rem; }
+.sbg-note-pill {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--ai);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.sbg-note-play { color: var(--on-play); }
+.sbg-note-draw { color: var(--on-draw); }
+.sbg-note-in { color: var(--success); }
+.sbg-note-out { color: var(--danger); }
+
+@container (max-width: 380px) {
+  .sbg-record { overflow-x: auto; }
+  .sbg-split { min-width: 312px; }
+  .sbg-plan-row:not(.sbg-plan-edit) { grid-template-columns: 24px minmax(0, 1fr); }
+  .sbg-plan-made { grid-column: 2; }
+  .sbg-plan-name { overflow-wrap: anywhere; }
+  .sbg-coach-source { display: grid; grid-template-columns: auto 1fr; font-size: 0.8rem; }
+  .sbg-coach-source span { grid-column: 2; }
+  .sbg-note-pill { border-radius: 8px; }
 }
 
 .sbg-changed {
@@ -3210,6 +3277,54 @@ a.opponent-grid-tile:hover {
 .sbg-btn-ai:hover:not(:disabled) {
   border-color: var(--ai);
 }
+
+.sbg-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  width: 100%;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sbg-plan-empty .sbg-request { margin-top: 0; }
+.sbg-quote { display: grid; gap: 3px; }
+.sbg-quote > div,
+.sbg-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.sbg-quote > div { gap: 2px 10px; }
+.sbg-quote b { color: var(--text); font-size: 0.88rem; }
+.sbg-request-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--text);
+}
+.sbg-request-actions input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ai);
+  cursor: pointer;
+}
+.sbg-request-actions .sbg-btn { gap: 7px; min-height: 32px; font-size: inherit; font-weight: 600; }
+.sbg-request-actions .sbg-btn:hover:not(:disabled) { border-color: var(--ai); }
+.sbg-request-actions :focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
 
 .sbg-ai-cost {
   max-width: 70ch;
@@ -3817,6 +3932,9 @@ a.opponent-grid-tile:hover {
 }
 
 /* What you boarded: a split bar, out to the left and in to the right. */
+.sbg-ledger .table-wrap { padding-inline: 0; }
+.sbg-ledger .table-pagination { margin-inline: 0; }
+
 .sbg-card {
   display: inline-flex;
   flex-wrap: wrap;
@@ -3951,6 +4069,10 @@ a.opponent-grid-tile:hover {
 }
 
 .matchup-focus-latest { --table-gutter: 6px; }
+@container table-fit (max-width: 1000px) {
+  .matchup-focus-latest table { min-width: 1060px; }
+  .matchup-focus-latest .row-expander-cell a { min-width: 8ch; overflow-wrap: normal; }
+}
 
 /* A badge ("Mana Screw") stays on one line, as in Recent Games. */
 .matchup-focus-latest .badge {
@@ -4022,9 +4144,111 @@ a.opponent-grid-tile:hover {
   margin-inline: 0;
 }
 
+/* At a glance, for the same sample as the header. */
+.mu-insights {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 12px;
+  padding: 6px 12px;
+}
+
+.mu-insights > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  gap: 3px 10px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.mu-insights svg {
+  grid-row: 1 / 3;
+  align-self: center;
+  color: var(--accent);
+  width: 20px;
+}
+
+.mu-insights span, .mu-insights small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  grid-column: 2;
+}
+
+.mu-insights strong {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+
+.mu-insights strong small { align-self: center; font-weight: 500; }
+.mu-insights .card-link + .card-link {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
+.mu-boarding {
+  display: grid;
+  align-content: center;
+  grid-column: 1 / -1;
+  gap: 9px;
+  order: 1;
+}
+
+.mu-split {
+  display: grid;
+  grid-template-columns: 1fr auto 4em;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.mu-split b, .mu-split strong { color: var(--text); text-align: right; }
+.mu-split .win-rate-track { width: 100%; grid-column: 1 / -1; }
+.mu-split .win-rate-track:empty { background: var(--border); }
+
+@container (min-width: 901px) {
+  .matchup-focus-formats:not(.matchup-focus-formats-bo3-only) {
+    grid-template-columns: minmax(180px, 1fr) 3fr;
+  }
+}
+@container (min-width: 640px) {
+  .matchup-card-bo3-body:has(.mu-boarding) {
+    grid-template-columns: 1fr 1.15fr 1.4fr;
+    gap: 24px;
+  }
+  .mu-boarding { grid-column: auto; order: 0; }
+}
+
+.mu-plan { display: grid; gap: 7px; }
+.mu-plan-heading, .mu-swaps, .mu-plan-heading a, .mu-plan-heading h4 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.mu-plan-heading { justify-content: space-between; margin-bottom: 2px; }
+.mu-plan-heading h4 { margin: 0; }
+.mu-plan-heading a, .mu-swaps { font-size: 0.82rem; }
+.mu-in { --swap: var(--success); }
+.mu-out { --swap: var(--danger); }
+.mu-swaps b { width: 36px; color: var(--swap); text-transform: uppercase; font-size: 0.74rem; }
+.mu-swaps .card-preview-trigger {
+  color: var(--swap);
+  background: color-mix(in srgb, var(--swap) 9%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--swap) 24%, var(--panel));
+  border-radius: 16px;
+  padding: 3px 9px;
+  overflow-wrap: anywhere;
+}
+
 .matchup-focus-cards {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr));
+  gap: 9px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4032,41 +4256,76 @@ a.opponent-grid-tile:hover {
 
 .matchup-focus-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 26px;
-  font-size: 0.88rem;
+  grid-template-columns: min(28%, 86px) 1fr;
+  position: relative;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--panel-strong);
+  overflow: hidden;
+}
+
+.matchup-focus-card:focus-within, .matchup-focus-card:hover { border-color: var(--accent); }
+.mu-art {
+  display: grid;
+  place-items: center;
+  background: var(--panel) center 28% / cover;
+  color: var(--subtle);
+  min-height: 74px;
 }
 
 .matchup-focus-card-name {
-  display: flex;
-  align-items: baseline;
+  display: grid;
+  align-content: center;
   gap: 6px;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
+  padding: 9px 10px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 
-.matchup-focus-card-name > a {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.matchup-focus-card-type {
-  color: var(--subtle);
-  font-size: 0.74rem;
+.mu-card-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 0.73rem;
 }
 
 .matchup-focus-card-count {
-  min-width: 12ch;
-  color: var(--muted);
-  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--text);
 }
+
+.mu-frequency { position: absolute; inset: auto 0 0; height: 2px; }
+.mu-frequency span { display: block; height: 100%; background: var(--accent); }
+
+.mu-results { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin-top: 4px; }
+.mu-results a {
+  text-decoration: none;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: color-mix(in srgb, currentColor 15%, var(--panel));
+  border-radius: 4px;
+}
+.mu-results a:is(:hover, :focus-visible) { outline: 1px solid currentColor; }
+.mu-results [data-result="win"] { color: var(--success); }
+.mu-results [data-result="loss"] { color: var(--danger); }
+
+@container (max-width: 740px) {
+  .mu-insights { grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr)); }
+  .mu-insights > div:last-child { grid-column: 1 / -1; }
+  .mu-insights .card-link + .card-link { padding-left: 0; border: none; }
+}
+
 
 /* --- Overview Matchups section: tiles, the view switch --- */
 
@@ -4220,6 +4479,7 @@ a.opponent-grid-tile:hover {
   font-weight: 700;
 }
 
+.people-matchups input[type='search'],
 .opponents-section-toolbar input[type='search'] {
   flex: 1 1 180px;
   max-width: 320px;
@@ -4232,6 +4492,7 @@ a.opponent-grid-tile:hover {
   color: var(--text);
 }
 
+.people-matchups input[type='search']:focus,
 .opponents-section-toolbar input[type='search']:focus {
   border-color: var(--accent);
 }
@@ -8618,7 +8879,7 @@ a.match-game-pill:hover {
 @media (max-width: 980px) {
   /* Keep expanded navigation above these pages on narrow screens.
      The desktop sidebar sizing otherwise overrides the shared breakpoint. */
-  .app-layout:not(.app-layout-collapsed):has(.deckfinder-page, #settings-tracker, #stream-kit-start, .review-page, #game-summary) {
+  .app-layout:not(.app-layout-collapsed):has(.deckfinder-page, #settings-tracker, #stream-kit-start, .review-page, #game-summary, .matchup-focus, #opponents, #deck-opponents, .live-page-main) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -10041,12 +10302,18 @@ a.settings-link-button {
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 0;
+  min-height: 230px;
 }
 
-/* The rail: the Session box keeps its height, the opponent's cards take what
-   they need up to a share of the rail, and the games list gets the rest (a
-   short window scrolls the rail rather than squeezing a box to nothing). */
+@media (min-width: 1101px) {
+  /* Long matchup labels and Brawl commanders can grow the scoreboard. */
+  .live-main { overflow-y: auto; }
+  #live-scoreboard { flex: none; }
+  .live-rail:not(.is-playing) .live-games-section { min-height: 190px; }
+}
+
+/* Give opponent cards more room during play. Between games the list
+   of results comes first. Short windows can scroll the whole rail. */
 .live-rail {
   overflow-y: auto;
 }
@@ -10063,7 +10330,15 @@ a.settings-link-button {
   max-height: 45%;
 }
 
-.live-rail > section:last-child {
+.live-rail.is-playing > .live-opp-cards {
+  max-height: 66%;
+}
+
+.live-rail > .live-opp-cards:has(:is(.live-opp-stats, .live-opp-tabs)) {
+  min-height: 210px;
+}
+
+.live-rail > .live-games-section {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -10120,21 +10395,49 @@ a.settings-link-button {
   animation: live-chip-pulse 2s ease-in-out infinite;
 }
 
-/* Between games: the scoreboard shows the finished game. */
-.live-chip-previous {
-  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
-  color: var(--danger);
+/* Keep the final result and actions visible even when reading an earlier turn. */
+.live-result {
+  --result: var(--muted);
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--result) 32%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--result) 6%, var(--panel));
 }
 
-/* The chip carries the finished game's outcome — color it to match. */
-.live-chip-previous-win {
-  border-color: color-mix(in srgb, var(--success) 50%, var(--border));
-  color: var(--success);
+.live-result-win { --result: var(--success); }
+.live-result-loss { --result: var(--danger); }
+.live-result-draw { --result: var(--tie); }
+
+.live-result > strong {
+  color: var(--result);
+  font-size: 1rem;
 }
 
-.live-chip-previous-draw {
-  border-color: var(--border);
+.live-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-result-detail {
+  flex: 1 1 185px;
   color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.live-result-actions:has(.live-error) {
+  flex-basis: 100%;
+}
+
+.live-result .live-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.live-result.live-scoreboard-meta :is(.live-review-button, .replay-link-button) {
+  min-height: 30px;
 }
 
 .live-chip .live-pulse-dot {
@@ -10932,6 +11235,123 @@ a.settings-link-button {
 
 /* --- Opponent's cards (rail) --------------------------------------- */
 
+.live-opp-stats {
+  display: grid;
+  grid-template-columns: 0.8fr 1fr 1.15fr 1.4fr;
+  margin: 10px 12px 4px;
+  padding: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.live-opp-stats span + span {
+  border-left: 1px solid var(--border);
+}
+
+.live-opp-stats strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.live-opp-stats small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.live-opp-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 5px 12px 2px;
+}
+
+.live-opp-tabs button,
+.live-today-toggle {
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 600;
+  min-height: 28px;
+}
+
+.live-opp-tabs button[aria-pressed="true"] {
+  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.live-opp-tabs button:is(:hover, :focus-visible),
+.live-today-toggle:is(:hover, :focus-visible) {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+
+.live-opp-list {
+  --creature: #6fbf73;
+  --walker: #e6b84a;
+  --instant: #5aa9e6;
+  --sorcery: #ee867a;
+  --ench: #c39ae6;
+  --artifact: #a8b0ba;
+  --land: #c2a67a;
+}
+
+[data-palette="colorblind"] .live-opp-list {
+  --creature: #f0e442;
+  --walker: #ff8a4c;
+  --instant: #6cc4f2;
+  --sorcery: #dd8ebd;
+  --ench: #f7c1e0;
+  --artifact: #b8c4d0;
+  --land: #2fc79a;
+}
+
+[data-theme="light"] .live-opp-list {
+  --creature: #23733b;
+  --walker: #885200;
+  --instant: #0f64a8;
+  --sorcery: #b03428;
+  --ench: #8140b2;
+  --artifact: #536278;
+  --land: #785932;
+}
+
+[data-theme="light"][data-palette="colorblind"] .live-opp-list {
+  --creature: #736400;
+  --walker: #a64209;
+  --instant: #07658a;
+  --sorcery: #9a3371;
+  --ench: #853d88;
+  --land: #006a51;
+}
+
+.live-opp-list .card-link { color: inherit; }
+.live-opp-list .live-type-creature { color: var(--creature); }
+.live-opp-list .live-type-walker { color: var(--walker); }
+.live-opp-list .live-type-instant { color: var(--instant); }
+.live-opp-list .live-type-sorcery { color: var(--sorcery); }
+.live-opp-list .live-type-ench { color: var(--ench); }
+.live-opp-list .live-type-artifact { color: var(--artifact); }
+.live-opp-list .live-type-land { color: var(--land); }
+.live-opp-list .live-type-other { color: var(--text); }
+
+.live-opp-fresh {
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  font-weight: 700;
+}
+
 .live-opp-count {
   color: var(--muted);
   font-size: 0.75rem;
@@ -11004,6 +11424,47 @@ a.settings-link-button {
 }
 
 /* --- Today box ----------------------------------------------------- */
+
+.live-today-details {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.live-today-toggle {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  border-color: var(--border);
+}
+
+.live-today-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.live-today.is-folded {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.live-today.is-folded .section-heading,
+.live-today.is-folded .live-today-body {
+  display: contents;
+}
+
+.live-today.is-folded .live-today-toggle {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.live-today.is-folded .live-today-record { font-size: 1.35rem; }
+.live-today.is-folded .live-today-rate { font-size: 0.85rem; }
+.live-today.is-folded .live-today-head { gap: 7px; flex-wrap: wrap; }
+.live-today.is-folded .live-today-bar { grid-column: 1 / -1; height: 3px; }
 
 .live-today-body {
   display: grid;
@@ -11208,6 +11669,23 @@ a.settings-link-button {
   white-space: nowrap;
 }
 
+.live-game-matchup {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  margin-block: 1px;
+  font-size: 0.79rem;
+}
+
+.live-game-matchup .color-pips { flex: none; }
+
+.live-game-matchup > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .live-game-meta {
   overflow: hidden;
   color: var(--muted);
@@ -11217,9 +11695,53 @@ a.settings-link-button {
 }
 
 .live-game-time {
+  float: right;
+  margin-left: 6px;
   color: var(--subtle);
   font-size: 0.76rem;
   white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .live-rail > .live-games-section,
+  .live-rail > .live-opp-cards,
+  .live-rail.is-playing > .live-opp-cards {
+    flex: none;
+    max-height: 460px;
+  }
+
+  .live-rail .live-opp-list,
+  .live-rail .live-games {
+    flex: 0 1 auto;
+  }
+}
+
+@media (max-width: 620px) {
+  .live-page-main .live-scoreboard { padding: 12px; }
+  .live-page-main .live-versus { gap: 8px; }
+  .live-page-main .live-side-detail,
+  .live-page-main .live-scoreboard-badges,
+  .live-page-main .live-scoreboard-footer { flex-wrap: wrap; }
+  .live-page-main .live-side { overflow-wrap: anywhere; }
+  .live-page-main .live-chips-right { margin-left: 0; justify-content: start; }
+  .live-rail .live-stat { padding: 8px; }
+  .live-rail .live-stat-label { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 410px) {
+  .live-page-main .live-versus { grid-template-columns: minmax(0, 1fr); }
+  .live-page-main .live-vs { display: none; }
+  .live-page-main .live-side { position: relative; gap: 4px; }
+  .live-page-main .live-side-name { padding-right: 62px; }
+  .live-page-main .live-side-detail { padding-right: 62px; }
+  .live-page-main .live-life { position: absolute; top: 0; right: 0; }
+  .live-page-main .live-life-value { font-size: 1.95rem; }
+  .live-page-main .live-side-opponent { border-top: 1px solid var(--border); padding-top: 10px; text-align: left; }
+  .live-page-main .live-side-opponent .live-side-detail { justify-content: start; }
+  .live-page-main .live-side-opponent .live-life { top: 10px; }
+  .live-opp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 6px; }
+  .live-opp-stats span:nth-child(3) { border-left: 0; }
+  .live-today.is-folded .live-today-games { display: none; }
 }
 
 .live-rail .empty-state {
@@ -15050,11 +15572,20 @@ select:not([multiple]):not([size]) {
 }
 
 .timeline-turn-highlight {
+  /* Use the timeline's gutters so the event columns stay aligned. */
+  margin: 0 -9px -6px;
+  padding: 0 9px 6px;
   border-radius: 8px;
   outline: 2px solid color-mix(in srgb, var(--ai) 55%, transparent);
-  outline-offset: 2px;
   background: color-mix(in srgb, var(--ai) 7%, transparent);
   scroll-margin-top: 80px;
+}
+
+.timeline-turn-highlight > .timeline-turn-header {
+  margin-inline: -9px;
+  padding-inline: 9px;
+  border-top-color: transparent;
+  border-radius: 8px 8px 0 0;
 }
 
 @media (max-width: 900px) {
@@ -15491,7 +16022,7 @@ select:not([multiple]):not([size]) {
   background: var(--review-hover);
 }
 
-.review-page :is(.review-link, .review-link-button, .review-top-opp-name,
+.review-page :is(.review-link, .review-link-button,
   .review-filter-pill button, .section-collapse-button):hover {
   color: var(--review);
 }
@@ -16432,7 +16963,7 @@ select:not([multiple]):not([size]) {
   margin-left: auto;
 }
 
-/* The card's pills: Game details (neutral), Share (the game page's gold Share), Replay (teal). */
+/* The card's pills: Game details (violet), Share (gold), Replay (teal). */
 .review-pill {
   display: inline-flex;
   flex: 0 0 auto;
@@ -16465,6 +16996,15 @@ select:not([multiple]):not([size]) {
 .review-pill:focus-visible {
   outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
+}
+
+.review-pill-details {
+  border-color: var(--review);
+  color: var(--review);
+}
+
+.review-pill-details:hover {
+  background: color-mix(in srgb, var(--review) 12%, var(--panel));
 }
 
 .review-pill-share {
@@ -16859,6 +17399,7 @@ select:not([multiple]):not([size]) {
   align-items: center;
   gap: 7px;
   margin: 0;
+  color: var(--review);
   font-size: 0.74rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -16876,26 +17417,68 @@ select:not([multiple]):not([size]) {
   font-size: 0.74rem;
 }
 
-.review-said h4 {
-  color: var(--review);
-}
-
 .review-said h4::before {
   background: var(--review);
-}
-
-.review-saw h4 {
-  color: var(--muted);
 }
 
 .review-saw h4::before {
   width: 6px;
   height: 6px;
-  border: 2px solid var(--muted);
+  border: 2px solid currentColor;
   border-radius: 50%;
 }
 
-.review-rows {
+.review-source-head .review-reasons-expand {
+  margin-left: auto;
+  color: var(--review);
+  font-size: 0.76rem;
+}
+
+/* Size to the tallest page so the arrows and The tracker saw stay put. */
+.review-reason-pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.review-reason-page {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.review-reason-page[inert] {
+  visibility: hidden;
+}
+
+.review-reason-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-reason-pager span {
+  min-width: 12ch;
+  text-align: center;
+}
+
+.review-reason-pager .review-button {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  color: var(--review);
+}
+
+.review-reason-pager .review-button:disabled {
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.review-rows,
+.review-reason-page {
   display: grid;
   gap: 2px;
 }
@@ -16980,10 +17563,6 @@ select:not([multiple]):not([size]) {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--muted) 70%, transparent);
-}
-
-.review-said .review-bar i {
   background: var(--review);
 }
 
@@ -17034,15 +17613,10 @@ select:not([multiple]):not([size]) {
   height: 10%;
   min-height: 2px;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--muted) 55%, transparent);
-}
-
-.review-said .review-spark i {
   background: color-mix(in srgb, var(--review) 75%, transparent);
 }
 
-.review-spark .review-spark-zero,
-.review-said .review-spark .review-spark-zero {
+.review-spark .review-spark-zero {
   background: var(--border);
 }
 
@@ -18359,8 +18933,12 @@ select:not([multiple]):not([size]) {
 .review-top-opp-sub .review-top-opp-show {
   display: block;
   margin-top: 2px;
-  color: var(--accent-strong);
+  color: var(--review);
   font-size: 0.76rem;
+}
+
+.review-top-opp-show[aria-pressed='true'] {
+  text-decoration-thickness: 3px;
 }
 
 /* Edit mode on All Games and All Decks: the Edit button, the selection bar

@@ -501,6 +501,7 @@ function CoachPanel({
             key={shown.id}
             review={shown}
             detail={detail}
+            onShowTurn={onShowTurn}
             returnHash={returnHash}
             plans={!!status?.features.sideboard}
           />

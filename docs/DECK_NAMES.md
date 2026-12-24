@@ -146,8 +146,15 @@ can be read. It reads no database.
 Deck AI's prompt asks for "<colour word> <type>": a type from the format's list when
 one fits (at most 40 are listed, most played first), otherwise one of the six roles.
 The colour word must name colours among the cards seen (`fits_seen_colors`, as
-before). A reply in that shape with another type is kept. Still one request per game
-on a background thread, and stored Deck AI names are not changed.
+before). A reply in that shape with another type is kept. Deck AI still runs in
+the background after each tracked game when enabled.
+
+In constructed Best-of-3, the earliest game with a Deck AI name supplies the
+fallback for the whole match. For example, a Game 1 name that arrives after
+Game 2 still takes priority. This keeps sideboard changes from splitting one
+match across multiple matchup records. The tracker keeps each original guess
+and applies the same rule to existing matches on upgrade and to merged games.
+Your corrections and list or rule matches still take priority.
 
 ## The file
 
@@ -335,32 +342,53 @@ nav entry:
 
 - tiles for the opponent deck faced most, the best matchup and the toughest (those
   two need 8 decided games, 5 on a deck page; the toughest is left out when its rate equals the
-  best's);
+  best's). Overview tiles show an opponent card, the share of all constructed
+  games in view outside Brawl, and up to five recent results, newest on the right.
+  The artwork comes from the nonland card played in the most games.
 - **Decks**: a grid with a row per opponent deck (pips, tag, and a bar for how often
   it is faced, scaled to the most-faced named deck) and columns for all your decks
-  and your seven most played decks. A cell is the win rate over W-L on a red-to-green
+  and your seven most played decks by default. A cell is the win rate over W-L on a red-to-green
   tint that reaches full strength at five decided games. Every column sorts (most
   faced first by default), you can search, and 12 rows a page;
-- **Colors**: the same grid by opponent colour combination; a colour links to All
-  Games for those colours;
-- **People**: the 50 most faced opponents in view, 15 a page with full pagination,
-  and the All opponents link for the rest.
+- **Colors** groups by observed colours. The cards link to All Games, as do
+  the row label and total. A deck cell also filters to that deck. Expand a
+  row for the six most common named constructed archetypes and **Show all**
+  for the rest. You might have seen only one colour of a multicolour deck.
+  Each archetype opens its matchup across observed colours.
+- **People** searches all opponents matching your page filters, 15 a page.
+  **Repeat opponents only** requires at least two matches. A Best-of-3 counts
+  once. Recent results run oldest to newest. The deck shown is the last named
+  constructed deck recorded against that opponent in view.
 - **[Personal Meta](../README.md#personal-meta)** compares field share and win
   rate by archetype over adjacent calendar periods. The unnamed game count in
   each period opens the same list and editor as **Not named**.
 
+On **Decks** and **Colors**, **Compare decks** lets you choose up to seven decks in the order
+you want to compare them. Remove a selected deck to make room, or use **Clear all**
+and search for the decks you want. **Use most played** restores the default.
+**Min. games** filters opponent rows by games played. **Hide small samples**
+requires five wins and losses combined across the row. The browser tab remembers
+these choices. The highlights, field shares and **All your decks** records always
+use all games matching the page filters.
+
+On **Decks**, select a deck's cell to open that pairing. Select the opponent name or total
+to keep the page's deck filter. The sideboard icon opens the guide for that
+pairing. A check marks a saved plan, a triangle means your registered list
+changed since saving, and a dashed circle marks Best-of-3 play without a plan.
+Exact names use the same saved plan as their archetype group.
+
 The chosen view is remembered in the browser. An opponent deck (its name, a cell or a
-tile) links to its own page, `#/matchup/<name>`: its record, with On the play and On
-the draw beside it in the header over the art of the card it played against you most;
-Ranked and Casual cards (Ranked: a queue whose label says "(Ranked)"; Casual: every
-other queue and event, the word Deck Manager uses; a side with no games shows a dash);
-then, with Bo3 games in view, Best-of-1 and Best-of-3 cards, the
-Best-of-3 card holding the match record (each match once) and Game 1, Game 2 and
-Game 3 by Arena's game number (Best-of-3 alone, full width, when every game was Bo3);
-your decks against it, the 12
-nonland cards that deck played in the most games (from 3 games), and the last 30
-games across the page, with the Overview's Recent Games columns (a group's page adds
-each game's opponent deck), each linking to its game page. A game page's Opponent Deck
+tile) links to its own page, `#/matchup/<name>`. The header shows your record
+overall, on the play and on the draw over art from the most frequently played
+nonland card. Overview shows average turns, how often you mulliganed and cards
+that appeared in multiple games. Ranked and Casual get separate records when
+both are present. A single queue appears in the header.
+
+Best-of-3 shows your match record, results by game number and a comparison of
+Game 1 with Games 2 and 3 combined. Select a deck to see its saved sideboard
+plan. From the first game, up to 12 nonland cards show how often the opponent
+played each one. Latest games groups the most recent 30 games by match.
+Expand a match to open a game or its replay. A game page's Opponent Deck
 Type links back to the matchup of its exact name when the matchup page counts the game
 (constructed, with a deck name rather than a colour label). The address carries the exact name, or the
 group's name with `group=1`, and the Overview's deck, format, days, since and until

@@ -154,6 +154,7 @@ class AnalyticsStore:
                 deck_name TEXT,
                 deck_id TEXT,
                 deck_archetype TEXT,
+                deck_ai_original TEXT,
                 deck_size INTEGER,
                 deck_size_source TEXT,
                 opening_hand_size INTEGER,
@@ -847,7 +848,8 @@ class AnalyticsStore:
             (52, AnalyticsStore._migrate_v52_deck_cleanup),
             (53, AnalyticsStore._migrate_v53_live_bookmarks),
             (54, AnalyticsStore._migrate_v54_independent_reasons),
-            (55, AnalyticsStore._migrate_v55_capture),
+            (55, AnalyticsStore._migrate_v55_match_archetypes),
+            (56, AnalyticsStore._migrate_v56_capture),
         )
 
     @staticmethod
@@ -1433,13 +1435,17 @@ class AnalyticsStore:
         )
 
     @staticmethod
-    def _migrate_v55_capture(conn: sqlite3.Connection) -> None:
+    def _migrate_v56_capture(conn: sqlite3.Connection) -> None:
         from .combat_history import recover
 
-        # Early parser builds used 54 for capture instead of independent
-        # review lists. Upgrade those lists in this same transaction.
+        # Development builds used either 54 or 55 for capture. Repair the
+        # skipped main migration in this transaction without renumbering history.
         if not review_store.independent(conn):
             AnalyticsStore._migrate_v54_independent_reasons(conn)
+
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(participants)")}
+        if "deck_ai_original" not in columns:
+            AnalyticsStore._migrate_v55_match_archetypes(conn)
 
         AnalyticsStore._capture_columns(conn)
         recover(conn)
@@ -1465,6 +1471,12 @@ class AnalyticsStore:
         """Create the editable list. Convert remaining tags after splitting it in v54."""
         review_store.create_tables(conn)
         review_store.add_edit_tables(conn)
+
+    @staticmethod
+    def _migrate_v55_match_archetypes(conn: sqlite3.Connection) -> None:
+        from .match_archetype import migrate
+
+        migrate(conn)
 
     @staticmethod
     def _migrate_v54_independent_reasons(conn: sqlite3.Connection) -> None:

@@ -2319,11 +2319,13 @@ def _schedule_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> Dict[str, List[Dict[str, Any]]]:
     """Win rate by weekday and by time-of-day bucket."""
+    from .habits import TIME_BUCKET, WEEKDAY
+
     weekday_rows = _dict_rows(
         conn.execute(
             f"""
             SELECT
-              CAST(strftime('%w', COALESCE(g.started_at, g.ended_at)) AS INTEGER) AS weekday,
+              {WEEKDAY} AS weekday,
               COUNT(*) AS games,
               SUM(g.outcome = 'win') AS wins,
               SUM(g.outcome = 'loss') AS losses,
@@ -2345,12 +2347,7 @@ def _schedule_rows(
         conn.execute(
             f"""
             SELECT
-              CASE
-                WHEN CAST(strftime('%H', COALESCE(g.started_at, g.ended_at)) AS INTEGER) BETWEEN 5 AND 11 THEN 0
-                WHEN CAST(strftime('%H', COALESCE(g.started_at, g.ended_at)) AS INTEGER) BETWEEN 12 AND 16 THEN 1
-                WHEN CAST(strftime('%H', COALESCE(g.started_at, g.ended_at)) AS INTEGER) BETWEEN 17 AND 21 THEN 2
-                ELSE 3
-              END AS bucket,
+              {TIME_BUCKET} AS bucket,
               COUNT(*) AS games,
               SUM(g.outcome = 'win') AS wins,
               SUM(g.outcome = 'loss') AS losses,
@@ -6418,10 +6415,8 @@ def opponent_detail(
     }
 
 
-#: The focus view's card list: at most this many cards, and only for an
-#: opponent deck faced at least this often.
+#: Show observed cards from the first game, ranked by games played.
 _MATCHUP_CARDS_MAX = 12
-_MATCHUP_CARDS_MIN_GAMES = 3
 #: Its latest games, as many as the Overview's Recent Games picks (``_NEWEST_GAMES_CTE``).
 _MATCHUP_RECENT_GAMES = 30
 #: Its wins and losses on the play and on the draw.
@@ -6571,6 +6566,8 @@ def matchup_detail(
                       SUM(g.outcome = 'loss' AND pp.went_first = 1),
                       SUM(g.outcome = 'win' AND pp.went_first = 0),
                       SUM(g.outcome = 'loss' AND pp.went_first = 0),
+                      SUM(g.total_turns), COUNT(g.total_turns),
+                      SUM(pp.mulligans > 0), COUNT(pp.mulligans),
                       MAX(g.started_at)
                     FROM games g
                     CROSS JOIN matches m ON m.id = g.match_id
@@ -6590,6 +6587,7 @@ def matchup_detail(
         totals = dict.fromkeys(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, 0)
         splits = {split: dict.fromkeys(_MATCHUP_TOTALS, 0) for split in _MATCHUP_DETAIL_SPLITS}
         ranked_formats: Dict[Any, bool] = {}
+        turns = turn_games = mulliganed = mulligan_games = 0
         per_name: Dict[str, Dict[str, int]] = {}
         per_deck: Dict[str, Dict[str, int]] = {}
         last_faced: Optional[str] = None
@@ -6602,6 +6600,10 @@ def matchup_detail(
                 for index in range(len(_MATCHUP_GAME_NUMBERS))
             ]
             play_draw = [int(count or 0) for count in counts[12:16]]
+            turns += int(counts[16] or 0)
+            turn_games += counts[17]
+            mulliganed += int(counts[18] or 0)
+            mulligan_games += counts[19]
             for key, count in zip(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, game_counts + play_draw):
                 totals[key] += count
             bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
@@ -6634,11 +6636,7 @@ def matchup_detail(
             for named_where, params in scopes
             for entry in _matchup_deck_info(conn, named_where, params)
         ]
-        cards = (
-            _matchup_cards(conn, scopes, constructed)
-            if totals["games"] >= _MATCHUP_CARDS_MIN_GAMES
-            else []
-        )
+        cards = _matchup_cards(conn, scopes, constructed)
         recent = _matchup_recent(conn, scopes, constructed, shown_sql)
         art = _matchup_art(conn, cards[0]["display_name"]) if cards else None
         bo3_matches = _matchup_bo3_matches(conn, scopes, constructed)
@@ -6692,6 +6690,13 @@ def matchup_detail(
         "recent": recent,
         "names": names,
         "decks": decks,
+        "plan_group": group_text or (top["group"] if top else _deck_group(name, None)),
+        "insights": {
+            "avg_turns": round(turns / turn_games, 1) if turn_games else None,
+            "turn_games": turn_games,
+            "mulliganed": mulliganed,
+            "mulligan_games": mulligan_games,
+        },
     }
 
 
@@ -8531,8 +8536,9 @@ _FINGERPRINT_OWN_NAMES_SQL = """,
 #: only a digest of that text, not the text.
 _FINGERPRINT_DECK_MATCH_SQL = """,
   (SELECT COUNT(deck_match_source) || char(29) || COALESCE(GROUP_CONCAT(
-     CASE WHEN deck_match_source IS NOT NULL
-       THEN deck_match_source || char(30) || COALESCE(deck_match, '') END,
+     CASE WHEN deck_match_source IS NOT NULL OR deck_archetype IS NOT NULL
+       THEN COALESCE(deck_match_source, '') || char(30) || COALESCE(deck_match, '')
+            || char(30) || COALESCE(deck_archetype, '') END,
      char(31)), '')
    FROM participants)"""
 
@@ -10603,10 +10609,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
-        if request_path in ("/api/review", "/api/personal-meta", "/api/personal-meta/unnamed"):
-            from . import personal_meta, review
+        if request_path in (
+            "/api/review", "/api/personal-meta", "/api/personal-meta/unnamed",
+            "/api/matchup/overview", "/api/habits",
+        ):
+            from . import habits, matchup_overview, personal_meta, review
 
-            reader = review if request_path == "/api/review" else personal_meta
+            reader = {
+                "/api/review": review,
+                "/api/habits": habits,
+                "/api/matchup/overview": matchup_overview,
+            }.get(request_path, personal_meta)
             try:
                 status, body = reader.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path

@@ -29,7 +29,7 @@ export function MatchResult({ match, current }: { match: NonNullable<ReviewLoss[
   );
 }
 
-export function Swaps({ value }: { value: MatchSwaps | null | undefined }) {
+export function Swaps({ value, totals = false }: { value: MatchSwaps | null | undefined; totals?: boolean }) {
   if (!value) return <span>Deck comparison unavailable</span>;
   if (!value.in.length && !value.out.length) return <span>No changes</span>;
   return (
@@ -38,7 +38,10 @@ export function Swaps({ value }: { value: MatchSwaps | null | undefined }) {
         (side) =>
           value[side].length > 0 && (
             <div key={side}>
-              <b>{side === 'in' ? 'In' : 'Out'}</b>
+              <b>
+                {side === 'in' ? 'In' : 'Out'}
+                {totals && ` · ${value[side].reduce((total, card) => total + card.quantity, 0)}`}
+              </b>
               {value[side].map((c) => (
                 <span key={c.name} data-result={side === 'in' ? 'win' : 'loss'}>
                   {c.quantity}× <CardLink cardName={c.name} previewOnly />

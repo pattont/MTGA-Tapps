@@ -26,7 +26,7 @@ import {
   type CollectionExportJob,
   type OverlayMinimized,
   type OverlayPanels,
-  type OverlaySettings,
+  type OverlayStatus,
   type AiSettings,
   type BuyOnPaperSettings,
   type DeckAiSettings,
@@ -544,7 +544,7 @@ export function SettingsPage({
   const [creators, setCreators] = useState<DeckFinderCreatorSettings | null>(null);
   const [platform, setPlatform] = useState<PlatformSettings | null>(null);
   const [startup, setStartup] = useState<StartupSettings | null>(null);
-  const [overlay, setOverlay] = useState<OverlaySettings | null>(null);
+  const [overlay, setOverlay] = useState<OverlayStatus | null>(null);
   // undefined while loading; null when the tracker predates the updater.
   const [updates, setUpdates] = useState<UpdateSettings | null | undefined>(undefined);
   const [buyOnPaper, setBuyOnPaper] = useState<BuyOnPaperSettings | null>(null);
@@ -768,7 +768,9 @@ export function SettingsPage({
           id="settings-overlay"
           title="In-game overlay"
           badge={
-            !overlay ? undefined : overlay.available ? (
+            !overlay ? undefined : overlay.running === null ? (
+              <StatusBadge tone="warn">Status unavailable</StatusBadge>
+            ) : overlay.available ? (
               <FeatureSwitch busy={overlayBusy} checked={overlay.enabled} label="In-game overlay" onChange={(next) => void changeOverlay(next)} />
             ) : (
               <StatusBadge tone="off">Not in this build</StatusBadge>
@@ -1392,7 +1394,7 @@ function OverlayDetails({
   onPanels,
   onMinimized,
 }: {
-  overlay: OverlaySettings;
+  overlay: OverlayStatus;
   platform: PlatformSettings | null;
   busy: boolean;
   error: string | null;
@@ -1400,6 +1402,13 @@ function OverlayDetails({
   onPanels: (panels: OverlayPanels) => void;
   onMinimized: (minimized: OverlayMinimized) => void;
 }) {
+  if (overlay.running === null) {
+    return (
+      <div className="feature-body">
+        <p className="feature-status feature-status-stopped" role="status">{overlay.error}</p>
+      </div>
+    );
+  }
   const macos = platform?.system === 'macos';
   const panels = overlay.panels ?? 'both';
   // One sentence of state under the title's switch. "Off" is the whole story

@@ -954,9 +954,14 @@ which of four views you last used.
   Aggro, Midrange, Control, Ramp, Combo and Tempo keep their colors, so "Azorius
   Control" stays apart from "Dimir Control"). **Group: Archetype | Exact name**
   beside the search box shows every name on its own row instead.
-- **Colors**: the same grid by opponent color combination. A color opens All Games
-  for those colors.
-- **People**: your 50 most-faced opponents, 15 to a page, with a link to All Opponents for the rest.
+  Choose up to seven columns with **Compare decks**. Click a cell to see that
+  matchup or use its sideboard icon to open the guide.
+- **Colors** groups games by the opponent colors you saw. Filter by number of
+  colors, compare decks or expand a row to see which archetypes you faced.
+  Click a deck cell to open those games in All Games with your filters.
+- **People** lets you search everyone in view or show just the opponents you
+  faced more than once. The last five results count matches, newest on the
+  right. The last known constructed deck links to its matchup.
 - **[Personal Meta](#personal-meta)** compares how often you face each archetype
   and how often you win against it across two periods.
 
@@ -1038,7 +1043,23 @@ Parentheses flag fewer than five decisions in a period.
 Search by archetype or variant. Expand a row for your decks' records and links
 to the matchups by queue. The matchup pages cover all ranks and match types
 in the linked queues. A deck needs five decided games against that archetype
-to qualify for Best deck.
+to qualify for Best deck. Select it to open the pairing.
+
+**Rising** and **Falling** show the biggest field share changes among
+archetypes with at least five games in the period with the higher share.
+**Trouble matchup** highlights a rising archetype with a losing record over
+at least five decided games, prioritizing the most losses. The same archetype
+can earn both labels. **New** and **Disappeared** compare these two periods
+only. A period with no games cannot establish a change.
+
+The bars show field share over time. Each row scales to its own peak.
+Hover to see dates and game counts. Each period ends with a full week when
+possible, with a shorter first week if needed. A gap means you played no
+games. Periods over 91 days use groups of weeks.
+
+Expand **Bo3 sideboard plans** to see each of your decks paired with the
+named archetypes you faced in Best-of-3 this period. Missing plans and lists
+that changed since saving appear first. Select a pairing to open its guide.
 
 ### Sideboard guide
 

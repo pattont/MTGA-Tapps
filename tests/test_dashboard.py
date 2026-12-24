@@ -5808,11 +5808,15 @@ def test_matchup_detail_lists_nonland_cards_by_games_played(tmp_path):
             for letter in "ABCDEFGHIJ"
         ),
     ]
-    # Faced twice: too few games for the list.
-    assert dashboard.matchup_detail(db_path, "Dimir Midrange")["cards"] == []
-    # Three games under a filter are enough; two are not.
+    # Observed cards and art are useful even on the first encounter.
+    dimir = dashboard.matchup_detail(db_path, "Dimir Midrange", deck="Izzet Spells")
+    assert dimir["games"] == 1
+    assert dimir["cards"] == [{"display_name": "Dimir Card", "type_category": "Creature", "games": 1}]
+    assert dimir["art"]["card_name"] == "Dimir Card"
     assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", deck="Boros Mouse")["cards"] == cards
-    assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-05")["cards"] == []
+    filtered = dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-05")
+    assert len(filtered["cards"]) == 12
+    assert filtered["cards"][0]["games"] == 1
 
 
 def test_matchup_detail_recent_is_the_newest_thirty_as_all_games_rows(tmp_path):
@@ -5871,8 +5875,8 @@ def test_matchup_detail_recent_rows_of_a_group_name_each_game(tmp_path, monkeypa
 
 def test_matchup_detail_art_is_the_most_played_card(tmp_path):
     db_path = _lifegain_db(tmp_path)
-    # Under three games there is no card list, so no art.
-    assert dashboard.matchup_detail(db_path, "Selesnya lifegain")["art"] is None
+    # Even a single game can supply art.
+    assert dashboard.matchup_detail(db_path, "Selesnya lifegain")["art"]["card_name"] == "Test G Spell"
     with sqlite3.connect(db_path) as conn:
         cursor = conn.execute(
             "insert into cards (name, arena_id, primary_type, color_identity, first_seen_at) "
@@ -6016,6 +6020,8 @@ def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
         "recent",
         "names",
         "decks",
+        "plan_group",
+        "insights",
     ]
     assert detail["group"] is None
     with pytest.raises(LookupError):

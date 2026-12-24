@@ -14,7 +14,7 @@ import { LOCAL_COST_TEXT, formatCost } from './aiCost';
 export const MAX_NOTE_LENGTH = 2000;
 export const SUGGESTED_PREFIX = 'Suggested by AI';
 
-function trimTo(text: string, limit: number): string {
+export function trimTo(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const cut = text.slice(0, limit - 1);
   const space = cut.lastIndexOf(' ');
@@ -211,33 +211,42 @@ export function splitSummary(summary: string): [string, string] {
   return match ? [match[1], match[2]] : [summary.trim(), ''];
 }
 
-/**
- * The cost line before the click: "About 0.1¢ with gpt-6-luna: your deck,
- * sideboard and their 22 cards seen, about 2,500 tokens."
- */
-export function sideboardCostText(estimate: AiReviewEstimate): { money: string; detail: string } {
-  const cards = estimate.evidence?.cards_seen ?? 0;
-  const tokens = Math.round(estimate.input_tokens).toLocaleString();
-  const what = `your deck, sideboard and ${estimate.evidence?.cards_sent == null ? '' : estimate.evidence.cards_sent + ' of '}${cards === 1 ? 'the 1 card' : `their ${cards.toLocaleString()} cards`} seen, about ${tokens} tokens`;
-  const model = estimate.model ?? estimate.provider_label ?? 'your AI provider';
+/** Keep the quote visible and put the evidence breakdown with the exact preview. */
+export function sideboardCostText(estimate: AiReviewEstimate) {
+  const tokens = `≈${Math.round(estimate.input_tokens).toLocaleString()} tokens`;
+  const model = [estimate.provider_label, estimate.model, tokens].filter(Boolean).join(' · ');
   const cost = estimate.cost;
   if (estimate.local || cost.local) {
     return {
-      money: `${LOCAL_COST_TEXT}`,
-      detail: ` with ${model} at ${estimate.destination ?? 'your configured server'}: ${what}. May take a few minutes.`,
+      money: LOCAL_COST_TEXT,
+      model,
+      notice: `Runs at ${estimate.destination ?? 'your configured server'}. May take a few minutes.`,
     };
   }
   if (!cost.priced || cost.about_usd == null) {
     return {
-      money: `About ${tokens} tokens`,
-      detail: ` to ${estimate.provider_label ?? 'your AI provider'} (${model}): ${what}. No price found for this model. Unpriced requests won’t count toward an optional spending limit.`,
+      money: 'No price found for this model',
+      model,
+      notice: 'Unpriced requests won’t count toward an optional spending limit.',
     };
   }
   const money = formatCost(cost.about_usd, { atMost: cost.at_most_usd, freeTier: cost.free_tier });
   return {
     money: `${money.charAt(0).toUpperCase()}${money.slice(1)}`,
-    detail: ` with ${model}: ${what}, billed to your key.`,
+    model,
+    billing: 'Billed to your key',
   };
+}
+
+export function sideboardPreviewText(estimate: AiReviewEstimate, notes: boolean) {
+  const seen = estimate.evidence?.cards_seen;
+  const sent = estimate.evidence?.cards_sent;
+  const count = seen == null ? '' : `${sent != null && sent < seen ? sent.toLocaleString() + ' of ' : ''}${seen.toLocaleString()} `;
+  const cards = `${count}opponent ${seen === 1 ? 'card' : 'cards'}`;
+  const items = ['your deck', 'sideboard', cards, 'swaps'];
+  if (notes) items.push('saved plan note');
+  const list = new Intl.ListFormat('en').format(items);
+  return `This request includes ${list}. Check for personal details before sending to ${estimate.provider_label ?? 'your AI provider'}.`;
 }
 
 /** A card name as the tracker keys its images (no trailing "(Type)"). */

@@ -957,6 +957,54 @@ def test_frozen_last_game_not_used_while_in_game(tmp_path):
     store.close()
 
 
+def test_todays_games_follow_deck_edits_and_named_colors(tmp_path):
+    from mtga_tracker import deck_name_edits
+
+    store = _store(tmp_path)
+    conn = store.connect()
+    today = datetime.now().date().isoformat()
+    _seed_history(conn, [("G1", "Our deck", "Foe", "Azorius Enchantments", "win", today)])
+    with conn:
+        conn.execute("UPDATE matches SET format = 'Play'")
+    store.close()
+    db = tmp_path / "tracker.sqlite3"
+
+    def matchup():
+        game = live_api.build_live_payload(db)["games"][0]
+        return game["opponent_deck"], game["opponent_colors"]
+
+    assert matchup() == ("Azorius Enchantments", "WU")
+    deck_name_edits.create_rename(db, "Azorius Enchantments", "WU", "Auras")
+    assert matchup() == ("Azorius Auras", "WU")
+    deck_name_edits.set_game_name(db, "G1", "W", "Auras")
+    assert matchup() == ("Mono-White Auras", "W")
+
+
+def test_todays_games_use_observed_colors_for_generic_names(tmp_path):
+    store = _store(tmp_path)
+    conn = store.connect()
+    today = datetime.now().date().isoformat()
+    _seed_history(conn, [("G1", "Our deck", "Foe", "4c Legends", "loss", today)])
+    with conn:
+        conn.execute("UPDATE matches SET format = 'Play'")
+        conn.executemany(
+            "INSERT INTO cards (name, color_identity, mana_cost, first_seen_at) "
+            "VALUES (?, ?, ?, '2026-01-01')",
+            [
+                ("Skyward Spider", "WU", "{W/U}{W/U}"),
+                ("Plains", "W", None),
+                ("White spell", "W", "{W}"),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO game_card_summary (game_id, participant_id, card_id, display_name, played_count) "
+            "SELECT 'G1', 'G1-o', id, name, 1 FROM cards"
+        )
+    game = live_api._games_payload(conn, today)[0]
+    assert game["opponent_colors"] == "W"
+    store.close()
+
+
 def test_games_list_is_todays_games_and_the_most_recent_game(tmp_path):
     """23:58 → 00:05: the game just played is still the most recent game (the
     "Last game" line), but yesterday's other games, whatever their session,
@@ -1241,6 +1289,7 @@ def test_records_include_the_finished_game_between_games(tmp_path):
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
     assert (now["deck_record"]["wins"], now["deck_record"]["losses"]) == (0, 1)
     assert now["match_score"] == {"wins": 0, "losses": 1, "draws": 0}
+    assert now["head_to_head"] is None
 
     store = _store(tmp_path)
     frozen = _live(match_id="m-G1", game_id="G1")
@@ -1257,6 +1306,8 @@ def test_records_include_the_finished_game_between_games(tmp_path):
     assert now["in_game"] is False and now["last_game_frozen"] is True
     assert (now["deck_record"]["wins"], now["deck_record"]["losses"]) == (1, 1)
     assert now["match_score"] == {"wins": 1, "losses": 1, "draws": 0}
+    # The first game against this player is still on screen, not a prior meeting.
+    assert now["head_to_head"] is None
 
 
 def test_live_payload_passes_opponent_seen_and_draw_quality(tmp_path):

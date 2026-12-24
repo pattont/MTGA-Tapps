@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Habits & Schedule
+
+- The Overview now highlights your best day, busiest time and biggest win-rate dip after the first four games when there’s enough history.
+- Each weekday shares one compact row with its **Play Schedule**. Switch between win rates and game counts, hover or focus a time slot to see its record, or select it to open its games.
+- Compare win rates by game number or minutes already played. **Tables** brings back the three sortable breakdowns. The dashboard remembers your choice in this browser.
+
+### Live Scoreboard
+
+- **Today** folds into a compact record during play. Expand it for the full breakdown. Between games, the full record and **Today's Games** move above the last opponent's cards.
+- **Opponent's Cards** shows hand, library and graveyard counts, total graveyard mana value and color-coded card names. New plays light up briefly. In Best-of-3, check earlier games while the counts stay live. Revealed cards appear separately from plays.
+- **Today's Games** shows saved opponent deck names and mana symbols, including your corrections. The result, turns, duration, review and replay controls now share one bar.
+- The clocks show seconds. **Jump to latest** counts new events while you scroll back, and the feed follows late results when you're caught up. The page refreshes less often between games.
+
 ### Sharing
 
 - **Stream Kit → Game result** links to **Post-game review** for recording reasons and notes in the desktop app. The OBS widget keeps those entries off the result card.
@@ -12,6 +25,9 @@
 
 ### AI Coach
 
+- In **Sideboard guide → Your plan**, saved AI notes open with all advice in bullets and pills for play, draw and cards to watch for. Matching swaps appear once. **Show less** switches to key points. The cost estimate, optional saved note checkbox and **What is sent** now share a compact footer. The **What you boarded** table lines up with its heading.
+- **Show in timeline** gives the highlighted turn more space around its events and keeps the header inside the rounded outline.
+- Saved Best-of-3 reviews now group decisions and sideboarding by game. Each tab uses the single-game cards with turn numbers, art, assessment badges, evidence and replay links. Match takeaways and swap counts are easier to scan, and **Why these swaps?** opens the reasons behind each card choice.
 - **Review options** shows what the Coach will receive. Set matchup history, notes and reasons, and bookmark sharing in one place. Both views open with example questions collapsed, and the log buttons stay visible while estimates update.
 - Best-of-3 reviews now start with **Full log**. Choose **Shorter log** to save tokens and compare estimated costs before sending. Example questions and matchup details expand on demand.
 - **Entire match** is the default Coach view for a completed Best-of-3. Check the price and preview all games in one request, or choose **This game**. The saved match answer is available from every game and in the whole-match PDF.
@@ -73,9 +89,17 @@
 - **Matchups → Personal Meta** compares your record, win rate and share of games against each archetype with the previous period. Expand a row to see your decks’ records alongside opponent decks grouped by queue.
 - **Unnamed decks** open a list of games with the colors and cards you saw. Name a match directly from Decks or Personal Meta.
 - **Matchup details** show a separate record and color symbols for each variant. Select a variant to see its games.
+- **Overview → Matchups** uses shorter highlights and puts filters beside the tabs when space allows. Extra data for the selected tab loads as you approach Matchups, including when you return to a saved tab. On narrow screens, expanded navigation sits above the deck page so its matchup filters have room.
+- **Personal Meta** compares current field shares with slim gold bars on one scale. Weekly trends stay in the highlights for rising, falling and trouble matchups. Open your best deck’s matchup or check your Best-of-3 sideboard plans for the current period.
+- **Colors** adds highlights, color filters, deck comparisons and expandable archetypes. Click a cell to see the games for that deck and color combination with your page filters.
+- **People** searches every opponent in view. See repeat encounters, recent match results and the last known constructed deck.
+- **Overview → Matchups → Decks** adds card art, field share and recent results to the highlights. Filter rows by sample size or choose up to seven decks to compare. A deck cell opens that pairing. Its sideboard icon opens the guide and shows whether a plan is saved, the list changed or you played Best-of-3 without a plan.
+- **Matchup Overview** shows opponent artwork and card frequencies from the first game, average turns, mulligans and play/draw records. Compare results before and after sideboarding, preview a saved plan for your deck and expand a Best-of-3 match to open individual games and replays.
+- Fixed a split in matchup records when Deck AI named the same opponent differently after sideboarding. Constructed Best-of-3 matches now share the first available Deck AI name, including past matches. Manual corrections and deck list or rule matches still take priority.
 
 ### Decks, games and backups
 
+- **Review → What repeats** shows 10 reasons at a time under **You said**. Use the arrows or **Show all** without losing your game filter. Merged reasons count each game once under the surviving name, including in previous weeks.
 - Hybrid mana costs no longer add both colors to an opponent’s deck. For example, Skyward Spider can be cast with two white mana, so it no longer turns a white deck blue on the scoreboard, in replays or in game history. Live guesses from past games now follow the colors shown so far. Commander identities stay the same.
 
 - After a crash, Tapps Tracker backs up the database and clears unfinished games at the next launch. **Database health** also flags interrupted games. Completed games in the same Best-of-3 match stay in your record.
@@ -101,7 +125,7 @@
 - Game notes and reasons now use **Review** purple in Game Detail, Review, Replay and the desktop post-game window. A purple pencil marks **Review** and blue sparkles mark **AI Coach**. **Coach & Review** uses the same sidebar highlight as other game sections.
 - In **AI Coach**, select an **Example question** to edit it before asking. Each example asks the coach to judge a decision using the information available at that point. The question and note use the same font, with blue highlights for the coach and purple for your note.
 - Game Detail now shows the opponent colors you saved in the post-game window or on the game page. Reopening the pencil keeps your color selection when the deck name identifies the colors.
-- **Review** filters, tabs, progress marks and selected games match the purple sidebar tile. The “Your tags are now reasons” notice uses the same purple and centers its text vertically beside the close button. In Settings, the **From your tags** badge stays gold.
+- **Review** filters, tabs, progress marks, selected games and **Game details** match the purple sidebar tile. In **The tracker saw**, the heading and bars are purple. Deck names and row labels keep their usual text color when you hover or select them. The “Your tags are now reasons” notice uses the same purple and centers its text vertically beside the close button. In Settings, the **From your tags** badge stays gold.
 - Timeline and Live Feed filters use the same thin gold border as the top search field.
 - Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.
 - **Deck Finder** opens the newest dated deck first. Undated lists such as Untapped keep their ranking. Moxfield’s All creators list includes recent decks from every configured profile before applying the result limit.
@@ -116,6 +140,8 @@
 
 ### In-game overlay
 
+- **Settings** stays usable if the tracker can't check the overlay. Only the overlay card shows **Status unavailable**.
+- With **`--no-gui`**, an overlay started from Settings now connects to the dashboard's actual port, including a fallback port. Thanks to [@sabbg](https://github.com/sabbg) for both fixes ([#71](https://github.com/pattont/MTGA-Tapps/issues/71)).
 - Saved AI suggestions in the sideboard popup now open as up to four key points. Play, Draw and Watch have separate labels. **Show all** reveals the remaining advice.
 - **Sideboard popup (Bo3)** opens when you enter sideboarding with a saved matchup plan or previous swaps. Drag the header or minimize it until you need it. It closes on submission or match exit. An open post-game review minimizes and keeps your draft. Turn the popup off in the overlay’s gear menu.
 - The overlay and Stream Kit now explain what ≤ means when the tracker can’t account for every card in your library.

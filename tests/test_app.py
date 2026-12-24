@@ -366,9 +366,10 @@ def test_start_updater_configures_the_shared_manager(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("outcomes,expected_runs", [(["none"], 1), (["resumed", "exit"], 2)])
 def test_headless_loop_follows_the_update_handoff(monkeypatch, outcomes, expected_runs):
-    from mtga_tracker import updater
+    from mtga_tracker import overlay_launcher, updater
 
     events = []
+    bound_url = "http://127.0.0.1:8877"
 
     class FakeLauncher:
         def __init__(self, **kwargs):
@@ -376,7 +377,7 @@ def test_headless_loop_follows_the_update_handoff(monkeypatch, outcomes, expecte
             events.append(("flags", kwargs.get("update_flags")))
 
         def start_dashboard(self):
-            return "http://127.0.0.1:1"
+            return bound_url
 
         def open_dashboard(self):
             events.append("browser")
@@ -400,9 +401,14 @@ def test_headless_loop_follows_the_update_handoff(monkeypatch, outcomes, expecte
 
     monkeypatch.setattr(app, "UnifiedLauncher", FakeLauncher)
     monkeypatch.setattr(updater, "_manager", FakeManager())
+    monkeypatch.setattr(
+        overlay_launcher,
+        "_manager",
+        SimpleNamespace(configure=lambda url: events.append(("overlay", url))),
+    )
     args = SimpleNamespace(
         host="127.0.0.1",
-        port=0,
+        port=8876,
         db=Path("t.sqlite3"),
         log_path=None,
         no_browser=True,
@@ -411,8 +417,8 @@ def test_headless_loop_follows_the_update_handoff(monkeypatch, outcomes, expecte
         update_failed=None,
     )
     assert app._run_without_gui(args) == 0
+    assert events[1:3] == [("overlay", bound_url), ("updater", True)]
     assert events.count("tracker") == expected_runs
-    assert ("updater", True) in events
     assert events[-2:] == ["updater-stop", "shutdown"]
 
 

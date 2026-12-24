@@ -147,8 +147,11 @@ Repo layout:
   /api/live now.opponent_zones and now.opponent_lands. WIDGET_PARTS.opponent
   controls landPlays, library, hand, graveyard and graveyardMV separately from
   the played lands list. Unknown readings use a dash, never a guessed zero.
-  The launcher supplies `--api` on startup and handoff. The flyout cannot
-  override the tracker's URL. New defaults are 84% Rail/Bar, 83% panels,
+  The launcher supplies `--api` on startup and handoff. Both the desktop app
+  and `app._run_without_gui` configure the manager with the URL returned by
+  `start_dashboard()`, including a fallback port. Headless mode leaves starting
+  the overlay to Settings. The flyout cannot override the tracker's URL.
+  New defaults are 84% Rail/Bar, 83% panels,
   50% Minimal, Flood above Full Today. Keep `dock::rail_height` in sync with CSS
   (38 px per stat plus 8 for the library meter before the rail boost). The default
   opponent rail is 257 px before the boost. Both rails reserve 30 px for
@@ -325,6 +328,14 @@ Repo layout:
   and spending guards. Store the answer once against Game 1 and read it
   through any sibling. Keep game reviews, notes and reviewed flags separate.
   The Whole match PDF offers the saved match answer once after the summary.
+- `MatchDecisions.tsx` starts on the displayed game. Its tabs change only
+  the decision cards and sideboarding in the saved answer. Keep one visible
+  tab border on keyboard focus and consume tab arrows inside Review. Reuse
+  `KeyMoments` with that game's evidence. Read sibling timelines on demand
+  through `fetchGameDetail` and `timelineWithoutNames`. A sibling timeline
+  opens in a new tab with `focus=game-timeline&turn=N`. The initial highlight
+  uses token 0 to scroll immediately. Replay links use that game's row and turn.
+  Hide empty alternatives and avoid repeating saved swaps that match the chosen plan.
 - Check moments per game, retrospective swaps against Game 1, and future
   swaps against the current registered list. The latter requires Sideboard
   plan, with aggregate own-deck versus group history on by default. In
@@ -376,8 +387,11 @@ Repo layout:
   Use the sidebar tile's `--review` violet for game notes and reasons across
   Game Detail, Review, Replay and Settings. Reuse `ReasonChips` for hover,
   keyboard focus and selection, and keep the desktop post-game choices in sync.
-  Review filters, navigation, the tags notice, progress and selected games
-  use the same violet. Keep Settings' From your tags badge, bookmarks and Share
+  Review filters, navigation, Game details, the tags notice, progress and selected games
+  use the same violet. In The tracker saw, keep the heading, count bars and
+  weekly bars violet. Deck names and row labels use the theme's text color even on hover,
+  focus and selection. Preserve the colors of counts, changes and play/draw rates.
+  Keep Settings' From your tags badge, bookmarks and Share
   gold, AI Coach blue, Replay teal, Nothing to learn red and the result switch
   in its win and loss colors.
 - Dashboard tables share the base table styles in `ui/src/styles.css`. Headers
@@ -859,6 +873,18 @@ Primary code paths:
   with opponent variants grouped by queue, stacking below 860 px. Mark
   previous-only links separately. Show a gold focus ring on keyboard
   navigation and a gold chevron when open.
+  `insights=1` adds `meta_insights.py` week totals and per-row counts, shared
+  name colors, representative nonland card and current named Bo3 pairings'
+  plan states. Include `matchup_overview.plan_version` in that cache key only.
+  Read both windows in one transaction. End each set of seven-day buckets
+  at its period end with a short first bucket when needed. Over 91 days use
+  multiples of a week to cap each period at 13 buckets. Keep empty weeks
+  distinct from zero share. Show weekly trends only on highlight cards.
+  Scale the table's gold Field share bars to the largest current game count
+  across all rows before search and pagination. `MetaInsights.tsx` shows Rising and Falling with
+  five games on the larger-share side and Trouble for a rising share with
+  a losing record over at least five decided games. Skip shifts and New or
+  Disappeared badges across an empty period. Best deck links to the pairing.
   GET `/api/personal-meta/unnamed` takes the same filters for one period
   (no dates means all time). Use `shown_name_sql IS NULL`, observed colours
   and up to six public cards from the opponent's summary in id chunks.
@@ -1067,7 +1093,10 @@ Primary code paths:
   in brackets untouched), `recapStep`, `arrowStepsRecap`; its name differs from
   `GameRecap.tsx` in more than case; `share/chunk.test.ts` holds the Review page off
   @react-pdf, the report's turn table and the Share dialog chunk), `WhatRepeats.tsx` (You said rows filter Reviewed by a reason,
-  tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
+  paged locally in groups of 10 with Show all. Keep the selected filter, count
+  bar scale and tracker position across pages. Merged reasons count each game once
+  under the surviving title in the current period, previous period and weekly bars.
+  Tracker rows filter All losses by a fact, Lost to most links its matchup page, play and
   draw loss rates; on the wins Beat most, its rows and the win rates, the change against
   before in a neutral colour; the empty state as two blocks (the message in its own box, then A
   note without a reason under its own heading and rule), Manage reasons a link to
@@ -1682,13 +1711,21 @@ Primary code paths:
   endpoint cannot be asked by) and the Stream Kit are unchanged. `src/test/setup.ts`
   makes an unstubbed Scryfall request fail as offline. `--ai` (soft blue,
   both themes) is reserved for AI answers; `--life-you` / `--life-opp` draw the life race.
+  The Sideboard guide’s **Your plan** uses `components/SavedPlanNote.tsx` and
+  `ai/planNote.ts` to summarize notes saved by `suggestedNote`. Show all bullets
+  by default, with Show less for the brief view. Collapse play
+  and draw into a single pill only when both match the saved cards and counts.
+  Preserve earlier personal notes, and keep the original note for editing and
+  optional Coach requests. The ledger table aligns with its heading.
   The Sideboard guide's suggestion (`useSideboardSuggestion.ts`: the status per deck and
   group, the saved suggestions, the estimate, the job; `SuggestedPlan.tsx`; pure
   `sideboardSuggestion.ts`): with Sideboard plan on and a list with a sideboard,
   "✦ Suggest a plan" sits beside Start empty (no plan) and "✦ Suggest changes" in the plan
-  header, the cost line under the plan ("About 0.1¢ with <model>: your deck, sideboard and
-  their N cards seen, about N tokens", What is sent), a link to Settings → AI without a
-  provider. The Suggested plan card (running, failed, plain or the newest suggestion, with
+  header. Keep the cost, provider, model and tokens visible in the footer.
+  Show Include saved plan note only with a note, unchecked for each new save.
+  What is sent includes the card breakdown and privacy reminder with the exact
+  preview. Link to Settings → AI without a provider.
+  The Suggested plan card (running, failed, plain or the newest suggestion, with
   × to hide it) sits beside the evidence: the guide then lays out plan, record and ledger
   on the left and the card on the right (`.sbg-with-ai`, one column under a 1000 px
   container). The card: confidence from the evidence sent (`confidenceOf`, never the
@@ -2204,13 +2241,23 @@ Primary code paths:
   Scoreboard. The round replay icons in tables and Today's Games use the same
   outline with a light tint. A dashed edge marks reconstructed games on both.
   Export video (`.share-export`) shares the hollow button style.
-  On Live Scoreboard, the header replay link matches the other pills, the
-  between-game waiting status sits beside the format on the right, and Today's
-  Games uses compact 20 px replay icons and one-letter W/L/D results in filled rounded
-  squares (the Stream Kit recent-games style)
+  On Live Scoreboard, show the waiting status once beside the format and
+  one ResultBar for the finished game with its reason, turns, duration,
+  Review game when offered and Watch replay. Keep the feed at the bottom
+  when the result arrives after the last event unless the user scrolled up.
+  Jump to latest counts newer event IDs excluding turn headers and corrections.
+  LiveLogPage polls every 500 ms through three seconds after play, every two
+  seconds while idle and never while hidden. Ignore heartbeat-only changes.
+  Always merge the correction tail and let LiveClock tick independently.
+  Today's Games uses compact 20 px replay icons and one-letter W/L/D results
+  in filled rounded squares (the Stream Kit recent-games style)
   (full word on hover and for screen readers) to preserve space for deck names.
   A tiny teal Play / purple Draw `Badge` (`participants.went_first`) follows the deck
   name; the name truncates first and unknown turn order shows nothing.
+  In /api/live games, _games_payload uses shown_name_sql for constructed
+  opponent_deck and colors_in_name for opponent_colors, falling back to
+  normalized _opponent_letters in one batch for names without specific colors.
+  Keep the row compact when no name is available.
   The Today box (`LiveTodayPanel.tsx`, pure view in `ui/src/liveToday.ts`) shows
   the record with a win/loss bar, On the play / On the draw tiles, streak, Flood and
   Mana screw game counts and the Our Decks list for today (see Tracker Invariants: records
@@ -2232,10 +2279,14 @@ Primary code paths:
   without `draw_quality` keeps the plain count), the Bo3 match score in the game chip
   (`matchScoreText`, Bo3 only), and "N–M vs <colours> decks" from `now.color_record`
   (`live_api._color_record`: the Overview's `_opponent_color_rows` over the whole
-  history, built once per set of games, never in Brawl). The rail holds the Today
-  box, Opponent's Cards (`LiveOpponentCards.tsx`, `groupSeen` over `opponent_seen`,
-  shown while a game or the frozen last game has any) and the games list with an
-  All games link; the rail scrolls on a short window. The feed shows `TimelineList`'s
+  history, built once per set of games, never in Brawl). While playing, the rail
+  shows compact expandable Today, Opponent's Cards and Today's Games. Between
+  games show full Today, Today's Games, then the last opponent's cards.
+  LiveOpponentCards groups plays by type and keeps public opponent_zones
+  independent of the Bo3 card list selection. Use opponent_history and
+  opponent_revealed like the Stream Kit opponent widget. Only plays count.
+  Both views use useFreshCards for four-second highlights on increased counts.
+  The rail scrolls on a short window. The feed shows `TimelineList`'s
   filter bar as a sticky compact row (`compactFilters` keeps the narrow search
   field and dropdowns for event type and actor). The page's main area is one window tall and the
   panels fill what the header leaves (the Replay page's pattern); `.live-games` is
@@ -2799,6 +2850,10 @@ Primary code paths:
   startup behavior, the saved game modes, overlay control, platform capabilities, and resolved tracker paths. The menu
   "Tracker Settings" action opens this dashboard page. `settings_dialog.py` retains
   the PyQt Deck AI settings implementation.
+  If the overlay status check raises, `_overlay_status` logs the exception and
+  keeps GET /api/settings available. Only `overlay.running === null` shows
+  Status unavailable and hides the overlay controls. A stopped or missing
+  overlay still has a known status, even after an intentional quit.
   On Settings only, `SettingsPage` renders `settings/SettingsSearch.tsx` in the
   top bar through a portal. It searches the mounted card headings and group
   names locally. Mark specific destinations with `data-setting` and optional
@@ -3697,6 +3752,20 @@ Preserve these behaviors unless the user explicitly changes requirements:
   previous one ended starts a new one; counted in SQL with `LAG`). Its Play / Draw column
   (teal/purple counts of `went_first`) sits before Win Rate and sorts by the draw share.
   Habits' "Games Into the Day" (`_fatigue_rows`) numbers each game within its day.
+  `HabitsSection.tsx` defaults to Charts and remembers Charts or Tables in
+  `tapps.overview.habitsView`. Use the snapshot for the three tables, the
+  highlights, weekday bars and game-number curve. Use unrounded win rates
+  over decided games for comparisons, with at least five decisions for
+  Best day and Biggest dip. Most played counts all games.
+  Keep the weekday bar and four Play Schedule slots on one shared row.
+  Show records on hover and keyboard focus. Keep weekday totals visible
+  while the schedule loads or if that read fails.
+  `habits.py` serves cached GET `/api/habits` with the Overview filters on
+  approach to Charts. Share weekday and time boundaries with the tables.
+  Time Playing groups by earlier in-game minutes in the filtered sitting,
+  in half hours through 120+, resetting at midnight or a 60-minute gap.
+  Send both weekday (Sunday 0) and bucket (morning 0 to late night 3)
+  to read only the games in a selected cell. Keep the read out of Tables.
 - The Matchups section (Overview and deck page; the heading and nav label say Matchups,
   the ids stay `opponents` / `deck-opponents`). The rows: `dashboard._matchup_rows`, in
   the Overview snapshot and the deck payload as `matchups` (UI helpers `ui/src/matchups.ts`):
@@ -3730,13 +3799,32 @@ Preserve these behaviors unless the user explicitly changes requirements:
   Most faced, Best matchup and Toughest matchup tiles (`matchupHighlights`, over rows that
   open; Best and Toughest need `HIGHLIGHT_MIN_GAMES` (8) decided games, `DECK_HIGHLIGHT_MIN_GAMES`
   (5) on a deck page, and Toughest is left
-  out when its win rate equals Best's; a tile opens its deck). The Decks / Colors /
+  out when its win rate equals Best's; a tile opens its deck).
+  Keep secondary requests for Decks, Colors, People and Personal Meta behind
+  `useMatchupLoader` in `useMatchupOverview.ts`. Only the active tab loads,
+  with the page visible and Matchups within 300 px of the viewport. Recheck
+  on refresh. Keep the snapshot available while waiting. Overview Decks,
+  Colors and Personal Meta share compact highlights (90 px minimum, grow
+  for wrapping). Keep filters beside the tabs when they fit. About matchups
+  and How to read this table disclose the longer explanations.
+  Decks uses optional `GET /api/matchup/overview`. `matchup_overview.py` uses the page filters
+  and grouping. Return the top played nonland name per row, up to five recent
+  results (newest first, drawn newest right) and per-deck plan status only.
+  Batch cards and list digests. Use the guide's newest registered list across
+  all periods and `matchup_sideboard.list_digest`, with rename fallback by Arena id.
+  Include the plan generation, count and latest update in this read's cache key.
+  Only flag a missing plan for a Bo3 pairing. Never include notes or infer missing
+  plans when the tables or endpoint are unavailable. Use batched art crops.
+  `MatchupGridTools.tsx` keeps chosen columns (up to seven, most played by default),
+  minimum games and Hide small samples (five decisions per row) in sessionStorage
+  `tapps.overview.matchupGrid`. Keep highlights and field shares over all rows.
+  The Decks / Colors /
   People / Personal Meta switch is kept in localStorage `tapps.overview.opponentsView` (default Decks). Decks
   and Colors are `components/OpponentGrid.tsx`: a row per opponent deck (colour pips, the
   name's source tag from `SOURCE_LABELS`: Meta list / Archetype / Deck type / Deck AI /
   Yours / Renamed) or
-  per opponent colour combination (its label links to All Games for those colours; colour
-  rows never open); a Faced bar scaled to the most-faced named row ("Not named" would
+  per opponent colour combination (labels, totals and populated cells open All
+  Games with observed colours, dates, format and applicable deck). A Faced bar scaled to the most-faced named row ("Not named" would
   flatten it) with the row's share of the games; "All your decks"; then the player's
   `MAX_DECK_COLUMNS` (7) most played decks. A cell is win rate over W–L on a red-to-green
   tint (`cellTint`, full strength at `GRID_FULL_TINT_GAMES`, 5 decided games); no games is
@@ -3749,14 +3837,24 @@ Preserve these behaviors unless the user explicitly changes requirements:
   Archetype | Exact name" switch beside the search box (`GroupingSwitch`, localStorage
   `tapps.overview.opponentsGrouping`, default Archetype, shared with the deck page) says
   Exact name; the switch is hidden and names stay exact when the payload has no `group`
-  (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks and Personal Meta. People is the Most-faced
-  opponents table (`top_opponents`: the 50 most faced opponents in view, `dashboard._TOP_OPPONENTS_LIMIT`;
-  15 a page with full pagination, `PEOPLE_PAGE_SIZE`, and "The 50 most faced of N opponents" under it) and its All opponents link. An opponent deck (its label, a cell or a
+  (`hasGroups`). Search (opponent deck name, or any name in a group) is on Decks and Personal Meta.
+  Overview's `ColorMatchups` and `PeopleMatchups` load `/api/matchup/overview`
+  with `view=colors` or `view=people` on demand (`matchup_tabs.py`). Colors
+  keeps its compare and sample filters in `tapps.overview.colorGrid` and
+  the count of colors filter under `.size`. Expand observed colors to see
+  named constructed archetypes, six then Show all. Their matchup links
+  cover that matchup across observed colors. Only People reads opponent
+  display names. Search and Repeat opponents only cover everyone in the
+  page filters, 15 a page. Count a Bo3 once, stored result first, latest
+  five results newest on the right. Use the last named constructed deck.
+  Keep the 50 most faced snapshot rows as fallback on an older server.
+  An opponent deck (its label, a cell or a
   tile) is a real `<a href>` to its own page, `#/matchup/<name>` (`routes.matchupRouteHash` /
   `parseMatchupRoute`, built by `opponentGrid.gridRowHref` / `opponentDeckHref`): the exact
   name for a row of one name, the group's name with `group=1` for several, then the page's
-  `deck`, `format`, `days`, `since` and `until` and nothing else, so the address alone opens
-  it cold. `#/matchup/` with no name is the page's empty state, never the Overview. The page
+  `deck`, `format`, `days`, `since` and `until`. On Overview a deck column's filled
+  cell sets `deck` to its own deck. Its separate sideboard link adds `tab=sideboard`.
+  `#/matchup/` with no name is the page's empty state, never the Overview. The page
   (`components/MatchupPage.tsx`, App's `matchupRoute`, keyed by the hash without its
   `tab`; tab title the name, heading "Matchup", sidebar `matchupNavItems`: the way back to `#opponents` and
   one entry) hosts `components/MatchupFocus.tsx`, which draws the header (back link to
@@ -3804,7 +3902,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   added up by match id across name slices first, since without the deck-name columns a
   match can carry two names; a level match counts only in `matches`), `cards` (`_matchup_cards`: the
   `_MATCHUP_CARDS_MAX` (12) nonland cards that deck played in the most games, a card's
-  "(Type)" names counted once a game; empty under `_MATCHUP_CARDS_MIN_GAMES`, 3 games),
+  "(Type)" names counted once a game, available from the first game),
+  `insights` (average turns and games with a player mulligan, each with its own
+  known-game denominator from the totals query), `plan_group` (the saved plan key),
   `art` (`_matchup_art`: `{card_name, image_url, image_fallback_url}` of the first of
   `cards`, which holds no lands, by Arena id through `_card_image_url` as Best Deck's art;
   null without cards), `recent` (`_matchup_recent`: the newest `_MATCHUP_RECENT_GAMES`, 30,
@@ -3827,28 +3927,34 @@ Preserve these behaviors unless the user explicitly changes requirements:
   the overall rate, record and bar; under an 820 px container the two stats drop under
   the name, under 480 px everything stacks. "Names in this group" follows when `names`
   holds more than one. Each variant links to its exact name with the current
-  filters and shows its colours, games, record and rate. Then come the record cards (`RecordStrip`), a 2×2 block of one layout
+  filters and shows its colours, games, record and rate. `MatchupInsights.tsx` shows
+  average turns, mulligans and recurring cards. The record cards (`RecordStrip`) share one layout
   (`CardSummary`: label, rate, "W–L in N games", the `win-rate-track` bar; a bracketed
   rate at the normal colour, smaller; `games` 0 shows a dash over "No games" and no bar):
   Ranked | Casual (`CASUAL_LABEL`, the word Deck Manager's record table and the Stream
   Kit deck stats use; tooltip "Casual (unranked queues and events)"; the key stays
-  `unranked`), then, only with Bo3 games, Best-of-1 | Best-of-3 (`Bo3Card`, alone and
+  `unranked`) when both have games, otherwise the single queue appears in the header.
+  Only with Bo3 games, show Best-of-1 | Best-of-3 (`Bo3Card`, alone and
   full width without Bo1 games). Best-of-3 adds "W–L in matches" and, on its right behind a
   thin rule, Game 1 / 2 / 3 cells (`GameCell`: record, rate under it, tinted with
   `opponentGrid.cellTint` through the grid's `tint-*` CSS plus a top edge in the tone; an
   empty game is a dim dash, "No games" only as its title and hidden text). Rows stack
   under a 900 px container (as `.matchup-focus-columns` do), the game strip drops under
-  the summary in a card under 340 px, and stacks itself under 260 px. The header card
+  the summary in a card up to 480 px, and stacks itself up to 260 px.
+  `BoardingSplit` compares Game 1 with Games 2 and 3 together when both have games.
+  With a deck and plan group, `PlanPreview` reads the saved plan separately from
+  AI and links to the guide. Show up to four swaps per side. The header card
   draws `art` behind it with Best Deck's `.best-deck-art` layer (`.matchup-focus-art`:
   fainter, fading out before the figures, which sit above it; a CSS background, so a
   failed load leaves the plain header). Then "Your decks against it" (sortable, from
-  `decks`) beside "What they played against you" ("N of M games"); when the filters name
-  your deck the cards take that row alone, in two columns above a 900 px container. When
+  `decks`) beside "What they played against you" (batched art crops, "N of M games"
+  and frequency bars). When the filters name your deck the cards take that row alone. When
   the filters name your deck, the losses review against this opponent deck follows (see
   `ui/src/ai/` above; absent while Losses review is off or under 3 losses). Then
   "Latest games" on a full-width row: a `SortableTable` of `recent` with the Overview's
   Recent Games columns from `ui/src/recentGameColumns.tsx` (`makeRecentGameColumns`, which
-  the Overview uses too; one row a game, no Bo3 rollup, so every column sorts), game and
+  the Overview uses too), `groupRecentGames` for expandable Bo3 matches with individual
+  outcome links and `MatchRecordDetail`, game and
   replay links returning to this page, an "Opp Deck" column on a group's page only,
   headers that wrap and narrower cell padding so the table fits, and "Latest 30 of N
   games" when more are in view. Game Detail's Opponent Deck name links to
@@ -4356,8 +4462,9 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
 
 Keep schema changes backward-compatible. Use nullable columns and migration helpers when possible.
 
-Migration 55 upgrades the review lists first when an early parser build used
-54 for capture instead of review. It adds nullable `games.capture_json`, `live_status.capture_json`
+Migration 56 checks for missing independent review lists or match archetypes
+when a development build used migration 54 or 55 for capture. Both repairs
+run inside the capture transaction. It adds nullable `games.capture_json`, `live_status.capture_json`
 and `game_participant_stats.combat_evidence`. Quality flags and counts contain
 no log text. `combat_history.recover` restores recorded v1–3 combat evidence
 and controller attribution in place. Use `combat_history.observed` when
@@ -4375,7 +4482,13 @@ Important tables:
 - `matches`: match grouping within a session.
 - `games`: one game result, duration, total turns, player/opponent turn counts, winner/outcome.
 - `participants`: player/opponent seat, deck metadata, life, opening hand size, mulligans.
-  `deck_archetype` is the opt-in AI name. Migration 40 (also in the baseline) adds the
+  `deck_archetype` is the effective opt-in AI name. Migration 55 adds nullable
+  `deck_ai_original` for an opponent whose guess differed (empty string when
+  there was no guess, NULL uses `deck_archetype`). `match_archetype.reconcile`
+  shares the earliest available guess by game number across a constructed Bo3.
+  Run it in the same transaction during migration, on later games, on AI replies
+  and for affected matches after merging participants. Keep manual and list/rule
+  priority in `shown_name`. Migration 40 (also in the baseline) adds the
   matched opponent deck name: `deck_match`, `deck_match_source` (`list` / `rule` / `role`
   / `makeup`; `user` = the player's Change, never overwritten; `none` = tried, nothing
   found; NULL = never tried) and `deck_match_period`

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Eye } from 'lucide-react';
 import type { AiCardImage, AiSideboardReply, AiSideboardReview, AiSwapLine } from '../api';
 import { CardLink } from '../components/CardLink';
 import { DeckModal } from '../components/DeckModal';
@@ -19,6 +20,7 @@ import {
   imageKey,
   planMatches,
   sideboardCostText,
+  sideboardPreviewText,
   splitSummary,
   suggestionDiff,
 } from './sideboardSuggestion';
@@ -58,14 +60,26 @@ export function SuggestCostLine({ ai }: { ai: SideboardSuggestion }) {
       </p>
     );
   }
+  const ready = ai.estimate?.fits && !ai.estimate.spending_pause && !ai.estimateError;
   return (
-    <>
-      <label className="sbg-hint">
-        <input type="checkbox" checked={ai.notes ?? false} onChange={(e) => ai.setNotes?.(e.target.checked)} /> Include
-        saved plan note
-      </label>
+    <div className="sbg-request">
       <PlanEstimate ai={ai} />
-    </>
+      <div className="sbg-request-actions">
+        {ai.setNotes && (
+          <label>
+            <input type="checkbox" checked={ai.notes ?? false} disabled={ai.starting}
+              onChange={(e) => ai.setNotes?.(e.target.checked)} />
+            Include saved plan note
+          </label>
+        )}
+        {!ai.estimate?.spending_pause && (
+          <button type="button" className="sbg-btn sbg-btn-small" onClick={ai.showSent} disabled={!ready || ai.starting}>
+            <Eye size={15} aria-hidden="true" />
+            What is sent
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 function PlanEstimate({ ai }: { ai: SideboardSuggestion }) {
@@ -96,15 +110,13 @@ function PlanEstimate({ ai }: { ai: SideboardSuggestion }) {
       </p>
     );
   }
-  const { money, detail } = sideboardCostText(ai.estimate);
+  const { money, model, billing, notice } = sideboardCostText(ai.estimate);
   return (
-    <p className="sbg-hint sbg-ai-cost" role="status">
-      <b>{money}</b>
-      {detail} Check personal details in the preview.{' '}
-      <button className="so-link" type="button" onClick={ai.showSent}>
-        What is sent
-      </button>
-    </p>
+    <div className="sbg-quote" role="status">
+      <div><b>{money}</b>{billing && <span>{billing}</span>}</div>
+      <span>{model}</span>
+      {notice && <span>{notice}</span>}
+    </div>
   );
 }
 
@@ -437,8 +449,7 @@ export function WhatIsSent({ ai }: { ai: SideboardSuggestion }) {
       returnFocus={null}
       subtitle={
         <span className="so-fine">
-          Exactly this text goes to {ai.estimate?.provider_label ?? 'your AI provider'}: your list, their cards seen and
-          your swaps and any selected note. Check for personal details.
+          {ai.estimate ? sideboardPreviewText(ai.estimate, Boolean(ai.notes)) : 'Check for personal details before sending.'}
         </span>
       }
       title="What is sent"

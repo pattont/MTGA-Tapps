@@ -44,7 +44,9 @@ in [the plans index](plans/INDEX.md).
   answer locally and never asks a provider for a review.
 - **AI sideboard plan.** On an opponent deck's page, **Sideboard guide** tab: **✦ Suggest a
   plan** (no plan yet) or **✦ Suggest changes** (a plan exists) asks for cards in and out
-  for one of your decks against that opponent deck. Nothing becomes your plan until you
+  for one of your decks against that opponent deck. The footer shows the estimate and
+  lets you opt in to sharing a saved note. **What is sent** previews the request.
+  Nothing becomes your plan until you
   click **Use as my plan** (or save it from the editor after **Edit first**). The tab's
   details are in the [sideboard guide reference](SIDEBOARD_GUIDE.md#the-ai-suggestion).
 - **Losses review.** Your last 5, 10 or 20 losses with one deck, read together to answer
@@ -100,6 +102,15 @@ available at that point, explain each inclusion and cut, and distinguish
 good decisions from favorable draws. It sees later games too and may make
 mistakes. Check its advice against the displayed swaps. Each cited turn is
 checked in its own game. Alternative configurations use Game 1 as the base.
+
+The saved review opens with a match assessment and takeaways. Under **Key
+decisions**, select a game to see its turns, card art, advice and sideboarding.
+The first tab selected is the game you opened. Switching tabs leaves your
+notes and the rest of the page on that game. **View evidence** shows the
+recorded events for the decision. A timeline link for another game opens its
+turn in a new tab. **Why these swaps?** expands the reasons for individual
+cards. When the suggested swaps already match your saved plan, you see one
+copy and a confirmation.
 
 **Next time** requires Sideboard plan, a named constructed matchup and a
 current list with a sideboard. It includes the newest list and any saved swaps.

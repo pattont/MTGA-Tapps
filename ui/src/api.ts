@@ -363,7 +363,14 @@ export interface MatchupDetail {
   game3?: GameRecord;
   /** Best-of-3 matches, each once; a match level in view counts only in `matches`. */
   bo3_matches?: { matches: number; wins: number; losses: number };
-  /** Empty when the deck was faced fewer than 3 times. */
+  /** The plan key also covers exact-name links. Older trackers omit these fields. */
+  plan_group?: string;
+  insights?: {
+    avg_turns: number | null;
+    turn_games: number;
+    mulliganed: number;
+    mulligan_games: number;
+  };
   cards: MatchupCard[];
   /** The first card's art; null without cards, absent from an older tracker. */
   art?: MatchupArt | null;
@@ -2304,6 +2311,8 @@ export interface LiveGameRow {
   /** 1 on the play, 0 on the draw, null when unknown. */
   went_first: number | null;
   opponent_name: string | null;
+  opponent_deck?: string;
+  opponent_colors?: string;
   replay?: ReplayAvailability;
 }
 
@@ -2806,6 +2815,16 @@ export interface OverlaySettings {
   error: string | null;
 }
 
+/** A failed status check leaves the saved preference and process state unknown. */
+export type OverlayStatus = OverlaySettings | {
+  enabled: null;
+  available: null;
+  running: null;
+  binary: null;
+  log: null;
+  error: string;
+};
+
 export interface StartupSettings {
   start_at_login: boolean;
   open_dashboard_on_launch: boolean;
@@ -2822,7 +2841,7 @@ export interface TrackerSettings {
   deck_finder: DeckFinderCreatorSettings;
   platform: PlatformSettings;
   startup: StartupSettings;
-  overlay: OverlaySettings;
+  overlay: OverlayStatus;
   /** Absent from trackers older than the in-app updater. */
   updates?: UpdateSettings;
   /** Missing from trackers older than Buy on Paper. */

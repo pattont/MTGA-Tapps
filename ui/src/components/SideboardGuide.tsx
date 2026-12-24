@@ -50,6 +50,7 @@ import { CardLink } from './CardLink';
 import { ColorPips } from './ColorPips';
 import { ManaCost } from './ManaCost';
 import { RateCell } from './RateCell';
+import { SavedPlanNote } from './SavedPlanNote';
 import { SortableTable, type Column } from './SortableTable';
 
 export interface SideboardGuideProps {
@@ -714,7 +715,7 @@ function PlanCard({
             />
           )}
         />
-        {plan.note ? <p className="sbg-note">{plan.note}</p> : null}
+        {plan.note ? <SavedPlanNote key={plan.note} plan={plan} /> : null}
         {listChanged(plan, evidence.decklist) ? (
           <p className="sbg-hint sbg-changed">Your list changed after you saved this plan.</p>
         ) : null}
@@ -768,9 +769,11 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
 
   const loaded = state.status === 'loaded' ? state.data : null;
   const aiDeck = loaded?.deck ?? null;
+  const plan = loaded && aiDeck ? planFor(loaded.plans, aiDeck, loaded.evidence.deck_id) : null;
   const ai = useSideboardSuggestion(
     aiDeck ? (group ? { deck: aiDeck, group: opponentDeck } : { deck: aiDeck, opponent_deck: opponentDeck }) : null,
     loaded?.evidence.plan_group ?? null,
+    plan,
   );
   const [using, setUsing] = useState(false);
   const [useError, setUseError] = useState<string | null>(null);
@@ -818,7 +821,6 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
   if (!deck || decks.length === 0) {
     return <p className="empty-state">Play a constructed game against {opponentDeck} and your decks show here.</p>;
   }
-  const plan = planFor(data.plans, deck, evidence.deck_id);
   const several = evidence.names.length > 1;
   // Plans are keyed by group: say so wherever the page is not just that group's one name.
   const sameName = !several && evidence.names[0]?.toLowerCase() === evidence.plan_group.toLowerCase();
@@ -836,6 +838,8 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
   }
 
   function keepSaved(saved: SideboardPlan) {
+    // Saved swaps affect the estimate even when the note stays private.
+    ai.refresh?.();
     setState({
       status: 'loaded',
       data: { ...data, plans: [saved, ...data.plans.filter((entry) => entry !== plan && entry.own_deck !== saved.own_deck)] },
@@ -900,6 +904,7 @@ export function SideboardGuide({ opponentDeck, group, filters, onDeckChange }: S
     setError(null);
     try {
       await removeSideboardPlan(plan.own_deck, plan.opponent);
+      ai.refresh?.();
       setState({ status: 'loaded', data: { ...data, plans: data.plans.filter((entry) => entry !== plan) } });
       setEditing(false);
     } catch (reason) {

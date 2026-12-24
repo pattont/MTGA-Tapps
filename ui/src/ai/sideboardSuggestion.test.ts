@@ -9,6 +9,7 @@ import {
   planFromSuggestion,
   planMatches,
   sideboardCostText,
+  sideboardPreviewText,
   splitSummary,
   suggestedNote,
   suggestionDiff,
@@ -199,18 +200,24 @@ function estimate(overrides: Partial<AiReviewEstimate> = {}): AiReviewEstimate {
 
 describe('sideboardCostText', () => {
   it('says what a click sends and costs', () => {
-    expect(sideboardCostText(estimate())).toEqual({
-      money: 'About 0.1¢',
-      detail: ' with gpt-6-luna: your deck, sideboard and their 22 cards seen, about 2,500 tokens, billed to your key.',
+    expect(sideboardCostText(estimate({ cost: { ...estimate().cost, at_most_usd: 0.009 } }))).toEqual({
+      money: 'About 0.1¢, at most 0.9¢',
+      billing: 'Billed to your key',
+      model: 'OpenAI · gpt-6-luna · ≈2,500 tokens',
     });
+    expect(sideboardPreviewText(estimate(), false)).toContain('22 opponent cards');
+    expect(sideboardPreviewText(estimate(), false)).not.toContain('saved plan note');
+    const reduced = estimate({ evidence: { ...estimate().evidence!, cards_sent: 10 } });
+    expect(sideboardPreviewText(reduced, true)).toContain('10 of 22 opponent cards, swaps, and saved plan note');
   });
 
   it('is free on a local model and says when no price is known', () => {
     const local = sideboardCostText(estimate({ local: true, model: 'qwen3-8b' }));
     expect(local.money).toBe('Local provider · no hosted fee tracked');
-    expect(local.detail).toContain('May take a few minutes.');
+    expect(local.notice).toContain('May take a few minutes.');
     const unpriced = sideboardCostText(estimate({ cost: { ...estimate().cost, priced: false, about_usd: null } }));
-    expect(unpriced.money).toBe('About 2,500 tokens');
-    expect(unpriced.detail).toContain('No price found');
+    expect(unpriced.money).toContain('No price found');
+    expect(unpriced.model).toContain('≈2,500 tokens');
+    expect(unpriced.notice).toContain('spending limit');
   });
 });

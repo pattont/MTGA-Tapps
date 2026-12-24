@@ -1,3 +1,5 @@
+import { opponentDeckHref } from './opponentGrid';
+import type { PlanState } from './useMatchupOverview';
 import type { SnapshotFilters } from './api';
 
 export interface RecordCount {
@@ -21,6 +23,10 @@ export interface FieldRow {
   previous_share: number | null;
   change: number | null;
   decks: DeckRecord[];
+  trend?: number[];
+  card?: string | null;
+  colors?: string;
+  plans?: Record<string, PlanState>;
 }
 
 export interface MetaResponse {
@@ -31,6 +37,7 @@ export interface MetaResponse {
   formats: { id: string; label: string }[];
   raw_formats: { raw_format: string; format_label: string }[];
   min_decided: number;
+  weeks?: { first: string; last: string; games: number }[];
 }
 
 export function metaRate(record: RecordCount): number | null {
@@ -62,4 +69,31 @@ export function rateChange(row: FieldRow): number | null {
 
 export function comparable(row: FieldRow, minimum: number) {
   return [row.current, row.previous].every((record) => record.wins + record.losses >= minimum);
+}
+
+/** Require some volume on the side that grew or fell. Never infer a shift across an empty period. */
+export function metaHighlights(data: MetaResponse) {
+  const minimum = data.min_decided;
+  const named = data.rows.filter(row => row.group && row.change != null);
+  const rising = named.filter(row => row.change! > 0 && row.current.games >= minimum)
+    .sort((a, b) => b.change! - a.change! || b.current.games - a.current.games)[0];
+  const falling = named.filter(row => row.change! < 0 && row.previous.games >= minimum)
+    .sort((a, b) => a.change! - b.change! || b.previous.games - a.previous.games)[0];
+  const trouble = named.filter(row => row.change! > 0 && row.current.wins + row.current.losses >= minimum
+      && row.current.wins < row.current.losses)
+    .sort((a, b) => b.current.losses - a.current.losses || b.change! - a.change!)[0];
+  return { rising, falling, trouble };
+}
+
+export function fieldHref(data: MetaResponse, row: FieldRow, filters: SnapshotFilters, own?: DeckRecord, sideboard = false) {
+  const previous = !row.current.games;
+  const period = data.period;
+  const since = previous ? period.previous_first : period.first;
+  const until = previous ? period.previous_last : period.last;
+  const variants = row.matchups.filter(item => item.previous === previous);
+  const formats = new Set(own?.formats ?? variants.map(item => item.format));
+  const format = formats.size === 1 ? [...formats][0] : filters.format;
+  const names = [...new Set(variants.filter(item => !format || item.format === format).map(item => item.name))];
+  return opponentDeckHref(row.group!, names.length ? names : row.names,
+    { since, until, format, deck: own?.deck ?? filters.deck }, sideboard ? 'sideboard' : undefined);
 }

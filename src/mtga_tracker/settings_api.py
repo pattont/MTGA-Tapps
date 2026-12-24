@@ -33,6 +33,7 @@ Endpoints (all under /api/settings):
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -385,9 +386,21 @@ def _platform_info() -> Dict[str, Any]:
 
 def _overlay_status() -> Dict[str, Any]:
     """Whether the in-game overlay is shipped, enabled, and running."""
-    from .overlay_launcher import get_manager
+    try:
+        from .overlay_launcher import get_manager
 
-    return get_manager().refresh()
+        return get_manager().refresh()
+    except Exception:
+        # A failed probe says nothing about the installed binary or saved preferences.
+        logging.getLogger(__name__).exception("Could not read overlay status")
+        return {
+            "enabled": None,
+            "available": None,
+            "running": None,
+            "binary": None,
+            "log": None,
+            "error": "Could not check the overlay. Reload Settings to try again.",
+        }
 
 
 def _startup_payload() -> Dict[str, Any]:

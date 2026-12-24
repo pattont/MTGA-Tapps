@@ -8,13 +8,10 @@ import {
   type CombatSplitRow,
   type DashboardSnapshot,
   type DeckRow,
-  type FatigueRow,
   type OpenerLandRow,
   type OutcomeReasonRow,
-  type ScheduleRow,
   type MatchLevelSummary,
   type MomentumRow,
-  type TopOpponentRow,
   type DayRow,
   type SnapshotFilters,
 } from './api';
@@ -53,7 +50,7 @@ import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
 import { OpponentDetailPage } from './components/OpponentDetailPage';
 import { OpponentsPage } from './components/OpponentsPage';
-import { OpponentLink } from './components/OpponentLink';
+import { PeopleMatchups } from './components/PeopleMatchups';
 import { RankProgressChart } from './components/RankProgressChart';
 import { SortableTable, type Column } from './components/SortableTable';
 import { TrendChart } from './components/TrendChart';
@@ -77,7 +74,6 @@ import {
   gamesRouteHash,
   decksRouteHash,
   parseOpponentsRoute,
-  OPPONENTS_ROUTE_HASH,
   parseAuditRoute,
   parseResetRoute,
   parseDeckFinderRoute,
@@ -102,6 +98,7 @@ import {
 import { scrollToReturnPlace, takeReturnPlace } from './returnSection';
 import { importOrReload, reloadIfBuildChanged } from './staleBuild';
 import './styles.css';
+import { HabitsSection } from './components/HabitsSection';
 
 import { getInitialTheme, hasStoredTheme, persistTheme, systemTheme, type ThemeName } from './theme';
 
@@ -405,39 +402,6 @@ const combatSplitColumns: Column<CombatSplitRow>[] = [
   },
 ];
 
-const scheduleColumns: Column<ScheduleRow>[] = [
-  {
-    key: 'label',
-    header: 'When',
-    // Sort chronologically (Sunday..Saturday / morning..late night), not alphabetically.
-    sortValue: (row) => row.weekday ?? row.bucket ?? 0,
-  },
-  { key: 'games', header: 'Games', numeric: true },
-  { key: 'wins', header: 'Wins', numeric: true },
-  { key: 'losses', header: 'Losses', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-];
-
-const fatigueColumns: Column<FatigueRow>[] = [
-  { key: 'label', header: 'Game of the Day' },
-  { key: 'games', header: 'Games', numeric: true },
-  { key: 'wins', header: 'Wins', numeric: true },
-  { key: 'losses', header: 'Losses', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-];
-
 interface OutcomeReasonGroupRow {
   reason: string;
   games: number;
@@ -496,43 +460,6 @@ const yourCommanderColumns = makeCommanderColumns('Your Commander');
 const facedCommanderColumns = makeCommanderColumns('Opponent Commander');
 
 const recentColumns = makeRecentGameColumns({ returnHash: '#recent-games' });
-
-/** Rows a page of the Matchups section's People view (the 50 most faced opponents in view). */
-const PEOPLE_PAGE_SIZE = 15;
-
-/** The line under the People table: how many of the opponents faced it holds. */
-function peopleCountLine(shown: number, total: number | undefined): string | null {
-  const everyone = total ?? shown;
-  if (shown <= PEOPLE_PAGE_SIZE) return `Showing 1–${shown} of ${everyone} opponents`;
-  return everyone > shown ? `The ${shown} most faced of ${everyone} opponents` : null;
-}
-
-const topOpponentColumns: Column<TopOpponentRow>[] = [
-  {
-    key: 'opponent_name',
-    header: 'Opponent',
-    render: (row) => <OpponentLink opponentName={row.opponent_name} />,
-    sortValue: (row) => row.opponent_name.toLowerCase(),
-  },
-  // Match-level record: a Bo3 counts once, decided by its games.
-  { key: 'games', header: 'Matches', numeric: true },
-  { key: 'wins', header: 'Wins', numeric: true },
-  { key: 'losses', header: 'Losses', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => (row.win_rate == null ? '—' : `${row.win_rate}%`),
-    sortValue: (row) => row.win_rate ?? -1,
-    numeric: true,
-  },
-  {
-    key: 'last_played',
-    header: 'Last Played',
-    render: (row) => (row.last_played ? String(row.last_played).slice(0, 10) : '—'),
-    sortValue: (row) => row.last_played ?? '',
-    numeric: true,
-  },
-];
 
 /** "4 / 22": games on the play (teal) and on the draw (purple). */
 function DayPlayDraw({ onPlay, onDraw }: { onPlay: number; onDraw: number }) {
@@ -1020,6 +947,7 @@ export default function App() {
               key={gameRoute.id}
               backHref={gameRoute.returnHash}
               focusId={gameRoute.focusId}
+              focusTurn={gameRoute.turn}
               gameId={gameRoute.id}
               openShare={gameRoute.share === true}
             />
@@ -1517,27 +1445,7 @@ const Dashboard = memo(function Dashboard({
         opponentColors={snapshot.opponent_colors}
         opponentColorDecks={snapshot.opponent_color_decks}
         filters={filters}
-        people={
-          <>
-            <SortableTable
-              caption="Most-faced opponents"
-              columns={topOpponentColumns}
-              getRowKey={(row) => row.opponent_name}
-              initialSort={{ key: 'games', direction: 'desc' }}
-              pageSize={PEOPLE_PAGE_SIZE}
-              paginationControls="full"
-              paginationKey={dashboardRouteHash(filters)}
-              rows={topOpponents}
-            />
-            <div className="opponents-tablefoot">
-              {/* Past one page the table's own pager counts its rows; say when they are not everyone. */}
-              <span className="opponents-count">{peopleCountLine(topOpponents.length, snapshot.opponents_total)}</span>
-              <a className="pill-link" href={OPPONENTS_ROUTE_HASH}>
-                All opponents →
-              </a>
-            </div>
-          </>
-        }
+        people={<PeopleMatchups top={topOpponents} total={snapshot.opponents_total} filters={filters} />}
       />
 
       <Section
@@ -1594,59 +1502,7 @@ const Dashboard = memo(function Dashboard({
         <ManaReadinessTable caption="Land availability on curve" rows={snapshot.mana_readiness ?? []} />
       </Section>
 
-      <Section
-        id="habits"
-        title="Habits & Schedule"
-        description="When you play and how many games into the day you are, versus how often you win."
-      >
-        <div className="habits-breakdowns">
-          <section className="overview-panel" aria-labelledby="habits-weekday-title">
-            <div className="section-heading">
-              <div>
-                <h3 id="habits-weekday-title">By Day of Week</h3>
-              </div>
-            </div>
-            <SortableTable
-              caption="Win rate by weekday"
-              columns={scheduleColumns}
-              getRowKey={(row) => row.label}
-              initialSort={{ key: 'label', direction: 'asc' }}
-              rows={snapshot.schedule?.by_weekday ?? []}
-            />
-          </section>
-          <section className="overview-panel" aria-labelledby="habits-time-title">
-            <div className="section-heading">
-              <div>
-                <h3 id="habits-time-title">By Time of Day</h3>
-              </div>
-            </div>
-            <SortableTable
-              caption="Win rate by time of day"
-              columns={scheduleColumns}
-              getRowKey={(row) => row.label}
-              initialSort={{ key: 'label', direction: 'asc' }}
-              rows={snapshot.schedule?.by_time_of_day ?? []}
-            />
-          </section>
-        </div>
-        <div className="section-heading">
-          <div>
-            <h3>Games Into the Day</h3>
-            <p className="section-description">
-              Win rate by how many games into the day you were (from midnight). Games 1–4 are the
-              fresh baseline; fatigue only plausibly shows from game 5 on.
-            </p>
-          </div>
-        </div>
-        <div className="overview-panel">
-          <SortableTable
-            caption="Win rate by game of the day"
-            columns={fatigueColumns}
-            getRowKey={(row) => row.label}
-            rows={snapshot.fatigue ?? []}
-          />
-        </div>
-      </Section>
+      <HabitsSection schedule={snapshot.schedule} fatigue={snapshot.fatigue} filters={filters} />
 
       <Section
         id="brawl"

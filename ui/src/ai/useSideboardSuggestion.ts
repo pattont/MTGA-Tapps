@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AiReviewEstimate, AiReviewJob, AiReviewStatus, AiSideboardReview, AiSideboardReviews } from '../api';
+import type { SideboardPlan } from '../sideboardApi';
 import {
   ReviewRequestError,
   cancelReviewJob,
@@ -59,7 +60,7 @@ export interface SideboardSuggestion {
  * request is made for it), and a running job, polled while the page shows.
  * It never saves a plan: the guide does that on the player's click.
  */
-export function useSideboardSuggestion(target: SideboardTarget | null, group: string | null): SideboardSuggestion {
+export function useSideboardSuggestion(target: SideboardTarget | null, group: string | null, plan: SideboardPlan | null): SideboardSuggestion {
   // undefined while loading; null from a tracker without the AI Coach.
   const [status, setStatus] = useState<AiReviewStatus | null | undefined>(undefined);
   const [list, setList] = useState<{ key: string; value: AiSideboardReviews } | null>(null);
@@ -79,7 +80,9 @@ export function useSideboardSuggestion(target: SideboardTarget | null, group: st
   const [hiddenId, setHiddenId] = useState<number | null>(null);
   const [sent, setSent] = useState<SentText | null>(null);
   const deck = target?.deck ?? null;
-  const [notes, setNotes] = useState(false);
+  // Consent applies only to the saved note the player saw when they checked it.
+  const [includedPlan, setIncludedPlan] = useState<SideboardPlan | null>(null);
+  const notes = Boolean(plan?.note) && includedPlan === plan;
   const targetKey = target ? JSON.stringify({ ...target, include_notes: notes }) : '';
   const listKey = deck && group ? `${deck}\u0000${group}` : '';
 
@@ -217,7 +220,7 @@ export function useSideboardSuggestion(target: SideboardTarget | null, group: st
   const shownEstimate = estimate && estimate.key === refresh + targetKey ? estimate : null;
   return {
     notes,
-    setNotes,
+    setNotes: plan?.note ? (checked) => setIncludedPlan(checked ? plan : null) : undefined,
     enabled,
     providerReady,
     providerMissing: status?.provider_missing ?? null,

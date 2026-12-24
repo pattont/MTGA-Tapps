@@ -1,34 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { LiveNow, LiveSeenCard } from '../../api';
 import { ColorPips } from '../../components/ColorPips';
 import { artCropUrl, groupSeen, opponentDeckName, percent, rate, showsGame, typeClass } from '../liveView';
 import { shows, type StreamOptions } from '../options';
 import { useLiveSnapshot } from '../useLive';
+import { useFreshCards } from '../../useFreshCards';
 import { AutoScroll } from './AutoScroll';
 import { Brand } from './Brand';
 import { ManaCost } from './ManaCost';
-
-/** How long a newly played card stays highlighted. */
-const FRESH_MS = 4000;
-
-/** Card names whose play count went up since the last poll, for a short highlight. */
-function useFresh(cards: LiveSeenCard[], gameId: string | null): Set<string> {
-  const counts = useRef<{ game: string | null; seen: Map<string, number> } | null>(null);
-  const [fresh, setFresh] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    const before = counts.current;
-    const seen = new Map(cards.map((card) => [card.name, card.count]));
-    counts.current = { game: gameId, seen };
-    // The first look at a game is the game so far, not news.
-    if (!before || before.game !== gameId) return undefined;
-    const changed = cards.filter((card) => card.count > (before.seen.get(card.name) ?? 0)).map((card) => card.name);
-    if (changed.length === 0) return undefined;
-    setFresh(new Set(changed));
-    const timer = window.setTimeout(() => setFresh(new Set()), FRESH_MS);
-    return () => window.clearTimeout(timer);
-  }, [cards, gameId]);
-  return fresh;
-}
 
 function Art({ name }: { name: string }) {
   const [failed, setFailed] = useState(false);
@@ -185,7 +164,7 @@ export function OpponentView({ now, options, fresh }: { now: LiveNow; options: S
 export function OpponentWidget({ options }: { options: StreamOptions }) {
   const payload = useLiveSnapshot(options.demo);
   const now = payload?.tracker.state === 'offline' ? null : payload?.now;
-  const fresh = useFresh(now?.opponent_seen ?? EMPTY, now?.game_id ?? null);
+  const fresh = useFreshCards(now?.opponent_seen ?? EMPTY, now?.game_id ?? null);
   if (!showsGame(now, options.idle)) return null;
   return <OpponentView key={JSON.stringify([now.match_id, now.game_id, now.game_number, now.in_game, shows(options, 'history')])} now={now} options={options} fresh={fresh} />;
 }

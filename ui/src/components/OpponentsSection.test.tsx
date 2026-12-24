@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
 import { takeReturnSection } from '../returnSection';
 import { gamesRouteHash, parseMatchupRoute } from '../routes';
+import { PeopleMatchups } from './PeopleMatchups';
 import { OpponentsSection, type OpponentsSectionProps } from './OpponentsSection';
 
 const VIEW_KEY = 'tapps.overview.opponentsView';
@@ -236,6 +237,57 @@ describe('OpponentsSection', () => {
     expect(document.querySelector('.opponents-section-tiles')).toBeNull();
   });
 
+  it.each([
+    ['decks', '/api/matchup/overview?days=30&grouping=exact'],
+    ['colors', '/api/matchup/overview?days=30&view=colors'],
+    ['people', '/api/matchup/overview?days=30&view=people'],
+    ['meta', '/api/personal-meta?days=30&queue=all&insights=1'],
+  ])('defers a restored %s tab until Matchups is nearby', (view, url) => {
+    stubStorage(view);
+    const fetcher = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal('fetch', fetcher);
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    let intersect!: (near: boolean) => void;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: IntersectionObserverInit) {
+        expect(options.rootMargin).toBe('300px');
+        intersect = (near) => callback([{ isIntersecting: near }]);
+      }
+      observe = observe;
+      disconnect = disconnect;
+    });
+    const { container, unmount } = render(<OpponentsSection {...props({
+      people: <PeopleMatchups top={[]} filters={FILTERS} />,
+    })} />);
+    expect(observe).toHaveBeenCalledWith(container.querySelector('.opponents-section-views'));
+    intersect(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    intersect(true);
+    expect(disconnect).toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url, { signal: expect.any(AbortSignal) });
+    unmount();
+    expect(fetcher).toHaveBeenCalledWith(url, { signal: expect.objectContaining({ aborted: true }) });
+  });
+
+  it('ignores a queued intersection after leaving a tab', () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const callbacks: Array<() => void> = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        callbacks.push(() => callback([{ isIntersecting: true }]));
+      }
+      observe() {}
+      disconnect() {}
+    });
+    render(<OpponentsSection {...props()} />);
+    fireEvent.click(viewButton('Personal Meta'));
+    expect(callbacks).toHaveLength(2);
+    callbacks[0]();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('shows the color grid with each color linking to its games', async () => {
     const user = userEvent.setup();
     render(<OpponentsSection {...props()} />);
@@ -244,10 +296,14 @@ describe('OpponentsSection', () => {
     const table = screen.getByRole('table', { name: 'Record by opponent color combination' });
     expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute(
       'href',
-      gamesRouteHash({ colors: 'WU' }),
+      gamesRouteHash({ days: 30, colors: 'WU' }),
     );
     expect(within(table).getByRole('columnheader', { name: /Boros Mouse/ })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Inferred from the cards/)).toBeNull();
+    const help = screen.getByRole('button', { name: 'About matchups' });
+    await user.click(help);
+    expect(help).toHaveAttribute('aria-expanded', 'true');
     expect(
       screen.getByText(
         'Inferred from the cards each opponent revealed. Games where they showed only colorless cards count as Colorless; games where they showed none are left out.',
@@ -303,15 +359,67 @@ describe('OpponentsSection', () => {
     expect(screen.queryByTestId('matchup-focus')).toBeNull();
   });
 
-  it('links each cell of a deck row to the same page, out of the tab order', () => {
+  it('links deck cells to their pairing and leaves the total unfiltered', () => {
     render(<OpponentsSection {...props()} />);
     const cell = screen.getByRole('link', { name: /^Dimir Control vs Golgari Annex/ });
-    expect(cell).toHaveAttribute('href', '#/matchup/Dimir%20Control?days=30');
-    expect(cell).toHaveAttribute('tabindex', '-1');
+    expect(cell).toHaveAttribute('href', '#/matchup/Dimir%20Control?deck=Golgari+Annex&days=30');
+    expect(cell.tabIndex).toBe(0);
     expect(screen.getByRole('link', { name: /^Dimir Control vs All your decks/ })).toHaveAttribute(
       'href',
       '#/matchup/Dimir%20Control?days=30',
     );
+  });
+
+  it('keeps row filters separate from field shares and the highlight cards', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ matchups: [...MATCHUPS, row('Rare', 'Golgari Annex', 2, 1, 6)] })} />);
+    const table = screen.getByRole('table');
+    await user.selectOptions(screen.getByLabelText('Min. games'), '5');
+    expect(table).toHaveTextContent('Rare');
+    await user.click(screen.getByLabelText('Hide small samples'));
+    expect(table).not.toHaveTextContent('Rare');
+    await user.selectOptions(screen.getByLabelText('Min. games'), '10');
+    expect(table).not.toHaveTextContent('Mono-Red Aggro');
+    expect(screen.getByRole('link', { name: /^Best matchup/ })).toHaveTextContent('15.8% of field');
+  });
+
+  it('compares a deck beyond the first seven and returns to the same selection', async () => {
+    HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function () { this.removeAttribute('open'); };
+    const user = userEvent.setup();
+    const matchups = Array.from({ length: 9 }, (_, i) => row('Lifegain', 'Deck ' + i, 9 - i, 0));
+    const view = render(<OpponentsSection {...props({ matchups })} />);
+    await user.click(screen.getByRole('button', { name: 'Compare decks (7)' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('checkbox', { name: 'Deck 8' })).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'Clear all' }));
+    expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await user.type(dialog.getByRole('searchbox'), 'Deck 8');
+    await user.click(dialog.getByRole('checkbox', { name: 'Deck 8' }));
+    await user.click(dialog.getByRole('button', { name: 'Apply' }));
+    view.unmount();
+    render(<OpponentsSection {...props({ matchups })} />);
+    expect(screen.queryByRole('columnheader', { name: /Deck 0/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /^Lifegain vs Deck 8/ })).toHaveAttribute('href', '#/matchup/Lifegain?deck=Deck+8&days=30');
+    expect(screen.getByRole('link', { name: /^Lifegain vs All your decks/ })).toHaveTextContent('45–0');
+    await user.click(screen.getByRole('button', { name: 'Compare decks (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Use most played' }));
+    expect(screen.getByRole('columnheader', { name: /Deck 0/ })).toBeVisible();
+  });
+
+  it('shows recent results in play order and links plan icons straight to the guide', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [
+      { names: ['Lifegain'], recent: ['loss', 'win'], plans: { 'Boros Mouse': 'saved', 'Golgari Annex': 'changed' } },
+      { names: ['Dimir Control'], recent: [], plans: { 'Golgari Annex': 'missing' } },
+    ] }) }));
+    render(<OpponentsSection {...props()} />);
+    expect(await screen.findByRole('link', { name: /^Saved plan/ })).toHaveAttribute(
+      'href', '#/matchup/Lifegain?deck=Boros+Mouse&days=30&tab=sideboard');
+    expect(screen.getByRole('link', { name: /^List changed/ })).toHaveAttribute(
+      'href', '#/matchup/Lifegain?deck=Golgari+Annex&days=30&tab=sideboard');
+    expect(screen.getByRole('link', { name: /^No plan/ })).toHaveAttribute(
+      'href', '#/matchup/Dimir%20Control?deck=Golgari+Annex&days=30&tab=sideboard');
+    expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('WL');
   });
 
   it('links the tiles to their decks', () => {
@@ -483,7 +591,7 @@ describe('OpponentsSection', () => {
       expect(within(table).getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain?group=1&format=Ladder');
       expect(screen.getByRole('link', { name: /^Lifegain vs Boros Mouse/ })).toHaveAttribute(
         'href',
-        '#/matchup/Lifegain?group=1&format=Ladder',
+        '#/matchup/Lifegain?group=1&deck=Boros+Mouse&format=Ladder',
       );
       expect(within(table).getByRole('link', { name: 'Azorius Control' })).toHaveAttribute(
         'href',
@@ -615,7 +723,7 @@ describe('OpponentsSection for one deck (the deck page)', () => {
     expect(headerTexts(table)).toEqual(['Opponent colors', 'Faced', 'Record']);
     expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute(
       'href',
-      gamesRouteHash({ deck: DECK, colors: 'WU' }),
+      gamesRouteHash({ days: 30, deck: DECK, colors: 'WU' }),
     );
   });
 

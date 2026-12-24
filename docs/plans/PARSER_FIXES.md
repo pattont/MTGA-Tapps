@@ -27,7 +27,7 @@ application remain separate.
 | Other actions | Capture opponent scry counts after ability deletion, leave unknown splits unset, and keep hidden faces private. Record command returns and changes of control without adding plays. Preserve zero stats and distinguish reused IDs from transformations. Count actionless final turns. Keep uncertain stack departures distinct in capture, filters, replay and video. |
 | Storage and diagnostics | Publish console lines, events and the live snapshot in the message transaction. Retain a printed-row fallback and bounded retry. Count retries, dropped events, missing facts, write errors and incomplete or summarized input per game. Show actionable notices, including live-only tracking. Store no raw log text in the quality fields. |
 | Presentation | Standard retains individual actions, adds selected public facts and folds repeats, combat damage and resolutions into expandable groups. Highlights trims routine events. Detailed exposes individual rows and additional changes such as stats and shuffles. Both screens keep full turn context under filters. Preserve links, bookmarks, search and jump to live. Reset on a new game, adopt the frozen game on return and link to full history when the feed is clipped. |
-| History | Migration 55 recovers recorded combat and attribution in place. Require usable evidence and an end marker for totals. Keep unsupported historical zeros out of averages. Preserve replay IDs and console text. See [the log guide](../MTGA_LOG_FORMAT.md) and [the replay contract](../REPLAY_FORMAT.md). |
+| History | Migration 56 recovers recorded combat and attribution in place. Require usable evidence and an end marker for totals. Keep unsupported historical zeros out of averages. Preserve replay IDs and console text. See [the log guide](../MTGA_LOG_FORMAT.md) and [the replay contract](../REPLAY_FORMAT.md). |
 
 ### Additional findings during implementation
 
@@ -102,7 +102,7 @@ on differences. No log, database, screenshot or player name belongs in git.
 ### Remaining release checks
 
 The active tracker, Arena and production database were left alone. The first
-run of this branch against a database will apply migration 55. Use a backup
+run of this branch against a database will apply migration 56. Use a backup
 for release testing. Offline comparisons cannot measure live end-to-end latency
 or restore details that Arena never wrote. Before release, check an installed
 build on macOS and Windows during play. Confirm a normal game, Bo3 sideboarding,
@@ -487,3 +487,29 @@ history or restart the active trackers.
 4. Rerun the backend, dashboard, desktop and historical comparisons.
 5. Validate 5–10 representative live games on the integrated build before
    merging into main. Offline replays do not satisfy this last check.
+
+### 0.9 integration results
+
+- Combined main snapshot `1a4ec20` and the parser candidate. Migration 55
+  handles match archetypes. Migration 56 checks both earlier development
+  histories before adding capture fields and recovering combat. A forced
+  failure rolls back the missing review or archetype repair with capture.
+- Built a nine-game database using the v0.8.0 tag. Upgraded it and SQLite
+  online backups of main (1,442 games) and Parser Validation (18 games).
+  Each passed integrity checks and the tracker audit, kept outcomes, turns,
+  event IDs, visible text, decks, notes and bookmarks, and added no foreign
+  key exceptions. A second startup preserved stats and participants.
+  On each copy a new test match saved both stats rows, the expected result,
+  deck, opening hand and 114 timeline lines. The live status write succeeded.
+- Verified 56 completed archive games, 13,165 events across both complete
+  and partial logs, 5,638 visible lines, 1,316 detail lines and no missing
+  finished games. One unfinished tail remains separate.
+- Retained main's polling backoff, paused feed and result actions. Kept
+  older corrections on tab return and after game end, plus capture notices
+  and full timeline links. Checked both views at 390 and 1400 px in both
+  themes. All 2,312 UI tests, TypeScript, lint and production build passed.
+- The release decision uses 5–10 new live games on this build in place of
+  the earlier 50-game suggestion. Count neither old reports nor archived
+  input. Include Best-of-3 and a longer game. Keep the normal app running.
+- Python passed 3,155 tests and five subtests with one skip and one
+  environment-specific deselection. All 28 offscreen menu tests passed.

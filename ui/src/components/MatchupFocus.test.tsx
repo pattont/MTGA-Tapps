@@ -7,6 +7,12 @@ import { formatDate, formatDateTime } from '../format';
 import { makeRecentGameColumns } from '../recentGameColumns';
 import { cellTint } from '../opponentGrid';
 import { MatchupFocus } from './MatchupFocus';
+import { fetchSideboardPlan } from '../sideboardApi';
+
+vi.mock('../sideboardApi', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../sideboardApi')>(),
+  fetchSideboardPlan: vi.fn(),
+}));
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
@@ -212,8 +218,7 @@ describe('MatchupFocus', () => {
     // Their old empty text, no dash.
     expect(within(tile('On the draw')).getByText('No games')).toBeInTheDocument();
     expect(within(tile('On the draw')).queryByText('—')).toBeNull();
-    const strip = document.querySelector('.matchup-focus-strip') as HTMLElement;
-    expect(within(strip).queryByText(/^On the/)).toBeNull();
+    expect(document.querySelector('.matchup-focus-strip .matchup-focus-headstat')).toBeNull();
   });
 
   it('lays the cards out two by two: Ranked, Casual, then Best-of-1, Best-of-3', async () => {
@@ -250,12 +255,11 @@ describe('MatchupFocus', () => {
     expect(rate.closest('.matchup-card-rate')).not.toBeNull();
   });
 
-  it('shows both queue cards when every game is on one side, the other with a dash, No games and no bar', async () => {
+  it('labels a single queue in the header without repeating the record or an empty tile', async () => {
     await renderLoaded(detail());
-    expect(within(tile('Ranked')).getByText('45%')).toBeInTheDocument();
-    expect(within(tile('Casual')).getByText('—')).toBeInTheDocument();
-    expect(within(tile('Casual')).getByText('No games')).toBeInTheDocument();
-    expect(tile('Casual').querySelector('.win-rate-track')).toBeNull();
+    expect(screen.getByText('Ranked').closest('.matchup-focus-header')).toBeInTheDocument();
+    expect(screen.queryByText('Casual')).toBeNull();
+    expect(document.querySelector('.matchup-focus-strip')).toBeNull();
   });
 
   it('shows no Best-of-1 / Best-of-3 row when every game is Bo1', async () => {
@@ -414,9 +418,58 @@ describe('MatchupFocus', () => {
     expect(within(items[1]).getByText('19 of 56 games')).toBeInTheDocument();
   });
 
-  it('says when the card list waits for more games', async () => {
+  it('compares game one with the post-board games and keeps the recorded sample sizes', async () => {
+    await renderLoaded(detail({
+      ...BO3_MIXED,
+      insights: { avg_turns: 19, turn_games: 53, mulliganed: 9, mulligan_games: 51 },
+    }));
+    expect(screen.getByText('19 turns')).toBeVisible();
+    expect(screen.getByText('Across 53 games')).toBeVisible();
+    expect(screen.getByText('9 of 51 games')).toBeVisible();
+    expect(screen.getByText('Before boarding').parentElement).toHaveTextContent('1–0');
+    expect(screen.getByText('After boarding').parentElement).toHaveTextContent('0–2');
+  });
+
+  it('previews only saved swaps for the selected deck and plan group', async () => {
+    vi.mocked(fetchSideboardPlan).mockResolvedValueOnce({
+      ready: true,
+      plan: {
+        own_deck: 'Mono Black', own_deck_id: null, opponent: 'Lifegain', opponent_kind: 'group', side: 'any',
+        base_main_count: 60, decklist_digest: null, created_at: null, updated_at: null,
+        cards_in: [{ name: 'Duress', quantity: 2 }], cards_out: [{ name: 'Opt', quantity: 2 }],
+        note: 'Private plan note',
+      },
+    });
+    await renderLoaded(detail({ plan_group: 'Lifegain' }), {
+      filters: { deck: 'Mono Black' }, tabHash: (tab) => '#/' + tab,
+    });
+    expect(fetchSideboardPlan).toHaveBeenCalledWith('Lifegain', 'Mono Black', null, expect.any(AbortSignal));
+    expect(await screen.findByText('+2 Duress')).toBeVisible();
+    expect(screen.getByText('−2 Opt')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open guide' })).toHaveAttribute('href', '#/sideboard');
+    expect(screen.queryByText('Private plan note')).toBeNull();
+  });
+
+  it('groups a Bo3 and links the individual games in play order', async () => {
+    const recent = [3, 2, 1].map((n) => latestGame(
+      'g' + n, `2026-12-20T12:0${n}:00`, 'Mono Black', n === 2 ? 'loss' : 'win', n === 2 ? 0 : 1,
+      { game_number: n, best_of: 3, match_id: 'one', match_wins: 2, match_losses: 1, match_result: 'win' },
+    ));
+    await renderLoaded(detail({ recent }), { selfHash: '#/matchup/Lifegain' });
+    const table = screen.getByRole('table', { name: 'Latest games against this opponent deck' });
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(table.querySelector('.mu-results')).toHaveTextContent('WLW');
+    expect(within(table).getByRole('link', { name: 'Game 2 · Loss' })).toHaveAttribute(
+      'href', '#/game/g2?return=%23%2Fmatchup%2FLifegain',
+    );
+    await userEvent.setup().click(within(table).getByRole('button', { expanded: false }));
+    expect(table.querySelectorAll('.subrow-link')).toHaveLength(3);
+    expect(table).toHaveTextContent('Match record: 2–1');
+  });
+
+  it('reports missing spells even with a short history', async () => {
     await renderLoaded(detail({ games: 2, wins: 1, losses: 1, cards: [] }));
-    expect(screen.getByText('Shown after 3 games against this deck.')).toBeInTheDocument();
+    expect(screen.getByText('No nonland cards seen yet.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'What they played against you' })).toBeNull();
   });
 
