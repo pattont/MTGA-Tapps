@@ -476,3 +476,14 @@ history or restart the active trackers.
   not add to that count. Target 32 more complete live comparisons, including
   Bo3, background and interruption checks. Review differences before merging.
   Installed macOS and Windows play tests remain for release.
+
+## 0.9 integration — December 23
+
+1. Integrate the latest local main source without changing the running tracker.
+2. Reserve migration 55 for match archetypes. Use 56 for capture and handle
+   databases where 54 or 55 represented earlier parser work.
+3. Exercise the 0.8.0 release schema, both development histories, write paths,
+   recovery and repeat startup on isolated copies.
+4. Rerun the backend, dashboard, desktop and historical comparisons.
+5. Validate 5–10 representative live games on the integrated build before
+   merging into main. Offline replays do not satisfy this last check.
