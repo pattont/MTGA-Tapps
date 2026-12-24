@@ -4,6 +4,7 @@
 
 ### AI Coach
 
+- Fixed “Could not reach Google” and similar errors for other hosted providers when the Mac app couldn’t find trusted root certificates. The app now uses its bundled certificates in that case, including for model lists, AI prices and card downloads. Thanks to Avi ([@Unimatrix0](https://github.com/Unimatrix0)) for diagnosing [#72](https://github.com/pattont/MTGA-Tapps/issues/72) and contributing the [fix and regression tests](https://github.com/Unimatrix0/MTGA-Tapps/commit/8c3c5bdfab0b41fdfe231258ad8e19cb19561cfe).
 - **Best decision** and **Biggest mistake** in new game and match reviews jump to the exact play. The Coach can leave either out when the evidence is unclear.
 - Matching play and draw swaps now appear once in match reviews, the Sideboard guide, new plan notes and match PDFs. **Why these swaps?** marks separate advice with teal **Play** and purple **Draw** pills.
 - New game and match reviews check that cited evidence came before the decision, even within a turn. Tapps checks the log against the recorded final turn and reports gaps separately from deliberate cuts.

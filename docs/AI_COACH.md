@@ -604,6 +604,10 @@ tokens in, 1,684 out)", or "(estimated)".
 - **Cancel** closes the connection (the socket is shut, also while waiting for headers or
   a streamed reply). The job ends `cancelled` and nothing is saved; a usage row is
   written only if the provider had already reported its counts.
+- **HTTPS certificates.** On macOS, the tracker uses the bundled `certifi` roots
+  if OpenSSL finds neither a certificate file nor a populated certificate directory.
+  An existing `SSL_CERT_FILE` takes precedence. Certificate and hostname checks
+  stay enabled. Windows keeps its system certificate store.
 - **Timeouts**: 120 seconds for a hosted provider; for a local one the **Wait for a local
   model** setting (600 seconds by default). Deck AI's own timeouts are unchanged.
 - **Failures** are worded for the page, with a next step, and save nothing: "OpenAI did not

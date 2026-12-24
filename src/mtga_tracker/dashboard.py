@@ -10925,6 +10925,9 @@ def create_dashboard_server(
 
 
 def main() -> None:
+    from .tls_certs import ensure_ca_bundle
+
+    ensure_ca_bundle()
     parser = argparse.ArgumentParser(description="Run a local MTGA tracker dashboard.")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="SQLite DB path.")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host.")

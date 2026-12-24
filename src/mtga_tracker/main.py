@@ -13,6 +13,9 @@ from .log_parser import MTGALogParser
 
 def main():
     """Main entry point for the Tapps Tracker application."""
+    from .tls_certs import ensure_ca_bundle
+
+    ensure_ca_bundle()
     parser = argparse.ArgumentParser(
         description="Track cards played in Magic: The Gathering Arena",
         formatter_class=argparse.RawDescriptionHelpFormatter,

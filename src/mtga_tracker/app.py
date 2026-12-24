@@ -341,6 +341,9 @@ def _with_relaunch_arguments(arguments: list) -> list:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    from .tls_certs import ensure_ca_bundle
+
+    ensure_ca_bundle()
     arguments = list(sys.argv[1:] if argv is None else argv)
     arguments = _with_relaunch_arguments(arguments)
     if DECK_FINDER_FLAG in arguments:
