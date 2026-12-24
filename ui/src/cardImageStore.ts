@@ -47,7 +47,7 @@ export function isCardImage(url: unknown): url is string {
 }
 
 /** The address of `size` derived from another size's address, or null when it does not follow the pattern. */
-function derive(url: string, size: CardImageSize): string | null {
+export function derive(url: string, size: CardImageSize): string | null {
   const match = SIZE_IN_PATH.exec(url);
   return match ? url.replace(`/${match[1]}/`, `/${size}/`) : null;
 }

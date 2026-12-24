@@ -173,6 +173,7 @@ function job(overrides: Partial<AiReviewJob> = {}): AiReviewJob {
 }
 
 interface Stub {
+  sibling?: GameDetail;
   status?: AiReviewStatus;
   reviews?: AiSavedReview[];
   estimate?: AiReviewEstimate;
@@ -186,6 +187,7 @@ function stub(options: Stub = {}) {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ path, body });
     if (path.startsWith('https://')) return new Response(null, { status: 404 });
+    if (path === '/api/game?id=game-1' && options.sibling) return json(options.sibling);
     if (path === '/api/ai-review/status') return json(options.status ?? status());
     if (path.startsWith('/api/ai-review?')) return json({ ready: true, reviews: options.reviews ?? [], images: {} });
     if (path === '/api/ai-review/estimate') return json(options.estimate ?? estimate());
@@ -682,6 +684,73 @@ describe('best-of-three coaching', () => {
     expect(short).toBeDisabled();
     expect(screen.getByText(/Restart the tracker/u)).toBeVisible();
     expect(screen.getByRole('button', { name: /Review entire match/u })).toBeDisabled();
+  });
+
+  it('groups saved decisions and evidence by game without changing the current timeline or sending', async () => {
+    const { bo3Match } = await import('../share/pdf/testGames');
+    const series = bo3Match();
+    const detail = series.games[1].detail;
+    const first = series.games[0].detail;
+    first.opponent.display_name = 'SecretName';
+    first.timeline = [row(40, 3, 'cast', 'SecretName cast [Opt]')];
+    detail.timeline = [row(60, 3, 'cast', 'You cast [Llanowar Elves]')];
+    series.rows[1].from_first = { in: [{ name: 'Negate', quantity: 2 }], out: [{ name: 'Opt', quantity: 2 }] };
+    const saved = review({ kind: 'match', game_id: 'game-1' });
+    const moment = saved.reply!.moments[0];
+    saved.reply!.moments = [
+      { ...moment, game: 1, card: 'Opt', title: 'Cast Opt', row_id: 40, observations: ['[Opt] hand→stack'] },
+      { ...moment, game: 2, row_id: 60 },
+    ];
+    saved.reply!.boarding = [
+      {
+        game: 2,
+        assessment: 'This was worth doing.',
+        summary: '',
+        in: [],
+        out: [],
+        in_total: 0,
+        out_total: 0,
+        on_play_vs_draw: null,
+        watch_for: [],
+        confidence: null,
+      },
+    ];
+    const user = userEvent.setup();
+    const onShowTurn = vi.fn();
+    const calls = stub({
+      status: status({ features: { game: true, match: true, losses: true, sideboard: true } }),
+      reviews: [saved],
+      sibling: first,
+    });
+    render(<SecondOpinionSection detail={detail} note={noteOf()} returnHash="#/review" onShowTurn={onShowTurn} />);
+    const second = await screen.findByRole('tab', { name: /Game 2/u });
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Elves on three')).toBeVisible();
+    expect(screen.getByText('This was worth doing.')).toBeVisible();
+    expect(screen.getByText('In · 2')).toBeVisible();
+    expect(screen.queryByText(/Coach’s alternative/u)).toBeNull();
+    expect(screen.queryByText('Cast Opt')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Show in timeline/u }));
+    expect(onShowTurn).toHaveBeenCalledWith(3);
+    await user.click(second);
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: /Game 1/u })).toHaveFocus();
+    expect(screen.queryByText('Elves on three')).toBeNull();
+    expect(screen.queryByText('This was worth doing.')).toBeNull();
+    await user.click(await screen.findByText('View evidence · 2 events'));
+    expect(screen.getByText('Opt hand → stack')).toBeVisible();
+    expect(screen.getByText(/Opponent cast/u)).toBeVisible();
+    expect(screen.queryByText(/SecretName/u)).toBeNull();
+    expect(screen.getByRole('link', { name: /Game 1 timeline/u }).getAttribute('href')).toContain(
+      'game-1?return=%23%2Freview&focus=game-timeline&turn=3',
+    );
+    expect(screen.getByRole('link', { name: /Replay turn 3/u }).getAttribute('href')).toContain('game-1?row=40');
+    await user.click(screen.getByRole('tab', { name: /Game 3/u }));
+    expect(screen.getByText(/No key decisions highlighted/u)).toBeVisible();
+    await user.keyboard('{Home}');
+    expect(screen.getByText('Cast Opt')).toBeVisible();
+    expect(calls.filter((c) => c.path.startsWith('/api/game?'))).toHaveLength(1);
+    expect(calls.some((c) => c.path.endsWith('/start'))).toBe(false);
   });
 
   it('starts on the entire match, reads earlier answers and prices either scope without sending', async () => {

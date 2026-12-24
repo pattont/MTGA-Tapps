@@ -13,18 +13,20 @@ import {
   type WinLoss,
 } from '../api';
 import { LossesReviewSection } from '../ai/LossesReviewSection';
-import { formatDate } from '../format';
+import { formatDate, outcomeLabel, outcomeShortLabel } from '../format';
 import { LOW_SAMPLE, rateOf, type Rate } from '../matchups';
 import { cellTint, SOURCE_LABELS } from '../opponentGrid';
 import { makeRecentGameColumns } from '../recentGameColumns';
-import { CardLink } from './CardLink';
+import { groupRecentGames } from '../matchRollup';
+import { MatchRecordDetail } from './MatchRecordDetail';
+import { BoardingSplit, MatchupInsights, PlanPreview, PlayedCard } from './MatchupInsights';
 import { ColorPips } from './ColorPips';
 import { DeckLink } from './DeckLink';
 import { RateCell } from './RateCell';
 import { ArtLayer } from './ArtLayer';
 import { SideboardGuide } from './SideboardGuide';
 import { SortableTable, type Column } from './SortableTable';
-import { matchupRouteHash, type MatchupTab } from '../routes';
+import { gameRouteHash, matchupRouteHash, type MatchupTab } from '../routes';
 
 export interface MatchupFocusProps {
   /** The exact name, or the group's name with `group`. */
@@ -112,9 +114,6 @@ interface OwnDeckLine {
 }
 
 const LOADING: LoadState = { status: 'loading' };
-/** The card list needs this many games against the deck (the endpoint's floor). */
-const CARDS_MIN_GAMES = 3;
-const CARDS_WAIT_TEXT = `Shown after ${CARDS_MIN_GAMES} games against this deck.`;
 const NO_CARDS_TEXT = 'No nonland cards seen yet.';
 
 function gamesText(games: number): string {
@@ -316,6 +315,7 @@ function Bo3Card({ detail }: { detail: MatchupDetail }) {
       {/* The card is the container its body asks about, to drop the games under the summary. */}
       <div className="matchup-card-bo3-body">
         <CardSummary label="Best-of-3" labelId={headingId} record={detail.bo3 as GameRecord} extra={matches} />
+        <BoardingSplit detail={detail} />
         <div className="matchup-game-strip" role="group" aria-label="Best-of-3 games by game number">
           <GameCell label="Game 1" record={detail.game1 ?? empty} />
           <GameCell label="Game 2" record={detail.game2 ?? empty} />
@@ -332,7 +332,7 @@ function Bo3Card({ detail }: { detail: MatchupDetail }) {
  * Best-of-3 alone, full width, without Bo1 games).
  */
 function RecordStrip({ detail }: { detail: MatchupDetail }) {
-  const queues = detail.ranked && detail.unranked;
+  const queues = Boolean(detail.ranked?.games && detail.unranked?.games);
   const bo3 = detail.bo3 && detail.bo3.games > 0;
   const bo1 = detail.bo1 && detail.bo1.games > 0;
   if (!queues && !bo3) {
@@ -422,25 +422,11 @@ function CardsPanel({ detail }: { detail: MatchupDetail }) {
         What they played against you
       </h4>
       {detail.cards.length === 0 ? (
-        <p className="empty-state">{detail.games < CARDS_MIN_GAMES ? CARDS_WAIT_TEXT : NO_CARDS_TEXT}</p>
+        <p className="empty-state">{NO_CARDS_TEXT}</p>
       ) : (
         <ol className="matchup-focus-cards" aria-labelledby={headingId}>
           {detail.cards.map((card) => (
-            <li key={card.display_name} className="matchup-focus-card">
-              <span className="matchup-focus-card-name">
-                <CardLink cardName={card.display_name} />
-                {card.type_category ? <span className="matchup-focus-card-type">{card.type_category}</span> : null}
-              </span>
-              <span className="opponent-grid-bar matchup-focus-card-bar" aria-hidden="true">
-                <span
-                  className="opponent-grid-bar-fill"
-                  style={{ width: `${detail.games > 0 ? Math.min(100, (100 * card.games) / detail.games) : 0}%` }}
-                />
-              </span>
-              <span className="matchup-focus-card-count">
-                {card.games} of {gamesText(detail.games)}
-              </span>
-            </li>
+            <PlayedCard key={card.display_name} card={card} games={detail.games} />
           ))}
         </ol>
       )}
@@ -453,8 +439,8 @@ const LATEST_CAPTION = 'Latest games against this opponent deck';
 
 /**
  * The newest games in view as the Overview's Recent Games shows them (its
- * columns, from ``makeRecentGameColumns``), one row a game so every column
- * sorts; an archetype group's adds each game's opponent deck name.
+ * columns, from ``makeRecentGameColumns``). Each Bo3 expands to game and
+ * replay links. A group adds each game's opponent deck name.
  */
 function LatestGamesPanel({
   games,
@@ -468,7 +454,32 @@ function LatestGamesPanel({
   returnHash: string;
 }) {
   const headingId = useId();
-  const columns = useMemo(() => makeRecentGameColumns({ returnHash, opponentDeck: group }), [returnHash, group]);
+  const rows = useMemo(() => groupRecentGames(games), [games]);
+  const columns = useMemo(() => {
+    const list = makeRecentGameColumns({ returnHash, opponentDeck: group });
+    return list.map((column) => {
+      if (column.key !== 'outcome') return column;
+      return {
+        ...column,
+        render: (row: (typeof rows)[number]) => (
+          <>
+            {column.render?.(row)}
+            {row.sub_games && (
+              <div className="mu-results">
+                {row.sub_games.map((game) => (
+                  <a key={game.game_id} data-result={game.outcome}
+                    href={gameRouteHash(game.game_id, returnHash)}
+                    aria-label={`${game.game_label} · ${outcomeLabel(game.outcome)}`}>
+                    {outcomeShortLabel(game.outcome)}
+                  </a>
+                ))}
+              </div>
+            )}
+          </>
+        ),
+      };
+    });
+  }, [returnHash, group]);
   if (games.length === 0) {
     return null;
   }
@@ -488,10 +499,12 @@ function LatestGamesPanel({
         fit
         caption={LATEST_CAPTION}
         columns={columns}
-        getRowKey={(row) => row.game_id}
+        getRowKey={(row) => row.match_row ? `match:${row.match_id}` : row.game_id}
+        getSubRows={(row) => row.sub_games}
+        renderDetailRow={(row) => row.match_row && row.match_wins != null ? <MatchRecordDetail row={row} /> : null}
         initialSort={{ key: 'started_at', direction: 'desc' }}
         pageSize={15}
-        rows={games}
+        rows={rows}
       />
     </section>
   );
@@ -586,6 +599,9 @@ export function MatchupFocus({
   const source = detail && !several ? detail.source : undefined;
   const sourceLabel = source ? SOURCE_LABELS[source] : undefined;
   const overall = detail ? rateOf(detail.wins, detail.losses) : null;
+  const singleQueue = detail?.ranked && detail.unranked
+    ? detail.ranked.games === detail.games ? 'Ranked' : detail.unranked.games === detail.games ? CASUAL_LABEL : null
+    : null;
   const ownDecks = showOwnDecks && detail && Array.isArray(detail.decks) ? detail.decks : null;
   // Your deck has no games against it in view (a deck with only a sideboard
   // plan, picked on the guide): the header keeps its figures, empty.
@@ -614,12 +630,17 @@ export function MatchupFocus({
             <div className="matchup-focus-title">
               <p className="detail-eyebrow">{group ? 'Opponent archetype' : 'Opponent deck'}</p>
               <div className="matchup-focus-name-row">
-                {colors ? <ColorPips colors={colors} size={22} /> : null}
+                {colors && (
+                  <span title="Matchup colors can include colors seen after sideboarding">
+                    <ColorPips colors={colors} size={26} />
+                  </span>
+                )}
                 <h2 className="matchup-focus-name">{heading}</h2>
                 {renderNameAction && found.length === 1 ? renderNameAction(found[0]) : null}
               </div>
             </div>
             <p className="matchup-focus-meta">
+              {singleQueue && <span title={singleQueue === CASUAL_LABEL ? CASUAL_TITLE : undefined}>{singleQueue}</span>}
               {sourceLabel ? (
                 <span className={source === 'list' ? 'opponent-grid-source opponent-grid-source-list' : 'opponent-grid-source'}>
                   {sourceLabel}
@@ -691,7 +712,12 @@ export function MatchupFocus({
       {detail ? (
         <>
           {several ? <NamesPanel names={found} filters={filters} renderNameAction={renderNameAction} /> : null}
+          <MatchupInsights detail={detail} />
           <RecordStrip detail={detail} />
+          {filters.deck && tabHash && detail.plan_group && (
+            <PlanPreview key={JSON.stringify([detail.plan_group, filters.deck])}
+              group={detail.plan_group} deck={filters.deck} href={tabHash('sideboard')} />
+          )}
           {/* Your decks beside the cards; without your decks (the filters name
               yours) the cards take the row, in two columns when it is wide. */}
           <div className={ownDecks ? 'matchup-focus-columns' : 'matchup-focus-columns matchup-focus-columns-single'}>

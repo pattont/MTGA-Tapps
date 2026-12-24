@@ -314,6 +314,11 @@ def _run_without_gui(args: argparse.Namespace) -> int:
 
     try:
         url = launcher.start_dashboard()
+        # Settings can start the overlay even without the tray. The dashboard
+        # may have fallen back to a different port than the one requested.
+        from .overlay_launcher import get_manager as get_overlay_manager
+
+        get_overlay_manager().configure(url)
         print(f"Dashboard: {url}")
         if not args.no_browser:
             launcher.open_dashboard()

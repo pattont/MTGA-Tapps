@@ -81,6 +81,22 @@ afterEach(() => {
 });
 
 describe('Losses | Wins', () => {
+  it('reaches the fiftieth win reason without paging the tracker observations', async () => {
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      label: `Win reason ${i + 1}`, own: true, hidden: i === 49, count: 1, before: 0, by_week: [1],
+    }));
+    stub(LOSSES(), winData(WINS(), { you_said: rows }));
+    const user = userEvent.setup();
+    render(<ReviewPage route={{ days: 7, wins: true }} />);
+    const next = await screen.findByRole('button', { name: 'Next reasons' });
+    const tracker = screen.getByText('The tracker saw');
+    for (let i = 0; i < 4; i++) await user.click(next);
+    expect(next).toBeDisabled();
+    expect(screen.getByText('41–50 of 50')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Win reason 50: 1 win/ })).toHaveTextContent('hidden');
+    expect(screen.getByText('The tracker saw')).toBe(tracker);
+  });
+
   it('switches the page in the address and keeps the filters and the period', async () => {
     stub(LOSSES(), winData(WINS()));
     const user = userEvent.setup();

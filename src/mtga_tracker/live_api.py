@@ -12,7 +12,7 @@ GET /api/live?since=<game_events.id> returns:
       "now": {...live_status fields...} | null,
       "today": {date, games, wins, losses, draws, win_rate, started_at, play,
                 draw, decks, flood_games, screw_games} | null,
-      "games": [{id, started_at, deck_name, opponent_name, outcome,
+      "games": [{id, started_at, deck_name, opponent_name, opponent_deck?, opponent_colors?, outcome,
                  total_turns, duration_seconds, game_number, format, replay}],
       "events": [{id, at, turn, style, text, player_life, opponent_life}],
       "seq": <highest game_events id sent>
@@ -49,6 +49,7 @@ from .colors import (
     colors_from_label,
     colors_in_name,
     deck_color_evidence,
+    normalize_colors,
 )
 from .deck_names import DeckFile, Match
 from .format_normalizer import deck_pool, normalize_match_format
@@ -1068,11 +1069,12 @@ def _games_payload(conn: sqlite3.Connection, today: str) -> List[Dict[str, Any]]
     …" line honest past midnight and after a restart (a game that started at
     23:58 is still the previous game at 00:05); lists of today's games leave
     it out by its date."""
-    from .dashboard import _attach_replay_availability
+    from .dashboard import _attach_replay_availability, _opponent_letters
 
+    name = deck_names_games.shown_name_sql("o", *deck_names_games.name_sql_flags(conn))
     rows = _dict_rows(
         conn.execute(
-            """
+            f"""
             SELECT
               g.id,
               g.started_at,
@@ -1085,7 +1087,8 @@ def _games_payload(conn: sqlite3.Connection, today: str) -> List[Dict[str, Any]]
               m.best_of,
               p.deck_name,
               p.went_first,
-              o.display_name AS opponent_name
+              o.display_name AS opponent_name,
+              {name} AS opponent_deck
             FROM games g
             JOIN matches m ON m.id = g.match_id
             LEFT JOIN participants p ON p.game_id = g.id AND p.role = 'player'
@@ -1098,6 +1101,20 @@ def _games_payload(conn: sqlite3.Connection, today: str) -> List[Dict[str, Any]]
             _day_bounds(today),
         )
     )
+    # A saved correction takes precedence over observed colors. Only read
+    # card evidence for names without a specific combination (e.g. 4c).
+    unnamed_colors = []
+    for row in rows:
+        if not row["opponent_deck"] or deck_pool(row["format"]) in (None, "brawl"):
+            del row["opponent_deck"]
+        elif colors := colors_in_name(row["opponent_deck"]):
+            row["opponent_colors"] = colors
+        else:
+            unnamed_colors.append(row)
+    if unnamed_colors:
+        letters = _opponent_letters(conn, (row["id"] for row in unnamed_colors))
+        for row in unnamed_colors:
+            row["opponent_colors"] = normalize_colors(letters.get(row["id"], ("", ""))[0])
     _attach_replay_availability(conn, rows, key="id")
     return rows
 

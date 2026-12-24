@@ -1248,17 +1248,18 @@ describe('App', () => {
     });
 
     // The frozen scoreboard renders (not the "Waiting for a match" panel),
-    // with the Previous Game chip and the waiting pill beside the format.
+    // with the result bar and the waiting pill beside the format.
     expect(await screen.findByText('Villain#12345')).toBeInTheDocument();
-    const previousChip = screen.getByText(/Previous Game — Win · Opponent conceded/);
-    expect(previousChip).toBeInTheDocument();
+    const result = document.querySelector('.live-result') as HTMLElement;
+    expect(result).toHaveTextContent('Win');
+    expect(result).toHaveTextContent('Opponent conceded · 7 turns · 7m 00s');
     // A frozen game's marks stay accessible even when the feed has no events.
     const filters = within(screen.getByRole('group', { name: 'Timeline filters' }));
     expect(filters.getByRole('button', { name: 'Last game bookmarks (1)' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Bookmark now' })).toBeNull();
-    // A teal Watch replay pill sits right beside the Previous Game chip,
+    // A teal Watch replay pill sits inside the result bar,
     // and the games list (today's) carries a replay icon per row.
-    const chipReplay = previousChip.nextElementSibling as HTMLElement;
+    const chipReplay = within(result).getByRole('link', { name: 'Watch replay' });
     expect(chipReplay).toHaveClass('replay-link-button', 'replay-link-recorded');
     expect(chipReplay).toHaveAttribute('href', '#/replay/S1%3AG8?return=%23%2Flive');
     expect(chipReplay).toHaveTextContent('Watch replay');

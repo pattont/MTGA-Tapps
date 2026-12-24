@@ -21,9 +21,16 @@ to edit your plan. The overlay reads this same saved plan.
 ## What you see
 
 On an opponent deck's page (`#/matchup/<name>`, heading **Matchup**), a tab row sits
-under the header: **Overview** (the page as it was) and **Sideboard guide**. The tab is
+under the header with **Overview** and **Sideboard guide**. The tab is
 part of the address (`tab=sideboard`), so a link opens it cold; switching tabs
 replaces the address, so Back still leaves the page.
+
+**Overview** compares Game 1 with Games 2 and 3 when both sides of that
+comparison have games. With a deck selected, it previews up to four cards
+in each direction from your saved plan for the opponent group. **Open guide**
+shows every swap, notes and the editor. Viewing the preview uses no AI.
+
+**Sideboard guide** includes the following sections.
 
 - **Your deck.** A picker of your decks with constructed games against this opponent
   deck (under the page's filters, not its deck filter), then any deck with a saved plan
@@ -39,6 +46,11 @@ replaces the address, so Back still leaves the page.
   plan" shows when the list's digest differs from the one saved. A plan is keyed by
   the opponent deck's archetype group, so on an exact name's page the card says
   "Plan for every <group> deck".
+- **Saved AI notes.** All advice opens as bullet points, with cards to watch
+  for highlighted. **Show less** keeps up to two key points. **Show all** brings
+  back the full advice. A single pill marks identical play and draw swaps when
+  they match your saved plan. Different swaps have separate labels and counts.
+  Personal notes stay separate, and **Edit plan** opens the original text.
 - **Editing.** Steppers (1 to the copies in the list), × to remove, chip pickers for
   the newest list's sideboard and main deck (lands last; used chips dimmed), a note of
   up to 2,000 characters, Save plan, Cancel and Remove plan behind a confirmation.
@@ -65,12 +77,14 @@ has a sideboard, the tab can ask your AI provider for a plan (see
 [AI Coach](AI_COACH.md); the provider, prices and usage log are
 shared with the game review).
 
-- **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan;
-  **✦ Suggest changes** in the plan's header when there is one. Under the plan, the cost
-  before the click: "About 0.1¢ with <model>: your deck, sideboard and their N cards
-  seen, about N tokens", or "Local provider · no hosted fee tracked" for a local model, with **What
-  is sent** opening the exact text. Without a provider the button links to Settings →
-  AI. One request per click, one at a time; nothing is sent otherwise.
+- **Asking.** **✦ Suggest a plan** sits beside Start empty when there is no plan.
+  **✦ Suggest changes** appears in the header when there is one. The footer shows
+  the estimated cost, provider, model and token count. If your plan has a note,
+  **Include saved plan note** lets you share it. It starts unchecked and resets
+  when you save a new version. Open **What is sent** to see the opponent card
+  count and check the exact text for personal details before asking.
+  Without a provider the button links to Settings → AI. Only asking for a
+  suggestion sends a request to the provider.
 - **What is sent** (`ai_sideboard.py`): the deck's newest list (main deck and sideboard
   with counts), the Best-of-3 record before and after boarding with this deck, the swaps
   of each finished match with their results, the opponent deck's cards seen across every

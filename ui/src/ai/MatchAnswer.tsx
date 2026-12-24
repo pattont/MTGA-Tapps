@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import type { AiSavedReview, AiSideboardReply, GameDetail } from '../api';
 import { CardLink } from '../components/CardLink';
 import { Swaps } from '../review/MatchContext';
-import { replayState } from '../replayAvailability';
-import { matchupRouteHash, replayRouteHash } from '../routes';
+import { MatchDecisions } from './MatchDecisions';
+import { reviewNotes } from './secondOpinion';
+import { matchResultText } from '../share/matchReport';
+import { matchupRouteHash } from '../routes';
 import {
   fetchSideboardEvidence,
   fetchSideboardPlan,
@@ -13,25 +15,51 @@ import {
 } from '../sideboardApi';
 import { needsEdit, planFromSuggestion, planMatches } from './sideboardSuggestion';
 
+function Explanation({ text }: { text: string }) {
+  const sentences =
+    text.length > 300 && typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text), (s) => s.segment)
+      : [];
+  return sentences.length >= 3 ? (
+    <ul className="bo3-list">
+      {sentences.map((line, i) => (
+        <li key={i}>{line}</li>
+      ))}
+    </ul>
+  ) : (
+    <p>{text}</p>
+  );
+}
+
 function CoachSwaps({ plan }: { plan: AiSideboardReply }) {
+  const lines = (side: 'in' | 'out') => plan[side].map((line) => ({ name: line.card, quantity: line.count }));
   return (
     <>
-      {plan.summary && <p>{plan.summary}</p>}
-      <div className="bo3-sides">
-        {(['in', 'out'] as const).map((side) => (
-          <div key={side}>
-            <strong data-result={side === 'in' ? 'win' : 'loss'}>
-              {side === 'in' ? 'In' : 'Out'} · {side === 'in' ? plan.in_total : plan.out_total}
-            </strong>
-            {plan[side].map((line) => (
-              <div key={line.card}>
-                {line.count}× <CardLink cardName={line.card} previewOnly />
-                <small>{line.why}</small>
+      {plan.summary && <Explanation text={plan.summary} />}
+      {!!(plan.in.length || plan.out.length) && <Swaps value={{ in: lines('in'), out: lines('out') }} totals />}
+      {plan.on_play_vs_draw && plan.on_play_vs_draw !== plan.summary && <p>{plan.on_play_vs_draw}</p>}
+      {[...plan.in, ...plan.out].some((line) => line.why) && (
+        <details className="coach-disclosure bo3-why">
+          <summary>Why these swaps?</summary>
+          <div className="bo3-sides">
+            {(['in', 'out'] as const).map((side) => (
+              <div key={side}>
+                {plan[side]
+                  .filter((line) => line.why)
+                  .map((line) => (
+                    <div key={line.card}>
+                      <strong data-result={side === 'in' ? 'win' : 'loss'}>
+                        {side === 'in' ? '+' : '−'}
+                        {line.count} <CardLink cardName={line.card} previewOnly />
+                      </strong>
+                      <small>{line.why}</small>
+                    </div>
+                  ))}
               </div>
             ))}
           </div>
-        ))}
-      </div>
+        </details>
+      )}
       {Boolean(plan.dropped?.length) && <p className="so-error">Incomplete suggestion · {plan.dropped?.join(' · ')}</p>}
     </>
   );
@@ -104,14 +132,16 @@ function FuturePlan({
   return (
     <section className="bo3-box">
       <h5>Next time against {group}</h5>
-      <p className="so-fine">
-        {deck} ·{' '}
-        {review.scope?.history
-          ? `${review.scope.games} games across all versions · ${review.scope.bo3_matches} finished ${review.scope.bo3_matches === 1 ? "match" : "matches"}`
-          : 'Based on this match'}{' '}
-        · {review.scope?.had_plan ? 'Compared with the plan at review time' : 'No plan at review time'}
-      </p>
-      {picked !== plan && <p>{plan.summary}</p>}
+      <div className="bo3-meta">
+        <span>{deck}</span>
+        <span>
+          {review.scope?.history
+            ? `Matchup history · ${review.scope.bo3_matches} completed ${review.scope.bo3_matches === 1 ? 'match' : 'matches'} including this one`
+            : 'Based on this match'}
+        </span>
+        {review.scope?.had_plan && <span>Compared with your plan at review time</span>}
+      </div>
+      {picked !== plan && plan.summary && plan.summary !== picked.summary && <Explanation text={plan.summary} />}
       {plan.on_play && plan.on_draw ? (
         <div role="group" aria-label="Suggested configuration" className="so-seg">
           {(['on_play', 'on_draw'] as const).map((s) => (
@@ -132,57 +162,63 @@ function FuturePlan({
       ) : (
         picked !== plan && <b>{side === 'on_play' ? 'On the play' : 'On the draw'}</b>
       )}
-      <CoachSwaps plan={picked} />
-      {context && (
-        <>
-          <strong>{saved ? 'Your current Sideboard Guide plan' : 'No saved plan for this matchup'}</strong>
-          {saved && <Swaps value={{ in: saved.cards_in, out: saved.cards_out }} />}
-          {stale ? (
-            <p>The registered decklist changed. Review your current cards in the guide before saving.</p>
-          ) : invalid ? (
-            <p>Check the suggested swaps in the guide before saving.</p>
-          ) : same ? (
-            <p role="status">These swaps are saved in your Sideboard Guide.</p>
-          ) : (
-            <>
-              <p className="so-fine">
-                The overlay uses one plan for both sides. Saving applies the displayed swaps to {deck} against {group}.
-                {saved?.note ? ' Your current note stays unchanged.' : ''}
-              </p>
-              <div className="bo3-buttons">
-                <button
-                  className="so-button so-button-ai"
-                  disabled={busy || !!error}
-                  type="button"
-                  onClick={() => void save()}
-                >
-                  {busy
-                    ? 'Saving…'
-                    : confirm
-                      ? 'Confirm replacement'
-                      : saved
-                        ? 'Replace saved swaps'
-                        : 'Save to Sideboard Guide'}
-                </button>
-                {confirm && (
-                  <button className="so-button" disabled={busy} type="button" onClick={() => setConfirm(false)}>
-                    Cancel
+      <CoachSwaps key={side} plan={picked} />
+      <div className="bo3-guide">
+        {context && (
+          <>
+            {saved && !same && (
+              <>
+                <strong>Your saved swaps</strong>
+                <Swaps value={{ in: saved.cards_in, out: saved.cards_out }} />
+              </>
+            )}
+            {stale ? (
+              <p>The registered decklist changed. Review your current cards in the guide before saving.</p>
+            ) : invalid ? (
+              <p>Check the suggested swaps in the guide before saving.</p>
+            ) : same ? (
+              <p role="status">These swaps are saved in your Sideboard Guide.</p>
+            ) : (
+              <>
+                <p className="so-fine">
+                  The overlay uses one plan for both sides. Saving applies the displayed swaps to {deck} against {group}
+                  .{saved?.note ? ' Your current note stays unchanged.' : ''}
+                </p>
+                <div className="bo3-buttons">
+                  <button
+                    className="so-button so-button-ai"
+                    disabled={busy || !!error}
+                    type="button"
+                    onClick={() => void save()}
+                  >
+                    {busy
+                      ? 'Saving…'
+                      : confirm
+                        ? 'Confirm replacement'
+                        : saved
+                          ? 'Replace saved swaps'
+                          : 'Save to Sideboard Guide'}
                   </button>
-                )}
-              </div>
-            </>
-          )}
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <a
-        className="so-link"
-        href={matchupRouteHash(group, { group: true, tab: 'sideboard', filters: { deck } })}
-        target="_blank"
-        rel="noreferrer"
-      >
-        Open Sideboard Guide ↗
-      </a>
+                  {confirm && (
+                    <button className="so-button" disabled={busy} type="button" onClick={() => setConfirm(false)}>
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <a
+          className="so-link"
+          href={matchupRouteHash(group, { group: true, tab: 'sideboard', filters: { deck } })}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open Sideboard Guide ↗
+        </a>
+      </div>
     </section>
   );
 }
@@ -191,83 +227,85 @@ export function MatchAnswer({
   review,
   detail,
   returnHash,
+  onShowTurn,
   plans,
 }: {
   review: AiSavedReview;
   detail: GameDetail;
   returnHash: string;
+  onShowTurn: (turn: number) => void;
   plans: boolean;
 }) {
   const reply = review.reply;
   const games = detail.match_games ?? [];
+  const result = matchResultText(
+    games.map((g) => g.outcome),
+    detail.game.match_result,
+  );
+  const notes = reply && reviewNotes(reply);
+  const remarks = [...new Set([review.scope?.cut_text, notes?.limits, ...(notes?.dropped ?? [])].filter(Boolean))];
   return (
     <div className="bo3-answer">
       {review.question && (
-        <p>
-          <b>You asked</b> · {review.question}
-        </p>
+        <div className="so-question">
+          <span className="so-asked">You asked</span>
+          <span className="so-question-text">{review.question}</span>
+        </div>
       )}
       {!reply ? (
         <p style={{ whiteSpace: 'pre-wrap' }}>{review.text}</p>
       ) : (
         <>
-          <div className="bo3-box">
-            <h5>Match assessment</h5>
-            <p>{reply.verdict}</p>
-            {reply.answer && <p>{reply.answer}</p>}
-          </div>
-          {reply.boarding?.map((board) => {
-            const g = games.find((g) => g.game_number === board.game);
-            return (
-              <section key={board.game} className="bo3-box">
-                <h5>
-                  Into Game {board.game}
-                  {g?.went_first == null ? '' : g.went_first ? ' · On the play' : ' · On the draw'}
-                </h5>
-                <strong>Your changes from Game 1</strong>
-                <Swaps value={g?.from_first} />
-                <p>{board.assessment}</p>
-                <strong>Coach’s alternative from Game 1</strong>
-                <CoachSwaps plan={board} />
+          <div className="bo3-overview">
+            <section>
+              <h5>
+                Match assessment{' '}
+                <span className="bo3-result" data-result={result.result}>
+                  {result.headline}
+                </span>
+              </h5>
+              {result.note && <p>{result.note}</p>}
+              {reply.verdict && <p className="bo3-verdict">{reply.verdict}</p>}
+              {reply.answer && reply.answer !== reply.verdict && <p>{reply.answer}</p>}
+            </section>
+            {reply.takeaways.length > 0 && (
+              <section>
+                <h5>What to remember</h5>
+                <ul className="bo3-list">
+                  {reply.takeaways.map((text, i) => (
+                    <li key={i}>{text}</li>
+                  ))}
+                </ul>
               </section>
-            );
-          })}
-          {reply.moments.length > 0 && <h5>Key decisions</h5>}
-          {reply.moments.map((m, i) => {
-            const game = games.find((g) => g.game_number === m.game);
-            return (
-              <div key={i} className="bo3-box">
-                <div className="bo3-title">
-                  <strong>
-                    G{m.game} · Turn {m.turn} · {m.title}
-                  </strong>
-                  {game && replayState(game.replay) !== 'unavailable' && (
-                    <a
-                      className="so-replay-link replay-wide-only"
-                      target="_blank"
-                      rel="noreferrer"
-                      href={replayRouteHash(game.game_id, { row: m.row_id, turn: m.turn, returnHash })}
-                    >
-                      ▶ Replay Game {m.game}, turn {m.turn}
-                    </a>
-                  )}
-                </div>
-                <p>
-                  {m.assessment} · {m.what_happened}
-                </p>
-                <p>{m.advice}</p>
-              </div>
-            );
-          })}
-          {reply.takeaways.length > 0 && (
-            <div>
-              <h5>What to remember</h5>
-              <ul>
-                {reply.takeaways.map((text, i) => (
-                  <li key={i}>{text}</li>
-                ))}
-              </ul>
-            </div>
+            )}
+          </div>
+          {games.length > 0 && (reply.moments.length > 0 || !!reply.boarding?.length) && (
+            <MatchDecisions
+              detail={detail}
+              reply={reply}
+              returnHash={returnHash}
+              onShowTurn={onShowTurn}
+              boarding={(game) => {
+                const board = reply.boarding?.find((b) => b.game === game.game_number);
+                if (!board && (!game.changes || game.game_number === 1)) return null;
+                return (
+                  <section className="bo3-box">
+                    <h5>Sideboarding into Game {game.game_number}</h5>
+                    <strong>Your changes from Game {board ? 1 : Number(game.game_number) - 1}</strong>
+                    <Swaps value={board ? game.from_first : game.changes} totals />
+                    {board?.assessment && <Explanation text={board.assessment} />}
+                    {board && (
+                      <>
+                        {!!(board.in.length || board.out.length || board.summary) && (
+                          <strong>Coach’s alternative from Game 1</strong>
+                        )}
+                        <CoachSwaps plan={board} />
+                      </>
+                    )}
+                  </section>
+                );
+              }}
+            />
           )}
           {plans &&
             reply.plan &&
@@ -287,10 +325,10 @@ export function MatchAnswer({
                 plan={reply.plan}
               />
             )}
-          {(review.scope?.cut_text || reply.limits || !!reply.dropped?.length) && (
+          {remarks.length > 0 && (
             <details className="coach-disclosure">
               <summary>Review notes</summary>
-              {[review.scope?.cut_text, reply.limits, ...(reply.dropped ?? [])].filter(Boolean).map((t, i) => (
+              {remarks.map((t, i) => (
                 <p key={i}>{t}</p>
               ))}
             </details>

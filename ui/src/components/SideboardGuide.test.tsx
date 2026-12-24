@@ -276,6 +276,62 @@ describe('SideboardGuide', () => {
     expect(within(ledger).getAllByText('✓ In plan')).toHaveLength(2);
   });
 
+  it('summarizes matching AI swaps once and leaves the exact saved note in the editor', async () => {
+    const note = 'Suggested by AI, 12/23/26. Play — in 2 Duress. Out 1 Cut Down, 1 Emrakul, the Exigent Doom. '
+      + 'Draw — in 2 Duress. Out 1 Emrakul, the Exigent Doom, 1 Cut Down. '
+      + 'Only one match was recorded. Keep removal for their threats. Hold Duress until turn two. '
+      + 'Watch for: Sunfall; Teferi, Hero of Dominaria.\n\nYour earlier note: My reminder.';
+    server.plans = { ready: true, plans: [savedPlan({
+      note, cards_out: [{ name: 'Cut Down', quantity: 1 }, { name: 'Emrakul, the Exigent Doom', quantity: 1 }],
+    })] };
+    open();
+    expect(await screen.findByText('Same swaps on play and draw')).toBeTruthy();
+    expect(screen.queryByText(/Out 1 Cut Down/)).toBeNull();
+    expect(screen.getByText('Keep removal for their threats.').closest('li')).toBeTruthy();
+    expect(screen.getByText('Teferi, Hero of Dominaria')).toBeTruthy();
+    expect(screen.getByText('My reminder.')).toBeTruthy();
+    expect(screen.getByText('Only one match was recorded.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show less', expanded: true }));
+    expect(screen.queryByText(/Only one match/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all', expanded: false }));
+    expect(screen.getByText('Only one match was recorded.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit plan' }));
+    expect(screen.getByPlaceholderText(/A note for between games/)).toHaveValue(note);
+  });
+
+  it('keeps play and draw alternatives distinct when just the quantities differ', async () => {
+    const note = 'Suggested by AI, 7. 12. 26. Play — in 2 Duress. Out 2 Cut Down. Draw — in 1 Duress. Out 1 Cut Down.';
+    server.plans = { ready: true, plans: [savedPlan({ note })] };
+    open();
+    const plan = within(await screen.findByRole('region', { name: 'Your plan' }));
+    expect(plan.getByText('7. 12. 26')).toBeTruthy();
+    expect(plan.getByText('Play').parentElement).toHaveTextContent('Use the swaps above');
+    const draw = within(plan.getByText('Draw').parentElement!);
+    expect(draw.getByText('+1 Duress')).toBeTruthy();
+    expect(draw.getByText('−1 Cut Down')).toBeTruthy();
+    expect(plan.queryByText('Same swaps on play and draw')).toBeNull();
+  });
+
+  it('omits the repeated deck size only when the displayed total agrees', async () => {
+    const note = 'Suggested by AI, 12/23/26. Next time against this control group, use a 60-card configuration and prioritize cheap spells. '
+      + 'Use a 61-card list and keep the extra land.';
+    server.plans = { ready: true, plans: [savedPlan({ note })] };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show less' }));
+    expect(screen.getByText('Prioritize cheap spells.')).toBeTruthy();
+    expect(screen.getByText('Use a 61-card list and keep the extra land.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByText(/Next time against this control group/)).toBeTruthy();
+  });
+
+  it('keeps the suggested swaps visible when the saved cards were edited', async () => {
+    const note = 'Suggested by AI, 12/23/26. Play — in 1 Duress. Out 1 Cut Down. Draw — in 1 Duress. Out 1 Cut Down.';
+    server.plans = { ready: true, plans: [savedPlan({ note })] };
+    open();
+    expect(await screen.findByText('+1 Duress')).toBeTruthy();
+    expect(screen.queryByText('Same swaps on play and draw')).toBeNull();
+  });
+
   it('saves the edited plan as JSON', async () => {
     let posted: Record<string, unknown> | null = null;
     server.post = (path, body) => {
@@ -416,12 +472,35 @@ describe('SideboardGuide', () => {
       server.ai = { status: aiStatus(), reviews: [], after: [suggestion()], started: [] };
       open();
       const button = await screen.findByRole('button', { name: '✦ Suggest a plan' });
-      expect(await screen.findByText(/your deck, sideboard and their 22 cards seen, about 2,500 tokens/)).toBeTruthy();
+      expect(await screen.findByText('OpenAI · gpt-6-luna · ≈2,500 tokens')).toBeTruthy();
+      expect(screen.getByText('About 0.1¢')).toBeTruthy();
+      expect(screen.queryByLabelText('Include saved plan note')).toBeNull();
       fireEvent.click(button);
       expect(await screen.findByText('Use as my plan')).toBeTruthy();
       expect(server.ai.started).toEqual([{ include_notes:false,kind: 'sideboard', deck: 'Golgari Midrange', opponent_deck: 'Azorius Lifegain' }]);
       // A suggestion is never saved as a plan on its own.
       expect(fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/sideboard-plans' && init?.method === 'POST')).toBe(false);
+    });
+
+    it('keeps note sharing opt-in, re-estimates and resets it when the saved note changes', async () => {
+      server.ai = { status: aiStatus(), reviews: [], started: [] };
+      server.plans = { ready: true, plans: [savedPlan()] };
+      server.post = () => json({ ready: true, plan: savedPlan({ note: 'Different reminder.' }) });
+      open();
+      const checkbox = await screen.findByLabelText('Include saved plan note');
+      expect(checkbox).not.toBeChecked();
+      fireEvent.click(checkbox);
+      expect(checkbox).toBeChecked();
+      expect(screen.getByRole('button', { name: 'What is sent' })).toBeDisabled();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'What is sent' })).toBeEnabled());
+      const lastEstimate = () => fetchMock.mock.calls.filter(([url]) => url === '/api/ai-review/estimate').at(-1);
+      expect(JSON.parse(String(lastEstimate()?.[1]?.body)).include_notes).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Edit plan' }));
+      fireEvent.change(screen.getByPlaceholderText(/A note for between games/), { target: { value: 'Different reminder.' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save plan' }));
+      expect(await screen.findByLabelText('Include saved plan note')).not.toBeChecked();
+      await waitFor(() => expect(JSON.parse(String(lastEstimate()?.[1]?.body)).include_notes).toBe(false));
+      expect(server.ai.started).toEqual([]);
     });
 
     it('is absent with the feature off, and with AI off', async () => {
@@ -456,8 +535,12 @@ describe('SideboardGuide', () => {
         });
       };
       open();
+      await screen.findByText('About 0.1¢');
+      const estimates = () => fetchMock.mock.calls.filter(([url]) => url === '/api/ai-review/estimate').length;
+      const beforeSave = estimates();
       fireEvent.click(await screen.findByRole('button', { name: 'Use as my plan' }));
       expect(await screen.findByText('✓ This is your plan')).toBeTruthy();
+      await waitFor(() => expect(estimates()).toBe(beforeSave + 1));
       expect(posts).toHaveLength(1);
       expect(posts[0]).toMatchObject({
         deck: 'Golgari Midrange',

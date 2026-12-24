@@ -348,7 +348,9 @@ export function TimelineList({
   useEffect(() => {
     if (!shownHighlight) return;
     const target = wrapRef.current?.querySelector(`[data-turn="${shownHighlight.turn}"]`);
-    target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    // Land immediately on a deep link so content loading above the timeline
+    // can be scroll-anchored. In-page requests still animate.
+    target?.scrollIntoView?.({ block: 'start', behavior: shownHighlight.token === 0 ? 'instant' : 'smooth' });
   }, [shownHighlight]);
   const needle = search.trim().toLocaleLowerCase();
 

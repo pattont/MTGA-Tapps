@@ -387,11 +387,13 @@ export function GameDetailPage({
   gameId,
   backHref = '#overview',
   focusId,
+  focusTurn,
   openShare = false,
 }: {
   gameId: string;
   backHref?: string;
   focusId?: GameFocus | null;
+  focusTurn?: number;
   /** `?share=1`: open with the Share dialog showing. */
   openShare?: boolean;
 }) {
@@ -445,7 +447,9 @@ export function GameDetailPage({
   // Keyed by game so navigating to another game resets to the first page
   // without needing an effect.
   // The AI Coach's "Show in timeline": the Timeline scrolls to the turn and highlights it.
-  const [timelineTurn, setTimelineTurn] = useState<{ turn: number; token: number } | null>(null);
+  const [timelineTurn, setTimelineTurn] = useState<{ turn: number; token: number } | null>(
+    focusTurn ? { turn: focusTurn, token: 0 } : null,
+  );
   const showTimelineTurn = useCallback(
     (turn: number) => setTimelineTurn((current) => ({ turn, token: (current?.token ?? 0) + 1 })),
     [],
@@ -465,10 +469,10 @@ export function GameDetailPage({
   }, [loadState]);
 
   useEffect(() => {
-    if (loadState.status === 'loaded' && focusId) {
+    if (loadState.status === 'loaded' && focusId && !focusTurn) {
       document.getElementById(focusId)?.scrollIntoView?.({ block: 'start' });
     }
-  }, [focusId, loadState.status]);
+  }, [focusId, focusTurn, loadState.status]);
 
   useEffect(() => {
     let ignore = false;

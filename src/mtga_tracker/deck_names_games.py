@@ -447,6 +447,10 @@ def name_game(
     ).fetchone()
     if row is None:
         return None
+    if (row[1] or 1) > 1:
+        from .match_archetype import reconcile
+
+        reconcile(conn, game_id)
     # The player can now name the deck between games. Carry that choice
     # forward even when the local deck file has no data for this format.
     if (row[1] or 1) > 1 and columns_ready(conn):

@@ -1034,6 +1034,12 @@ def merge_snapshot_into(conn: sqlite3.Connection, snapshot_path: Path) -> Dict[s
         copy("matches", "s.id IN (SELECT id FROM temp.new_matches)")
         copy("games", "s.id IN (SELECT id FROM temp.new_games)")
         copy("participants", "s.id IN (SELECT id FROM temp.new_participants)")
+        if counts.get("participants") and any(
+            name == "deck_ai_original" for name, _ in _columns(conn, "main", "participants")
+        ):
+            from .match_archetype import reconcile
+
+            reconcile(conn, merged=True)
         copy("participant_commanders", "s.participant_id IN (SELECT id FROM temp.new_participants)")
         tables = [
             str(r[0])

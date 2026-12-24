@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { cardRouteHash, gameRouteHash, parseCardRoute, parseGameRoute } from './routes';
 
 describe('detail route return context', () => {
+  it('only highlights a positive turn on a game timeline link', () => {
+    const link = gameRouteHash('game:2', '#/review', 'game-timeline', { turn: 12 });
+    expect(parseGameRoute(link)).toEqual({ id: 'game:2', focusId: 'game-timeline', turn: 12, returnHash: '#/review' });
+    expect(parseGameRoute('#/game/g?focus=game-notes&turn=5')).not.toHaveProperty('turn');
+    expect(parseGameRoute('#/game/g?focus=game-timeline&turn=-1')).not.toHaveProperty('turn');
+  });
+
   it('round-trips a timeline card route back to the same game timeline', () => {
     const gameHash = gameRouteHash('game:1', '#recent-games', 'game-timeline');
     const cardHash = cardRouteHash('Sheltered by Ghosts', gameHash);

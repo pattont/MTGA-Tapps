@@ -50,24 +50,29 @@ def _matches_format(raw, size, fmt, queue, best_of):
     return not best_of or normalized.best_of == best_of
 
 
-def _facts(conn, where, params, fmt, queue, best_of):
+def _facts(conn, where, params, fmt, queue, best_of, games_seen=None):
     flags = deck_names_games.name_sql_flags(conn)
     name = deck_names_games.shown_name_sql("po", *flags)
     source = deck_names_games.shown_source_sql("po", *flags)
-    for raw, size, deck, opponent, origin, games, wins, losses in conn.execute(
+    more = ", g.started_at, po.id" if games_seen is not None else ""
+    group = ", po.id" if games_seen is not None else ""
+    for raw, size, deck, opponent, origin, games, wins, losses, *detail in conn.execute(
         f"""
         SELECT m.format, COALESCE(m.best_of, 1), pp.deck_name,
-               {name}, {source}, COUNT(*), SUM(g.outcome = 'win'), SUM(g.outcome = 'loss')
+               {name}, {source}, COUNT(*), SUM(g.outcome = 'win'), SUM(g.outcome = 'loss'){more}
         FROM games g
         CROSS JOIN matches m ON m.id = g.match_id
         CROSS JOIN participants pp ON pp.game_id = g.id AND pp.role = 'player'
         CROSS JOIN participants po ON po.game_id = g.id AND po.role = 'opponent'
         WHERE {where}
-        GROUP BY 1, 2, 3, 4, 5
+        GROUP BY 1, 2, 3, 4, 5{group}
         """,
         params,
     ):
         if _matches_format(raw, size, fmt, queue, best_of):
+            if games_seen is not None:
+                bo3 = normalize_match_format(raw, default_best_of=size).best_of == 3
+                games_seen.append((*detail, opponent, deck, bo3))
             yield deck, opponent, origin, games, wins, losses, raw
 
 
@@ -129,36 +134,7 @@ def _db_uri(db_path):
     return db_path.resolve().as_uri() + "?mode=ro"
 
 
-def personal_meta(
-    db_path: Path,
-    days=None,
-    fmt=None,
-    queue="all",
-    best_of=None,
-    today=None,
-    rank=None,
-    *,
-    deck=None,
-    raw_format=None,
-    since=None,
-    until=None,
-):
-    today = today or dashboard.datetime.now().date()
-    first, last = _bounds(today, days, since, until, default_days=30)
-    duration = (last - first).days + 1
-    before_end = first - timedelta(days=1)
-    before_start = first - timedelta(days=duration)
-    windows = [(first, last), (before_start, before_end)]
-    with sqlite3.connect(_db_uri(db_path), uri=True) as conn:
-        _, formats = dashboard._filter_option_lists(conn)
-        if rank:
-            queue = "ranked"
-            _rank_filter(conn, rank)
-        periods = []
-        for start, end in windows:
-            where, params = _scoped_where(db_path, deck, raw_format, start, end, rank)
-            periods.append(list(_facts(conn, where, params, fmt, queue, best_of)))
-
+def _labels(periods):
     # Choose the same source for each name across both windows, so a source change
     # alone cannot move that name from one group to another.
     sources = defaultdict(Counter)
@@ -172,6 +148,48 @@ def personal_meta(
         source = min(counts, key=lambda key: (-counts[key], rank.get(key, len(rank))))
         group = deck_names.group_of(name, source)
         labels[name] = group
+    return labels
+
+
+def personal_meta(
+    db_path: Path,
+    days=None,
+    fmt=None,
+    queue="all",
+    best_of=None,
+    today=None,
+    rank=None,
+    *,
+    deck=None,
+    raw_format=None,
+    since=None,
+    until=None,
+    insights=False,
+):
+    today = today or dashboard.datetime.now().date()
+    first, last = _bounds(today, days, since, until, default_days=30)
+    duration = (last - first).days + 1
+    before_end = first - timedelta(days=1)
+    before_start = first - timedelta(days=duration)
+    windows = [(first, last), (before_start, before_end)]
+    with sqlite3.connect(_db_uri(db_path), uri=True) as conn:
+        conn.execute("BEGIN")
+        games_seen = [] if insights else None
+        _, formats = dashboard._filter_option_lists(conn)
+        if rank:
+            queue = "ranked"
+            _rank_filter(conn, rank)
+        periods = []
+        for start, end in windows:
+            where, params = _scoped_where(db_path, deck, raw_format, start, end, rank)
+            periods.append(list(_facts(conn, where, params, fmt, queue, best_of, games_seen)))
+
+        labels = _labels(periods)
+        if insights:
+            from . import meta_insights
+
+            weeks, extras = meta_insights.collect(conn, games_seen, labels, windows)
+
     spelling = {}
     for group in labels.values():
         spelling.setdefault(group.casefold(), group)
@@ -203,7 +221,9 @@ def personal_meta(
                 row["deck_formats"][deck or "(unknown)"].add(raw)
 
     rows = []
-    for row in field.values():
+    for key, row in field.items():
+        if insights:
+            row.update(extras[key])
         current, previous = row["current"], row["previous"]
         share = _share(current["games"], totals[0]["games"])
         prior_share = _share(previous["games"], totals[1]["games"])
@@ -252,6 +272,7 @@ def personal_meta(
         ],
         "raw_formats": [option for option in formats if deck_pool(option["raw_format"]) in FORMATS],
         "min_decided": MIN_DECIDED,
+        **({"weeks": weeks} if insights else {}),
     }
 
 
@@ -384,6 +405,11 @@ def handle_get(path, query, db_path):
             **{name: value or "" for name, value in scope.items()},
         )
     )
+    if path == PATH and asked("insights") == "1":
+        from .matchup_overview import plan_version
+
+        scope["insights"] = True
+        key += "&" + urlencode(dict(insights=1, plans=plan_version(db_path)))
     read = unnamed_games if path == UNNAMED_PATH else personal_meta
     try:
         body = dashboard.cached_response(

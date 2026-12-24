@@ -1,0 +1,252 @@
+#habits > .section-heading { flex-wrap: wrap; gap: 6px; }
+#habits .habits-switch button { min-height: 30px; padding-inline: 11px; font-size: .8rem; }
+.habit-charts {
+  padding: 14px 10px 12px;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+.habit-empty { margin: 16px 10px; color: var(--muted); }
+.habit-positive { --tone: var(--success); }
+.habit-busy { --tone: var(--accent-strong); }
+.habit-negative { --tone: var(--danger); }
+.habit-insights { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; margin-bottom: 18px; }
+.habit-insight {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--tone) 25%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tone) 5%, var(--panel));
+  color: var(--muted);
+  font-size: .8rem;
+}
+.habit-insight > span:first-child, .habit-insight > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.habit-insight > div { justify-content: space-between; flex-wrap: wrap; color: var(--text); font-size: 1.1rem; }
+.habit-insight svg, .habit-insight b { color: var(--tone); }
+.habit-insight b { font-size: 1.25rem; }
+.habit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) repeat(4, minmax(0, 1fr));
+  text-align: center;
+}
+.habit-titles > :first-child, .habit-day { padding-right: 16px; border-right: 1px solid var(--border); }
+.habit-titles > :last-child { grid-column: 2 / -1; padding-left: 16px; }
+.habit-short { display: none; }
+.habit-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 32px;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.habit-heading h4 { margin: 0; color: var(--text); font-size: 1rem; }
+.habit-heading b { color: var(--text); }
+.habit-columns {
+  min-height: 44px;
+  align-items: center;
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 600;
+}
+.habit-row { min-height: 32px; border-top: 1px solid var(--border); }
+.habit-row:is(:hover, :focus-within) { background: var(--row-hover-bg); }
+.habit-day {
+  align-self: stretch;
+  position: relative;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 86px 1fr 64px 54px;
+  text-align: right;
+  gap: 8px;
+}
+.habit-day > :first-child { text-align: left; }
+.habit-directions { display: flex; justify-content: space-around; }
+.habit-track { display: flex; position: relative; height: 100%; align-items: center; }
+.habit-track::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  inset-block: -1px 0;
+  border-left: 1px solid var(--subtle);
+}
+.habit-track i { position: absolute; height: 12px; background: var(--tone); }
+.habit-track .habit-positive { left: 50%; border-radius: 0 3px 3px 0; }
+.habit-track .habit-negative { right: 50%; border-radius: 3px 0 0 3px; }
+.habit-low { color: var(--muted); }
+.habit-low .habit-track i { opacity: .4; }
+.habit-grid small, .habit-point small, .habit-game small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: .76rem;
+}
+.habit-loading { margin-top: 8px; color: var(--muted); }
+.habit-blank { align-self: center; color: var(--subtle); }
+.habit-cell {
+  position: relative;
+  padding: 0;
+  font: inherit;
+  font-size: .83rem;
+  line-height: 1.1;
+  color: var(--tone, var(--text));
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.habit-cell i {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 2px;
+  background: currentColor;
+}
+.habit-cell.habit-low { color: var(--muted); }
+.habit-cell:hover b { text-decoration: underline; text-underline-offset: 2px; }
+.habit-charts :is(.habit-cell, .habit-day, .habit-point, .habit-game):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+.habit-tip {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  pointer-events: none;
+  padding: 7px 10px;
+  color: var(--text);
+  font-size: .78rem;
+  line-height: 1.5;
+  font-weight: 500;
+  text-align: center;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+:is(.habit-day, .habit-cell, .habit-point):is(:hover, :focus-visible) > .habit-tip { display: block; }
+.habit-cell:last-child .habit-tip, .habit-point:last-child .habit-tip { left: auto; right: 0; transform: none; }
+.habit-cell:nth-child(2) .habit-tip, .habit-point:nth-child(1 of .habit-point) .habit-tip { left: 0; transform: none; }
+.habit-caption { margin: 8px 0 0; font-size: .78rem; line-height: 1.45; color: var(--muted); }
+.habit-performance { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.habit-performance .habit-heading { justify-content: flex-start; }
+.habit-average { margin-right: auto; }
+.habit-average::before { content: ''; display: inline-block; width: 26px; margin-right: 6px; vertical-align: middle; border-top: 2px dashed var(--muted); }
+.habit-curve {
+  margin: 24px 2px 78px 44px;
+  height: 132px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.habit-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.habit-tick, .habit-mean { position: absolute; width: 100%; border-top: 1px solid var(--border); }
+.habit-tick span { position: absolute; right: calc(100% + 7px); transform: translateY(-55%); color: var(--muted); font-size: .73rem; }
+.habit-mean { border-top: 1px dashed var(--muted); }
+.habit-point { position: relative; }
+.habit-point i {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  background: var(--accent-strong);
+}
+.habit-point.habit-low i { background: var(--panel); border-color: var(--muted); }
+.habit-point:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.habit-point:is(:hover, :focus-visible) i { box-shadow: 0 0 0 4px var(--trend-fill); }
+.habit-point-text { position: absolute; top: calc(100% + 10px); width: 100%; text-align: center; }
+.habit-point-text span { font-size: .79rem; color: var(--muted); }
+.habit-point-text em { font-style: normal; }
+.habit-point-text b { display: block; margin: 2px 0; font-size: 1rem; }
+.habit-foot { padding-top: 10px; border-top: 1px solid var(--border); }
+.habit-game {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.habit-game:hover { background: var(--row-hover-bg); }
+.habit-game > :first-child { justify-self: start; }
+.habit-game > :last-child { text-align: right; }
+@container habits (max-width: 840px) {
+  .habit-titles > :last-child { gap: 6px; padding-left: 10px; }
+  .habit-day { grid-template-columns: 80px 1fr 58px 48px; gap: 4px; padding-right: 8px; }
+  .habit-columns, .habit-grid small { font-size: .69rem; }
+  .habit-cell:nth-child(4) .habit-tip { left: auto; right: 0; transform: none; }
+  .habit-cell:nth-child(2) .habit-tip, .habit-cell:nth-child(3) .habit-tip { left: 50%; transform: translateX(-50%); }
+  .habit-day .habit-tip { left: 0; transform: none; max-width: calc(100cqi - 20px); }
+}
+@container habits (max-width: 720px) {
+  .habit-titles { grid-template-columns: 1fr; gap: 4px; }
+  .habit-titles > :first-child { padding: 0; border: 0; }
+  .habit-titles > :last-child { grid-column: 1; padding: 0; }
+}
+@container habits (max-width: 680px) {
+  .habit-grid:not(.habit-titles) { grid-template-columns: 30% repeat(4, minmax(0, 1fr)); }
+  .habit-day { grid-template-columns: 1fr 1fr; gap: 2px; padding-block: 5px; font-size: .73rem; }
+  .habit-day > :first-child, .habit-track { grid-column: 1 / -1; }
+  .habit-track { height: 8px; }
+  .habit-track i { height: 6px; }
+  .habit-day > :nth-child(3) { text-align: left; }
+  .habit-columns .habit-directions { display: none; }
+  .habit-columns .habit-day { font-size: .68rem; }
+  .habit-cell i { bottom: 10px; }
+  .habit-cell { font-size: .76rem; }
+  .habit-tip { font-size: .7rem; }
+}
+@container habits (max-width: 750px) {
+  .habit-insights { grid-auto-flow: row; gap: 6px; }
+  .habit-insight { padding: 9px 12px; gap: 2px; }
+  .habit-insight > div { font-size: 1rem; }
+  .habit-insight b { font-size: 1.05rem; }
+}
+@container habits (max-width: 540px) {
+  .habit-charts { font-size: .78rem; }
+  .habit-heading h4 { font-size: .93rem; }
+  .habit-long, .habit-columns > span > small { display: none; }
+  .habit-short { display: inline; }
+  .habit-cell { font-size: .71rem; }
+  .habit-columns .habit-day { font-size: .64rem; }
+  .habit-cell:nth-child(4) .habit-tip { right: -50%; }
+  .habit-curve { margin-left: 35px; height: 110px; }
+  .habit-point-text span, .habit-point-text small, .habit-tick span { font-size: .65rem; }
+  .habit-point-text b { font-size: .8rem; }
+  .habit-point-text em { display: block; }
+  .habit-point-text small { text-wrap: balance; padding-inline: 2px; }
+  .habit-point-text span { display: block; }
+  .habit-curve { margin-bottom: 98px; }
+  .habit-point:nth-child(2 of .habit-point) .habit-tip { left: 0; transform: none; }
+  .habit-point:nth-child(4 of .habit-point) .habit-tip { left: auto; right: 0; transform: none; }
+  .habit-dialog.deck-manager-modal { width: calc(100% - 16px); padding: 12px; }
+  .habit-game { grid-template-columns: 56px minmax(0, 1fr); padding-inline: 0; }
+  .habit-game > :last-child { grid-column: 2; text-align: left; }
+  .habit-game > :last-child small { display: inline; margin-left: 8px; }
+}
+
+@container habits (max-width: 360px) {
+  .habit-day { padding-right: 4px; font-size: .67rem; }
+  .habit-cell, .habit-columns .habit-day { font-size: .61rem; }
+  #habits .habit-titles .habits-switch button { font-size: .72rem; padding-inline: 6px; }
+  .habit-titles h4 { font-size: .87rem; }
+}

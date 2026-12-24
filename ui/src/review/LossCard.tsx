@@ -280,7 +280,7 @@ export function LossCard({
             <button
               aria-describedby={titleId}
               aria-haspopup="dialog"
-              className="review-pill"
+              className="review-pill review-pill-details"
               data-recap-pill={loss.game_id}
               type="button"
               onClick={(event) => links.onDetails(loss, event.currentTarget)}

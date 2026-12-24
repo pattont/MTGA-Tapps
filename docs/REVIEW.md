@@ -154,6 +154,9 @@ reason editor. Changes to the list apply the next time the prompt opens.
 - **What repeats.** Two halves:
   - **You said**: each reason's losses in the period, the change against the
     same number of days before it, and a bar per week (the newest 12 weeks).
+    With more than 10 reasons, use the arrows to page through them in order
+    of frequency or **Show all** to see the full list. Changing pages keeps
+    the selected game filter and the same scale for the count bars.
     Pick a row to list those losses on the Reviewed tab. **Manage reasons**
     opens Settings → Review reasons (below). Before you pick any reason, this
     half shows a short message and **A note without a reason** (your notes
@@ -309,7 +312,9 @@ of that side is a row with the games that have it:
   one game into one you already have. A reason of yours whose name looks like
   another's says so under its row ("Similar to Flood") with **Merge into
   Flood** beside it, and the **Look alike** filter lists those rows. Nothing is
-  merged until you confirm.
+  merged until you confirm. **What repeats → You said** counts each game once
+  under the merged reason, including in earlier weeks and the previous period.
+  **The tracker saw** still counts events from the game logs.
 - **Delete** takes the reason off the list and off its games on that side. The
   confirmation says how many games, and how many of them go back to To review.
   **Undo** is offered for ten seconds. Deleting Flood or Mana screw also stops

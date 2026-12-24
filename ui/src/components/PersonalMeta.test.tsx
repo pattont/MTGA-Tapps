@@ -29,6 +29,13 @@ it('shows field shares, sparse data, expandable deck records, and sends filter c
   const user = userEvent.setup();
   render(<PersonalMeta filters={{}} onUnnamed={vi.fn()} />);
   const name = await within(await screen.findByRole('table')).findByText('Lifegain');
+  const help = screen.getByRole('button', { name: 'How to read this table' });
+  expect(screen.queryByText(/percentage points/)).toBeNull();
+  await user.click(help);
+  expect(screen.getByText(/Gold bars compare current shares/)).toBeVisible();
+  expect(screen.getByText(/Parentheses around win rates flag fewer than 5 decided games/)).toBeVisible();
+  await user.click(help);
+  expect(help).toHaveAttribute('aria-expanded', 'false');
   const row = name.closest('tr')!;
   expect(within(row).getByText('75.0%')).toBeVisible();
   expect(within(row).getByText('+35.0 pp')).toBeVisible();
@@ -71,6 +78,18 @@ it('shows field shares, sparse data, expandable deck records, and sends filter c
   expect(fetcher.mock.calls.at(-1)?.[0]).not.toContain('rank=Gold');
 });
 
+it('compares field shares on one scale even when the most common row is hidden by search', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => sample }));
+  const onUnnamed = vi.fn();
+  const filters = {};
+  const { rerender } = render(<PersonalMeta filters={filters} onUnnamed={onUnnamed} />);
+  const table = await screen.findByRole('table');
+  const widths = () => Array.from(table.querySelectorAll<HTMLElement>('.meta-track i'), bar => parseFloat(bar.style.width));
+  expect(widths()).toEqual([100, expect.closeTo(100 / 3)]);
+  rerender(<PersonalMeta filters={filters} onUnnamed={onUnnamed} search="unnamed" />);
+  expect(widths()).toEqual([expect.closeTo(100 / 3)]);
+});
+
 it('omits empty rankings and highlights when there are no games this period', async () => {
   const previous = { ...sample.rows[0], current: { games: 0, wins: 0, losses: 0 }, decks: [], share: null, change: null };
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
@@ -81,6 +100,7 @@ it('omits empty rankings and highlights when there are no games this period', as
   expect(screen.queryByText('Most faced')).toBeNull();
   expect(screen.queryByText('Best deck')).toBeNull();
   expect(screen.getByText('Previous period only')).toBeVisible();
+  expect(screen.getByRole('table').querySelector('.meta-track')).toBeNull();
 });
 
 it('opens the exact current and previous unnamed games, including page and queue filters', async () => {
@@ -104,4 +124,41 @@ it('opens the exact current and previous unnamed games, including page and queue
     { ...scope, since: '2026-11-03', until: '2026-12-02' },
     { ...scope, since: '2026-10-04', until: '2026-11-02' },
   ]);
+});
+
+it('links the best pairing and incomplete plans, and shows actual weeks with no games as gaps', async () => {
+  const row = { ...sample.rows[0], plans: { 'My deck': 'changed' }, trend: [2, 0, 6] };
+  const data = { ...sample, rows: [row], weeks: [
+    { first: '2026-10-27', last: '2026-11-02', games: 5 },
+    { first: '2026-11-03', last: '2026-11-09', games: 0 },
+    { first: '2026-11-10', last: '2026-11-16', games: 8 },
+  ] };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => data }));
+  const user = userEvent.setup();
+  render(<PersonalMeta filters={{}} onUnnamed={vi.fn()} />);
+  expect(await screen.findByText('Rising')).toBeVisible();
+  const table = screen.getByRole('table');
+  const href = '#/matchup/Orzhov%20Lifegain?deck=My+deck&format=Ladder&since=2026-11-03&until=2026-12-02';
+  expect(within(table).getByRole('link', { name: 'My deck' })).toHaveAttribute('href', href);
+  expect(within(table).queryByRole('img', { name: /Field share over time/ })).toBeNull();
+  expect(table.querySelector('.meta-track i')).toHaveStyle({ width: '100%' });
+  const highlight = screen.getByText('Rising').closest('a')!;
+  expect(within(highlight).getByRole('img', { name: /No games/ }).querySelectorAll('[data-empty=true]')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: /Bo3 sideboard plans/ }));
+  expect(screen.getByRole('link', { name: /List changed/ })).toHaveAttribute('href', href + '&tab=sideboard');
+});
+
+it('requires enough games for trouble and distinguishes new and disappeared archetypes', async () => {
+  const empty = { games: 0, wins: 0, losses: 0 };
+  const rows = [
+    { ...sample.rows[0], group: 'Sparse', current: { games: 4, wins: 0, losses: 4 }, change: 38 },
+    { ...sample.rows[0], current: { games: 5, wins: 1, losses: 4 }, previous: empty, previous_share: 0 },
+    { ...sample.rows[0], group: 'Gone', current: empty, previous: { games: 5, wins: 2, losses: 3 }, change: -30, share: 0 },
+  ];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...sample, rows }) }));
+  render(<PersonalMeta filters={{}} onUnnamed={vi.fn()} />);
+  expect(await screen.findByText('Rising · Trouble matchup')).toBeVisible();
+  expect(screen.getByText('New')).toBeVisible();
+  expect(screen.getByText('Disappeared')).toBeVisible();
+  expect(screen.getByText('Falling').closest('a')?.hash).toContain('since=2026-10-04');
 });
