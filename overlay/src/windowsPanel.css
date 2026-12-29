@@ -26,6 +26,9 @@
 }
 
 [data-platform="windows"] :is(.panel, .sideboard) {
+  --panel-label: 11.5px;
+  --panel-detail: 12.5px;
+  --panel-title: 14.5px;
   font-family: 'Tapps Panel', system-ui, 'Segoe UI', sans-serif;
 }
 
@@ -34,11 +37,37 @@
   --subtle: #a8b4c5;
 }
 
+/* With a turn to show, share the first line with the controls and the
+   second with the turn. A long matchup gets the space below the buttons. */
+[data-platform="windows"] .head:has(.turn) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px 6px;
+  padding-block: 5px;
+}
+
+[data-platform="windows"] .head:has(.turn) .deck { display: contents; }
+[data-platform="windows"] .head:has(.turn) .ctl { grid-area: 1 / 2 / 2 / 4; justify-self: end; }
+[data-platform="windows"] .head:has(.turn) .deck > span { grid-area: 2 / 1 / 3 / 3; }
+[data-platform="windows"] .head .turn {
+  grid-area: 2 / 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  font-size: var(--panel-label);
+  letter-spacing: 0.035em;
+}
+
+[data-platform="windows"] .head .turn b { margin: 0; font-size: var(--panel-title); }
+
 /* Leave the color symbols visible when the name needs an ellipsis. */
 [data-platform="windows"] .head { gap: 5px; }
 [data-platform="windows"] .head .deck b {
   display: flex;
   align-items: center;
+  min-width: 0;
+  font-size: var(--panel-title);
   letter-spacing: -0.02em;
 }
 
@@ -51,33 +80,47 @@
 [data-platform="windows"] .pips { flex: none; }
 [data-platform="windows"] .pips img { width: 13px; height: 13px; }
 [data-platform="windows"] .head .deck > span,
-[data-platform="windows"] .lands .t small { font-size: 11px; font-weight: 600; }
-[data-platform="windows"] .lands .t { font-size: 10px; }
-[data-platform="windows"] .odd small { font-size: 9px; font-weight: 600; letter-spacing: 0.04em; }
-[data-platform="windows"] .odd b { font-size: 14px; }
+[data-platform="windows"] .lands .t small {
+  font-size: var(--panel-detail);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
 
-[data-platform="windows"] .tools { gap: 4px; font-size: 11px; font-weight: 600; }
-[data-platform="windows"] .tools .seg button { padding-inline: 5px; }
+[data-platform="windows"] .lands .t { font-size: 12px; letter-spacing: 0.04em; }
+[data-platform="windows"] .odd small { font-size: var(--panel-label); font-weight: 600; letter-spacing: 0.02em; }
+[data-platform="windows"] .odd b { font-size: 15px; }
+
+[data-platform="windows"] .tools { gap: 4px; font-size: 12px; font-weight: 600; letter-spacing: -0.02em; }
+[data-platform="windows"] .tools .seg button { padding: 2px 3px; letter-spacing: inherit; }
 [data-platform="windows"] .tools .lib { margin-left: 0; }
-[data-platform="windows"] .tools .pd { font-size: 10px; padding: 3px 4px 2px; }
+[data-platform="windows"] .tools .pd { font-size: 11px; letter-spacing: 0.02em; padding: 2px 3px; }
 
-[data-platform="windows"] .row .cnt { font-size: 16px; }
-[data-platform="windows"] .pct { font-size: 12px; }
-[data-platform="windows"] .row.side-row .right { min-height: calc(16px + 2px + 12px + 8px); }
+[data-platform="windows"] .row .cnt { font-size: 15px; }
+[data-platform="windows"] .pct { font-size: var(--panel-detail); }
+[data-platform="windows"] .row.side-row .right { min-height: calc(15px + 2px + var(--panel-detail) + 8px); }
 [data-platform="windows"] .density-compact .row .cnt { font-size: 13.5px; }
-[data-platform="windows"] .density-compact .row.side-row .right { min-height: calc(13.5px + 2px + 12px + 4px); }
+[data-platform="windows"] .density-compact .row.side-row .right { min-height: calc(13.5px + 2px + var(--panel-detail) + 4px); }
 
-[data-platform="windows"] :is(.ss-lab, .ss-tag) { font-size: 10px; }
-[data-platform="windows"] .ss-col-rec { font-size: 11px; }
-[data-platform="windows"] .fm-status { font-size: 9px; }
-[data-platform="windows"] .fm-scale { font-size: 9px; letter-spacing: 0.075em; }
+[data-platform="windows"] :is(.ss-lab, .ss-tag, .fm-scale, .opp-zones span, .panel-rank > span:first-child) {
+  font-size: var(--panel-label);
+  letter-spacing: 0.045em;
+}
+
+[data-platform="windows"] .ss-col-rec { font-size: 13px; }
+[data-platform="windows"] .ss-chip { font-size: 12px; letter-spacing: -0.015em; }
+
+/* Let long land counts move to a second line instead of cutting off the difference. */
+[data-platform="windows"] .fm-head { flex-wrap: wrap; gap: 4px; }
+[data-platform="windows"] .fm-status { font-size: 10.5px; letter-spacing: 0.035em; padding: 2px 4px; }
+[data-platform="windows"] .fm-numbers { font-size: var(--panel-detail); letter-spacing: -0.025em; overflow: visible; }
+[data-platform="windows"] .fm-numbers b { font-size: var(--panel-title); }
 
 /* Keep the name and cost together at the same row height. Reserve the
    same space for missing costs. Inline lists leave more room for names. */
 [data-platform="windows"] .row .nm {
-  font-size: 15.5px;
-  line-height: 17.5px;
-  letter-spacing: -0.02em;
+  font-size: var(--panel-title);
+  line-height: 17px;
+  letter-spacing: -0.015em;
   font-weight: 600;
 }
 
@@ -89,7 +132,7 @@
 [data-platform="windows"] .density-compact .row .nm { font-size: 13.5px; line-height: 15px; }
 
 [data-platform="windows"] .mana {
-  --pip: 15px;
+  --pip: 14.5px;
   height: var(--pip);
 }
 

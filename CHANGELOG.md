@@ -116,7 +116,7 @@
 - Choose colorblind colors separately for the dashboard, overlay, Stream Kit and reports. High contrast makes both overlay panels solid. Copy updated widget links into OBS after changing Stream Kit colors. The Game result widget keeps private review notes and reasons off stream.
 - Fixed a one-pixel shake in the expanded deck list at some Windows display scales. Pausing during a drag on Windows keeps the bar under the pointer until you release it.
 - Raised the default maximum panel height from 850 to 1,100 px. Fixed unnecessary scrollbars on decks that fit and clipped letters in card names at smaller scales.
-- On Windows, enlarged mana symbols and made card names, counts and percentages easier to read at smaller scales. Long deck names leave room for the deck colors.
+- On Windows, enlarged mana symbols, odds and record labels for easier reading at smaller scales. The turn sits beside the matchup, leaving more room for the deck name and colors.
 - Fixed clipped card previews, panels moving after a settings change and a Mac crash when switching to Rail or disabling the opponent panel.
 - Settings stays available when the overlay status check fails. With `--no-gui`, the overlay uses the actual dashboard port even after a fallback. Thanks to [@sabbg](https://github.com/sabbg) for both fixes in [#71](https://github.com/pattont/MTGA-Tapps/issues/71).
 

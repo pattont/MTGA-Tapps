@@ -188,7 +188,22 @@ async function checkPanelFit(page, windows) {
       throw new Error('Missing or undersized mana at 85%');
     }
   }, windows);
-  if (windows) await page.locator('.head .deck').evaluate(deck => {
+  if (windows) await page.locator('.panel').evaluate(panel => {
+    const deck = panel.querySelector('.head .deck b');
+    const fontSize = el => parseFloat(getComputedStyle(el).fontSize);
+    const cardSize = fontSize(panel.querySelector('.row .nm'));
+    if (fontSize(deck) < cardSize) throw new Error('Deck title smaller than a card name');
+    for (const selector of ['.head .turn', '.odd small', '.tools', '.ss-tag', '.fm-numbers', '.fm-scale']) {
+      if (fontSize(panel.querySelector(selector)) < cardSize * 0.75) {
+        throw new Error(`Windows label too small: ${selector}`);
+      }
+    }
+    const turn = panel.querySelector('.head .turn').getBoundingClientRect();
+    const controls = panel.querySelector('.head .ctl').getBoundingClientRect();
+    const matchup = panel.querySelector('.head .deck > span').getBoundingClientRect();
+    if (turn.top < controls.bottom || turn.left < matchup.right || deck.getBoundingClientRect().right > controls.left) {
+      throw new Error('Overlapping Windows header');
+    }
     const name = deck.querySelector('.deck-name');
     const original = name.textContent;
     name.textContent = original.repeat(10);
