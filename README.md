@@ -286,8 +286,9 @@ The arrow opens the panel. Under ⚙ → <b>Customize rails</b>, choose which st
 <img src="docs/images/overlay-bar.png" alt="Bar with both deck controls, turn five, land odds and a bookmark button" width="590">
 
 **Settings → In-game overlay → Minimized appearance** swaps the rails for one small bar.
-It starts in the bottom-left corner and snaps flush to the top, bottom, left or
-right edge of the screen when you drop it near one; anywhere else it floats. Its **Deck** and **Opponent** buttons show
+It starts in the bottom-left corner. Drag the logo and release it to snap the bar
+to the nearer top or bottom edge. It keeps your horizontal position wherever it fits.
+Its **Deck** and **Opponent** buttons show
 and hide the two panels, and the Opponent button carries their colours and deck
 name during a game. Turn and land odds follow the buttons by default.
 Open **Customize** from the gear to reorder items or drag them onto **Hidden**.
