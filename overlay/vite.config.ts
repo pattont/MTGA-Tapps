@@ -6,6 +6,8 @@ import preact from '@preact/preset-vite';
 export default defineConfig({
   plugins: [preact()],
   clearScreen: false,
+  // Serve the same local Inter files that Vite embeds in production.
+  server: { fs: { allow: ['.', '../ui/src/share/pdf/fonts'] } },
   build: {
     target: ['es2022', 'safari15'],
     minify: 'esbuild',

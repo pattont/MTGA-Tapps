@@ -131,6 +131,11 @@ the space they need. The list scrolls when it exceeds that limit or the
 available screen height. Older settings at the previous 850 px default
 move to 1,100 once. Other custom heights stay as saved.
 
+The expanded Windows panels include Inter for consistent card names
+and numbers even when the font isn't installed. At 85% scale,
+standard rows show mana symbols about 13 pixels tall. Compact rows use
+smaller symbols to leave room for the card name.
+
 On macOS the overlay moves the bar with the pointer while you hold its
 logo and snaps from the pointer position when you let go. This lets the
 bar reach the full display edge, including the menu bar area. AppKit sets

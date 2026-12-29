@@ -5,6 +5,7 @@ import { OpponentApp } from './OpponentApp';
 import { SideboardApp } from './SideboardApp';
 import { log, pageView } from './tauri';
 import './styles.css';
+import './windowsPanel.css';
 import './sideboard.css';
 
 window.addEventListener('error', (event) => log(`error: ${event.message} (${event.filename}:${event.lineno})`));

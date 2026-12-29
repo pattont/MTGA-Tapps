@@ -375,6 +375,7 @@ export function App() {
   return (
     <div
       ref={rootRef}
+      data-platform={platform}
       class={`root ${dockClass} ${layout.layout === 'panel' && !deckOff ? 'is-panel' : 'is-rail'}${deckOff ? ' deck-off' : ''}${barStyle ? ' bar-style' : ''} ${look.background} names-${settings.nameColor}`}
       {...look.attrs}
       style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': (settings.scale / 100) * (layout.layout === 'rail' ? RAIL_BOOST : 1), '--rail-boost': RAIL_BOOST } as never}

@@ -124,7 +124,7 @@ export function OpponentPanel(props: Props) {
       <div class="head" onMouseDown={onDragStart}>
         <div class="deck">
           <b>
-            {revealed ? line.name : 'Opponent'}
+            <span class="deck-name">{revealed ? line.name : 'Opponent'}</span>
             {pips.length > 0 ? (
               <span class="pips">
                 {pips.map((c) => (

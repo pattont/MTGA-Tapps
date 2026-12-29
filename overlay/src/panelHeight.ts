@@ -21,5 +21,10 @@ export function panelContentHeight(panel: HTMLElement): number {
       ? blockHeight(body) + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
       : child.scrollHeight;
   }
-  return Math.ceil(total);
+  // Windows rounds the logical window to the nearest physical pixel. At
+  // fractional DPI it can lose up to half a pixel. One base pixel covers
+  // that loss even at the minimum 50% overlay scale, before height caps.
+  const fractionalWindows = !Number.isInteger(window.devicePixelRatio)
+    && panel.closest('[data-platform="windows"]');
+  return Math.ceil(total) + (fractionalWindows ? 1 : 0);
 }

@@ -167,7 +167,7 @@ export function Panel(props: Props) {
       <div class={`head${trackerList ? ' dt-head' : ''}`} onMouseDown={onDragStart}>
         <div class="deck">
           <b>
-            {plan?.deck || (active && state?.deck_name) || 'Tapps Tracker'}
+            <span class="deck-name">{plan?.deck || (active && state?.deck_name) || 'Tapps Tracker'}</span>
             {pips.length > 0 && !trackerList ? (
               <span class="pips">
                 {pips.map((c) => (

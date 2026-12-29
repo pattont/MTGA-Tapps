@@ -43,6 +43,12 @@ Repo layout:
   Round scaled content height up before applying the user and display caps.
   Keep the card name's vertical padding and matching negative margins in
   both overlay and Stream Kit so the ellipsis does not clip descenders.
+  Only the Windows overlay panels use `overlay/src/windowsPanel.css`, scoped
+  by the shell's `platform` command. Use the reports' local Inter fonts
+  with their license and 15 px mana symbols in standard rows before scaling.
+  At fractional Windows DPI reserve one base pixel before scaling to cover
+  the native window rounding down to a physical pixel.
+  Keep macOS, Stream Kit and minimized views on their existing typography.
   Check `node scripts/screenshots.mjs panel-fit` from overlay after a build.
   The panel window is the panel plus a transparent gutter (hover card, sideboard,
   settings) that lies over the board and the player's hand. The window ignores the

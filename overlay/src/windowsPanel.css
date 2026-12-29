@@ -1,0 +1,122 @@
+/* WebView2 at small scales. Use the reports' local Inter fonts with
+   system fallbacks for other scripts. Other platforms never request them. */
+@font-face {
+  font-family: 'Tapps Panel';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../ui/src/share/pdf/fonts/inter-400.woff') format('woff');
+}
+@font-face {
+  font-family: 'Tapps Panel';
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../ui/src/share/pdf/fonts/inter-600.woff') format('woff');
+}
+@font-face {
+  font-family: 'Tapps Panel';
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../ui/src/share/pdf/fonts/inter-700.woff') format('woff');
+}
+@font-face {
+  font-family: 'Tapps Panel';
+  font-weight: 800;
+  font-display: swap;
+  src: url('../../ui/src/share/pdf/fonts/inter-800.woff') format('woff');
+}
+
+[data-platform="windows"] :is(.panel, .sideboard) {
+  font-family: 'Tapps Panel', system-ui, 'Segoe UI', sans-serif;
+}
+
+[data-platform="windows"]:not([data-contrast]) :is(.panel, .sideboard) {
+  --muted: #bac5d3;
+  --subtle: #a8b4c5;
+}
+
+/* Leave the color symbols visible when the name needs an ellipsis. */
+[data-platform="windows"] .head { gap: 5px; }
+[data-platform="windows"] .head .deck b {
+  display: flex;
+  align-items: center;
+  letter-spacing: -0.02em;
+}
+
+[data-platform="windows"] .head .deck-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-platform="windows"] .pips { flex: none; }
+[data-platform="windows"] .pips img { width: 13px; height: 13px; }
+[data-platform="windows"] .head .deck > span,
+[data-platform="windows"] .lands .t small { font-size: 11px; font-weight: 600; }
+[data-platform="windows"] .lands .t { font-size: 10px; }
+[data-platform="windows"] .odd small { font-size: 9px; font-weight: 600; letter-spacing: 0.04em; }
+[data-platform="windows"] .odd b { font-size: 14px; }
+
+[data-platform="windows"] .tools { gap: 4px; font-size: 11px; font-weight: 600; }
+[data-platform="windows"] .tools .seg button { padding-inline: 5px; }
+[data-platform="windows"] .tools .lib { margin-left: 0; }
+[data-platform="windows"] .tools .pd { font-size: 10px; padding: 3px 4px 2px; }
+
+[data-platform="windows"] .row .cnt { font-size: 16px; }
+[data-platform="windows"] .pct { font-size: 12px; }
+[data-platform="windows"] .row.side-row .right { min-height: calc(16px + 2px + 12px + 8px); }
+[data-platform="windows"] .density-compact .row .cnt { font-size: 13.5px; }
+[data-platform="windows"] .density-compact .row.side-row .right { min-height: calc(13.5px + 2px + 12px + 4px); }
+
+[data-platform="windows"] :is(.ss-lab, .ss-tag) { font-size: 10px; }
+[data-platform="windows"] .ss-col-rec { font-size: 11px; }
+[data-platform="windows"] .fm-status { font-size: 9px; }
+[data-platform="windows"] .fm-scale { font-size: 9px; letter-spacing: 0.075em; }
+
+/* Keep the name and cost together at the same row height. Reserve the
+   same space for missing costs. Inline lists leave more room for names. */
+[data-platform="windows"] .row .nm {
+  font-size: 15.5px;
+  line-height: 17.5px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+[data-platform="windows"] .row .body {
+  padding-block: 2.5px;
+}
+
+[data-platform="windows"] .density-compact .row .body { padding-block: 2px; }
+[data-platform="windows"] .density-compact .row .nm { font-size: 13.5px; line-height: 15px; }
+
+[data-platform="windows"] .mana {
+  --pip: 15px;
+  height: var(--pip);
+}
+
+[data-platform="windows"] .density-compact .mana,
+[data-platform="windows"] .dt-row .mana,
+[data-platform="windows"] :is(.sb-row, .plan-row, .revealed-row) .mana {
+  --pip: 13px;
+}
+
+[data-platform="windows"] .mana img {
+  filter: none;
+  width: var(--pip);
+  height: var(--pip);
+}
+
+[data-platform="windows"] .mana .gen {
+  min-width: var(--pip);
+  height: var(--pip);
+  border-radius: 999px;
+  background: #d6dfe3;
+  color: #171d23;
+  font-size: calc(var(--pip) * 0.74);
+  text-shadow: none;
+}
+
+[data-platform="windows"] .mana .gen.hybrid {
+  padding-inline: 3px;
+  font-size: calc(var(--pip) * 0.65);
+  letter-spacing: -0.02em;
+}

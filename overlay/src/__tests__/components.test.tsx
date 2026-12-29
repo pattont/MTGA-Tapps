@@ -162,7 +162,7 @@ describe('Panel', () => {
     expect(screen.getByText('Tapps Tracker')).toBeTruthy();
     // Between games: no turn box, no subtitle — the pill says it all.
     expect(container.querySelector('.turn')).toBeNull();
-    expect(container.querySelector('.head .deck span')).toBeNull();
+    expect(container.querySelector('.head .deck > span')).toBeNull();
     rerender(<Panel {...panelProps({ payload: offlinePayload(), link: 'offline' })} />);
     expect(screen.getByText(/Tracker not running/)).toBeTruthy();
     expect(container.querySelector('.pill.off')).toBeTruthy();
@@ -435,6 +435,27 @@ describe('App helpers', () => {
     rows.style.height = '100px';
     expect(measureContentHeight(panel)).toBe(333);
     panel.remove();
+  });
+
+  it('allows for physical pixel rounding only at fractional Windows display scales', () => {
+    const panel = document.createElement('div');
+    panel.innerHTML = '<div style="height: 572.95px"></div>';
+    panel.dataset.platform = 'windows';
+    document.body.append(panel);
+    try {
+      // 573 at 63% asks for 361 logical px. At 125% that rounds to 451
+      // physical px, leaving only 360.8 logical px for the content.
+      vi.stubGlobal('devicePixelRatio', 1.25);
+      expect(measureContentHeight(panel)).toBe(574);
+      panel.dataset.platform = 'macos';
+      expect(measureContentHeight(panel)).toBe(573);
+      panel.dataset.platform = 'windows';
+      vi.stubGlobal('devicePixelRatio', 2);
+      expect(measureContentHeight(panel)).toBe(573);
+    } finally {
+      vi.unstubAllGlobals();
+      panel.remove();
+    }
   });
 
   it('respects the minimum height and space for settings beside the panel', () => {

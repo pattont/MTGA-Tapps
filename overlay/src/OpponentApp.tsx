@@ -30,6 +30,7 @@ interface HoverCard {
  */
 export function OpponentApp() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [platform, setPlatform] = useState('');
   const [layout, setLayout] = useState<LayoutInfo>({ layout: 'rail', pinned: true, panelOpen: false, visible: true, dock: 'right' });
   const [livePayload, setPayload] = useState<OverlayPayload | null>(null);
   const payload = layout.preview ? previewGame : livePayload;
@@ -43,10 +44,15 @@ export function OpponentApp() {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
     (async () => {
-      const [initial, current] = await Promise.all([tauri.invoke<Settings>('get_settings'), tauri.invoke<LayoutInfo>('get_layout')]);
+      const [initial, current, os] = await Promise.all([
+        tauri.invoke<Settings>('get_settings'),
+        tauri.invoke<LayoutInfo>('get_layout'),
+        tauri.invoke<string>('platform'),
+      ]);
       if (disposed) return;
       log(`opponent window ready: layout=${current.layout} visible=${current.visible}`);
       setSettings(initial);
+      setPlatform(os);
       setLayout(current);
       unlisteners.push(
         await tauri.listen<LayoutInfo>('overlay-layout', (info) => {
@@ -153,6 +159,7 @@ export function OpponentApp() {
   return (
     <div
       ref={rootRef}
+      data-platform={platform}
       class={`root opp-root dock-${dock} ${isPanel ? 'is-panel' : 'is-rail'}${barStyle ? ' bar-style' : ''} ${look.background} names-${settings.nameColor}`}
       {...look.attrs}
       style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': (settings.scale / 100) * (isPanel ? 1 : RAIL_BOOST), '--rail-boost': RAIL_BOOST } as never}
